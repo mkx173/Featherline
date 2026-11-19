@@ -311,15 +311,15 @@ private const val TopAppBarNativeProgressiveBlur = true
 private const val TopAppBarFadeOpacity = 0.85f
 // Stronger than AppBlurRadius: with no tint the blur alone has to separate the title from the content.
 private val TopAppBarBlurRadius: Dp = 48.dp
-// Smoothstep, not linear: a linear ramp changes radius at the same rate down to its end and stops
-// there, which shows as a line, and text across it blurs unevenly. Smoothstep eases in and out, with
-// no slope at either end.
+// Halves every eighth of the bar after the top: 48, 32, 16, 8, 4, 2 and 1 at the band centres of the
+// usual banded web recipe, then none, but per pixel rather than in bands. Blur reads roughly by its
+// logarithm, so halving looks like an even falloff, where a linear or smoothstep ramp stays strong
+// down most of the bar.
 private val TopAppBarBlurSpec = BlurRadiusSpec.verticalGradient(
-    // 16, Compose's limit.
-    List(16) { i ->
-        val t = i / 15f
-        BlurStop(fraction = t, radius = TopAppBarBlurRadius * (1f - t * t * (3f - 2f * t)))
-    },
+    listOf(
+        0f to 1f, 0.0625f to 1f, 0.1875f to 2f / 3, 0.3125f to 1f / 3, 0.4375f to 1f / 6,
+        0.5625f to 1f / 12, 0.6875f to 1f / 24, 0.8125f to 1f / 48, 1f to 0f,
+    ).map { (fraction, share) -> BlurStop(fraction = fraction, radius = TopAppBarBlurRadius * share) },
 )
 
 @Composable
