@@ -445,7 +445,7 @@ private fun PillNavigationBarItem(
 }
 
 // Width to height of each item and so of the pill, kept unless the side paddings squeeze it.
-private const val PillAspectRatio = 1.67f
+private const val PillAspectRatio = 1.5f
 
 // Each item of the upright pill, square.
 private val VerticalItemSize = 56.dp
