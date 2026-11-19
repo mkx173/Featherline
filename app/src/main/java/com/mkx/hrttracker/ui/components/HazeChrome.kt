@@ -69,6 +69,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.blur.BlurRadiusSpec
+import androidx.compose.ui.graphics.blur.BlurStop
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -302,15 +303,24 @@ class TopAppBarBackdrop {
 val LocalTopAppBarBackdrop = staticCompositionLocalOf<TopAppBarBackdrop?> { null }
 
 // The top app bar's native progressive blur, with no scrim or tint, like iOS 26's scroll edge: full
-// TopAppBarBlurRadius at the top of the bar, easing to none at its bottom edge, so there is no line
-// where the bar ends, under a fade into the page background that keeps the title readable. Off
-// while the page is at the top. False, or API 31-32 (where Compose ignores a varying radius), keeps
-// the single AppBlurRadius Haze blur under the thin material.
+// TopAppBarBlurRadius at the top of the bar, easing to none at its bottom edge, under a fade into
+// the page background that keeps the title readable. Off while the page is at the top. False, or
+// API 31-32 (where Compose ignores a varying radius), keeps the single AppBlurRadius Haze blur
+// under the thin material.
 private const val TopAppBarNativeProgressiveBlur = true
 private const val TopAppBarFadeOpacity = 0.85f
 // Stronger than AppBlurRadius: with no tint the blur alone has to separate the title from the content.
 private val TopAppBarBlurRadius: Dp = 48.dp
-private val TopAppBarBlurSpec = BlurRadiusSpec.verticalGradient(startRadius = TopAppBarBlurRadius, endRadius = 0.dp)
+// Smoothstep, not linear: a linear ramp changes radius at the same rate down to its end and stops
+// there, which shows as a line, and text across it blurs unevenly. Smoothstep eases in and out, with
+// no slope at either end.
+private val TopAppBarBlurSpec = BlurRadiusSpec.verticalGradient(
+    // 16, Compose's limit.
+    List(16) { i ->
+        val t = i / 15f
+        BlurStop(fraction = t, radius = TopAppBarBlurRadius * (1f - t * t * (3f - 2f * t)))
+    },
+)
 
 @Composable
 private fun topAppBarNativeBackdrop(): TopAppBarBackdrop? {
