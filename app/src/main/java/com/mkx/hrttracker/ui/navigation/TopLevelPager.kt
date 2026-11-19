@@ -34,8 +34,10 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.mkx.hrttracker.ui.components.LocalModalHostShown
 import com.mkx.hrttracker.ui.components.LocalPagerSwipeExemption
+import com.mkx.hrttracker.ui.components.LocalTopAppBarBackdrop
 import com.mkx.hrttracker.ui.components.PagerSwipeExemption
 import com.mkx.hrttracker.ui.components.PagerSwipeNestedScrollConnection
+import com.mkx.hrttracker.ui.components.TopAppBarBackdrop
 import com.mkx.hrttracker.ui.components.pagerSwipe
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -126,7 +128,11 @@ internal fun TopLevelPager(
                             .focusGroup(),
                     ) {
                         if (visible || shown || prewarmed) {
-                            CompositionLocalProvider(LocalModalHostShown provides visible) {
+                            // Its own backdrop: the pages share one route, but each has its own bar.
+                            CompositionLocalProvider(
+                                LocalModalHostShown provides visible,
+                                LocalTopAppBarBackdrop provides remember { TopAppBarBackdrop() },
+                            ) {
                                 pageContent(topLevelNavigationItems[page].screen)
                             }
                         }

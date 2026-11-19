@@ -65,7 +65,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.blur.BlurRadiusSpec
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
@@ -274,6 +286,94 @@ private fun Modifier.hazeTopAppBar(
             )
         )
     }
+}
+
+/**
+ * The page under a top app bar, which the bar redraws inside itself with Compose's native
+ * progressive blur (API 33+). The page's [AppContentContainer] records its content into [layer]
+ * ([topAppBarBackdropSource]). One per page, since the top-level pager composes several pages
+ * under one route; without one, the bar keeps the Haze blur.
+ */
+class TopAppBarBackdrop {
+    internal var layer: GraphicsLayer? by mutableStateOf(null)
+    internal var sourceInRoot: Offset by mutableStateOf(Offset.Zero)
+}
+
+val LocalTopAppBarBackdrop = staticCompositionLocalOf<TopAppBarBackdrop?> { null }
+
+// The top app bar's native progressive blur, with no scrim or tint, like iOS 26's scroll edge: full
+// TopAppBarBlurRadius at the top of the bar, easing to none at its bottom edge, so there is no line
+// where the bar ends, under a fade into the page background that keeps the title readable. Off
+// while the page is at the top. False, or API 31-32 (where Compose ignores a varying radius), keeps
+// the single AppBlurRadius Haze blur under the thin material.
+private const val TopAppBarNativeProgressiveBlur = true
+private const val TopAppBarFadeOpacity = 0.85f
+// Stronger than AppBlurRadius: with no tint the blur alone has to separate the title from the content.
+private val TopAppBarBlurRadius: Dp = 48.dp
+private val TopAppBarBlurSpec = BlurRadiusSpec.verticalGradient(startRadius = TopAppBarBlurRadius, endRadius = 0.dp)
+
+@Composable
+private fun topAppBarNativeBackdrop(): TopAppBarBackdrop? {
+    val backdrop = LocalTopAppBarBackdrop.current
+    val enabled = TopAppBarNativeProgressiveBlur &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        LocalHazeBlurEnabled.current &&
+        // Beside side navigation the bar keeps its resting background (hazeTopAppBar).
+        !LocalTopAppBarBesideSideNavigation.current
+    return backdrop.takeIf { enabled }
+}
+
+/** Records the page into [LocalTopAppBarBackdrop] while the top app bar draws it blurred. */
+@Composable
+fun Modifier.topAppBarBackdropSource(): Modifier {
+    val backdrop = topAppBarNativeBackdrop() ?: return this
+    val layer = rememberGraphicsLayer()
+    DisposableEffect(backdrop, layer) {
+        backdrop.layer = layer
+        onDispose { if (backdrop.layer === layer) backdrop.layer = null }
+    }
+    return onPlaced { backdrop.sourceInRoot = it.positionInRoot() }
+        .drawWithContent {
+            layer.record { this@drawWithContent.drawContent() }
+            drawLayer(layer)
+        }
+}
+
+/** Fills the bar: the page under it again, blurred progressively, under the fade. */
+@Composable
+private fun TopAppBarNativeBlur(
+    backdrop: TopAppBarBackdrop,
+    scrollBehavior: TopAppBarScrollBehavior,
+    modifier: Modifier,
+) {
+    if (!topAppBarHazeEnabled(scrollBehavior)) return
+    val background = MaterialTheme.colorScheme.background
+    val surface = MaterialTheme.colorScheme.surface
+    var barInRoot by remember { mutableStateOf(Offset.Zero) }
+    Box(
+        modifier
+            .onPlaced { barInRoot = it.positionInRoot() }
+            // Read at draw time, so scrolling redraws without recomposition.
+            .graphicsLayer { alpha = topAppBarOverlapAlpha(scrollBehavior.state.overlappedFraction) }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to surface.copy(alpha = TopAppBarFadeOpacity),
+                        1f to surface.copy(alpha = 0f),
+                    ),
+                )
+            }
+            .blur(TopAppBarBlurSpec)
+            .drawBehind {
+                // Opaque under the copy, so the sharp page beneath the bar doesn't show through
+                // where the page itself is transparent, like a section header on the background.
+                drawRect(background)
+                val layer = backdrop.layer ?: return@drawBehind
+                val offset = backdrop.sourceInRoot - barInRoot
+                translate(offset.x, offset.y) { drawLayer(layer) }
+            },
+    )
 }
 
 @Composable
@@ -900,15 +1000,17 @@ fun HazeTopAppBar(
     actions: @Composable RowScope.() -> Unit = {},
     windowInsets: WindowInsets = topAppBarWindowInsetsWithStartupFallback(),
 ) {
-    MaterialTopAppBar(
-        title = title,
-        modifier = modifier.hazeTopAppBar(scrollBehavior).appContentColumnPadding(windowInsets),
-        navigationIcon = navigationIcon,
-        actions = actions,
-        windowInsets = windowInsets.only(WindowInsetsSides.Top),
-        colors = hazeTopAppBarColors(),
-        scrollBehavior = scrollBehavior,
-    )
+    TopAppBarFrame(modifier, scrollBehavior) {
+        MaterialTopAppBar(
+            title = title,
+            modifier = Modifier.appContentColumnPadding(windowInsets),
+            navigationIcon = navigationIcon,
+            actions = actions,
+            windowInsets = windowInsets.only(WindowInsetsSides.Top),
+            colors = hazeTopAppBarColors(),
+            scrollBehavior = scrollBehavior,
+        )
+    }
 }
 
 /** [HazeTopAppBar] variant of Material3's CenterAlignedTopAppBar. */
@@ -921,15 +1023,34 @@ fun HazeCenterAlignedTopAppBar(
     actions: @Composable RowScope.() -> Unit = {},
     windowInsets: WindowInsets = topAppBarWindowInsetsWithStartupFallback(),
 ) {
-    MaterialCenterAlignedTopAppBar(
-        title = title,
-        modifier = modifier.hazeTopAppBar(scrollBehavior).appContentColumnPadding(windowInsets),
-        navigationIcon = navigationIcon,
-        actions = actions,
-        windowInsets = windowInsets.only(WindowInsetsSides.Top),
-        colors = hazeTopAppBarColors(),
-        scrollBehavior = scrollBehavior,
-    )
+    TopAppBarFrame(modifier, scrollBehavior) {
+        MaterialCenterAlignedTopAppBar(
+            title = title,
+            modifier = Modifier.appContentColumnPadding(windowInsets),
+            navigationIcon = navigationIcon,
+            actions = actions,
+            windowInsets = windowInsets.only(WindowInsetsSides.Top),
+            colors = hazeTopAppBarColors(),
+            scrollBehavior = scrollBehavior,
+        )
+    }
+}
+
+/**
+ * The bar's background, spanning the page: the native progressive blur where it runs
+ * ([topAppBarNativeBackdrop]), otherwise [hazeTopAppBar].
+ */
+@Composable
+private fun TopAppBarFrame(
+    modifier: Modifier,
+    scrollBehavior: TopAppBarScrollBehavior,
+    bar: @Composable () -> Unit,
+) {
+    val backdrop = topAppBarNativeBackdrop()
+    Box(if (backdrop == null) modifier.hazeTopAppBar(scrollBehavior) else modifier) {
+        if (backdrop != null) TopAppBarNativeBlur(backdrop, scrollBehavior, Modifier.matchParentSize())
+        bar()
+    }
 }
 
 /**

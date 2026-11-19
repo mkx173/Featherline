@@ -37,7 +37,10 @@ val isFdroidBuild = providers.gradleProperty("fdroid").isPresent
 
 android {
     namespace = "com.mkx.hrttracker"
-    compileSdk = 37
+    // 37.1 or later for Compose UI 1.13.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     flavorDimensions += "distribution"
 
     signingConfigs {

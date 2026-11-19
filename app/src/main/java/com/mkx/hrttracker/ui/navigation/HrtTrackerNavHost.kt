@@ -106,6 +106,8 @@ import com.mkx.hrttracker.ui.catalog.stock.AdjustStockSheet
 import com.mkx.hrttracker.ui.components.HrtSnackbar
 import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
 import com.mkx.hrttracker.ui.components.LocalAppContentStartInset
+import com.mkx.hrttracker.ui.components.LocalTopAppBarBackdrop
+import com.mkx.hrttracker.ui.components.TopAppBarBackdrop
 import com.mkx.hrttracker.ui.components.LocalAppLocked
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.LocalModalHostIsCurrentDestination
@@ -606,6 +608,7 @@ private fun RoutedTopChromeHazeProvider(
     CompositionLocalProvider(
         LocalChromeHazeState provides routeTopChromeHazeState,
         LocalModalHostIsCurrentDestination provides isCurrentDestination,
+        LocalTopAppBarBackdrop provides remember { TopAppBarBackdrop() },
     ) {
         // Consumed per destination rather than on the NavHost, so the bottom bar drawn
         // beside the page still pads itself for the gesture area.
