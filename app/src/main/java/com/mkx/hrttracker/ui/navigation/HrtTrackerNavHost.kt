@@ -686,13 +686,26 @@ fun HrtTrackerNavHost(
     // The four top-level pages share one destination, a pager registered as Screen.Main.route.
     // On it, the current route is that of the page the pager shows or is heading to.
     val topLevelPagerState = rememberPagerState { topLevelNavigationItems.size }
+    val bodySwipeAndSlideEnabled = TopLevelNavigationExperiments.bodySwipeAndSlideEnabled
+    val latestBodySwipeAndSlideEnabled by rememberUpdatedState(bodySwipeAndSlideEnabled)
+    var nonPagerSelectedPage by rememberSaveable { mutableIntStateOf(0) }
+    val latestNonPagerSelectedPage by rememberUpdatedState(nonPagerSelectedPage)
+    LaunchedEffect(bodySwipeAndSlideEnabled) {
+        if (bodySwipeAndSlideEnabled) {
+            topLevelPagerState.scrollToPage(nonPagerSelectedPage)
+        } else {
+            nonPagerSelectedPage = topLevelPagerState.currentPage
+        }
+    }
     val topLevelPagerDrags = remember { MutableInteractionSource() }
     val topLevelPagerSwipeExemption = remember { PagerSwipeExemption() }
     val topLevelPagerDragged by topLevelPagerDrags.collectIsDraggedAsState()
     val currentRoute = if (currentDestination?.route == Screen.Main.route) {
         // Under a dragging finger, the page nearest the middle: the target page follows the
         // drag's direction, so a wiggle would flip it back and forth.
-        val page = if (topLevelPagerDragged) {
+        val page = if (!bodySwipeAndSlideEnabled) {
+            nonPagerSelectedPage
+        } else if (topLevelPagerDragged) {
             topLevelPagerState.currentPage
         } else {
             topLevelPagerState.targetPage
@@ -727,18 +740,20 @@ fun HrtTrackerNavHost(
     val latestSelectedBottomScreen by rememberUpdatedState(selectedBottomScreen)
     val navigationSuiteType = rememberNavigationSuiteType(classic = classicNavigationBar)
     val pagerScope = rememberCoroutineScope()
-    // Back on the pager, on [screen]'s page: slid to when already there with the bottom bar,
-    // where the pages are swiped between too, else shown at once, beneath the page being popped
-    // or, beside side navigation, as its destinations switch.
+    // Back on the pager, on [screen]'s page: slid to when already there with the bottom bar
+    // and body swipe/slide is enabled, else shown immediately (with optional fade-through).
     // Returns whether it got there, for a discard to mark the editors it left.
     fun showTopLevelPage(screen: Screen): Boolean {
         val onPager = navController.currentDestination?.route == Screen.Main.route
-        if (onPager && navigationSuiteType.isBottomBar) {
+        nonPagerSelectedPage = screen.topLevelPage
+        if (onPager && navigationSuiteType.isBottomBar && latestBodySwipeAndSlideEnabled) {
             pagerScope.launch { topLevelPagerState.springToPage(screen.topLevelPage) }
             return true
         }
         val left = onPager || navController.popBackStack(Screen.Main.route, inclusive = false)
-        topLevelPagerState.requestScrollToPage(screen.topLevelPage)
+        if (latestBodySwipeAndSlideEnabled) {
+            topLevelPagerState.requestScrollToPage(screen.topLevelPage)
+        }
         return left
     }
     // actionLabel is resolved at snackbar time off the localized snackbarContext;
@@ -963,7 +978,10 @@ fun HrtTrackerNavHost(
             // beneath the splash screen, which MainActivity holds until the settle
             // callback below, so neither home nor the push transition is ever visible.
             if (liveRoute == Screen.Main.route) {
-                topLevelPagerState.requestScrollToPage(Screen.Journal.topLevelPage)
+                nonPagerSelectedPage = Screen.Journal.topLevelPage
+                if (latestBodySwipeAndSlideEnabled) {
+                    topLevelPagerState.requestScrollToPage(Screen.Journal.topLevelPage)
+                }
             }
             navController.navigate(Screen.JournalMilestones.createRoute())
         }
@@ -1052,7 +1070,12 @@ fun HrtTrackerNavHost(
         when (tapAction) {
             TopLevelNavigationTapAction.POP_TO_TOP_LEVEL -> unsavedChanges.leaveBackStack {
                 navController.popBackStackSafely(Screen.Main.route, inclusive = false).also { left ->
-                    if (left) topLevelPagerState.requestScrollToPage(tappedScreen.topLevelPage)
+                    if (left) {
+                        nonPagerSelectedPage = tappedScreen.topLevelPage
+                        if (latestBodySwipeAndSlideEnabled) {
+                            topLevelPagerState.requestScrollToPage(tappedScreen.topLevelPage)
+                        }
+                    }
                 }
             }
 
@@ -1144,8 +1167,8 @@ fun HrtTrackerNavHost(
                                 selectedScreen = latestSelectedBottomScreen,
                                 onItemClick = { screen -> latestOnTopLevelItemClick(screen) },
                                 hazeState = LocalChromeHazeState.current,
-                                pagerState = topLevelPagerState,
-                                pagerDragInteractions = topLevelPagerDrags,
+                                pagerState = topLevelPagerState.takeIf { latestBodySwipeAndSlideEnabled },
+                                pagerDragInteractions = topLevelPagerDrags.takeIf { latestBodySwipeAndSlideEnabled },
                             )
                         }
                     }
@@ -1155,7 +1178,9 @@ fun HrtTrackerNavHost(
                             dragInteractions = topLevelPagerDrags,
                             swipeExemption = topLevelPagerSwipeExemption,
                             // Side navigation's destinations are picked from it, not swiped.
-                            swipeEnabled = isBottomBar && !latestTopLevelNavigationChromeLocked,
+                            swipeEnabled = latestBodySwipeAndSlideEnabled && isBottomBar && !latestTopLevelNavigationChromeLocked,
+                            pagerMode = latestBodySwipeAndSlideEnabled,
+                            activePage = latestNonPagerSelectedPage,
                         ) { screen ->
                             when (screen) {
                                 Screen.Main -> MainScreen(

@@ -122,6 +122,7 @@ import com.mkx.hrttracker.ui.components.shortLabelRes
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
+import com.mkx.hrttracker.ui.navigation.TopLevelNavigationExperiments
 import com.mkx.hrttracker.ui.security.AppLockViewModel
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.rememberAppLocale
@@ -1614,6 +1615,29 @@ internal fun SettingsScreenContent(
                                 },
                                 trailingContent = {
                                     SettingsChevronTrailingIcon()
+                                }
+                            )
+                        }
+
+                        item {
+                            val swipeEnabled = TopLevelNavigationExperiments.bodySwipeAndSlideEnabled
+                            SettingsSegmentedListItem(
+                                title = stringResource(R.string.settings_debug_top_level_swipe),
+                                onClick = {
+                                    TopLevelNavigationExperiments.bodySwipeAndSlideEnabled = !swipeEnabled
+                                },
+                                leadingContent = {
+                                    SettingsLeadingIconSlot(
+                                        painter = painterResource(R.drawable.ic_multiple_stop)
+                                    )
+                                },
+                                trailingContent = {
+                                    Switch(
+                                        checked = swipeEnabled,
+                                        onCheckedChange = {
+                                            TopLevelNavigationExperiments.bodySwipeAndSlideEnabled = it
+                                        }
+                                    )
                                 }
                             )
                         }
