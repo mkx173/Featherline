@@ -279,7 +279,6 @@
     <string name="history_delete_selected_entries_failure">No se pueden borrar los registros seleccionados.</string>
     <string name="delete_editing_entry_confirmation">Borrar este registro?</string>
     <string name="field_medication_category">Categoría</string>
-    <string name="field_medication_application"></string>
     <string name="field_medication_name">Nombre del medicamento</string>
     <string name="field_medication">Medicamento</string>
     <string name="medication_editor_original_schedule">Programado por %1$s</string>
