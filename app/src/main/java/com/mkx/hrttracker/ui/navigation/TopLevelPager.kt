@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
@@ -34,13 +35,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.LocalModalHostShown
 import com.mkx.hrttracker.ui.components.LocalPagerSwipeExemption
 import com.mkx.hrttracker.ui.components.LocalTopAppBarBackdrop
 import com.mkx.hrttracker.ui.components.PagerSwipeExemption
 import com.mkx.hrttracker.ui.components.PagerSwipeNestedScrollConnection
 import com.mkx.hrttracker.ui.components.TopAppBarBackdrop
+import com.mkx.hrttracker.ui.components.hazeSourceArea
 import com.mkx.hrttracker.ui.components.pagerSwipe
+import com.mkx.hrttracker.ui.components.rememberChromeHazeState
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -54,6 +58,11 @@ import kotlin.math.abs
  * again the same way once it has settled, without the wait.
  *
  * Pages swipe sideways even while a page's list is still scrolling, see [pagerSwipe].
+ *
+ * The route's `LocalChromeHazeState` source attaches to this container so the bottom navigation
+ * bar blurs whichever page is currently shown and updates in lockstep on page switches, while each
+ * [TopLevelPageSlot] provides its own isolated `LocalChromeHazeState` for its own top app bar and
+ * in-page modals.
  *
  * A page off screen is held at [Lifecycle.State.STARTED]: its flows keep it current, so it never
  * slides into view stale or stuck loading, but only the pages on screen are resumed. A dialog or
@@ -69,6 +78,7 @@ internal fun TopLevelPager(
     activePage: Int = state.currentPage,
     pageContent: @Composable (Screen) -> Unit,
 ) {
+    val routeHazeState = LocalChromeHazeState.current
     var prewarmedPages by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(state) {
@@ -91,7 +101,9 @@ internal fun TopLevelPager(
         CompositionLocalProvider(LocalPagerSwipeExemption provides swipeExemption.takeIf { swipeEnabled }) {
             HorizontalPager(
                 state = state,
-                modifier = Modifier.pagerSwipe(state, dragInteractions, swipeExemption, enabled = swipeEnabled),
+                modifier = Modifier
+                    .hazeSourceArea(routeHazeState)
+                    .pagerSwipe(state, dragInteractions, swipeExemption, enabled = swipeEnabled),
                 // Keeps every page's slot composed whichever page is shown.
                 beyondViewportPageCount = topLevelNavigationItems.lastIndex,
                 // pagerSwipe swipes the pages instead.
@@ -119,7 +131,13 @@ internal fun TopLevelPager(
         }
     } else {
         CompositionLocalProvider(LocalPagerSwipeExemption provides null) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSourceArea(routeHazeState)
+                    // Ensure the HazeSource layer re-records on the exact frame activePage cuts.
+                    .drawBehind { activePage },
+            ) {
                 topLevelNavigationItems.forEachIndexed { page, navItem ->
                     key(navItem.screen.route) {
                         val isActive = page == activePage
@@ -164,8 +182,8 @@ private fun TopLevelPageSlot(
 
     LifecycleCapped(if (visible) Lifecycle.State.RESUMED else Lifecycle.State.STARTED) {
         BackHandledOnlyWhen(visible) {
-            // Its own layer, so a swipe only moves the page instead of redrawing it. Off
-            // screen, it is hidden from accessibility as a destination left behind was.
+            // Its own layer, so a swipe only moves the page instead of redrawing it.
+            // Off screen, it is hidden from accessibility as a destination left behind was.
             Box(
                 modifier
                     .fillMaxSize()
@@ -177,8 +195,12 @@ private fun TopLevelPageSlot(
                     .focusGroup(),
             ) {
                 if (visible || shown || prewarmed) {
-                    // Its own backdrop: the pages share one route, but each has its own bar.
+                    // Each page gets its own chrome HazeState and TopAppBarBackdrop so its top
+                    // bar and in-page modals blur its own body without colliding with siblings or
+                    // with TopLevelPager's container source for the bottom bar.
+                    val pageHazeState = rememberChromeHazeState()
                     CompositionLocalProvider(
+                        LocalChromeHazeState provides pageHazeState,
                         LocalModalHostShown provides visible,
                         LocalTopAppBarBackdrop provides remember { TopAppBarBackdrop() },
                     ) {

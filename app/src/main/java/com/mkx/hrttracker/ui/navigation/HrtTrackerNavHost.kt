@@ -436,7 +436,8 @@ private fun TopLevelNavigationBar(
             Modifier
                 .background(NavigationBarDefaults.containerColor)
                 .hazeChrome(hazeState)
-                .redrawWhilePagesMove(pagerState),
+                .redrawWhilePagesMove(pagerState)
+                .drawBehind { selectedScreen },
         ) {
             NavigationSuite(
                 layoutType = layoutType,

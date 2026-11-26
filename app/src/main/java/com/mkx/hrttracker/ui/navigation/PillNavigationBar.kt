@@ -9,17 +9,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -59,9 +53,22 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateMeasurement
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -69,10 +76,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.util.lerp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.components.LocalHazeBlurEnabled
 import com.mkx.hrttracker.ui.components.hazeChrome
@@ -81,27 +93,36 @@ import com.mkx.hrttracker.ui.theme.isAppInDarkTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
-import kotlin.math.sign
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
- * The bottom navigation bar: a capsule floating above the gesture area, its items sharing the
- * width evenly, with a selection pill covering the selected item. Each item, and so the pill, is
- * [PillAspectRatio] times as wide as it is tall, unless the bar would then crowd the screen
- * edges closer than padding_medium; then the items narrow to fit. On touch down the pill
- * slides to the item under the finger, follows the finger once it drags, and on release
- * settles on the nearest item and selects it. While the user swipes [pagerState], as reported to
- * [pagerDragInteractions] (the pager's own interactions see no drags with pagerSwipe), the pill
- * tracks the pages.
+ * The floating navigation bar: a compact icon-only capsule (along the bottom edge, or upright
+ * along the start edge when [vertical]), its items sharing the span evenly, with a selection pill
+ * covering the selected item. At rest the labels stay hidden and items sit at compact dimensions
+ * ([CompactItemHeight] horizontally, [VerticalCompactItemWidth] × [VerticalCompactItemHeight]
+ * vertically).
+ *
+ * On touch-and-hold (past [HoldExpandDelayMs]) or when dragging across items, the capsule blooms
+ * open on an asymmetric spring (bouncy [ExpandSpec] open, damped [CollapseSpec] close, tuned after
+ * iOS's iPhone Duo floating platter), grows to full size ([ExpandedMinItemHeight] or taller with
+ * font scale), and fades in each tab's label while the icons stay crisp at full size and glide
+ * upward. The outer layout always reports the compact resting size so the page behind it never
+ * reflows, anchoring the expanding capsule to the bottom-center (horizontal) or start-center
+ * (vertical).
+ *
+ * On touch down the pill slides to the item under the finger, follows the finger once it drags,
+ * and on release settles on the nearest item and selects it (holding on the already-selected tab
+ * to peek at the labels cancels cleanly on release instead of scrolling to top). While the user
+ * swipes [pagerState], as reported to [pagerDragInteractions] (the pager's own interactions see no
+ * drags with pagerSwipe), the pill tracks the pages.
  *
  * The items are drawn twice: outlined everywhere but under the pill, and filled only under it.
  * The pill is the mask between the two, so while it slides, every item it passes reads as
  * selected exactly where it covers it.
- *
- * [vertical] stands it upright for the side of a wide window: the items stacked, icons only,
- * [VerticalItemSize] square, with the tab names left to accessibility.
  *
  * With [hazeState] and blur on, the capsule blurs the page scrolling beneath it; otherwise it is
  * an opaque container, so it never turns transparent with no blur behind it.
@@ -129,6 +150,10 @@ internal fun PillNavigationBar(
     val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val indicator = remember { Animatable(selectedIndex.toFloat()) }
     LaunchedEffect(selectedIndex) { indicator.animateTo(selectedIndex.toFloat(), settleSpec) }
+    // 0f at rest (compact, icon-only) -> 1f while held or dragged (expanded, labels visible).
+    val expansion = remember { Animatable(0f) }
+    val layoutMetrics = remember { PillLayoutMetrics() }
+    val haptic = LocalHapticFeedback.current
     // From a swipe's start until the pages settle or the pill is touched; a scroll the pill
     // started keeps the pill's own settle instead.
     var following by remember { mutableStateOf(false) }
@@ -171,22 +196,36 @@ internal fun PillNavigationBar(
     val containerModifier = Modifier
         .background(containerColor)
         .then(if (LocalHazeBlurEnabled.current && hazeState != null) Modifier.hazeChrome(hazeState, style = blurStyle) else Modifier)
+    fun overlapFraction(): Float {
+        val t = expansion.value.coerceIn(0f, 1f)
+        return if (vertical) {
+            lerp(CompactVerticalOverlapFraction, ExpandedVerticalOverlapFraction, t)
+        } else {
+            lerp(CompactHorizontalOverlapFraction, ExpandedHorizontalOverlapFraction, t)
+        }
+    }
     // Rebuilt at draw time from the animated position, so the slide only redraws.
     val pillPath = remember { Path() }
     fun DrawScope.pill(): Path {
+        val overlap = overlapFraction()
+        val divisor = 1f + (items.size - 1) * (1f - overlap)
         if (vertical) {
-            val itemHeight = size.height / items.size
-            val top = indicator.value * itemHeight
+            val pillHeight = size.height / divisor
+            val step = if (items.size > 1) (size.height - pillHeight) / (items.size - 1) else 0f
+            val top = indicator.value * step
+            val radius = minOf(size.width, pillHeight) / 2f
             pillPath.reset()
-            pillPath.addRoundRect(RoundRect(0f, top, size.width, top + itemHeight, CornerRadius(size.width / 2)))
+            pillPath.addRoundRect(RoundRect(0f, top, size.width, top + pillHeight, CornerRadius(radius)))
             return pillPath
         }
-        val itemWidth = size.width / items.size
-        val center = (indicator.value + 0.5f) * itemWidth
-        val left = (if (layoutDirection == LayoutDirection.Rtl) size.width - center else center) - itemWidth / 2
+        val pillWidth = size.width / divisor
+        val step = if (items.size > 1) (size.width - pillWidth) / (items.size - 1) else 0f
+        val ltrLeft = indicator.value * step
+        val left = if (layoutDirection == LayoutDirection.Rtl) size.width - pillWidth - ltrLeft else ltrLeft
+        val radius = minOf(pillWidth, size.height) / 2f
         pillPath.reset()
         pillPath.addRoundRect(
-            RoundRect(left, 0f, left + itemWidth, size.height, CornerRadius(size.height / 2))
+            RoundRect(left, 0f, left + pillWidth, size.height, CornerRadius(radius))
         )
         return pillPath
     }
@@ -208,22 +247,80 @@ internal fun PillNavigationBar(
             )
             .padding(horizontal = pagePadding)
     }
-    // Items as tall as their content (at least 56dp, growing with the font scale) and
-    // PillAspectRatio times as wide, capped at the width left between the side paddings;
-    // upright, the items size themselves.
-    val sizeModifier = if (vertical) {
-        Modifier
-    } else {
-        Modifier
-            .layout { measurable, constraints ->
-                val inset = BarInset.roundToPx() * 2
-                val itemHeight = measurable.minIntrinsicHeight(constraints.maxWidth) - inset
-                val width = (items.size * itemHeight * PillAspectRatio + inset).roundToInt()
-                    .coerceIn(constraints.minWidth, constraints.maxWidth)
-                val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    // Reports the compact resting size to BottomBarOverPage / EdgeToEdgeNavigationSuiteScaffold
+    // so expanding on hold never reflows the page behind it, while measuring and placing the
+    // capsule at its animated size anchored to the bottom-center (horizontal) or start-center
+    // (vertical).
+    val sizeModifier = Modifier.layout { measurable, constraints ->
+        val compactInset = CompactBarInset.roundToPx() * 2
+        val expandedInset = ExpandedBarInset.roundToPx() * 2
+        val progress = expansion.value
+        if (vertical) {
+            val compactWidth = (VerticalCompactItemWidth.roundToPx() + compactInset)
+                .coerceIn(constraints.minWidth, constraints.maxWidth)
+            val compactHeight = (items.size * VerticalCompactItemHeight.roundToPx() + compactInset)
+                .coerceIn(constraints.minHeight, constraints.maxHeight)
+            val expandedWidth = (VerticalExpandedItemWidth.roundToPx() + expandedInset)
+                .coerceIn(constraints.minWidth, constraints.maxWidth)
+            val expandedHeight = maxOf(compactHeight, measurable.minIntrinsicHeight(expandedWidth))
+                .coerceIn(constraints.minHeight, constraints.maxHeight)
+            val innerExpandedW = (expandedWidth - expandedInset).coerceAtLeast(1)
+            layoutMetrics.expandedSlotWidthPx = innerExpandedW
+            layoutMetrics.maxLabelWidthPx = (innerExpandedW - ItemHorizontalPadding.roundToPx() * 2).coerceAtLeast(0)
+
+            val currentWidth = lerp(compactWidth.toFloat(), expandedWidth.toFloat(), progress)
+                .roundToInt()
+                .coerceIn(1, constraints.maxWidth)
+            val currentHeight = lerp(compactHeight.toFloat(), expandedHeight.toFloat(), progress)
+                .roundToInt()
+                .coerceIn(1, constraints.maxHeight)
+            val placeable = measurable.measure(Constraints.fixed(currentWidth, currentHeight))
+            layout(compactWidth, compactHeight) {
+                placeable.placeRelative(
+                    x = 0,
+                    y = (compactHeight - placeable.height) / 2,
+                )
             }
-            .height(IntrinsicSize.Min)
+        } else {
+            val compactItemHeight = CompactItemHeight.roundToPx()
+            val compactHeight = compactItemHeight + compactInset
+            val compactDivisor = 1f + (items.size - 1) * (1f - CompactHorizontalOverlapFraction)
+            val compactPillWidth = compactItemHeight * CompactPillAspectRatio
+            val compactWidth = (compactPillWidth * compactDivisor + compactInset)
+                .roundToInt()
+                .coerceIn(constraints.minWidth, constraints.maxWidth)
+
+            val expandedHeight = maxOf(compactHeight, measurable.minIntrinsicHeight(constraints.maxWidth))
+            val expandedItemHeight = expandedHeight - expandedInset
+            val expandedDivisor = 1f + (items.size - 1) * (1f - ExpandedHorizontalOverlapFraction)
+            val expandedDesiredPillWidth = expandedItemHeight * ExpandedPillAspectRatio
+            val expandedWidth = (expandedDesiredPillWidth * expandedDivisor + expandedInset)
+                .roundToInt()
+                .coerceIn(constraints.minWidth, constraints.maxWidth)
+            val expandedInnerWidth = (expandedWidth - expandedInset).coerceAtLeast(1)
+            val expandedPillWidth = expandedInnerWidth / expandedDivisor
+            val expandedStep = if (items.size > 1) (expandedInnerWidth - expandedPillWidth) / (items.size - 1) else expandedPillWidth
+            layoutMetrics.expandedSlotWidthPx = expandedPillWidth.roundToInt().coerceAtLeast(1)
+            // Keep labels narrower than the non-overlapping center window (2 * step - pillWidth)
+            // so a resting pill on tab i never clips onto tab i±1's label text.
+            val nonOverlappingWidth = (2f * expandedStep - expandedPillWidth - ItemHorizontalPadding.toPx()).roundToInt()
+            val slotInnerWidth = (expandedStep - ItemHorizontalPadding.toPx() * 2).roundToInt()
+            layoutMetrics.maxLabelWidthPx = minOf(nonOverlappingWidth, slotInnerWidth).coerceAtLeast(0)
+
+            val currentWidth = lerp(compactWidth.toFloat(), expandedWidth.toFloat(), progress)
+                .roundToInt()
+                .coerceIn(constraints.minWidth.coerceAtLeast(1), constraints.maxWidth)
+            val currentHeight = lerp(compactHeight.toFloat(), expandedHeight.toFloat(), progress)
+                .roundToInt()
+                .coerceAtLeast(1)
+            val placeable = measurable.measure(Constraints.fixed(currentWidth, currentHeight))
+            layout(compactWidth, compactHeight) {
+                placeable.placeRelative(
+                    x = (compactWidth - placeable.width) / 2,
+                    y = compactHeight - placeable.height,
+                )
+            }
+        }
     }
     Box(
         modifier = modifier.then(edgeModifier),
@@ -246,36 +343,58 @@ internal fun PillNavigationBar(
                 .dropShadow(CircleShape, PillShadow)
                 .clip(CircleShape)
                 .then(containerModifier)
-                .padding(BarInset)
+                .animatedBarInset { expansion.value }
                 .redrawWhilePagesMove(pagerState)
-                .drawBehind { drawPath(pill(), indicatorColor) }
+                .drawBehind {
+                    selectedScreen
+                    drawPath(pill(), indicatorColor)
+                }
                 // Touch drives the pill directly, taken in the Initial pass so the items'
                 // selectable (kept for accessibility and keys) never sees it.
                 .pointerInput(items.size, layoutDirection, vertical) {
                     // The touch's coordinate along the items.
                     fun Offset.along(): Float = if (vertical) y else x
-                    fun positionAt(x: Float): Float {
-                        if (vertical) {
-                            return (x / (size.height / items.size) - 0.5f).coerceIn(0f, items.lastIndex.toFloat())
-                        }
-                        val ltrX = if (layoutDirection == LayoutDirection.Rtl) size.width - x else x
-                        return (ltrX / (size.width / items.size) - 0.5f).coerceIn(0f, items.lastIndex.toFloat())
-                    }
-                    fun follow(x: Float) {
-                        scope.launch { indicator.animateTo(positionAt(x), FollowSpec) }
-                    }
+                    fun innerLength(): Float = (if (vertical) size.height else size.width).toFloat()
                     // The nudge's graphicsLayer sits above this, so positions arrive shifted
                     // by it; adding it back keeps the drag from feeding on its own nudge.
-                    val layerLength = (if (vertical) size.height else size.width) + BarInset.toPx() * 2
-                    fun unNudged(x: Float) = x + nudgeOffset(nudge.value, layerLength)
+                    // Expressing the coordinate relative to the capsule's center along its item
+                    // axis also makes it invariant while the capsule expands/collapses
+                    // symmetrically under a stationary finger.
+                    fun unNudgedCenterOffset(rawAlong: Float): Float {
+                        val length = innerLength()
+                        val insetPx = lerp(
+                            CompactBarInset.toPx(),
+                            ExpandedBarInset.toPx(),
+                            expansion.value.coerceIn(0f, 1f),
+                        )
+                        val layerLength = length + insetPx * 2f
+                        return rawAlong - length / 2f + nudgeOffset(nudge.value, layerLength)
+                    }
+                    fun positionAt(centerOffset: Float): Float {
+                        val length = innerLength().coerceAtLeast(1f)
+                        val xInCapsule = centerOffset + length / 2f
+                        val coord = if (!vertical && layoutDirection == LayoutDirection.Rtl) {
+                            length - xInCapsule
+                        } else {
+                            xInCapsule
+                        }
+                        val overlap = overlapFraction()
+                        val divisor = 1f + (items.size - 1) * (1f - overlap)
+                        val pillLength = length / divisor
+                        val step = if (items.size > 1) (length - pillLength) / (items.size - 1) else return 0f
+                        return ((coord - pillLength / 2f) / step).coerceIn(0f, items.lastIndex.toFloat())
+                    }
+                    fun follow(centerOffset: Float) {
+                        scope.launch { indicator.animateTo(positionAt(centerOffset), FollowSpec) }
+                    }
                     awaitEachGesture {
                         val down = awaitFirstDown(pass = PointerEventPass.Initial)
                         down.consume()
                         following = false
-                        val downX = unNudged(down.position.along())
+                        val downOffset = unNudgedCenterOffset(down.position.along())
                         // A touch picks the tab under it, so the pill goes to that tab, not
                         // to the finger; only a drag past the slop has it follow the finger.
-                        val downSlot = positionAt(downX).roundToInt().toFloat()
+                        val downSlot = positionAt(downOffset).roundToInt().toFloat()
                         if (currentAskBeforeSwitching) {
                             // Asked on the touch, the pill held where it is; the rest of the
                             // gesture, now under the question, does nothing.
@@ -287,9 +406,22 @@ internal fun PillNavigationBar(
                             return@awaitEachGesture
                         }
                         scope.launch { indicator.animateTo(downSlot, settleSpec) }
-                        var lastX = downX
+                        var expanded = false
+                        fun expandBar(withHaptic: Boolean) {
+                            if (expanded) return
+                            expanded = true
+                            if (withHaptic) {
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                            scope.launch { expansion.animateTo(1f, ExpandSpec) }
+                        }
+                        val holdJob = scope.launch {
+                            delay(HoldExpandDelayMs)
+                            expandBar(withHaptic = true)
+                        }
+                        var lastOffset = downOffset
                         var dragging = false
-                        var dragStartX = 0f
+                        var dragStartOffset = 0f
                         var released = false
                         try {
                             while (true) {
@@ -298,30 +430,36 @@ internal fun PillNavigationBar(
                                 if (change == null || change.isConsumed) break
                                 change.consume()
                                 // The lift too: a quick drag can cross into the next tab with it.
-                                lastX = unNudged(change.position.along())
+                                lastOffset = unNudgedCenterOffset(change.position.along())
                                 if (!change.pressed) {
                                     released = true
                                     break
                                 }
-                                if (!dragging && abs(lastX - downX) > viewConfiguration.touchSlop) {
+                                if (!dragging && abs(lastOffset - downOffset) > viewConfiguration.touchSlop) {
                                     dragging = true
-                                    dragStartX = lastX
+                                    dragStartOffset = lastOffset
+                                    holdJob.cancel()
+                                    expandBar(withHaptic = false)
                                 }
                                 if (dragging) {
-                                    follow(lastX)
-                                    val travel = lastX - dragStartX
+                                    follow(lastOffset)
+                                    val travel = lastOffset - dragStartOffset
                                     scope.launch { nudge.snapTo(travel) }
                                 }
                             }
                         } finally {
                             // Also when the gesture is cancelled mid-drag (pointerInput restart).
+                            holdJob.cancel()
                             scope.launch { nudge.animateTo(0f, NudgeReleaseSpec) }
+                            if (expanded || expansion.value != 0f || expansion.isRunning) {
+                                scope.launch { expansion.animateTo(0f, CollapseSpec) }
+                            }
                         }
                         // From the touch itself: the pill's animation may not have caught up.
-                        val target = if (dragging) positionAt(lastX).roundToInt() else downSlot.toInt()
-                        // Dragged back to the selected tab, wherever the drag began: a switch
-                        // called off, not a tap on the selected tab, which scrolls it to the top.
-                        val cancelled = dragging && target == currentSelectedIndex
+                        val target = if (dragging) positionAt(lastOffset).roundToInt() else downSlot.toInt()
+                        // Dragged back to the selected tab, or held on it just to peek at the
+                        // labels: called off, not a tap on the selected tab (which scrolls to top).
+                        val cancelled = (dragging || expanded) && target == currentSelectedIndex
                         if (released && !cancelled) {
                             scope.launch {
                                 indicator.animateTo(target.toFloat(), settleSpec)
@@ -338,8 +476,9 @@ internal fun PillNavigationBar(
             // The tabs themselves, with their selection and clicks; outlined, outside the pill.
             PillNavigationBarItems(
                 vertical = vertical,
+                overlapFractionProvider = { overlapFraction() },
                 modifier = Modifier
-                    .then(if (vertical) Modifier else Modifier.fillMaxWidth())
+                    .fillMaxSize()
                     .drawWithContent {
                         clipPath(pill(), ClipOp.Difference) { this@drawWithContent.drawContent() }
                     }
@@ -349,7 +488,8 @@ internal fun PillNavigationBar(
                     PillNavigationBarItem(
                         item = item,
                         filled = false,
-                        showLabel = !vertical,
+                        expansionProvider = { expansion.value },
+                        layoutMetrics = layoutMetrics,
                         modifier = itemModifier,
                         selected = item.screen == selectedScreen,
                         onClick = { onItemClick(item.screen) },
@@ -359,6 +499,7 @@ internal fun PillNavigationBar(
             // The same items filled, shown only under the pill.
             PillNavigationBarItems(
                 vertical = vertical,
+                overlapFractionProvider = { overlapFraction() },
                 modifier = Modifier
                     .matchParentSize()
                     .clearAndSetSemantics { }
@@ -367,35 +508,171 @@ internal fun PillNavigationBar(
                     },
             ) { itemModifier ->
                 items.forEach { item ->
-                    PillNavigationBarItem(item = item, filled = true, showLabel = !vertical, modifier = itemModifier)
+                    PillNavigationBarItem(
+                        item = item,
+                        filled = true,
+                        expansionProvider = { expansion.value },
+                        layoutMetrics = layoutMetrics,
+                        modifier = itemModifier,
+                    )
                 }
             }
         }
     }
 }
 
-// One layer's items in a row, or stacked when [vertical], each laid out by the modifier
-// [content] is handed.
-@Composable
-private fun PillNavigationBarItems(
-    vertical: Boolean,
-    modifier: Modifier,
-    content: @Composable (itemModifier: Modifier) -> Unit,
-) {
-    if (vertical) {
-        Column(modifier) { content(Modifier.size(VerticalItemSize)) }
-    } else {
-        Row(modifier) { content(Modifier.weight(1f).fillMaxHeight()) }
+// Holds the expanded slot width and safe non-overlapping label width computed during the capsule's
+// measure pass so each item measures its label at final width without ellipsis popping or clipping
+// into an adjacent tab's overlapping pill.
+private class PillLayoutMetrics {
+    var expandedSlotWidthPx: Int = 0
+    var maxLabelWidthPx: Int = 0
+}
+
+// Animates the capsule's inner inset from CompactBarInset to ExpandedBarInset during the layout
+// pass (no recompositions), while reporting the expanded inset for intrinsic sizing.
+private fun Modifier.animatedBarInset(progressProvider: () -> Float): Modifier =
+    this then AnimatedBarInsetElement(progressProvider)
+
+private class AnimatedBarInsetElement(
+    private val progressProvider: () -> Float,
+) : ModifierNodeElement<AnimatedBarInsetNode>() {
+    override fun create(): AnimatedBarInsetNode = AnimatedBarInsetNode(progressProvider)
+    override fun update(node: AnimatedBarInsetNode) {
+        node.progressProvider = progressProvider
+        node.invalidateMeasurement()
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "animatedBarInset"
+    }
+    override fun equals(other: Any?): Boolean =
+        other is AnimatedBarInsetElement && progressProvider === other.progressProvider
+    override fun hashCode(): Int = progressProvider.hashCode()
+}
+
+private class AnimatedBarInsetNode(
+    var progressProvider: () -> Float,
+) : Modifier.Node(), LayoutModifierNode {
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val pad = lerp(
+            CompactBarInset.toPx(),
+            ExpandedBarInset.toPx(),
+            progressProvider().coerceIn(0f, 1f),
+        ).roundToInt()
+        val inset = pad * 2
+        val placeable = measurable.measure(constraints.offset(-inset, -inset))
+        return layout(
+            width = constraints.constrainWidth(placeable.width + inset),
+            height = constraints.constrainHeight(placeable.height + inset),
+        ) {
+            placeable.place(pad, pad)
+        }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(
+        measurable: IntrinsicMeasurable,
+        width: Int,
+    ): Int {
+        val inset = ExpandedBarInset.roundToPx() * 2
+        return measurable.minIntrinsicHeight((width - inset).coerceAtLeast(0)) + inset
+    }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(
+        measurable: IntrinsicMeasurable,
+        width: Int,
+    ): Int {
+        val inset = ExpandedBarInset.roundToPx() * 2
+        return measurable.maxIntrinsicHeight((width - inset).coerceAtLeast(0)) + inset
     }
 }
 
-// One item of either layer; only the outlined layer's items take [onClick]. Without its
-// label, the item names its tab through its icon.
+// One layer's items laid out along the bar axis, allowing adjacent selection-pill slots to overlap
+// by [overlapFractionProvider] so icons stay tightly grouped while the selection pill stays wide
+// (horizontally) or tall enough to remain concentric with the circular ends (vertically).
+@Composable
+private fun PillNavigationBarItems(
+    vertical: Boolean,
+    overlapFractionProvider: () -> Float,
+    modifier: Modifier,
+    content: @Composable (itemModifier: Modifier) -> Unit,
+) {
+    val measurePolicy = remember(vertical, overlapFractionProvider) {
+        object : MeasurePolicy {
+            override fun MeasureScope.measure(
+                measurables: List<Measurable>,
+                constraints: Constraints,
+            ): MeasureResult {
+                val width = constraints.maxWidth
+                val height = constraints.maxHeight
+                val count = measurables.size
+                if (count == 0) return layout(width, height) {}
+                val overlap = overlapFractionProvider()
+                val divisor = 1f + (count - 1) * (1f - overlap)
+                if (vertical) {
+                    val pillHeight = height / divisor
+                    val step = if (count > 1) (height - pillHeight) / (count - 1) else 0f
+                    val itemConstraints = Constraints.fixed(width, pillHeight.roundToInt().coerceAtLeast(1))
+                    val placeables = measurables.map { it.measure(itemConstraints) }
+                    return layout(width, height) {
+                        placeables.forEachIndexed { index, placeable ->
+                            placeable.placeRelative(x = 0, y = (index * step).roundToInt())
+                        }
+                    }
+                }
+                val pillWidth = width / divisor
+                val step = if (count > 1) (width - pillWidth) / (count - 1) else 0f
+                val itemConstraints = Constraints.fixed(pillWidth.roundToInt().coerceAtLeast(1), height)
+                val placeables = measurables.map { it.measure(itemConstraints) }
+                return layout(width, height) {
+                    placeables.forEachIndexed { index, placeable ->
+                        placeable.placeRelative(x = (index * step).roundToInt(), y = 0)
+                    }
+                }
+            }
+
+            override fun IntrinsicMeasureScope.minIntrinsicHeight(
+                measurables: List<IntrinsicMeasurable>,
+                width: Int,
+            ): Int {
+                if (measurables.isEmpty()) return 0
+                if (vertical) {
+                    // Each vertical expanded pill must be at least as tall as its width so its
+                    // rounded corners stay concentric with the outer CircleShape capsule ends.
+                    val itemMinH = measurables.maxOf { it.minIntrinsicHeight(width) }
+                    val pillHeight = if (width == Constraints.Infinity) itemMinH else maxOf(itemMinH, width)
+                    val divisor = 1f + (measurables.size - 1) * (1f - ExpandedVerticalOverlapFraction)
+                    return (pillHeight * divisor).roundToInt()
+                }
+                val slotWidth = if (width == Constraints.Infinity) {
+                    Constraints.Infinity
+                } else {
+                    val divisor = 1f + (measurables.size - 1) * (1f - ExpandedHorizontalOverlapFraction)
+                    (width / divisor).roundToInt().coerceAtLeast(0)
+                }
+                return measurables.maxOf { it.minIntrinsicHeight(slotWidth) }
+            }
+        }
+    }
+    Layout(
+        content = { content(Modifier) },
+        modifier = modifier,
+        measurePolicy = measurePolicy,
+    )
+}
+
+// One item of either layer; only the outlined layer's items take [onClick]. The label stays
+// composed (so semantics and accessibility always know the tab's name) while fading in smoothly
+// as [expansionProvider] goes from 0f (compact) to 1f (expanded); the icon stays at full size and
+// glides upward to make room for it.
 @Composable
 private fun PillNavigationBarItem(
     item: NavigationItemContent,
     filled: Boolean,
-    showLabel: Boolean,
+    expansionProvider: () -> Float,
+    layoutMetrics: PillLayoutMetrics,
     modifier: Modifier,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
@@ -405,34 +682,81 @@ private fun PillNavigationBarItem(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Column(
-        modifier = modifier
-            .heightIn(min = 56.dp)
-            .then(
-                if (onClick == null) {
-                    Modifier
-                } else {
-                    Modifier.selectable(
-                        selected = selected,
-                        interactionSource = null,
-                        indication = null,
-                        role = Role.Tab,
-                        onClick = onClick,
-                    )
-                }
-            )
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val label = stringResource(item.screen.label)
-        Icon(
-            painter = painterResource(if (filled) item.icon else item.iconAlt),
-            contentDescription = if (showLabel) null else label,
-            tint = contentColor,
-            modifier = Modifier.size(24.dp),
+    val selectableModifier = if (onClick == null) {
+        Modifier
+    } else {
+        Modifier.selectable(
+            selected = selected,
+            interactionSource = null,
+            indication = null,
+            role = Role.Tab,
+            onClick = onClick,
         )
-        if (showLabel) {
+    }
+    val label = stringResource(item.screen.label)
+    val measurePolicy = remember(layoutMetrics) {
+        object : MeasurePolicy {
+            override fun MeasureScope.measure(
+                measurables: List<Measurable>,
+                constraints: Constraints,
+            ): MeasureResult {
+                val width = constraints.maxWidth
+                val height = constraints.maxHeight
+                val iconPlaceable = measurables[0].measure(Constraints())
+                val labelMeasurable = measurables[1]
+                val horizontalPad = ItemHorizontalPadding.roundToPx()
+                val expandedSlotWidth = layoutMetrics.expandedSlotWidthPx.coerceAtLeast(width)
+                val maxLabelWidth = layoutMetrics.maxLabelWidthPx
+                    .takeIf { it > 0 }
+                    ?: (expandedSlotWidth - horizontalPad * 2).coerceAtLeast(0)
+                val labelPlaceable = labelMeasurable.measure(
+                    Constraints(maxWidth = maxLabelWidth)
+                )
+                val gap = ItemLabelGap.roundToPx()
+                return layout(width, height) {
+                    val progress = expansionProvider().coerceIn(0f, 1f)
+                    val totalContentHeight = iconPlaceable.height + (gap + labelPlaceable.height) * progress
+                    val iconY = ((height - totalContentHeight) / 2f).roundToInt()
+                    iconPlaceable.placeRelative(
+                        x = (width - iconPlaceable.width) / 2,
+                        y = iconY,
+                    )
+                    // Stagger the label reveal so it fades in once the capsule has opened space
+                    // below the icon, and fades out before the capsule finishes shrinking shut.
+                    val labelProgress = ((progress - 0.25f) / 0.65f).coerceIn(0f, 1f)
+                    val widthRatio = (width.toFloat() / expandedSlotWidth.coerceAtLeast(1)).coerceIn(0.75f, 1f)
+                    val labelScale = minOf(lerp(0.88f, 1f, labelProgress), widthRatio)
+                    labelPlaceable.placeWithLayer(
+                        x = (width - labelPlaceable.width) / 2,
+                        y = iconY + iconPlaceable.height + gap,
+                    ) {
+                        alpha = labelProgress
+                        scaleX = labelScale
+                        scaleY = labelScale
+                    }
+                }
+            }
+
+            override fun IntrinsicMeasureScope.minIntrinsicHeight(
+                measurables: List<IntrinsicMeasurable>,
+                width: Int,
+            ): Int {
+                val iconHeight = measurables[0].minIntrinsicHeight(width)
+                val labelHeight = measurables[1].minIntrinsicHeight(width)
+                val verticalPadding = ExpandedVerticalPadding.roundToPx() * 2
+                val contentHeight = iconHeight + ItemLabelGap.roundToPx() + labelHeight + verticalPadding
+                return maxOf(ExpandedMinItemHeight.roundToPx(), contentHeight)
+            }
+        }
+    }
+    Layout(
+        content = {
+            Icon(
+                painter = painterResource(if (filled) item.icon else item.iconAlt),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(IconSize),
+            )
             Text(
                 text = label,
                 color = contentColor,
@@ -440,21 +764,52 @@ private fun PillNavigationBarItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
+        },
+        modifier = modifier.then(selectableModifier),
+        measurePolicy = measurePolicy,
+    )
 }
 
-// Width to height of each item and so of the pill, kept unless the side paddings squeeze it.
-private const val PillAspectRatio = 1.5f
+// Capsule inner inset: 5dp collapsed (Roomy Pill) -> 4dp expanded (48dp+ Touch Targets).
+private val CompactBarInset = 5.dp
+private val ExpandedBarInset = 4.dp
 
-// Each item of the upright pill, square.
-private val VerticalItemSize = 56.dp
+private val IconSize = 26.dp
 
-// Between the capsule's edge and the items, all around.
-private val BarInset = 4.dp
+// Compact (resting, icon-only) horizontal sizing (Roomy Pill: 60dp outer capsule, 65x50dp items).
+private val CompactItemHeight = 50.dp
+private const val CompactPillAspectRatio = 1.30f
+private const val CompactHorizontalOverlapFraction = 0f
 
-// The upright pill's width, edge to edge.
-internal val VerticalPillNavigationBarWidth = VerticalItemSize + BarInset * 2
+// Expanded (held/dragged, icon + label) sizing (48dp+ Touch Targets: 66dp outer capsule, 87x58dp
+// selection pill) with 16% overlap between adjacent pill slots so icons stay tightly grouped
+// (~73dp pitch, ~314dp capsule width for 4 tabs).
+private val ExpandedMinItemHeight = 58.dp
+private const val ExpandedPillAspectRatio = 1.50f
+private const val ExpandedHorizontalOverlapFraction = 0.16f
+
+// Upright (side) pill compact (Roomy Pill: 62dp outer width, 52x54dp concentric pill) and
+// expanded (48dp+: 76dp outer width, 68x68dp concentric pill with 12% vertical overlap so
+// item pitch stays ~60dp).
+private val VerticalCompactItemWidth = 52.dp
+private val VerticalCompactItemHeight = 54.dp
+private val VerticalExpandedItemWidth = 68.dp
+private const val CompactVerticalOverlapFraction = 0f
+private const val ExpandedVerticalOverlapFraction = 0.12f
+
+private val ItemHorizontalPadding = 4.dp
+private val ExpandedVerticalPadding = 6.dp
+private val ItemLabelGap = 2.dp
+
+// The upright pill's resting width, edge to edge.
+internal val VerticalPillNavigationBarWidth = VerticalCompactItemWidth + CompactBarInset * 2
+
+// Hold duration and asymmetric springs matched to iOS 27.2 (iPhone Duo) _UITabBarAnimationSettings:
+// minimumPressDuration = 0.22s, response = 0.4s (stiffness = (2*pi / 0.4)^2 ~= 246.74),
+// dampingRatio = 0.5 on expand (lively pop) and 0.75 on collapse (crisp settle).
+private const val HoldExpandDelayMs = 220L
+private val ExpandSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 246.74f)
+private val CollapseSpec = spring<Float>(dampingRatio = 0.75f, stiffness = 246.74f)
 
 // Stiff enough that the pill reads as stuck to the finger, with a frame or two of give.
 private val FollowSpec = spring<Float>(stiffness = Spring.StiffnessMedium)
