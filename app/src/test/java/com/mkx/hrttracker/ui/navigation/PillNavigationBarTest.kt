@@ -82,49 +82,47 @@ class PillNavigationBarTest {
     }
 
     @Test
-    fun tapAndHoldExpandsPillWithoutChangingPageInsetAndCollapsesOnRelease() {
+    fun horizontalPillStaysExpandedAtRestAndOnHold() {
         setBar()
-        val firstTab = composeRule.onAllNodes(hasClickAction())[0]
+        val tabs = composeRule.onAllNodes(hasClickAction())
+        val firstTab = tabs[0]
         val restingBounds = firstTab.getBoundsInRoot()
+        val secondRestingBounds = tabs[1].getBoundsInRoot()
         val restingInset = recordedInsets.last()
+
+        assertTrue(
+            "expected horizontal item height to be expanded at rest (>= 58dp): height=${restingBounds.height}",
+            restingBounds.height >= 57.5.dp,
+        )
+        assertTrue(
+            "expected adjacent horizontal pill slots to overlap at rest: tab0.right=${restingBounds.right}, tab1.left=${secondRestingBounds.left}",
+            restingBounds.right > secondRestingBounds.left + 8.dp,
+        )
 
         composeRule.mainClock.autoAdvance = false
         firstTab.performTouchInput { down(center) }
         composeRule.mainClock.advanceTimeBy(1200L)
         composeRule.waitForIdle()
 
-        val expandedBounds = firstTab.getBoundsInRoot()
-        val secondExpandedBounds = composeRule.onAllNodes(hasClickAction())[1].getBoundsInRoot()
-        assertTrue(
-            "expected item height to expand on hold: resting=${restingBounds.height}, expanded=${expandedBounds.height}",
-            expandedBounds.height > restingBounds.height + 6.dp,
-        )
-        assertTrue(
-            "expected item width to expand on hold: resting=${restingBounds.width}, expanded=${expandedBounds.width}",
-            expandedBounds.width > restingBounds.width + 10.dp,
-        )
-        assertTrue(
-            "expected adjacent expanded horizontal pill slots to overlap: tab0.right=${expandedBounds.right}, tab1.left=${secondExpandedBounds.left}",
-            expandedBounds.right > secondExpandedBounds.left + 8.dp,
-        )
+        val heldBounds = firstTab.getBoundsInRoot()
+        assertEquals(restingBounds.height.value, heldBounds.height.value, 0.5f)
+        assertEquals(restingBounds.width.value, heldBounds.width.value, 0.5f)
         assertEquals(
-            "expanding the pill must not reflow LocalAppContentBottomInset",
+            "holding the horizontal pill must not reflow LocalAppContentBottomInset",
             setOf(restingInset),
             recordedInsets.toSet(),
         )
 
-        // Holding on the currently selected tab to peek labels cancels cleanly on release.
+        // Because the horizontal bar does not collapse/peek, releasing without dragging still
+        // triggers a normal tap on the selected tab.
         firstTab.performTouchInput { up() }
-        composeRule.mainClock.advanceTimeBy(1200L)
+        composeRule.mainClock.advanceTimeBy(600L)
         composeRule.waitForIdle()
 
-        val collapsedBounds = firstTab.getBoundsInRoot()
-        assertEquals(restingBounds.height.value, collapsedBounds.height.value, 0.5f)
-        assertEquals(restingBounds.width.value, collapsedBounds.width.value, 0.5f)
-        assertTrue(
-            "peeking labels on the selected tab should not trigger onItemClick: $clickedScreens",
-            clickedScreens.isEmpty(),
-        )
+        val releasedBounds = firstTab.getBoundsInRoot()
+        assertEquals(restingBounds.height.value, releasedBounds.height.value, 0.5f)
+        assertEquals(restingBounds.width.value, releasedBounds.width.value, 0.5f)
+        assertEquals(listOf(Screen.Main), clickedScreens)
     }
 
     @Test

@@ -100,25 +100,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The floating navigation bar: a compact icon-only capsule (along the bottom edge, or upright
- * along the start edge when [vertical]), its items sharing the span evenly, with a selection pill
- * covering the selected item. At rest the labels stay hidden and items sit at compact dimensions
- * ([CompactItemHeight] horizontally, [VerticalCompactItemWidth] × [VerticalCompactItemHeight]
- * vertically).
+ * The floating navigation bar: an expanded capsule along the bottom edge (icons + labels always
+ * visible), or a compact icon-only capsule upright along the start edge when [vertical], its items
+ * sharing the span evenly with a selection pill covering the selected item.
  *
- * On touch-and-hold (past [HoldExpandDelayMs]) or when dragging across items, the capsule blooms
- * open on an asymmetric spring (bouncy [ExpandSpec] open, damped [CollapseSpec] close, tuned after
- * iOS's iPhone Duo floating platter), grows to full size ([ExpandedMinItemHeight] or taller with
- * font scale), and fades in each tab's label while the icons stay crisp at full size and glide
- * upward. The outer layout always reports the compact resting size so the page behind it never
- * reflows, anchoring the expanding capsule to the bottom-center (horizontal) or start-center
- * (vertical).
+ * When [vertical], labels stay hidden at rest and items sit at compact dimensions
+ * ([VerticalCompactItemWidth] × [VerticalCompactItemHeight]). On touch-and-hold (past
+ * [HoldExpandDelayMs]) or when dragging across items, the upright capsule blooms open on an
+ * asymmetric spring (bouncy [ExpandSpec] open, damped [CollapseSpec] close, tuned after iOS's
+ * iPhone Duo floating platter), grows to full size ([VerticalExpandedItemWidth]), and fades in
+ * each tab's label while the icons stay crisp at full size and glide upward. Its outer layout
+ * always reports the compact resting size so the page behind it never reflows, anchoring the
+ * expanding capsule to the start-center.
  *
  * On touch down the pill slides to the item under the finger, follows the finger once it drags,
- * and on release settles on the nearest item and selects it (holding on the already-selected tab
- * to peek at the labels cancels cleanly on release instead of scrolling to top). While the user
- * swipes [pagerState], as reported to [pagerDragInteractions] (the pager's own interactions see no
- * drags with pagerSwipe), the pill tracks the pages.
+ * and on release settles on the nearest item and selects it (when [vertical], holding on the
+ * already-selected tab to peek at the labels cancels cleanly on release instead of scrolling to
+ * top). While the user swipes [pagerState], as reported to [pagerDragInteractions] (the pager's
+ * own interactions see no drags with pagerSwipe), the pill tracks the pages.
  *
  * The items are drawn twice: outlined everywhere but under the pill, and filled only under it.
  * The pill is the mask between the two, so while it slides, every item it passes reads as
@@ -150,8 +149,10 @@ internal fun PillNavigationBar(
     val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val indicator = remember { Animatable(selectedIndex.toFloat()) }
     LaunchedEffect(selectedIndex) { indicator.animateTo(selectedIndex.toFloat(), settleSpec) }
-    // 0f at rest (compact, icon-only) -> 1f while held or dragged (expanded, labels visible).
-    val expansion = remember { Animatable(0f) }
+    // Only the upright (vertical) bar collapses to icon-only at rest; the horizontal bottom bar
+    // stays expanded (1f) so its labels are always visible.
+    val collapsible = vertical
+    val expansion = remember(collapsible) { Animatable(if (collapsible) 0f else 1f) }
     val layoutMetrics = remember { PillLayoutMetrics() }
     val haptic = LocalHapticFeedback.current
     // From a swipe's start until the pages settle or the pill is touched; a scroll the pill
@@ -197,11 +198,10 @@ internal fun PillNavigationBar(
         .background(containerColor)
         .then(if (LocalHazeBlurEnabled.current && hazeState != null) Modifier.hazeChrome(hazeState, style = blurStyle) else Modifier)
     fun overlapFraction(): Float {
-        val t = expansion.value.coerceIn(0f, 1f)
         return if (vertical) {
-            lerp(CompactVerticalOverlapFraction, ExpandedVerticalOverlapFraction, t)
+            lerp(CompactVerticalOverlapFraction, ExpandedVerticalOverlapFraction, expansion.value.coerceIn(0f, 1f))
         } else {
-            lerp(CompactHorizontalOverlapFraction, ExpandedHorizontalOverlapFraction, t)
+            ExpandedHorizontalOverlapFraction
         }
     }
     // Rebuilt at draw time from the animated position, so the slide only redraws.
@@ -247,10 +247,10 @@ internal fun PillNavigationBar(
             )
             .padding(horizontal = pagePadding)
     }
-    // Reports the compact resting size to BottomBarOverPage / EdgeToEdgeNavigationSuiteScaffold
-    // so expanding on hold never reflows the page behind it, while measuring and placing the
-    // capsule at its animated size anchored to the bottom-center (horizontal) or start-center
-    // (vertical).
+    // When vertical (collapsible), reports the compact resting size to EdgeToEdgeNavigationSuiteScaffold
+    // so expanding on hold never reflows the page behind it, anchoring the expanding capsule to
+    // the start-center. Horizontally, the bar stays expanded and reports its full size to
+    // BottomBarOverPage.
     val sizeModifier = Modifier.layout { measurable, constraints ->
         val compactInset = CompactBarInset.roundToPx() * 2
         val expandedInset = ExpandedBarInset.roundToPx() * 2
@@ -282,15 +282,10 @@ internal fun PillNavigationBar(
                 )
             }
         } else {
-            val compactItemHeight = CompactItemHeight.roundToPx()
-            val compactHeight = compactItemHeight + compactInset
-            val compactDivisor = 1f + (items.size - 1) * (1f - CompactHorizontalOverlapFraction)
-            val compactPillWidth = compactItemHeight * CompactPillAspectRatio
-            val compactWidth = (compactPillWidth * compactDivisor + compactInset)
-                .roundToInt()
-                .coerceIn(constraints.minWidth, constraints.maxWidth)
-
-            val expandedHeight = maxOf(compactHeight, measurable.minIntrinsicHeight(constraints.maxWidth))
+            val expandedHeight = maxOf(
+                ExpandedMinItemHeight.roundToPx() + expandedInset,
+                measurable.minIntrinsicHeight(constraints.maxWidth),
+            )
             val expandedItemHeight = expandedHeight - expandedInset
             val expandedDivisor = 1f + (items.size - 1) * (1f - ExpandedHorizontalOverlapFraction)
             val expandedDesiredPillWidth = expandedItemHeight * ExpandedPillAspectRatio
@@ -307,18 +302,9 @@ internal fun PillNavigationBar(
             val slotInnerWidth = (expandedStep - ItemHorizontalPadding.toPx() * 2).roundToInt()
             layoutMetrics.maxLabelWidthPx = minOf(nonOverlappingWidth, slotInnerWidth).coerceAtLeast(0)
 
-            val currentWidth = lerp(compactWidth.toFloat(), expandedWidth.toFloat(), progress)
-                .roundToInt()
-                .coerceIn(constraints.minWidth.coerceAtLeast(1), constraints.maxWidth)
-            val currentHeight = lerp(compactHeight.toFloat(), expandedHeight.toFloat(), progress)
-                .roundToInt()
-                .coerceAtLeast(1)
-            val placeable = measurable.measure(Constraints.fixed(currentWidth, currentHeight))
-            layout(compactWidth, compactHeight) {
-                placeable.placeRelative(
-                    x = (compactWidth - placeable.width) / 2,
-                    y = compactHeight - placeable.height,
-                )
+            val placeable = measurable.measure(Constraints.fixed(expandedWidth, expandedHeight))
+            layout(expandedWidth, expandedHeight) {
+                placeable.placeRelative(0, 0)
             }
         }
     }
@@ -408,16 +394,20 @@ internal fun PillNavigationBar(
                         scope.launch { indicator.animateTo(downSlot, settleSpec) }
                         var expanded = false
                         fun expandBar(withHaptic: Boolean) {
-                            if (expanded) return
+                            if (!collapsible || expanded) return
                             expanded = true
                             if (withHaptic) {
                                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             }
                             scope.launch { expansion.animateTo(1f, ExpandSpec) }
                         }
-                        val holdJob = scope.launch {
-                            delay(HoldExpandDelayMs)
-                            expandBar(withHaptic = true)
+                        val holdJob = if (collapsible) {
+                            scope.launch {
+                                delay(HoldExpandDelayMs)
+                                expandBar(withHaptic = true)
+                            }
+                        } else {
+                            null
                         }
                         var lastOffset = downOffset
                         var dragging = false
@@ -438,7 +428,7 @@ internal fun PillNavigationBar(
                                 if (!dragging && abs(lastOffset - downOffset) > viewConfiguration.touchSlop) {
                                     dragging = true
                                     dragStartOffset = lastOffset
-                                    holdJob.cancel()
+                                    holdJob?.cancel()
                                     expandBar(withHaptic = false)
                                 }
                                 if (dragging) {
@@ -449,9 +439,9 @@ internal fun PillNavigationBar(
                             }
                         } finally {
                             // Also when the gesture is cancelled mid-drag (pointerInput restart).
-                            holdJob.cancel()
+                            holdJob?.cancel()
                             scope.launch { nudge.animateTo(0f, NudgeReleaseSpec) }
-                            if (expanded || expansion.value != 0f || expansion.isRunning) {
+                            if (collapsible && (expanded || expansion.value != 0f || expansion.isRunning)) {
                                 scope.launch { expansion.animateTo(0f, CollapseSpec) }
                             }
                         }
@@ -770,20 +760,15 @@ private fun PillNavigationBarItem(
     )
 }
 
-// Capsule inner inset: 5dp collapsed (Roomy Pill) -> 4dp expanded (48dp+ Touch Targets).
+// Capsule inner inset: 5dp collapsed (vertical Roomy Pill) -> 4dp expanded (48dp+ Touch Targets).
 private val CompactBarInset = 5.dp
 private val ExpandedBarInset = 4.dp
 
 private val IconSize = 26.dp
 
-// Compact (resting, icon-only) horizontal sizing (Roomy Pill: 60dp outer capsule, 65x50dp items).
-private val CompactItemHeight = 50.dp
-private const val CompactPillAspectRatio = 1.30f
-private const val CompactHorizontalOverlapFraction = 0f
-
-// Expanded (held/dragged, icon + label) sizing (48dp+ Touch Targets: 66dp outer capsule, 87x58dp
-// selection pill) with 16% overlap between adjacent pill slots so icons stay tightly grouped
-// (~73dp pitch, ~314dp capsule width for 4 tabs).
+// Horizontal (always expanded, icon + label) sizing (48dp+ Touch Targets: 66dp outer capsule,
+// 87x58dp selection pill) with 16% overlap between adjacent pill slots so icons stay tightly
+// grouped (~73dp pitch, ~314dp capsule width for 4 tabs).
 private val ExpandedMinItemHeight = 58.dp
 private const val ExpandedPillAspectRatio = 1.50f
 private const val ExpandedHorizontalOverlapFraction = 0.16f
