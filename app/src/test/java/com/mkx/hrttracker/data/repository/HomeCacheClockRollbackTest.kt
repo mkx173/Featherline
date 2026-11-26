@@ -295,8 +295,15 @@ class HomeCacheClockRollbackTest {
             val repository = rolled.repository
             // Another zone at the same offset, so the local date doesn't move: only the zone tells
             // the cache apart (a westward trip would trip the date rule as well).
-            val offset = zoneId.rules.getOffset(rolled.time.now())
-            TimeZone.setDefault(TimeZone.getTimeZone(offset))
+            val now = rolled.time.now()
+            val offset = zoneId.rules.getOffset(now)
+            val alternate = sequenceOf(TimeZone.getTimeZone(offset))
+                .plus(ZoneId.getAvailableZoneIds().asSequence().map(TimeZone::getTimeZone))
+                .first { candidate ->
+                    val candidateZone = candidate.toZoneId()
+                    candidateZone.id != zoneId.id && candidateZone.rules.getOffset(now) == offset
+                }
+            TimeZone.setDefault(alternate)
             val other = ZoneId.systemDefault().id
             check(other != zoneId.id) { "the same zone: $other" }
             // The same instant, in the new zone. TIME_ZONE_CHANGED: its run fails all four attempts.

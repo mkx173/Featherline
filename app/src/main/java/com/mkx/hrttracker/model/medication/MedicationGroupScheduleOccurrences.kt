@@ -157,6 +157,29 @@ fun MedicationGroup.nextOccurrencesInPlanWindowFrom(
 }
 
 /**
+ * Every occurrence of this schedule from [start] on, in order, with no horizon: it goes from
+ * one dosing medication day straight to the next, however far apart.
+ */
+fun MedicationGroupSchedule.occurrencesFrom(
+    start: LocalDateTime,
+): Sequence<LocalDateTime> {
+    if (times.isEmpty()) {
+        return emptySequence()
+    }
+    val boundary = dayBoundary
+    val orderedTimes = times.sortedBy { time -> boundary.timeOfDayOrder(time) }
+    val firstDay = medicationDay(start, boundary)
+    return dosingDaysFrom(firstDay)
+        .flatMap { day ->
+            orderedTimes.asSequence().map { time ->
+                val date = if (boundary.isPastMidnight(time)) day.plusDays(1) else day
+                LocalDateTime.of(date, time)
+            }
+        }
+        .filter { occurrence -> !occurrence.isBefore(start) }
+}
+
+/**
  * Every occurrence from [start] on, in order, with no horizon: it goes from one dosing
  * medication day straight to the next, however far apart, as for a 13-week depot or a plan
  * that starts next year. It ends at the archive cutoff, so an active plan's never ends.

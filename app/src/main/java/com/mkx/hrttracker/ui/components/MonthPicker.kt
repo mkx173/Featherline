@@ -25,10 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
@@ -183,14 +186,42 @@ internal fun PickerWheel(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val selectedLabel = options.getOrNull(state.index)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .semantics { if (!enabled) disabled() },
+            .then(
+                if (!enabled) {
+                    Modifier.clearAndSetSemantics {
+                        disabled()
+                        if (selectedLabel != null) {
+                            text = AnnotatedString(selectedLabel)
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            ),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Box(modifier = Modifier.alpha(if (enabled) 1f else 0.38f)) {
+        // ponytail: the wheel has no enabled flag; consuming on Initial blocks both fresh
+        // touches and an active drag if enabled flips off mid-gesture.
+        Box(
+            modifier = Modifier
+                .alpha(if (enabled) 1f else 0.38f)
+                .pointerInput(enabled) {
+                    if (!enabled) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                                    .changes
+                                    .forEach { it.consume() }
+                            }
+                        }
+                    }
+                },
+        ) {
             WheelPicker(
                 state = state,
                 modifier = Modifier
@@ -230,18 +261,6 @@ internal fun PickerWheel(
                             .padding(vertical = 8.dp),
                     )
                 }
-            }
-            // ponytail: the wheel has no enabled flag; a cover on top takes its touches while disabled.
-            if (!enabled) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) awaitPointerEvent().changes.forEach { it.consume() }
-                            }
-                        },
-                )
             }
         }
     }

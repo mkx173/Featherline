@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -50,9 +52,9 @@ class ReminderRepeatsPickerTest {
         assertEquals(ReminderRepeats(count = 1, intervalMinutes = 30), confirmed)
     }
 
-    // With repeats Off the interval wheel is disabled: a tap on another interval turns nothing.
+    // With repeats Off the interval wheel is disabled in semantics and ignores taps and drags.
     @Test
-    fun withRepeatsOff_theIntervalWheelIgnoresTaps() {
+    fun withRepeatsOff_theIntervalWheelIsDisabledAndIgnoresTapsAndDrags() {
         var confirmed: ReminderRepeats? = null
         composeRule.setContent {
             ReminderRepeatsPickerDialog(
@@ -62,11 +64,43 @@ class ReminderRepeatsPickerTest {
             )
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(intervalLabel(20)).performClick()
+        composeRule.onNodeWithText(intervalLabel(15)).assertIsNotEnabled()
+        composeRule.onNodeWithText(intervalLabel(20)).assertDoesNotExist()
+
+        composeRule.onNodeWithText(intervalLabel(20), useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(intervalLabel(15)).performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, -height * 0.5f / 10)) }
+            up()
+        }
         composeRule.waitForIdle()
         composeRule.onNodeWithText(confirm).performClick()
 
         assertEquals(ReminderRepeats(count = 0, intervalMinutes = 15), confirmed)
+    }
+
+    // Switching count from Off to 1 re-enables the interval wheel so taps work again.
+    @Test
+    fun switchingCountFromOffToOne_reenablesTheIntervalWheel() {
+        var confirmed: ReminderRepeats? = null
+        composeRule.setContent {
+            ReminderRepeatsPickerDialog(
+                repeats = ReminderRepeats(count = 0, intervalMinutes = 15),
+                onDismiss = {},
+                onConfirm = { confirmed = it },
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(intervalLabel(15)).assertIsNotEnabled()
+
+        composeRule.onNodeWithText("1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(intervalLabel(20)).assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(confirm).performClick()
+
+        assertEquals(ReminderRepeats(count = 1, intervalMinutes = 20), confirmed)
     }
 
     // Reopened on the old value, the count wheel turned to 4, then the earlier save lands: the

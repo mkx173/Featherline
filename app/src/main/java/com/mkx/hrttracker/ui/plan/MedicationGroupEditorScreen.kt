@@ -102,7 +102,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
-import com.mkx.hrttracker.model.medication.nextOccurrencesFrom
+import com.mkx.hrttracker.model.medication.occurrencesFrom
 import com.mkx.hrttracker.reminder.canScheduleExactAlarms
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.reminder.shouldShowNotificationPermissionRecoveryToast
@@ -150,7 +150,6 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @Composable
@@ -1884,10 +1883,14 @@ internal fun buildMedicationGroupEditorUpcomingOccurrences(
     uiState: MedicationGroupEditorUiState,
     start: LocalDateTime
 ): List<LocalDateTime> {
-    return uiState.toEditorSchedule(start).nextOccurrencesFrom(
-        start = maxOf(uiState.scheduleStartAt(start), start),
-        limit = medicationGroupEditorUpcomingOccurrenceLimit(uiState),
-    )
+    val limit = medicationGroupEditorUpcomingOccurrenceLimit(uiState)
+    if (limit <= 0) {
+        return emptyList()
+    }
+    return uiState.toEditorSchedule(start)
+        .occurrencesFrom(start = maxOf(uiState.scheduleStartAt(start), start))
+        .take(limit)
+        .toList()
 }
 
 // The schedule the draft saves, so the form shows the doses the save keeps.
@@ -2183,14 +2186,7 @@ internal fun hasPastScheduleOptionWindow(
 ): Boolean {
     val start = uiState.scheduleStartAt(referenceTime)
     return uiState.toEditorSchedule(referenceTime)
-        .nextOccurrencesFrom(
-            start = start,
-            limit = 1,
-            // Up to now, not the default 90 days: a plan every 91 days or more can
-            // start after one dose and still have its next one in the past.
-            lookaheadDays = ChronoUnit.DAYS.between(start.toLocalDate(), referenceTime.toLocalDate())
-                .coerceAtLeast(0),
-        )
+        .occurrencesFrom(start = start)
         .firstOrNull()
         ?.isBefore(referenceTime) == true
 }

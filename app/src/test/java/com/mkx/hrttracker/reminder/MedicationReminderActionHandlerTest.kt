@@ -534,7 +534,7 @@ class MedicationReminderActionHandlerTest {
             time = LocalTime.of(9, 0),
             medicationKey = MedicationKey.ESTRADIOL,
             medicationCount = 1,
-            archivedAt = Instant.parse("2026-04-20T00:05:00Z"),
+            archivedAt = testInstant(scheduledAt.plusMinutes(5)),
         )
         val slot = group.toReminderSlot(scheduledAt)
         val savedEntries = slot<Collection<MedicationLogEntryInput>>()
@@ -594,7 +594,7 @@ class MedicationReminderActionHandlerTest {
             time = LocalTime.of(9, 0),
             medicationKey = MedicationKey.ESTRADIOL,
             medicationCount = 1,
-            archivedAt = Instant.parse("2026-04-20T00:05:00Z"),
+            archivedAt = testInstant(scheduledAt.plusMinutes(5)),
         )
         val activeGroup = medicationGroup(
             uuid = UUID.fromString("a1b2c3d4-0000-0000-0000-000000000004"),
