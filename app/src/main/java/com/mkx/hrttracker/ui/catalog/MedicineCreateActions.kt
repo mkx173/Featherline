@@ -46,6 +46,7 @@ internal suspend fun createMedicineFromDraft(
                 medicationKey = checkNotNull(request.medicationKey),
                 preparation = request.preparation,
                 now = requestedAt,
+                displayName = request.displayName,
             )
 
             MedicationSelectionKind.CUSTOM -> medicineRepository.findOrCreateForCustom(

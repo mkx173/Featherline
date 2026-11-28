@@ -191,6 +191,23 @@ class MedicineRepositoryTest {
     }
 
     @Test
+    fun findOrCreateForCatalog_storesTheDisplayNameOnANewMedicine() = runTest {
+        val inserted = slot<MedicineEntity>()
+        coEvery { dao.getByIdentityKey("C|ESTRADIOL|PILL|strengthMgPerTablet=2") } returns null
+        coEvery { dao.insert(capture(inserted)) } returns Unit
+
+        val medicine = repository.findOrCreateForCatalog(
+            medicationKey = MedicationKey.ESTRADIOL,
+            preparation = MedicinePreparation.Pill(2.0),
+            now = Instant.ofEpochMilli(500),
+            displayName = "Morning E",
+        )
+
+        assertEquals("Morning E", inserted.captured.displayName)
+        assertEquals("Morning E", medicine.displayName)
+    }
+
+    @Test
     fun findOrCreateForCustom_usesNormalizedIdentityAndStoresNormalizedName() = runTest {
         val now = Instant.ofEpochMilli(500)
         val inserted = slot<MedicineEntity>()

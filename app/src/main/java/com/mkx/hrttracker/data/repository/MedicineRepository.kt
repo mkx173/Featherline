@@ -196,12 +196,15 @@ class MedicineRepository @Inject internal constructor(
         medicationKey: MedicationKey,
         preparation: MedicinePreparation,
         now: Instant = Instant.now(),
+        // The name the create sheet gave it, null for the catalog's own. Only a new medicine takes
+        // it; one found by identity keeps its name, as findOrCreateForCustom's does.
+        displayName: String? = null,
     ): Medicine {
         val medicine = findOrCreate(
             selection = MedicineSelection.Catalog(medicationKey),
             category = medicationKey.category,
             preparation = preparation,
-            displayName = null,
+            displayName = displayName,
             identityKey = MedicineIdentityKey.catalog(medicationKey, preparation),
             // Catalog medicines never expose the picker — their unit is fixed.
             displayDoseUnit = MedicineDisplayDoseUnit.MG,
