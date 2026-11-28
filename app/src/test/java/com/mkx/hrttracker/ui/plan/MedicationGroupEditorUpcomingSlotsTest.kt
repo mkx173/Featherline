@@ -91,6 +91,7 @@ class MedicationGroupEditorUpcomingSlotsTest {
             sinceDate = LocalDate.of(2026, 4, 1),
             weeklyIntervalWeeks = "1",
             weeklyDaysOfWeek = setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY),
+            hasUserCustomizedWeeklyDays = true,
             weeklyTime = LocalTime.of(9, 0),
             medicationDayBoundary = MedicationDayBoundary.Midnight,
         )
@@ -107,6 +108,30 @@ class MedicationGroupEditorUpcomingSlotsTest {
                 LocalDateTime.of(2026, 4, 27, 9, 0)
             ),
             occurrences
+        )
+    }
+
+    @Test
+    fun buildMedicationGroupEditorUpcomingOccurrences_showsDosesMoreThan90DaysApart() {
+        val uiState = MedicationGroupEditorUiState(
+            scheduleType = MedicationGroupScheduleType.DAILY,
+            sinceDate = LocalDate.of(2026, 4, 1),
+            dailyIntervalDays = "91",
+            dailyTimes = listOf(MedicationGroupScheduleTimeUiState(time = LocalTime.of(9, 0))),
+            medicationDayBoundary = MedicationDayBoundary.Midnight,
+        )
+
+        val occurrences = buildMedicationGroupEditorUpcomingOccurrences(
+            uiState = uiState,
+            start = LocalDateTime.of(2026, 4, 2, 9, 0),
+        )
+
+        assertEquals(
+            listOf(
+                LocalDateTime.of(2026, 7, 1, 9, 0),
+                LocalDateTime.of(2026, 9, 30, 9, 0),
+            ),
+            occurrences,
         )
     }
 }

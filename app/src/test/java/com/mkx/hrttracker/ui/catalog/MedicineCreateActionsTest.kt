@@ -99,6 +99,26 @@ class MedicineCreateActionsTest {
     }
 
     @Test
+    fun createMedicineFromDraft_catalogDraftPassesItsTrimmedDisplayName() = runTest {
+        val medicine = testMedicine(key = MedicationKey.ESTRADIOL)
+        coEvery { medicineRepository.findOrCreateForCatalog(any(), any(), any(), any()) } returns medicine
+
+        createMedicineFromDraft(
+            medicineRepository = medicineRepository,
+            draft = defaultMedicineDraft().copy(
+                selectionKind = MedicationSelectionKind.CATALOG,
+                medicationKey = MedicationKey.ESTRADIOL,
+                pillStrengthMg = "2",
+                displayName = "  Morning E  ",
+            ),
+        )
+
+        coVerify(exactly = 1) {
+            medicineRepository.findOrCreateForCatalog(any(), any(), any(), displayName = "Morning E")
+        }
+    }
+
+    @Test
     fun createMedicineFromDraft_patchWithoutRequiredFieldReturnsValidationErrorWithoutRepositoryCall() =
         runTest {
             val result = createMedicineFromDraft(
