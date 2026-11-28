@@ -166,6 +166,8 @@ fun AppContentContainer(
             .fillMaxSize()
             // The page under the floating navigation still blurs behind it.
             .hazeSourceArea(LocalChromeHazeState.current)
+            // And under the top app bar, for its native progressive blur.
+            .topAppBarBackdropSource()
             .appContentColumn(),
         content = content,
     )

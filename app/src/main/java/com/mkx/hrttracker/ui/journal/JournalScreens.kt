@@ -485,6 +485,7 @@ fun MilestonesScreen(
         uiState = uiState,
         onNavigateBack = onNavigateBack,
         onToggleEdit = viewModel::toggleEditMode,
+        onExitEditMode = viewModel::exitEditMode,
         onSetPinned = viewModel::setPinned,
         onReorder = viewModel::reorderPinned,
         onAddDate = { isAddDateSheetOpen = true },
@@ -604,9 +605,12 @@ fun MilestonesScreenContent(
     onOpenHeroBackground: () -> Unit,
     onPinFolderIcon: () -> Unit,
     modifier: Modifier = Modifier,
+    onExitEditMode: () -> Unit = onToggleEdit,
 ) {
     val listState = rememberLazyListState()
     val scrollBehavior = pinnedTopAppBarScrollBehavior(lazyListState = listState)
+
+    BackHandler(enabled = uiState.isEditMode) { onExitEditMode() }
 
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -620,7 +624,15 @@ fun MilestonesScreenContent(
                 },
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = {
+                            if (uiState.isEditMode) {
+                                onExitEditMode()
+                            } else {
+                                onNavigateBack()
+                            }
+                        },
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.navigate_back),
