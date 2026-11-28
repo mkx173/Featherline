@@ -304,10 +304,11 @@ val LocalTopAppBarBackdrop = staticCompositionLocalOf<TopAppBarBackdrop?> { null
 
 // The top app bar's native progressive blur, with no scrim or tint, like iOS 26's scroll edge: full
 // TopAppBarBlurRadius at the top of the bar, easing to none at its bottom edge, under a fade into
-// the page background that keeps the title readable. Off while the page is at the top. False, or
-// API 31-32 (where Compose ignores a varying radius), keeps the single AppBlurRadius Haze blur
-// under the thin material.
-private const val TopAppBarNativeProgressiveBlur = true
+// the page background that keeps the title readable. Off while the page is at the top.
+// An A/B switch, set in code only (no in-app switch). Off, the shipped bar: the single
+// AppBlurRadius Haze blur under the thin material, as on API 31-32 even when on (Compose ignores a
+// varying radius there).
+private const val TopAppBarNativeProgressiveBlur = false
 private const val TopAppBarFadeOpacity = 0.85f
 // Stronger than AppBlurRadius: with no tint the blur alone has to separate the title from the content.
 private val TopAppBarBlurRadius: Dp = 48.dp
@@ -1010,10 +1011,10 @@ fun HazeTopAppBar(
     actions: @Composable RowScope.() -> Unit = {},
     windowInsets: WindowInsets = topAppBarWindowInsetsWithStartupFallback(),
 ) {
-    TopAppBarFrame(modifier, scrollBehavior) {
+    TopAppBarFrame(modifier, scrollBehavior) { barModifier ->
         MaterialTopAppBar(
             title = title,
-            modifier = Modifier.appContentColumnPadding(windowInsets),
+            modifier = barModifier.appContentColumnPadding(windowInsets),
             navigationIcon = navigationIcon,
             actions = actions,
             windowInsets = windowInsets.only(WindowInsetsSides.Top),
@@ -1033,10 +1034,10 @@ fun HazeCenterAlignedTopAppBar(
     actions: @Composable RowScope.() -> Unit = {},
     windowInsets: WindowInsets = topAppBarWindowInsetsWithStartupFallback(),
 ) {
-    TopAppBarFrame(modifier, scrollBehavior) {
+    TopAppBarFrame(modifier, scrollBehavior) { barModifier ->
         MaterialCenterAlignedTopAppBar(
             title = title,
-            modifier = Modifier.appContentColumnPadding(windowInsets),
+            modifier = barModifier.appContentColumnPadding(windowInsets),
             navigationIcon = navigationIcon,
             actions = actions,
             windowInsets = windowInsets.only(WindowInsetsSides.Top),
@@ -1048,18 +1049,22 @@ fun HazeCenterAlignedTopAppBar(
 
 /**
  * The bar's background, spanning the page: the native progressive blur where it runs
- * ([topAppBarNativeBackdrop]), otherwise [hazeTopAppBar].
+ * ([topAppBarNativeBackdrop]), otherwise [hazeTopAppBar] on the bar itself, as shipped.
  */
 @Composable
 private fun TopAppBarFrame(
     modifier: Modifier,
     scrollBehavior: TopAppBarScrollBehavior,
-    bar: @Composable () -> Unit,
+    bar: @Composable (Modifier) -> Unit,
 ) {
     val backdrop = topAppBarNativeBackdrop()
-    Box(if (backdrop == null) modifier.hazeTopAppBar(scrollBehavior) else modifier) {
-        if (backdrop != null) TopAppBarNativeBlur(backdrop, scrollBehavior, Modifier.matchParentSize())
-        bar()
+    if (backdrop == null) {
+        bar(modifier.hazeTopAppBar(scrollBehavior))
+        return
+    }
+    Box(modifier) {
+        TopAppBarNativeBlur(backdrop, scrollBehavior, Modifier.matchParentSize())
+        bar(Modifier)
     }
 }
 

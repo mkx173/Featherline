@@ -749,7 +749,6 @@
     <string name="settings_update_failed">無法更新設定</string>
     <string name="settings_diagnostics">診斷</string>
     <string name="settings_diagnostics_export_logs">匯出診斷記錄</string>
-    <string name="settings_debug_top_level_swipe">頂層頁面滑動切換</string>
     <string name="settings_diagnostics_export_success">診斷記錄已匯出</string>
     <string name="settings_diagnostics_export_failed">無法匯出診斷記錄</string>
     <string name="settings_about">關於</string>

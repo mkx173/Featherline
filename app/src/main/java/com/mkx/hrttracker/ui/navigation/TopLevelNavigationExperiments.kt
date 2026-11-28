@@ -1,14 +1,10 @@
 package com.mkx.hrttracker.ui.navigation
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-
 /**
- * Runtime A/B switch for top-level tab navigation experiments.
- * Surfaced under the debug-only Diagnostics section in Settings.
+ * A/B switches for top-level navigation, set in code only (no in-app switch). Off is the shipped
+ * behavior; flip one here to try its variant in a build.
  */
 internal object TopLevelNavigationExperiments {
-    /** Enables body swipe and horizontal slide transitions between top-level pages. */
-    var bodySwipeAndSlideEnabled by mutableStateOf(false)
+    /** Body swipe and horizontal slide transitions between top-level pages. */
+    const val bodySwipeAndSlideEnabled = false
 }

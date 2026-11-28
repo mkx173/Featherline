@@ -687,17 +687,11 @@ fun HrtTrackerNavHost(
     // The four top-level pages share one destination, a pager registered as Screen.Main.route.
     // On it, the current route is that of the page the pager shows or is heading to.
     val topLevelPagerState = rememberPagerState { topLevelNavigationItems.size }
+    // A code-only switch, so it never changes while composed: with it on the pager holds the page,
+    // with it off nonPagerSelectedPage does, and each is saved and restored on its own.
     val bodySwipeAndSlideEnabled = TopLevelNavigationExperiments.bodySwipeAndSlideEnabled
-    val latestBodySwipeAndSlideEnabled by rememberUpdatedState(bodySwipeAndSlideEnabled)
     var nonPagerSelectedPage by rememberSaveable { mutableIntStateOf(0) }
     val latestNonPagerSelectedPage by rememberUpdatedState(nonPagerSelectedPage)
-    LaunchedEffect(bodySwipeAndSlideEnabled) {
-        if (bodySwipeAndSlideEnabled) {
-            topLevelPagerState.scrollToPage(nonPagerSelectedPage)
-        } else {
-            nonPagerSelectedPage = topLevelPagerState.currentPage
-        }
-    }
     val topLevelPagerDrags = remember { MutableInteractionSource() }
     val topLevelPagerSwipeExemption = remember { PagerSwipeExemption() }
     val topLevelPagerDragged by topLevelPagerDrags.collectIsDraggedAsState()
@@ -747,12 +741,12 @@ fun HrtTrackerNavHost(
     fun showTopLevelPage(screen: Screen): Boolean {
         val onPager = navController.currentDestination?.route == Screen.Main.route
         nonPagerSelectedPage = screen.topLevelPage
-        if (onPager && navigationSuiteType.isBottomBar && latestBodySwipeAndSlideEnabled) {
+        if (onPager && navigationSuiteType.isBottomBar && bodySwipeAndSlideEnabled) {
             pagerScope.launch { topLevelPagerState.springToPage(screen.topLevelPage) }
             return true
         }
         val left = onPager || navController.popBackStack(Screen.Main.route, inclusive = false)
-        if (latestBodySwipeAndSlideEnabled) {
+        if (bodySwipeAndSlideEnabled) {
             topLevelPagerState.requestScrollToPage(screen.topLevelPage)
         }
         return left
@@ -980,7 +974,7 @@ fun HrtTrackerNavHost(
             // callback below, so neither home nor the push transition is ever visible.
             if (liveRoute == Screen.Main.route) {
                 nonPagerSelectedPage = Screen.Journal.topLevelPage
-                if (latestBodySwipeAndSlideEnabled) {
+                if (bodySwipeAndSlideEnabled) {
                     topLevelPagerState.requestScrollToPage(Screen.Journal.topLevelPage)
                 }
             }
@@ -1073,7 +1067,7 @@ fun HrtTrackerNavHost(
                 navController.popBackStackSafely(Screen.Main.route, inclusive = false).also { left ->
                     if (left) {
                         nonPagerSelectedPage = tappedScreen.topLevelPage
-                        if (latestBodySwipeAndSlideEnabled) {
+                        if (bodySwipeAndSlideEnabled) {
                             topLevelPagerState.requestScrollToPage(tappedScreen.topLevelPage)
                         }
                     }
@@ -1168,8 +1162,8 @@ fun HrtTrackerNavHost(
                                 selectedScreen = latestSelectedBottomScreen,
                                 onItemClick = { screen -> latestOnTopLevelItemClick(screen) },
                                 hazeState = LocalChromeHazeState.current,
-                                pagerState = topLevelPagerState.takeIf { latestBodySwipeAndSlideEnabled },
-                                pagerDragInteractions = topLevelPagerDrags.takeIf { latestBodySwipeAndSlideEnabled },
+                                pagerState = topLevelPagerState.takeIf { bodySwipeAndSlideEnabled },
+                                pagerDragInteractions = topLevelPagerDrags.takeIf { bodySwipeAndSlideEnabled },
                             )
                         }
                     }
@@ -1179,8 +1173,8 @@ fun HrtTrackerNavHost(
                             dragInteractions = topLevelPagerDrags,
                             swipeExemption = topLevelPagerSwipeExemption,
                             // Side navigation's destinations are picked from it, not swiped.
-                            swipeEnabled = latestBodySwipeAndSlideEnabled && isBottomBar && !latestTopLevelNavigationChromeLocked,
-                            pagerMode = latestBodySwipeAndSlideEnabled,
+                            swipeEnabled = bodySwipeAndSlideEnabled && isBottomBar && !latestTopLevelNavigationChromeLocked,
+                            pagerMode = bodySwipeAndSlideEnabled,
                             activePage = latestNonPagerSelectedPage,
                         ) { screen ->
                             when (screen) {

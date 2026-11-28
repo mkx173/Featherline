@@ -776,7 +776,6 @@
     <string name="settings_update_failed">Unable to update setting.</string>
     <string name="settings_diagnostics">Diagnostics</string>
     <string name="settings_diagnostics_export_logs">Export diagnostic logs</string>
-    <string name="settings_debug_top_level_swipe">Top-level swipe &amp; slide</string>
     <string name="settings_diagnostics_export_success">Diagnostic logs exported</string>
     <string name="settings_diagnostics_export_failed">Unable to export diagnostic logs</string>
     <string name="settings_about">About</string>
