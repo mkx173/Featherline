@@ -26,6 +26,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,6 +76,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -94,6 +96,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.delay
@@ -154,6 +157,13 @@ internal fun PillNavigationBar(
     val collapsible = vertical
     val expansion = remember(collapsible) { Animatable(if (collapsible) 0f else 1f) }
     val layoutMetrics = remember { PillLayoutMetrics() }
+    // The widest tab name at the current locale and font scale; the bar makes room for it.
+    val textMeasurer = rememberTextMeasurer()
+    val labelStyle = LocalTextStyle.current.merge(MaterialTheme.typography.labelMedium)
+    val labels = items.map { item -> stringResource(item.screen.label) }
+    val widestLabelPx = remember(labels, labelStyle, textMeasurer) {
+        labels.maxOfOrNull { label -> textMeasurer.measure(label, labelStyle, maxLines = 1).size.width } ?: 0
+    }
     val haptic = LocalHapticFeedback.current
     // From a swipe's start until the pages settle or the pill is touched; a scroll the pill
     // started keeps the pill's own settle instead.
@@ -201,7 +211,7 @@ internal fun PillNavigationBar(
         return if (vertical) {
             lerp(CompactVerticalOverlapFraction, ExpandedVerticalOverlapFraction, expansion.value.coerceIn(0f, 1f))
         } else {
-            ExpandedHorizontalOverlapFraction
+            layoutMetrics.horizontalOverlap
         }
     }
     // Rebuilt at draw time from the animated position, so the slide only redraws.
@@ -260,7 +270,12 @@ internal fun PillNavigationBar(
                 .coerceIn(constraints.minWidth, constraints.maxWidth)
             val compactHeight = (items.size * VerticalCompactItemHeight.roundToPx() + compactInset)
                 .coerceIn(constraints.minHeight, constraints.maxHeight)
-            val expandedWidth = (VerticalExpandedItemWidth.roundToPx() + expandedInset)
+            // Wide enough for the widest label; it opens over the page, so nothing reflows.
+            val expandedItemWidth = maxOf(
+                VerticalExpandedItemWidth.roundToPx(),
+                widestLabelPx + ItemHorizontalPadding.roundToPx() * 2,
+            )
+            val expandedWidth = (expandedItemWidth + expandedInset)
                 .coerceIn(constraints.minWidth, constraints.maxWidth)
             val expandedHeight = maxOf(compactHeight, measurable.minIntrinsicHeight(expandedWidth))
                 .coerceIn(constraints.minHeight, constraints.maxHeight)
@@ -287,12 +302,33 @@ internal fun PillNavigationBar(
                 measurable.minIntrinsicHeight(constraints.maxWidth),
             )
             val expandedItemHeight = expandedHeight - expandedInset
-            val expandedDivisor = 1f + (items.size - 1) * (1f - ExpandedHorizontalOverlapFraction)
-            val expandedDesiredPillWidth = expandedItemHeight * ExpandedPillAspectRatio
-            val expandedWidth = (expandedDesiredPillWidth * expandedDivisor + expandedInset)
-                .roundToInt()
-                .coerceIn(constraints.minWidth, constraints.maxWidth)
+            val count = items.size
+            val labelPad = ItemHorizontalPadding.toPx()
+            // A pill's middle 1 - 2 * overlap is clear of both neighbours' resting pills; the
+            // widest label must fit there (see the cap below), so the pill grows to give it room.
+            val expandedDesiredPillWidth = maxOf(
+                expandedItemHeight * ExpandedPillAspectRatio,
+                (widestLabelPx + labelPad) / (1f - 2f * ExpandedHorizontalOverlapFraction),
+            )
+            val desiredDivisor = 1f + (count - 1) * (1f - ExpandedHorizontalOverlapFraction)
+            // Rounded up: a pixel short and the label would ellipsize after all.
+            val desiredWidth = ceil(expandedDesiredPillWidth * desiredDivisor + expandedInset).toInt()
+            val expandedWidth = desiredWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
             val expandedInnerWidth = (expandedWidth - expandedInset).coerceAtLeast(1)
+            // Too wide for the screen: fill it and overlap the pills less, down to an even split
+            // (no overlap, never narrower than that), until the label fits. Solves
+            // innerWidth * (1 - 2o) / (1 + (count - 1)(1 - o)) = room for o, with room keeping
+            // labelPad on both sides so the per-slot cap holds too.
+            val overlap = if (desiredWidth <= constraints.maxWidth) {
+                ExpandedHorizontalOverlapFraction
+            } else {
+                val room = widestLabelPx + 2f * labelPad
+                val spare = expandedInnerWidth - count * room
+                if (spare <= 0f) 0f else (spare / (2f * expandedInnerWidth - (count - 1) * room))
+                    .coerceAtMost(ExpandedHorizontalOverlapFraction)
+            }
+            layoutMetrics.horizontalOverlap = overlap
+            val expandedDivisor = 1f + (count - 1) * (1f - overlap)
             val expandedPillWidth = expandedInnerWidth / expandedDivisor
             val expandedStep = if (items.size > 1) (expandedInnerWidth - expandedPillWidth) / (items.size - 1) else expandedPillWidth
             layoutMetrics.expandedSlotWidthPx = expandedPillWidth.roundToInt().coerceAtLeast(1)
@@ -514,9 +550,12 @@ internal fun PillNavigationBar(
 // Holds the expanded slot width and safe non-overlapping label width computed during the capsule's
 // measure pass so each item measures its label at final width without ellipsis popping or clipping
 // into an adjacent tab's overlapping pill.
+// The horizontal bar's overlap is kept here too: it drops below ExpandedHorizontalOverlapFraction
+// when the labels need more room than the screen has.
 private class PillLayoutMetrics {
     var expandedSlotWidthPx: Int = 0
     var maxLabelWidthPx: Int = 0
+    var horizontalOverlap: Float = ExpandedHorizontalOverlapFraction
 }
 
 // Animates the capsule's inner inset from CompactBarInset to ExpandedBarInset during the layout
@@ -768,14 +807,15 @@ private val IconSize = 26.dp
 
 // Horizontal (always expanded, icon + label) sizing (48dp+ Touch Targets: 66dp outer capsule,
 // 87x58dp selection pill) with 16% overlap between adjacent pill slots so icons stay tightly
-// grouped (~73dp pitch, ~314dp capsule width for 4 tabs).
+// grouped (~73dp pitch, ~314dp capsule width for 4 tabs). The pill widens for longer labels
+// (another locale, a larger font), and the overlap shrinks once the capsule fills the screen.
 private val ExpandedMinItemHeight = 58.dp
 private const val ExpandedPillAspectRatio = 1.50f
 private const val ExpandedHorizontalOverlapFraction = 0.16f
 
 // Upright (side) pill compact (Roomy Pill: 62dp outer width, 52x54dp concentric pill) and
 // expanded (48dp+: 76dp outer width, 68x68dp concentric pill with 12% vertical overlap so
-// item pitch stays ~60dp).
+// item pitch stays ~60dp), wider (and so taller) when a label needs it.
 private val VerticalCompactItemWidth = 52.dp
 private val VerticalCompactItemHeight = 54.dp
 private val VerticalExpandedItemWidth = 68.dp

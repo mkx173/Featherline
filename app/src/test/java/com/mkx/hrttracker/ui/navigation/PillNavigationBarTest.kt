@@ -12,7 +12,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
@@ -20,6 +23,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -32,6 +37,7 @@ import com.mkx.hrttracker.ui.components.PagerSwipeExemption
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import dev.chrisbanes.haze.HazeState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -51,34 +57,53 @@ class PillNavigationBarTest {
     private val clickedScreens = mutableListOf<Screen>()
     private val recordedInsets = mutableListOf<Dp>()
 
-    private fun setBar() {
+    private fun setBar(fontScale: Float = 1f) {
         clickedScreens.clear()
         recordedInsets.clear()
         selectedScreen = Screen.Main
         composeRule.setContent {
             HrtTrackerTheme {
-                EdgeToEdgeNavigationSuiteScaffold(navigationChromeHazeState = null) {
-                    BottomBarOverPage(
-                        bar = {
-                            PillNavigationBar(
-                                items = topLevelNavigationItems,
-                                selectedScreen = selectedScreen,
-                                onItemClick = { screen ->
-                                    clickedScreens += screen
-                                    selectedScreen = screen
-                                },
-                                hazeState = null,
-                            )
-                        },
-                        onBarHeightChange = { },
-                    ) {
-                        recordedInsets += LocalAppContentBottomInset.current
-                        Box(Modifier.size(48.dp))
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                    EdgeToEdgeNavigationSuiteScaffold(navigationChromeHazeState = null) {
+                        BottomBarOverPage(
+                            bar = {
+                                PillNavigationBar(
+                                    items = topLevelNavigationItems,
+                                    selectedScreen = selectedScreen,
+                                    onItemClick = { screen ->
+                                        clickedScreens += screen
+                                        selectedScreen = screen
+                                    },
+                                    hazeState = null,
+                                )
+                            },
+                            onBarHeightChange = { },
+                        ) {
+                            recordedInsets += LocalAppContentBottomInset.current
+                            Box(Modifier.size(48.dp))
+                        }
                     }
                 }
             }
         }
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun horizontalPillFitsWholeLabelsAtLargeFontScale() {
+        // At 1.5x, "Settings" (~73dp) is wider than the old fixed pill left room for (~55dp); the
+        // bar widens to the screen and then overlaps its pills less until every label fits.
+        setBar(fontScale = 1.5f)
+        val labels = composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+        // Both layers (outlined and filled) carry the labels.
+        assertTrue(labels.size >= topLevelNavigationItems.size)
+        labels.forEach { node ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+            val layout = layouts.single()
+            assertFalse("label '${layout.layoutInput.text}' is ellipsized", layout.isLineEllipsized(0))
+        }
     }
 
     @Test
