@@ -18,6 +18,7 @@ import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.model.medication.testCustomMedicine
 import com.mkx.hrttracker.model.medication.testInstant
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,6 +31,7 @@ import java.time.ZoneId
 import java.util.UUID
 
 class PlanCalendarDayUiStateTest {
+    private val afterEveryDose = LocalDateTime.of(2027, 1, 1, 0, 0)
     @Test
     fun buildPlanCalendarDayUiState_marks_none_unplanned_scheduled_partial_and_fulfilled_days() {
         val dailyGroup = medicationGroup(
@@ -133,7 +135,9 @@ class PlanCalendarDayUiStateTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 15),
-            endDate = LocalDate.of(2026, 4, 19)
+            endDate = LocalDate.of(2026, 4, 19),
+            now = afterEveryDose,
+            groupsByUuid = listOf(dailyGroup, weeklyGroup).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -192,7 +196,9 @@ class PlanCalendarDayUiStateTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 16),
-            endDate = LocalDate.of(2026, 4, 17)
+            endDate = LocalDate.of(2026, 4, 17),
+            now = afterEveryDose,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -252,7 +258,9 @@ class PlanCalendarDayUiStateTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 16),
-            endDate = LocalDate.of(2026, 4, 16)
+            endDate = LocalDate.of(2026, 4, 16),
+            now = afterEveryDose,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -309,7 +317,9 @@ class PlanCalendarDayUiStateTest {
             entries = emptyList(),
             startDate = LocalDate.of(2026, 4, 16),
             endDate = LocalDate.of(2026, 4, 16),
+            now = afterEveryDose,
             zoneId = zoneId,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         val state = dayStates.getValue(LocalDate.of(2026, 4, 16))
@@ -358,7 +368,9 @@ class PlanCalendarDayUiStateTest {
             ),
             startDate = LocalDate.of(2026, 4, 17),
             endDate = LocalDate.of(2026, 4, 17),
+            now = afterEveryDose,
             zoneId = zoneId,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         val state = dayStates.getValue(LocalDate.of(2026, 4, 17))
@@ -405,7 +417,9 @@ class PlanCalendarDayUiStateTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 16),
-            endDate = LocalDate.of(2026, 4, 17)
+            endDate = LocalDate.of(2026, 4, 17),
+            now = afterEveryDose,
+            groupsByUuid = listOf(archivedGroup).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -458,7 +472,9 @@ class PlanCalendarDayUiStateTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 16),
-            endDate = LocalDate.of(2026, 4, 16)
+            endDate = LocalDate.of(2026, 4, 16),
+            now = afterEveryDose,
+            groupsByUuid = listOf(archivedGroup).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -510,7 +526,9 @@ class PlanCalendarDayUiStateTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 16),
-            endDate = LocalDate.of(2026, 4, 16)
+            endDate = LocalDate.of(2026, 4, 16),
+            now = afterEveryDose,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -560,7 +578,9 @@ class PlanCalendarDayUiStateTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 16),
-            endDate = LocalDate.of(2026, 4, 16)
+            endDate = LocalDate.of(2026, 4, 16),
+            now = afterEveryDose,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(0, dayStates.getValue(LocalDate.of(2026, 4, 16)).matchedOccurrenceCount)
@@ -607,7 +627,9 @@ class PlanCalendarDayUiStateTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 17),
-            endDate = LocalDate.of(2026, 4, 17)
+            endDate = LocalDate.of(2026, 4, 17),
+            now = afterEveryDose,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -662,7 +684,9 @@ class PlanCalendarDayUiStateTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 16),
-            endDate = LocalDate.of(2026, 4, 16)
+            endDate = LocalDate.of(2026, 4, 16),
+            now = afterEveryDose,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -705,7 +729,9 @@ class PlanCalendarDayUiStateTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 16),
-            endDate = LocalDate.of(2026, 4, 16)
+            endDate = LocalDate.of(2026, 4, 16),
+            now = afterEveryDose,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         val dayState = dayStates.getValue(LocalDate.of(2026, 4, 16))
@@ -843,7 +869,7 @@ class PlanCalendarDayUiStateTest {
             scheduledFor = null,
         )
         // Device in JST should still bucket the entry to its PDT date (May 8), not May 9.
-        assertEquals(LocalDate.of(2026, 5, 8), entry.planCalendarDate(ZoneId.of("Asia/Tokyo")))
+        assertEquals(LocalDate.of(2026, 5, 8), entry.planCalendarDate(MedicationDayBoundary.Midnight, ZoneId.of("Asia/Tokyo")))
     }
 
     @Test
@@ -866,7 +892,7 @@ class PlanCalendarDayUiStateTest {
             scheduledFor = LocalDateTime.of(2026, 5, 8, 9, 0),
         )
         // Even with device in JST, scheduledFor date (May 8) wins over device-zone conversion.
-        assertEquals(LocalDate.of(2026, 5, 8), entry.planCalendarDate(ZoneId.of("Asia/Tokyo")))
+        assertEquals(LocalDate.of(2026, 5, 8), entry.planCalendarDate(MedicationDayBoundary.Midnight, ZoneId.of("Asia/Tokyo")))
     }
 
     private fun medicationGroup(

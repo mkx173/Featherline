@@ -2,9 +2,16 @@
 
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.os.Build
+import android.view.View
+import android.view.ViewTreeObserver
+import android.view.Window
 import android.view.WindowManager
+import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
+import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,8 +47,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.core.view.WindowInsetsCompat
@@ -54,12 +63,28 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.blur.BlurRadiusSpec
+import androidx.compose.ui.graphics.blur.BlurStop
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
@@ -68,17 +93,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.hideBottomSheet
-import dev.chrisbanes.haze.HazePositionStrategy
+import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.blurEffect
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
-import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.material3.AlertDialog as MaterialAlertDialog
@@ -88,6 +118,14 @@ import androidx.compose.material3.DatePickerDialog as MaterialDatePickerDialog
 import androidx.compose.material3.ModalBottomSheet as MaterialModalBottomSheet
 import androidx.compose.material3.TimePickerDialog as MaterialTimePickerDialog
 import androidx.compose.material3.TopAppBar as MaterialTopAppBar
+
+// The app-wide blur radius. Every haze blur (chrome, pill, sheets, dialogs, journal frosts) takes
+// it through [AppBlurRadius]; change it here.
+val AppBlurRadiusDp: Dp = 24.dp
+
+// Applied after every preset or custom style. One shared instance, so the combined Style stays
+// equal across recompositions.
+val AppBlurRadius: HazeBlurStyle = HazeBlurStyle { blurRadius(AppBlurRadiusDp) }
 
 val LocalHazeBlurEnabled = staticCompositionLocalOf { isHazeBlurSupported() }
 val LocalChromeHazeState = staticCompositionLocalOf<HazeState?> { null }
@@ -113,17 +151,13 @@ internal fun topAppBarOverlapAlpha(overlappedFraction: Float): Float {
 }
 
 @Composable
-fun rememberChromeHazeState(): HazeState = rememberHazeState(
-    // Chrome haze states are consumed by effects in different windows: the in-window
-    // top/bottom bars plus bottom sheets and dialogs, which live in their own windows
-    // and sample the app window's content. Haze 2.0's Auto strategy resolves per
-    // effect node but stores the result in the shared HazeState.resolvedStrategy, so
-    // a same-window and a cross-window effect on one state overwrite each other in an
-    // endless snapshot loop, freezing the UI (seen on the medication log entry sheet).
-    // Pinning Screen coordinates keeps every consumer in one coordinate system and
-    // matches Haze 1.x behavior on Android.
-    positionStrategy = HazePositionStrategy.Screen,
-)
+// Chrome haze states are consumed by effects in different windows: the in-window
+// top/bottom bars plus bottom sheets and dialogs, which live in their own windows and
+// sample the app window's content. Haze 2.0 alphas stored the resolved position strategy
+// on the shared state, so those effects fought in a snapshot loop and froze the UI (seen
+// on the medication log entry sheet); that pinned Screen here. Haze 2.1 resolves it per
+// effect node and no longer exposes the knob, so the default Auto strategy is used.
+fun rememberChromeHazeState(): HazeState = rememberHazeState()
 
 /**
  * Top app bar window insets with a synchronously measured status-bar fallback.
@@ -192,23 +226,22 @@ fun Modifier.hazeChrome(
     state: HazeState? = LocalChromeHazeState.current,
     enabled: Boolean = true,
     alpha: (() -> Float)? = null,
+    // Defaults to the thin surfaceContainer material; pass a remembered Style to replace it.
+    // AppBlurRadius is applied on top either way.
+    style: HazeBlurStyle? = null,
 ): Modifier {
     if (!LocalHazeBlurEnabled.current || !enabled || state == null) return this
 
-    val style = HazeMaterials.thin(
+    val style = (style ?: HazeMaterials.thin(
         containerColor = MaterialTheme.colorScheme.surfaceContainer
-    )
-    return hazeEffect(state = state) {
-        // Blur a downscaled copy of the source — Auto picks the factor from the blur
-        // radius, where the lost detail is imperceptible. Cuts the per-frame GPU cost.
-        // inputScale = HazeInputScale.Auto
-        blurEffect {
-            this.style = style
-            if (alpha != null) {
-                this.alpha = alpha().coerceIn(0f, 1f)
-            }
-        }
+    )).then(AppBlurRadius)
+    // The style block reads [alpha] at resolve time, and haze observes snapshot reads
+    // there, so scroll-driven alpha redraws without recomposition. Remembered because
+    // block styles compare by identity.
+    val blurStyle = remember(style, alpha) {
+        if (alpha == null) style else style.then { alpha(alpha().coerceIn(0f, 1f)) }
     }
+    return hazeBlur(HazeInput.Sources(state), style = blurStyle)
 }
 
 /**
@@ -234,6 +267,13 @@ private fun Modifier.hazeTopAppBar(
     scrollBehavior: TopAppBarScrollBehavior,
     state: HazeState? = LocalChromeHazeState.current,
 ): Modifier {
+    val defaultColors = TopAppBarDefaults.topAppBarColors()
+    // Beside side navigation, the bar keeps its resting background as the page scrolls: the
+    // navigation never tints, so a tinted bar would read as cut off at it.
+    if (LocalTopAppBarBesideSideNavigation.current) {
+        val containerColor = defaultColors.containerColor
+        return drawBehind { drawRect(containerColor) }
+    }
     if (LocalHazeBlurEnabled.current && state != null) {
         return hazeChrome(
             state = state,
@@ -242,7 +282,6 @@ private fun Modifier.hazeTopAppBar(
         )
     }
 
-    val defaultColors = TopAppBarDefaults.topAppBarColors()
     val containerColor = defaultColors.containerColor
     val scrolledContainerColor = defaultColors.scrolledContainerColor
     return drawBehind {
@@ -256,6 +295,104 @@ private fun Modifier.hazeTopAppBar(
     }
 }
 
+/**
+ * The page under a top app bar, which the bar redraws inside itself with Compose's native
+ * progressive blur (API 33+). The page's [AppContentContainer] records its content into [layer]
+ * ([topAppBarBackdropSource]). One per page, since the top-level pager composes several pages
+ * under one route; without one, the bar keeps the Haze blur.
+ */
+class TopAppBarBackdrop {
+    internal var layer: GraphicsLayer? by mutableStateOf(null)
+    internal var sourceInRoot: Offset by mutableStateOf(Offset.Zero)
+}
+
+val LocalTopAppBarBackdrop = staticCompositionLocalOf<TopAppBarBackdrop?> { null }
+
+// The top app bar's native progressive blur, with no scrim or tint, like iOS 26's scroll edge: full
+// TopAppBarBlurRadius at the top of the bar, easing to none at its bottom edge, under a fade into
+// the page background that keeps the title readable. Off while the page is at the top.
+// An A/B switch, set in code only (no in-app switch). Off, the shipped bar: the single
+// AppBlurRadius Haze blur under the thin material, as on API 31-32 even when on (Compose ignores a
+// varying radius there).
+private const val TopAppBarNativeProgressiveBlur = false
+private const val TopAppBarFadeOpacity = 0.85f
+// Stronger than AppBlurRadius: with no tint the blur alone has to separate the title from the content.
+private val TopAppBarBlurRadius: Dp = 48.dp
+// Halves every eighth of the bar after the top: 48, 32, 16, 8, 4, 2 and 1 at the band centres of the
+// usual banded web recipe, then none, but per pixel rather than in bands. Blur reads roughly by its
+// logarithm, so halving looks like an even falloff, where a linear or smoothstep ramp stays strong
+// down most of the bar.
+private val TopAppBarBlurSpec = BlurRadiusSpec.verticalGradient(
+    listOf(
+        0f to 1f, 0.0625f to 1f, 0.1875f to 2f / 3, 0.3125f to 1f / 3, 0.4375f to 1f / 6,
+        0.5625f to 1f / 12, 0.6875f to 1f / 24, 0.8125f to 1f / 48, 1f to 0f,
+    ).map { (fraction, share) -> BlurStop(fraction = fraction, radius = TopAppBarBlurRadius * share) },
+)
+
+@Composable
+private fun topAppBarNativeBackdrop(): TopAppBarBackdrop? {
+    val backdrop = LocalTopAppBarBackdrop.current
+    val enabled = TopAppBarNativeProgressiveBlur &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        LocalHazeBlurEnabled.current &&
+        // Beside side navigation the bar keeps its resting background (hazeTopAppBar).
+        !LocalTopAppBarBesideSideNavigation.current
+    return backdrop.takeIf { enabled }
+}
+
+/** Records the page into [LocalTopAppBarBackdrop] while the top app bar draws it blurred. */
+@Composable
+fun Modifier.topAppBarBackdropSource(): Modifier {
+    val backdrop = topAppBarNativeBackdrop() ?: return this
+    val layer = rememberGraphicsLayer()
+    DisposableEffect(backdrop, layer) {
+        backdrop.layer = layer
+        onDispose { if (backdrop.layer === layer) backdrop.layer = null }
+    }
+    return onPlaced { backdrop.sourceInRoot = it.positionInRoot() }
+        .drawWithContent {
+            layer.record { this@drawWithContent.drawContent() }
+            drawLayer(layer)
+        }
+}
+
+/** Fills the bar: the page under it again, blurred progressively, under the fade. */
+@Composable
+private fun TopAppBarNativeBlur(
+    backdrop: TopAppBarBackdrop,
+    scrollBehavior: TopAppBarScrollBehavior,
+    modifier: Modifier,
+) {
+    if (!topAppBarHazeEnabled(scrollBehavior)) return
+    val background = MaterialTheme.colorScheme.background
+    val surface = MaterialTheme.colorScheme.surface
+    var barInRoot by remember { mutableStateOf(Offset.Zero) }
+    Box(
+        modifier
+            .onPlaced { barInRoot = it.positionInRoot() }
+            // Read at draw time, so scrolling redraws without recomposition.
+            .graphicsLayer { alpha = topAppBarOverlapAlpha(scrollBehavior.state.overlappedFraction) }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to surface.copy(alpha = TopAppBarFadeOpacity),
+                        1f to surface.copy(alpha = 0f),
+                    ),
+                )
+            }
+            .blur(TopAppBarBlurSpec)
+            .drawBehind {
+                // Opaque under the copy, so the sharp page beneath the bar doesn't show through
+                // where the page itself is transparent, like a section header on the background.
+                drawRect(background)
+                val layer = backdrop.layer ?: return@drawBehind
+                val offset = backdrop.sourceInRoot - barInRoot
+                translate(offset.x, offset.y) { drawLayer(layer) }
+            },
+    )
+}
+
 @Composable
 fun Modifier.hazeBottomSheet(
     state: HazeState? = LocalChromeHazeState.current,
@@ -264,13 +401,8 @@ fun Modifier.hazeBottomSheet(
 
     val style = HazeMaterials.regular(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    )
-    return hazeEffect(state = state) {
-        // inputScale = HazeInputScale.Auto
-        blurEffect {
-            this.style = style
-        }
-    }
+    ).then(AppBlurRadius)
+    return hazeBlur(HazeInput.Sources(state), style = style)
 }
 
 @Composable
@@ -282,15 +414,12 @@ fun Modifier.hazeDialog(
 
     val style = HazeMaterials.regular(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    )
+    ).then(AppBlurRadius)
     return this.clip(shape)
-        .hazeEffect(state = state) {
-            // inputScale = HazeInputScale.Auto
-            blurEffect {
-                this.style = style
-                blurredEdgeTreatment = BlurredEdgeTreatment(shape)
-            }
-        }
+        .hazeBlur(
+            HazeInput.Sources(state),
+            style = remember(style, shape) { style.then { blurredEdgeTreatment(BlurredEdgeTreatment(shape)) } },
+        )
 }
 
 /**
@@ -321,15 +450,12 @@ fun Modifier.hazeSheetSurface(
 ): Modifier {
     if (!active || state == null) return this
 
-    val style = HazeMaterials.thick(containerColor = containerColor)
+    val style = HazeMaterials.thick(containerColor = containerColor).then(AppBlurRadius)
     return this.clip(shape)
-        .hazeEffect(state = state) {
-            // inputScale = HazeInputScale.Auto
-            blurEffect {
-                this.style = style
-                blurredEdgeTreatment = BlurredEdgeTreatment(shape)
-            }
-        }
+        .hazeBlur(
+            HazeInput.Sources(state),
+            style = remember(style, shape) { style.then { blurredEdgeTreatment(BlurredEdgeTreatment(shape)) } },
+        )
 }
 
 @Composable
@@ -396,6 +522,102 @@ fun hazeDatePickerColors(
 internal val LocalModalHostIsCurrentDestination =
     staticCompositionLocalOf<(() -> Boolean)?> { null }
 
+// Whether the page hosting a modal is on screen, false for a top-level pager page slid away
+// by a deep link while the modal was open. A modal already shown is dismissed with it, as it
+// was with a route left behind, and hidden until its page is back if it doesn't close.
+internal val LocalModalHostShown = compositionLocalOf { true }
+
+// Whether the app lock screen is up over the page hosting a modal or menu, which is hidden, not
+// closed, until the unlock.
+internal val LocalAppLocked = compositionLocalOf { false }
+
+// Hides the modal window whose content it is applied to while the app lock is up, as Dialog.hide()
+// does: still composed, the modal keeps what it holds, such as a half-typed draft, and shows again
+// on unlock. Its own back does nothing meanwhile, would it get any. One first composed under the
+// lock isn't shown at all until the unlock, see rememberModalWindowAllowed. Composed, to reach the
+// window the content lands in rather than the caller's.
+internal fun Modifier.hiddenUnderAppLock(): Modifier = composed {
+    val locked = LocalAppLocked.current
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    val lockHidden = remember(window) { window?.let(::LockHiddenWindow) }
+    SideEffect {
+        val decorView = window?.decorView ?: return@SideEffect
+        decorView.visibility = if (locked) View.GONE else View.VISIBLE
+        lockHidden?.update(locked)
+        decorView.findViewTreeNavigationEventDispatcherOwner()?.navigationEventDispatcher?.isEnabled =
+            !locked
+    }
+    InsetsDispatchedAgainWhenShown()
+    Modifier
+}
+
+// The window itself is hidden too, not only its view: the window manager may keep a GONE window's
+// surface and show it again, with its last frame and touch region, over the lock screen, as once
+// a system panel over the locked app closes. Meanwhile it's transparent, takes no touch or focus
+// and dims nothing; the unlock puts back its own alpha and those flags.
+private class LockHiddenWindow(private val window: Window) {
+    private var hidden = false
+    private var shownAlpha = 1f
+    private var shownFlags = 0
+
+    fun update(locked: Boolean) {
+        if (locked == hidden) return
+        hidden = locked
+        val attributes = window.attributes
+        if (locked) {
+            shownAlpha = attributes.alpha
+            shownFlags = attributes.flags
+        }
+        attributes.alpha = if (locked) 0f else shownAlpha
+        window.attributes = attributes
+        val flags = if (locked) FLAG_NOT_TOUCHABLE or FLAG_NOT_FOCUSABLE else shownFlags
+        window.setFlags(flags, LockHiddenFlags)
+    }
+}
+
+// Dispatches the insets of the window it's composed in again whenever that window shows again, as
+// when the app comes back or a modal comes back from under the app lock. Before API 30 the IME inset
+// is worked out from the window's visible insets, which ViewRootImpl updates only after dispatching
+// the insets of a window shown again: that dispatch still has the keyboard closed while the window
+// was hidden, and the compat insets animation it starts outlasts the IME one of the next dispatch,
+// so Compose keeps the keyboard in the layout until a dispatch after both. Once right away, and once
+// that animation is over.
+@Composable
+internal fun InsetsDispatchedAgainWhenShown() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return
+    val view = LocalView.current
+    var shown by remember { mutableIntStateOf(0) }
+    DisposableEffect(view) {
+        // Pre-draw comes on every traversal, the one showing the window included.
+        var visible = view.windowVisibility == View.VISIBLE
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            val nowVisible = view.windowVisibility == View.VISIBLE
+            if (nowVisible && !visible) shown++
+            visible = nowVisible
+            true
+        }
+        // From the observer it was added to: a dismissed dialog's view is detached first, and its
+        // viewTreeObserver is a fresh floating one by now.
+        val observer = view.viewTreeObserver
+        observer.addOnPreDrawListener(listener)
+        onDispose { if (observer.isAlive) observer.removeOnPreDrawListener(listener) }
+    }
+    LaunchedEffect(shown) {
+        if (shown == 0) return@LaunchedEffect
+        view.requestApplyInsets()
+        // ponytail: 250 ms is androidx.core's longest compat insets animation (Impl21); follow it
+        // if that changes. In frame time, so a slow frame can't land the dispatch before it ends.
+        val shownAt = withFrameMillis { it }
+        while (withFrameMillis { it } < shownAt + 250) { }
+        view.requestApplyInsets()
+    }
+}
+
+private const val LockHiddenFlags = FLAG_NOT_TOUCHABLE or FLAG_NOT_FOCUSABLE or FLAG_DIM_BEHIND
+
+/** Whether the page sits beside side navigation, the upright pill or the classic rail. */
+val LocalTopAppBarBesideSideNavigation = compositionLocalOf { false }
+
 // Route content stays composed and interactive while its exit transition
 // runs, so a tap can open a dialog/sheet after navigation has already begun.
 // The modal window renders above everything — it would blink over the
@@ -411,30 +633,56 @@ internal val LocalModalHostIsCurrentDestination =
 //    lifecycle event the hold could observe.
 //  - still current: settling in (tab return, config change, paused
 //    activity) — show when the host resumes, as before.
+// Held back too while first composed under the app lock: a window hides only
+// once its content composes, after it has drawn a frame or more over the lock
+// screen, so it isn't shown until the unlock. Rather than lose a draft, one
+// shown before the lock hides under it (hiddenUnderAppLock).
 // Once shown, a modal stays shown through later lifecycle dips (e.g. the
 // activity pausing behind a system dialog).
 @Composable
 internal fun rememberModalWindowAllowed(onDismissRequest: () -> Unit): Boolean {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val isHostCurrentDestination = LocalModalHostIsCurrentDestination.current
+    val locked = LocalAppLocked.current
     var allowed by remember {
-        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        mutableStateOf(!locked && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+    val hostShown = LocalModalHostShown.current
+    // Closed by a deep link taking the user elsewhere, one opened after it left alone.
+    val navigationLock = LocalNavigationLock.current
+    val dismissRequestAtOpen = remember { navigationLock.modalDismissRequest }
+    val dismissRequest = navigationLock.modalDismissRequest
+    // Apart, and keyed by each request: a modal ignoring one (saving) still closes with its page
+    // or on the next request.
+    if (allowed && !hostShown) {
+        LaunchedEffect(Unit) { currentOnDismissRequest() }
+    }
+    if (dismissRequest != dismissRequestAtOpen) {
+        LaunchedEffect(dismissRequest) { currentOnDismissRequest() }
     }
     if (!allowed) {
-        val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
         // One drop per held window, whichever of the two checks fires first.
         val dropped = remember { mutableStateOf(false) }
         val leaving = isHostCurrentDestination?.invoke() == false
-        LaunchedEffect(leaving) {
+        // Shown by the first composition that sees the host resumed with the app unlocked, not by
+        // the effect: back from a stop that relocked the app, ON_START and ON_RESUME come in one
+        // turn, so the resume lands before any composition has seen the lock.
+        var resumed by remember { mutableStateOf(false) }
+        LaunchedEffect(leaving, locked) {
+            resumed = false
             if (leaving) {
                 if (!dropped.value) {
                     dropped.value = true
                     currentOnDismissRequest()
                 }
-            } else {
+            } else if (!locked) {
                 lifecycle.withResumed { }
-                allowed = true
+                resumed = true
             }
+        }
+        if (resumed && !locked && !leaving) {
+            SideEffect { allowed = true }
         }
         DisposableEffect(Unit) {
             onDispose {
@@ -445,7 +693,9 @@ internal fun rememberModalWindowAllowed(onDismissRequest: () -> Unit): Boolean {
             }
         }
     }
-    return allowed
+    // Hidden too, for a modal that won't close yet, such as while it saves: it waits off screen,
+    // without locking the chrome, and shows again over its page.
+    return allowed && hostShown
 }
 
 /**
@@ -489,7 +739,7 @@ fun HazeModalBottomSheet(
     // Every modal window locks top-level navigation for its whole composition,
     // covering the appear/disappear frames where the window doesn't yet (or no
     // longer) blocks chrome taps itself.
-    NavigationLockEffect(active = true)
+    NavigationLockEffect(active = true, busy = false)
     // Raw status-bar height from the host window, read before Material3's
     // per-offset inset consumption inside the sheet can shrink it.
     val hostView = LocalView.current
@@ -497,25 +747,36 @@ fun HazeModalBottomSheet(
         ViewCompat.getRootWindowInsets(hostView)
             ?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
     }
-    MaterialModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        modifier = modifier,
-        sheetState = sheetState,
-        containerColor = hazeBottomSheetContainerColor(),
-        // Explicit: contentColorFor(transparent haze container) falls back to
-        // LocalContentColor, which is black where the sheet is composed outside
-        // a Surface (onboarding).
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        dragHandle = null,
-        contentWindowInsets = { hazeBottomSheetContentWindowInsets() },
+    // The sheet's back handlers go on the dispatcher they inherit, by default their own window's.
+    // A top-level page provides one of its own (TopLevelPager), on the activity's window, which
+    // gets no Back while the sheet's window has focus: once that window is up, they get its own.
+    var windowBackOwner by remember { mutableStateOf<NavigationEventDispatcherOwner?>(null) }
+    CompositionLocalProvider(
+        *listOfNotNull(windowBackOwner?.let { LocalNavigationEventDispatcherOwner provides it })
+            .toTypedArray(),
     ) {
-        HazeBottomSheetSurface(
-            sheetState = sheetState,
+        MaterialModalBottomSheet(
             onDismissRequest = onDismissRequest,
-            statusBarTop = statusBarTop,
-            dragHandle = dragHandle,
-            content = content,
-        )
+            modifier = modifier.hiddenUnderAppLock(),
+            sheetState = sheetState,
+            containerColor = hazeBottomSheetContainerColor(),
+            // Explicit: contentColorFor(transparent haze container) falls back to
+            // LocalContentColor, which is black where the sheet is composed outside
+            // a Surface (onboarding).
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            dragHandle = null,
+            contentWindowInsets = { hazeBottomSheetContentWindowInsets() },
+        ) {
+            val sheetWindowBackOwner = LocalView.current.findViewTreeNavigationEventDispatcherOwner()
+            SideEffect { windowBackOwner = sheetWindowBackOwner }
+            HazeBottomSheetSurface(
+                sheetState = sheetState,
+                onDismissRequest = onDismissRequest,
+                statusBarTop = statusBarTop,
+                dragHandle = dragHandle,
+                content = content,
+            )
+        }
     }
 }
 
@@ -651,11 +912,11 @@ fun HazeAlertDialog(
     if (!rememberModalWindowAllowed(onDismissRequest = onDismissRequest)) {
         return
     }
-    NavigationLockEffect(active = true)
+    NavigationLockEffect(active = true, busy = false)
     MaterialAlertDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = confirmButton,
-        modifier = modifier.hazeDialog(shape = shape),
+        modifier = modifier.hazeDialog(shape = shape).hiddenUnderAppLock(),
         dismissButton = dismissButton,
         icon = icon,
         title = title,
@@ -686,10 +947,10 @@ fun HazeBasicAlertDialog(
     if (!rememberModalWindowAllowed(onDismissRequest = onDismissRequest)) {
         return
     }
-    NavigationLockEffect(active = true)
+    NavigationLockEffect(active = true, busy = false)
     MaterialBasicAlertDialog(
         onDismissRequest = onDismissRequest,
-        modifier = modifier.hazeDialog(shape = shape),
+        modifier = modifier.hazeDialog(shape = shape).hiddenUnderAppLock(),
         properties = properties,
         content = content,
     )
@@ -731,11 +992,11 @@ fun HazeDatePickerDialog(
     if (!rememberModalWindowAllowed(onDismissRequest = onDismissRequest)) {
         return
     }
-    NavigationLockEffect(active = true)
+    NavigationLockEffect(active = true, busy = false)
     MaterialDatePickerDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = confirmButton,
-        modifier = modifier.hazeDialog(shape = shape),
+        modifier = modifier.hazeDialog(shape = shape).hiddenUnderAppLock(),
         dismissButton = dismissButton,
         shape = shape,
         tonalElevation = tonalElevation,
@@ -761,12 +1022,12 @@ fun HazeTimePickerDialog(
     if (!rememberModalWindowAllowed(onDismissRequest = onDismissRequest)) {
         return
     }
-    NavigationLockEffect(active = true)
+    NavigationLockEffect(active = true, busy = false)
     MaterialTimePickerDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = confirmButton,
         title = title,
-        modifier = modifier.hazeDialog(shape = shape),
+        modifier = modifier.hazeDialog(shape = shape).hiddenUnderAppLock(),
         properties = properties,
         modeToggleButton = modeToggleButton,
         dismissButton = dismissButton,
@@ -802,15 +1063,17 @@ fun HazeTopAppBar(
     actions: @Composable RowScope.() -> Unit = {},
     windowInsets: WindowInsets = topAppBarWindowInsetsWithStartupFallback(),
 ) {
-    MaterialTopAppBar(
-        title = title,
-        modifier = modifier.hazeTopAppBar(scrollBehavior),
-        navigationIcon = navigationIcon,
-        actions = actions,
-        windowInsets = windowInsets,
-        colors = hazeTopAppBarColors(),
-        scrollBehavior = scrollBehavior,
-    )
+    TopAppBarFrame(modifier, scrollBehavior) { barModifier ->
+        MaterialTopAppBar(
+            title = title,
+            modifier = barModifier.appContentColumnPadding(windowInsets),
+            navigationIcon = navigationIcon,
+            actions = actions,
+            windowInsets = windowInsets.only(WindowInsetsSides.Top),
+            colors = hazeTopAppBarColors(),
+            scrollBehavior = scrollBehavior,
+        )
+    }
 }
 
 /** [HazeTopAppBar] variant of Material3's CenterAlignedTopAppBar. */
@@ -823,16 +1086,49 @@ fun HazeCenterAlignedTopAppBar(
     actions: @Composable RowScope.() -> Unit = {},
     windowInsets: WindowInsets = topAppBarWindowInsetsWithStartupFallback(),
 ) {
-    MaterialCenterAlignedTopAppBar(
-        title = title,
-        modifier = modifier.hazeTopAppBar(scrollBehavior),
-        navigationIcon = navigationIcon,
-        actions = actions,
-        windowInsets = windowInsets,
-        colors = hazeTopAppBarColors(),
-        scrollBehavior = scrollBehavior,
-    )
+    TopAppBarFrame(modifier, scrollBehavior) { barModifier ->
+        MaterialCenterAlignedTopAppBar(
+            title = title,
+            modifier = barModifier.appContentColumnPadding(windowInsets),
+            navigationIcon = navigationIcon,
+            actions = actions,
+            windowInsets = windowInsets.only(WindowInsetsSides.Top),
+            colors = hazeTopAppBarColors(),
+            scrollBehavior = scrollBehavior,
+        )
+    }
 }
+
+/**
+ * The bar's background, spanning the page: the native progressive blur where it runs
+ * ([topAppBarNativeBackdrop]), otherwise [hazeTopAppBar] on the bar itself, as shipped.
+ */
+@Composable
+private fun TopAppBarFrame(
+    modifier: Modifier,
+    scrollBehavior: TopAppBarScrollBehavior,
+    bar: @Composable (Modifier) -> Unit,
+) {
+    val backdrop = topAppBarNativeBackdrop()
+    if (backdrop == null) {
+        bar(modifier.hazeTopAppBar(scrollBehavior))
+        return
+    }
+    Box(modifier) {
+        TopAppBarNativeBlur(backdrop, scrollBehavior, Modifier.matchParentSize())
+        bar(Modifier)
+    }
+}
+
+/**
+ * Pads the bar in to the body's column ([appContentColumn]), so its title and actions line up
+ * with the body. Goes after [hazeTopAppBar], so the bar's background still spans the page. The
+ * horizontal [windowInsets] come off here, less any a parent consumed, as they do off the body's
+ * Scaffold padding; the bar keeps only the top.
+ */
+@Composable
+private fun Modifier.appContentColumnPadding(windowInsets: WindowInsets): Modifier =
+    windowInsetsPadding(windowInsets.only(WindowInsetsSides.Horizontal)).appContentColumn()
 
 @Composable
 private fun hazeTopAppBarColors(): TopAppBarColors {

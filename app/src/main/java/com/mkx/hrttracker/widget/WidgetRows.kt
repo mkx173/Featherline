@@ -5,8 +5,6 @@ import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Dp
@@ -20,6 +18,7 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.Visibility
 import androidx.glance.action.Action
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
@@ -44,6 +43,7 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import androidx.glance.visibility
 import androidx.glance.unit.ColorProvider
 import com.mkx.hrttracker.EXTRA_HIGHLIGHT_ENTRY_UUID
 import com.mkx.hrttracker.EXTRA_HIGHLIGHT_GROUP_UUID
@@ -66,7 +66,6 @@ internal sealed interface WidgetListItem {
 }
 
 internal val WidgetShellPadding = 12.dp
-internal const val WidgetDoseRowIndicatorSlotSizeDp = 20f
 
 internal enum class WidgetRoundedShape(
     val maskRes: Int,
@@ -80,20 +79,25 @@ internal enum class WidgetRoundedShape(
     val radius: Dp get() = radiusDp.dp
 }
 
+// `color` must be OPAQUE and `alpha` carried separately: an ImageView colour filter blends
+// SRC_ATOP, so a translucent tint would wash the mask toward white instead of letting the
+// wallpaper through. Keep the ColorProvider itself unresolved — resolving it here (in the app
+// process, at compose time) bakes one mode into the RemoteViews, so the surfaces would stop
+// flipping with the launcher's night mode while every other colour still did.
 @Composable
 private fun RoundedMaskImage(
     shape: WidgetRoundedShape,
     color: ColorProvider,
+    alpha: Float = 1f,
     modifier: GlanceModifier = GlanceModifier.fillMaxSize(),
 ) {
-    val resolvedColor = color.getColor(LocalContext.current)
     Image(
         provider = ImageProvider(shape.maskRes),
         contentDescription = null,
-        alpha = resolvedColor.alpha,
+        alpha = alpha,
         modifier = modifier,
         contentScale = ContentScale.FillBounds,
-        colorFilter = ColorFilter.tint(fixedColorProvider(resolvedColor.copy(alpha = 1f))),
+        colorFilter = ColorFilter.tint(color),
     )
 }
 
@@ -102,6 +106,7 @@ internal fun RoundedBackgroundBox(
     modifier: GlanceModifier,
     color: ColorProvider,
     shape: WidgetRoundedShape,
+    alpha: Float = 1f,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable () -> Unit = {},
 ) {
@@ -113,7 +118,7 @@ internal fun RoundedBackgroundBox(
         modifier = modifier,
         contentAlignment = contentAlignment,
     ) {
-        RoundedMaskImage(shape = shape, color = color)
+        RoundedMaskImage(shape = shape, color = color, alpha = alpha)
         content()
     }
 }
@@ -123,11 +128,12 @@ internal fun RoundedBackgroundRow(
     modifier: GlanceModifier,
     color: ColorProvider,
     shape: WidgetRoundedShape,
+    alpha: Float = 1f,
     contentModifier: GlanceModifier = GlanceModifier,
     content: @Composable RowScope.() -> Unit,
 ) {
     Box(modifier = modifier) {
-        RoundedMaskImage(shape = shape, color = color)
+        RoundedMaskImage(shape = shape, color = color, alpha = alpha)
         Row(
             modifier = GlanceModifier
                 .fillMaxSize()
@@ -163,6 +169,7 @@ internal fun WidgetShell(
         RoundedMaskImage(
             shape = WidgetRoundedShape.Shell,
             color = colors.widgetBackground,
+            alpha = colors.widgetBackgroundAlpha,
             modifier = GlanceModifier
                 .fillMaxSize()
                 .appWidgetBackground(),
@@ -508,83 +515,28 @@ internal fun widgetRowHighlightIntent(context: Context, row: WidgetDoseRow): Int
     }
 }
 
-internal fun widgetDoseRowShowsManualTrailingIcon(
-    row: WidgetDoseRow,
-    hideMedicationDetails: Boolean,
-): Boolean {
-    return widgetDoseRowTrailingIconDrawableRes(
-        row = row,
-        hideMedicationDetails = hideMedicationDetails,
-    ) == R.drawable.ic_edit_square
-}
-
-@DrawableRes
-internal fun widgetDoseRowTrailingIconDrawableRes(
-    row: WidgetDoseRow,
-    hideMedicationDetails: Boolean,
-): Int? {
-    if (row.trailingText == null) return null
-    return when {
-        row.isImportedRecord -> R.drawable.ic_download
-        row.isManualRecord -> R.drawable.ic_edit_square
-        else -> null
-    }
-}
-
-internal fun widgetDoseRowIndicatorGlyphSizeDp(@DrawableRes drawableRes: Int): Float =
-    when (drawableRes) {
-        R.drawable.ic_download -> WidgetDoseRowIndicatorSlotSizeDp - 2f
-        R.drawable.ic_edit_square -> WidgetDoseRowIndicatorSlotSizeDp - 1f
-
-        else -> WidgetDoseRowIndicatorSlotSizeDp
-    }
-
-@StringRes
-private fun widgetDoseRowTrailingIconContentDescriptionRes(
-    row: WidgetDoseRow,
-    hideMedicationDetails: Boolean,
-): Int? {
-    if (widgetDoseRowTrailingIconDrawableRes(row, hideMedicationDetails) == null) return null
-    return when {
-        row.isImportedRecord -> R.string.external_tracker_record_indicator
-        row.isManualRecord -> R.string.plan_entry_label_manual
-        else -> null
-    }
-}
-
-internal fun widgetDoseRowTrailingText(
-    row: WidgetDoseRow,
-    hideMedicationDetails: Boolean,
-): String? {
-    return when {
-        widgetDoseRowTrailingIconDrawableRes(row, hideMedicationDetails) != null -> null
-        hideMedicationDetails && row.isManualRecord -> null
-        else -> row.trailingText
-    }
-}
-
+/**
+ * The night owl moon before a dose time between midnight and 04:00. Always in the tree and
+ * only hidden, for the same RemoteViews layout-ID reason as the hidden text nodes.
+ */
 @Composable
-internal fun WidgetTrailingIcon(
-    @DrawableRes drawableRes: Int,
-    @StringRes contentDescriptionRes: Int,
-    scale: Float,
-    modifier: GlanceModifier = GlanceModifier,
-) {
-    val colors = LocalWidgetColors.current
-    Box(
-        modifier = modifier.size((WidgetDoseRowIndicatorSlotSizeDp * scale).dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            provider = ImageProvider(drawableRes),
-            contentDescription = LocalContext.current.getString(contentDescriptionRes),
-            modifier = GlanceModifier.size(
-                (widgetDoseRowIndicatorGlyphSizeDp(drawableRes) * scale).dp
-            ),
-            colorFilter = ColorFilter.tint(colors.onSurfaceVariant),
-        )
-    }
+internal fun WidgetPastMidnightIcon(visible: Boolean, sizeDp: Float) {
+    Image(
+        provider = ImageProvider(R.drawable.ic_moon_stars),
+        contentDescription = LocalContext.current.getString(R.string.medication_day_past_midnight),
+        // The end padding sits inside the view's width, so widen it by the gap to keep the moon at sizeDp.
+        modifier = GlanceModifier
+            .width((sizeDp + 4f).dp)
+            .height(sizeDp.dp)
+            .padding(top = 1.dp, end = 4.dp)
+            .visibility(if (visible) Visibility.Visible else Visibility.Gone),
+        colorFilter = ColorFilter.tint(LocalWidgetColors.current.onSurface),
+    )
 }
+
+// Manual rows carry no schedule time, so they show no trailing label.
+internal fun widgetDoseRowTrailingText(row: WidgetDoseRow): String? =
+    if (row.isManualRecord) null else row.trailingText
 
 @Composable
 internal fun DoseRow(
@@ -610,6 +562,7 @@ internal fun DoseRow(
     RoundedBackgroundRow(
         modifier = rowModifier,
         color = colors.widgetContainer,
+        alpha = colors.widgetContainerAlpha,
         shape = WidgetRoundedShape.Card,
         contentModifier = GlanceModifier
             .padding(horizontal = (16f * scale).dp)
@@ -660,54 +613,14 @@ internal fun DoseRow(
             )
         }
 
-        val trailingIconRes = widgetDoseRowTrailingIconDrawableRes(
-            row = row,
-            hideMedicationDetails = hideMedicationDetails,
-        )
-        val trailingIconContentDescriptionRes = widgetDoseRowTrailingIconContentDescriptionRes(
-            row = row,
-            hideMedicationDetails = hideMedicationDetails,
-        )
-        val trailingText = widgetDoseRowTrailingText(
-            row = row,
-            hideMedicationDetails = hideMedicationDetails,
-        )
-        val showTrailingIcon = trailingIconRes != null
+        val trailingText = widgetDoseRowTrailingText(row)
         val showTrailingText = trailingText != null
 
         Spacer(GlanceModifier.width(8.dp))
 
-        if (row.isFromArchivedGroup) {
-            Box(
-                modifier = GlanceModifier.size((WidgetDoseRowIndicatorSlotSizeDp * scale).dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    provider = ImageProvider(R.drawable.ic_archive),
-                    contentDescription = LocalContext.current.getString(
-                        R.string.archived_group_record_indicator
-                    ),
-                    modifier = GlanceModifier.size(
-                        (widgetDoseRowIndicatorGlyphSizeDp(R.drawable.ic_archive) * scale).dp
-                    ),
-                    colorFilter = ColorFilter.tint(colors.onSurfaceVariant),
-                )
-            }
-            // Only separate the archive icon from the trailing text when that text is shown.
-            // The text node is structurally retained even when empty, so an unconditional spacer
-            // here would double up with the pre-button spacer and over-pad an icon-only row.
-            Spacer(GlanceModifier.width((if (showTrailingText || showTrailingIcon) 8 else 0).dp))
-        }
-        if (trailingIconRes != null && trailingIconContentDescriptionRes != null) {
-            WidgetTrailingIcon(
-                drawableRes = trailingIconRes,
-                contentDescriptionRes = trailingIconContentDescriptionRes,
-                scale = scale,
-            )
-        }
+        WidgetPastMidnightIcon(visible = showTrailingText && row.isPastMidnight, sizeDp = 16f * scale)
         // Keep this node even when hidden. The synchronous GlanceRemoteViews path can reuse
-        // layout IDs across updates, so toggling privacy must not change the RemoteViews tree
-        // (a manual record's trailing label is hidden under hideMedicationDetails).
+        // layout IDs across updates, so toggling privacy must not change the RemoteViews tree.
         Text(
             text = trailingText.orEmpty(),
             style = TextStyle(

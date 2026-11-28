@@ -41,6 +41,7 @@ import androidx.compose.material3.getSelectedEndDate
 import androidx.compose.material3.getSelectedStartDate
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -127,7 +128,7 @@ fun PlanBatchAddScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PlanBatchAddScreenContent(
     uiState: PlanBatchAddUiState,
@@ -179,6 +180,8 @@ private fun PlanBatchAddScreenContent(
         mutableStateOf(false)
     }
     val saveFailureMessage = stringResource(R.string.plan_batch_add_failure)
+    // Another writer can log the batch's doses between the preview and the save.
+    val saveEmptyMessage = stringResource(R.string.group_schedule_backfill_records_empty)
     val savedEntryCount = uiState.savedEntryCount ?: 0
     val saveSuccessMessage = pluralStringResource(
         R.plurals.plan_batch_add_success,
@@ -241,8 +244,9 @@ private fun PlanBatchAddScreenContent(
             // in retained UI state, so a config-change race can't drop it.
             if (warning != null) {
                 onStockWarning(warning)
-            } else if (savedEntryCount > 0) {
-                Toast.makeText(context, saveSuccessMessage, Toast.LENGTH_SHORT).show()
+            } else {
+                val message = if (savedEntryCount > 0) saveSuccessMessage else saveEmptyMessage
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
             onSavedStateConsumed()
             onStockWarningConsumed()
@@ -356,7 +360,6 @@ private fun PlanBatchAddScreenContent(
                                     dateFormatter = dateFormatter,
                                     timeFormatter = timeFormatter,
                                     upcomingOccurrences = uiState.nextOccurrencesByGroup[group.uuid].orEmpty(),
-                                    today = uiState.today,
                                     onClick = { onGroupSelected(group.uuid) },
                                     selected = group.uuid == uiState.selectedGroupUuid,
                                     showNotificationIcon = false,

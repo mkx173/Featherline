@@ -43,15 +43,21 @@ class WidgetMidnightRefreshSchedulerTest {
     }
 
     @Test
-    fun nextWidgetDateRefreshAt_returnsNextLocalMidnight() {
-        assertEquals(
-            LocalDateTime.of(2026, 5, 23, 0, 0),
-            nextWidgetDateRefreshAt(LocalDateTime.of(2026, 5, 22, 16, 45)),
-        )
+    fun nextRefreshIsTheNextSectionStart() {
+        // 04:00, noon, 18:00 (Coming up opens for midnight plans) and midnight.
+        val midnight = LocalDateTime.of(2026, 10, 2, 0, 0)
+        assertEquals(midnight.withHour(4), nextWidgetDateRefreshAt(midnight))
+        assertEquals(midnight.withHour(4), nextWidgetDateRefreshAt(midnight.withHour(1)))
+        assertEquals(midnight.withHour(12), nextWidgetDateRefreshAt(midnight.withHour(4)))
+        assertEquals(midnight.withHour(12), nextWidgetDateRefreshAt(midnight.withHour(11).withMinute(55)))
+        assertEquals(midnight.withHour(18), nextWidgetDateRefreshAt(midnight.withHour(12)))
+        assertEquals(midnight.withHour(18), nextWidgetDateRefreshAt(midnight.withHour(16).withMinute(45)))
+        assertEquals(midnight.plusDays(1), nextWidgetDateRefreshAt(midnight.withHour(18)))
+        assertEquals(midnight.plusDays(1), nextWidgetDateRefreshAt(midnight.withHour(23).withMinute(59)))
     }
 
     @Test
-    fun scheduleNextWidgetDateRefresh_schedulesExactAlarmAtNextLocalMidnight() {
+    fun scheduleNextWidgetDateRefresh_schedulesExactAlarmAtTheNextSectionStart() {
         val triggerSlot = slot<Long>()
         val now = LocalDateTime.of(2026, 5, 22, 16, 45)
 
@@ -60,7 +66,6 @@ class WidgetMidnightRefreshSchedulerTest {
             now = now,
             diagnosticsLogger = diagnosticsLogger,
         )
-
         verify(exactly = 1) {
             alarmManager.setExactAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
@@ -69,12 +74,27 @@ class WidgetMidnightRefreshSchedulerTest {
             )
         }
         assertEquals(
-            LocalDateTime.of(2026, 5, 23, 0, 0)
+            LocalDateTime.of(2026, 5, 22, 18, 0)
                 .atZone(ZoneId.systemDefault())
                 .toInstant()
                 .toEpochMilli(),
             triggerSlot.captured,
         )
+    }
+
+    @Test
+    fun scheduleNextWidgetDateRefresh_logsInsteadOfThrowingAtTheAlarmLimit() {
+        every {
+            alarmManager.setExactAndAllowWhileIdle(any(), any(), any())
+        } throws IllegalStateException("Maximum limit of concurrent alarms 500 reached")
+
+        scheduleNextWidgetDateRefresh(
+            context = context,
+            now = LocalDateTime.of(2026, 10, 28, 1, 0),
+            diagnosticsLogger = diagnosticsLogger,
+        )
+
+        verify { diagnosticsLogger.warning(any(), match { it.startsWith("widget_date_refresh_alarm_schedule_failed") }, any()) }
     }
 
     @Test
@@ -87,7 +107,6 @@ class WidgetMidnightRefreshSchedulerTest {
             diagnosticsLogger = diagnosticsLogger,
             sdkInt = Build.VERSION_CODES.S,
         )
-
         verify(exactly = 0) {
             alarmManager.setExactAndAllowWhileIdle(any(), any(), any<PendingIntent>())
         }

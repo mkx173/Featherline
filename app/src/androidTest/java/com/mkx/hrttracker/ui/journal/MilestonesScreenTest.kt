@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.journal.AnchorIcon
@@ -722,6 +723,70 @@ class MilestonesScreenTest {
         composeRule.onNodeWithText(addDate).performClick()
         composeRule.runOnIdle {
             assertEquals(1, addRequests)
+        }
+    }
+
+    @Test
+    fun systemBackInEditMode_exitsEditModeWithoutNavigatingBack() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        var navigatedBack = false
+
+        composeRule.setContent {
+            var isEditMode by remember { mutableStateOf(true) }
+
+            HrtTrackerTheme(dynamicColor = false) {
+                MilestonesScreenContent(
+                    uiState = sampleMilestonesUiState(isEditMode = isEditMode),
+                    onNavigateBack = { navigatedBack = true },
+                    onToggleEdit = { isEditMode = !isEditMode },
+                    onExitEditMode = { isEditMode = false },
+                    onSetPinned = { _, _ -> },
+                    onReorder = { },
+                    onAddDate = { },
+                    onUpdateDate = { },
+                    onOpenHeroBackground = {},
+                    onPinFolderIcon = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.journal_done)).assertIsDisplayed()
+        Espresso.pressBack()
+        composeRule.onNodeWithText(context.getString(R.string.journal_edit)).assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertTrue(!navigatedBack)
+        }
+    }
+
+    @Test
+    fun topBarBackInEditMode_exitsEditModeWithoutNavigatingBack() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        var navigatedBack = false
+
+        composeRule.setContent {
+            var isEditMode by remember { mutableStateOf(true) }
+
+            HrtTrackerTheme(dynamicColor = false) {
+                MilestonesScreenContent(
+                    uiState = sampleMilestonesUiState(isEditMode = isEditMode),
+                    onNavigateBack = { navigatedBack = true },
+                    onToggleEdit = { isEditMode = !isEditMode },
+                    onExitEditMode = { isEditMode = false },
+                    onSetPinned = { _, _ -> },
+                    onReorder = { },
+                    onAddDate = { },
+                    onUpdateDate = { },
+                    onOpenHeroBackground = {},
+                    onPinFolderIcon = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.navigate_back))
+            .performClick()
+        composeRule.onNodeWithText(context.getString(R.string.journal_edit)).assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertTrue(!navigatedBack)
         }
     }
 

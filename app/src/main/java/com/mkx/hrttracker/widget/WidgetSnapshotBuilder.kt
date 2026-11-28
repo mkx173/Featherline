@@ -3,21 +3,27 @@ package com.mkx.hrttracker.widget
 import android.content.Context
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.repository.HomeSnapshotRecord
+import com.mkx.hrttracker.model.medication.MedicationDaySectionSource
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
-import com.mkx.hrttracker.model.medication.buildPlanDaySchedule
+import com.mkx.hrttracker.model.medication.buildMedicationDaySections
 import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
 import com.mkx.hrttracker.model.pk.PkProjectionResult
 import com.mkx.hrttracker.model.settings.SettingsState
+import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.util.isPastMidnight
+import com.mkx.hrttracker.util.medicationDay
+import com.mkx.hrttracker.util.medicationDayTimeText
 import com.mkx.hrttracker.util.doseInstructionText
 import com.mkx.hrttracker.util.localizedShortTimeFormatter
 import com.mkx.hrttracker.util.medicationEntryTitle
 import com.mkx.hrttracker.util.medicationRouteLabel
+import com.mkx.hrttracker.util.appliedAtAsLocalDateTime
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -38,10 +44,9 @@ internal fun buildWidgetSnapshotRecord(
         Locale.US,
         uses24HourFormat = true
     ),
+    /** The clock's instant: which pass of a fall-back hour [now] is on. */
+    clockNow: Instant = now.atZone(zoneId).toInstant(),
 ): WidgetSnapshotRecord {
-    val today = now.toLocalDate()
-    val yesterday = today.minusDays(1)
-    val comingUpEnd = today.plusDays(1).atTime(6, 0)
     val activeGroups = homeSnapshot.activeGroups
     val allGroups = activeGroups + homeSnapshot.archivedGroups
     val scheduleEntries = homeSnapshot.scheduleEntries
@@ -55,29 +60,31 @@ internal fun buildWidgetSnapshotRecord(
     val archivedGroupUuids = allGroups.filter(MedicationGroup::isArchived)
         .mapTo(mutableSetOf()) { group -> group.uuid }
 
-    val isOvernight = now.toLocalTime().isBefore(LocalTime.of(6, 0))
-    val lastNightRows = if (isOvernight) {
-        val yesterdaySchedule = buildPlanDaySchedule(
-            date = yesterday,
+    val sections = buildMedicationDaySections(
+        source = MedicationDaySectionSource(
             groups = scheduleGroups,
             entries = visibleEntries,
-            now = now,
-            zoneId = zoneId,
             includeUnloggedArchivedSlots = false,
             unloggedArchivedSlotCutoff = now,
-        )
-        val eveningCutoff = LocalTime.of(18, 0)
-        val scheduledLastNight = yesterdaySchedule.scheduledEntries
-            .filter { entry -> !entry.scheduledFor.toLocalTime().isBefore(eveningCutoff) }
+            allGroups = allGroups,
+        ),
+        now = now,
+        zoneId = zoneId,
+        clockNow = clockNow,
+    )
+
+    val lastNightRows = sections.lastNight?.let { previousSchedule ->
+        val scheduledLastNight = previousSchedule.scheduledEntries
             .map { entry ->
                 entry.toWidgetDoseRow(
-                    context,
-                    timeFormatter,
-                    WidgetDoseChip.LAST_NIGHT,
+                    context = context,
+                    timeFormatter = timeFormatter,
+                    dayDate = previousSchedule.date,
+                    contextChip = WidgetDoseChip.LAST_NIGHT,
                     isFromArchivedGroup = entry.groupUuid in archivedGroupUuids,
                 )
             }
-        val manualLastNight = yesterdaySchedule.unplannedEntries
+        val manualLastNight = previousSchedule.unplannedEntries
             .map { entry ->
                 entry.toManualWidgetDoseRow(
                     context = context,
@@ -88,31 +95,21 @@ internal fun buildWidgetSnapshotRecord(
                             entry.sourceGroupUuid in archivedGroupUuids,
                 )
             }
-            .filter { row -> !row.scheduledAt.toLocalTime().isBefore(eveningCutoff) }
         (scheduledLastNight + manualLastNight).sortedBy { row -> row.scheduledAt }
-    } else {
-        emptyList()
-    }
+    }.orEmpty()
 
-    val todaySchedule = buildPlanDaySchedule(
-        date = today,
-        groups = scheduleGroups,
-        entries = visibleEntries,
-        now = now,
-        zoneId = zoneId,
-        includeUnloggedArchivedSlots = false,
-        unloggedArchivedSlotCutoff = now,
-    )
-    val todayScheduledRows = todaySchedule.scheduledEntries
+    val todayScheduledRows = sections.todaySchedule.scheduledEntries
         .map { entry ->
             entry.toWidgetDoseRow(
-                context,
-                timeFormatter,
-                null,
+                context = context,
+                timeFormatter = timeFormatter,
+                // Each row's own plan's today: a night-owl plan's evening until 04:00.
+                dayDate = medicationDay(now, entry.dayBoundary),
+                contextChip = null,
                 isFromArchivedGroup = entry.groupUuid in archivedGroupUuids,
             )
         }
-    val manualRows = todaySchedule.unplannedEntries
+    val manualRows = sections.todaySchedule.unplannedEntries
         .map { entry ->
             entry.toManualWidgetDoseRow(
                 context = context,
@@ -124,33 +121,38 @@ internal fun buildWidgetSnapshotRecord(
             )
         }
 
-    val isEvening = now.toLocalTime() >= LocalTime.of(18, 0)
-    val comingUpRows = if (isEvening) {
-        val tomorrowSchedule = buildPlanDaySchedule(
-            date = today.plusDays(1),
-            groups = activeGroups,
-            entries = scheduleEntries,
-            now = now,
-            zoneId = zoneId,
-        )
-        tomorrowSchedule.scheduledEntries
-            .filter { entry -> entry.scheduledFor.isBefore(comingUpEnd) }
-            .map { entry ->
-                entry.toWidgetDoseRow(
-                    context,
-                    timeFormatter,
-                    WidgetDoseChip.COMING_UP,
-                    isFromArchivedGroup = entry.groupUuid in archivedGroupUuids,
-                )
-            }
-    } else {
-        emptyList()
-    }
+    val comingUpScheduledRows = sections.comingUp?.let { comingUp ->
+        comingUp.scheduledEntries.map { entry ->
+            entry.toWidgetDoseRow(
+                context = context,
+                timeFormatter = timeFormatter,
+                dayDate = comingUp.date,
+                contextChip = WidgetDoseChip.COMING_UP,
+                isFromArchivedGroup = entry.groupUuid in archivedGroupUuids,
+            )
+        }
+    }.orEmpty()
+    val comingUpManualRows = sections.comingUp?.unplannedEntries
+        ?.map { entry ->
+            entry.toManualWidgetDoseRow(
+                context = context,
+                zoneId = zoneId,
+                colorKey = entry.sourceGroupUuid?.let(groupColorByUuid::get),
+                contextChip = WidgetDoseChip.COMING_UP,
+                isFromArchivedGroup = entry.sourceGroupUuid != null &&
+                        entry.sourceGroupUuid in archivedGroupUuids,
+            )
+        }
+        .orEmpty()
+    val comingUpRows = (comingUpScheduledRows + comingUpManualRows)
+        .sortedBy { row -> row.scheduledAt }
 
     return WidgetSnapshotRecord(
         schemaVersion = WIDGET_SNAPSHOT_SCHEMA_VERSION,
         zoneId = zoneId.id,
-        anchorDateEpochDay = today.toEpochDay(),
+        anchorDateEpochDay = sections.today.toEpochDay(),
+        fourAmAnchorDateEpochDay = medicationDay(now, MedicationDayBoundary.FourAm).toEpochDay(),
+        builtAt = now,
         doneCount = todayScheduledRows.count { row -> row.status == WidgetDoseStatus.DONE },
         totalCount = todayScheduledRows.size,
         manualCount = manualRows.size,
@@ -161,6 +163,7 @@ internal fun buildWidgetSnapshotRecord(
         appLanguageTag = settings.appLanguageOption.languageTag,
         doseRows = lastNightRows + (todayScheduledRows + manualRows).sortedBy { row -> row.scheduledAt } + comingUpRows,
         pkProjection = widgetEstimate?.toWidgetRecord(generatedAt = now.atZone(zoneId).toInstant()),
+        sourceGeneratedAtEpochMillis = homeSnapshot.generatedAtEpochMillis,
     )
 }
 
@@ -176,20 +179,17 @@ private fun MedicationLogEntry.toManualWidgetDoseRow(
         groupName = "",
         colorKey = colorKey,
         routeLabel = medicationRouteLabel(medicine, applicationType, context),
-        doseText = listOfNotNull(
-            doseInstructionText(
-                context = context,
-                medicine = medicine,
-                doseInstruction = doseInstruction,
-                count = count,
-                doseAmountDelta = doseAmountDelta,
-            ),
-        ).joinToString(separator = " · "),
+        doseText = doseInstructionText(
+            context = context,
+            medicine = medicine,
+            doseInstruction = doseInstruction,
+            count = count,
+            doseAmountDelta = doseAmountDelta,
+        ).orEmpty(),
         status = WidgetDoseStatus.DONE,
-        scheduledAt = appliedAt.atZone(zoneId).toLocalDateTime(),
+        scheduledAt = appliedAtAsLocalDateTime(this, zoneId),
         trailingText = context.getString(R.string.plan_entry_label_manual),
         isManualRecord = true,
-        isImportedRecord = importSourceApp != null,
         isFromArchivedGroup = isFromArchivedGroup,
         contextChip = contextChip,
         groupUuid = null,
@@ -201,9 +201,13 @@ private fun MedicationLogEntry.toManualWidgetDoseRow(
 private fun PlanDayScheduleEntry.toWidgetDoseRow(
     context: Context,
     timeFormatter: DateTimeFormatter,
+    /** The medication day the row is listed under; a dose on another one shows (+N). */
+    dayDate: LocalDate,
     contextChip: WidgetDoseChip?,
     isFromArchivedGroup: Boolean,
 ): WidgetDoseRow {
+    // The row's own plan's day ending gives its moon and day label.
+    val boundary = dayBoundary
     val status = when {
         isFulfilled -> WidgetDoseStatus.DONE
         hasOutsideScheduleWindowEntry -> WidgetDoseStatus.LOGGED_OUT_OF_WINDOW
@@ -216,7 +220,7 @@ private fun PlanDayScheduleEntry.toWidgetDoseRow(
         WidgetDoseStatus.LOGGED_OUT_OF_WINDOW,
             -> null
 
-        else -> scheduledFor.format(timeFormatter)
+        else -> medicationDayTimeText(context, scheduledFor, dayDate, boundary, timeFormatter)
     }
     return WidgetDoseRow(
         medicationName = medicationEntryTitle(
@@ -229,19 +233,18 @@ private fun PlanDayScheduleEntry.toWidgetDoseRow(
             medication.applicationType,
             context,
         ),
-        doseText = listOfNotNull(
-            doseInstructionText(
-                context = context,
-                medicine = medication.medicine,
-                doseInstruction = medication.doseInstruction,
-                count = medication.count,
-                doseAmountDelta = doseAmountDelta,
-            ),
-        ).joinToString(separator = " · "),
+        doseText = doseInstructionText(
+            context = context,
+            medicine = medication.medicine,
+            doseInstruction = medication.doseInstruction,
+            count = medication.count,
+            doseAmountDelta = doseAmountDelta,
+        ).orEmpty(),
         status = status,
         scheduledAt = scheduledFor,
         trailingText = displayTime,
         isManualRecord = false,
+        isPastMidnight = boundary.isPastMidnight(scheduledFor.toLocalTime()),
         isFromArchivedGroup = isFromArchivedGroup,
         contextChip = contextChip,
         groupUuid = groupUuid.toString(),

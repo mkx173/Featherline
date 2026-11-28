@@ -3,6 +3,7 @@ package com.mkx.hrttracker.ui.catalog.stock
 import androidx.annotation.DrawableRes
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,8 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.delete
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -229,7 +234,8 @@ internal fun RecountForm(
     val placeholderText = remember(stock.unitsRemaining, allowDecimal) {
         stock.unitsRemaining.toEditableCountOrEmpty(allowDecimal).ifEmpty { "0" }
     }
-    var unitsRemainingText by remember(projection.medicine.uuid) { mutableStateOf("") }
+    val unitsRemainingState = remember(projection.medicine.uuid) { TextFieldState() }
+    val unitsRemainingText = unitsRemainingState.text.toString()
 
     val unitsRemaining = parseAdjustStockCount(unitsRemainingText, allowDecimal)
     val canConfirm = unitsRemaining != null && unitsRemaining >= 0
@@ -239,18 +245,21 @@ internal fun RecountForm(
         isContainer = isContainer,
     )
 
+    // Steps read the state, not the last composition's text, so two steps before a redraw both count.
     val stepRecount: (Int) -> Unit = { delta ->
-        unitsRemainingText = stepAdjustStockCountText(
-            unitsRemainingText.ifEmpty { placeholderText },
-            delta,
-            allowDecimal,
+        unitsRemainingState.setTextAndPlaceCursorAtEnd(
+            stepAdjustStockCountText(
+                unitsRemainingState.text.toString().ifEmpty { placeholderText },
+                delta,
+                allowDecimal,
+            ),
         )
     }
 
     Column {
         StockStepperCard(
             label = stringResource(R.string.stock_adjust_field_current_stock),
-            value = unitsRemainingText,
+            state = unitsRemainingState,
             unit = adjustStockUnitLabel(projection.medicine),
             unitPluralRes = stockUnitNounPluralRes(
                 projection.medicine.preparation,
@@ -259,7 +268,6 @@ internal fun RecountForm(
             leadingIconRes = R.drawable.ic_box_edit,
             placeholder = placeholderText,
             allowDecimal = allowDecimal,
-            onValueChange = { unitsRemainingText = it },
             onStep = stepRecount,
         )
         val presets = quickAddPresets(projection.medicine)
@@ -315,10 +323,11 @@ internal fun ReceivedForm(
             ""
         }
     }
-    var receivedText by remember(initialReceivedText) { mutableStateOf(initialReceivedText) }
+    val receivedState = remember(initialReceivedText) { TextFieldState(initialReceivedText) }
+    val receivedText = receivedState.text.toString()
 
     val received = parseAdjustStockCount(receivedText, allowDecimal)
-    val canConfirm = received != null && received >= 0
+    val canConfirm = canConfirmReceived(received, projection.medicine.stock.trackingEnabled)
     val effectiveUnitsRemaining = if (isContainer) {
         (projection.medicine.stock.unitsRemaining ?: 0.0) + (received ?: 0.0)
     } else {
@@ -330,13 +339,15 @@ internal fun ReceivedForm(
     )
 
     val stepReceived: (Int) -> Unit = { delta ->
-        receivedText = stepAdjustStockCountText(receivedText, delta, allowDecimal)
+        receivedState.setTextAndPlaceCursorAtEnd(
+            stepAdjustStockCountText(receivedState.text.toString(), delta, allowDecimal),
+        )
     }
 
     Column {
         StockStepperCard(
             label = stringResource(R.string.stock_adjust_field_add_to_stock),
-            value = receivedText,
+            state = receivedState,
             unit = adjustStockUnitLabel(projection.medicine),
             unitPluralRes = stockUnitNounPluralRes(
                 projection.medicine.preparation,
@@ -344,7 +355,6 @@ internal fun ReceivedForm(
             ),
             leadingIconRes = R.drawable.ic_box_add,
             allowDecimal = allowDecimal,
-            onValueChange = { receivedText = it },
             onStep = stepReceived,
         )
         val presets = quickAddPresets(projection.medicine)
@@ -461,19 +471,34 @@ private fun AdjustPreviewRunwayText.resolve(): String {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StockStepperCard(
     label: String,
-    value: String,
+    state: TextFieldState,
     unit: String,
     @PluralsRes unitPluralRes: Int?,
     @DrawableRes leadingIconRes: Int,
-    onValueChange: (String) -> Unit,
     onStep: (Int) -> Unit,
     placeholder: String = "0",
     allowDecimal: Boolean,
 ) {
+    val value = state.text.toString()
+    val inputTransformation = remember(allowDecimal) {
+        // Delete only the characters the count can't take, not the whole text, so the cursor
+        // stays where it was.
+        InputTransformation {
+            val typed = BooleanArray(length)
+            for (change in 0 until changes.changeCount) {
+                val range = changes.getRange(change)
+                for (i in range.min until range.max) typed[i] = true
+            }
+            // From the end, so each deletion leaves the earlier indices where they were.
+            rejectedAdjustStockCountChars(toString(), typed::get, allowDecimal)
+                .asReversed()
+                .forEach { delete(it, it + 1) }
+        }
+    }
     val effectiveCount = parseAdjustStockCount(value.ifEmpty { placeholder }, allowDecimal) ?: 0.0
     val unitLabel = unitPluralRes?.let {
         pluralStringResource(it, stockCountPluralQuantity(effectiveCount))
@@ -558,12 +583,10 @@ private fun StockStepperCard(
                     modifier = Modifier.padding(end = 2.dp),
                 )
                 BasicTextField(
-                    value = value,
-                    onValueChange = {
-                        onValueChange(sanitizeAdjustStockCountText(it, allowDecimal))
-                    },
+                    state = state,
+                    inputTransformation = inputTransformation,
                     textStyle = numberStyle,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = if (allowDecimal) {
                             KeyboardType.Decimal
@@ -572,7 +595,7 @@ private fun StockStepperCard(
                         },
                         imeAction = ImeAction.Done,
                     ),
-                    keyboardActions = KeyboardActions(onDone = { dismissKeyboard() }),
+                    onKeyboardAction = { dismissKeyboard() },
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .matchParentSize()
@@ -658,22 +681,32 @@ internal fun parseAdjustStockCount(
     return value
 }
 
-internal fun sanitizeAdjustStockCountText(
-    input: String,
+// Adding 0 is a no-op once tracking is on; while it's off, it turns tracking on
+// with the stored count, so 0 stays valid there.
+internal fun canConfirmReceived(received: Double?, trackingEnabled: Boolean): Boolean =
+    received != null && (received > 0.0 || !trackingEnabled)
+
+// The indices of an edited count to drop. [typed] marks the characters just typed or pasted; the
+// rest were already valid and stay. A typed character goes unless it is a digit or the count's
+// one separator: one typed into a count that already has one goes too, so typing "," into 12.5
+// can't make it 1,25.
+internal fun rejectedAdjustStockCountChars(
+    text: String,
+    typed: (Int) -> Boolean,
     allowDecimal: Boolean,
-): String {
-    var hasSeparator = false
-    val filtered = StringBuilder()
-    input.forEach { char ->
+): List<Int> {
+    fun isSeparator(char: Char) = allowDecimal && (char == '.' || char == ',')
+    var hasSeparator = text.indices.any { !typed(it) && isSeparator(text[it]) }
+    return text.indices.filter { i ->
         when {
-            char.isDigit() -> filtered.append(char)
-            allowDecimal && (char == '.' || char == ',') && !hasSeparator -> {
-                filtered.append(char)
+            !typed(i) || text[i].isDigit() -> false
+            isSeparator(text[i]) && !hasSeparator -> {
                 hasSeparator = true
+                false
             }
+            else -> true
         }
     }
-    return filtered.toString()
 }
 
 internal fun stepAdjustStockCountText(

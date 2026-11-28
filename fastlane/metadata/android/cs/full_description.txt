@@ -1,0 +1,36 @@
+Featherline je promyšlená aplikace pro evidenci užívání léků při dlouhodobé hormonální terapii, určená lidem, kteří chtějí mít své osobní záznamy v soukromí.
+
+Vše, co zaznamenáte — dávky, rozvrhy i osobní poznámky — zůstává v šifrované databázi ve vašem zařízení a pod vaší kontrolou.
+
+Režim podle vašeho života
+
+Vytvořte si osobní denní nebo týdenní rozvrh užívání léků. V časech jednotlivých dávek dostanete připomínky s rychlými akcemi, pomocí kterých můžete dávky označit jako užité, zaznamenat je později nebo uvést, že jste si něco vzali mimo plán. Váš rozvrh, vaše záznamy, vaše tempo.
+
+Vizualizujte svůj režim
+
+Featherline ukazuje časové rozložení vašich dávek v průběhu dne a týdne — vizualizace vám pomáhají rozpoznat vzorce ve vašem režimu. Nastavte si vlastní cílová rozmezí, označujte dávky na časové ose a podle potřeby sledujte změny za posledních 24 hodin. Můžete také zaznamenávat vlastní výsledky vyšetření a Featherline podle nich může kalibrovat vizualizaci pro každý způsob podání zvlášť, aby pro vás zůstala smysluplná.
+
+Navrženo s ohledem na soukromí
+
+- Místní šifrované úložiště — vaše data zůstávají ve výchozím nastavení ve vašem zařízení
+- Volitelný zámek aplikace pomocí biometrických údajů nebo hesla zařízení
+- Volitelné skrytí obsahu obrazovky ve snímcích obrazovky a seznamu nedávných aplikací
+- Vámi spravované zálohy chráněné heslem a šifrováním — přeneste své záznamy do nového zařízení nebo si uchovejte externí kopii
+
+Přehled funkcí
+
+- Vlastní denní nebo týdenní rozvrhy užívání léků
+- Chytré připomínky s hromadným zaznamenáváním
+- Vizualizace režimu
+- Kalibrace podle vlastních výsledků vyšetření s predikčním intervalem v grafu
+- Historie v měsíčním zobrazení s osobními souhrny
+- Evidence osobních záznamů pomocí předdefinovaných i vlastních polí
+- Nastavení tělesné hmotnosti pro individuálně přizpůsobenou vizualizaci
+- Widget na domovské obrazovce — podívejte se na další dávku a označte ji jako užitou přímo z domovské obrazovky
+- Widget s datem z deníku a zástupci na domovské obrazovce s průběžným počítáním dní
+- Sledování zásob léků — mějte přehled o dostupném množství, dostávejte upozornění na nízkou zásobu a díky odhadu její výdrže objednejte další léky dříve, než vám dojdou
+- Denní deník — poznamenejte si, jaký jste měli den, a sledujte významná data pomocí milníků
+
+O aplikaci Featherline
+
+Featherline je nástroj pro osobní evidenci, nikoli zdravotnický prostředek. Vizualizace vycházejí z časů a množství, která jste zaznamenali, a počítají se pomocí veřejně dostupných modelů. Mají vám pomoci udržet si přehled o vlastním režimu. Veškerá zdravotní rozhodnutí a interpretace vždy konzultujte se zdravotníkem.

@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,9 +54,6 @@ import com.journeyapps.barcodescanner.ScanOptions
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.KeyringCrypto
-import com.mkx.hrttracker.data.backup.DamagedBackupFileException
-import com.mkx.hrttracker.data.backup.IncompatibleBackupFileException
-import com.mkx.hrttracker.data.backup.PreparedBackupExport
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.BackupPasswordDialog
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
@@ -67,6 +65,7 @@ import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
 import com.mkx.hrttracker.ui.security.AppLockViewModel
+import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.dateLabelFormatter
 import com.mkx.hrttracker.util.rememberAppLocale
@@ -75,6 +74,39 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+
+/** The key actions' device credential, on the Backup page or E3. */
+@Composable
+internal fun BackupKeyCredentialPromptEffect(
+    request: AuthenticationPromptRequest?,
+    appLockViewModel: AppLockViewModel,
+    onAuthenticated: () -> Unit,
+    onError: (Int) -> Unit,
+) {
+    // Below API 30 its PIN screen stops MainActivity: tell the app lock it isn't a leave.
+    val promptId = request?.id
+    DisposableEffect(promptId) {
+        if (promptId != null) {
+            appLockViewModel.onOtherPromptStarted()
+        }
+        onDispose {
+            if (promptId != null) {
+                appLockViewModel.onOtherPromptEnded(succeeded = false)
+            }
+        }
+    }
+    AppAuthenticationPromptEffect(
+        request = request,
+        onAuthenticated = {
+            appLockViewModel.onOtherPromptEnded(succeeded = true)
+            onAuthenticated()
+        },
+        onError = { errorCode ->
+            appLockViewModel.onOtherPromptEnded(succeeded = false)
+            onError(errorCode)
+        },
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,8 +127,6 @@ fun BackupSettingsScreen(
     val appLockViewModel: AppLockViewModel = hiltViewModel(
         viewModelStoreOwner = activity as ComponentActivity,
     )
-    val appLockUiState by appLockViewModel.uiState.collectAsStateWithLifecycle()
-    val isAppLocked = appLockUiState.shouldShowLockScreen
     val coroutineScope = rememberCoroutineScope()
     val pickerResultScope = remember(activity, coroutineScope) {
         (activity as? ComponentActivity)?.lifecycleScope ?: coroutineScope
@@ -104,53 +134,25 @@ fun BackupSettingsScreen(
     val isBackupExportInProgress = uiState.isBackupExportInProgress
     val isBackupRestoreInProgress = uiState.isBackupRestoreInProgress
     val pendingRestoreRequest = uiState.pendingRestoreRequest
-    val pendingPreparedBackupExportState = uiState.pendingPreparedBackupExport
-    val pendingPreparedBackupExport =
-        pendingPreparedBackupExportState?.let { preparedBackupExport ->
-            viewModel.restorePreparedBackupExport(
-                displayName = preparedBackupExport.displayName,
-                tempFilePath = preparedBackupExport.tempFilePath,
-            )
-        }
     val keySetup = uiState.keySetup
-    val isBackupFlowPending = pendingPreparedBackupExport != null || keySetup != null ||
+    val isBackupFlowPending = uiState.pendingPreparedBackupExport != null || keySetup != null ||
             uiState.encryptionKey.isPasskeyOfferShown
-    val backupExportFailedMessage = stringResource(R.string.settings_backup_export_failed)
-    val backupExportSuccessMessage = pendingPreparedBackupExport?.let { preparedBackupExport ->
-        stringResource(
-            R.string.settings_backup_export_success,
-            preparedBackupExport.displayName,
-        )
-    }
-    val backupRestoreIncompatibleFileMessage =
-        stringResource(R.string.settings_backup_restore_incompatible_file)
-    val backupRestoreFailedMessage = stringResource(R.string.settings_backup_restore_failed)
+    val backupRestoreUnableMessage = stringResource(R.string.settings_backup_restore_unable)
     val externalImportFailedMessage = stringResource(R.string.external_import_failed)
-    val isBackupActionBlocked =
-        isBackupExportInProgress || isBackupRestoreInProgress || isBackupFlowPending
+    val isBackupActionBlocked = isBackupExportInProgress || isBackupRestoreInProgress ||
+            isBackupFlowPending || uiState.isExternalImportInProgress
     val externalImportReviewSheetState =
         rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    // Restore runs in viewModelScope so it survives the activity recreate
-    // that the restored app-locale setting triggers. Results come back
-    // through this replaying SharedFlow so the new composition still
+    // Restore runs in viewModelScope so it survives an activity recreate
+    // (the restored app locale applies in place, without one). Results come
+    // back through this replaying SharedFlow so the new composition still
     // shows the toast.
     LaunchedEffect(viewModel) {
         viewModel.backupRestoreEvents.collect { event ->
-            val messageRes = when (event) {
-                BackupRestoreEvent.Success -> R.string.settings_backup_restore_success
-                is BackupRestoreEvent.Failure -> when (event.error) {
-                    is DamagedBackupFileException -> R.string.settings_backup_restore_damaged
-
-                    is IncompatibleBackupFileException,
-                    is IllegalArgumentException -> R.string.settings_backup_restore_incompatible_file
-
-                    else -> R.string.settings_backup_restore_failed
-                }
-            }
             Toast.makeText(
                 latestContext,
-                latestContext.getString(messageRes),
+                latestContext.getString(event.messageRes()),
                 Toast.LENGTH_SHORT,
             ).show()
             viewModel.consumeBackupRestoreEvent()
@@ -176,9 +178,10 @@ fun BackupSettingsScreen(
         Toast.makeText(latestContext, latestContext.getString(keyMessageRes), Toast.LENGTH_LONG).show()
         viewModel.consumeEncryptionKeyMessage()
     }
-    AppAuthenticationPromptEffect(
+    BackupKeyCredentialPromptEffect(
         request = uiState.encryptionKey.pendingPrompt,
-        onAuthenticated = { viewModel.onKeyCredentialAuthenticated() },
+        appLockViewModel = appLockViewModel,
+        onAuthenticated = viewModel::onKeyCredentialAuthenticated,
         onError = viewModel::onKeyCredentialError,
     )
     var isReplaceKeyDialogShown by rememberSaveable { mutableStateOf(false) }
@@ -199,81 +202,31 @@ fun BackupSettingsScreen(
     val backupDirectoryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { directoryUri ->
-        val preparedBackupExport = pendingPreparedBackupExport
-        if (directoryUri == null) {
-            if (preparedBackupExport != null) {
-                pickerResultScope.launch {
-                    viewModel.discardPreparedBackup(preparedBackupExport)
-                    viewModel.clearPendingPreparedBackupExport()
-                }
-            }
-            return@rememberLauncherForActivityResult
-        }
-        if (
-            preparedBackupExport == null ||
-            isBackupExportInProgress ||
-            isBackupRestoreInProgress
-        ) {
-            viewModel.clearPendingPreparedBackupExport()
-            Toast.makeText(
-                context,
-                backupExportFailedMessage,
-                Toast.LENGTH_SHORT
-            ).show()
-            return@rememberLauncherForActivityResult
-        }
-
-        pickerResultScope.launch {
-            viewModel.setBackupExportInProgress(true)
-            try {
-                viewModel.exportPreparedBackup(
-                    directoryUri = directoryUri,
-                    preparedBackupExport = preparedBackupExport,
-                )
-                Toast.makeText(
-                    context,
-                    backupExportSuccessMessage ?: backupExportFailedMessage,
-                    Toast.LENGTH_SHORT
-                ).show()
-            } catch (_: Exception) {
-                Toast.makeText(
-                    context,
-                    backupExportFailedMessage,
-                    Toast.LENGTH_SHORT
-                ).show()
-            } finally {
-                viewModel.setBackupExportInProgress(false)
-                viewModel.clearPendingPreparedBackupExport()
-            }
-        }
+        viewModel.onBackupDirectoryChosen(directoryUri)
     }
-    // Prepares the export through [prepare] (null: nothing to export yet, key
-    // setup is showing) and opens the folder picker.
-    fun launchBackupExport(prepare: suspend () -> PreparedBackupExport?) {
-        coroutineScope.launch {
-            val preparedBackupExport = try {
-                prepare() ?: return@launch
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                Toast.makeText(
-                    context,
-                    backupExportFailedMessage,
-                    Toast.LENGTH_SHORT
-                ).show()
-                return@launch
+    // The export runs in the ViewModel, so it survives a recreation; its replayed
+    // events reach whichever composition is current.
+    LaunchedEffect(viewModel) {
+        viewModel.backupExportEvents.collect { event ->
+            val message = when (event) {
+                BackupExportEvent.ChooseDirectory -> try {
+                    backupDirectoryLauncher.launch(null)
+                    null
+                } catch (_: Exception) {
+                    viewModel.onBackupDirectoryChosen(null)
+                    latestContext.getString(R.string.settings_backup_export_failed)
+                }
+
+                is BackupExportEvent.Success -> latestContext.getString(
+                    R.string.settings_backup_export_success,
+                    event.displayName,
+                )
+
+                BackupExportEvent.Failure ->
+                    latestContext.getString(R.string.settings_backup_export_failed)
             }
-            try {
-                backupDirectoryLauncher.launch(null)
-            } catch (_: Exception) {
-                viewModel.discardPreparedBackup(preparedBackupExport)
-                viewModel.clearPendingPreparedBackupExport()
-                Toast.makeText(
-                    context,
-                    backupExportFailedMessage,
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
+            message?.let { Toast.makeText(latestContext, it, Toast.LENGTH_SHORT).show() }
+            viewModel.consumeBackupExportEvent()
         }
     }
     val restoreBackupFileLauncher = rememberLauncherForActivityResult(
@@ -316,11 +269,7 @@ fun BackupSettingsScreen(
             } catch (error: Exception) {
                 Toast.makeText(
                     context,
-                    if (error is IncompatibleBackupFileException) {
-                        backupRestoreIncompatibleFileMessage
-                    } else {
-                        backupRestoreFailedMessage
-                    },
+                    latestContext.getString(BackupRestoreEvent.Failure(error).messageRes()),
                     Toast.LENGTH_SHORT
                 ).show()
             } finally {
@@ -376,7 +325,7 @@ fun BackupSettingsScreen(
         onNavigateBack = onNavigateBack,
         onBackupToFileClick = {
             if (!isBackupActionBlocked) {
-                launchBackupExport { viewModel.onBackupToFileClick() }
+                viewModel.onBackupToFileClick()
             }
         },
         onRestoreFromFileClick = {
@@ -386,7 +335,7 @@ fun BackupSettingsScreen(
                 } catch (_: Exception) {
                     Toast.makeText(
                         context,
-                        backupRestoreFailedMessage,
+                        backupRestoreUnableMessage,
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -408,7 +357,7 @@ fun BackupSettingsScreen(
         modifier = modifier,
     )
 
-    uiState.pendingExternalImportPreview?.takeUnless { isAppLocked }?.let { preview ->
+    uiState.pendingExternalImportPreview?.let { preview ->
         ExternalImportReviewSheet(
             preview = preview,
             isImporting = uiState.isExternalImportInProgress,
@@ -424,7 +373,7 @@ fun BackupSettingsScreen(
         )
     }
 
-    keySetup?.takeUnless { isAppLocked }?.let { setup ->
+    keySetup?.let { setup ->
         BackupKeySetupDialog(
             state = setup,
             isInProgress = isBackupExportInProgress,
@@ -433,21 +382,21 @@ fun BackupSettingsScreen(
                 if (setup.isReplace) {
                     viewModel.confirmReplaceKey()
                 } else {
-                    launchBackupExport { viewModel.confirmKeySetup() }
+                    viewModel.confirmKeySetup()
                 }
             },
         )
     }
 
-    if (uiState.encryptionKey.isPasskeyOfferShown && !isAppLocked) {
+    if (uiState.encryptionKey.isPasskeyOfferShown) {
         BackupPasskeyOfferDialog(
             isInProgress = uiState.encryptionKey.isPasskeyInProgress,
-            onNotNow = { launchBackupExport { viewModel.declinePasskeyOffer() } },
-            onAdd = { activity?.let { launchBackupExport { viewModel.acceptPasskeyOffer(it) } } },
+            onNotNow = viewModel::declinePasskeyOffer,
+            onAdd = { activity?.let { coroutineScope.launch { viewModel.acceptPasskeyOffer(it) } } },
         )
     }
 
-    if (isReplaceKeyDialogShown && !isAppLocked) {
+    if (isReplaceKeyDialogShown) {
         BackupReplaceKeyDialog(
             onReplace = {
                 isReplaceKeyDialogShown = false
@@ -457,7 +406,7 @@ fun BackupSettingsScreen(
         )
     }
 
-    uiState.encryptionKey.shownRecoveryKey?.takeUnless { isAppLocked }?.let { recoveryKey ->
+    uiState.encryptionKey.shownRecoveryKey?.let { recoveryKey ->
         BackupRecoveryKeyDialog(
             recoveryKey = recoveryKey,
             createdLabel = keyCreatedLabel,
@@ -465,7 +414,7 @@ fun BackupSettingsScreen(
         )
     }
 
-    uiState.encryptionKey.relinkSlot?.takeUnless { isAppLocked }?.let { slot ->
+    uiState.encryptionKey.relinkSlot?.let { slot ->
         BackupRelinkSlotDialog(
             addedLabel = backupKeyDateLabel(slot.createdAt),
             isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY,
@@ -475,18 +424,18 @@ fun BackupSettingsScreen(
         )
     }
 
-    if (uiState.encryptionKey.isNewKeyActive && !isAppLocked) {
+    if (uiState.encryptionKey.isNewKeyActive) {
         BackupNewKeyActiveDialog(
             onBackUpNow = {
                 viewModel.dismissNewKeyActive()
-                launchBackupExport { viewModel.onBackupToFileClick() }
+                viewModel.onBackupToFileClick()
             },
             onDone = viewModel::dismissNewKeyActive,
         )
     }
 
     // E4, for C1 and re-link.
-    uiState.encryptionKey.securityKeyPrompt?.takeUnless { isAppLocked }?.let { prompt ->
+    uiState.encryptionKey.securityKeyPrompt?.let { prompt ->
         BackupSecurityKeySheet(
             status = securityKeyStatus,
             prompt = prompt,
@@ -496,7 +445,7 @@ fun BackupSettingsScreen(
     }
 
     val restoreKey = uiState.restoreKey
-    pendingRestoreRequest?.takeUnless { isAppLocked }?.let { restoreRequest ->
+    pendingRestoreRequest?.let { restoreRequest ->
         if (restoreKey != null) {
             if (restoreKey.isUnlocked) {
                 BackupRestoreConfirmDialog(

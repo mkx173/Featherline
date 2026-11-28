@@ -25,7 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
@@ -144,7 +150,7 @@ fun MonthPickerDialog(
                                 }
                         }
 
-                        MonthPickerWheel(
+                        PickerWheel(
                             options = wheelState.monthOptions.map { monthValue ->
                                 monthPickerMonthLabel(monthValue, appLocale)
                             },
@@ -152,7 +158,7 @@ fun MonthPickerDialog(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    MonthPickerWheel(
+                    PickerWheel(
                         options = wheelState.yearOptions.map(Int::toString),
                         state = yearWheelState,
                         modifier = Modifier.weight(1f),
@@ -174,54 +180,87 @@ fun MonthPickerDialog(
 }
 
 @Composable
-private fun MonthPickerWheel(
+internal fun PickerWheel(
     options: List<String>,
     state: WheelPickerState,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
+    val selectedLabel = options.getOrNull(state.index)
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (!enabled) {
+                    Modifier.clearAndSetSemantics {
+                        disabled()
+                        if (selectedLabel != null) {
+                            text = AnnotatedString(selectedLabel)
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            ),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        WheelPicker(
-            state = state,
+        // ponytail: the wheel has no enabled flag; consuming on Initial blocks both fresh
+        // touches and an active drag if enabled flips off mid-gesture.
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 12.dp),
-            bufferSize = 1,
-            window = {
+                .alpha(if (enabled) 1f else 0.38f)
+                .pointerInput(enabled) {
+                    if (!enabled) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                                    .changes
+                                    .forEach { it.consume() }
+                            }
+                        }
+                    }
+                },
+        ) {
+            WheelPicker(
+                state = state,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                bufferSize = 1,
+                window = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    )
+                },
+                animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow),
+            ) { index ->
+                val isSelected = state.index == index
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                )
-            },
-            animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow),
-        ) { index ->
-            val isSelected = state.index == index
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = options[index],
-                    style = if (isSelected) {
-                        MaterialTheme.typography.titleMedium
-                    } else {
-                        MaterialTheme.typography.bodyLarge
-                    },
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .alpha(if (isSelected) 1f else 0.72f)
-                        .padding(vertical = 8.dp),
-                )
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = options[index],
+                        style = if (isSelected) {
+                            MaterialTheme.typography.titleMedium
+                        } else {
+                            MaterialTheme.typography.bodyLarge
+                        },
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .alpha(if (isSelected) 1f else 0.72f)
+                            .padding(vertical = 8.dp),
+                    )
+                }
             }
         }
     }

@@ -8,8 +8,8 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.BackupDecryptionException
 import com.mkx.hrttracker.data.backup.BackupExportService
-import com.mkx.hrttracker.data.backup.BackupExportedFile
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.BackupKeyStore
 import com.mkx.hrttracker.data.backup.BackupKeyUnreadableException
@@ -28,7 +28,9 @@ import com.mkx.hrttracker.data.backup.SecurityKeyStatus
 import com.mkx.hrttracker.data.backup.SecurityKeyUnavailableException
 import com.mkx.hrttracker.data.backup.SecurityKeyUnsupportedException
 import com.mkx.hrttracker.data.backup.SecurityKeyWrongPinException
+import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
 import com.mkx.hrttracker.data.backup.BackupRestoreService
+import com.mkx.hrttracker.data.backup.DamagedBackupFileException
 import com.mkx.hrttracker.data.backup.IncompatibleBackupFileException
 import com.mkx.hrttracker.data.backup.WrongRecoveryKeyException
 import com.mkx.hrttracker.data.backup.PreparedBackupExport
@@ -45,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -57,6 +60,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
@@ -123,10 +127,16 @@ class BackupSettingsViewModel @Inject constructor(
     )
 
     // Replay the most recent result so the UI still sees it after a config
-    // change recreates the collector. The restore itself sets the app locale,
-    // which triggers an activity recreate; without replay the success/failure
-    // toast would be lost in the gap.
+    // change recreates the collector; without replay the success/failure
+    // toast would be lost in the gap. The restored locale and dark mode
+    // apply in place (the manifest handles them), so they don't recreate it.
     private val restoreEvents = MutableSharedFlow<BackupRestoreEvent>(
+        replay = 1,
+        extraBufferCapacity = 4,
+    )
+    // Replayed like restoreEvents: the export outlives a recreation, and the new
+    // composition still has to launch the folder picker or show the result.
+    private val exportEvents = MutableSharedFlow<BackupExportEvent>(
         replay = 1,
         extraBufferCapacity = 4,
     )
@@ -159,6 +169,12 @@ class BackupSettingsViewModel @Inject constructor(
         initialValue = BackupSettingsUiState(),
     )
 
+    init {
+        viewModelScope.launch {
+            runCatching { backupExportService.discardAbandonedPreparedBackups() }
+        }
+    }
+
     // Null until the store's first read; the footer treats that as unknown.
     val backupKeyState: StateFlow<BackupKeyState?> = backupKeyStore.keyState
 
@@ -175,15 +191,14 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Backup to file. With a key on this phone, prepares the export and
-     * returns it for the folder picker (Flow B). Without one, starts key setup
-     * (Flow A) and returns null; [confirmKeySetup] then finishes the export,
-     * or shows the passkey offer first where one can work.
+     * Backup to file. With a key on this phone, prepares the export and asks
+     * for a folder (Flow B). Without one, starts key setup (Flow A);
+     * [confirmKeySetup] then finishes the export, or shows the passkey offer
+     * first where one can work.
      */
-    suspend fun onBackupToFileClick(): PreparedBackupExport? {
-        if (isBackupExportInProgress.value || keySetup.value != null) return null
-        setBackupExportInProgress(true)
-        try {
+    fun onBackupToFileClick() {
+        if (keySetup.value != null) return
+        launchBackupExport {
             var mk: ByteArray? = null
             try {
                 // Asked on every tap: keyState may still be null (not read yet).
@@ -199,7 +214,7 @@ class BackupSettingsViewModel @Inject constructor(
                 // failure, never a reason to replace a key this phone holds.
                 val keyringJson = mk?.let { backupKeyStore.keyringJson() }
                 if (mk != null && keyringJson != null) {
-                    return prepareBackupExport(mk, keyringJson)
+                    return@launchBackupExport prepareBackupExport(mk, keyringJson)
                 }
             } finally {
                 mk?.fill(0)
@@ -207,9 +222,7 @@ class BackupSettingsViewModel @Inject constructor(
             val secureRandom = SecureRandom()
             keySetupMasterKey = ByteArray(MASTER_KEY_LENGTH_BYTES).also(secureRandom::nextBytes)
             keySetup.value = BackupKeySetupUiState(recoveryKey = RecoveryKey.generate(secureRandom))
-            return null
-        } finally {
-            setBackupExportInProgress(false)
+            null
         }
     }
 
@@ -221,32 +234,32 @@ class BackupSettingsViewModel @Inject constructor(
 
     /**
      * I saved it: installs the key and prepares the export for the folder
-     * picker, or, where a passkey can work, shows the passkey offer first
-     * and returns null.
+     * picker, or, where a passkey can work, shows the passkey offer first.
      */
-    suspend fun confirmKeySetup(): PreparedBackupExport? {
-        if (isBackupExportInProgress.value) return null
-        val setup = keySetup.value?.takeUnless { it.isReplace } ?: return null
-        val mk = keySetupMasterKey ?: return null
-        setBackupExportInProgress(true)
-        try {
-            // Argon2id (64 MiB, t=3): off the main thread, as at unlock.
-            val keyringJson = withContext(Dispatchers.Default) {
-                keyringCrypto.encode(
-                    keyringCrypto.newKeyring(mk, setup.recoveryKey, now = System.currentTimeMillis())
-                )
+    fun confirmKeySetup() {
+        if (isBackupExportInProgress.value) return
+        val setup = keySetup.value?.takeUnless { it.isReplace } ?: return
+        val mk = keySetupMasterKey ?: return
+        launchBackupExport {
+            try {
+                // Argon2id (64 MiB, t=3): off the main thread, as at unlock.
+                val keyringJson = withContext(Dispatchers.Default) {
+                    keyringCrypto.encode(
+                        keyringCrypto.newKeyring(mk, setup.recoveryKey, now = System.currentTimeMillis())
+                    )
+                }
+                backupKeyStore.install(mk, setup.recoveryKey, keyringJson)
+                if (passkeySlots.canOffer()) {
+                    encryptionKey.update { it.copy(isPasskeyOfferShown = true) }
+                    null
+                } else {
+                    prepareBackupExport(mk, keyringJson)
+                }
+            } finally {
+                // Installed or failed, this setup is over: a retry makes a new key,
+                // and after an install the next tap is Flow B.
+                endKeySetup()
             }
-            backupKeyStore.install(mk, setup.recoveryKey, keyringJson)
-            if (passkeySlots.canOffer()) {
-                encryptionKey.update { it.copy(isPasskeyOfferShown = true) }
-                return null
-            }
-            return prepareBackupExport(mk, keyringJson)
-        } finally {
-            // Installed or failed, this setup is over: a retry makes a new key,
-            // and after an install the next tap is Flow B.
-            endKeySetup()
-            setBackupExportInProgress(false)
         }
     }
 
@@ -362,9 +375,9 @@ class BackupSettingsViewModel @Inject constructor(
      * Flow A's offer, Add passkey: adds a passkey slot as E3 does, then the
      * export (Flow B). A failure only toasts: the key is already installed.
      */
-    suspend fun acceptPasskeyOffer(activity: Activity): PreparedBackupExport? {
+    suspend fun acceptPasskeyOffer(activity: Activity) {
         val state = encryptionKey.value
-        if (!state.isPasskeyOfferShown || state.isPasskeyInProgress) return null
+        if (!state.isPasskeyOfferShown || state.isPasskeyInProgress) return
         encryptionKey.update { it.copy(isPasskeyInProgress = true) }
         val messageRes = try {
             addPasskeySlot(activity)
@@ -379,15 +392,15 @@ class BackupSettingsViewModel @Inject constructor(
         encryptionKey.update {
             it.copy(isPasskeyOfferShown = false, isPasskeyInProgress = false, messageRes = messageRes)
         }
-        return onBackupToFileClick()
+        onBackupToFileClick()
     }
 
     /** Flow A's offer, Not now or back: the export (Flow B). */
-    suspend fun declinePasskeyOffer(): PreparedBackupExport? {
+    fun declinePasskeyOffer() {
         val state = encryptionKey.value
-        if (!state.isPasskeyOfferShown || state.isPasskeyInProgress) return null
+        if (!state.isPasskeyOfferShown || state.isPasskeyInProgress) return
         encryptionKey.update { it.copy(isPasskeyOfferShown = false) }
-        return onBackupToFileClick()
+        onBackupToFileClick()
     }
 
     /** E3 Add: the two-choice sheet, or straight to the one kind this phone can add. */
@@ -754,6 +767,76 @@ class BackupSettingsViewModel @Inject constructor(
         return preparedBackupExport
     }
 
+    /**
+     * Runs [prepare] in viewModelScope, so a recreation neither cancels it nor loses
+     * its file; a prepared backup ([BackupExportEvent.ChooseDirectory]) then asks the
+     * screen for a folder. [prepare] returns null when a dialog comes first.
+     */
+    private fun launchBackupExport(prepare: suspend () -> PreparedBackupExport?) {
+        // Checked and set synchronously, as requestBackupRestore does: the dialog's own
+        // busy check reads the flag its last frame drew, so a repeat tap or IME Done
+        // before the next frame still reaches here.
+        if (isBackupExportInProgress.value || pendingPreparedBackupExport.value != null) return
+        setBackupExportInProgress(true)
+        viewModelScope.launch {
+            val event = try {
+                prepare()?.let { BackupExportEvent.ChooseDirectory }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                BackupExportEvent.Failure
+            } finally {
+                setBackupExportInProgress(false)
+            }
+            // Emitted once idle: the screen may answer at once, as a folder picker that
+            // fails to open hands the export straight back.
+            event?.let(exportEvents::tryEmit)
+        }
+    }
+
+    /** The folder picker's result for the prepared backup; null if the picker was cancelled. */
+    fun onBackupDirectoryChosen(directoryUri: Uri?) {
+        if (isBackupExportInProgress.value) return
+        val pending = pendingPreparedBackupExport.value
+        if (pending == null) {
+            // Nothing prepared to write: the process died while the picker was open.
+            if (directoryUri != null) exportEvents.tryEmit(BackupExportEvent.Failure)
+            return
+        }
+        val prepared = PreparedBackupExport(
+            displayName = pending.displayName,
+            tempFilePath = pending.tempFilePath,
+        )
+        setBackupExportInProgress(true)
+        viewModelScope.launch {
+            try {
+                if (directoryUri == null) {
+                    backupExportService.discardPreparedBackup(prepared)
+                } else {
+                    val exported = backupExportService.exportPreparedBackup(
+                        directoryUri = directoryUri,
+                        preparedBackupExport = prepared,
+                    )
+                    exportEvents.tryEmit(BackupExportEvent.Success(exported.displayName))
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                exportEvents.tryEmit(BackupExportEvent.Failure)
+            } finally {
+                setBackupExportInProgress(false)
+                clearPendingPreparedBackupExport()
+            }
+        }
+    }
+
+    val backupExportEvents: SharedFlow<BackupExportEvent> = exportEvents.asSharedFlow()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun consumeBackupExportEvent() {
+        exportEvents.resetReplayCache()
+    }
+
     private fun endKeySetup() {
         keySetupMasterKey?.fill(0)
         keySetupMasterKey = null
@@ -764,61 +847,17 @@ class BackupSettingsViewModel @Inject constructor(
         endKeySetup()
         endRestoreKey()
         endRelink()
+        // A prepared backup the folder picker never answered: no later screen can finish it.
+        // ponytail: one unlink on the main thread; viewModelScope is already cancelled here.
+        pendingPreparedBackupExport.value?.let { pending -> File(pending.tempFilePath).delete() }
         super.onCleared()
-    }
-
-    suspend fun exportPreparedBackup(
-        directoryUri: Uri,
-        preparedBackupExport: PreparedBackupExport,
-    ): BackupExportedFile {
-        return backupExportService.exportPreparedBackup(
-            directoryUri = directoryUri,
-            preparedBackupExport = preparedBackupExport,
-        )
-    }
-
-    suspend fun discardPreparedBackup(
-        preparedBackupExport: PreparedBackupExport,
-    ) {
-        backupExportService.discardPreparedBackup(preparedBackupExport)
-    }
-
-    fun restorePreparedBackupExport(
-        displayName: String,
-        tempFilePath: String,
-    ): PreparedBackupExport {
-        return backupExportService.restorePreparedBackupExport(
-            displayName = displayName,
-            tempFilePath = tempFilePath,
-        )
-    }
-
-    suspend fun restoreBackup(
-        fileUri: Uri,
-        password: String,
-    ) {
-        backupRestoreService.restoreBackup(
-            fileUri = fileUri,
-            password = password,
-        )
-    }
-
-    suspend fun restoreBackupBytes(
-        encryptedBytes: ByteArray,
-        password: String,
-    ) {
-        backupRestoreService.restoreBackupBytes(
-            encryptedBytes = encryptedBytes,
-            password = password,
-        )
     }
 
     /**
      * Restore handler that survives configuration change. The restored
-     * settings include `appLanguageOption`, which triggers an activity
-     * recreate; if we launched this in `rememberCoroutineScope()` the
-     * coroutine would be cancelled mid-flight and the success toast would
-     * be lost. Running on `viewModelScope` and emitting events via a
+     * language and dark mode apply in place, but any other recreate would
+     * cancel a `rememberCoroutineScope()` launch mid-flight and lose the
+     * success toast. Running on `viewModelScope` and emitting events via a
      * replaying SharedFlow lets the new composition pick up the result.
      */
     // [password] for a v2/v3 file; a v4 file (C2) restores with the held MK.
@@ -844,11 +883,11 @@ class BackupSettingsViewModel @Inject constructor(
         setBackupRestoreInProgress(true)
         // Keep the pending request in state while the restore is active so
         // the password dialog stays rendered and locked across a slow Room
-        // open or the activity recreate caused by restored settings.
+        // open or a recreate.
         viewModelScope.launch {
             try {
-                if (keyringJson != null && mk != null) {
-                    backupRestoreService.restoreBackupBytes(encryptedBytes = ownedBytes, mk = mk)
+                val outcome = if (keyringJson != null && mk != null) {
+                    val outcome = backupRestoreService.restoreBackupBytes(encryptedBytes = ownedBytes, mk = mk)
                     // After the commit only: the payload tag just vouched
                     // for the peeked keyring, which is installed verbatim.
                     // Re-check the phone has no key: canAdopt was fixed at
@@ -865,15 +904,23 @@ class BackupSettingsViewModel @Inject constructor(
                             // and the next backup sets up a key (Flow A).
                         }
                     }
+                    outcome
                 } else {
                     backupRestoreService.restoreBackupBytes(
                         encryptedBytes = ownedBytes,
                         password = checkNotNull(password),
                     )
                 }
-                restoreEvents.tryEmit(BackupRestoreEvent.Success)
+                restoreEvents.tryEmit(
+                    when (outcome) {
+                        BackupRestoreOutcome.RESTORED -> BackupRestoreEvent.Success
+                        BackupRestoreOutcome.FOLLOW_UP_FAILED -> BackupRestoreEvent.FollowUpFailed
+                    }
+                )
             } catch (error: CancellationException) {
-                throw error
+                // Still active, it was a step's own failure, not a cancel: report it, not nothing.
+                ensureActive()
+                restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
             } catch (error: Exception) {
                 restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
             } finally {
@@ -896,12 +943,6 @@ class BackupSettingsViewModel @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun consumeExternalImportEvent() {
         externalImportEventsInternal.resetReplayCache()
-    }
-
-    suspend fun validateBackupFile(
-        fileUri: Uri,
-    ) {
-        backupRestoreService.validateBackupFile(fileUri)
     }
 
     /**
@@ -1204,7 +1245,7 @@ class BackupSettingsViewModel @Inject constructor(
         pendingPreparedBackupExport.value = null
     }
 
-    fun setBackupExportInProgress(
+    private fun setBackupExportInProgress(
         inProgress: Boolean,
     ) {
         isBackupExportInProgress.value = inProgress
@@ -1309,7 +1350,36 @@ data class PendingPreparedBackupExport(
 
 sealed class BackupRestoreEvent {
     data object Success : BackupRestoreEvent()
+
+    /** The data was replaced, but some of its settings or reminders weren't. */
+    data object FollowUpFailed : BackupRestoreEvent()
     data class Failure(val error: Throwable) : BackupRestoreEvent()
+}
+
+/**
+ * Only a failed decryption blames the password, and a v4 payload failing under the right key
+ * says the file is damaged; anything else unexplained says to try again, a backup from a newer
+ * version included (rare, so it only says it failed).
+ */
+fun BackupRestoreEvent.messageRes(): Int = when (this) {
+    BackupRestoreEvent.Success -> R.string.settings_backup_restore_success
+    // The data is in, but a setting or reminder isn't: restoring again redoes them (B6).
+    BackupRestoreEvent.FollowUpFailed -> R.string.settings_backup_restore_unable
+    is BackupRestoreEvent.Failure -> when (error) {
+        is DamagedBackupFileException -> R.string.settings_backup_restore_damaged
+        is BackupDecryptionException -> R.string.settings_backup_restore_failed
+        is IncompatibleBackupFileException,
+        is IllegalArgumentException -> R.string.settings_backup_restore_incompatible_file
+
+        else -> R.string.settings_backup_restore_unable
+    }
+}
+
+sealed interface BackupExportEvent {
+    /** The backup is prepared: pick the folder it goes in. */
+    data object ChooseDirectory : BackupExportEvent
+    data class Success(val displayName: String) : BackupExportEvent
+    data object Failure : BackupExportEvent
 }
 
 sealed interface ExternalImportEvent {

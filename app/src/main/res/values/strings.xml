@@ -15,6 +15,7 @@
     <string name="main_today_title">Today</string>
     <string name="main_last_night_title">Last night</string>
     <string name="main_coming_up_title">Tonight</string>
+    <string name="main_coming_up_morning_title">This morning</string>
     <string name="main_tomorrow_title">Tomorrow</string>
     <string name="main_upcoming_title">Upcoming</string>
     <string name="main_today_summary_done_label">DONE</string>
@@ -22,18 +23,10 @@
     <string name="main_today_empty_state">Nothing scheduled today.</string>
     <string name="main_upcoming_empty_state">Nothing scheduled in the next 90 days.</string>
     <string name="main_today_quick_log">Quick log</string>
-    <string name="main_today_range_night">Night</string>
+    <string name="main_today_range_midnight">Midnight</string>
     <string name="main_today_range_morning">Morning</string>
     <string name="main_today_range_afternoon">Afternoon</string>
     <string name="main_today_range_evening">Evening</string>
-    <plurals name="main_today_schedule_offset_hours_later">
-        <item quantity="one">+%1$d hour</item>
-        <item quantity="other">+%1$d hours</item>
-    </plurals>
-    <plurals name="main_today_schedule_offset_hours_earlier">
-        <item quantity="one">-%1$d hour</item>
-        <item quantity="other">-%1$d hours</item>
-    </plurals>
     <string name="main_e2_title">Estradiol · estimated</string>
     <string name="main_e2_title_calibrated">Estradiol · calibrated</string>
     <string name="main_e2_title_population">Estradiol · population estimate</string>
@@ -85,12 +78,11 @@
     <string name="reminder_notification_channel_name">Dose reminders</string>
     <string name="reminder_notification_channel_description">Notifications for scheduled doses.</string>
     <string name="reminder_notification_single_title">Time for your dose</string>
-    <string name="reminder_notification_merged_title">Time for your doses</string>
     <string name="reminder_notification_scheduled_at">Scheduled %1$s, %2$s</string>
     <string name="reminder_notification_action_log_now">Log now</string>
-    <string name="reminder_notification_action_log_all">Log all</string>
-    <string name="reminder_notification_action_remind_later">Remind later</string>
-    <string name="reminder_notification_snoozed">We\'ll remind you in %1$d minutes.</string>
+    <string name="reminder_notification_action_skip">Skip</string>
+    <string name="reminder_notification_skipped">Notifications will stop for this dose.</string>
+    <string name="reminder_notification_next">Next reminder: %1$s</string>
     <string name="stock_toast_out_single">Out of stock: %1$s</string>
     <plurals name="stock_toast_out_multiple">
         <item quantity="one">%1$d medicine out of stock</item>
@@ -133,6 +125,9 @@
     <string name="plan_group_upcoming_format">%1$s · %2$s</string>
     <string name="plan_group_upcoming_today">Today</string>
     <string name="plan_group_upcoming_tomorrow">Tomorrow</string>
+    <string name="plan_group_upcoming_tonight">Tonight</string>
+    <string name="plan_group_upcoming_tomorrow_night">Tomorrow night</string>
+    <string name="plan_group_upcoming_night_of">%1$s night</string>
     <string name="plan_group_notifications_enabled">Reminders on</string>
     <string name="plan_group_notifications_disabled">Reminders off</string>
     <string name="plan_regimen_title">Regimen</string>
@@ -224,7 +219,7 @@
     <string name="journal_see_all_notes">See all notes</string>
     <string name="journal_today">Today</string>
     <string name="journal_write_about_today">Write about this moment…</string>
-    <string name="journal_no_dates_subtitle">Add a date to see how far you\'ve come.</string>
+    <string name="journal_no_dates_subtitle">Add a date to see how far you’ve come.</string>
     <string name="journal_nothing_pinned_title">No pinned dates yet</string>
     <string name="journal_nothing_pinned_subtitle">Pinned dates appear here.</string>
     <string name="journal_open">Open</string>
@@ -402,11 +397,13 @@
     <string name="decrease_schedule_interval">Decrease schedule interval</string>
     <string name="increase_schedule_interval">Increase schedule interval</string>
     <string name="group_schedule_since">Start date</string>
-    <string name="group_schedule_recreated_start_date_past_note">Recreated groups can’t set a start date in the past.</string>
-    <string name="group_past_schedule_do_not_show">Do not show</string>
-    <string name="group_past_schedule_show">Show</string>
-    <string name="group_past_schedule_show_and_generate_records">Also generate past records as planned</string>
-    <string name="group_past_schedule_recreated_locked_note">Recreated groups won’t show past schedule.</string>
+    <string name="group_start_title">Start</string>
+    <string name="group_schedule_start_time">Start time</string>
+    <string name="group_schedule_start_now">Now</string>
+    <string name="group_schedule_start_reset_to_now">Reset</string>
+    <string name="group_past_schedule_mark_completed">Mark as completed</string>
+    <string name="group_past_schedule_mark_missed">Mark as missed</string>
+    <string name="group_past_schedule_hide">Hide</string>
     <string name="group_schedule_backfill_records_empty">No records added.</string>
     <string name="group_schedule_backfill_records_failure">Group saved, but unable to add records.</string>
     <string name="group_schedule_days_of_week">Days of week</string>
@@ -414,6 +411,7 @@
     <string name="group_schedule_times_with_count">Times of day · %d</string>
     <string name="group_schedule_preview">Preview</string>
     <string name="group_schedule_duplicate_time">That time is already in the schedule.</string>
+    <string name="group_schedule_time_moves_logged_dose_before_start">This time would put a logged dose before the group’s start, so it can’t be used.</string>
     <string name="group_medication_duplicate_exists">This medication is already in the group.</string>
     <string name="group_schedule_since_summary">Since %1$s</string>
     <string name="field_date_of_application">Date of application</string>
@@ -425,6 +423,8 @@
         <item quantity="one">Delete this medication group? You can keep its %1$d related history record and convert it to a manual record, or delete it too.</item>
         <item quantity="other">Delete this medication group? You can keep its %1$d related history records and convert them to manual records, or delete them too.</item>
     </plurals>
+    <string name="load_medication_group_failure">Unable to load group.</string>
+    <string name="load_medication_group_retry">Try again</string>
     <string name="save_medication_group_failure">Unable to save group.</string>
     <string name="delete_medication_group_failure">Unable to delete group.</string>
     <string name="delete_group_related_records">Delete records</string>
@@ -459,8 +459,6 @@
     </plurals>
     <string name="archive_create_active_copy">Create copy after archive</string>
     <string name="duplicate_medication_group">Duplicate as new group</string>
-    <string name="archive_and_recreate_medication_group_success">Archived.</string>
-    <string name="archive_and_recreate_medication_group_failure">Unable to archive and recreate group.</string>
     <string name="group_locked_banner">This group already has related records, so some settings can’t be changed. To make adjustments, archive the current group and create a new one.</string>
     <string name="group_locked_time_note">Changing the scheduled time also updates the scheduled time shown on past records.</string>
     <string name="add">Add</string>
@@ -510,7 +508,9 @@
     <string name="medicine_patch_off_name">Remove patch</string>
     <string name="medicine_patch_off_detail_summary">Logging this entry removes any currently applied estradiol patch.</string>
     <string name="medicine_save_failure">Unable to save this medicine.</string>
+    <string name="medicine_open_container_exceeds_size">The current vial or container holds more than the new size. Edit its remaining amount first.</string>
     <string name="medicine_already_exists">Medicine already exists.</string>
+    <string name="database_key_unavailable">Database is corrupted. Please clear the app’s data.</string>
     <string name="medication_editor_patch_off_hint">Not required for patch removal</string>
     <string name="validation_name_required">Enter a medication name.</string>
     <string name="validation_medication_selection_required">Select a medication.</string>
@@ -635,6 +635,12 @@
     <string name="group_danger_zone_title">Danger zone</string>
     <string name="settings_reminders">Dose reminders</string>
     <string name="settings_reminders_summary">Controls all reminders.</string>
+    <string name="settings_reminder_repeats">Repeat reminders</string>
+    <string name="settings_reminder_repeats_value">%1$d × %2$d min</string>
+    <string name="settings_reminder_repeats_off">Off</string>
+    <string name="settings_reminder_repeats_count">Repeats</string>
+    <string name="settings_reminder_repeats_interval">Every</string>
+    <string name="settings_reminder_repeats_interval_value">%1$d min</string>
     <string name="settings_reminders_permission_off_summary">Notifications are off for this app.</string>
     <string name="settings_reminders_notifications_unavailable">Enable app notifications in system settings.</string>
     <string name="settings_appearance">Appearance</string>
@@ -644,6 +650,7 @@
     <string name="settings_adaptive_color">Adaptive color</string>
     <string name="settings_amoled_black">Pure black dark theme</string>
     <string name="settings_haze_blur">Background blur effect</string>
+    <string name="settings_classic_navigation_bar">Classic navigation bar</string>
     <string name="settings_widget_appearance">Widgets</string>
     <string name="settings_widget_content_scale">Content scale</string>
     <string name="settings_widget_background_opacity">Background opacity</string>
@@ -708,7 +715,7 @@
     <string name="settings_calibration_custom_analyte_archive_success">Archived custom analyte.</string>
     <string name="settings_calibration_custom_analyte_archive_title">Archive custom analyte</string>
     <string name="settings_calibration_custom_analyte_archive_message">Archive %1$s? Existing test results will be kept.</string>
-    <string name="settings_calibration_custom_analyte_unit_locked_toast">Unit can\'t be changed once test results have been recorded for this analyte.</string>
+    <string name="settings_calibration_custom_analyte_unit_locked_toast">Unit can’t be changed once test results have been recorded for this analyte.</string>
     <string name="settings_calibration_delete_all_entries">Delete all calibration records</string>
     <string name="settings_calibration_delete_all_entries_title">Delete all calibration records</string>
     <string name="settings_calibration_delete_all_entries_success">Deleted all calibration records.</string>
@@ -751,6 +758,7 @@
     <string name="settings_backup_password_min_length">Use at least %1$d characters</string>
     <string name="settings_backup_restore_success">Backup restored</string>
     <string name="settings_backup_restore_failed">Wrong password or corrupted backup file</string>
+    <string name="settings_backup_restore_unable">Unable to restore, please try again</string>
     <string name="settings_backup_restore_incompatible_file">Selected file is not a compatible backup</string>
     <string name="settings_backup_restore_confirm_title">Restore backup?</string>
     <string name="settings_backup_restore_password_message">This will replace current local data with the selected backup. Enter the backup password to continue.</string>
@@ -915,7 +923,6 @@
     <string name="personalization_weight_dialog_title">Body weight</string>
     <string name="personalization_weight_dialog_description">Used to improve plasma concentration estimates.</string>
     <string name="personalization_weight_dialog_description_recorded">Used to improve plasma concentration estimates · recorded %1$s</string>
-    <string name="personalization_weight_dialog_description_no_reading">Used to improve plasma concentration estimates · no weight records yet</string>
     <string name="personalization_weight_dialog_description_invalid_reading">Used to improve plasma concentration estimates · latest record isn’t a valid weight</string>
     <string name="personalization_weight_dialog_value_label">Weight</string>
     <string name="personalization_weight_dialog_save">Save</string>
@@ -930,7 +937,7 @@
     <string name="health_connect_status_off">Sync off</string>
     <string name="health_connect_status_unavailable">Not available on this device</string>
     <string name="health_connect_status_update_required">Install or update needed</string>
-    <string name="health_connect_status_sync_failed">Couldn’t sync</string>
+    <string name="health_connect_status_sync_failed">Unable to sync</string>
     <string name="health_connect_permission_denied">Access denied. Tap to allow it in Health Connect.</string>
     <string name="health_connect_update_required">Health Connect needs to be installed or updated. Tap to get it on Google Play.</string>
     <string name="health_connect_sync_now">Sync now</string>
@@ -942,6 +949,7 @@
     <string name="app_language_simplified_chinese">简体中文</string>
     <string name="app_language_traditional_chinese">繁體中文</string>
     <string name="app_language_cantonese">廣東話</string>
+    <string name="app_language_czech">Čeština</string>
     <string name="first_day_of_week_follow_system">Default</string>
     <string name="first_day_of_week_saturday">Saturday</string>
     <string name="first_day_of_week_sunday">Sunday</string>
@@ -981,7 +989,7 @@
     <string name="onboarding_disclaimer_advice_heading">Not medical advice</string>
     <string name="onboarding_disclaimer_advice_body">Information shown by this app is educational and is not medical advice. It is not a medical device, and it cannot diagnose, treat, cure, or prevent any condition. Always consult a qualified clinician before changing your regimen.</string>
     <string name="onboarding_disclaimer_reminders_heading">Reminders</string>
-    <string name="onboarding_disclaimer_reminders_body">Dose reminders depend on your device\'s notification and alarm permissions. Battery optimizations or system limits may delay or skip reminders.</string>
+    <string name="onboarding_disclaimer_reminders_body">Dose reminders depend on your device’s notification and alarm permissions. Battery optimizations or system limits may delay or skip reminders.</string>
     <string name="onboarding_disclaimer_view_full_policy">View full privacy policy</string>
     <string name="onboarding_disclaimer_acknowledge_read">I have read and agree</string>
     <string name="onboarding_continue">Continue</string>
@@ -1010,11 +1018,6 @@
     <string name="privacy_policy_url" translatable="false">https://asterismlabs.io/featherline/privacy/</string>
     <string name="settings_calibration_remaining_analytes">%1$d available</string>
 
-    <string name="reminder_notification_two_groups">%1$s and %2$s</string>
-    <plurals name="reminder_notification_more_groups">
-        <item quantity="one">%1$s, %2$s, and %3$d more group</item>
-        <item quantity="other">%1$s, %2$s, and %3$d more groups</item>
-    </plurals>
     <plurals name="reminder_notification_more_medications">
         <item quantity="one">…and %1$d more medication</item>
         <item quantity="other">…and %1$d more medications</item>
@@ -1024,6 +1027,7 @@
         <item quantity="other">Added %1$d records.</item>
     </plurals>
     <string name="reminder_notification_nothing_to_add">Already logged.</string>
+    <string name="reminder_notification_no_longer_scheduled">This dose is no longer in the plan.</string>
     <string name="widget_quick_log_failed">Unable to quick-log dose.</string>
     <plurals name="plan_regimen_group_count">
         <item quantity="one">%1$d group</item>
@@ -1107,6 +1111,7 @@
     <string name="widget_last_night">Last night</string>
     <string name="widget_today">Today</string>
     <string name="widget_tonight">Tonight</string>
+    <string name="widget_this_morning">This morning</string>
     <string name="widget_manual_record">Manual record</string>
     <string name="widget_upcoming">Upcoming</string>
     <!-- Hardcoded sample strings rendered in the static appwidget previewLayout
@@ -1241,6 +1246,10 @@
     <string name="stock_cancel">Cancel</string>
     <string name="anchor_shortcut_disabled_message">This date was removed</string>
 
+    <string name="settings_medication_day_ends_at_four_am">Night owl mode</string>
+    <string name="settings_medication_day_ends_at_four_am_summary">Doses before %1$s count as the previous day.</string>
+    <string name="medication_day_past_midnight">After midnight</string>
+
     <!-- Route-isolated E2 calibration (PK) — global prerequisite states -->
     <string name="calibration_pk_global_no_dose_history_title">Add a dose</string>
     <string name="calibration_pk_global_no_dose_history_body">The population estimate is shown until you add an estradiol dose.</string>
@@ -1303,6 +1312,7 @@
     <!-- Route-isolated E2 calibration (PK) — lab row review flows -->
     <string name="calibration_pk_lab_ignored_numeric_note">Not used: the estimate couldn’t be calculated for this time.</string>
     <string name="calibration_pk_lab_ignored_signal_note">Not used: almost no estradiol from your doses is expected at this time.</string>
+    <string name="calibration_pk_lab_ignored_future_note">Not used yet: this result is dated in the future.</string>
     <string name="calibration_pk_lab_invalid_body">The value must be above zero. If the report says it’s below the detection limit, you can dismiss this.</string>
     <string name="calibration_pk_lab_dismiss">Dismiss</string>
     <string name="calibration_pk_lab_keep">Keep</string>
@@ -1348,4 +1358,7 @@
     <string name="calibration_pk_edu_next">Next</string>
     <string name="calibration_pk_edu_back">Back</string>
     <string name="calibration_pk_edu_finish">Done</string>
+    <string name="unsaved_changes_title">Discard changes</string>
+    <string name="unsaved_changes_confirmation">Discard your unsaved changes?</string>
+    <string name="unsaved_changes_discard">Discard</string>
 </resources>

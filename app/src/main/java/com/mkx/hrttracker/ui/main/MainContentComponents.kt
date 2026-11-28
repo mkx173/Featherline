@@ -2,7 +2,6 @@ package com.mkx.hrttracker.ui.main
 
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
@@ -66,6 +65,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -85,15 +85,15 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -114,6 +114,7 @@ import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
+import com.mkx.hrttracker.model.medication.MedicationDayTimeRange
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationKey
@@ -124,18 +125,26 @@ import com.mkx.hrttracker.ui.calibration.PkCalibrationUiState
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HrtPill
 import com.mkx.hrttracker.ui.components.HrtPillSize
+import com.mkx.hrttracker.ui.components.LocalPagerSwipeExemption
 import com.mkx.hrttracker.ui.components.SupportMessageListItem
+import com.mkx.hrttracker.ui.components.exemptFromPagerSwipe
 import com.mkx.hrttracker.ui.medication.MedicationApplicationIcon
 import com.mkx.hrttracker.ui.medication.doseInstructionSummary
 import com.mkx.hrttracker.ui.medication.medicationEntryTitle
+import com.mkx.hrttracker.ui.medication.medicationLogScheduleOffset
 import com.mkx.hrttracker.ui.medication.medicationRouteLabel
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.ui.theme.rememberMedicationGroupColorScheme
+import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.util.medicationDay
+import com.mkx.hrttracker.util.MedicationDayTimeLabel
+import com.mkx.hrttracker.util.isPastMidnight
 import com.mkx.hrttracker.util.LocalDateFormatter
 import com.mkx.hrttracker.util.dateLabelFormatter
 import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
 import com.mkx.hrttracker.util.labelRes
 import com.mkx.hrttracker.util.localizedShortTimeFormatter
+import com.mkx.hrttracker.util.medicationDayTimeText
 import com.mkx.hrttracker.util.medicationGroupScheduleDateFormatter
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
@@ -175,7 +184,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -196,7 +205,6 @@ private val PreviewPatchScheduleUuid = UUID.fromString("99cc2da0-e3ea-4bbd-a3ce-
 private val PreviewAntiandrogenScheduleUuid =
     UUID.fromString("35bbf5a3-7ee0-4c93-b8cf-54292964a3d7")
 private const val MainScheduleGraceMinutes = 60L
-private val MainScheduleGracePeriod = Duration.ofMinutes(MainScheduleGraceMinutes)
 private const val MainE2ChartInitialAnimationMillis = 500
 private const val MainE2ChartAnimationSettleDelayMillis = 50L
 
@@ -275,13 +283,24 @@ internal fun mainE2ChartMaxZoomXRangeHours(
     )
 }
 
-private fun mainTodayDoseRowsByTimeRange(
+internal data class MainTodayDoseRowGroup(
+    val date: LocalDate,
+    val timeRange: MedicationDayTimeRange,
+    val rows: List<MainTodayDoseRowUiState>,
+)
+
+internal fun mainTodayDoseRowGroups(
     rows: List<MainTodayDoseRowUiState>,
-): List<Map.Entry<MainTodayTimeRange, List<MainTodayDoseRowUiState>>> =
+): List<MainTodayDoseRowGroup> =
     rows
-        .groupBy { row -> mainTodayTimeRange(row.scheduledAt.toLocalTime()) }
+        .groupBy { row ->
+            row.scheduledAt.toLocalDate() to MedicationDayTimeRange.of(row.scheduledAt.toLocalTime())
+        }
         .entries
-        .sortedBy { (timeRange, _) -> timeRange.ordinal }
+        .sortedWith(compareBy({ it.key.first }, { it.key.second.ordinal }))
+        .map { (key, dayRows) ->
+            MainTodayDoseRowGroup(date = key.first, timeRange = key.second, rows = dayRows)
+        }
 
 internal fun mainDoseRowHighlightScrollTargetKey(
     uiState: MainUiState,
@@ -298,8 +317,8 @@ internal fun mainDoseRowHighlightScrollTargetKey(
             return mainTodayDoseRowCompositionKey(row)
         }
     }
-    mainTodayDoseRowsByTimeRange(uiState.todaySection.rows).forEach { (_, rows) ->
-        rows.forEach { row ->
+    mainTodayDoseRowGroups(uiState.todaySection.rows).forEach { group ->
+        group.rows.forEach { row ->
             if (highlightRequest.matches(row)) {
                 return mainTodayDoseRowCompositionKey(row)
             }
@@ -363,32 +382,13 @@ internal fun mainE2ChartMinimapDateLabelXs(
 }
 private val PreviewManualEntryUuid = UUID.fromString("d54fbd94-9631-4c20-b79f-9e431d51a719")
 
-private enum class MainTodayTimeRange(
-    val labelRes: Int,
-    val startHour: Int,
-    val endHour: Int,
-) {
-    NIGHT(
-        labelRes = R.string.main_today_range_night,
-        startHour = 0,
-        endHour = 6
-    ),
-    MORNING(
-        labelRes = R.string.main_today_range_morning,
-        startHour = 6,
-        endHour = 12
-    ),
-    AFTERNOON(
-        labelRes = R.string.main_today_range_afternoon,
-        startHour = 12,
-        endHour = 18
-    ),
-    EVENING(
-        labelRes = R.string.main_today_range_evening,
-        startHour = 18,
-        endHour = 24
-    );
-}
+private val MedicationDayTimeRange.labelRes: Int
+    get() = when (this) {
+        MedicationDayTimeRange.MIDNIGHT -> R.string.main_today_range_midnight
+        MedicationDayTimeRange.MORNING -> R.string.main_today_range_morning
+        MedicationDayTimeRange.AFTERNOON -> R.string.main_today_range_afternoon
+        MedicationDayTimeRange.EVENING -> R.string.main_today_range_evening
+    }
 
 internal const val MainE2ChartContentTestTag = "main-e2-chart-content"
 internal const val MainE2ChartSkeletonTestTag = "main-e2-chart-skeleton"
@@ -829,7 +829,7 @@ internal fun MainE2ChartCard(
                     ) {
                         SkeletonShimmerBlock(
                             modifier = Modifier.fillMaxSize(),
-                            shape = MaterialTheme.shapes.large,
+                            shape = MaterialTheme.shapes.medium,
                         )
                     }
                     // Mirror MainE2ChartMinimap's vertical structure with
@@ -863,7 +863,7 @@ internal fun MainE2ChartCard(
                         }
                         SkeletonShimmerBlock(
                             modifier = Modifier.matchParentSize(),
-                            shape = MaterialTheme.shapes.large,
+                            shape = MaterialTheme.shapes.medium,
                         )
                     }
                 }
@@ -980,6 +980,7 @@ internal fun MainE2ChartCard(
     val chartViewportResetVersion = rememberSaveable { mutableIntStateOf(0) }
     // Hoisted above the marker-label computation, which reads the viewport
     // snapshot to apply the end-boundary display convention at the right edge.
+    val pagerSwipeExemption = LocalPagerSwipeExemption.current
     val chartCoordinateMapper = remember(chartViewportResetVersion.intValue) {
         MainE2ChartCoordinateMapper()
     }
@@ -1361,20 +1362,29 @@ internal fun MainE2ChartCard(
                 Box(modifier = Modifier.fillMaxWidth()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
+                        shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainer
                     ) {
                         Box(
                             modifier = Modifier
                                 .testTag(MainE2ChartContentTestTag)
+                                // Zoomed in, its sideways drags pan it; at the full view
+                                // there is nothing to pan, so they swipe tabs instead.
+                                .exemptFromPagerSwipe {
+                                    chartCoordinateMapper.viewportSnapshot.value
+                                        ?.takeIf { it.spec?.chartWindowHours == chartWindowHours }
+                                        ?.let { mainE2ChartMinimapIsZoomed(it.visibleRange, chartWindowHours) } == true
+                                }
                                 .fillMaxWidth()
                                 .height(MainE2ChartPlotHeight)
                                 .padding(MainE2ChartContentPadding)
                                 .onSizeChanged { chartWidthPx.intValue = it.width }
-                                .pointerInput(chartCoordinateMapper, chartWindowHours) {
+                                .pointerInput(chartCoordinateMapper, chartWindowHours, pagerSwipeExemption) {
                                     detectMainE2ChartMarkerGestures(
                                         coordinateMapper = chartCoordinateMapper,
                                         chartWindowHours = chartWindowHours,
+                                        // The marker scrub keeps its drag at any zoom.
+                                        onMarkerStart = { pointer -> pagerSwipeExemption?.claim(pointer) },
                                         onMarkerXChanged = { xHours ->
                                             interactiveMarkerXHours.value = xHours
                                         },
@@ -1386,19 +1396,14 @@ internal fun MainE2ChartCard(
                                 .pointerInput(chartScrollState) {
                                     consumeMultiFingerGestures(
                                         onMultiFingerStart = {
-                                            // A pinch that starts while a pan's
-                                            // fling is still running is broken in
-                                            // Vico: the zoom detector consumes
-                                            // all events (so the fling never gets
-                                            // stopped by a new drag), and Vico's
-                                            // zoom scroll compensation waits for
-                                            // !isScrollInProgress — the queued
-                                            // stale absolute targets then land
-                                            // when the fling settles, snapping
-                                            // the chart sideways. Vico exposes no
-                                            // stop, but a zero-delta scroll takes
-                                            // the scroll mutex at the fling's
-                                            // priority and cancels it.
+                                            // Vico 3.4.0-next.1 still doesn't
+                                            // stop a running fling on zoom
+                                            // (applyZoomScroll's KDoc), so the
+                                            // fling would drift the chart off
+                                            // the pinch centroid. Vico exposes
+                                            // no stop, but a zero-delta scroll
+                                            // takes the scroll mutex at the
+                                            // fling's priority and cancels it.
                                             chartCoroutineScope.launch {
                                                 chartScrollState.animateScroll(
                                                     scroll = Scroll.Relative.pixels(0f),
@@ -2030,7 +2035,7 @@ private fun MainE2ChartMinimap(
     Surface(
         modifier = modifier
             .fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
         color = colorScheme.surfaceContainer,
         contentColor = colorScheme.onSurfaceVariant,
     ) {
@@ -2054,6 +2059,8 @@ private fun MainE2ChartMinimap(
                     Spacer(
                         modifier = Modifier
                             .matchParentSize()
+                            // Zoomed out, the viewport has nowhere to go: tabs swipe instead.
+                            .exemptFromPagerSwipe { resetEnabled }
                             .onSizeChanged { minimapCanvasSize.value = it }
                             .pointerInput(
                                 chartWindowHours,
@@ -2606,7 +2613,9 @@ internal val homeChartMultiFingerGestureActive = mutableStateOf(false)
 // motion would otherwise cross the page verticalScroll's touch slop first —
 // the page claims the gesture as a vertical drag and flings when the fingers
 // lift, snapping the whole page. Consume all position changes from the second
-// finger down until every finger lifts.
+// finger down until every finger lifts. Vico 3.4.0-next.1 only consumes a
+// pinch's tail once its zoom slop has passed, so a two-finger pan that never
+// zooms still needs the tail branch below.
 private suspend fun PointerInputScope.consumeMultiFingerGestures(
     onMultiFingerStart: () -> Unit = {},
 ) {
@@ -2662,6 +2671,7 @@ private suspend fun PointerInputScope.detectMainE2ChartMarkerGestures(
     chartWindowHours: Int,
     onMarkerXChanged: (Double?) -> Unit,
     onTouchActiveChange: (Boolean) -> Unit = {},
+    onMarkerStart: (PointerId) -> Unit = {},
 ) {
     fun markerXFor(pointerX: Float): Double {
         val fallbackX = if (size.width > 0) {
@@ -2691,6 +2701,7 @@ private suspend fun PointerInputScope.detectMainE2ChartMarkerGestures(
             }
 
             longPress.consume()
+            onMarkerStart(down.id)
             onMarkerXChanged(markerXFor(longPress.position.x))
 
             while (true) {
@@ -3144,50 +3155,6 @@ private fun MainAntiandrogenCardHeader(
     }
 }
 
-@DrawableRes
-internal fun mainTodayDoseRowIndicatorIconRes(row: MainTodayDoseRowUiState): Int? = when {
-    row.isImportedRecord -> R.drawable.ic_download
-    row.isManualRecord -> R.drawable.ic_edit_square
-    else -> null
-}
-
-internal val MainTodayRowIndicatorSlotSize = 18.dp
-
-internal fun mainTodayRowIndicatorGlyphSize(@DrawableRes iconDrawableRes: Int): Dp =
-    when (iconDrawableRes) {
-        R.drawable.ic_download -> 16.dp
-        R.drawable.ic_edit_square -> 17.dp
-
-        else -> MainTodayRowIndicatorSlotSize
-    }
-
-@StringRes
-private fun mainTodayDoseRowIndicatorContentDescriptionRes(row: MainTodayDoseRowUiState): Int? =
-    when {
-        row.isImportedRecord -> R.string.external_tracker_record_indicator
-        row.isManualRecord -> R.string.plan_entry_label_manual
-        else -> null
-    }
-
-@Composable
-private fun MainRowIndicatorIcon(
-    @DrawableRes iconDrawableRes: Int,
-    @StringRes contentDescriptionRes: Int,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier.size(MainTodayRowIndicatorSlotSize),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(iconDrawableRes),
-            contentDescription = stringResource(contentDescriptionRes),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(mainTodayRowIndicatorGlyphSize(iconDrawableRes))
-        )
-    }
-}
-
 @Composable
 private fun MainAntiandrogenMedicationSubCard(
     card: MainAntiandrogenCardUiState,
@@ -3251,6 +3218,7 @@ private fun MainAntiandrogenMedicationSubCard(
                 mainAntiandrogenDueLabel(
                     target = nextDoseAt,
                     now = now,
+                    boundary = card.dayBoundary,
                     dateFormatter = dateFormatter,
                     timeFormatter = timeFormatter
                 )
@@ -3264,7 +3232,7 @@ private fun MainAntiandrogenMedicationSubCard(
         onClick = null,
         modifier = modifier.fillMaxWidth(),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        cornerShape = MaterialTheme.shapes.large,
+        cornerShape = MaterialTheme.shapes.medium,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -3404,7 +3372,9 @@ internal fun MainTodaySection(
     onEntryClick: (MainEditEntryRequest) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val groupedRows = remember(section.rows) { mainTodayDoseRowsByTimeRange(section.rows) }
+    val groupedRows = remember(section.rows) { mainTodayDoseRowGroups(section.rows) }
+    val nowDate = now.toLocalDate()
+    val nowTimeRange = MedicationDayTimeRange.of(now.toLocalTime())
     val countLabel = mainTodayCountLabel(
         doneCount = section.doneCount,
         totalCount = section.totalCount,
@@ -3418,7 +3388,7 @@ internal fun MainTodaySection(
     ).joinToString(separator = " · ")
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().testTag("main_today_section"),
     ) {
         MainSectionHeader(
             title = stringResource(R.string.main_today_title),
@@ -3435,11 +3405,14 @@ internal fun MainTodaySection(
             Column(
                 verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_xsmall))
             ) {
-                groupedRows.forEachIndexed { groupIndex, (timeRange, rows) ->
+                groupedRows.forEachIndexed { groupIndex, group ->
+                    val timeRange = group.timeRange
+                    val rows = group.rows
                     val scheduledRows = rows.filterNot { row -> row.isManualRecord }
-                    MainTodayTimeRangeHeader(
+                    MedicationDayTimeRangeHeader(
                         timeRange = timeRange,
-                        isCurrent = timeRange == mainTodayTimeRange(now.toLocalTime()),
+                        isCurrent = rows.first().scheduledAt.toLocalDate() == nowDate &&
+                            timeRange == nowTimeRange,
                         doneCount = scheduledRows.count { row -> row.status == MainTodayDoseStatus.DONE },
                         totalCount = scheduledRows.size,
                         manualCount = rows.count { row -> row.isManualRecord },
@@ -3460,6 +3433,8 @@ internal fun MainTodaySection(
                             key(rowKey) {
                                 MainTodayDoseRow(
                                     row = row,
+                                    // Each row's own plan's today: a night-owl plan's evening until 04:00.
+                                    dayDate = medicationDay(now, row.dayBoundary),
                                     index = index,
                                     itemCount = rows.size,
                                     now = now,
@@ -3524,6 +3499,7 @@ internal fun MainLastNightSection(
                 key(rowKey) {
                     MainTodayDoseRow(
                         row = row,
+                        dayDate = section.date ?: row.scheduledAt.toLocalDate(),
                         index = index,
                         itemCount = section.rows.size,
                         now = now,
@@ -3570,7 +3546,10 @@ internal fun MainComingUpSection(
 
     Column(modifier = modifier.fillMaxWidth()) {
         MainSectionHeader(
-            title = stringResource(R.string.main_coming_up_title),
+            title = stringResource(
+                // Built under the day ending at 04:00, Coming up holds the next morning's doses, not tonight's.
+                if (section.dayBoundary.endsAtFourAm) R.string.main_coming_up_morning_title else R.string.main_coming_up_title
+            ),
             summary = sectionSummary
         )
 
@@ -3585,6 +3564,7 @@ internal fun MainComingUpSection(
                 key(rowKey) {
                     MainTodayDoseRow(
                         row = row,
+                        dayDate = section.date ?: row.scheduledAt.toLocalDate(),
                         index = index,
                         itemCount = section.rows.size,
                         now = now,
@@ -3684,6 +3664,8 @@ internal fun mainUpcomingDoseRowCompositionKey(row: MainUpcomingDoseRowUiState):
 @Composable
 private fun MainTodayDoseRow(
     row: MainTodayDoseRowUiState,
+    /** The medication day the row is listed under; times on a later civil day show (+1). */
+    dayDate: LocalDate,
     index: Int,
     itemCount: Int,
     now: LocalDateTime,
@@ -3839,7 +3821,7 @@ private fun MainTodayDoseRow(
 
                 MainTodayTrailingContent(
                     row = row,
-                    now = now,
+                    dayDate = dayDate,
                     timeFormatter = timeFormatter,
                     onStatusClick = onStatusClick
                 )
@@ -3891,7 +3873,15 @@ private fun MainUpcomingDoseRow(
         routeLabel,
         doseText,
     ).joinToString(separator = " · ")
-    val timeLabel = row.scheduledAt.toLocalTime().format(timeFormatter)
+    // Rows sit on their own plan's day; when a night-owl plan's isn't the calendar tomorrow, Tomorrow shows no date.
+    val boundary = row.dayBoundary
+    val timeLabel = medicationDayTimeText(
+        LocalContext.current,
+        row.scheduledAt,
+        medicationDay(row.scheduledAt, boundary),
+        boundary,
+        timeFormatter,
+    )
     // See MainTodayDoseRow: animate the container color (rest -> secondaryContainer)
     // rather than fading a translucent overlay, to avoid 8-bit banding in the tail.
     val containerColor = lerp(
@@ -3910,8 +3900,9 @@ private fun MainUpcomingDoseRow(
                 .fillMaxWidth()
                 .bringIntoViewRequester(bringIntoViewRequester),
             trailingContent = {
-                Text(
+                MedicationDayTimeLabel(
                     text = timeLabel,
+                    isPastMidnight = boundary.isPastMidnight(row.scheduledAt.toLocalTime()),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Normal,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -3960,103 +3951,56 @@ private fun MainUpcomingDoseRow(
 @Composable
 private fun MainTodayTrailingContent(
     row: MainTodayDoseRowUiState,
-    now: LocalDateTime,
+    dayDate: LocalDate,
     timeFormatter: DateTimeFormatter,
     onStatusClick: () -> Unit,
 ) {
     val loggedAt = row.loggedAt ?: row.outsideScheduleWindowLoggedAt
     val isLogged = loggedAt != null
     val isMutedLogged = row.loggedAt == null && row.outsideScheduleWindowLoggedAt != null
-    val isDueSoon = !isLogged && mainTodayIsInGracePeriod(
-        scheduledFor = row.scheduledAt,
-        now = now
+    // The row's own status, measured between instants, so the fall-back hour doesn't walk it back.
+    val isDueSoon = !isLogged && row.status == MainTodayDoseStatus.DUE_SOON
+    val timeText = MainTodayTrailingText(
+        text = medicationDayTimeText(LocalContext.current, row.scheduledAt, dayDate, row.dayBoundary, timeFormatter),
+        isDelta = false
     )
-    val textLabel = if (row.isManualRecord) {
-        null
-    } else {
-        when (loggedAt) {
-            null -> when {
-                mainTodayIsBeforeOrInGracePeriod(
-                    scheduledFor = row.scheduledAt,
-                    now = now
-                ) -> MainTodayTrailingText(
-                    text = row.scheduledAt.toLocalTime().format(timeFormatter),
-                    isDelta = false
-                )
-
-                else -> mainTodayScheduleOffsetText(
-                    scheduledFor = row.scheduledAt,
-                    comparedAt = now
-                )?.let { text ->
-                    MainTodayTrailingText(
-                        text = text,
-                        isDelta = true
-                    )
-                }
-            }
-
-            else -> {
-                mainTodayScheduleOffsetText(
-                    scheduledFor = row.scheduledAt,
-                    comparedAt = loggedAt
-                )?.let { text ->
-                    MainTodayTrailingText(
-                        text = text,
-                        isDelta = true
-                    )
-                }
-            }
-        }
+    val offsetText = mainTodayScheduleOffsetText(row.scheduleOffsetMinutes)
+        ?.let { text -> MainTodayTrailingText(text = text, isDelta = true) }
+    val textLabel = when {
+        row.isManualRecord -> null
+        isLogged -> offsetText
+        // Never blank: an overdue dose less than an hour late by the label's count shows its time.
+        row.status == MainTodayDoseStatus.OVERDUE -> offsetText ?: timeText
+        else -> timeText
     }
-
-    val hasTextLabel = textLabel != null && textLabel.text.isNotBlank()
-    val indicatorIconRes = mainTodayDoseRowIndicatorIconRes(row)
-    val indicatorContentDescriptionRes = mainTodayDoseRowIndicatorContentDescriptionRes(row)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (row.isFromArchivedGroup || indicatorIconRes != null || hasTextLabel) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (row.isFromArchivedGroup) {
-                    MainRowIndicatorIcon(
-                        iconDrawableRes = R.drawable.ic_archive,
-                        contentDescriptionRes = R.string.archived_group_record_indicator,
-                    )
-                }
-                if (indicatorIconRes != null && indicatorContentDescriptionRes != null) {
-                    MainRowIndicatorIcon(
-                        iconDrawableRes = indicatorIconRes,
-                        contentDescriptionRes = indicatorContentDescriptionRes,
-                    )
-                }
-                if (textLabel != null && textLabel.text.isNotBlank()) {
-                    Text(
-                        text = textLabel.text,
-                        style = if (textLabel.isDelta) {
-                            MaterialTheme.typography.labelLarge
-                        } else {
-                            MaterialTheme.typography.titleMedium
-                        },
-                        color = if (textLabel.isDelta) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        fontWeight = if (textLabel.isDelta) {
-                            FontWeight.Normal
-                        } else {
-                            FontWeight.Medium
-                        },
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                    )
-                }
-            }
+        if (textLabel != null && textLabel.text.isNotBlank()) {
+            MedicationDayTimeLabel(
+                text = textLabel.text,
+                isPastMidnight = !textLabel.isDelta &&
+                        row.dayBoundary.isPastMidnight(row.scheduledAt.toLocalTime()),
+                style = if (textLabel.isDelta) {
+                    MaterialTheme.typography.labelLarge
+                } else {
+                    MaterialTheme.typography.titleMedium
+                },
+                color = if (textLabel.isDelta) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                fontWeight = if (textLabel.isDelta) {
+                    FontWeight.Normal
+                } else {
+                    FontWeight.Medium
+                },
+                textAlign = TextAlign.End,
+                maxLines = 1,
+            )
         }
         MainTodayTrailingStatusButton(
             isLogged = isLogged,
@@ -4137,46 +4081,18 @@ private fun MainTodayTrailingStatusButton(
     }
 }
 
+/** The "N h late" text for [offsetMinutes] real minutes, or null inside the hour's grace. */
 @Composable
-private fun mainTodayScheduleOffsetText(
-    scheduledFor: LocalDateTime,
-    comparedAt: LocalDateTime,
-): String? {
-    val deltaMinutes = ChronoUnit.MINUTES.between(scheduledFor, comparedAt)
-    val absoluteMinutes = kotlin.math.abs(deltaMinutes)
-    if (absoluteMinutes < MainScheduleGraceMinutes) {
+private fun mainTodayScheduleOffsetText(offsetMinutes: Long): String? {
+    if (kotlin.math.abs(offsetMinutes) < MainScheduleGraceMinutes) {
         return null
     }
-    val isEarly = deltaMinutes < 0
-    val absoluteHours = (absoluteMinutes / 60L).coerceAtLeast(1L)
-    val quantity = absoluteHours.toInt()
-    return pluralStringResource(
-        if (isEarly) {
-            R.plurals.main_today_schedule_offset_hours_earlier
-        } else {
-            R.plurals.main_today_schedule_offset_hours_later
-        },
-        quantity,
-        quantity
-    )
-}
-
-private fun mainTodayIsBeforeOrInGracePeriod(
-    scheduledFor: LocalDateTime,
-    now: LocalDateTime,
-): Boolean {
-    return scheduledFor.isAfter(now.minus(MainScheduleGracePeriod))
-}
-
-private fun mainTodayIsInGracePeriod(
-    scheduledFor: LocalDateTime,
-    now: LocalDateTime,
-): Boolean {
-    return Duration.between(scheduledFor, now).abs() < MainScheduleGracePeriod
+    return medicationLogScheduleOffset(offsetMinutes)
+        ?.let { offset -> stringResource(offset.labelRes, offset.value) }
 }
 
 private fun mainTodayTimeRangeTimeLabel(
-    timeRange: MainTodayTimeRange,
+    timeRange: MedicationDayTimeRange,
     timeFormatter: DateTimeFormatter,
 ): String {
     return listOf(
@@ -4286,8 +4202,8 @@ private fun MainSectionHeader(
 }
 
 @Composable
-private fun MainTodayTimeRangeHeader(
-    timeRange: MainTodayTimeRange,
+private fun MedicationDayTimeRangeHeader(
+    timeRange: MedicationDayTimeRange,
     isCurrent: Boolean,
     doneCount: Int,
     totalCount: Int,
@@ -4417,15 +4333,6 @@ internal fun mainTodayCompactCountLabel(
         .takeIf { it.isNotEmpty() }
 }
 
-private fun mainTodayTimeRange(time: LocalTime): MainTodayTimeRange {
-    return when (time.hour) {
-        in 0 until 6 -> MainTodayTimeRange.NIGHT
-        in 6 until 12 -> MainTodayTimeRange.MORNING
-        in 12 until 18 -> MainTodayTimeRange.AFTERNOON
-        else -> MainTodayTimeRange.EVENING
-    }
-}
-
 private fun mainTodayEntryEditorIds(row: MainTodayDoseRowUiState): Set<UUID> {
     return (row.fulfillingEntryUuids + row.outsideScheduleWindowEntryUuids).toSet()
 }
@@ -4487,13 +4394,16 @@ private fun mainPastDueHoursLabel(
 private fun mainAntiandrogenDueLabel(
     target: LocalDateTime,
     now: LocalDateTime,
+    boundary: MedicationDayBoundary,
     dateFormatter: LocalDateFormatter,
     timeFormatter: DateTimeFormatter
 ): String {
-    return when (target.toLocalDate()) {
-        now.toLocalDate() -> target.toLocalTime().format(timeFormatter)
-        now.toLocalDate().plusDays(1) -> stringResource(R.string.main_relative_tomorrow)
-        else -> dateFormatter(target.toLocalDate())
+    val targetDay = medicationDay(target, boundary)
+    val today = medicationDay(now, boundary)
+    return when (targetDay) {
+        today -> target.toLocalTime().format(timeFormatter)
+        today.plusDays(1) -> stringResource(R.string.main_relative_tomorrow)
+        else -> dateFormatter(targetDay)
     }
 }
 
@@ -4667,6 +4577,7 @@ private fun MainTodayDoseRowPreview() {
     MainContentComponentPreviewContainer {
         MainTodayDoseRow(
             row = uiState.todaySection.rows.first { it.status == MainTodayDoseStatus.DUE_SOON },
+            dayDate = uiState.todaySection.date,
             index = 0,
             itemCount = 2,
             now = uiState.now,
@@ -4708,7 +4619,7 @@ private fun MainTodayTrailingContentPreview() {
             uiState.todaySection.rows.forEach { row ->
                 MainTodayTrailingContent(
                     row = row,
-                    now = uiState.now,
+                    dayDate = uiState.todaySection.date,
                     timeFormatter = timeFormatter,
                     onStatusClick = { }
                 )
@@ -4758,12 +4669,12 @@ private fun MainSectionHeaderPreview() {
 
 @Preview(name = "Main Today Time Range Header", showBackground = true, widthDp = 420)
 @Composable
-private fun MainTodayTimeRangeHeaderPreview() {
+private fun MedicationDayTimeRangeHeaderPreview() {
     val timeFormatter = localizedShortTimeFormatter(Locale.US, uses24HourFormat = false)
 
     MainContentComponentPreviewContainer {
-        MainTodayTimeRangeHeader(
-            timeRange = MainTodayTimeRange.MORNING,
+        MedicationDayTimeRangeHeader(
+            timeRange = MedicationDayTimeRange.MORNING,
             isCurrent = true,
             doneCount = 1,
             totalCount = 2,

@@ -35,9 +35,11 @@ google-services.json
 
 # Agents
 .claude/
+.agents/
 AGENTS.md
 CLAUDE.md
 CONTEXT.md
+skills-lock.json
 
 # Personal notes (in-progress design docs, screenshots seed, etc.)
 notes/
@@ -58,3 +60,17 @@ docs/superpowers/
 
 # Kotlin
 .kotlin/
+
+# Android SDK local state
+.android/
+
+# Devenv
+.devenv*
+devenv.local.nix
+devenv.local.yaml
+
+# direnv
+.direnv
+
+# pre-commit
+.pre-commit-config.yaml

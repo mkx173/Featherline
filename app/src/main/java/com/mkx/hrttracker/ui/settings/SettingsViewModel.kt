@@ -18,9 +18,9 @@ import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
+import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
-import com.mkx.hrttracker.reminder.MedicationReminderSnoozeScheduler
 import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.util.AppDiagnosticsExportService
 import com.mkx.hrttracker.util.AppDiagnosticsExportedFile
@@ -30,6 +30,9 @@ import com.mkx.hrttracker.widget.WidgetAppearanceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -41,6 +44,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
@@ -50,7 +54,6 @@ class SettingsViewModel @Inject constructor(
     private val bloodTestRepository: BloodTestRepository,
     private val appLockSecurityManager: AppLockSecurityManager,
     private val medicationReminderScheduler: MedicationReminderScheduler,
-    private val medicationReminderSnoozeScheduler: MedicationReminderSnoozeScheduler,
     private val diagnosticsExportService: AppDiagnosticsExportService,
     private val widgetAppearanceRepository: WidgetAppearanceRepository,
     e2EstimateRepository: E2EstimateRepository,
@@ -108,7 +111,9 @@ class SettingsViewModel @Inject constructor(
         // Seeded from the estimate Home already has (stored or derived) so
         // the calibration row has its support text on the first frame; the
         // combine above waits on a Room read before its first value.
+        // The settings too, so the language row doesn't show the language name before Follow system.
         initialValue = SettingsUiState(
+            settingsState = settingsRepository.settingsState.value,
             calibrationAdjusted = e2EstimateRepository.latestHome.value?.calibration?.adjusted,
         ),
     )
@@ -128,6 +133,14 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** The unit switch with sync on; the sync rewrites it from Health Connect's value. */
+    fun setWeightUnit(unit: WeightUnit) {
+        launchWeightMutation {
+            userProfileRepository.setWeightUnit(unit)
+            healthConnectCapabilityReconciler.requestReconcile("weight_unit_changed", sync = true)
+        }
+    }
+
     fun clearWeight() {
         launchWeightMutation {
             userProfileRepository.clearWeight()
@@ -143,8 +156,7 @@ class SettingsViewModel @Inject constructor(
 
     fun disableHealthConnectWeightSync() {
         launchSettingsMutation {
-            // Also clears the reading's date: turning sync back on shouldn't show
-            // it before the new sync lands.
+            // The weight and its date stay.
             healthConnectCapabilityReconciler.disableSync()
         }
     }
@@ -193,6 +205,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setClassicNavigationBarEnabled(enabled: Boolean) {
+        launchSettingsMutation {
+            settingsRepository.setClassicNavigationBarEnabled(enabled)
+        }
+    }
+
     fun setShowArchivedGroupRecords(enabled: Boolean) {
         launchSettingsMutation {
             settingsRepository.setShowArchivedGroupRecords(enabled)
@@ -208,6 +226,12 @@ class SettingsViewModel @Inject constructor(
     fun setHideMedicationDetails(hidden: Boolean) {
         launchSettingsMutation {
             settingsRepository.setHideMedicationDetails(hidden)
+            // Reminders on screen show or hide their medications too, reposted silently.
+            withContext(NonCancellable) {
+                runReminderSideEffectBestEffort {
+                    medicationReminderScheduler.refreshDoseReminderNotifications()
+                }
+            }
         }
     }
 
@@ -230,6 +254,11 @@ class SettingsViewModel @Inject constructor(
 
     fun setRemindersEnabled(enabled: Boolean) {
         viewModelScope.launch {
+            // Startup reconciles if the process dies before the reschedule; it outlives Settings.
+            var reconcileMark: MedicationReminderScheduler.ReconcileMark? = null
+            runReminderSideEffectBestEffort {
+                reconcileMark = medicationReminderScheduler.markReconcilePending()
+            }
             try {
                 settingsRepository.setRemindersEnabled(enabled)
             } catch (error: CancellationException) {
@@ -237,19 +266,31 @@ class SettingsViewModel @Inject constructor(
             } catch (error: Exception) {
                 settingsEvents.tryEmit(SettingsMutationEvent.Failure(error))
                 return@launch
+            } finally {
+                reconcileMark?.committed()
             }
-            if (!enabled) {
+            withContext(NonCancellable) {
                 runReminderSideEffectBestEffort {
-                    medicationReminderSnoozeScheduler.clearAllSnoozes()
+                    medicationReminderScheduler.rescheduleAll()
                 }
-            }
-            runReminderSideEffectBestEffort {
-                medicationReminderScheduler.rescheduleAll()
             }
         }
     }
 
-    fun setAppLanguageOption(option: AppLanguageOption) {
+    /** Every plan's alerts move to the new repeats: each armed alarm is armed again. */
+    fun setReminderRepeats(repeats: ReminderRepeats) {
+        launchSettingsMutation {
+            settingsRepository.setReminderRepeats(repeats)
+            withContext(NonCancellable) {
+                runReminderSideEffectBestEffort {
+                    medicationReminderScheduler.rescheduleAll()
+                }
+            }
+        }
+    }
+
+    /** Null follows the system. */
+    fun setAppLanguageOption(option: AppLanguageOption?) {
         settingsRepository.setAppLanguageOption(option)
     }
 
@@ -269,10 +310,6 @@ class SettingsViewModel @Inject constructor(
         launchSettingsMutation {
             settingsRepository.setHideScreenContentEnabled(enabled)
         }
-    }
-
-    fun refreshAppLanguageOption() {
-        settingsRepository.refreshAppLanguageOption()
     }
 
     fun onScreenLockProtectionToggle(enabled: Boolean) {
@@ -322,8 +359,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun onScreenLockProtectionAuthenticated() {
-        val intent = pendingScreenLockIntent ?: ScreenLockPromptIntent.ENABLE
         pendingPrompt.value = null
+        // None after process death: a redelivered result can't say what it was for.
+        val intent = pendingScreenLockIntent ?: return
         pendingScreenLockIntent = null
         launchSettingsMutation {
             when (intent) {
@@ -401,10 +439,11 @@ class SettingsViewModel @Inject constructor(
     private suspend fun runReminderSideEffectBestEffort(block: suspend () -> Unit) {
         try {
             block()
-        } catch (error: CancellationException) {
-            throw error
+        } catch (_: CancellationException) {
+            // Still active, it was the step's own failure, not a cancel: best effort goes on.
+            currentCoroutineContext().ensureActive()
         } catch (_: Exception) {
-            // Reminder alarms and snoozes are reconciled again by lifecycle
+            // Reminder alarms are reconciled again by lifecycle
             // hooks; the settings DataStore write above is the user-visible change.
         }
     }

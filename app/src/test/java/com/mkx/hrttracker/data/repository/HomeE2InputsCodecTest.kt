@@ -24,6 +24,7 @@ import com.mkx.hrttracker.model.pk.PkCalibrationResult
 import com.mkx.hrttracker.model.pk.PkCalibrationRoute
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationDisplayState
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationResult
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -52,6 +53,13 @@ class HomeE2InputsCodecTest {
     )
 
     @Test
+    fun encodeDecode_roundTripsTheMetadataEpoch() {
+        // Lost, every cold start would reject the file and re-solve.
+        val record = minimalRecord().copy(generation = 4L, epoch = -7_301_234_567_890L)
+        assertEquals(record, HomeSnapshotCodec.decodeE2Inputs(HomeSnapshotCodec.encodeE2Inputs(record)))
+    }
+
+    @Test
     fun encodeDecode_roundTripsEveryField() {
         val medicine = testMedicine(uuid = UUID.fromString("11111111-1111-1111-1111-111111111111"))
         val group = MedicationGroup(
@@ -64,6 +72,7 @@ class HomeE2InputsCodecTest {
                 since = LocalDate.of(2026, 4, 1),
                 weeklyDaysOfWeek = emptySet(),
                 times = listOf(LocalTime.of(8, 0)),
+                dayBoundary = MedicationDayBoundary.FourAm,
             ),
             medications = listOf(testMedicationGroupMedication(medicine = medicine)),
             createdAt = Instant.ofEpochMilli(11L),
@@ -123,7 +132,7 @@ class HomeE2InputsCodecTest {
             decode = HomeSnapshotCodec::decodeE2Inputs,
         )
         val otherVersion = HomeSnapshotCodec.encodeE2Inputs(minimalRecord()).also { bytes ->
-            ByteBuffer.wrap(bytes).putInt(0, 2)
+            ByteBuffer.wrap(bytes).putInt(0, 4)
         }
 
         assertThrows(IllegalArgumentException::class.java) { HomeSnapshotCodec.decodeE2Inputs(otherVersion) }

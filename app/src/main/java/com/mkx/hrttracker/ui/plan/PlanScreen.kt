@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.plan
 
+import androidx.compose.animation.animateColorAsState
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -28,12 +29,14 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -83,7 +87,6 @@ import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
 import com.mkx.hrttracker.model.medication.buildPlanDaySchedule
-import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
@@ -94,6 +97,7 @@ import com.mkx.hrttracker.ui.components.HrtSectionHeader
 import com.mkx.hrttracker.ui.components.ScrollToTopSignalEffect
 import com.mkx.hrttracker.ui.components.SupportMessageListItem
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
+import com.mkx.hrttracker.ui.components.exemptFromPagerSwipe
 import com.mkx.hrttracker.ui.components.hrtSection
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
@@ -154,7 +158,7 @@ fun PlanScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PlanScreenContent(
     modifier: Modifier = Modifier,
@@ -220,7 +224,7 @@ private fun PlanScreenContent(
             firstDayOfWeek = uiState.calendarFirstDayOfWeek,
         )
     }
-    val visibleWeek = rememberFirstMostVisibleWeek(state, viewportPercent = 90f)
+    val visibleWeek = rememberFirstMostVisibleWeek(state)
     val visibleWeekStartDate = visibleWeek.days.first().date
     val weekPageProgress = rememberWeekPageProgress(state)
     val currentWeekStartDate = remember(uiState.today, uiState.calendarFirstDayOfWeek) {
@@ -247,17 +251,13 @@ private fun PlanScreenContent(
             now = uiState.now,
             includeUnloggedArchivedSlots = false,
             unloggedArchivedSlotCutoff = uiState.now,
+            groupsByUuid = uiState.groupsByUuid,
         )
     } else {
         uiState.daySchedule
     }
     val displayedDate = daySchedule.date
-    val selectedDayRowModels = rememberSelectedDayRows(daySchedule)
-    val archivedGroupUuids = remember(uiState.scheduleMedicationGroups) {
-        uiState.scheduleMedicationGroups
-            .filter(MedicationGroup::isArchived)
-            .mapTo(mutableSetOf()) { group -> group.uuid }
-    }
+    val selectedDayRowModels = rememberSelectedDayRows(daySchedule, uiState.groupsByUuid)
 
     LaunchedEffect(
         visibleWeekStartDate,
@@ -403,7 +403,10 @@ private fun PlanScreenContent(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         WeekCalendar(
-                            modifier = Modifier.fillMaxWidth(),
+                            // Its swipes change the week, not the tab.
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .exemptFromPagerSwipe(),
                             state = state,
                             dayContent = { day ->
                                 val dayState =
@@ -428,10 +431,10 @@ private fun PlanScreenContent(
                     today = uiState.today,
                     overallStatus = uiState.calendarDays[displayedDate]?.status
                         ?: PlanCalendarDayStatus.NONE,
+                    hasMissedDose = uiState.calendarDays[displayedDate]?.hasMissedDose == true,
                     rows = selectedDayRowModels,
                     appLocale = appLocale,
                     timeFormatter = timeFormatter,
-                    archivedGroupUuids = archivedGroupUuids,
                     onScheduledClick = { scheduled ->
                         val editingEntryIds = plannedEntryEditorIds(scheduled)
                         if (
@@ -465,7 +468,7 @@ private fun PlanScreenContent(
                     dateFormatter = dateFormatter,
                     timeFormatter = timeFormatter,
                     nextOccurrencesByGroup = uiState.nextOccurrencesByGroup,
-                    today = uiState.today,
+                    now = uiState.now,
                     firstDayOfWeek = uiState.calendarFirstDayOfWeek,
                     onGroupClick = onGroupClick
                 )
@@ -600,13 +603,22 @@ private fun PlanWeekNavigationButton(
     onClick: () -> Unit,
     iconSize: Dp
 ) {
+    val colors = IconButtonDefaults.iconButtonColors()
+    val contentColor by animateColorAsState(
+        targetValue = if (enabled) colors.contentColor else colors.disabledContentColor,
+        label = "planWeekNavigationColor",
+    )
     CompositionLocalProvider(
         LocalMinimumInteractiveComponentSize provides Dp.Unspecified
     ) {
         IconButton(
             onClick = onClick,
             enabled = enabled,
-            modifier = modifier
+            modifier = modifier,
+            colors = colors.copy(
+                contentColor = contentColor,
+                disabledContentColor = contentColor,
+            ),
         ) {
             if (painter != null) {
                 Icon(
@@ -669,7 +681,7 @@ private fun LazyListScope.regimenSectionItems(
     dateFormatter: (LocalDate) -> String,
     timeFormatter: DateTimeFormatter,
     nextOccurrencesByGroup: Map<UUID, List<LocalDateTime>>,
-    today: LocalDate,
+    now: LocalDateTime,
     firstDayOfWeek: DayOfWeek,
     onGroupClick: (UUID) -> Unit
 ) {
@@ -749,7 +761,7 @@ private fun LazyListScope.regimenSectionItems(
                         dateFormatter = dateFormatter,
                         timeFormatter = timeFormatter,
                         upcomingOccurrences = nextOccurrencesByGroup[group.uuid].orEmpty(),
-                        today = today,
+                        now = now,
                         onClick = { onGroupClick(group.uuid) },
                         firstDayOfWeek = firstDayOfWeek,
                     )
@@ -802,6 +814,7 @@ private fun Day(
 
     Box(
         modifier = Modifier
+            .testTag("plan_calendar_day_$date")
             .fillMaxWidth()
             .padding(2.dp)
             .alpha(dayAlpha)
@@ -831,9 +844,8 @@ private fun Day(
                 fontWeight = FontWeight.SemiBold
             )
             DayStatusIndicator(
-                date = date,
-                today = today,
                 dayStatus = dayState.status,
+                hasMissedDose = dayState.hasMissedDose,
                 hasOffPlanRecord = dayState.hasOffPlanRecord,
                 isSelected = isSelected
             )
@@ -857,13 +869,13 @@ internal fun planWeekCalendarDayAlpha(
 
 @Composable
 private fun DayStatusIndicator(
-    date: LocalDate,
-    today: LocalDate,
     dayStatus: PlanCalendarDayStatus,
+    hasMissedDose: Boolean,
     hasOffPlanRecord: Boolean,
     isSelected: Boolean
 ) {
-    val indicatorMode = if (date.isBefore(today)) {
+    // A day with no dose past due yet, today included, is drawn the way a future day is.
+    val indicatorMode = if (hasMissedDose) {
         PlanDayIndicatorColorMode.Emphasized
     } else {
         PlanDayIndicatorColorMode.Neutral
@@ -878,7 +890,7 @@ private fun DayStatusIndicator(
             selectedColor = selectedColor
         ),
         modifier = Modifier.size(12.dp),
-        showFutureMissedIcon = date.isAfter(today),
+        showFutureMissedIcon = !hasMissedDose,
         showOffPlanBadge = planShouldShowOffPlanBadge(
             status = dayStatus,
             hasOffPlanRecord = hasOffPlanRecord
@@ -1021,7 +1033,7 @@ private fun planDayIndicatorColors(
             emphasizedColor = MaterialTheme.colorScheme.primary
         ),
         fulfilled = MaterialTheme.colorScheme.primary,
-        neutral = MaterialTheme.colorScheme.outlineVariant,
+        neutral = MaterialTheme.colorScheme.onSurfaceVariant,
         unplanned = MaterialTheme.colorScheme.tertiary
     )
 }
@@ -1241,23 +1253,29 @@ internal fun buildPlanPreviewUiState(): PlanUiState {
         ),
     )
 
+    val groupsByUuid = groups.associateBy(MedicationGroup::uuid)
     val daySchedule = buildPlanDaySchedule(
         date = today,
         groups = groups,
         entries = entries,
         now = now,
-        zoneId = zoneId
+        zoneId = zoneId,
+        groupsByUuid = groupsByUuid,
     )
     val calendarDays = buildPlanCalendarDayUiState(
         groups = groups,
         entries = entries,
         startDate = range.startDate,
-        endDate = range.endDate
+        endDate = range.endDate,
+        now = now,
+        groupsByUuid = groupsByUuid,
     )
 
     return PlanUiState(
         isLoading = false,
+        now = now,
         today = today,
+        groupsByUuid = groupsByUuid,
         calendarFirstDayOfWeek = DayOfWeek.MONDAY,
         calendarStartDate = range.startDate,
         calendarEndDate = range.endDate,

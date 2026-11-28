@@ -5,24 +5,29 @@ import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
+import com.mkx.hrttracker.di.DefaultDispatcher
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PlanDaySchedule
 import com.mkx.hrttracker.model.medication.buildPlanDaySchedule
 import com.mkx.hrttracker.model.medication.isActive
-import com.mkx.hrttracker.model.medication.isSlotFulfilled
-import com.mkx.hrttracker.model.medication.nextOccurrencesInPlanWindowFrom
+import com.mkx.hrttracker.model.medication.missingSlotCounts
+import com.mkx.hrttracker.model.medication.occurrencesInPlanWindowFrom
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
 import com.mkx.hrttracker.model.settings.SettingsState
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.AppTimeSource
 import com.mkx.hrttracker.util.systemLocale
 import com.mkx.hrttracker.util.tickWhileSubscribed
+import com.mkx.hrttracker.util.medicationDay
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -34,8 +39,9 @@ import javax.inject.Inject
 class PlanViewModel @Inject constructor(
     medicationGroupRepository: MedicationGroupRepository,
     medicationLogRepository: MedicationLogRepository,
-    settingsRepository: SettingsRepository,
-    appTimeSource: AppTimeSource
+    private val settingsRepository: SettingsRepository,
+    appTimeSource: AppTimeSource,
+    @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     private val selectedDate = MutableStateFlow<LocalDate?>(null)
 
@@ -63,12 +69,12 @@ class PlanViewModel @Inject constructor(
     // a live minute tick would otherwise rebuild the ui state every minute for
     // the activity's whole lifetime, including backgrounded. While
     // unsubscribed only date changes pass through, keeping the midnight
-    // re-anchor.
+    // re-anchor and the 04:00 one, when a night-owl plan's day ends.
     val uiState: StateFlow<PlanUiState> = _uiState.asStateFlow()
 
     private val currentDateTime =
         appTimeSource.currentMinute.tickWhileSubscribed(_uiState.subscriptionCount) { minute ->
-            minute.toLocalDate()
+            minute.toLocalDate() to medicationDay(minute, MedicationDayBoundary.FourAm)
         }
 
     init {
@@ -87,7 +93,14 @@ class PlanViewModel @Inject constructor(
                     selection = selection,
                     now = now,
                 )
-            }.collect { state -> _uiState.value = state }
+            }.flowOn(defaultDispatcher).collect { state ->
+                _uiState.value = state
+                // Today is never a stored selection (tapping it clears one). Midnight can move
+                // today onto a selected next day.
+                if (state.selectedDate == state.today) {
+                    selectedDate.value = null
+                }
+            }
         }
     }
 
@@ -107,7 +120,9 @@ class PlanViewModel @Inject constructor(
             showArchivedGroupRecords = settingsState.showArchivedGroupRecords,
         )
         val scheduleGroups = if (settingsState.showArchivedGroupRecords) allGroups else activeGroups
+        // Today is the calendar date; each plan's slots and records sit on the day its own ending gives them.
         val today = now.toLocalDate()
+        val groupsByUuid = allGroups.associateBy(MedicationGroup::uuid)
         val calendarRange = buildPlanCalendarRange(
             today = today,
             firstDayOfWeek = settingsState.firstDayOfWeekOption.resolve(systemLocale())
@@ -120,18 +135,20 @@ class PlanViewModel @Inject constructor(
             now = now,
             includeUnloggedArchivedSlots = false,
             unloggedArchivedSlotCutoff = now,
+            groupsByUuid = groupsByUuid,
         )
         val nextOccurrencesByGroup = buildNextOccurrencesByGroup(
             groups = activeGroups,
             entries = entries,
             start = now,
-            limit = UPCOMING_OCCURRENCES_LIMIT
+            limit = UPCOMING_OCCURRENCES_LIMIT,
         )
 
         return PlanUiState(
             isLoading = isLoading,
             now = now,
             today = today,
+            groupsByUuid = groupsByUuid,
             calendarFirstDayOfWeek = calendarRange.firstDayOfWeek,
             calendarStartDate = calendarRange.startDate,
             calendarEndDate = calendarRange.endDate,
@@ -146,8 +163,10 @@ class PlanViewModel @Inject constructor(
                 startDate = calendarRange.startDate,
                 endDate = calendarRange.endDate,
                 displayedDate = displayedDate,
+                now = now,
                 includeUnloggedArchivedSlots = false,
                 unloggedArchivedSlotCutoff = now,
+                groupsByUuid = groupsByUuid,
             ),
             daySchedule = daySchedule,
             nextOccurrencesByGroup = nextOccurrencesByGroup
@@ -186,16 +205,20 @@ private fun buildPlanCalendarDayUiStateIncludingDisplayedDate(
     startDate: LocalDate,
     endDate: LocalDate,
     displayedDate: LocalDate,
+    now: LocalDateTime,
     includeUnloggedArchivedSlots: Boolean = true,
     unloggedArchivedSlotCutoff: LocalDateTime? = null,
+    groupsByUuid: Map<UUID, MedicationGroup>,
 ): Map<LocalDate, PlanCalendarDayUiState> {
     val calendarDays = buildPlanCalendarDayUiState(
         groups = groups,
         entries = entries,
         startDate = startDate,
         endDate = endDate,
+        now = now,
         includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
         unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
+        groupsByUuid = groupsByUuid,
     )
 
     if (displayedDate in calendarDays) {
@@ -207,8 +230,10 @@ private fun buildPlanCalendarDayUiStateIncludingDisplayedDate(
         entries = entries,
         startDate = displayedDate,
         endDate = displayedDate,
+        now = now,
         includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
         unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
+        groupsByUuid = groupsByUuid,
     )
 }
 
@@ -217,25 +242,24 @@ internal fun buildNextOccurrencesByGroup(
     entries: List<MedicationLogEntry>,
     start: LocalDateTime,
     limit: Int,
-    lookaheadDays: Long = 90L
 ): Map<UUID, List<LocalDateTime>> {
     return groups.associate { group ->
+        // No horizon, as reminders: a dose months away still shows. With a medication, a
+        // slot past the last record is missing, so the scan ends after `limit` plus the
+        // records ahead.
+        if (group.medications.isEmpty()) return@associate group.uuid to emptyList()
         group.uuid to group
-            .nextOccurrencesInPlanWindowFrom(
-                start = start,
-                limit = Int.MAX_VALUE,
-                lookaheadDays = lookaheadDays
-            )
-            .asSequence()
-            .filterNot { occurrence ->
-                isSlotFulfilled(
+            .occurrencesInPlanWindowFrom(start = start)
+            .filter { occurrence ->
+                // A record logged early or late still takes the dose off the list.
+                missingSlotCounts(
                     group = group,
                     slot = MedicationGroupSlotKey(
                         scheduleTimeUuid = occurrence.scheduleTimeUuid,
                         scheduledFor = occurrence.scheduledFor,
                     ),
-                    entries = entries
-                )
+                    entries = entries,
+                ).isNotEmpty()
             }
             .take(limit)
             .map { occurrence -> occurrence.scheduledFor }
@@ -247,6 +271,8 @@ data class PlanUiState(
     val isLoading: Boolean = true,
     val now: LocalDateTime = LocalDate.now().atStartOfDay(),
     val today: LocalDate = LocalDate.now(),
+    /** Every plan, archived ones too: the record → plan lookup. */
+    val groupsByUuid: Map<UUID, MedicationGroup>,
     val calendarFirstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
     val calendarStartDate: LocalDate = buildPlanCalendarRange(
         today = today,

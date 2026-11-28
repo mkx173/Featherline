@@ -52,7 +52,7 @@ class MedicationGroupSlotFulfillmentTest {
                 group = group,
                 date = scheduledFor.toLocalDate(),
                 time = scheduledFor.toLocalTime(),
-                entries = listOf(firstEntry)
+                entries = listOf(firstEntry),
             )
         )
         assertEquals(
@@ -61,7 +61,7 @@ class MedicationGroupSlotFulfillmentTest {
                 group = group,
                 date = scheduledFor.toLocalDate(),
                 time = scheduledFor.toLocalTime(),
-                entries = listOf(firstEntry, secondEntry)
+                entries = listOf(firstEntry, secondEntry),
             )
         )
     }
@@ -101,7 +101,7 @@ class MedicationGroupSlotFulfillmentTest {
                         scheduledFor = scheduledFor,
                         count = 1
                     )
-                )
+                ),
             )
         )
         assertEquals(
@@ -118,7 +118,7 @@ class MedicationGroupSlotFulfillmentTest {
                         scheduledFor = scheduledFor,
                         count = 2
                     )
-                )
+                ),
             )
         )
     }
@@ -156,7 +156,7 @@ class MedicationGroupSlotFulfillmentTest {
                         appliedAt = scheduledFor.plusHours(1),
                         scheduledFor = scheduledFor
                     )
-                )
+                ),
             )
         )
         assertEquals(
@@ -172,7 +172,7 @@ class MedicationGroupSlotFulfillmentTest {
                         appliedAt = scheduledFor.plusHours(1).minusSeconds(1),
                         scheduledFor = scheduledFor
                     )
-                )
+                ),
             )
         )
         assertEquals(
@@ -188,7 +188,7 @@ class MedicationGroupSlotFulfillmentTest {
                         appliedAt = scheduledFor.minusHours(1),
                         scheduledFor = scheduledFor
                     )
-                )
+                ),
             )
         )
         assertEquals(
@@ -204,7 +204,7 @@ class MedicationGroupSlotFulfillmentTest {
                         appliedAt = scheduledFor.minusHours(1).plusSeconds(1),
                         scheduledFor = scheduledFor
                     )
-                )
+                ),
             )
         )
         assertEquals(
@@ -220,7 +220,7 @@ class MedicationGroupSlotFulfillmentTest {
                         appliedAt = scheduledFor.minusHours(1).minusMinutes(1),
                         scheduledFor = scheduledFor
                     )
-                )
+                ),
             )
         )
         assertEquals(
@@ -236,7 +236,7 @@ class MedicationGroupSlotFulfillmentTest {
                         appliedAt = scheduledFor.plusHours(1).plusMinutes(1),
                         scheduledFor = scheduledFor
                     )
-                )
+                ),
             )
         )
     }

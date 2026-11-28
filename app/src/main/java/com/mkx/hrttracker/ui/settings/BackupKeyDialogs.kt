@@ -122,6 +122,7 @@ import com.mkx.hrttracker.ui.components.HazeBasicAlertDialog
 import com.mkx.hrttracker.ui.components.HazeDialogSurface
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.mkx.hrttracker.ui.components.rememberModalWindowAllowed
+import com.mkx.hrttracker.ui.components.hiddenUnderAppLock
 import androidx.compose.ui.tooling.preview.Preview
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
@@ -440,7 +441,8 @@ internal fun BackupNewKeyActiveDialog(
 /**
  * A secure full-screen dialog: screenshots, recording and the recents
  * thumbnail are blocked on this window only; the activity's own "hide screen
- * content" setting is untouched.
+ * content" setting is untouched. Hidden, not closed, under the app lock, as the
+ * Haze modals are.
  */
 @Composable
 private fun SecureKeyDialog(
@@ -471,7 +473,7 @@ private fun SecureKeyDialog(
                 }
             }
         }
-        SecureKeyDialogLayout(onClose, closeLabel, actions, content)
+        SecureKeyDialogLayout(onClose, closeLabel, actions, content, Modifier.hiddenUnderAppLock())
     }
 }
 
@@ -481,8 +483,9 @@ private fun SecureKeyDialogLayout(
     closeLabel: String,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(modifier = Modifier.systemBarsPadding()) {
             IconButton(onClick = onClose, modifier = Modifier.padding(4.dp)) {
                 Icon(

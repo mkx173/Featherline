@@ -20,6 +20,7 @@ import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkDoseMarker
 import com.mkx.hrttracker.model.pk.PkTrendResult
 import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -391,7 +392,7 @@ class MainUiModelsTest {
                 )
             ),
             now = now,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(2, cards.size)
@@ -533,7 +534,7 @@ class MainUiModelsTest {
                 )
             ),
             now = LocalDateTime.of(2026, 4, 18, 21, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(2, cards.size)
@@ -622,7 +623,7 @@ class MainUiModelsTest {
                 )
             ),
             now = LocalDateTime.of(2026, 4, 18, 11, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(2, cards.size)
@@ -702,7 +703,7 @@ class MainUiModelsTest {
                 )
             ),
             now = LocalDateTime.of(2026, 4, 18, 11, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(3, cards.size)
@@ -780,7 +781,7 @@ class MainUiModelsTest {
                 )
             ),
             now = now,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(2, cards.size)
@@ -843,7 +844,7 @@ class MainUiModelsTest {
                 )
             ),
             now = LocalDateTime.of(2026, 4, 18, 11, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(1, cards.size)
@@ -906,7 +907,7 @@ class MainUiModelsTest {
                 )
             ),
             now = displayedNow,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(2, cards.size)
@@ -968,7 +969,7 @@ class MainUiModelsTest {
                 )
             ),
             now = loggedMinute,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(2, cards.size)
@@ -1047,7 +1048,7 @@ class MainUiModelsTest {
                 )
             ),
             now = LocalDateTime.of(2026, 4, 18, 11, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(3, cards.size)
@@ -1122,7 +1123,7 @@ class MainUiModelsTest {
                 )
             ),
             now = LocalDateTime.of(2026, 4, 18, 11, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(
@@ -1158,7 +1159,7 @@ class MainUiModelsTest {
                 )
             ),
             now = now,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(LocalDateTime.of(2026, 4, 19, 19, 30), cards.single().nextDoseAt)
@@ -1176,7 +1177,7 @@ class MainUiModelsTest {
             groups = listOf(antiandrogenGroup),
             entries = emptyList(),
             now = LocalDateTime.of(2026, 4, 18, 20, 31),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(LocalDateTime.of(2026, 4, 18, 19, 30), cards.single().nextDoseAt)
@@ -1194,7 +1195,7 @@ class MainUiModelsTest {
             groups = listOf(antiandrogenGroup),
             entries = emptyList(),
             now = LocalDateTime.of(2026, 4, 18, 20, 30),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(LocalDateTime.of(2026, 4, 18, 19, 30), cards.single().nextDoseAt)
@@ -1212,7 +1213,75 @@ class MainUiModelsTest {
             groups = listOf(antiandrogenGroup),
             entries = emptyList(),
             now = LocalDateTime.of(2026, 4, 18, 15, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
+        )
+
+        assertEquals(LocalDateTime.of(2026, 4, 18, 20, 0), cards.single().nextDoseAt)
+        assertEquals(false, cards.single().isNextDosePastDue)
+    }
+
+    @Test
+    fun buildMainAntiandrogenCards_skips_a_slot_taken_early_outside_its_window() {
+        // 08:00 and 20:00 give each slot a 6h window; the 20:00 dose taken at 13:00
+        // is early, outside it, but it was taken, so Home doesn't ask for it again.
+        val antiandrogenGroup = antiandrogenGroup(
+            uuid = UUID.fromString("5b7f3c1e-8a42-4d6e-9f1a-2c3d4e5f6a71"),
+            times = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0))
+        )
+
+        val cards = buildMainAntiandrogenCards(
+            groups = listOf(antiandrogenGroup),
+            entries = listOf(
+                scheduledAntiandrogenEntry(
+                    group = antiandrogenGroup,
+                    appliedAt = LocalDateTime.of(2026, 4, 18, 13, 0),
+                    scheduledFor = LocalDateTime.of(2026, 4, 18, 20, 0)
+                )
+            ),
+            now = LocalDateTime.of(2026, 4, 18, 15, 0),
+            zoneId = testZoneId,
+        )
+
+        assertEquals(LocalDateTime.of(2026, 4, 19, 8, 0), cards.single().nextDoseAt)
+        assertEquals(false, cards.single().isNextDosePastDue)
+    }
+
+    @Test
+    fun buildMainAntiandrogenCards_keeps_a_slot_due_when_only_its_other_medicine_is_logged() {
+        val spiro = testMedicationGroupMedication(
+            uuid = UUID.randomUUID(),
+            medicine = testMedicine(key = MedicationKey.SPIRONOLACTONE),
+            applicationType = MedicationApplicationType.ORAL,
+        )
+        val estradiol = testMedicationGroupMedication(
+            uuid = UUID.randomUUID(),
+            medicine = defaultEstradiolMedicine,
+            applicationType = MedicationApplicationType.ORAL,
+        )
+        val group = medicationGroup(
+            uuid = UUID.fromString("6c8e4d2f-9b53-4e7f-a02b-3d4e5f6a7b82"),
+            name = "Evening",
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 4, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0))
+            ),
+            medications = listOf(spiro, estradiol),
+        )
+
+        val cards = buildMainAntiandrogenCards(
+            groups = listOf(group),
+            entries = listOf(
+                scheduledEntry(
+                    groupUuid = group.uuid,
+                    appliedAt = LocalDateTime.of(2026, 4, 18, 13, 0),
+                    scheduledFor = LocalDateTime.of(2026, 4, 18, 20, 0)
+                )
+            ),
+            now = LocalDateTime.of(2026, 4, 18, 15, 0),
+            zoneId = testZoneId,
         )
 
         assertEquals(LocalDateTime.of(2026, 4, 18, 20, 0), cards.single().nextDoseAt)
@@ -1260,7 +1329,7 @@ class MainUiModelsTest {
             buildMainAntiandrogenCards(
                 groups = listOf(estradiolGroup),
                 entries = emptyList(),
-                now = LocalDateTime.of(2026, 4, 18, 11, 0)
+                now = LocalDateTime.of(2026, 4, 18, 11, 0),
             )
         )
     }
@@ -1299,7 +1368,7 @@ class MainUiModelsTest {
             groups = listOf(antiandrogenGroup),
             entries = emptyList(),
             now = LocalDateTime.of(2026, 4, 18, 11, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(1, cards.size)
@@ -1351,7 +1420,7 @@ class MainUiModelsTest {
             groups = listOf(newerGroup, olderGroup),
             entries = emptyList(),
             now = LocalDateTime.of(2026, 4, 18, 11, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(listOf("Older blocker", "Newer blocker"), cards.map { it.groupName })
@@ -1385,7 +1454,7 @@ class MainUiModelsTest {
                     scheduledFor = LocalDateTime.of(2026, 4, 18, 8, 0)
                 )
             ),
-            now = LocalDateTime.of(2026, 4, 18, 11, 0)
+            now = LocalDateTime.of(2026, 4, 18, 11, 0),
         )
 
         assertEquals(1, todaySection.doneCount)
@@ -1553,7 +1622,7 @@ class MainUiModelsTest {
             groups = listOf(group),
             entries = emptyList(),
             now = LocalDateTime.of(2026, 4, 18, 22, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(MainTodayDoseStatus.OVERDUE, todaySection.rows.single().status)
@@ -1579,7 +1648,7 @@ class MainUiModelsTest {
             groups = listOf(group),
             entries = emptyList(),
             now = LocalDateTime.of(2026, 4, 18, 20, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         val row = todaySection.rows.single()
@@ -1621,7 +1690,7 @@ class MainUiModelsTest {
             groups = listOf(group),
             entries = listOf(entry),
             now = LocalDateTime.of(2026, 4, 18, 22, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         val row = todaySection.rows.single()
@@ -1682,7 +1751,7 @@ class MainUiModelsTest {
             groups = listOf(newerGroup, olderGroup),
             entries = emptyList(),
             now = LocalDateTime.of(2026, 4, 18, 7, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(
@@ -1716,7 +1785,7 @@ class MainUiModelsTest {
                 )
             ),
             now = LocalDateTime.of(2026, 4, 18, 11, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(0, todaySection.doneCount)
@@ -1738,26 +1807,6 @@ class MainUiModelsTest {
         assertEquals(true, row.isManualRecord)
         assertNull(row.groupUuid)
         assertNull(row.groupColorKey)
-    }
-
-    @Test
-    fun buildMainTodaySection_flags_imported_manual_records() {
-        val appliedAt = LocalDateTime.of(2026, 4, 18, 10, 15)
-        val imported = manualEntry(appliedAt = appliedAt).copy(
-            importSourceApp = "transmtf",
-            importExternalId = "dose-1",
-        )
-
-        val todaySection = buildMainTodaySection(
-            groups = emptyList(),
-            entries = listOf(imported),
-            now = LocalDateTime.of(2026, 4, 18, 11, 0),
-            zoneId = testZoneId
-        )
-
-        val row = todaySection.rows.single()
-        assertEquals(true, row.isManualRecord)
-        assertEquals(true, row.isImportedRecord)
     }
 
     @Test
@@ -1835,7 +1884,7 @@ class MainUiModelsTest {
                 )
             ),
             now = LocalDateTime.of(2026, 4, 18, 11, 0),
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(
@@ -1885,7 +1934,7 @@ class MainUiModelsTest {
             groups = listOf(group),
             entries = entries,
             now = now,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(0, todaySection.doneCount)
@@ -1900,7 +1949,7 @@ class MainUiModelsTest {
             groups = listOf(group),
             entries = entries,
             now = now,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(previousDate, lastNightSection.date)
@@ -1921,7 +1970,7 @@ class MainUiModelsTest {
     }
 
     @Test
-    fun buildMainLastNightSection_isEmpty_atSix() {
+    fun buildMainLastNightSection_keepsPreviousEveningVisibleAtSix() {
         val previousDate = LocalDate.of(2026, 4, 18)
         val today = previousDate.plusDays(1)
         val group = medicationGroup(
@@ -1946,7 +1995,7 @@ class MainUiModelsTest {
             groups = listOf(group),
             entries = entries,
             now = now,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
         assertEquals(emptyList<MainTodayDoseRowUiState>(), todaySection.rows)
         assertEquals(0, todaySection.totalCount)
@@ -1956,12 +2005,18 @@ class MainUiModelsTest {
             groups = listOf(group),
             entries = entries,
             now = now,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
-        assertEquals(emptyList<MainTodayDoseRowUiState>(), lastNightSection.rows)
-        assertEquals(0, lastNightSection.totalCount)
-        assertEquals(0, lastNightSection.manualCount)
-        assertNull(lastNightSection.date)
+        assertEquals(previousDate, lastNightSection.date)
+        assertEquals(1, lastNightSection.totalCount)
+        assertEquals(1, lastNightSection.manualCount)
+        assertEquals(
+            listOf(
+                LocalDateTime.of(previousDate, LocalTime.of(20, 0)),
+                LocalDateTime.of(previousDate, LocalTime.of(21, 15)),
+            ),
+            lastNightSection.rows.map { row -> row.scheduledAt },
+        )
     }
 
     @Test
@@ -1990,18 +2045,15 @@ class MainUiModelsTest {
             groups = listOf(group),
             entries = emptyList(),
             now = now,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertEquals(tomorrow, comingUpSection.date)
         assertEquals(0, comingUpSection.doneCount)
-        assertEquals(2, comingUpSection.totalCount)
+        assertEquals(1, comingUpSection.totalCount)
         assertEquals(0, comingUpSection.manualCount)
         assertEquals(
-            listOf(
-                LocalDateTime.of(tomorrow, LocalTime.of(0, 30)),
-                LocalDateTime.of(tomorrow, LocalTime.of(5, 30)),
-            ),
+            listOf(LocalDateTime.of(tomorrow, LocalTime.of(0, 30))),
             comingUpSection.rows.map { row -> row.scheduledAt }
         )
         assertEquals(
@@ -2020,11 +2072,72 @@ class MainUiModelsTest {
         assertEquals(tomorrow, upcomingSection.anchorDate)
         assertEquals(
             listOf(
+                LocalDateTime.of(tomorrow, LocalTime.of(5, 30)),
                 LocalDateTime.of(tomorrow, LocalTime.of(6, 0)),
                 LocalDateTime.of(tomorrow, LocalTime.of(8, 0)),
             ),
             upcomingSection.rows.map { row -> row.scheduledAt }
         )
+    }
+
+    @Test
+    fun buildMainComingUpSection_showsNextMorningBeforeFourAmWhenTheDayEndsAtFour() {
+        val today = LocalDate.of(2026, 4, 18)
+        val tomorrow = today.plusDays(1)
+        val group = medicationGroup(
+            uuid = UUID.fromString("5b0f6c2e-8d0a-4a51-9c7e-2f7d3c1a9e44"),
+            name = "Night owl estradiol",
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 4, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(
+                    LocalTime.of(0, 30),
+                    LocalTime.of(5, 30),
+                    LocalTime.of(13, 0),
+                    LocalTime.of(20, 0),
+                ),
+                dayBoundary = MedicationDayBoundary.FourAm,
+            )
+        )
+        // 02:58 on the 19th is still medication day the 18th.
+        val now = LocalDateTime.of(tomorrow, LocalTime.of(2, 58))
+
+        val comingUpSection = buildMainComingUpSection(
+            groups = listOf(group),
+            entries = emptyList(),
+            now = now,
+            zoneId = testZoneId,
+        )
+        val upcomingSection = buildMainUpcomingSection(
+            groups = listOf(group),
+            entries = emptyList(),
+            now = now,
+            zoneId = testZoneId,
+        )
+
+        assertEquals(tomorrow, comingUpSection.date)
+        assertEquals(
+            listOf(LocalDateTime.of(tomorrow, LocalTime.of(5, 30))),
+            comingUpSection.rows.map { row -> row.scheduledAt }
+        )
+        assertEquals(
+            listOf(
+                LocalDateTime.of(tomorrow, LocalTime.of(13, 0)),
+                LocalDateTime.of(tomorrow, LocalTime.of(20, 0)),
+                LocalDateTime.of(tomorrow.plusDays(1), LocalTime.of(0, 30)),
+            ),
+            upcomingSection.rows.map { row -> row.scheduledAt }
+        )
+
+        val afterBoundary = buildMainComingUpSection(
+            groups = listOf(group),
+            entries = emptyList(),
+            now = LocalDateTime.of(tomorrow, LocalTime.of(4, 30)),
+            zoneId = testZoneId,
+        )
+        assertEquals(emptyList<MainTodayDoseRowUiState>(), afterBoundary.rows)
     }
 
     @Test
@@ -2048,7 +2161,7 @@ class MainUiModelsTest {
             groups = listOf(group),
             entries = emptyList(),
             now = now,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
         val upcomingSection = buildMainUpcomingSection(
             groups = listOf(group),
@@ -2088,13 +2201,13 @@ class MainUiModelsTest {
             groups = listOf(group),
             entries = emptyList(),
             now = now,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
         val todaySection = buildMainTodaySection(
             groups = listOf(group),
             entries = emptyList(),
             now = now,
-            zoneId = testZoneId
+            zoneId = testZoneId,
         )
 
         assertNull(comingUpSection.date)
@@ -2122,7 +2235,7 @@ class MainUiModelsTest {
         val upcomingSection = buildMainUpcomingSection(
             groups = listOf(group),
             entries = emptyList(),
-            now = LocalDateTime.of(2026, 4, 18, 11, 0)
+            now = LocalDateTime.of(2026, 4, 18, 11, 0),
         )
 
         assertEquals(MainUpcomingSectionTitle.TOMORROW, upcomingSection.title)
@@ -2157,7 +2270,7 @@ class MainUiModelsTest {
         val upcomingSection = buildMainUpcomingSection(
             groups = listOf(group),
             entries = emptyList(),
-            now = LocalDateTime.of(2026, 4, 18, 11, 0)
+            now = LocalDateTime.of(2026, 4, 18, 11, 0),
         )
 
         assertEquals(MainUpcomingSectionTitle.UPCOMING, upcomingSection.title)
@@ -2188,7 +2301,7 @@ class MainUiModelsTest {
         val upcomingSection = buildMainUpcomingSection(
             groups = listOf(group),
             entries = emptyList(),
-            now = LocalDateTime.of(2026, 5, 6, 11, 0)
+            now = LocalDateTime.of(2026, 5, 6, 11, 0),
         )
 
         assertEquals(MainUpcomingSectionTitle.UPCOMING, upcomingSection.title)
@@ -2217,7 +2330,7 @@ class MainUiModelsTest {
         val upcomingSection = buildMainUpcomingSection(
             groups = listOf(group),
             entries = emptyList(),
-            now = LocalDateTime.of(2026, 5, 6, 11, 0)
+            now = LocalDateTime.of(2026, 5, 6, 11, 0),
         )
 
         assertEquals(nextScheduleDate, upcomingSection.anchorDate)
@@ -2225,6 +2338,91 @@ class MainUiModelsTest {
             listOf(LocalDateTime.of(2026, 8, 4, 8, 30)),
             upcomingSection.rows.map { it.scheduledAt }
         )
+    }
+
+    // The timeout turns a scan that never ends (a plan with no medication) into a failure.
+    @Test(timeout = 10_000)
+    fun buildMainUpcomingSection_finds_a_dose_months_away_past_one_already_logged() {
+        // Every 120 days from Jan 1: May 1 (already logged) and Aug 29, both past the
+        // old 90-day horizon. A plan with no medication beside it never ends the scan.
+        val depot = medicationGroup(
+            uuid = UUID.fromString("0d1f5a43-8f0c-4c55-9a0e-6f3f2c1b7a01"),
+            name = "Depot",
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 120,
+                since = LocalDate.of(2026, 1, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(9, 0))
+            )
+        )
+        val empty = medicationGroup(
+            uuid = UUID.fromString("0d1f5a43-8f0c-4c55-9a0e-6f3f2c1b7a02"),
+            name = "No medication",
+            schedule = depot.schedule.copy(interval = 1),
+            medications = emptyList(),
+        )
+
+        val upcomingSection = buildMainUpcomingSection(
+            groups = listOf(depot, empty),
+            entries = listOf(
+                scheduledEntry(
+                    groupUuid = depot.uuid,
+                    appliedAt = LocalDateTime.of(2026, 5, 1, 9, 0),
+                    scheduledFor = LocalDateTime.of(2026, 5, 1, 9, 0),
+                )
+            ),
+            now = LocalDateTime.of(2026, 2, 1, 11, 0),
+        )
+
+        assertEquals(MainUpcomingSectionTitle.UPCOMING, upcomingSection.title)
+        assertEquals(LocalDate.of(2026, 8, 29), upcomingSection.anchorDate)
+        assertEquals(
+            listOf(LocalDateTime.of(2026, 8, 29, 9, 0)),
+            upcomingSection.rows.map { it.scheduledAt }
+        )
+    }
+
+    // A plan with no medication has no rows on any day, so on its own it must not be scanned.
+    @Test(timeout = 10_000)
+    fun buildMainUpcomingSection_ends_for_a_lone_plan_with_no_medication() {
+        val empty = medicationGroup(
+            uuid = UUID.fromString("0d1f5a43-8f0c-4c55-9a0e-6f3f2c1b7a04"),
+            name = "No medication",
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 1, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(9, 0))
+            ),
+            medications = emptyList(),
+        )
+
+        val upcomingSection = buildMainUpcomingSection(
+            groups = listOf(empty),
+            entries = emptyList(),
+            now = LocalDateTime.of(2026, 2, 1, 11, 0),
+        )
+
+        assertEquals(emptyList<LocalDateTime>(), upcomingSection.rows.map { it.scheduledAt })
+    }
+
+    @Test
+    fun buildMainAntiandrogenCards_names_a_next_dose_months_away() {
+        val group = antiandrogenGroup(
+            uuid = UUID.fromString("0d1f5a43-8f0c-4c55-9a0e-6f3f2c1b7a03"),
+            times = listOf(LocalTime.of(9, 0)),
+        ).let { it.copy(schedule = it.schedule.copy(interval = 120, since = LocalDate.of(2026, 1, 1))) }
+
+        val cards = buildMainAntiandrogenCards(
+            groups = listOf(group),
+            entries = emptyList(),
+            now = LocalDateTime.of(2026, 1, 2, 11, 0),
+            zoneId = testZoneId,
+        )
+
+        assertEquals(LocalDateTime.of(2026, 5, 1, 9, 0), cards.single().nextDoseAt)
     }
 
     @Test
@@ -2277,7 +2475,7 @@ class MainUiModelsTest {
         val upcomingSection = buildMainUpcomingSection(
             groups = listOf(newerGroup, olderGroup),
             entries = emptyList(),
-            now = LocalDateTime.of(2026, 4, 18, 11, 0)
+            now = LocalDateTime.of(2026, 4, 18, 11, 0),
         )
 
         assertEquals(MainUpcomingSectionTitle.UPCOMING, upcomingSection.title)
@@ -2314,7 +2512,7 @@ class MainUiModelsTest {
                     scheduledFor = LocalDateTime.of(2026, 4, 19, 8, 0)
                 )
             ),
-            now = LocalDateTime.of(2026, 4, 18, 11, 0)
+            now = LocalDateTime.of(2026, 4, 18, 11, 0),
         )
 
         assertEquals(MainUpcomingSectionTitle.UPCOMING, upcomingSection.title)
@@ -2325,6 +2523,312 @@ class MainUiModelsTest {
             ),
             upcomingSection.rows.map { it.scheduledAt }
         )
+    }
+
+    // A night-owl plan (22:00 and 02:00) next to a midnight plan (08:00 and 01:00).
+    private val perPlanEvening = LocalDate.of(2026, 10, 28)
+    private val nightOwlPlan = medicationGroup(
+        uuid = UUID.fromString("7a0c4f6e-1b2d-4c3e-9f80-0a1b2c3d4e51"),
+        name = "Night owl",
+        schedule = MedicationGroupSchedule(
+            type = MedicationGroupScheduleType.DAILY,
+            interval = 1,
+            since = LocalDate.of(2026, 10, 1),
+            weeklyDaysOfWeek = emptySet(),
+            times = listOf(LocalTime.of(22, 0), LocalTime.of(2, 0)),
+            dayBoundary = MedicationDayBoundary.FourAm,
+        ),
+    )
+    private val midnightPlan = medicationGroup(
+        uuid = UUID.fromString("7a0c4f6e-1b2d-4c3e-9f80-0a1b2c3d4e52"),
+        name = "Midnight",
+        schedule = MedicationGroupSchedule(
+            type = MedicationGroupScheduleType.DAILY,
+            interval = 1,
+            since = LocalDate.of(2026, 10, 1),
+            weeklyDaysOfWeek = emptySet(),
+            times = listOf(LocalTime.of(8, 0), LocalTime.of(1, 0)),
+        ),
+    )
+
+    private fun perPlanSections(now: LocalDateTime, entries: List<MedicationLogEntry> = emptyList()) =
+        buildMainDoseSections(
+            groups = listOf(nightOwlPlan, midnightPlan),
+            entries = entries,
+            now = now,
+            zoneId = testZoneId,
+        )
+
+    private fun List<MainTodayDoseRowUiState>.byPlan() =
+        map { row -> (if (row.isManualRecord) "Manual" else row.groupName) to row.scheduledAt }
+
+    @Test
+    fun buildMainDoseSections_atTen_putsTheNightOwlsSmallHoursInTodayAndTheMidnightPlansInComingUp() {
+        val sections = perPlanSections(perPlanEvening.atTime(22, 0))
+
+        assertEquals(perPlanEvening, sections.today.date)
+        assertEquals(
+            listOf(
+                "Midnight" to perPlanEvening.atTime(1, 0),
+                "Midnight" to perPlanEvening.atTime(8, 0),
+                "Night owl" to perPlanEvening.atTime(22, 0),
+                "Night owl" to perPlanEvening.plusDays(1).atTime(2, 0),
+            ),
+            sections.today.rows.byPlan(),
+        )
+        assertEquals(
+            listOf("Midnight" to perPlanEvening.plusDays(1).atTime(1, 0)),
+            sections.comingUp.rows.byPlan(),
+        )
+        assertEquals(MedicationDayBoundary.Midnight, sections.comingUp.dayBoundary)
+    }
+
+    @Test
+    fun buildMainDoseSections_atHalfPastMidnight_keepsTheNightOwlsEveningInTodayUnderTheCalendarDate() {
+        val now = perPlanEvening.plusDays(1).atTime(0, 30)
+        val manual = manualEntry(appliedAt = now.withHour(1).withMinute(0))
+        val sections = perPlanSections(now, listOf(manual))
+
+        assertEquals(now.toLocalDate(), sections.today.date)
+        assertEquals(
+            listOf(
+                "Night owl" to perPlanEvening.atTime(22, 0),
+                "Midnight" to now.toLocalDate().atTime(1, 0),
+                "Manual" to now.toLocalDate().atTime(1, 0),
+                "Night owl" to now.toLocalDate().atTime(2, 0),
+                "Midnight" to now.toLocalDate().atTime(8, 0),
+            ),
+            sections.today.rows.byPlan(),
+        )
+        // Each row carries its own plan's ending; a manual record follows midnight.
+        assertEquals(
+            listOf(
+                MedicationDayBoundary.FourAm,
+                MedicationDayBoundary.Midnight,
+                MedicationDayBoundary.Midnight,
+                MedicationDayBoundary.FourAm,
+                MedicationDayBoundary.Midnight,
+            ),
+            sections.today.rows.map { row -> row.dayBoundary },
+        )
+        assertEquals(1, sections.today.manualCount)
+        assertTrue(sections.comingUp.rows.isEmpty())
+        assertTrue(sections.lastNight.rows.isEmpty())
+    }
+
+    @Test
+    fun buildMainDoseSections_atThreeFiftyNine_stillListsTheNightOwlsEveningInToday() {
+        val now = perPlanEvening.plusDays(1).atTime(3, 59)
+        val sections = perPlanSections(now)
+
+        assertEquals(
+            listOf(
+                "Night owl" to perPlanEvening.atTime(22, 0),
+                "Midnight" to now.toLocalDate().atTime(1, 0),
+                "Night owl" to now.toLocalDate().atTime(2, 0),
+                "Midnight" to now.toLocalDate().atTime(8, 0),
+            ),
+            sections.today.rows.byPlan(),
+        )
+    }
+
+    @Test
+    fun buildMainDoseSections_atFour_movesTheNightOwlsEveningToLastNight() {
+        val now = perPlanEvening.plusDays(1).atTime(4, 0)
+        val manual = manualEntry(appliedAt = now.withHour(1))
+        val sections = perPlanSections(now, listOf(manual))
+
+        assertEquals(now.toLocalDate(), sections.today.date)
+        assertEquals(
+            listOf(
+                "Midnight" to now.toLocalDate().atTime(1, 0),
+                "Manual" to now.toLocalDate().atTime(1, 0),
+                "Midnight" to now.toLocalDate().atTime(8, 0),
+                "Night owl" to now.toLocalDate().atTime(22, 0),
+                "Night owl" to now.toLocalDate().plusDays(1).atTime(2, 0),
+            ),
+            sections.today.rows.byPlan(),
+        )
+        assertEquals(perPlanEvening, sections.lastNight.date)
+        assertEquals(
+            listOf(
+                "Night owl" to perPlanEvening.atTime(22, 0),
+                "Night owl" to now.toLocalDate().atTime(2, 0),
+            ),
+            sections.lastNight.rows.byPlan(),
+        )
+    }
+
+    @Test
+    fun buildMainDoseSections_atNoon_showsEachPlansOwnToday() {
+        val now = perPlanEvening.plusDays(1).atTime(12, 0)
+        val sections = perPlanSections(now)
+
+        assertEquals(
+            listOf(
+                "Midnight" to now.toLocalDate().atTime(1, 0),
+                "Midnight" to now.toLocalDate().atTime(8, 0),
+                "Night owl" to now.toLocalDate().atTime(22, 0),
+                "Night owl" to now.toLocalDate().plusDays(1).atTime(2, 0),
+            ),
+            sections.today.rows.byPlan(),
+        )
+        assertTrue(sections.lastNight.rows.isEmpty())
+    }
+
+    @Test
+    fun buildMainDoseSections_comingUpBeforeFour_isTheNightOwlsMorning() {
+        val earlyPlan = nightOwlPlan.copy(
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 10, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(6, 0)),
+                dayBoundary = MedicationDayBoundary.FourAm,
+            ),
+        )
+        val now = perPlanEvening.plusDays(1).atTime(0, 30)
+        val sections = buildMainDoseSections(
+            groups = listOf(earlyPlan, midnightPlan),
+            entries = emptyList(),
+            now = now,
+            zoneId = testZoneId,
+        )
+
+        assertEquals(listOf("Night owl" to now.toLocalDate().atTime(6, 0)), sections.comingUp.rows.byPlan())
+        assertEquals(MedicationDayBoundary.FourAm, sections.comingUp.dayBoundary)
+    }
+
+    @Test
+    fun buildMainDoseSections_findsARecordsDayThroughAPlanLeftOutOfTheSchedule() {
+        // The archived night-owl plan is not scheduled, but its 01:00 record still
+        // belongs to the evening: at 04:30 it is last night, not today.
+        val archived = nightOwlPlan.copy(
+            archivedAt = Instant.parse("2026-10-25T00:00:00Z"),
+            archivedAtLocal = LocalDateTime.of(2026, 10, 25, 0, 0),
+        )
+        val late = scheduledEntry(
+            groupUuid = archived.uuid,
+            appliedAt = perPlanEvening.plusDays(1).atTime(1, 0),
+            scheduledFor = perPlanEvening.plusDays(1).atTime(1, 0),
+        )
+        val now = perPlanEvening.plusDays(1).atTime(4, 30)
+        val sections = buildMainDoseSections(
+            groups = listOf(midnightPlan),
+            entries = listOf(late),
+            now = now,
+            zoneId = testZoneId,
+            allGroups = listOf(midnightPlan, archived),
+        )
+
+        assertEquals(listOf(late.uuid), sections.lastNight.rows.flatMap { row -> row.fulfillingEntryUuids })
+        assertTrue(sections.today.rows.none { row -> row.isManualRecord })
+    }
+
+    @Test
+    fun buildMainUpcomingSection_atHalfPastMidnight_looksAheadFromEachPlansOwnDayWithoutADate() {
+        val now = perPlanEvening.plusDays(1).atTime(0, 30)
+        val upcoming = buildMainUpcomingSection(
+            groups = listOf(nightOwlPlan, midnightPlan),
+            entries = emptyList(),
+            now = now,
+            zoneId = testZoneId,
+        )
+
+        assertEquals(MainUpcomingSectionTitle.TOMORROW, upcoming.title)
+        // Its rows fall on two different days, so the header names none.
+        assertNull(upcoming.anchorDate)
+        assertEquals(
+            listOf(
+                now.toLocalDate().atTime(22, 0) to MedicationDayBoundary.FourAm,
+                now.toLocalDate().plusDays(1).atTime(1, 0) to MedicationDayBoundary.Midnight,
+                now.toLocalDate().plusDays(1).atTime(2, 0) to MedicationDayBoundary.FourAm,
+                now.toLocalDate().plusDays(1).atTime(8, 0) to MedicationDayBoundary.Midnight,
+            ),
+            upcoming.rows.map { row -> row.scheduledAt to row.dayBoundary },
+        )
+    }
+
+    private fun nightOwlEveningPlan(interval: Int = 1) = medicationGroup(
+        uuid = UUID.fromString("7a0c4f6e-1b2d-4c3e-9f80-0a1b2c3d4e53"),
+        name = "Night owl evening",
+        schedule = MedicationGroupSchedule(
+            type = MedicationGroupScheduleType.DAILY,
+            interval = interval,
+            since = perPlanEvening,
+            weeklyDaysOfWeek = emptySet(),
+            times = listOf(LocalTime.of(22, 0)),
+            dayBoundary = MedicationDayBoundary.FourAm,
+        ),
+    )
+
+    @Test
+    fun buildMainUpcomingSection_nightOwlTomorrowBeforeFour_showsNoDate() {
+        val plan = nightOwlEveningPlan()
+        val before = buildMainUpcomingSection(
+            groups = listOf(plan),
+            entries = emptyList(),
+            now = perPlanEvening.plusDays(1).atTime(0, 30),
+            zoneId = testZoneId,
+        )
+        assertEquals(MainUpcomingSectionTitle.TOMORROW, before.title)
+        assertNull(before.anchorDate)
+        assertEquals(listOf(perPlanEvening.plusDays(1).atTime(22, 0)), before.rows.map { it.scheduledAt })
+
+        val after = buildMainUpcomingSection(
+            groups = listOf(plan),
+            entries = emptyList(),
+            now = perPlanEvening.plusDays(1).atTime(4, 30),
+            zoneId = testZoneId,
+        )
+        assertEquals(MainUpcomingSectionTitle.TOMORROW, after.title)
+        assertEquals(perPlanEvening.plusDays(2), after.anchorDate)
+        assertEquals(listOf(perPlanEvening.plusDays(2).atTime(22, 0)), after.rows.map { it.scheduledAt })
+    }
+
+    @Test
+    fun buildMainUpcomingSection_nightOwlEveryOtherDayBeforeFour_anchorsAtItsOwnDay() {
+        // Doses on Oct 28 and Oct 30; at 00:30 on Oct 29 the plan is still on Oct 28.
+        val upcoming = buildMainUpcomingSection(
+            groups = listOf(nightOwlEveningPlan(interval = 2)),
+            entries = emptyList(),
+            now = perPlanEvening.plusDays(1).atTime(0, 30),
+            zoneId = testZoneId,
+        )
+
+        assertEquals(MainUpcomingSectionTitle.UPCOMING, upcoming.title)
+        assertEquals(perPlanEvening.plusDays(2), upcoming.anchorDate)
+        assertEquals(listOf(perPlanEvening.plusDays(2).atTime(22, 0)), upcoming.rows.map { it.scheduledAt })
+    }
+
+    @Test
+    fun buildMainUpcomingSection_ordersTiesAcrossEndingsLikeToday() {
+        fun plan(suffix: Int, name: String, boundary: MedicationDayBoundary) = medicationGroup(
+            uuid = UUID.fromString("7a0c4f6e-1b2d-4c3e-9f80-0a1b2c3d4e6$suffix"),
+            name = name,
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 10, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(22, 0)),
+                dayBoundary = boundary,
+            ),
+            createdAt = Instant.parse("2026-04-01T00:00:00Z").plusSeconds(suffix.toLong()),
+        )
+        val plans = listOf(
+            plan(3, "C", MedicationDayBoundary.Midnight),
+            plan(2, "B", MedicationDayBoundary.FourAm),
+            plan(1, "A", MedicationDayBoundary.Midnight),
+        )
+        val now = perPlanEvening.atTime(12, 0)
+
+        val today = buildMainDoseSections(groups = plans, entries = emptyList(), now = now, zoneId = testZoneId)
+        val upcoming = buildMainUpcomingSection(groups = plans, entries = emptyList(), now = now, zoneId = testZoneId)
+
+        assertEquals(listOf("A", "B", "C"), today.today.rows.map { it.groupName })
+        assertEquals(listOf("A", "B", "C"), upcoming.rows.map { it.groupName })
     }
 
     private fun medicationGroup(

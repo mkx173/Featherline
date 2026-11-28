@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
+import com.mkx.hrttracker.data.repository.MedicineContainerOverfullException
 import com.mkx.hrttracker.data.repository.MedicineIdentityCollisionException
 import com.mkx.hrttracker.data.repository.MedicineLockedException
 import com.mkx.hrttracker.data.repository.MedicineReferencedByActiveGroupException
@@ -21,6 +22,7 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.medication.isArchived
+import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.ui.medication.PatchSpecKind
 import com.mkx.hrttracker.util.systemLocale
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -59,6 +61,7 @@ class MedicineDetailViewModel @Inject constructor(
     medicationGroupRepository: MedicationGroupRepository,
     private val stockRepository: MedicineStockRepository,
     private val settingsRepository: SettingsRepository,
+    private val medicationReminderScheduler: MedicationReminderScheduler,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -372,6 +375,7 @@ class MedicineDetailViewModel @Inject constructor(
             medicineRepository.setDisplayName(medicineUuid, sanitized)
         }.onSuccess {
             saveResultFlow.value = MedicineDetailSaveResult.SUCCESS
+            refreshReminders()
         }.onFailure {
             saveResultFlow.value = MedicineDetailSaveResult.FAILURE_OTHER
         }
@@ -410,13 +414,20 @@ class MedicineDetailViewModel @Inject constructor(
                     is MedicineIdentityCollisionException ->
                         MedicineDetailSaveResult.FAILURE_IDENTITY_COLLISION
 
+                    is MedicineContainerOverfullException ->
+                        MedicineDetailSaveResult.FAILURE_CONTAINER_OVERFULL
+
                     else -> MedicineDetailSaveResult.FAILURE_OTHER
                 }
+                // The name is saved: only a changed preparation is refused (an untouched one
+                // writes nothing), and the toast names what was.
+                if (displayNameDraft != null) refreshReminders()
                 return@launch
             }
             isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
         }
         saveResultFlow.value = MedicineDetailSaveResult.SUCCESS
+        if (displayNameDraft != null || preparation != null) refreshReminders()
     }
 
     fun savePreparation(
@@ -434,14 +445,24 @@ class MedicineDetailViewModel @Inject constructor(
             // The preparation update may have unlocked nothing, but the
             // medicine's identityKey changed — re-read isLocked to be safe.
             isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
+            refreshReminders()
         }.onFailure { error ->
             saveResultFlow.value = when (error) {
                 is MedicineLockedException -> MedicineDetailSaveResult.FAILURE_LOCKED
                 is MedicineIdentityCollisionException ->
                     MedicineDetailSaveResult.FAILURE_IDENTITY_COLLISION
 
+                is MedicineContainerOverfullException ->
+                    MedicineDetailSaveResult.FAILURE_CONTAINER_OVERFULL
+
                 else -> MedicineDetailSaveResult.FAILURE_OTHER
             }
+        }
+    }
+
+    private suspend fun refreshReminders() {
+        withContext(NonCancellable) {
+            runCatching { medicationReminderScheduler.rescheduleAll() }
         }
     }
 
@@ -631,6 +652,7 @@ enum class MedicineDetailSaveResult {
     SUCCESS,
     FAILURE_LOCKED,
     FAILURE_IDENTITY_COLLISION,
+    FAILURE_CONTAINER_OVERFULL,
     FAILURE_OTHER,
 }
 

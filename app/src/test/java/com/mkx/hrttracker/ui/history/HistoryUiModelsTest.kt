@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.history
 
 import androidx.compose.ui.unit.dp
+import com.kizitonwose.calendar.core.CalendarDay
 import com.kizitonwose.calendar.core.DayPosition
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.DoseInstruction
@@ -22,6 +23,7 @@ import com.mkx.hrttracker.util.historyEntryGroupDayFormatter
 import com.mkx.hrttracker.util.historyMonthLabelFormatter
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -31,6 +33,27 @@ import java.util.Locale
 import java.util.UUID
 
 class HistoryUiModelsTest {
+    @Test
+    fun dayStateMonthRangeWithoutAMonthKeepsEitherSide() {
+        val range = HistoryCalendarDayStateMonthRange(YearMonth.of(2026, 1), YearMonth.of(2026, 5))
+
+        assertEquals(
+            listOf(
+                HistoryCalendarDayStateMonthRange(YearMonth.of(2026, 1), YearMonth.of(2026, 2)),
+                HistoryCalendarDayStateMonthRange(YearMonth.of(2026, 4), YearMonth.of(2026, 5)),
+            ),
+            range.without(YearMonth.of(2026, 3)),
+        )
+        assertEquals(
+            listOf(HistoryCalendarDayStateMonthRange(YearMonth.of(2026, 2), YearMonth.of(2026, 5))),
+            range.without(YearMonth.of(2026, 1)),
+        )
+        assertEquals(listOf(range), range.without(YearMonth.of(2026, 6)))
+        val single = HistoryCalendarDayStateMonthRange(YearMonth.of(2026, 3), YearMonth.of(2026, 3))
+        assertEquals(emptyList<HistoryCalendarDayStateMonthRange>(), single.without(YearMonth.of(2026, 3)))
+    }
+
+    private val afterEveryDose = LocalDateTime.of(2027, 1, 1, 0, 0)
     // Shared so the (medicineUuid, applicationType, doseInstruction) signature
     // matches between scheduled group slots and the log entries used to
     // fulfill them. A random per-call UUID would mean no entry ever matches
@@ -40,11 +63,11 @@ class HistoryUiModelsTest {
 
     @Test
     fun historyEntryIndicatorSizes_useFixedSlotWithSmallerDownloadGlyph() {
-        assertEquals(18.dp, HistoryEntryRowIndicatorSlotSize)
-        assertEquals(16.dp, historyEntryRowIndicatorGlyphSize(R.drawable.ic_download))
-        assertEquals(17.dp, historyEntryRowIndicatorGlyphSize(R.drawable.ic_edit_square))
-        assertEquals(18.dp, historyEntryRowIndicatorGlyphSize(R.drawable.ic_archive))
-        assertEquals(16.5.dp, HistoryEntryCrossZoneIndicatorGlyphSize)
+        assertEquals(14.dp, HistoryEntryRowIndicatorSlotSize)
+        assertEquals(13.dp, historyEntryRowIndicatorGlyphSize(R.drawable.ic_download))
+        assertEquals(13.dp, historyEntryRowIndicatorGlyphSize(R.drawable.ic_edit_square))
+        assertEquals(14.dp, historyEntryRowIndicatorGlyphSize(R.drawable.ic_archive))
+        assertEquals(13.dp, HistoryEntryCrossZoneIndicatorGlyphSize)
     }
 
     @Test
@@ -231,7 +254,8 @@ class HistoryUiModelsTest {
         val visibleEntries = buildHistoryVisibleEntries(
             entries = entries,
             displayedMonth = YearMonth.of(2026, 4),
-            selectedDate = LocalDate.of(2026, 4, 11)
+            selectedDate = LocalDate.of(2026, 4, 11),
+            groupsByUuid = emptyMap(),
         )
 
         assertEquals(1, visibleEntries.size)
@@ -251,7 +275,8 @@ class HistoryUiModelsTest {
         val visibleEntries = buildHistoryVisibleEntries(
             entries = entries,
             displayedMonth = YearMonth.of(2026, 4),
-            selectedDate = LocalDate.of(2026, 3, 30)
+            selectedDate = LocalDate.of(2026, 3, 30),
+            groupsByUuid = emptyMap(),
         )
 
         assertEquals(1, visibleEntries.size)
@@ -663,12 +688,13 @@ class HistoryUiModelsTest {
             displayedMonth = YearMonth.of(2026, 4),
             dayStates = mapOf(
                 LocalDate.of(2026, 4, 10) to stateFor(PlanCalendarDayStatus.FULFILLED),
-                LocalDate.of(2026, 4, 11) to stateFor(PlanCalendarDayStatus.PARTIAL),
-                LocalDate.of(2026, 4, 12) to stateFor(PlanCalendarDayStatus.MISSED),
+                LocalDate.of(2026, 4, 11) to stateFor(PlanCalendarDayStatus.PARTIAL, hasMissedDose = true),
+                LocalDate.of(2026, 4, 12) to stateFor(PlanCalendarDayStatus.MISSED, hasMissedDose = true),
                 LocalDate.of(2026, 4, 13) to stateFor(PlanCalendarDayStatus.OFFPLAN),
                 LocalDate.of(2026, 4, 25) to stateFor(PlanCalendarDayStatus.MISSED)
             ),
-            today = LocalDate.of(2026, 4, 20)
+            today = LocalDate.of(2026, 4, 20),
+            groupsByUuid = emptyMap(),
         )
 
         assertEquals(3, summary.logged)
@@ -676,6 +702,36 @@ class HistoryUiModelsTest {
         assertEquals(1, summary.partial)
         assertEquals(1, summary.missed)
         assertEquals(1, summary.offPlan)
+    }
+
+    @Test
+    fun buildHistoryMonthSummary_counts_future_days_that_have_records() {
+        val summary = buildHistoryMonthSummary(
+            entries = listOf(
+                entryAt(LocalDateTime.of(2026, 4, 21, 8, 0)),
+                entryAt(LocalDateTime.of(2026, 4, 23, 8, 0))
+            ),
+            displayedMonth = YearMonth.of(2026, 4),
+            dayStates = mapOf(
+                LocalDate.of(2026, 4, 21) to stateFor(
+                    status = PlanCalendarDayStatus.FULFILLED,
+                    hasOffPlanRecord = true
+                ),
+                LocalDate.of(2026, 4, 22) to stateFor(PlanCalendarDayStatus.MISSED),
+                // A manual dose on a planned future day: off plan, but nothing is missed yet.
+                LocalDate.of(2026, 4, 23) to stateFor(
+                    status = PlanCalendarDayStatus.MISSED,
+                    hasOffPlanRecord = true
+                )
+            ),
+            today = LocalDate.of(2026, 4, 20),
+            groupsByUuid = emptyMap(),
+        )
+
+        assertEquals(2, summary.logged)
+        assertEquals(1, summary.onTrack)
+        assertEquals(2, summary.offPlan)
+        assertEquals(0, summary.missed)
     }
 
     @Test
@@ -689,7 +745,8 @@ class HistoryUiModelsTest {
                     hasOffPlanRecord = true
                 )
             ),
-            today = LocalDate.of(2026, 4, 20)
+            today = LocalDate.of(2026, 4, 20),
+            groupsByUuid = emptyMap(),
         )
 
         assertEquals(1, summary.onTrack)
@@ -743,7 +800,9 @@ class HistoryUiModelsTest {
                 entryAt(LocalDateTime.of(2026, 4, 10, 20, 0))
             ),
             startDate = LocalDate.of(2026, 4, 10),
-            endDate = LocalDate.of(2026, 4, 10)
+            endDate = LocalDate.of(2026, 4, 10),
+            now = afterEveryDose,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -799,7 +858,9 @@ class HistoryUiModelsTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 16),
-            endDate = LocalDate.of(2026, 4, 17)
+            endDate = LocalDate.of(2026, 4, 17),
+            now = afterEveryDose,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -863,7 +924,9 @@ class HistoryUiModelsTest {
                 )
             ),
             startDate = appliedDate,
-            endDate = scheduledDate
+            endDate = scheduledDate,
+            now = afterEveryDose,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         // With planCalendarDate, scheduledFor wins for bucketing: entry lands on scheduledDate.
@@ -877,7 +940,8 @@ class HistoryUiModelsTest {
         assertEquals(
             HistoryCalendarDayUiState(
                 status = PlanCalendarDayStatus.MISSED,
-                hasOffPlanRecord = true
+                hasOffPlanRecord = true,
+                hasMissedDose = true,
             ),
             dayStates.getValue(scheduledDate)
         )
@@ -927,7 +991,9 @@ class HistoryUiModelsTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 10),
-            endDate = LocalDate.of(2026, 4, 11)
+            endDate = LocalDate.of(2026, 4, 11),
+            now = afterEveryDose,
+            groupsByUuid = listOf(archivedGroup).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -990,7 +1056,9 @@ class HistoryUiModelsTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 10),
-            endDate = LocalDate.of(2026, 4, 11)
+            endDate = LocalDate.of(2026, 4, 11),
+            now = afterEveryDose,
+            groupsByUuid = listOf(archivedGroup).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -1052,7 +1120,9 @@ class HistoryUiModelsTest {
                 )
             ),
             startDate = LocalDate.of(2026, 4, 17),
-            endDate = LocalDate.of(2026, 4, 17)
+            endDate = LocalDate.of(2026, 4, 17),
+            now = afterEveryDose,
+            groupsByUuid = listOf(group).associateBy(MedicationGroup::uuid),
         )
 
         assertEquals(
@@ -1086,7 +1156,8 @@ class HistoryUiModelsTest {
             ),
             displayedMonth = YearMonth.of(2026, 4),
             dayStates = emptyMap(),
-            today = LocalDate.of(2026, 4, 20)
+            today = LocalDate.of(2026, 4, 20),
+            groupsByUuid = emptyMap(),
         )
 
         assertEquals(2, summary.logged)
@@ -1100,7 +1171,8 @@ class HistoryUiModelsTest {
                 entryAt(LocalDateTime.of(2026, 4, 11, 22, 0)),
                 entryAt(LocalDateTime.of(2026, 4, 11, 8, 0)),
                 entryAt(LocalDateTime.of(2026, 4, 10, 20, 0)),
-            )
+            ),
+            groupsByUuid = emptyMap(),
         )
 
         assertEquals(
@@ -1300,28 +1372,39 @@ class HistoryUiModelsTest {
     }
 
     @Test
-    fun canSelectHistoryCalendarDate_disallows_future_dates() {
+    fun canSelectHistoryCalendarDate_disallows_future_dates_without_records() {
         val today = LocalDate.of(2026, 4, 20)
 
         assertEquals(
             true,
             canSelectHistoryCalendarDate(
                 date = today.minusDays(1),
-                today = today
+                today = today,
+                hasRecord = false
             )
         )
         assertEquals(
             true,
             canSelectHistoryCalendarDate(
                 date = today,
-                today = today
+                today = today,
+                hasRecord = false
             )
         )
         assertEquals(
             false,
             canSelectHistoryCalendarDate(
                 date = today.plusDays(1),
-                today = today
+                today = today,
+                hasRecord = false
+            )
+        )
+        assertEquals(
+            true,
+            canSelectHistoryCalendarDate(
+                date = today.plusDays(1),
+                today = today,
+                hasRecord = true
             )
         )
     }
@@ -1335,6 +1418,7 @@ class HistoryUiModelsTest {
             canSelectHistoryCalendarDate(
                 date = LocalDate.of(2026, 3, 31),
                 today = today,
+                hasRecord = false,
                 targetMonth = YearMonth.of(2026, 3),
                 calendarStartMonth = YearMonth.of(2026, 3),
                 calendarEndMonth = YearMonth.of(2026, 4)
@@ -1345,6 +1429,7 @@ class HistoryUiModelsTest {
             canSelectHistoryCalendarDate(
                 date = LocalDate.of(2026, 3, 31),
                 today = today,
+                hasRecord = false,
                 targetMonth = YearMonth.of(2026, 3),
                 calendarStartMonth = YearMonth.of(2026, 4),
                 calendarEndMonth = YearMonth.of(2026, 4)
@@ -1355,6 +1440,7 @@ class HistoryUiModelsTest {
             canSelectHistoryCalendarDate(
                 date = LocalDate.of(2026, 5, 1),
                 today = today,
+                hasRecord = false,
                 targetMonth = YearMonth.of(2026, 5),
                 calendarStartMonth = YearMonth.of(2026, 4),
                 calendarEndMonth = YearMonth.of(2026, 5)
@@ -1365,6 +1451,7 @@ class HistoryUiModelsTest {
             canSelectHistoryCalendarDate(
                 date = LocalDate.of(2026, 4, 20),
                 today = today,
+                hasRecord = false,
                 targetMonth = null,
                 calendarStartMonth = YearMonth.of(2026, 4),
                 calendarEndMonth = YearMonth.of(2026, 4)
@@ -1373,23 +1460,54 @@ class HistoryUiModelsTest {
     }
 
     @Test
-    fun historyCalendarIndicatorStatus_uses_none_for_future_dates() {
-        val today = LocalDate.of(2026, 4, 20)
-
+    fun historyCalendarIndicatorStatus_drawsADayWithoutAMissedDoseAsAFutureDay() {
+        // No dose past due yet, on any date: nothing without a record.
         assertEquals(
             PlanCalendarDayStatus.NONE,
             historyCalendarIndicatorStatus(
-                date = today.plusDays(1),
-                today = today,
-                dayStatus = PlanCalendarDayStatus.MISSED
+                dayStatus = PlanCalendarDayStatus.MISSED,
+                hasMissedDose = false,
+                hasRecord = false
             )
         )
         assertEquals(
             PlanCalendarDayStatus.PARTIAL,
             historyCalendarIndicatorStatus(
-                date = today.minusDays(1),
-                today = today,
-                dayStatus = PlanCalendarDayStatus.PARTIAL
+                dayStatus = PlanCalendarDayStatus.PARTIAL,
+                hasMissedDose = true,
+                hasRecord = false
+            )
+        )
+        assertEquals(
+            PlanCalendarDayStatus.FULFILLED,
+            historyCalendarIndicatorStatus(
+                dayStatus = PlanCalendarDayStatus.FULFILLED,
+                hasMissedDose = false,
+                hasRecord = true
+            )
+        )
+        assertEquals(
+            PlanCalendarDayStatus.OFFPLAN,
+            historyCalendarIndicatorStatus(
+                dayStatus = PlanCalendarDayStatus.MISSED,
+                hasMissedDose = false,
+                hasRecord = true
+            )
+        )
+        assertEquals(
+            PlanCalendarDayStatus.PARTIAL,
+            historyCalendarIndicatorStatus(
+                dayStatus = PlanCalendarDayStatus.PARTIAL,
+                hasMissedDose = false,
+                hasRecord = true
+            )
+        )
+        assertEquals(
+            PlanCalendarDayStatus.MISSED,
+            historyCalendarIndicatorStatus(
+                dayStatus = PlanCalendarDayStatus.MISSED,
+                hasMissedDose = true,
+                hasRecord = true
             )
         )
     }
@@ -1423,36 +1541,32 @@ class HistoryUiModelsTest {
         )
     }
 
+    @Test
+    fun historyCalendarWeekRow_counts_rows_from_the_grid_start() {
+        fun row(date: LocalDate, position: DayPosition, firstDayOfWeek: DayOfWeek) =
+            historyCalendarWeekRow(CalendarDay(date, position), firstDayOfWeek)
+
+        // October 2026 starts on a Thursday; a Sunday-first grid opens on September 27.
+        assertEquals(0, row(LocalDate.of(2026, 9, 27), DayPosition.InDate, DayOfWeek.SUNDAY))
+        assertEquals(0, row(LocalDate.of(2026, 10, 3), DayPosition.MonthDate, DayOfWeek.SUNDAY))
+        assertEquals(1, row(LocalDate.of(2026, 10, 4), DayPosition.MonthDate, DayOfWeek.SUNDAY))
+        assertEquals(4, row(LocalDate.of(2026, 10, 31), DayPosition.MonthDate, DayOfWeek.SUNDAY))
+        assertEquals(5, row(LocalDate.of(2026, 11, 7), DayPosition.OutDate, DayOfWeek.SUNDAY))
+        // A Monday-first grid opens on September 28, so October 4 is still in the first row.
+        assertEquals(0, row(LocalDate.of(2026, 10, 4), DayPosition.MonthDate, DayOfWeek.MONDAY))
+        assertEquals(5, row(LocalDate.of(2026, 11, 8), DayPosition.OutDate, DayOfWeek.MONDAY))
+    }
+
     private fun stateFor(
         status: PlanCalendarDayStatus,
-        hasOffPlanRecord: Boolean = status == PlanCalendarDayStatus.OFFPLAN
+        hasOffPlanRecord: Boolean = status == PlanCalendarDayStatus.OFFPLAN,
+        hasMissedDose: Boolean = false,
     ): HistoryCalendarDayUiState {
-        return when (status) {
-            PlanCalendarDayStatus.NONE -> HistoryCalendarDayUiState(
-                status = status,
-                hasOffPlanRecord = hasOffPlanRecord
-            )
-
-            PlanCalendarDayStatus.OFFPLAN -> HistoryCalendarDayUiState(
-                status = status,
-                hasOffPlanRecord = hasOffPlanRecord
-            )
-
-            PlanCalendarDayStatus.MISSED -> HistoryCalendarDayUiState(
-                status = status,
-                hasOffPlanRecord = hasOffPlanRecord
-            )
-
-            PlanCalendarDayStatus.PARTIAL -> HistoryCalendarDayUiState(
-                status = status,
-                hasOffPlanRecord = hasOffPlanRecord
-            )
-
-            PlanCalendarDayStatus.FULFILLED -> HistoryCalendarDayUiState(
-                status = status,
-                hasOffPlanRecord = hasOffPlanRecord
-            )
-        }
+        return HistoryCalendarDayUiState(
+            status = status,
+            hasOffPlanRecord = hasOffPlanRecord,
+            hasMissedDose = hasMissedDose,
+        )
     }
 
     private fun entryAt(dateTime: LocalDateTime): MedicationLogEntry {

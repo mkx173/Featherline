@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.settings
 
 import android.net.Uri
+import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
 import com.mkx.hrttracker.data.repository.HomeE2Estimate
@@ -11,9 +12,10 @@ import com.mkx.hrttracker.model.personalization.WeightUnit
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkProjectionResult
+import com.mkx.hrttracker.model.settings.AppLanguageOption
+import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
-import com.mkx.hrttracker.reminder.MedicationReminderSnoozeScheduler
 import com.mkx.hrttracker.util.AppDiagnosticsExportService
 import com.mkx.hrttracker.util.AppDiagnosticsExportedFile
 import com.mkx.hrttracker.util.AppLockSecurityManager
@@ -29,10 +31,14 @@ import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -63,7 +69,6 @@ class SettingsViewModelTest {
     }
     private val appLockSecurityManager: AppLockSecurityManager = mockk(relaxed = true)
     private val medicationReminderScheduler: MedicationReminderScheduler = mockk(relaxed = true)
-    private val medicationReminderSnoozeScheduler: MedicationReminderSnoozeScheduler = mockk()
     private val diagnosticsExportService: AppDiagnosticsExportService = mockk()
     private val widgetAppearanceRepository: WidgetAppearanceRepository = mockk()
     private val weightSyncCoordinator: WeightSyncCoordinator = mockk(relaxed = true)
@@ -86,7 +91,6 @@ class SettingsViewModelTest {
         coEvery { settingsRepository.setHazeBlurEnabled(any()) } just Runs
         coEvery { settingsRepository.setHealthConnectWeightSyncEnabled(any()) } just Runs
         coEvery { medicationReminderScheduler.rescheduleAll(any()) } just Runs
-        coEvery { medicationReminderSnoozeScheduler.clearAllSnoozes() } just Runs
         every { diagnosticsExportService.buildExportFileName(any(), any()) } returns
                 "hrttracker-diagnostics-2026-05-07_12-04-05.txt"
         every { widgetAppearanceRepository.effectiveFor(null) } returns
@@ -96,6 +100,19 @@ class SettingsViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun uiState_startsFromTheSettingsAlreadyRead_soTheLanguageRowShowsFollowSystemFirst() = runTest {
+        every { settingsRepository.settingsState } returns MutableStateFlow(
+            SettingsState(appLanguageOption = AppLanguageOption.CANTONESE, appLanguageFollowsSystem = true)
+        )
+
+        // Before the combine's first value (which waits on reads).
+        val settings = createViewModel().uiState.value.settingsState
+
+        assertEquals(AppLanguageOption.CANTONESE, settings.appLanguageOption)
+        assertTrue(settings.appLanguageFollowsSystem)
     }
 
     @Test
@@ -178,8 +195,30 @@ class SettingsViewModelTest {
         viewModel.disableHealthConnectWeightSync()
         advanceUntilIdle()
 
-        // Turns the flag off, clears the reading's date, and resets the daily gate under one lock.
+        // Turns the flag off and resets the daily gate under one lock.
         coVerify(exactly = 1) { healthConnectCapabilityReconciler.disableSync() }
+    }
+
+    @Test
+    fun setWeightUnit_convertsTheStoredWeight_asAWeightMutation() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val allowWriteToFinish = CompletableDeferred<Unit>()
+        coEvery { userProfileRepository.setWeightUnit(WeightUnit.POUNDS, any()) } coAnswers {
+            allowWriteToFinish.await()
+        }
+
+        viewModel.setWeightUnit(WeightUnit.POUNDS)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isWeightMutationInProgress)
+        verify(exactly = 0) { healthConnectCapabilityReconciler.requestReconcile(any(), any()) }
+
+        allowWriteToFinish.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isWeightMutationInProgress)
+        coVerify(exactly = 1) { userProfileRepository.setWeightUnit(WeightUnit.POUNDS, any()) }
+        // Then a sync past the burst guard rewrites it from Health Connect's own value.
+        verify(exactly = 1) { healthConnectCapabilityReconciler.requestReconcile("weight_unit_changed", true) }
     }
 
     @Test
@@ -219,7 +258,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun setRemindersEnabled_clearsSnoozesWhenDisablingMasterSwitch() = runTest {
+    fun setRemindersEnabled_reschedulesWhenDisablingMasterSwitch() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
 
@@ -227,12 +266,48 @@ class SettingsViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) { settingsRepository.setRemindersEnabled(false) }
-        coVerify(exactly = 1) { medicationReminderSnoozeScheduler.clearAllSnoozes() }
         coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
     }
 
     @Test
-    fun setRemindersEnabled_keepsSnoozesWhenEnablingMasterSwitch() = runTest {
+    fun setHideMedicationDetails_repostsTheRemindersOnScreen() = runTest {
+        coEvery { settingsRepository.setHideMedicationDetails(any()) } just Runs
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.setHideMedicationDetails(true)
+        advanceUntilIdle()
+
+        coVerifyOrder {
+            settingsRepository.setHideMedicationDetails(true)
+            medicationReminderScheduler.refreshDoseReminderNotifications()
+        }
+    }
+
+    @Test
+    fun setHideMedicationDetails_theRepostOutlivesSettings() = runTest {
+        coEvery { settingsRepository.setHideMedicationDetails(any()) } just Runs
+        val repostGate = CompletableDeferred<Unit>()
+        var reposted = false
+        coEvery { medicationReminderScheduler.refreshDoseReminderNotifications() } coAnswers {
+            repostGate.await()
+            reposted = true
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.setHideMedicationDetails(true)
+        runCurrent()
+        // Settings' owner goes, as when its activity finishes, while the reminders are reposted.
+        viewModel.viewModelScope.cancel()
+        repostGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue("the reminders on screen were reposted", reposted)
+    }
+
+    @Test
+    fun setRemindersEnabled_reschedulesWhenEnablingMasterSwitch() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
 
@@ -240,7 +315,51 @@ class SettingsViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) { settingsRepository.setRemindersEnabled(true) }
-        coVerify(exactly = 0) { medicationReminderSnoozeScheduler.clearAllSnoozes() }
+        coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
+    }
+
+    @Test
+    fun setRemindersEnabled_marksAReconcileFirstAndFinishesItOnceTheOwnerIsGone() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val reconcileMark: MedicationReminderScheduler.ReconcileMark = mockk(relaxed = true)
+        coEvery { medicationReminderScheduler.markReconcilePending() } returns reconcileMark
+        val rescheduleGate = CompletableDeferred<Unit>()
+        var rescheduled = false
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } coAnswers {
+            rescheduleGate.await()
+            rescheduled = true
+        }
+
+        viewModel.setRemindersEnabled(true)
+        runCurrent()
+        // Settings' owner goes, as when its activity finishes, while the alarms are set.
+        viewModel.viewModelScope.cancel()
+        rescheduleGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue("the reschedule outlives Settings", rescheduled)
+        coVerifyOrder {
+            medicationReminderScheduler.markReconcilePending()
+            settingsRepository.setRemindersEnabled(true)
+            // Before the pass, so the pass may settle it.
+            reconcileMark.committed()
+            medicationReminderScheduler.rescheduleAll(any())
+        }
+    }
+
+    // Still active, the exception is the mark store's own: the toggle goes ahead without a mark.
+    @Test
+    fun setRemindersEnabled_goesOnWhenItsMarksStoreThrowsACancellationException() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        coEvery { medicationReminderScheduler.markReconcilePending() } throws
+            CancellationException("datastore scope")
+
+        viewModel.setRemindersEnabled(false)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { settingsRepository.setRemindersEnabled(false) }
         coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
     }
 
@@ -266,30 +385,33 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun setRemindersEnabled_snoozeClearFailureDoesNotEmitSettingFailureEvent() = runTest {
+    fun setReminderRepeats_storesThemThenReschedulesEveryPlan() = runTest {
+        coEvery { settingsRepository.setReminderRepeats(any()) } just Runs
         val viewModel = createViewModel()
         advanceUntilIdle()
-        var clearAttempted = false
-        coEvery { medicationReminderSnoozeScheduler.clearAllSnoozes() } coAnswers {
-            clearAttempted = true
-            throw IllegalStateException("snooze clear failed")
-        }
-        val events = mutableListOf<SettingsMutationEvent>()
-        backgroundScope.launch {
-            viewModel.settingsMutationEvents.collect { event -> events += event }
-        }
-        runCurrent()
 
-        viewModel.setRemindersEnabled(false)
+        viewModel.setReminderRepeats(ReminderRepeats(count = 2, intervalMinutes = 30))
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { settingsRepository.setRemindersEnabled(false) }
-        coVerify(exactly = 1) { medicationReminderSnoozeScheduler.clearAllSnoozes() }
-        // The snooze-clear failure must not bail out of the launch block:
-        // rescheduleAll still has to run afterward.
-        coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
-        assertTrue(clearAttempted)
-        assertTrue(events.isEmpty())
+        coVerifyOrder {
+            settingsRepository.setReminderRepeats(ReminderRepeats(count = 2, intervalMinutes = 30))
+            medicationReminderScheduler.rescheduleAll(any())
+        }
+    }
+
+    @Test
+    fun setReminderRepeats_aFailedWriteReschedulesNothingAndReportsIt() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        clearMocks(medicationReminderScheduler, answers = false, recordedCalls = true)
+        coEvery { settingsRepository.setReminderRepeats(any()) } throws IllegalStateException("disk full")
+        val event = backgroundScope.async { viewModel.settingsMutationEvents.first() }
+
+        viewModel.setReminderRepeats(ReminderRepeats(count = 0, intervalMinutes = 15))
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { medicationReminderScheduler.rescheduleAll(any()) }
+        assertTrue(event.await() is SettingsMutationEvent.Failure)
     }
 
     @Test
@@ -306,6 +428,21 @@ class SettingsViewModelTest {
             settingsRepository.setScreenLockProtectionEnabled(true)
             settingsRepository.setHideScreenContentEnabled(true)
         }
+    }
+
+    // After process death, a redelivered PIN success has no request to say what it was for:
+    // it writes nothing, rather than taking it for an enable (and turning hide-content on).
+    @Test
+    fun lockToggleSuccess_withNoRequest_writesNothing() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        clearMocks(settingsRepository, answers = false, recordedCalls = true)
+
+        viewModel.onScreenLockProtectionAuthenticated()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { settingsRepository.setScreenLockProtectionEnabled(any()) }
+        coVerify(exactly = 0) { settingsRepository.setHideScreenContentEnabled(any()) }
     }
 
     @Test
@@ -419,7 +556,6 @@ class SettingsViewModelTest {
             bloodTestRepository = bloodTestRepository,
             appLockSecurityManager = appLockSecurityManager,
             medicationReminderScheduler = medicationReminderScheduler,
-            medicationReminderSnoozeScheduler = medicationReminderSnoozeScheduler,
             diagnosticsExportService = diagnosticsExportService,
             widgetAppearanceRepository = widgetAppearanceRepository,
             e2EstimateRepository = e2EstimateRepository,

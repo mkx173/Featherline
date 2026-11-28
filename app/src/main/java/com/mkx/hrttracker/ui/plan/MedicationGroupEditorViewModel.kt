@@ -5,14 +5,18 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.UnsavedChangesState
 import com.mkx.hrttracker.data.repository.CurrentOrFuturePlannedSlotsBlockArchiveException
 import com.mkx.hrttracker.data.repository.MedicationGroupMedicationInput
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicationGroupScheduleInput
 import com.mkx.hrttracker.data.repository.MedicationGroupScheduleTimeInput
 import com.mkx.hrttracker.data.repository.MedicationLogRepository
+import com.mkx.hrttracker.data.repository.MedicationGroupSaveRefusedException
 import com.mkx.hrttracker.data.repository.MedicineRepository
+import com.mkx.hrttracker.data.repository.SaveRefusal
 import com.mkx.hrttracker.data.repository.SettingsRepository
+import com.mkx.hrttracker.data.repository.saveRefusal
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
@@ -21,13 +25,13 @@ import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
+import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.nextAvailableMedicationGroupColor
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
-import com.mkx.hrttracker.reminder.MedicationReminderSnoozeScheduler
 import com.mkx.hrttracker.ui.catalog.DraftGroupReferences
 import com.mkx.hrttracker.ui.medication.DoseInstructionDraftUiState
 import com.mkx.hrttracker.ui.medication.MedicationDoseDraft
@@ -36,7 +40,7 @@ import com.mkx.hrttracker.ui.medication.applyMedicinePicker
 import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import com.mkx.hrttracker.ui.medication.inferredOrSelectedPreparationType
 import com.mkx.hrttracker.ui.medication.medicationCountValidationErrorRes
-import com.mkx.hrttracker.ui.medication.normalizeMedicationCount
+import com.mkx.hrttracker.model.medication.normalizeMedicationCount
 import com.mkx.hrttracker.ui.medication.parseMedicationCountText
 import com.mkx.hrttracker.ui.medication.requiresCustomName
 import com.mkx.hrttracker.ui.medication.resolvedApplicationTypeForDose
@@ -48,13 +52,21 @@ import com.mkx.hrttracker.ui.medication.toDoseInstructionDraft
 import com.mkx.hrttracker.ui.medication.validationErrorRes
 import com.mkx.hrttracker.ui.medication.withCountText
 import com.mkx.hrttracker.util.AppTimeSource
+import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.util.timeOfDayOrder
+import com.mkx.hrttracker.util.medicationDay
+import com.mkx.hrttracker.util.medicationDayStart
 import com.mkx.hrttracker.util.systemLocale
 import com.mkx.hrttracker.util.withAppLanguage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -62,11 +74,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -81,10 +94,10 @@ class MedicationGroupEditorViewModel @Inject constructor(
     private val medicineRepository: MedicineRepository,
     private val settingsRepository: SettingsRepository,
     private val medicationReminderScheduler: MedicationReminderScheduler,
-    private val medicationReminderSnoozeScheduler: MedicationReminderSnoozeScheduler,
     @param:ApplicationContext private val context: Context,
     savedStateHandle: SavedStateHandle,
-    private val appTimeSource: AppTimeSource
+    private val appTimeSource: AppTimeSource,
+    unsavedChanges: UnsavedChangesState = UnsavedChangesState(),
 ) : ViewModel() {
     private val savedStateHandle: SavedStateHandle = savedStateHandle
 
@@ -94,10 +107,9 @@ class MedicationGroupEditorViewModel @Inject constructor(
     private val restoredDuplicateSourceGroupId =
         savedStateHandle.get<String>(DUPLICATE_SOURCE_GROUP_ID_KEY)
 
-    // The launch route argument names the group the editor was opened for. After an
-    // archive-and-recreate the edited group becomes the new copy while the route arg
-    // still points at the now-archived original, so prefer the mirrored edited id
-    // (written in init) to restore the recreated group after process death. A restored
+    // The launch route argument names the group the editor was opened for. A saved copy
+    // becomes the edited group while the route arg still names the archived original, so
+    // prefer the mirrored edited id (written in init) after process death. A restored
     // duplicate draft is a brand-new group, so don't reload a persisted group by id —
     // it is re-derived from its source in init instead.
     private val requestedEditingGroupId =
@@ -117,50 +129,76 @@ class MedicationGroupEditorViewModel @Inject constructor(
     private val defaultScheduleDateTime =
         nextMedicationGroupEditorDefaultDateTime(appTimeSource.currentMinute.value)
 
-    // Persisted across process death: lineage tag set by archive-and-recreate.
-    // Losing this drops the recreate-from-old surface for the new group, so we
-    // back this single field with SavedStateHandle even though the rest of the
-    // (large) editor UiState is not yet persisted.
-    private val restoredPendingReplacementGroupId =
-        savedStateHandle.get<String>(PENDING_REPLACEMENT_GROUP_ID_KEY)
     private var latestGroups: List<MedicationGroup> = emptyList()
+
+    // The edited plan as saved, which saveRefusal judges the draft against.
+    private var savedPlan: MedicationGroup? = cachedEditingGroup
+
+    // Its planned records as last seen, which a retime moves with their slots.
+    private var plannedRecords: List<MedicationGroupSlotKey> = emptyList()
     private val _uiState = MutableStateFlow(
         run {
-            val baseState = cachedEditingGroup?.toEditorState(
-                remindersEnabled = settingsRepository.settingsState.value.remindersEnabled,
-                relatedEntryCount = 0,
-                plannedEntryCount = 0,
-            ) ?: MedicationGroupEditorUiState(
-                editingGroupId = editingGroupId,
-                isLoadingGroupForEditing = editingGroupUuid != null,
-                sinceDate = defaultScheduleDateTime.toLocalDate(),
-                weeklyDaysOfWeek = setOf(defaultScheduleDateTime.dayOfWeek),
-                weeklyTime = defaultScheduleDateTime.toLocalTime(),
-                dailyTimes = listOf(
-                    MedicationGroupScheduleTimeUiState(time = defaultScheduleDateTime.toLocalTime())
+            // A new plan's day ends at midnight until the user turns night owl on.
+            val defaultDay = defaultScheduleDateTime.toLocalDate()
+            val baseState = (
+                cachedEditingGroup?.toEditorState(
+                    remindersEnabled = settingsRepository.settingsState.value.remindersEnabled,
+                    relatedEntryCount = 0,
+                    plannedEntryCount = 0,
+                ) ?: MedicationGroupEditorUiState(
+                    editingGroupId = editingGroupId,
+                    isLoadingGroupForEditing = editingGroupUuid != null,
+                    sinceDate = defaultDay,
+                    // Starts now unless the default dose time already rolled the
+                    // start date over to the next day.
+                    scheduleStart = if (defaultDay == appTimeSource.currentMinute.value.toLocalDate()) {
+                        ScheduleStart.Now
+                    } else {
+                        ScheduleStart.WholeDay
+                    },
+                    weeklyDaysOfWeek = setOf(defaultDay.dayOfWeek),
+                    weeklyTime = defaultScheduleDateTime.toLocalTime(),
+                    dailyTimes = listOf(
+                        MedicationGroupScheduleTimeUiState(time = defaultScheduleDateTime.toLocalTime())
+                    )
                 )
             )
-            // Only restore pendingReplacementGroupId from SavedStateHandle when one
-            // was actually persisted. Don't clobber recreatedFromGroupId — that's a
-            // DB-derived lineage tag set by toEditorState above and is unrelated to
-            // process-death recovery of the in-flight archive-and-recreate draft.
-            when {
-                restoredDuplicateSourceGroupId != null -> baseState.copy(
+            if (restoredDuplicateSourceGroupId != null) {
+                baseState.copy(
                     duplicateSourceGroupId = restoredDuplicateSourceGroupId,
                     isLoadingGroupForEditing = true,
                 )
-
-                restoredPendingReplacementGroupId != null -> baseState.copy(
-                    pendingReplacementGroupId = restoredPendingReplacementGroupId,
-                    recreatedFromGroupId = baseState.recreatedFromGroupId
-                        ?: restoredPendingReplacementGroupId,
-                )
-
-                else -> baseState
+            } else {
+                baseState
             }
         }
     )
     val uiState: StateFlow<MedicationGroupEditorUiState> = _uiState.asStateFlow()
+
+    // The plan as it first settled, against which leaving asks to discard. Not persisted: the
+    // edits themselves aren't kept across process death, so a restored editor has none to lose.
+    private var baselineDraft: MedicationGroupEditedDraft? = null
+
+    /** Whether leaving would lose the user's edits to the plan, before it is saved. */
+    val hasUnsavedChanges: StateFlow<Boolean> = _uiState
+        .map { state ->
+            if (!state.hasSettledForEditing) return@map false
+            val baseline = baselineDraft ?: state.toEditedDraft().also { baselineDraft = it }
+            val draft = state.toEditedDraft(weekdaysFollowStart = baseline.weekdaysFollowStart)
+            !state.isSaved &&
+                    !state.isDeleted &&
+                    !state.isFinishingAfterSave &&
+                    !state.isFinishingAfterDeleteOrArchive &&
+                    // The archive shortcut's copy was asked for: leaving drops it, so it asks.
+                    (draft != baseline || state.duplicateStartsAtCutoff)
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    init {
+        unsavedChanges.track(this, hasUnsavedChanges)
+    }
+
     private val _completionEvents =
         MutableSharedFlow<MedicationGroupEditorCompletionEvent>(extraBufferCapacity = 1)
     val completionEvents: SharedFlow<MedicationGroupEditorCompletionEvent> =
@@ -169,24 +207,9 @@ class MedicationGroupEditorViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            // Mirror the lineage tag to SavedStateHandle so it survives process death.
-            // Other editor fields are not yet persisted; this is the single high-impact
-            // recovery field per the pre-release audit.
-            _uiState
-                .map { it.pendingReplacementGroupId }
-                .distinctUntilChanged()
-                .collect { value ->
-                    this@MedicationGroupEditorViewModel.savedStateHandle[
-                        PENDING_REPLACEMENT_GROUP_ID_KEY
-                    ] = value
-                }
-        }
-
-        viewModelScope.launch {
-            // Mirror the edited group id too. Archive-and-recreate moves it to the new
-            // copy while the launch route arg still names the archived original, so this
-            // is what lets process death restore the recreated group (re-deriving its
-            // start-date and no-past-schedules constraints) instead of the original.
+            // Mirror the edited group id. A saved copy moves it to the new plan while the
+            // launch route arg still names the archived original, so this is what lets
+            // process death restore the saved copy instead of the original.
             _uiState
                 .map { it.editingGroupId }
                 .distinctUntilChanged()
@@ -234,6 +257,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 _uiState.update { currentState ->
                     val allGroups = groupsOrNull.orEmpty()
                     latestGroups = allGroups
+                    allGroups.firstOrNull { group -> group.uuid.toString() == currentState.editingGroupId }
+                        ?.let { group -> savedPlan = group }
                     val visibleGroups = allGroups.filterNot { group ->
                         group.uuid.toString() == currentState.editingGroupId
                     }
@@ -269,27 +294,38 @@ class MedicationGroupEditorViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 medicationLogRepository.observeEntries(),
-                _uiState.map { it.editingGroupId }.distinctUntilChanged(),
+                // The saved plan's ending, as the repository archives with, not an
+                // unsaved toggle.
+                _uiState
+                    .map { it.editingGroupId to it.originalMedicationDayBoundary }
+                    .distinctUntilChanged(),
                 appTimeSource.currentSnapshot,
-            ) { entriesOrNull, currentEditingGroupId, timeSnapshot ->
-                entryCountsForGroup(
-                    entries = entriesOrNull.orEmpty(),
-                    groupId = currentEditingGroupId,
-                    currentMinute = timeSnapshot.minute,
-                    zoneId = timeSnapshot.zone,
-                    areEntriesLoaded = entriesOrNull != null,
-                ) to timeSnapshot
+                // Re-run when a save ends, so a record logged during a refused save locks the
+                // form at once instead of at the next minute tick. Not when a delete of the
+                // records ends: that sets the counts itself, and the last list may predate it.
+                _uiState.map { it.isSaving }.distinctUntilChanged(),
+            ) { entriesOrNull, (currentEditingGroupId, boundary), timeSnapshot, _ ->
+                Triple(
+                    entryCountsForGroup(
+                        entries = entriesOrNull.orEmpty(),
+                        groupId = currentEditingGroupId,
+                        currentMinute = timeSnapshot.minute,
+                        boundary = boundary,
+                        zoneId = timeSnapshot.zone,
+                        areEntriesLoaded = entriesOrNull != null,
+                    ),
+                    timeSnapshot,
+                    boundary,
+                )
             }
-                .collect { (counts, timeSnapshot) ->
+                .collect { (counts, timeSnapshot, boundary) ->
+                    plannedRecords = counts.plannedRecords
                     _uiState.update {
-                        val shouldLockRecreatedStartDate =
-                            it.recreatedFromGroupId != null &&
-                                    (it.isArchived || counts.relatedEntryCount > 0)
                         val archiveDateWindow = resolveArchiveDateWindow(
                             scheduleSince = it.originalSinceDate,
                             latestRecordedDoseDate = counts.latestRecordedDoseDate,
                             areEntriesLoaded = counts.areEntriesLoaded,
-                            today = timeSnapshot.minute.toLocalDate(),
+                            today = medicationDay(timeSnapshot.minute, boundary),
                         )
                         val nextState = it.copy(
                             relatedEntryCount = counts.relatedEntryCount,
@@ -299,20 +335,17 @@ class MedicationGroupEditorViewModel @Inject constructor(
                             latestRecordedDoseDate = counts.latestRecordedDoseDate,
                             areEntriesLoaded = counts.areEntriesLoaded,
                             archiveDateWindow = archiveDateWindow,
-                            isScheduleStartDateLocked = if (it.recreatedFromGroupId != null) {
-                                shouldLockRecreatedStartDate
-                            } else {
-                                it.isScheduleStartDateLocked
-                            },
                             scheduleTimeOrderError = if (counts.plannedEntryCount == 0) {
                                 false
                             } else {
                                 it.scheduleTimeOrderError
                             },
                         )
+                        // A record logged meanwhile reverts nothing: saveRefusal refuses a draft
+                        // it conflicts with at Save.
                         resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
                             previousState = it,
-                            nextState = nextState,
+                            nextState = nextState.withStartsNowOn(timeSnapshot.minute),
                         )
                     }
                 }
@@ -323,7 +356,10 @@ class MedicationGroupEditorViewModel @Inject constructor(
         }
 
         if (restoredDuplicateSourceGroupId != null) {
-            recreateDuplicateDraftFromSource(restoredDuplicateSourceGroupId)
+            recreateDuplicateDraftFromSource(
+                sourceGroupId = restoredDuplicateSourceGroupId,
+                startsAtCutoff = savedStateHandle.get<Boolean>(DUPLICATE_STARTS_AT_CUTOFF_KEY) == true,
+            )
         }
     }
 
@@ -375,7 +411,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 it
             } else {
                 it.copy(
-                    weeklyDaysOfWeek = toggleWeeklyDaySelection(it.weeklyDaysOfWeek, dayOfWeek),
+                    weeklyDaysOfWeek = toggleWeeklyDaySelection(it.scheduleWeekdays(currentMinute.value), dayOfWeek),
                     hasUserCustomizedWeeklyDays = true,
                 )
             }
@@ -392,30 +428,48 @@ class MedicationGroupEditorViewModel @Inject constructor(
         }
     }
 
-    fun updateWeeklyTime(time: LocalTime) {
+    /** Sets the weekly time, unless saveRefusal refuses it: then the draft stays, and that reason is returned. */
+    fun updateWeeklyTime(time: LocalTime): SaveRefusal? = retime { state ->
+        state.copy(weeklyTime = time.withSecond(0).withNano(0), scheduleTimeOrderError = false)
+    }
+
+    fun updateSinceDate(date: LocalDate) {
+        _uiState.update { editorStateWithUpdatedSinceDate(uiState = it, date = date) }
+    }
+
+    // The start stays as chosen: its moment follows the new day ending (see scheduleStartAt).
+    fun updateDayEndsAtFourAm(enabled: Boolean) {
         _uiState.update {
-            if (it.isArchived) {
+            if (!it.canEditDayBoundary) {
                 it
             } else {
-                it.copy(
-                    weeklyTime = time.withSecond(0).withNano(0),
-                    scheduleTimeOrderError = false,
-                )
+                it.copy(medicationDayBoundary = MedicationDayBoundary.fromSwitch(enabled))
             }
         }
     }
 
-    fun updateSinceDate(date: LocalDate) {
+    // A calendar date and time: 11:00 picked at 00:30 is 11:00 that day, night owl or not. A saved
+    // start past its first day (a plan that hid its past) shows on its own date's row and keeps
+    // counting from that first day, so the time moves on that row's date.
+    fun updateStartTime(time: LocalTime) {
         _uiState.update {
-            val today = currentMinute.value.toLocalDate()
-            editorStateWithUpdatedSinceDate(
-                uiState = it,
-                date = date,
-                // A recreated plan can only move its start to its own start date
-                // and later, never earlier — earlier would re-overlap the
-                // archived plan it was split from.
-                minimumRecreatedStartDate = maxOf(today, it.originalSinceDate ?: today),
-            )
+            val start = it.scheduleStart
+            when {
+                !it.canEditScheduleStart -> it
+                start is ScheduleStart.Loaded && it.sinceDate != start.at.toLocalDate() ->
+                    it.copy(scheduleStart = start.copy(at = start.at.toLocalDate().atTime(time)))
+                else -> it.copy(scheduleStart = ScheduleStart.At(time))
+            }
+        }
+    }
+
+    fun resetStartToNow() {
+        _uiState.update {
+            if (!it.canEditScheduleStart) {
+                it
+            } else {
+                editorStateStartingNow(uiState = it, today = currentMinute.value.toLocalDate())
+            }
         }
     }
 
@@ -471,10 +525,31 @@ class MedicationGroupEditorViewModel @Inject constructor(
 
     fun setMasterRemindersEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            settingsRepository.setRemindersEnabled(enabled)
-            medicationReminderScheduler.rescheduleAll()
+            // Startup reconciles if the process dies before the reschedule; it outlives this editor.
+            val reconcileMark = markReconcilePendingBestEffort()
+            try {
+                settingsRepository.setRemindersEnabled(enabled)
+            } finally {
+                reconcileMark?.committed()
+            }
+            withContext(NonCancellable) { medicationReminderScheduler.rescheduleAll() }
         }
     }
+
+    /**
+     * Null when the mark can't be stored, and the write goes ahead without it. A cancelled
+     * caller stops here instead: its mark may be down, and a write it then commits would
+     * have no mark to release. A caller still active got the store's own failure.
+     */
+    private suspend fun markReconcilePendingBestEffort(): MedicationReminderScheduler.ReconcileMark? =
+        try {
+            medicationReminderScheduler.markReconcilePending()
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (_: Exception) {
+            null
+        }
 
     fun addDailyTime(time: LocalTime) {
         _uiState.update {
@@ -488,23 +563,47 @@ class MedicationGroupEditorViewModel @Inject constructor(
         }
     }
 
-    fun updateDailyTime(localId: String, time: LocalTime) {
-        _uiState.update { currentState ->
-            if (currentState.isArchived) {
-                return@update currentState
-            }
-            val normalizedTime = time.withSecond(0).withNano(0)
-            val updatedDailyTimesInCurrentOrder = dailyTimesWithUpdatedTimeInCurrentOrder(
-                dailyTimes = currentState.dailyTimes,
-                localId = localId,
-                time = normalizedTime,
-            )
-            val updatedState = currentState.copy(
-                dailyTimes = sortDailyTimesByOriginalTime(updatedDailyTimesInCurrentOrder)
-            )
-            updatedState.copy(scheduleTimeOrderError = false)
-        }
+    /** Sets a daily time, unless saveRefusal refuses it: then the draft stays, and that reason is returned. */
+    fun updateDailyTime(localId: String, time: LocalTime): SaveRefusal? = retime { state ->
+        state.copy(
+            // Clock order on purpose, whatever the plan's ending: lockedScheduleTimesChanged
+            // compares these in order with originalDailyTimes.
+            dailyTimes = sortDailyTimesByOriginalTime(
+                dailyTimesWithUpdatedTimeInCurrentOrder(
+                    dailyTimes = state.dailyTimes,
+                    localId = localId,
+                    time = time,
+                ),
+                MedicationDayBoundary.Midnight,
+            ),
+            scheduleTimeOrderError = false,
+        )
     }
+
+    // A locked plan's records move with their slot, so its time picker asks saveRefusal first, as
+    // Save will: a time that makes the draft refused keeps the picker open with the reason. A draft
+    // already refused (a record logged meanwhile) takes any time, and Save says why.
+    private fun retime(change: (MedicationGroupEditorUiState) -> MedicationGroupEditorUiState): SaveRefusal? {
+        var refusal: SaveRefusal? = null
+        _uiState.update { state ->
+            if (state.isArchived) return@update state
+            val retimed = change(state)
+            refusal = retimed.saveRefusal()?.takeIf { state.saveRefusal() == null }
+            if (refusal == null) retimed else state
+        }
+        return refusal
+    }
+
+    /** Why saving this draft would be refused, from the records and the plan as last seen. */
+    private fun MedicationGroupEditorUiState.saveRefusal(): SaveRefusal? = saveRefusal(
+        isEditing = isEditing,
+        saved = savedPlan?.takeIf { plan -> plan.uuid.toString() == editingGroupId },
+        schedule = toScheduleInput(currentMinute.value),
+        medications = medications.map { medication -> medication.toInput() },
+        includePastScheduledSlots = includePastScheduledSlots,
+        hasRecords = relatedEntryCount > 0,
+        records = plannedRecords,
+    )
 
     fun removeDailyTime(localId: String) {
         _uiState.update { currentState ->
@@ -944,12 +1043,14 @@ class MedicationGroupEditorViewModel @Inject constructor(
         onCreatePastScheduledSlotRecordsCompleted:
         ((CreatePastScheduledSlotRecordsSaveState) -> Unit)? = null,
     ) {
-        val currentState = _uiState.value
+        // A fresh clock read: the minute tick that moves "Now" past the day's end may not
+        // have run yet, so move it here, or the save pairs yesterday's date with today's time.
+        val recordGenerationNow = currentMinute.value
+        val currentState = _uiState.updateAndGet { it.withStartsNowOn(recordGenerationNow) }
         if (
             currentState.isSaving ||
             currentState.isDeleting ||
             currentState.isArchiving ||
-            currentState.isRecreatingAfterArchive ||
             currentState.isDeletingRelatedEntries ||
             currentState.isSaved ||
             currentState.isFinishingAfterSave ||
@@ -961,17 +1062,12 @@ class MedicationGroupEditorViewModel @Inject constructor(
         ) {
             return
         }
-
-        val parsedWeeklyInterval = parseScheduleInterval(currentState.weeklyIntervalWeeks)
-        val parsedDailyInterval = parseScheduleInterval(currentState.dailyIntervalDays)
-        val resolvedDailyTimes = currentState.dailyTimes.ifEmpty {
-            listOf(MedicationGroupScheduleTimeUiState(time = LocalTime.of(9, 0)))
+        // Refused for what the editor already saw; the repository asks again at commit.
+        currentState.saveRefusal()?.let { refusal ->
+            _uiState.update { it.copy(saveMedicationGroupResult = refusal.toSaveResult()) }
+            return
         }
-        val scheduleTimeInputs = scheduleTimeInputsForSave(
-            uiState = currentState,
-            resolvedDailyTimes = resolvedDailyTimes,
-        )
-        val recordGenerationNow = currentMinute.value
+
         val recordGenerationCutoff = minOf(
             recordGenerationNow,
             currentState.createPastScheduledSlotRecordsEnabledAt ?: recordGenerationNow,
@@ -1001,48 +1097,27 @@ class MedicationGroupEditorViewModel @Inject constructor(
             )
             val savedGroupUuidResult = runCatching {
                 resolvedGroupName = resolveMedicationGroupNameForSave(currentState)
-                if (currentState.isLocked && lockedScheduleTimesChanged(currentState)) {
-                    medicationGroupRepository.updateScheduleTimes(
-                        groupUuid = UUID.fromString(checkNotNull(currentState.editingGroupId)),
-                        newTimes = scheduleTimesForSave(currentState),
-                        now = saveNow,
-                    )
-                }
+                // A locked plan's time change moves its records in this same save.
                 medicationGroupRepository.saveGroup(
                     uuid = currentState.editingGroupId?.let(UUID::fromString),
                     name = resolvedGroupName,
                     colorKey = currentState.groupColorKey,
-                    schedule = when (currentState.scheduleType) {
-                        MedicationGroupScheduleType.WEEKLY -> MedicationGroupScheduleInput(
-                            type = MedicationGroupScheduleType.WEEKLY,
-                            interval = parsedWeeklyInterval,
-                            since = currentState.sinceDate,
-                            weeklyDaysOfWeek = currentState.weeklyDaysOfWeek,
-                            times = scheduleTimeInputs.map(MedicationGroupScheduleTimeInput::time),
-                            timeSlots = scheduleTimeInputs,
-                        )
-
-                        MedicationGroupScheduleType.DAILY -> MedicationGroupScheduleInput(
-                            type = MedicationGroupScheduleType.DAILY,
-                            interval = parsedDailyInterval,
-                            since = currentState.sinceDate,
-                            weeklyDaysOfWeek = emptySet(),
-                            times = scheduleTimeInputs.map(MedicationGroupScheduleTimeInput::time),
-                            timeSlots = scheduleTimeInputs,
-                        )
-                    },
+                    schedule = currentState.toScheduleInput(recordGenerationNow),
                     medications = currentState.medications.map { medication ->
                         medication.toInput()
                     },
                     notificationsEnabled = currentState.notificationsEnabled,
                     includePastScheduledSlots = currentState.includePastScheduledSlots,
-                    replacesGroupUuid = currentState.pendingReplacementGroupId?.let(UUID::fromString),
                     now = saveNow,
                 )
             }
             val saveResult = savedGroupUuidResult.fold(
                 onSuccess = { null },
-                onFailure = { SaveMedicationGroupResult.FAILURE },
+                onFailure = { cause ->
+                    // A record logged, or the plan deleted, after the editor last saw it.
+                    (cause as? MedicationGroupSaveRefusedException)?.refusal?.toSaveResult()
+                        ?: SaveMedicationGroupResult.FAILURE
+                },
             )
             val isSaved = saveResult == null
             val savedGroupUuid = savedGroupUuidResult.getOrNull()
@@ -1055,10 +1130,10 @@ class MedicationGroupEditorViewModel @Inject constructor(
                         it.groupName
                     },
                     editingGroupId = savedGroupUuid?.toString() ?: it.editingGroupId,
-                    pendingReplacementGroupId = if (isSaved) {
-                        null
+                    originalMedicationDayBoundary = if (isSaved) {
+                        currentState.medicationDayBoundary
                     } else {
-                        it.pendingReplacementGroupId
+                        it.originalMedicationDayBoundary
                     },
                     // Once saved it's a real group; drop the duplicate-recovery lineage
                     // so process death reloads the saved group, not a re-derived copy.
@@ -1082,7 +1157,6 @@ class MedicationGroupEditorViewModel @Inject constructor(
             if (isSaved && savedGroupUuid != null) {
                 _completionEvents.tryEmit(MedicationGroupEditorCompletionEvent.SAVE_COMPLETED)
                 withContext(NonCancellable) {
-                    runCatching { medicationReminderScheduler.rescheduleGroup(savedGroupUuid) }
                     val recordGenerationResult = if (shouldCreatePastRecords) {
                         savePastScheduledSlotRecords(
                             groupUuid = savedGroupUuid,
@@ -1091,6 +1165,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
                     } else {
                         null
                     }
+                    // After the records, so a reminder for a dose they log is cleared.
+                    runCatching { medicationReminderScheduler.rescheduleGroup(savedGroupUuid) }
                     if (recordGenerationResult != null) {
                         _uiState.update {
                             it.copy(
@@ -1135,8 +1211,6 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 it.copy(
                     isArchiveConfirmationVisible = true,
                     archiveMedicationGroupResult = null,
-                    archiveAndRecreateMedicationGroupResult = null,
-                    pendingReplacementGroupId = null,
                 )
             }
         }
@@ -1157,14 +1231,27 @@ class MedicationGroupEditorViewModel @Inject constructor(
         ) {
             return
         }
+        showDuplicatedDraft(source = currentState, startAt = null)
+    }
+
+    /** Shows [source]'s copy as an unsaved new plan, starting at [startAt], or now when null. */
+    private fun showDuplicatedDraft(source: MedicationGroupEditorUiState, startAt: LocalDateTime?) {
         // Slots whose resolved medicine is archived are dropped (see
         // buildDuplicatedDraftState); toast the count so the user can re-add them
         // intentionally rather than silently reviving an archived medicine on save.
-        val skippedArchivedCount = currentState.medications.count { medication ->
+        val skippedArchivedCount = source.medications.count { medication ->
             medication.resolvedMedicine?.isArchived == true
         }
+        val duplicatedState = buildDuplicatedDraftState(source, startAt)
+            .copy(duplicateStartsAtCutoff = startAt != null)
+        // The copy is what this editor now edits, as after process death, where it is re-derived:
+        // leaving it untouched loses nothing. Set before the state, so no emission compares it
+        // with the original.
+        baselineDraft = duplicatedState.toEditedDraft()
         _uiState.update {
-            buildDuplicatedDraftState(currentState).copy(
+            duplicatedState.copy(
+                activeMedicines = it.activeMedicines,
+                firstDayOfWeek = it.firstDayOfWeek,
                 scrollToTopRequestVersion = it.scrollToTopRequestVersion + 1,
                 duplicateArchivedGroupSkippedCount = skippedArchivedCount.takeIf { count ->
                     count > 0
@@ -1180,6 +1267,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
     // user who explicitly archived it.
     private fun buildDuplicatedDraftState(
         source: MedicationGroupEditorUiState,
+        startAt: LocalDateTime?,
     ): MedicationGroupEditorUiState {
         val usedColors = latestGroups.map(MedicationGroup::colorKey)
             .ifEmpty { listOf(source.groupColorKey) }
@@ -1195,19 +1283,26 @@ class MedicationGroupEditorViewModel @Inject constructor(
         val activeMedications = source.medications.filterNot {
             it.resolvedMedicine?.isArchived == true
         }
-        return source.copy(medications = activeMedications).toUnsavedDuplicatedGroupState(
+        val draft = source.copy(medications = activeMedications).toUnsavedDuplicatedGroupState(
             resolvedGroupName = resolvedGroupName,
             defaultGroupName = source.defaultGroupName,
             colorKey = colorKey,
             scheduleStartDate = currentMinute.value.toLocalDate(),
         )
+        // A fixed date and time, so it stays put as the clock moves, until the user changes it.
+        return if (startAt == null) {
+            draft
+        } else {
+            draft.copy(sinceDate = startAt.toLocalDate(), scheduleStart = ScheduleStart.At(startAt.toLocalTime()))
+        }
     }
 
     // Process-death recovery for an unsaved duplicate-of-archived draft: reload the
     // remembered source group and re-derive the duplicate, instead of leaving the user
     // on the read-only archived original. The user's in-draft edits are not preserved
-    // (input loss is acceptable); the copied content is.
-    private fun recreateDuplicateDraftFromSource(sourceGroupId: String) {
+    // (input loss is acceptable); the copied content is, and so is a copy's start at the
+    // archive cutoff ([startsAtCutoff]), which the archived source still holds.
+    private fun recreateDuplicateDraftFromSource(sourceGroupId: String, startsAtCutoff: Boolean) {
         val sourceUuid = runCatching { UUID.fromString(sourceGroupId) }.getOrNull()
         if (sourceUuid == null) {
             _uiState.update {
@@ -1229,8 +1324,13 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 plannedEntryCount = 0,
             )
             _uiState.update { current ->
-                buildDuplicatedDraftState(sourceState).copy(
+                buildDuplicatedDraftState(
+                    source = sourceState,
+                    startAt = sourceGroup.archivedAtLocal?.takeIf { startsAtCutoff },
+                ).copy(
                     activeMedicines = current.activeMedicines,
+                    firstDayOfWeek = current.firstDayOfWeek,
+                    duplicateStartsAtCutoff = startsAtCutoff,
                 )
             }
         }
@@ -1241,8 +1341,9 @@ class MedicationGroupEditorViewModel @Inject constructor(
     }
 
     // null archivedThroughDate archives as of now; a non-null date archives
-    // through the end of that selected day.
-    fun archiveGroup(archivedThroughDate: LocalDate? = null) {
+    // through the end of that selected day. [thenDuplicate] then shows the plan's copy,
+    // unsaved and starting at the archive cutoff, instead of leaving.
+    fun archiveGroup(archivedThroughDate: LocalDate? = null, thenDuplicate: Boolean = false) {
         val currentState = _uiState.value
         if (
             currentState.isArchived ||
@@ -1265,8 +1366,14 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 )
             }
 
+            // The copy is of the saved plan, not of unsaved edits (P8), read before archiving so
+            // the archive never goes ahead without it: unreadable, nothing is archived, and the
+            // failure shows.
+            val copySource = if (thenDuplicate) loadPersistedGroupSnapshot(uuid) else null
+            var cutoff: LocalDateTime? = null
             val archiveResult = runCatching {
-                medicationGroupRepository.archiveGroup(
+                check(!thenDuplicate || copySource != null) { "Medication group $uuid couldn't be read." }
+                cutoff = medicationGroupRepository.archiveGroup(
                     uuid = uuid,
                     archivedThroughDate = archivedThroughDate,
                     now = archiveNow,
@@ -1283,154 +1390,43 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 },
             )
             val archived = archiveResult == null
+            val copyStart = cutoff?.takeIf { copySource != null }
 
-            _uiState.update {
-                val nextState = it.copy(
-                    isArchiving = false,
-                    isDeleted = archived,
-                    isFinishingAfterDeleteOrArchive = archived,
-                    archiveMedicationGroupResult = archiveResult,
-                )
-                resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
-                    previousState = it,
-                    nextState = nextState,
-                )
-            }
-            if (archived) {
-                _completionEvents.tryEmit(
-                    MedicationGroupEditorCompletionEvent.DELETE_OR_ARCHIVE_COMPLETED
-                )
-                withContext(NonCancellable) {
-                    runCatching { medicationReminderScheduler.cancelReminder(uuid) }
-                    runCatching { medicationReminderSnoozeScheduler.clearSnoozesForGroup(uuid) }
-                    runCatching { medicationReminderScheduler.rescheduleAll() }
-                }
-            }
-        }
-    }
-
-    fun archiveAndRecreateGroup(
-        archivedThroughDate: LocalDate? = null,
-    ) {
-        val currentState = _uiState.value
-        val groupId = currentState.editingGroupId ?: return
-        if (
-            currentState.isArchived ||
-            currentState.currentOrFuturePlannedSlotCount > 0 ||
-            isArchiveDateSelectionInvalid(archivedThroughDate, currentState.archiveDateWindow) ||
-            isMedicationGroupEditorBusy(currentState)
-        ) {
-            return
-        }
-        val uuid = runCatching { UUID.fromString(groupId) }.getOrNull() ?: return
-        val recreateNow = currentMinute.value
-        val recreateNowInstant = appTimeSource.now()
-        // Start the recreated plan after the archived plan's cutoff so the two
-        // never own the same day. An end-of-day archive of today pushes the new
-        // start to tomorrow; "now" (null) or an earlier-date archive keeps it at
-        // today.
-        val recreateToday = recreateNow.toLocalDate()
-        val recreateScheduleStartDate =
-            maxOf(recreateToday, archivedThroughDate?.plusDays(1) ?: recreateToday)
-
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isRecreatingAfterArchive = true,
-                    isArchiveConfirmationVisible = false,
-                    archiveAndRecreateMedicationGroupResult = null,
-                )
-            }
-
-            val persistedGroup = loadPersistedGroupSnapshot(uuid)
-            if (persistedGroup == null) {
-                _uiState.update {
-                    it.copy(
-                        isRecreatingAfterArchive = false,
-                        archiveAndRecreateMedicationGroupResult =
-                            ArchiveAndRecreateMedicationGroupResult.FAILURE,
-                    )
-                }
-                return@launch
-            }
-            val persistedState = persistedGroup.toEditorState(
-                remindersEnabled = currentState.remindersEnabled,
-                relatedEntryCount = currentState.relatedEntryCount,
-                plannedEntryCount = currentState.plannedEntryCount,
-            )
-            val resolvedGroupName = resolveMedicationGroupName(
-                groupName = persistedState.groupName,
-                defaultGroupName = persistedState.defaultGroupName,
-                isEditing = persistedState.isEditing,
-            )
-            val draftState = persistedState.toUnsavedRecreatedGroupState(
-                archivedGroupId = groupId,
-                scheduleStartDate = recreateScheduleStartDate,
-                resolvedGroupName = resolvedGroupName,
-            )
-
-            val archiveOutcome = runCatching {
-                medicationGroupRepository.archiveGroup(
-                    uuid = uuid,
-                    archivedThroughDate = archivedThroughDate,
-                    now = recreateNowInstant,
-                )
-            }.fold(
-                onSuccess = { null },
-                onFailure = { cause ->
-                    when (cause) {
-                        is CurrentOrFuturePlannedSlotsBlockArchiveException ->
-                            ArchiveAndRecreateMedicationGroupResult.BLOCKED_BY_FUTURE_PLANNED_SLOTS
-
-                        else -> ArchiveAndRecreateMedicationGroupResult.FAILURE
-                    }
-                },
-            )
-
-            if (archiveOutcome != null) {
-                _uiState.update {
-                    it.copy(
-                        isRecreatingAfterArchive = false,
-                        archiveAndRecreateMedicationGroupResult = archiveOutcome,
-                    )
-                }
-                return@launch
-            }
-
-            runCatching { medicationReminderScheduler.cancelReminder(uuid) }
-            runCatching { medicationReminderSnoozeScheduler.clearSnoozesForGroup(uuid) }
-            runCatching { medicationReminderScheduler.rescheduleAll() }
-
-            val savedGroupUuid = saveRecreatedDraftGroup(
-                draftState = draftState,
-                resolvedGroupName = resolvedGroupName,
-                replacesGroupUuid = uuid,
-                now = recreateNowInstant,
-            )
-            if (savedGroupUuid != null) {
-                runCatching { medicationReminderScheduler.rescheduleGroup(savedGroupUuid) }
-            }
-            val savedGroup = savedGroupUuid?.let { medicationGroupRepository.getGroup(it) }
-            val remindersEnabled = settingsRepository.getCurrentSettings().remindersEnabled
-
-            _uiState.update {
-                if (savedGroup != null) {
-                    savedGroup.toEditorState(
-                        remindersEnabled = remindersEnabled,
+            if (copySource != null && copyStart != null) {
+                // Before the draft, whose source id is mirrored after it, so process death
+                // re-derives this copy with the same start.
+                savedStateHandle[DUPLICATE_STARTS_AT_CUTOFF_KEY] = true
+                showDuplicatedDraft(
+                    source = copySource.toEditorState(
+                        remindersEnabled = currentState.remindersEnabled,
                         relatedEntryCount = 0,
                         plannedEntryCount = 0,
-                    ).copy(
-                        isRecreatingAfterArchive = false,
-                        archiveAndRecreateMedicationGroupResult =
-                            ArchiveAndRecreateMedicationGroupResult.SUCCESS,
-                        scrollToTopRequestVersion = it.scrollToTopRequestVersion + 1,
+                    ),
+                    startAt = copyStart,
+                )
+            } else {
+                _uiState.update {
+                    val nextState = it.copy(
+                        isArchiving = false,
+                        isDeleted = archived,
+                        isFinishingAfterDeleteOrArchive = archived,
+                        archiveMedicationGroupResult = archiveResult,
                     )
-                } else {
-                    it.copy(
-                        isRecreatingAfterArchive = false,
-                        archiveAndRecreateMedicationGroupResult =
-                            ArchiveAndRecreateMedicationGroupResult.FAILURE,
+                    resolveMedicationGroupEditorUiStateWithStableRecordPresentation(
+                        previousState = it,
+                        nextState = nextState,
                     )
+                }
+            }
+            if (archived) {
+                if (copyStart == null) {
+                    _completionEvents.tryEmit(
+                        MedicationGroupEditorCompletionEvent.DELETE_OR_ARCHIVE_COMPLETED
+                    )
+                }
+                withContext(NonCancellable) {
+                    runCatching { medicationReminderScheduler.cancelReminder(uuid) }
+                    runCatching { medicationReminderScheduler.rescheduleAll() }
                 }
             }
         }
@@ -1440,57 +1436,6 @@ class MedicationGroupEditorViewModel @Inject constructor(
         return latestGroups.firstOrNull { group -> group.uuid == groupUuid }
             ?: medicationGroupRepository.getCachedGroup(groupUuid)
             ?: runCatching { medicationGroupRepository.getGroup(groupUuid) }.getOrNull()
-    }
-
-    private suspend fun saveRecreatedDraftGroup(
-        draftState: MedicationGroupEditorUiState,
-        resolvedGroupName: String,
-        replacesGroupUuid: UUID,
-        now: Instant,
-    ): UUID? {
-        val parsedWeeklyInterval = parseScheduleInterval(draftState.weeklyIntervalWeeks)
-        val parsedDailyInterval = parseScheduleInterval(draftState.dailyIntervalDays)
-        val resolvedDailyTimes = draftState.dailyTimes.ifEmpty {
-            listOf(MedicationGroupScheduleTimeUiState(time = LocalTime.of(9, 0)))
-        }
-        val scheduleTimeInputs = scheduleTimeInputsForSave(
-            uiState = draftState,
-            resolvedDailyTimes = resolvedDailyTimes,
-        )
-        val scheduleInput = when (draftState.scheduleType) {
-            MedicationGroupScheduleType.WEEKLY -> MedicationGroupScheduleInput(
-                type = MedicationGroupScheduleType.WEEKLY,
-                interval = parsedWeeklyInterval,
-                since = draftState.sinceDate,
-                weeklyDaysOfWeek = draftState.weeklyDaysOfWeek,
-                times = scheduleTimeInputs.map(MedicationGroupScheduleTimeInput::time),
-                timeSlots = scheduleTimeInputs,
-            )
-
-            MedicationGroupScheduleType.DAILY -> MedicationGroupScheduleInput(
-                type = MedicationGroupScheduleType.DAILY,
-                interval = parsedDailyInterval,
-                since = draftState.sinceDate,
-                weeklyDaysOfWeek = emptySet(),
-                times = scheduleTimeInputs.map(MedicationGroupScheduleTimeInput::time),
-                timeSlots = scheduleTimeInputs,
-            )
-        }
-        return runCatching {
-            medicationGroupRepository.saveGroup(
-                uuid = null,
-                name = resolvedGroupName,
-                colorKey = draftState.groupColorKey,
-                schedule = scheduleInput,
-                medications = draftState.medications.map { medication ->
-                    medication.toInput()
-                },
-                notificationsEnabled = draftState.notificationsEnabled,
-                includePastScheduledSlots = draftState.includePastScheduledSlots,
-                replacesGroupUuid = replacesGroupUuid,
-                now = now,
-            )
-        }.getOrNull()
     }
 
     fun showDeleteRelatedEntriesConfirmation() {
@@ -1595,10 +1540,6 @@ class MedicationGroupEditorViewModel @Inject constructor(
         _uiState.update { it.copy(archiveMedicationGroupResult = null) }
     }
 
-    fun consumeArchiveAndRecreateMedicationGroupResult() {
-        _uiState.update { it.copy(archiveAndRecreateMedicationGroupResult = null) }
-    }
-
     // Called only after the exit navigation has been confirmed by the host
     // (the pop or onboarding dismissal actually happened). A failed exit must
     // leave the finishing flags retained so the exit effect re-fires when the
@@ -1612,14 +1553,30 @@ class MedicationGroupEditorViewModel @Inject constructor(
         }
     }
 
+    fun retryLoadingGroup() {
+        val uuid = editingGroupUuid ?: return
+        if (!_uiState.value.isGroupLoadFailed) return
+        _uiState.update { it.copy(isGroupLoadFailed = false) }
+        loadGroupForEditing(uuid)
+    }
+
     private fun loadGroupForEditing(uuid: UUID) {
         viewModelScope.launch {
-            val group = medicationGroupRepository.getGroup(uuid)
-            if (group == null) {
-                _uiState.update { it.copy(isLoadingGroupForEditing = false) }
+            val (group, remindersEnabled) = try {
+                val group = medicationGroupRepository.getGroup(uuid)
+                if (group == null) {
+                    _uiState.update { it.copy(isLoadingGroupForEditing = false) }
+                    return@launch
+                }
+                group to settingsRepository.getCurrentSettings().remindersEnabled
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // Still loading, so nothing can be saved over the plan.
+                _uiState.update { it.copy(isGroupLoadFailed = true) }
                 return@launch
             }
-            val remindersEnabled = settingsRepository.getCurrentSettings().remindersEnabled
+            savedPlan = group
 
             _uiState.update { currentState ->
                 val snapshot = appTimeSource.currentSnapshot.value
@@ -1630,13 +1587,16 @@ class MedicationGroupEditorViewModel @Inject constructor(
                     currentOrFuturePlannedSlotCount =
                         currentState.currentOrFuturePlannedSlotCount,
                 ).copy(
+                    // Not stored with the plan: their observers don't emit again.
+                    activeMedicines = currentState.activeMedicines,
+                    firstDayOfWeek = currentState.firstDayOfWeek,
                     areEntriesLoaded = currentState.areEntriesLoaded,
                     latestRecordedDoseDate = currentState.latestRecordedDoseDate,
                     archiveDateWindow = resolveArchiveDateWindow(
                         scheduleSince = group.schedule.since,
                         latestRecordedDoseDate = currentState.latestRecordedDoseDate,
                         areEntriesLoaded = currentState.areEntriesLoaded,
-                        today = snapshot.minute.toLocalDate(),
+                        today = medicationDay(snapshot.minute, group.schedule.dayBoundary),
                     ),
                 )
             }
@@ -1654,14 +1614,13 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 group = savedGroup,
                 existingEntries = medicationLogRepository.getEntries(),
                 startDate = savedGroup.schedule.since,
-                endDate = now.toLocalDate(),
+                endDate = medicationDay(now, savedGroup.schedule.dayBoundary),
                 now = now,
                 zoneId = ZoneId.systemDefault(),
             )
-            medicationLogRepository.saveBackfillEntries(entriesToSave)
             CreatePastScheduledSlotRecordsSaveState(
                 result = null,
-                savedRecordCount = entriesToSave.size,
+                savedRecordCount = medicationLogRepository.saveBackfillEntries(entriesToSave).size,
             )
         }.getOrElse {
             CreatePastScheduledSlotRecordsSaveState(
@@ -1730,7 +1689,6 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 )
                 withContext(NonCancellable) {
                     runCatching { medicationReminderScheduler.cancelReminder(uuid) }
-                    runCatching { medicationReminderSnoozeScheduler.clearSnoozesForGroup(uuid) }
                 }
             }
         }
@@ -1738,9 +1696,9 @@ class MedicationGroupEditorViewModel @Inject constructor(
 
     companion object {
         const val GROUP_ID_ARG = "groupId"
-        private const val PENDING_REPLACEMENT_GROUP_ID_KEY = "pendingReplacementGroupId"
         private const val EDITED_GROUP_ID_KEY = "editedGroupId"
         private const val DUPLICATE_SOURCE_GROUP_ID_KEY = "duplicateSourceGroupId"
+        private const val DUPLICATE_STARTS_AT_CUTOFF_KEY = "duplicateStartsAtCutoff"
     }
 }
 
@@ -1762,6 +1720,15 @@ private fun MedicationGroup.toEditorState(
         }
         .sortedBy { slot -> slot.time }
     val normalizedScheduleTimes = normalizedScheduleTimeSlots.map { slot -> slot.time }
+    // Not stored on its own: the earliest effectiveFrom is the start, when after the start
+    // date's own day start. The form's date is the first day as entered: the start's own date
+    // when the start falls on its first medication day, else (a plan that hid its past) that
+    // first day, with the start's date on the time row. The saved first day is kept beside the
+    // start, so the plan keeps its rhythm (every-N days and weeks count from it) until the start
+    // is edited, night owl turned on or off included.
+    val loadedStartAt = schedule.timeSlots
+        .minOfOrNull(MedicationGroupScheduleTime::effectiveFrom)
+        ?.takeIf { it.isAfter(medicationDayStart(schedule.since, schedule.dayBoundary)) }
     val editorMedications = medications.map { medication ->
         medication.toItemUiState()
     }
@@ -1771,7 +1738,13 @@ private fun MedicationGroup.toEditorState(
         defaultGroupName = name,
         hasResolvedInitialGroupName = true,
         scheduleType = schedule.type,
-        sinceDate = schedule.since,
+        sinceDate = loadedStartAt
+            ?.takeIf { medicationDay(it, schedule.dayBoundary) == schedule.since }
+            ?.toLocalDate()
+            ?: schedule.since,
+        scheduleStart = loadedStartAt?.let { ScheduleStart.Loaded(it, schedule.since) } ?: ScheduleStart.WholeDay,
+        medicationDayBoundary = schedule.dayBoundary,
+        originalMedicationDayBoundary = schedule.dayBoundary,
         weeklyIntervalWeeks = if (schedule.type == MedicationGroupScheduleType.WEEKLY) {
             parseScheduleInterval(schedule.interval.toString()).toString()
         } else {
@@ -1809,9 +1782,6 @@ private fun MedicationGroup.toEditorState(
         notificationsEnabled = notificationsEnabled,
         hasResolvedNotificationDefault = true,
         includePastScheduledSlots = includePastScheduledSlots,
-        isScheduleStartDateLocked = recreatedFromGroupUuid != null &&
-                (archivedAt != null || relatedEntryCount > 0),
-        recreatedFromGroupId = recreatedFromGroupUuid?.toString(),
         groupColorKey = colorKey,
         hasAssignedGroupColor = true,
         isLoadingGroupForEditing = false,
@@ -1843,55 +1813,11 @@ private fun MedicationGroup.toEditorState(
     )
 }
 
-private fun MedicationGroupEditorUiState.toUnsavedRecreatedGroupState(
-    archivedGroupId: String,
-    scheduleStartDate: LocalDate,
-    resolvedGroupName: String,
-): MedicationGroupEditorUiState {
-    return toUnsavedCopiedGroupState(
-        resolvedGroupName = resolvedGroupName,
-        defaultGroupName = resolvedGroupName,
-        colorKey = groupColorKey,
-        includePastScheduledSlots = false,
-        isScheduleStartDateLocked = true,
-        pendingReplacementGroupId = archivedGroupId,
-        duplicateSourceGroupId = null,
-        notificationsEnabled = notificationsEnabled,
-    ).copy(
-        sinceDate = scheduleStartDate,
-    )
-}
-
 private fun MedicationGroupEditorUiState.toUnsavedDuplicatedGroupState(
     resolvedGroupName: String,
     defaultGroupName: String,
     colorKey: MedicationGroupColorKey,
     scheduleStartDate: LocalDate,
-): MedicationGroupEditorUiState {
-    return toUnsavedCopiedGroupState(
-        resolvedGroupName = resolvedGroupName,
-        defaultGroupName = defaultGroupName,
-        colorKey = colorKey,
-        includePastScheduledSlots = true,
-        isScheduleStartDateLocked = false,
-        pendingReplacementGroupId = null,
-        // Remember the archived source so process death can re-derive this duplicate.
-        duplicateSourceGroupId = editingGroupId,
-        notificationsEnabled = notificationsEnabled,
-    ).copy(
-        sinceDate = scheduleStartDate,
-    )
-}
-
-private fun MedicationGroupEditorUiState.toUnsavedCopiedGroupState(
-    resolvedGroupName: String,
-    defaultGroupName: String,
-    colorKey: MedicationGroupColorKey,
-    includePastScheduledSlots: Boolean,
-    isScheduleStartDateLocked: Boolean,
-    pendingReplacementGroupId: String?,
-    duplicateSourceGroupId: String?,
-    notificationsEnabled: Boolean,
 ): MedicationGroupEditorUiState {
     val copiedMedications = medications.map { medication ->
         medication.copy(
@@ -1901,6 +1827,8 @@ private fun MedicationGroupEditorUiState.toUnsavedCopiedGroupState(
     }
     return copy(
         editingGroupId = null,
+        sinceDate = scheduleStartDate,
+        scheduleStart = ScheduleStart.Now,
         groupName = resolvedGroupName,
         defaultGroupName = defaultGroupName,
         hasResolvedInitialGroupName = true,
@@ -1928,9 +1856,9 @@ private fun MedicationGroupEditorUiState.toUnsavedCopiedGroupState(
         isFinishingAfterSave = false,
         isFinishingAfterDeleteOrArchive = false,
         isArchived = false,
-        includePastScheduledSlots = includePastScheduledSlots,
+        // Shown, so a start in the past (such as an archive cutoff) is the start saved.
+        includePastScheduledSlots = true,
         createPastScheduledSlotRecords = false,
-        isScheduleStartDateLocked = isScheduleStartDateLocked,
         saveMedicationGroupResult = null,
         relatedEntryCount = 0,
         plannedEntryCount = 0,
@@ -1947,11 +1875,9 @@ private fun MedicationGroupEditorUiState.toUnsavedCopiedGroupState(
         isArchiveConfirmationVisible = false,
         isDeleteConfirmationVisible = false,
         isDeleteRelatedEntriesConfirmationVisible = false,
-        pendingReplacementGroupId = pendingReplacementGroupId,
-        recreatedFromGroupId = pendingReplacementGroupId,
-        duplicateSourceGroupId = duplicateSourceGroupId,
+        // Remember the archived source so process death can re-derive this duplicate.
+        duplicateSourceGroupId = editingGroupId,
         archiveMedicationGroupResult = null,
-        archiveAndRecreateMedicationGroupResult = null,
         deleteRelatedEntriesResult = null,
         deleteMedicationGroupResult = null,
     )
@@ -1994,26 +1920,103 @@ internal fun editorStateWithResetWeeklyDaysOfWeek(
 internal fun editorStateWithUpdatedSinceDate(
     uiState: MedicationGroupEditorUiState,
     date: LocalDate,
-    minimumRecreatedStartDate: LocalDate? = null,
 ): MedicationGroupEditorUiState {
-    if (
-        uiState.areScheduleShapeFieldsLocked ||
-        uiState.isScheduleStartDateLocked ||
-        uiState.sinceDate == date ||
-        (
-                uiState.recreatedFromGroupId != null &&
-                        minimumRecreatedStartDate != null &&
-                        date.isBefore(minimumRecreatedStartDate)
-                )
-    ) {
+    if (uiState.areScheduleShapeFieldsLocked) {
         return uiState
     }
 
-    return if (uiState.scheduleType == MedicationGroupScheduleType.WEEKLY) {
-        editorStateWithResetWeeklyDaysOfWeek(uiState.copy(sinceDate = date))
+    // A picked date starts with the whole day: 00:00, or 04:00 when the day ends then.
+    // Re-picking the same date does too, so "Now" can widen to today's earlier doses.
+    val withDate = uiState.copy(
+        sinceDate = date,
+        scheduleStart = ScheduleStart.WholeDay,
+    )
+    return if (
+        uiState.scheduleType == MedicationGroupScheduleType.WEEKLY &&
+        uiState.sinceDate != date
+    ) {
+        editorStateWithResetWeeklyDaysOfWeek(withDate)
     } else {
-        uiState.copy(sinceDate = date)
+        withDate
     }
+}
+
+/**
+ * The draft starting now, on [today]. Unlike picking a date, it keeps weekdays the user
+ * chose, since only the start changed; untouched ones still follow the start date.
+ */
+internal fun editorStateStartingNow(
+    uiState: MedicationGroupEditorUiState,
+    today: LocalDate,
+): MedicationGroupEditorUiState {
+    val startingNow = uiState.copy(
+        sinceDate = today,
+        scheduleStart = ScheduleStart.Now,
+    )
+    return if (
+        startingNow.scheduleType == MedicationGroupScheduleType.WEEKLY &&
+        !startingNow.hasUserCustomizedWeeklyDays
+    ) {
+        editorStateWithResetWeeklyDaysOfWeek(startingNow)
+    } else {
+        startingNow
+    }
+}
+
+/**
+ * A draft starting now, on [now]'s date: one left open past midnight starts today.
+ */
+internal fun MedicationGroupEditorUiState.withStartsNowOn(now: LocalDateTime): MedicationGroupEditorUiState {
+    if (!startsNow) return this
+    val today = now.toLocalDate()
+    return if (sinceDate == today) this else editorStateStartingNow(this, today)
+}
+
+/**
+ * The moment the draft starts, from the start as the user chose it and the plan's day ending.
+ * A picked date and time is that calendar moment, whatever the day ending; a whole start date
+ * starts at its day boundary, 04:00 when the plan's day ends then.
+ */
+internal fun MedicationGroupEditorUiState.scheduleStartAt(now: LocalDateTime): LocalDateTime {
+    val dayStart = medicationDayStart(sinceDate, medicationDayBoundary)
+    return when (val start = scheduleStart) {
+        ScheduleStart.Now -> now
+        ScheduleStart.WholeDay -> dayStart
+        // Nothing before its first day's start can fall anyway.
+        is ScheduleStart.Loaded -> maxOf(start.at, medicationDayStart(start.since, medicationDayBoundary))
+        is ScheduleStart.At -> sinceDate.atTime(start.time)
+    }
+}
+
+/**
+ * The plan's first medication day, which every-N-days and every-N-weeks count from: the one its
+ * start falls on, so a night owl's 01:00 start belongs to the day before. A saved plan's loaded
+ * start keeps its saved date, whatever the day ending, so its doses stay on their days.
+ */
+internal fun MedicationGroupEditorUiState.scheduleSince(now: LocalDateTime): LocalDate =
+    (scheduleStart as? ScheduleStart.Loaded)?.since ?: medicationDay(scheduleStartAt(now), medicationDayBoundary)
+
+/**
+ * The weekdays the plan saves: the user's, or, left untouched, its first medication day's, as
+ * weekdays mean medication days everywhere else.
+ */
+internal fun MedicationGroupEditorUiState.scheduleWeekdays(now: LocalDateTime): Set<DayOfWeek> =
+    if (hasUserCustomizedWeeklyDays) weeklyDaysOfWeek else setOf(scheduleSince(now).dayOfWeek)
+
+/** The schedule this draft saves, its start resolved at [now]: the one place a start becomes the stored model. */
+internal fun MedicationGroupEditorUiState.toScheduleInput(now: LocalDateTime): MedicationGroupScheduleInput {
+    val isWeekly = scheduleType == MedicationGroupScheduleType.WEEKLY
+    val timeSlots = scheduleTimeInputsForSave(this)
+    return MedicationGroupScheduleInput(
+        type = scheduleType,
+        interval = parseScheduleInterval(if (isWeekly) weeklyIntervalWeeks else dailyIntervalDays),
+        since = scheduleSince(now),
+        weeklyDaysOfWeek = if (isWeekly) scheduleWeekdays(now) else emptySet(),
+        times = timeSlots.map(MedicationGroupScheduleTimeInput::time),
+        timeSlots = timeSlots,
+        startAt = scheduleStartAt(now),
+        dayBoundary = medicationDayBoundary,
+    )
 }
 
 internal fun hasSaveableMedicationGroupContent(
@@ -2042,7 +2045,8 @@ internal fun appendDailyTime(
     return sortDailyTimesByOriginalTime(
         dailyTimes + MedicationGroupScheduleTimeUiState(
             time = time.withSecond(0).withNano(0)
-        )
+        ),
+        MedicationDayBoundary.Midnight,
     )
 }
 
@@ -2056,7 +2060,8 @@ internal fun dailyTimesWithUpdatedTime(
             dailyTimes = dailyTimes,
             localId = localId,
             time = time,
-        )
+        ),
+        MedicationDayBoundary.Midnight,
     )
 }
 
@@ -2077,12 +2082,15 @@ private fun dailyTimesWithUpdatedTimeInCurrentOrder(
 
 internal fun sortDailyTimesByOriginalTime(
     dailyTimes: List<MedicationGroupScheduleTimeUiState>,
+    // The plan's ending for display order only. The editor state and save path keep
+    // plain clock order (Midnight), which the locked time-change check compares with.
+    boundary: MedicationDayBoundary,
 ): List<MedicationGroupScheduleTimeUiState> {
     return dailyTimes.sortedWith(
         compareBy<MedicationGroupScheduleTimeUiState> { dailyTime ->
-            dailyTime.originalTime ?: dailyTime.time
+            boundary.timeOfDayOrder(dailyTime.originalTime ?: dailyTime.time)
         }.thenBy { dailyTime ->
-            dailyTime.time
+            boundary.timeOfDayOrder(dailyTime.time)
         }.thenBy { dailyTime ->
             dailyTime.localId
         }
@@ -2187,6 +2195,100 @@ enum class MedicationGroupEditorCompletionEvent {
     DELETE_OR_ARCHIVE_COMPLETED,
 }
 
+/** Where a draft's schedule starts on its start date. */
+sealed interface ScheduleStart {
+    /** At the moment the plan is saved. */
+    data object Now : ScheduleStart
+
+    /** With the whole start date, from its day boundary on. */
+    data object WholeDay : ScheduleStart
+
+    /** At a picked time of the start date: a plain calendar date and time, night owl or not. */
+    data class At(val time: LocalTime) : ScheduleStart
+
+    /**
+     * The saved plan's start [at] (the form's date is its date) and its saved first day [since],
+     * kept until the start is edited. A day ending turned so that [since]'s day starts after [at]
+     * moves the start up to that day start.
+     */
+    data class Loaded(val at: LocalDateTime, val since: LocalDate) : ScheduleStart
+}
+
+// What the user edits in a plan, without the ids and loaded objects that change under them,
+// such as a slot's medicine refreshed as its stock moves.
+internal data class MedicationGroupEditedDraft(
+    val groupName: String,
+    val groupColorKey: MedicationGroupColorKey,
+    val scheduleType: MedicationGroupScheduleType,
+    // Null while the clock keeps it: a plan starting now starts today, and its weekdays left on
+    // the start date's follow it, both moving on past the day's end untouched.
+    val sinceDate: LocalDate?,
+    // The moment it starts, however the form holds it (a whole day, a picked time, a loaded
+    // start), so a start picked back onto the loaded moment is no edit. Null starting now, which
+    // moves with the clock.
+    val startAt: LocalDateTime?,
+    val medicationDayBoundary: MedicationDayBoundary,
+    // The other schedule type's fields are null: the plan saves only its own type's.
+    val weeklyIntervalWeeks: String?,
+    val weeklyDaysOfWeek: Set<DayOfWeek>?,
+    val weeklyTime: LocalTime?,
+    val dailyIntervalDays: String?,
+    val dailyTimes: List<LocalTime>?,
+    val notificationsEnabled: Boolean,
+    val medications: List<MedicationGroupEditedSlot>,
+    val includePastScheduledSlots: Boolean,
+    val createPastScheduledSlotRecords: Boolean,
+    val weekdaysFollowStart: Boolean,
+)
+
+internal data class MedicationGroupEditedSlot(
+    val medicineUuid: UUID?,
+    val applicationType: MedicationApplicationType,
+    val doseInstruction: DoseInstruction,
+    val count: Int,
+)
+
+// What the saved plan would be, not how the form got there: the weekday flag stays set after a
+// chip is turned back, and a start date picked and picked back resets it, neither of which the
+// saved plan sees. [weekdaysFollowStart] is the baseline's: a new plan's untouched weekdays move
+// with the start date as the clock moves it, so a draft starting now on its start date's weekday
+// matches them; a copied plan's weekdays stay put, so the draft's are compared as they are.
+internal fun MedicationGroupEditorUiState.toEditedDraft(
+    weekdaysFollowStart: Boolean = startsNow && !hasUserCustomizedWeeklyDays,
+): MedicationGroupEditedDraft {
+    val isWeekly = scheduleType == MedicationGroupScheduleType.WEEKLY
+    val isDaily = scheduleType == MedicationGroupScheduleType.DAILY
+    return MedicationGroupEditedDraft(
+        groupName = groupName.trim(),
+        groupColorKey = groupColorKey,
+        scheduleType = scheduleType,
+        // The first day it saves, which a start re-picked on the same moment can still change.
+        sinceDate = if (startsNow) null else scheduleSince(LocalDateTime.MIN),
+        // Only a "Now" start reads the time it is given.
+        startAt = if (startsNow) null else scheduleStartAt(now = LocalDateTime.MIN),
+        medicationDayBoundary = medicationDayBoundary,
+        weeklyIntervalWeeks = weeklyIntervalWeeks.takeIf { isWeekly },
+        // The weekdays it saves; a "Now" draft's untouched ones move with the clock, as its start does.
+        weeklyDaysOfWeek = (if (startsNow) weeklyDaysOfWeek.takeIf { hasUserCustomizedWeeklyDays } else scheduleWeekdays(LocalDateTime.MIN))
+            ?.takeIf { days -> isWeekly && !(weekdaysFollowStart && startsNow && days == setOf(sinceDate.dayOfWeek)) },
+        weeklyTime = weeklyTime.takeIf { isWeekly },
+        dailyIntervalDays = dailyIntervalDays.takeIf { isDaily },
+        dailyTimes = dailyTimes.map { time -> time.time }.takeIf { isDaily },
+        notificationsEnabled = notificationsEnabled,
+        medications = medications.map { slot ->
+            MedicationGroupEditedSlot(
+                medicineUuid = slot.medicineUuid,
+                applicationType = slot.applicationType,
+                doseInstruction = slot.doseInstruction,
+                count = slot.count,
+            )
+        },
+        includePastScheduledSlots = includePastScheduledSlots,
+        createPastScheduledSlotRecords = createPastScheduledSlotRecords,
+        weekdaysFollowStart = weekdaysFollowStart,
+    )
+}
+
 data class MedicationGroupEditorUiState(
     val editingGroupId: String? = null,
     val groupName: String = "",
@@ -2196,6 +2298,9 @@ data class MedicationGroupEditorUiState(
     val hasAssignedGroupColor: Boolean = false,
     val scheduleType: MedicationGroupScheduleType = MedicationGroupScheduleType.DAILY,
     val sinceDate: LocalDate = LocalDate.now(),
+    val scheduleStart: ScheduleStart = ScheduleStart.WholeDay,
+    // This plan's own day ending (night owl). New plans end at midnight.
+    val medicationDayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
     val weeklyIntervalWeeks: String = "1",
     val weeklyDaysOfWeek: Set<DayOfWeek> = setOf(LocalDate.now().dayOfWeek),
     val hasUserCustomizedWeeklyDays: Boolean = false,
@@ -2218,9 +2323,10 @@ data class MedicationGroupEditorUiState(
     val isSaving: Boolean = false,
     val isDeleting: Boolean = false,
     val isArchiving: Boolean = false,
-    val isRecreatingAfterArchive: Boolean = false,
     val isDeletingRelatedEntries: Boolean = false,
     val isLoadingGroupForEditing: Boolean = false,
+    // The plan couldn't be read: still loading, and the screen offers to try again.
+    val isGroupLoadFailed: Boolean = false,
     val isSaved: Boolean = false,
     val isDeleted: Boolean = false,
     val isFinishingAfterSave: Boolean = false,
@@ -2229,7 +2335,6 @@ data class MedicationGroupEditorUiState(
     val includePastScheduledSlots: Boolean = true,
     val createPastScheduledSlotRecords: Boolean = false,
     val createPastScheduledSlotRecordsEnabledAt: LocalDateTime? = null,
-    val isScheduleStartDateLocked: Boolean = false,
     val saveMedicationGroupResult: SaveMedicationGroupResult? = null,
     val createPastScheduledSlotRecordsResult: CreatePastScheduledSlotRecordsResult? = null,
     val createdPastScheduledSlotRecordCount: Int? = null,
@@ -2242,6 +2347,8 @@ data class MedicationGroupEditorUiState(
     val scheduleTimeOrderError: Boolean = false,
     val originalScheduleType: MedicationGroupScheduleType? = null,
     val originalSinceDate: LocalDate? = null,
+    // The saved plan's ending, which archiving uses. An unsaved toggle doesn't change it.
+    val originalMedicationDayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
     val originalWeeklyIntervalWeeks: String = "1",
     val originalWeeklyDaysOfWeek: Set<DayOfWeek> = emptySet(),
     val originalWeeklyTime: LocalTime = LocalTime.of(9, 0),
@@ -2251,13 +2358,12 @@ data class MedicationGroupEditorUiState(
     val isArchiveConfirmationVisible: Boolean = false,
     val isDeleteConfirmationVisible: Boolean = false,
     val isDeleteRelatedEntriesConfirmationVisible: Boolean = false,
-    val pendingReplacementGroupId: String? = null,
-    val recreatedFromGroupId: String? = null,
     // Set on an unsaved duplicate-of-archived draft: the archived source's id, persisted
     // so process death can re-derive the duplicate instead of reloading the source.
     val duplicateSourceGroupId: String? = null,
+    // That draft is the archive shortcut's copy, starting at the archive cutoff.
+    val duplicateStartsAtCutoff: Boolean = false,
     val archiveMedicationGroupResult: ArchiveMedicationGroupResult? = null,
-    val archiveAndRecreateMedicationGroupResult: ArchiveAndRecreateMedicationGroupResult? = null,
     val deleteRelatedEntriesResult: DeleteRelatedEntriesResult? = null,
     val deleteMedicationGroupResult: DeleteMedicationGroupResult? = null,
     // Set by duplicateArchivedGroup() to the count of archived-medicine slots
@@ -2268,8 +2374,16 @@ data class MedicationGroupEditorUiState(
     val duplicateArchivedGroupSkippedCount: Int? = null,
     val scrollToTopRequestVersion: Int = 0,
 ) {
+    val startsNow: Boolean
+        get() = scheduleStart == ScheduleStart.Now
+
     val isEditing: Boolean
         get() = editingGroupId != null
+
+    // Loaded, and the defaults filled in after it (a new plan's color and notifications), so
+    // what's in the form from here on is what the user would lose.
+    val hasSettledForEditing: Boolean
+        get() = !isLoadingGroupForEditing && hasAssignedGroupColor && hasResolvedNotificationDefault
 
     val isLocked: Boolean
         get() = isEditing && !isArchived && plannedEntryCount > 0
@@ -2280,14 +2394,20 @@ data class MedicationGroupEditorUiState(
     val areMedicationsLocked: Boolean
         get() = isLocked || isArchived
 
+    val canEditScheduleStart: Boolean
+        get() = !areScheduleShapeFieldsLocked
+
+    // Locked once the plan has any record or is archived, as saveRefusal enforces.
+    // Changing it then means archiving it and saving a copy.
+    val canEditDayBoundary: Boolean
+        get() = !isArchived && (!isEditing || (areEntriesLoaded && relatedEntryCount == 0))
+
     val canEditBackfillOption: Boolean
         get() = !isArchived &&
-                pendingReplacementGroupId == null &&
                 (
                         !isEditing ||
                                 (
-                                        recreatedFromGroupId == null &&
-                                                relatedEntryCount == 0 &&
+                                        relatedEntryCount == 0 &&
                                                 plannedEntryCount == 0
                                         )
                         )
@@ -2349,7 +2469,6 @@ internal fun shouldFreezeMedicationGroupEditorRecordPresentation(
             uiState.isDeleted ||
             uiState.isFinishingAfterDeleteOrArchive ||
             uiState.isArchiving ||
-            uiState.isRecreatingAfterArchive ||
             uiState.isDeletingRelatedEntries
 }
 
@@ -2359,6 +2478,21 @@ enum class CreatePastScheduledSlotRecordsResult {
 
 enum class SaveMedicationGroupResult {
     FAILURE,
+
+    /** Refused because the change would take the plan's records off their slots or medications. */
+    LOCKED_BY_RECORDS,
+
+    /** Refused because a retime would move a logged dose to before the plan's start. */
+    LOGGED_DOSE_BEFORE_START,
+
+    /** Refused because the plan was deleted while being edited. */
+    GROUP_DELETED,
+}
+
+internal fun SaveRefusal.toSaveResult(): SaveMedicationGroupResult = when (this) {
+    SaveRefusal.GROUP_DELETED -> SaveMedicationGroupResult.GROUP_DELETED
+    SaveRefusal.LOCKED_BY_RECORDS -> SaveMedicationGroupResult.LOCKED_BY_RECORDS
+    SaveRefusal.LOGGED_DOSE_BEFORE_START -> SaveMedicationGroupResult.LOGGED_DOSE_BEFORE_START
 }
 
 enum class DeleteRelatedEntriesResult {
@@ -2378,19 +2512,6 @@ enum class ArchiveMedicationGroupResult {
      * future planned slots that haven't been resolved. Surfaced as a distinct
      * outcome so the UI can guide the user toward the recovery action instead
      * of showing a generic failure toast.
-     */
-    BLOCKED_BY_FUTURE_PLANNED_SLOTS,
-}
-
-enum class ArchiveAndRecreateMedicationGroupResult {
-    SUCCESS,
-    FAILURE,
-
-    /**
-     * The repository rejected the archive step because there are still current or
-     * future planned slots that haven't been resolved. Mirrors
-     * [ArchiveMedicationGroupResult.BLOCKED_BY_FUTURE_PLANNED_SLOTS] so the UI can
-     * guide the user to the recovery action instead of showing a generic toast.
      */
     BLOCKED_BY_FUTURE_PLANNED_SLOTS,
 }
@@ -2465,12 +2586,14 @@ internal data class MedicationGroupEntryCounts(
     val currentOrFuturePlannedSlotCount: Int,
     val latestRecordedDoseDate: LocalDate?,
     val areEntriesLoaded: Boolean,
+    val plannedRecords: List<MedicationGroupSlotKey> = emptyList(),
 )
 
 internal fun entryCountsForGroup(
     entries: List<MedicationLogEntry>,
     groupId: String?,
     currentMinute: LocalDateTime = LocalDateTime.now().withSecond(0).withNano(0),
+    boundary: MedicationDayBoundary,
     zoneId: ZoneId = ZoneId.systemDefault(),
     areEntriesLoaded: Boolean = true,
 ): MedicationGroupEntryCounts {
@@ -2496,9 +2619,14 @@ internal fun entryCountsForGroup(
             .toSet()
             .size,
         latestRecordedDoseDate = relatedEntries.maxOfOrNull { entry ->
-            entry.planCalendarDate(zoneId)
+            entry.planCalendarDate(boundary, zoneId)
         },
         areEntriesLoaded = areEntriesLoaded,
+        plannedRecords = relatedEntries.mapNotNull { entry ->
+            entry.scheduledFor?.let { scheduledFor ->
+                MedicationGroupSlotKey(entry.scheduleTimeUuid, scheduledFor)
+            }
+        },
     )
 }
 
@@ -2515,10 +2643,10 @@ private fun LocalDate?.isOutsideArchiveWindow(
 
 // Shared by the ViewModel archive guards and the dialog confirm button so both
 // agree on what counts as a valid archive-date selection. The "Now" default
-// (null) only needs the window loaded — a not-yet-started plan whose window is
-// loaded but has no selectable backdate (min > today) can still be archived as
-// of now. An explicitly picked date additionally needs a selectable window and
-// must fall inside [min, max].
+// (null) only needs the window loaded — a plan whose window is loaded but has
+// no selectable backdate (min > yesterday: it starts today or later, or has a
+// record today) can still be archived as of now. An explicitly picked date
+// additionally needs a selectable window and must fall inside [min, max].
 internal fun isArchiveDateSelectionInvalid(
     archivedThroughDate: LocalDate?,
     window: ArchiveDateWindowUiState,
@@ -2537,9 +2665,13 @@ internal fun resolveArchiveDateWindow(
     areEntriesLoaded: Boolean,
     today: LocalDate,
 ): ArchiveDateWindowUiState {
+    // Through yesterday at the latest: archived through today, the plan would stop
+    // reminding now but still own tonight's slots, so they'd fall through. "Now"
+    // covers today.
+    val maxDate = today.minusDays(1)
     if (!areEntriesLoaded || scheduleSince == null) {
         return ArchiveDateWindowUiState(
-            maxDate = today,
+            maxDate = maxDate,
             isLoaded = false,
             isSelectable = false,
         )
@@ -2547,16 +2679,17 @@ internal fun resolveArchiveDateWindow(
     val minDate = maxOf(scheduleSince, latestRecordedDoseDate ?: scheduleSince)
     return ArchiveDateWindowUiState(
         minDate = minDate,
-        maxDate = today,
+        maxDate = maxDate,
         isLoaded = true,
-        isSelectable = !minDate.isAfter(today),
+        isSelectable = !minDate.isAfter(maxDate),
     )
 }
 
 internal fun relatedEntryCountForGroup(
     entries: List<MedicationLogEntry>,
     groupId: String?,
-): Int = entryCountsForGroup(entries, groupId).relatedEntryCount
+    boundary: MedicationDayBoundary,
+): Int = entryCountsForGroup(entries, groupId, boundary = boundary).relatedEntryCount
 
 internal fun scheduleTimeInputsForSave(
     uiState: MedicationGroupEditorUiState,

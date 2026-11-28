@@ -4,10 +4,16 @@ import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.backup.BackupCrypto
 import com.mkx.hrttracker.data.backup.BackupExportService
+import com.mkx.hrttracker.data.backup.BackupExportedFile
 import com.mkx.hrttracker.data.backup.BackupKeyStore
 import com.mkx.hrttracker.data.backup.BackupKeyUnreadableException
+import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
 import com.mkx.hrttracker.data.backup.BackupRestoreService
 import com.mkx.hrttracker.data.backup.IncompatibleBackupFileException
 import com.mkx.hrttracker.data.backup.KeyringCrypto
@@ -39,17 +45,22 @@ import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -64,6 +75,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -89,6 +101,7 @@ class BackupSettingsViewModelTest {
         Dispatchers.setMain(dispatcher)
         every { applicationContext.contentResolver } returns contentResolver
         every { backupKeyStore.keyState } returns MutableStateFlow(null)
+        coEvery { backupExportService.discardAbandonedPreparedBackups() } just Runs
         coEvery { backupRestoreService.peekRestoreKeyring(any()) } returns null
         every { appLockSecurityManager.isScreenLockMissing() } returns false
         every { appLockSecurityManager.availabilityErrorMessageRes() } returns null
@@ -148,18 +161,6 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
 
         assertNull(viewModel.uiState.value.pendingPreparedBackupExport)
-    }
-
-    @Test
-    fun validateBackupFile_delegatesToBackupRestoreService() = runTest {
-        val viewModel = createViewModel()
-        advanceUntilIdle()
-        val uri: Uri = mockk()
-        coEvery { backupRestoreService.validateBackupFile(uri) } just Runs
-
-        viewModel.validateBackupFile(uri)
-
-        coVerify(exactly = 1) { backupRestoreService.validateBackupFile(uri) }
     }
 
     @Test
@@ -268,6 +269,7 @@ class BackupSettingsViewModelTest {
         } coAnswers {
             restoreStarted.complete(Unit)
             allowRestoreToFinish.await()
+            BackupRestoreOutcome.RESTORED
         }
 
         viewModel.setPendingRestoreRequest(
@@ -292,6 +294,177 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun requestBackupRestore_reportsRestoredDataWhenOnlyAFollowUpFailed() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        coEvery {
+            backupRestoreService.restoreBackupBytes(any(), "password")
+        } returns BackupRestoreOutcome.FOLLOW_UP_FAILED
+        viewModel.setPendingRestoreRequest(
+            fileUri = mockk(),
+            displayName = "backup.json",
+            encryptedBytes = byteArrayOf(1),
+        )
+        advanceUntilIdle()
+
+        viewModel.requestBackupRestore("password")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(BackupRestoreEvent.FollowUpFailed),
+            viewModel.backupRestoreEvents.replayCache,
+        )
+    }
+
+    @Test
+    fun requestBackupRestore_reportsACancellationExceptionThatIsNotACancelAsAFailure() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val failure = CancellationException("datastore scope")
+        coEvery { backupRestoreService.restoreBackupBytes(any(), "password") } throws failure
+        viewModel.setPendingRestoreRequest(
+            fileUri = mockk(),
+            displayName = "backup.json",
+            encryptedBytes = byteArrayOf(1),
+        )
+        advanceUntilIdle()
+
+        viewModel.requestBackupRestore("password")
+        advanceUntilIdle()
+
+        // viewModelScope is still active, so the dialog closes with a message, not silently.
+        val event = viewModel.backupRestoreEvents.replayCache.single() as BackupRestoreEvent.Failure
+        assertSame(failure, event.error)
+        assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
+    }
+
+    @Test
+    fun backupToFile_cancelledReportsNoFailure() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        stubStoredKey()
+        val prepareStarted = CompletableDeferred<Unit>()
+        coEvery { backupExportService.prepareBackupExport(any(), any(), any()) } coAnswers {
+            prepareStarted.complete(Unit)
+            awaitCancellation()
+        }
+
+        viewModel.onBackupToFileClick()
+        advanceUntilIdle()
+        assertTrue("the export runs in the ViewModel", prepareStarted.isCompleted)
+        // The ViewModel is cleared mid-export: its activity finished.
+        viewModel.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        assertEquals(
+            "events of a cancelled export",
+            emptyList<BackupExportEvent>(),
+            viewModel.backupExportEvents.replayCache,
+        )
+    }
+
+    @Test
+    fun backupToFile_aRepeatTapStartsNoSecondExport() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        stubStoredKey()
+        val finishPreparing = CompletableDeferred<Unit>()
+        coEvery { backupExportService.prepareBackupExport(any(), any(), any()) } coAnswers {
+            finishPreparing.await()
+            preparedBackupExport
+        }
+
+        // A second tap before the next frame: the row still looks idle.
+        viewModel.onBackupToFileClick()
+        viewModel.onBackupToFileClick()
+        advanceUntilIdle()
+        finishPreparing.complete(Unit)
+        advanceUntilIdle()
+        // Prepared and waiting for the folder picker: still no second export.
+        viewModel.onBackupToFileClick()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { backupExportService.prepareBackupExport(any(), any(), any()) }
+    }
+
+    @Test
+    fun onBackupDirectoryChosen_writesThePreparedBackupAndReportsItsName() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val directoryUri: Uri = mockk()
+        stubStoredKey()
+        stubPrepare()
+        coEvery {
+            backupExportService.exportPreparedBackup(directoryUri, preparedBackupExport)
+        } returns BackupExportedFile(displayName = preparedBackupExport.displayName, uri = mockk())
+        viewModel.onBackupToFileClick()
+        advanceUntilIdle()
+        viewModel.consumeBackupExportEvent()
+
+        viewModel.onBackupDirectoryChosen(directoryUri)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(BackupExportEvent.Success(preparedBackupExport.displayName)),
+            viewModel.backupExportEvents.replayCache,
+        )
+        assertNull(viewModel.uiState.value.pendingPreparedBackupExport)
+        assertFalse(viewModel.uiState.value.isBackupExportInProgress)
+    }
+
+    @Test
+    fun backupToFile_aFolderPickerThatFailsToOpenDiscardsTheExport() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        stubStoredKey()
+        stubPrepare()
+        coEvery { backupExportService.discardPreparedBackup(preparedBackupExport) } returns true
+        // The screen answers at once: the folder picker failed to open, so it hands the
+        // prepared backup back.
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.backupExportEvents.collect { event ->
+                if (event == BackupExportEvent.ChooseDirectory) {
+                    viewModel.onBackupDirectoryChosen(null)
+                }
+            }
+        }
+
+        viewModel.onBackupToFileClick()
+        advanceUntilIdle()
+
+        assertNull(
+            "the prepared export the picker never got",
+            viewModel.uiState.value.pendingPreparedBackupExport,
+        )
+        coVerify(exactly = 1) { backupExportService.discardPreparedBackup(preparedBackupExport) }
+    }
+
+    @Test
+    fun onCleared_discardsAPreparedExportThePickerNeverAnswered() = runTest {
+        val tempFile = File.createTempFile("prepared-backup-", ".tmp").apply { deleteOnExit() }
+        stubStoredKey()
+        coEvery { backupExportService.prepareBackupExport(any(), any(), any()) } returns
+                preparedBackupExport.copy(tempFilePath = tempFile.absolutePath)
+        val store = ViewModelStore()
+        val viewModel = ViewModelProvider(
+            store,
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    createViewModel() as T
+            },
+        )[BackupSettingsViewModel::class.java]
+        advanceUntilIdle()
+        viewModel.onBackupToFileClick()
+        advanceUntilIdle()
+
+        // The activity finishes while the folder picker is open.
+        store.clear()
+
+        assertFalse("the prepared backup no screen can finish", tempFile.exists())
+    }
+
+    @Test
     fun backupToFile_atKey_preparesWithStoredKeyAndShowsNoDialog() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
@@ -300,10 +473,10 @@ class BackupSettingsViewModelTest {
         coEvery { backupKeyStore.keyringJson() } returns "keyring"
         val prepareCalls = stubPrepare()
 
-        val result = viewModel.onBackupToFileClick()
+        viewModel.onBackupToFileClick()
         advanceUntilIdle()
 
-        assertSame(preparedBackupExport, result)
+        assertEquals(listOf(BackupExportEvent.ChooseDirectory), viewModel.backupExportEvents.replayCache)
         assertArrayEquals(ByteArray(32) { 7 }, prepareCalls.single().first)
         assertEquals("keyring", prepareCalls.single().second)
         assertArrayEquals(ByteArray(32), mk)
@@ -329,10 +502,10 @@ class BackupSettingsViewModelTest {
 
         val setup = startKeySetup(viewModel)
         assertEquals(setup.recoveryKey, RecoveryKey.parse(setup.recoveryKey))
-        val result = viewModel.confirmKeySetup()
-        advanceUntilIdle()
+        viewModel.confirmKeySetup()
+        awaitExportIdle(viewModel)
 
-        assertSame(preparedBackupExport, result)
+        assertEquals(listOf(BackupExportEvent.ChooseDirectory), viewModel.backupExportEvents.replayCache)
         coVerify(exactly = 1) { backupKeyStore.install(any(), setup.recoveryKey, any()) }
         val keyring = keyringCrypto.decode(installedKeyring)
         assertEquals(keyringCrypto.mkCheck(installedMk), keyring.mkCheck)
@@ -353,15 +526,16 @@ class BackupSettingsViewModelTest {
         startKeySetup(viewModel)
         val mk = checkNotNull(viewModel.keySetupMasterKey)
 
-        val error = runCatching { viewModel.confirmKeySetup() }.exceptionOrNull()
-        advanceUntilIdle()
+        viewModel.confirmKeySetup()
+        awaitExportIdle(viewModel)
 
-        assertTrue(error is IOException)
+        assertEquals(listOf(BackupExportEvent.Failure), viewModel.backupExportEvents.replayCache)
         assertNull(viewModel.uiState.value.keySetup)
         assertArrayEquals(ByteArray(32), mk)
         assertFalse(viewModel.uiState.value.isBackupExportInProgress)
         // A second confirm has no setup left to install.
-        assertNull(viewModel.confirmKeySetup())
+        viewModel.confirmKeySetup()
+        advanceUntilIdle()
         coVerify(exactly = 1) { backupKeyStore.install(any(), any(), any()) }
         coVerify(exactly = 0) { backupExportService.prepareBackupExport(any(), any(), any()) }
     }
@@ -380,8 +554,9 @@ class BackupSettingsViewModelTest {
             installedKeyring = thirdArg()
         }
         startKeySetup(viewModel)
-        assertNull(viewModel.confirmKeySetup())
-        advanceUntilIdle()
+        viewModel.confirmKeySetup()
+        awaitExportIdle(viewModel)
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
         assertTrue(viewModel.uiState.value.encryptionKey.isPasskeyOfferShown)
         assertNull(viewModel.uiState.value.keySetup)
         assertNull(viewModel.uiState.value.pendingPreparedBackupExport)
@@ -406,10 +581,10 @@ class BackupSettingsViewModelTest {
         val written = stubReplaceKeyring()
         coEvery { backupKeyStore.keyringJson() } answers { written.lastOrNull() ?: keyringJson }
 
-        val result = viewModel.acceptPasskeyOffer(activity)
+        viewModel.acceptPasskeyOffer(activity)
         advanceUntilIdle()
 
-        assertSame(preparedBackupExport, result)
+        assertEquals(listOf(BackupExportEvent.ChooseDirectory), viewModel.backupExportEvents.replayCache)
         assertArrayEquals(mk, addedWith)
         val original = keyringCrypto.decode(keyringJson)
         assertEquals(original.slots + added, keyringCrypto.decode(written.single()).slots)
@@ -428,15 +603,18 @@ class BackupSettingsViewModelTest {
         val prepareCalls = stubPrepare()
         val (mk, keyringJson) = installWithOffer(viewModel, prepareCalls)
 
-        assertSame(preparedBackupExport, viewModel.declinePasskeyOffer())
+        viewModel.declinePasskeyOffer()
         advanceUntilIdle()
+        assertEquals(listOf(BackupExportEvent.ChooseDirectory), viewModel.backupExportEvents.replayCache)
 
         assertArrayEquals(mk, prepareCalls.single().first)
         assertEquals(keyringJson, prepareCalls.single().second)
         assertFalse(viewModel.uiState.value.encryptionKey.isPasskeyOfferShown)
         coVerify(exactly = 0) { passkeySlots.add(any(), any()) }
         // The offer is gone: a second tap does nothing.
-        assertNull(viewModel.declinePasskeyOffer())
+        viewModel.declinePasskeyOffer()
+        advanceUntilIdle()
+        assertEquals(1, prepareCalls.size)
     }
 
     @Test
@@ -453,8 +631,9 @@ class BackupSettingsViewModelTest {
             val (mk, keyringJson) = installWithOffer(viewModel, prepareCalls)
             coEvery { passkeySlots.add(any(), any()) } throws error
 
-            assertSame(preparedBackupExport, viewModel.acceptPasskeyOffer(activity))
+            viewModel.acceptPasskeyOffer(activity)
             advanceUntilIdle()
+            assertEquals(listOf(BackupExportEvent.ChooseDirectory), viewModel.backupExportEvents.replayCache)
 
             assertEquals(messageRes, viewModel.uiState.value.encryptionKey.messageRes)
             assertFalse(viewModel.uiState.value.encryptionKey.isPasskeyOfferShown)
@@ -489,10 +668,11 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         coEvery { backupKeyStore.masterKey() } throws BackupKeyUnreadableException(IOException("Keystore"))
 
-        assertNull(viewModel.onBackupToFileClick())
+        viewModel.onBackupToFileClick()
         advanceUntilIdle()
 
         assertNotNull(viewModel.uiState.value.keySetup)
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
         coVerify(exactly = 0) { backupExportService.prepareBackupExport(any(), any(), any()) }
     }
 
@@ -503,10 +683,10 @@ class BackupSettingsViewModelTest {
         // A plain file error out of masterKey() is not the Keystore case.
         coEvery { backupKeyStore.masterKey() } throws IOException("keyring.json")
 
-        val error = runCatching { viewModel.onBackupToFileClick() }.exceptionOrNull()
+        viewModel.onBackupToFileClick()
         advanceUntilIdle()
 
-        assertTrue(error is IOException)
+        assertEquals(listOf(BackupExportEvent.Failure), viewModel.backupExportEvents.replayCache)
         assertNull(viewModel.uiState.value.keySetup)
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
     }
@@ -518,10 +698,10 @@ class BackupSettingsViewModelTest {
         coEvery { backupKeyStore.masterKey() } returns ByteArray(32)
         coEvery { backupKeyStore.keyringJson() } throws IOException("keyring.json")
 
-        val error = runCatching { viewModel.onBackupToFileClick() }.exceptionOrNull()
+        viewModel.onBackupToFileClick()
         advanceUntilIdle()
 
-        assertTrue(error is IOException)
+        assertEquals(listOf(BackupExportEvent.Failure), viewModel.backupExportEvents.replayCache)
 
         assertNull(viewModel.uiState.value.keySetup)
         coVerify(exactly = 0) { backupExportService.prepareBackupExport(any(), any(), any()) }
@@ -852,7 +1032,7 @@ class BackupSettingsViewModelTest {
         val heldMk = checkNotNull(viewModel.keySetupMasterKey)
         // Flow A's confirm doesn't take a Replace setup.
         every { passkeySlots.canOffer() } returns true
-        assertNull(viewModel.confirmKeySetup())
+        viewModel.confirmKeySetup()
 
         viewModel.confirmReplaceKey()
         advanceUntilIdle()
@@ -875,7 +1055,9 @@ class BackupSettingsViewModelTest {
         coEvery { backupKeyStore.keyringJson() } answers { installedKeyring }
         val prepareCalls = stubPrepare()
         viewModel.dismissNewKeyActive()
-        assertSame(preparedBackupExport, viewModel.onBackupToFileClick())
+        viewModel.onBackupToFileClick()
+        advanceUntilIdle()
+        assertEquals(listOf(BackupExportEvent.ChooseDirectory), viewModel.backupExportEvents.replayCache)
         assertArrayEquals(mk, prepareCalls.single().first)
         assertEquals(installedKeyring, prepareCalls.single().second)
     }
@@ -1493,6 +1675,7 @@ class BackupSettingsViewModelTest {
         val calls = mutableListOf<ByteArray>()
         coEvery { backupRestoreService.restoreBackupBytes(any(), any<ByteArray>()) } coAnswers {
             calls += secondArg<ByteArray>().copyOf()
+            BackupRestoreOutcome.RESTORED
         }
         return calls
     }
@@ -1543,9 +1726,22 @@ class BackupSettingsViewModelTest {
         return calls
     }
 
+    // Key setup's keyring (Argon2id) is built on Dispatchers.Default: wait for the export to settle.
+    private suspend fun TestScope.awaitExportIdle(viewModel: BackupSettingsViewModel) {
+        runCurrent()
+        viewModel.uiState.first { !it.isBackupExportInProgress }
+        advanceUntilIdle()
+    }
+
+    // Flow B: a key on this phone.
+    private fun stubStoredKey() {
+        coEvery { backupKeyStore.masterKey() } answers { ByteArray(32) { 7 } }
+        coEvery { backupKeyStore.keyringJson() } returns "keyring"
+    }
+
     private suspend fun TestScope.startKeySetup(viewModel: BackupSettingsViewModel): BackupKeySetupUiState {
         coEvery { backupKeyStore.masterKey() } returns null
-        assertNull(viewModel.onBackupToFileClick())
+        viewModel.onBackupToFileClick()
         advanceUntilIdle()
         return checkNotNull(viewModel.uiState.value.keySetup)
     }

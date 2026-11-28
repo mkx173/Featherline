@@ -55,6 +55,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.model.medication.MedicationDayTimeRange
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
@@ -482,6 +483,11 @@ internal fun anchorWidgetPreviewSizeDp(context: Context, appWidgetId: Int): DpSi
         ?.let { currentWidgetSizeDp(context, it, fallback = ANCHOR_WIDGET_PREVIEW_SIZE) }
         ?: ANCHOR_WIDGET_PREVIEW_SIZE
 
+// The snapshot holds no boundary, but only the day ending at 04:00 puts Morning doses in Coming up.
+private fun WidgetDoseRow.isNextMorning(): Boolean =
+    contextChip == WidgetDoseChip.COMING_UP &&
+        MedicationDayTimeRange.of(scheduledAt.toLocalTime()) == MedicationDayTimeRange.MORNING
+
 // ── Group-aware row collapsing ────────────────────────────────────────────────
 
 // Aggregates several per-medication rows that belong to the same group + scheduled slot
@@ -719,8 +725,8 @@ private fun MediumWidgetContent(snapshot: WidgetSnapshotRecord?) {
         val manualCount = record.manualCount
         // A day whose only rows are manual records still reads as "nothing scheduled" for
         // the bottom panel — the manual activity surfaces in the top count instead, so the
-        // bottom matches a plan-less day. Scheduled last-night carry-overs and tonight's
-        // coming-up entries are not manual records, so they keep this false.
+        // bottom matches a plan-less day. Tonight's coming-up entries keep this false;
+        // last-night carry-overs don't count (an unaddressed one drives activeRow instead).
         val nothingScheduledToday = mediumNothingScheduledToday(record.doseRows)
 
         // Treat LOGGED_OUT_OF_WINDOW as addressed for activeRow/all-done: the slot has an
@@ -901,10 +907,10 @@ private fun MediumWidgetContent(snapshot: WidgetSnapshotRecord?) {
                 Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
                     SectionHeader(
                         text = context.getString(
-                            if (activeRow.status == WidgetDoseStatus.OVERDUE) {
-                                R.string.plan_schedule_entry_past_due
-                            } else {
-                                R.string.widget_upcoming
+                            when {
+                                activeRow.status == WidgetDoseStatus.OVERDUE -> R.string.plan_schedule_entry_past_due
+                                activeRow.isNextMorning() -> R.string.widget_this_morning
+                                else -> R.string.widget_upcoming
                             }
                         ),
                         topPadding = 0.dp
@@ -915,6 +921,7 @@ private fun MediumWidgetContent(snapshot: WidgetSnapshotRecord?) {
                             .fillMaxWidth()
                             .height((64f * scale).dp),
                         color = colors.widgetContainer,
+                        alpha = colors.widgetContainerAlpha,
                         shape = WidgetRoundedShape.Card,
                         contentModifier = GlanceModifier
                             .padding(horizontal = (16f * scale).dp)
@@ -969,18 +976,13 @@ private fun MediumWidgetContent(snapshot: WidgetSnapshotRecord?) {
                         horizontalAlignment = Alignment.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (activeRow.isFromArchivedGroup) {
-                            Image(
-                                provider = ImageProvider(R.drawable.ic_archive),
-                                contentDescription = context.getString(R.string.archived_group_record_indicator),
-                                modifier = GlanceModifier.size((22f * scale).dp),
-                                colorFilter = ColorFilter.tint(colors.onSurfaceVariant),
-                            )
-                            Spacer(GlanceModifier.width(8.dp))
-                        }
                         val showTrailingText = activeRow.trailingText != null &&
                                 !(record.hideMedicationDetails && activeRow.isManualRecord)
                         if (showTrailingText) {
+                            WidgetPastMidnightIcon(
+                                visible = activeRow.isPastMidnight && !activeRow.isManualRecord,
+                                sizeDp = 18f * scale,
+                            )
                             Text(
                                 text = activeRow.trailingText,
                                 style = TextStyle(
@@ -1133,7 +1135,13 @@ private fun LargeWidgetContent(snapshot: WidgetSnapshotRecord?) {
                 todayRows.forEach { add(WidgetListItem.Row(it)) }
             }
             if (comingUpRows.isNotEmpty()) {
-                add(WidgetListItem.Header(context.getString(R.string.widget_tonight)))
+                add(
+                    WidgetListItem.Header(
+                        context.getString(
+                            if (comingUpRows.first().isNextMorning()) R.string.widget_this_morning else R.string.widget_tonight
+                        )
+                    )
+                )
                 comingUpRows.forEach { add(WidgetListItem.Row(it)) }
             }
         }
@@ -1307,6 +1315,8 @@ private fun previewSnapshot(context: Context): WidgetSnapshotRecord {
         schemaVersion = WIDGET_SNAPSHOT_SCHEMA_VERSION,
         zoneId = "UTC",
         anchorDateEpochDay = morningDoseTime.toLocalDate().toEpochDay(),
+        fourAmAnchorDateEpochDay = morningDoseTime.toLocalDate().toEpochDay(),
+        builtAt = morningDoseTime,
         doneCount = 1,
         totalCount = 3,
         manualCount = 0,

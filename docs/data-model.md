@@ -10,9 +10,9 @@ format used for manual backups, see [backup-format.md](backup-format.md).
 ## Database setup
 
 - [`HrtTrackerDatabase`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt)
-  is the Room database at schema version 11. It declares 13 entities
+  is the Room database at schema version 12. It declares 13 entities
   and exposes 8 DAOs. `exportSchema` is on; compiler-produced schema
-  JSON for each schema version (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync) is committed under `app/schemas` and
+  JSON for each schema version (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending) is committed under `app/schemas` and
   is also packaged as an instrumentation-test asset for Room migration
   validation.
 - [`DatabaseHolder`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabaseHolder.kt)
@@ -20,7 +20,8 @@ format used for manual backups, see [backup-format.md](backup-format.md).
   `SupportOpenHelperFactory` from SQLCipher's `net.zetetic` artifact,
   and registers `MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`,
   `MIGRATION_4_5`, `MIGRATION_5_6`, `MIGRATION_6_7`, `MIGRATION_7_8`,
-  `MIGRATION_8_9`, `MIGRATION_9_10`, and `MIGRATION_10_11`.
+  `MIGRATION_8_9`, `MIGRATION_9_10`, `MIGRATION_10_11`, and
+  `MIGRATION_11_12`.
   No `fallbackToDestructiveMigration`
   is wired — a missing migration crashes loudly in every build, debug
   and release, so silent data loss can't slip through.
@@ -30,7 +31,11 @@ format used for manual backups, see [backup-format.md](backup-format.md).
   the Android Keystore (`MASTER_KEY_ALIAS = "hrt_tracker_database_master_key"`),
   and the resulting ciphertext + IV is persisted to a regular
   `SharedPreferences` file (`hrt_tracker_secure_storage`). The
-  passphrase itself never leaves the device.
+  passphrase itself never leaves the device. It is made only while no
+  database file exists: a lost passphrase or key, or a key that doesn't
+  unwrap it, throws `DatabaseKeyUnavailableException` instead of making
+  a new one, and the app toasts that the data must be cleared and closes
+  (`StartupPreloader.closeOnLostDatabaseKey`).
 
 ## Entities
 
@@ -123,11 +128,44 @@ the body-weight inputs that feed PK simulation
 (`weightKg`, `weightOriginalValue`, `weightOriginalUnit` — the
 original value plus its display unit are kept so the UI can
 round-trip the user's chosen unit without re-converting). Updated
-timestamp via `updatedAtEpochMillis`. `weightMeasuredAtEpochMillis`
-serves read-only Health Connect weight sync (see `WeightSyncCoordinator`):
-the time of the adopted HC reading, null for a typed weight or none. It
-backs the weight sheet's "Measured ..." line and lets a sync skip the
-write when the reading hasn't changed. Clearing the weight keeps
+timestamp via `updatedAtEpochMillis`. `weightMeasuredAtEpochMillis` is
+the weight's date: the time a typed weight was saved, or the time of the
+adopted Health Connect reading (see `WeightSyncCoordinator`). It is null
+only with no weight, or for a weight saved before dates were kept or
+restored from a backup without one, until the next typed or synced weight.
+A typed weight stores it equal to `updatedAtEpochMillis`; an adopted
+reading's is always earlier than its sync's `updatedAtEpochMillis` (the
+read ends at the sync's time, exclusive), and the unit switch moves
+`updatedAtEpochMillis` alone, only on a reading. That equality is how
+`UserProfile.isHealthConnectReading` tells them apart for the Settings
+row's "· Health Connect": any new write that bumps `updatedAtEpochMillis`
+on a typed weight without moving its date would credit Health Connect.
+It backs the weight sheet's "recorded <date>" text and lets a sync skip the
+write when the reading hasn't changed. With sync on, HC's latest
+reading dated before now (the read ends at now, exclusive: on Android
+14+ connect-client rebuilds each record through the platform's, which
+refuses a time after now, so a wider read would turn one future-dated
+record into a failed sync; such a reading is read once its time comes)
+becomes the weight and its date if valid, rounded to 0.1 in the stored
+unit. With no reading before now, or an invalid latest one (under
+0.1 kg), the weight and its date stay; only the latest is read. A stored
+weight dated after now is treated like any other: a past reading
+replaces it, or it stays with its date. Why a sync kept the weight is
+`WeightSyncCoordinator.readingProblem`, in memory, not a column:
+`NONE_FOUND` with no reading, `INVALID` with an invalid latest one, and
+null after a valid reading. Turning sync off keeps the weight and its
+date and clears `readingProblem`; turning it on clears it again before the
+flag is set, and the sheet reads "Syncing…" until the new sync
+(`HealthConnectCapabilityState.syncPending`). With sync on, the unit
+switch works only while the weight shown is the last sync's valid
+reading (a weight, access, no sync pending or failed, no
+`readingProblem`). It stores the weight rounded to 0.1 in the new unit,
+with `weightKg` derived from that, as for an adopted reading, so the
+backup validator's kg/unit check still holds, and the date kept; nothing
+is written if that rounds to 0. It then forces a sync, which rewrites the
+row from HC's own value, so the final value never depends on the rounded
+one. If that sync fails, the converted value stays until the next one.
+Clearing the weight keeps
 `weightOriginalUnit`, so a later adopted reading shows in the user's
 unit.
 
@@ -138,14 +176,17 @@ Annotated `@Entity(tableName = "medication_groups")` — one row per
 medication group, where a group is a set of medications that share
 a reminder schedule. Stores `name`,
 `colorKey`, `notificationsEnabled`, schedule type / interval / weekly
-anchor, and `includePastScheduledSlots`. Soft-deleted via
+anchor, `includePastScheduledSlots`, and `dayEndsAtFourAm` (the plan's
+own day ending: false ends its day at midnight, true at 04:00 for night
+owl; it can't change once the plan has records or is archived). Soft-deleted via
 `archivedAtEpochMillis` and `archivedAtLocalIso` (both null while
 active); the archived-at timestamp also acts as the plan's
 slot-generation end cutoff, and is user-selectable — it may be
 backdated to an earlier day's end of day instead of the archive
-moment. Replacement chains are tracked via `replacedByGroupUuid` and
-`recreatedFromGroupUuid` so an edited group can preserve historical
-fulfillment links.
+moment. `replacedByGroupUuid` and `recreatedFromGroupUuid` linked a plan
+to the one an older build's archive-and-recreate replaced it with. Nothing
+reads them now, and no new plan sets them: a save, a backup and the Home
+snapshot only carry them.
 
 ### `MedicationGroupItemEntity`
 
@@ -472,8 +513,9 @@ Eight DAO interfaces, each backing the entities in its namesake area.
   table to match the supplied lists in one atomic step.
 - [`MedicationLogDao`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/MedicationLogDao.kt)
   — log inserts, batch reads by ID, the
-  `getLatestEntryByCategoryOnOrBefore` query, schedule-time renames
-  (`updateScheduledForTimeForEntries`), the
+  `getLatestEntryByCategoryOnOrBefore` query, schedule-time moves
+  (`moveScheduledForEntries`, which sets the new time and shifts the
+  date by a day offset), the
   `reclassifyEntriesForDeletedGroup` step that nulls out group
   references rather than dropping rows, and the
   `observeScheduledEntriesInWindow` / `getScheduledEntriesInWindow`
@@ -520,7 +562,8 @@ fresh at v1 and bumps via `Migration` objects declared inline in
 [`HrtTrackerDatabase.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt).
 The chain today is `MIGRATION_1_2` → `MIGRATION_2_3` → `MIGRATION_3_4`
 → `MIGRATION_4_5` → `MIGRATION_5_6` → `MIGRATION_6_7` →
-`MIGRATION_7_8` → `MIGRATION_8_9` → `MIGRATION_9_10` → `MIGRATION_10_11`.
+`MIGRATION_7_8` → `MIGRATION_8_9` → `MIGRATION_9_10` → `MIGRATION_10_11`
+→ `MIGRATION_11_12`.
 `MIGRATION_1_2` adds the `displayDoseUnit` column to `medicines` with a
 `MG` default. `MIGRATION_2_3` adds the stock feature: the six stock
 columns on `medicines` (see [`MedicineEntity`](#medicineentity) above),
@@ -552,6 +595,9 @@ file through Room to exercise the runtime identity hash.
 `MIGRATION_10_11` adds the nullable `weightMeasuredAtEpochMillis` to
 `user_profile`; every existing weight was typed, so all rows start null
 (`Migration10To11Test`).
+`MIGRATION_11_12` adds `dayEndsAtFourAm INTEGER NOT NULL DEFAULT 0` to
+`medication_groups`, so every existing plan keeps midnight
+(`Migration11To12Test`).
 These migrations are additive and do not rewrite existing tables.
 The reset
 deliberately did not register a `MIGRATION_29_*` shim, and no

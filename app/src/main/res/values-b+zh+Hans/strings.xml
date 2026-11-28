@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Featherline</string>
     <string name="tab_main">主页</string>
@@ -15,6 +16,7 @@
     <string name="main_today_title">今天</string>
     <string name="main_last_night_title">昨晚</string>
     <string name="main_coming_up_title">今晚</string>
+    <string name="main_coming_up_morning_title">今早</string>
     <string name="main_tomorrow_title">明天</string>
     <string name="main_upcoming_title">即将到来</string>
     <string name="main_today_summary_done_label">已完成</string>
@@ -22,16 +24,10 @@
     <string name="main_today_empty_state">今天没有计划</string>
     <string name="main_upcoming_empty_state">接下来 90 天内没有计划</string>
     <string name="main_today_quick_log">快速记录</string>
-    <string name="main_today_range_night">夜间</string>
+    <string name="main_today_range_midnight">午夜</string>
     <string name="main_today_range_morning">上午</string>
     <string name="main_today_range_afternoon">下午</string>
     <string name="main_today_range_evening">晚上</string>
-    <plurals name="main_today_schedule_offset_hours_later">
-        <item quantity="other">+%1$d小时</item>
-    </plurals>
-    <plurals name="main_today_schedule_offset_hours_earlier">
-        <item quantity="other">-%1$d小时</item>
-    </plurals>
     <string name="main_e2_title">雌二醇 · 估算</string>
     <string name="main_e2_title_calibrated">雌二醇 · 已校准</string>
     <string name="main_e2_title_population">雌二醇 · 人群估算</string>
@@ -42,13 +38,13 @@
     <string name="main_e2_chart_target">目标 %1$s–%2$s %3$s</string>
     <string name="main_e2_chart_overview">图表概览</string>
     <string name="main_e2_chart_reset_view">重置图表视图</string>
-    <string name="main_e2_change_since_yesterday">较24小时前 %1$s</string>
-    <string name="main_e2_no_change_since_yesterday">较24小时前无变化</string>
+    <string name="main_e2_change_since_yesterday">较 24 小时前 %1$s</string>
+    <string name="main_e2_no_change_since_yesterday">较 24 小时前无变化</string>
     <string name="main_e2_last_dose_with_time">上次用药 %1$s前</string>
     <string name="main_e2_no_last_dose">还没有记录</string>
-    <string name="medical_disclaimer_home_estimates_and_ranges">血药浓度为模型估算值，WPATH SOC-8 目标范围仅作参考；二者并非实测值或医疗建议，您的目标范围可能不同</string>
+    <string name="medical_disclaimer_home_estimates_and_ranges">血药浓度为模型估算值，WPATH SOC-8 目标范围仅作参考；二者并非实测值或医疗建议，你的目标范围可能不同</string>
     <string name="medical_disclaimer_preset_doses">预设剂量为参考值，不构成医疗建议，用药安全取决于检查结果、合并用药、既往病史以及医生的监督</string>
-    <string name="medical_disclaimer_wpath_reference_ranges">目标范围基于 WPATH 第八版照护标准（SOC-8），仅作通用指引，不构成医疗建议——您的目标范围可能因治疗方案而异</string>
+    <string name="medical_disclaimer_wpath_reference_ranges">目标范围基于 WPATH 第八版照护标准（SOC-8），仅作通用指引，不构成医疗建议——你的目标范围可能因治疗方案而异</string>
     <string name="medical_disclaimer_plasma_concentration_estimates">血药浓度数值为基于服药记录的模型估算值，并非实测值</string>
     <string name="main_antiandrogen_title">抗雄激素</string>
     <string name="main_antiandrogen_last_dose_elapsed">上次用药 %1$s前</string>
@@ -56,12 +52,12 @@
     <string name="main_antiandrogen_next_dose">下次用药 %1$s</string>
     <string name="main_antiandrogen_next_dose_past_due">逾期 %1$s</string>
     <string name="main_antiandrogen_no_next_dose">暂无下一次剂量</string>
-    <string name="main_duration_compact_days">%1$d天</string>
-    <string name="main_duration_compact_hours">%1$d小时</string>
-    <string name="main_duration_compact_minutes">%1$d分钟</string>
-    <string name="main_duration_days_hours">%1$d天%2$d小时</string>
-    <string name="main_duration_hours_minutes">%1$d小时%2$d分钟</string>
-    <string name="main_duration_minutes">%1$d分钟</string>
+    <string name="main_duration_compact_days">%1$d 天</string>
+    <string name="main_duration_compact_hours">%1$d 小时</string>
+    <string name="main_duration_compact_minutes">%1$d 分钟</string>
+    <string name="main_duration_days_hours">%1$d 天 %2$d 小时</string>
+    <string name="main_duration_hours_minutes">%1$d 小时 %2$d 分钟</string>
+    <string name="main_duration_minutes">%1$d 分钟</string>
     <string name="main_relative_tomorrow">明天</string>
     <string name="main_more_options">更多选项</string>
     <string name="main_display_unit">显示单位</string>
@@ -83,12 +79,11 @@
     <string name="reminder_notification_channel_name">用药提醒</string>
     <string name="reminder_notification_channel_description">计划用药提醒</string>
     <string name="reminder_notification_single_title">该用药了</string>
-    <string name="reminder_notification_merged_title">该用药了</string>
     <string name="reminder_notification_scheduled_at">计划于 %1$s %2$s</string>
     <string name="reminder_notification_action_log_now">立即记录</string>
-    <string name="reminder_notification_action_log_all">全部记录</string>
-    <string name="reminder_notification_action_remind_later">稍后提醒</string>
-    <string name="reminder_notification_snoozed">将在 %1$d 分钟后再次提醒您</string>
+    <string name="reminder_notification_action_skip">跳过</string>
+    <string name="reminder_notification_skipped">这次剂量不会再通知</string>
+    <string name="reminder_notification_next">下次提醒：%1$s</string>
     <string name="stock_toast_out_single">%1$s 已用尽</string>
     <plurals name="stock_toast_out_multiple">
         <item quantity="other">%1$d 种药品已用尽</item>
@@ -102,7 +97,7 @@
         <item quantity="other">%1$d 种药品库存不足</item>
     </plurals>
     <plurals name="stock_toast_many_attention">
-        <item quantity="other">%1$d 种药品的库存状态需要您留意</item>
+        <item quantity="other">%1$d 种药品的库存状态需要你留意</item>
     </plurals>
     <string name="stock_snackbar_action_view">查看</string>
     <string name="stock_snackbar_action_dismiss">关闭</string>
@@ -127,6 +122,9 @@
     <string name="plan_group_upcoming_format">%1$s · %2$s</string>
     <string name="plan_group_upcoming_today">今天</string>
     <string name="plan_group_upcoming_tomorrow">明天</string>
+    <string name="plan_group_upcoming_tonight">今晚</string>
+    <string name="plan_group_upcoming_tomorrow_night">明晚</string>
+    <string name="plan_group_upcoming_night_of">%1$s 晚上</string>
     <string name="plan_group_notifications_enabled">提醒已开启</string>
     <string name="plan_group_notifications_disabled">提醒已关闭</string>
     <string name="plan_regimen_title">用药方案</string>
@@ -193,7 +191,7 @@
     <string name="timezone_change_notice">时区已从%1$s变更为%2$s，计划时间将跟随当地时间</string>
     <string name="timezone_change_notice_dismiss">关闭时区变更提示</string>
     <string name="schedule_fulfillment_warning_title">不会计为完成计划</string>
-    <string name="schedule_fulfillment_warning_message">您输入的时间距离原计划时间较远，因此这条记录不会计为完成此次计划</string>
+    <string name="schedule_fulfillment_warning_message">你输入的时间距离原计划时间较远，因此这条记录不会计为完成此次计划</string>
     <string name="history_delete_all_entries">删除全部记录</string>
     <string name="history_delete_all_entries_title">删除全部记录</string>
     <string name="history_delete_all_entries_success">已删除全部记录</string>
@@ -215,7 +213,7 @@
     <string name="journal_add_date">添加日期</string>
     <string name="journal_see_all_notes">查看全部笔记</string>
     <string name="journal_today">今天</string>
-    <string name="journal_write_about_today">随手记下这一刻…</string>
+    <string name="journal_write_about_today">随手记下这一刻……</string>
     <string name="journal_no_dates_subtitle">添加一个日期，记录重要的瞬间</string>
     <string name="journal_nothing_pinned_title">暂无已固定的日期</string>
     <string name="journal_nothing_pinned_subtitle">已固定的日期会显示在这里</string>
@@ -259,8 +257,8 @@
     <string name="journal_unpin_anchor">取消固定 %1$s</string>
     <string name="journal_move_anchor_up">上移 %1$s</string>
     <string name="journal_move_anchor_down">下移 %1$s</string>
-    <string name="journal_reorder_anchor">重新排序%1$s</string>
-    <string name="journal_move_anchor_to_top">将%1$s移到顶部</string>
+    <string name="journal_reorder_anchor">重新排序 %1$s</string>
+    <string name="journal_move_anchor_to_top">将 %1$s 移到顶部</string>
     <string name="journal_pin_to_home_content_description">固定到主页</string>
     <string name="journal_pin_date">固定此日期</string>
     <!-- Hero background (pride colour wash) feature -->
@@ -336,12 +334,12 @@
     <string name="field_medication">药物</string>
     <string name="field_medication_name">药物名称</string>
     <string name="medication_editor_original_schedule">计划于 %1$s</string>
-    <string name="medication_editor_schedule_offset_minutes_later">+%1$d分钟</string>
-    <string name="medication_editor_schedule_offset_minutes_earlier">-%1$d分钟</string>
-    <string name="medication_editor_schedule_offset_hours_later">+%1$d小时</string>
-    <string name="medication_editor_schedule_offset_hours_earlier">-%1$d小时</string>
-    <string name="medication_editor_schedule_offset_days_later">+%1$d天</string>
-    <string name="medication_editor_schedule_offset_days_earlier">-%1$d天</string>
+    <string name="medication_editor_schedule_offset_minutes_later">+%1$d 分钟</string>
+    <string name="medication_editor_schedule_offset_minutes_earlier">-%1$d 分钟</string>
+    <string name="medication_editor_schedule_offset_hours_later">+%1$d 小时</string>
+    <string name="medication_editor_schedule_offset_hours_earlier">-%1$d 小时</string>
+    <string name="medication_editor_schedule_offset_days_later">+%1$d 天</string>
+    <string name="medication_editor_schedule_offset_days_earlier">-%1$d 天</string>
     <string name="medication_log_actual_amount">实际用量</string>
     <string name="medication_log_actual_amount_decrease">减少实际用量</string>
     <string name="medication_log_actual_amount_increase">增加实际用量</string>
@@ -380,11 +378,13 @@
     <string name="decrease_schedule_interval">减少计划间隔</string>
     <string name="increase_schedule_interval">增加计划间隔</string>
     <string name="group_schedule_since">开始日期</string>
-    <string name="group_schedule_recreated_start_date_past_note">重新创建的分组不能将开始日期设在过去</string>
-    <string name="group_past_schedule_do_not_show">不显示</string>
-    <string name="group_past_schedule_show">显示</string>
-    <string name="group_past_schedule_show_and_generate_records">同时按计划生成记录</string>
-    <string name="group_past_schedule_recreated_locked_note">重新创建的分组不会显示过去的计划</string>
+    <string name="group_start_title">开始</string>
+    <string name="group_schedule_start_time">开始时间</string>
+    <string name="group_schedule_start_now">现在</string>
+    <string name="group_schedule_start_reset_to_now">重置</string>
+    <string name="group_past_schedule_mark_completed">标记为已完成</string>
+    <string name="group_past_schedule_mark_missed">标记为已错过</string>
+    <string name="group_past_schedule_hide">隐藏</string>
     <string name="group_schedule_backfill_records_empty">未添加记录</string>
     <string name="group_schedule_backfill_records_failure">分组已保存，但无法添加记录</string>
     <string name="group_schedule_days_of_week">选择星期</string>
@@ -392,6 +392,7 @@
     <string name="group_schedule_times_with_count">每日时间 · %d</string>
     <string name="group_schedule_preview">预览</string>
     <string name="group_schedule_duplicate_time">该时间已存在于计划中</string>
+    <string name="group_schedule_time_moves_logged_dose_before_start">这个时间会让已记录的用药早于分组的开始时间，因此无法使用</string>
     <string name="group_medication_duplicate_exists">该药物已存在于分组中</string>
     <string name="group_schedule_since_summary">开始于 %1$s</string>
     <string name="field_date_of_application">用药日期</string>
@@ -400,8 +401,10 @@
     <string name="delete_medication_group_title">删除分组</string>
     <string name="delete_medication_group_confirmation">要删除这个用药分组吗？它没有相关历史记录</string>
     <plurals name="delete_medication_group_confirmation_with_related_records">
-        <item quantity="other">要删除这个用药分组吗？您可以保留它关联的 %1$d 条历史记录并将其转为手动记录，或一并删除</item>
+        <item quantity="other">要删除这个用药分组吗？你可以保留它关联的 %1$d 条历史记录并将其转为手动记录，或一并删除</item>
     </plurals>
+    <string name="load_medication_group_failure">无法加载分组</string>
+    <string name="load_medication_group_retry">重试</string>
     <string name="save_medication_group_failure">无法保存分组</string>
     <string name="delete_medication_group_failure">无法删除分组</string>
     <string name="delete_group_related_records">删除记录</string>
@@ -433,9 +436,7 @@
     </plurals>
     <string name="archive_create_active_copy">归档后创建副本</string>
     <string name="duplicate_medication_group">复制为新分组</string>
-    <string name="archive_and_recreate_medication_group_success">已归档</string>
-    <string name="archive_and_recreate_medication_group_failure">无法归档并重建分组</string>
-    <string name="group_locked_banner">这个分组已有相关的记录，因此您无法更改部分内容，如需调整，请归档当前分组并重新创建</string>
+    <string name="group_locked_banner">这个分组已有相关的记录，因此你无法更改部分内容，如需调整，请归档当前分组并重新创建</string>
     <string name="group_locked_time_note">更改计划时间也会更新历史记录中显示的计划时间</string>
     <string name="add">添加</string>
     <string name="group_schedule_reset_days_to_start">重置</string>
@@ -460,11 +461,11 @@
     <string name="medicine_manager_manual_log_title">手动添加记录</string>
     <string name="medicines_empty_state">暂无药物</string>
     <string name="medicine_picker_add_new_medicine">添加药物</string>
-    <string name="onboarding_stock_optin_banner">轻点药品即可添加库存，您也可以随时在「计划」→「药物」中启用库存追踪</string>
+    <string name="onboarding_stock_optin_banner">轻点药品即可添加库存，你也可以随时在「计划」→「药物」中启用库存追踪</string>
     <string name="create_medicine_title">添加药物</string>
     <string name="create_medicine_action">保存</string>
     <string name="medicine_detail_title">药物详情</string>
-    <string name="medicine_locked_by_logs">这个药物已有相关的记录，因此您无法更改部分内容</string>
+    <string name="medicine_locked_by_logs">这个药物已有相关的记录，因此你无法更改部分内容</string>
     <string name="medicine_display_name">显示名称</string>
     <string name="medicine_preparation">制剂</string>
     <string name="medicine_edit_title">编辑药物</string>
@@ -483,7 +484,9 @@
     <string name="medicine_patch_off_name">移除贴片</string>
     <string name="medicine_patch_off_detail_summary">记录此条目会取下所有雌二醇贴片</string>
     <string name="medicine_save_failure">无法保存此药物</string>
+    <string name="medicine_open_container_exceeds_size">当前药瓶或容器的剩余量超过新的容量，请先编辑剩余量</string>
     <string name="medicine_already_exists">药物已存在</string>
+    <string name="database_key_unavailable">数据库已损坏，请清除应用数据</string>
     <string name="field_patch_spec_kind">贴片规格</string>
     <string name="field_patch_spec_total_mg">总含量</string>
     <string name="field_patch_spec_release_rate">释放速率</string>
@@ -602,12 +605,18 @@
     <string name="medication_editor_dose_assist_mg">%1$s mg</string>
     <string name="medication_editor_dose_assist_mcg_day">%1$s μg/天</string>
     <string name="medication_editor_dose_assist_percent">%1$s%%</string>
-    <string name="medication_editor_dose_assist_grams">%1$sg</string>
+    <string name="medication_editor_dose_assist_grams">%1$s g</string>
     <string name="medication_editor_dose_assist_mg_per_ml">%1$s mg/mL</string>
     <string name="medication_editor_dose_assist_ml">%1$s mL</string>
     <string name="group_danger_zone_title">危险操作</string>
     <string name="settings_reminders">用药提醒</string>
     <string name="settings_reminders_summary">控制所有提醒</string>
+    <string name="settings_reminder_repeats">重复提醒</string>
+    <string name="settings_reminder_repeats_value">%1$d 次 × %2$d 分钟</string>
+    <string name="settings_reminder_repeats_off">关闭</string>
+    <string name="settings_reminder_repeats_count">重复次数</string>
+    <string name="settings_reminder_repeats_interval">间隔</string>
+    <string name="settings_reminder_repeats_interval_value">%1$d 分钟</string>
     <string name="settings_reminders_permission_off_summary">此应用的通知已关闭</string>
     <string name="settings_reminders_notifications_unavailable">请在系统设置中开启应用通知</string>
     <string name="settings_appearance">外观</string>
@@ -617,6 +626,7 @@
     <string name="settings_adaptive_color">自适应配色</string>
     <string name="settings_amoled_black">纯黑深色主题</string>
     <string name="settings_haze_blur">背景模糊效果</string>
+    <string name="settings_classic_navigation_bar">经典导航栏</string>
     <string name="settings_widget_appearance">小部件</string>
     <string name="settings_widget_content_scale">内容大小</string>
     <string name="settings_widget_background_opacity">背景不透明度</string>
@@ -722,6 +732,7 @@
     <string name="settings_backup_password_min_length">至少使用 %1$d 个字符</string>
     <string name="settings_backup_restore_success">备份已恢复</string>
     <string name="settings_backup_restore_failed">密码错误或备份文件已损坏</string>
+    <string name="settings_backup_restore_unable">无法恢复，请重试</string>
     <string name="settings_backup_restore_incompatible_file">备份文件不兼容</string>
     <string name="settings_backup_restore_confirm_title">恢复备份？</string>
     <string name="settings_backup_restore_password_message">这会用所选备份替换当前本地数据，输入备份密码以继续</string>
@@ -863,7 +874,7 @@
     <string name="settings_about_feedback">反馈与建议</string>
     <string name="settings_about_feedback_summary">通过邮件发送反馈</string>
     <string name="settings_about_feedback_subject">%1$s 反馈与建议</string>
-    <string name="settings_about_feedback_body">请在这里描述您的反馈或建议。\n\n\n---\n版本名称：%1$s\n版本代码：%2$s</string>
+    <string name="settings_about_feedback_body">请在这里描述你的反馈或建议。\n\n\n---\n版本名称：%1$s\n版本代码：%2$s</string>
     <string name="settings_about_feedback_chooser_title">发送反馈</string>
     <string name="settings_about_feedback_no_email_app">没有可用的邮件应用</string>
     <string name="settings_about_open_link_title">打开外部链接</string>
@@ -882,21 +893,20 @@
     <string name="personalization_weight_dialog_title">体重</string>
     <string name="personalization_weight_dialog_description">用于改进血药浓度估算</string>
     <string name="personalization_weight_dialog_description_recorded">用于改进血药浓度估算 · 记录于 %1$s</string>
-    <string name="personalization_weight_dialog_description_no_reading">用于改进血药浓度估算 · 还没有体重记录</string>
     <string name="personalization_weight_dialog_description_invalid_reading">用于改进血药浓度估算 · 最新记录不是有效体重</string>
     <string name="personalization_weight_dialog_value_label">体重</string>
     <string name="personalization_weight_dialog_save">保存</string>
     <string name="personalization_weight_dialog_clear">清除</string>
     <string name="personalization_weight_validation_invalid">请输入有效的体重</string>
-    <string name="personalization_weight_update_failed">无法更新体重。</string>
+    <string name="personalization_weight_update_failed">无法更新体重</string>
     <string name="personalization_weight_unit_a11y">单位：%1$s，切换为 %2$s</string>
     <string name="personalization_weight_display_health_connect">%1$s · Health Connect</string>
     <string name="health_connect_status_synced">已同步</string>
-    <string name="health_connect_status_syncing">正在同步…</string>
+    <string name="health_connect_status_syncing">正在同步……</string>
     <string name="health_connect_status_off">同步已关闭</string>
     <string name="health_connect_status_unavailable">不支持此设备</string>
     <string name="health_connect_status_update_required">需要安装或更新</string>
-    <string name="health_connect_status_sync_failed">同步失败</string>
+    <string name="health_connect_status_sync_failed">无法同步</string>
     <string name="health_connect_permission_denied">访问被拒绝，点击前往 Health Connect 允许</string>
     <string name="health_connect_update_required">需要安装或更新 Health Connect，点击前往 Google Play 获取</string>
     <string name="health_connect_sync_now">立即同步</string>
@@ -908,6 +918,7 @@
     <string name="app_language_simplified_chinese">简体中文</string>
     <string name="app_language_traditional_chinese">繁體中文</string>
     <string name="app_language_cantonese">廣東話</string>
+    <string name="app_language_czech">Čeština</string>
     <string name="first_day_of_week_follow_system">默认</string>
     <string name="first_day_of_week_saturday">星期六</string>
     <string name="first_day_of_week_sunday">星期日</string>
@@ -936,12 +947,12 @@
     <string name="screen_lock_auth_unavailable_generic">此设备无法使用安全认证</string>
     <string name="screen_lock_auth_locked_out">失败次数过多，请稍后再试</string>
     <string name="screen_lock_auth_failed">认证失败</string>
-    <string name="onboarding_start_tagline">记录HRT用药、查看血药浓度、掌握用药节奏</string>
+    <string name="onboarding_start_tagline">记录 HRT 用药、查看血药浓度、掌握用药节奏</string>
     <string name="onboarding_start_cta">开始使用</string>
     <string name="onboarding_disclaimer_title">重要说明</string>
-    <string name="onboarding_disclaimer_subtitle">Featherline 是一个记录工具，不提供医疗建议。血药浓度数值是根据您的用药计划计算出的模型估算值，并非实际测量值。这些数值不应替代实验室检测或临床医生的指导。</string>
+    <string name="onboarding_disclaimer_subtitle">Featherline 是一个记录工具，不提供医疗建议。血药浓度数值是根据你的用药计划计算出的模型估算值，并非实际测量值。这些数值不应替代实验室检测或临床医生的指导。</string>
     <string name="onboarding_disclaimer_data_heading">数据与隐私</string>
-    <string name="onboarding_disclaimer_data_body">所有用药、剂量和实验室数据都会存储在您设备上的本地加密数据库中。本应用不使用任何分析或第三方追踪服务。默认情况下，您的数据不会离开您的设备——您可以随时导出加密备份。</string>
+    <string name="onboarding_disclaimer_data_body">所有用药、剂量和实验室数据都会存储在你设备上的本地加密数据库中。本应用不使用任何分析或第三方追踪服务。默认情况下，你的数据不会离开你的设备——你可以随时导出加密备份。</string>
     <string name="onboarding_disclaimer_estimates_heading">估算与建模</string>
     <string name="onboarding_disclaimer_estimates_body">血药浓度估算基于近似药代动力学模型，并参考已发表数据和不同给药途径的建模假设。个体反应可能存在显著差异。请仅将估算值作为粗略的趋势参考。</string>
     <string name="onboarding_disclaimer_advice_heading">非医疗建议</string>
@@ -952,10 +963,10 @@
     <string name="onboarding_disclaimer_acknowledge_read">我已阅读并同意</string>
     <string name="onboarding_continue">继续</string>
     <string name="onboarding_notifications_title">开启用药提醒</string>
-    <string name="onboarding_notifications_subtitle">为了在您预定的服药时间发送提醒，Featherline 需要以下两项权限，您可以随时在系统设置中关闭它们</string>
-    <string name="onboarding_notifications_permission_subtitle">为了在您预定的服药时间发送提醒，Featherline 需要以下权限，您可以随时在系统设置中关闭它</string>
-    <string name="onboarding_notifications_master_subtitle">Featherline 可在您预定的服药时间发送提醒，您可以随时在设置中关闭它</string>
-    <string name="onboarding_notifications_master_alarm_subtitle">Featherline 可在您预定的服药时间发送提醒，您还可以开启精确闹钟以使通知更准时</string>
+    <string name="onboarding_notifications_subtitle">为了在你预定的服药时间发送提醒，Featherline 需要以下两项权限，你可以随时在系统设置中关闭它们</string>
+    <string name="onboarding_notifications_permission_subtitle">为了在你预定的服药时间发送提醒，Featherline 需要以下权限，你可以随时在系统设置中关闭它</string>
+    <string name="onboarding_notifications_master_subtitle">Featherline 可在你预定的服药时间发送提醒，你可以随时在设置中关闭它</string>
+    <string name="onboarding_notifications_master_alarm_subtitle">Featherline 可在你预定的服药时间发送提醒，你还可以开启精确闹钟以使通知更准时</string>
     <string name="onboarding_notifications_app_title">通知权限</string>
     <string name="onboarding_notifications_app_desc">在预定的服药时间发送提醒</string>
     <string name="onboarding_notifications_alarm_title">精确闹钟</string>
@@ -974,18 +985,14 @@
     <string name="onboarding_useful_stock_added">已启用库存追踪</string>
     <string name="onboarding_open_app">打开 Featherline</string>
     <string name="settings_calibration_remaining_analytes">%1$d 可用</string>
-
-    <string name="reminder_notification_two_groups">%1$s 和 %2$s</string>
-    <plurals name="reminder_notification_more_groups">
-        <item quantity="other">%1$s、%2$s 和其他 %3$d 个分组</item>
-    </plurals>
     <plurals name="reminder_notification_more_medications">
-        <item quantity="other">…以及其他 %1$d 个药物</item>
+        <item quantity="other">……以及其他 %1$d 个药物</item>
     </plurals>
     <plurals name="reminder_notification_entries_added">
         <item quantity="other">已添加 %1$d 条记录</item>
     </plurals>
     <string name="reminder_notification_nothing_to_add">已经记录过了</string>
+    <string name="reminder_notification_no_longer_scheduled">这次剂量已不在计划中</string>
     <string name="widget_quick_log_failed">无法快速记录剂量</string>
     <plurals name="plan_regimen_group_count">
         <item quantity="other">%1$d 分组</item>
@@ -1053,6 +1060,7 @@
     <string name="widget_last_night">昨晚</string>
     <string name="widget_today">今天</string>
     <string name="widget_tonight">今晚</string>
+    <string name="widget_this_morning">今早</string>
     <string name="widget_manual_record">手动记录</string>
     <string name="widget_upcoming">即将到来</string>
     <string name="widget_preview_e2_label">E2 ~120 pg/mL</string>
@@ -1064,7 +1072,6 @@
     <string name="widget_preview_dose_supporting_cpa">口服 · 1/4 片 · 12.5 mg</string>
     <string name="widget_preview_dose_supporting_progesterone">口服 · 200 mg</string>
     <string name="widget_preview_dose_time_evening">21:00</string>
-
     <string name="stock_section_title">库存追踪</string>
     <string name="stock_chip_low">库存不足</string>
     <string name="stock_chip_out">已用尽</string>
@@ -1075,29 +1082,24 @@
     <plurals name="stock_runway_days_remaining">
         <item quantity="other">约剩余 %1$d 天</item>
     </plurals>
-
     <string name="stock_subcard_chip_in_stock">库存充足</string>
     <string name="stock_subcard_chip_low">库存不足</string>
     <string name="stock_subcard_chip_almost_out">即将用尽</string>
     <string name="stock_subcard_chip_out">已用尽</string>
-    <string name="stock_subcard_runway_more_than_one_year">>1 年</string>
+    <string name="stock_subcard_runway_more_than_one_year">&gt;1 年</string>
     <plurals name="stock_subcard_runway_days">
         <item quantity="other">~%1$d 天</item>
     </plurals>
     <string name="stock_subcard_cd_stock_pool">库存池</string>
     <string name="stock_subcard_cd_open_vial">已开启药瓶</string>
     <string name="stock_subcard_cd_open_container">已开启容器</string>
-
     <string name="stock_optin_title">启用库存追踪</string>
-
     <string name="stock_row_label_stock">库存</string>
     <string name="stock_row_label_current_vial">当前药瓶</string>
     <string name="stock_row_label_current_container">当前容器</string>
-
     <string name="stock_row_count_over_total">%1$s / %2$s</string>
     <string name="stock_row_count_only">%1$s</string>
     <string name="stock_row_count_with_unit">%1$s %2$s</string>
-
     <string name="stock_rate_per_day">%1$s %2$s / 天</string>
     <string name="stock_rate_per_week">%1$s %2$s / 周</string>
     <string name="stock_unit_tablets">片</string>
@@ -1130,7 +1132,6 @@
     <plurals name="stock_count_containers">
         <item quantity="other">容器</item>
     </plurals>
-
     <string name="stock_adjust_row_label">调整库存</string>
     <string name="stock_adjust_title">调整库存</string>
     <string name="stock_adjust_tab_recount">编辑库存</string>
@@ -1143,7 +1144,6 @@
     <string name="stock_adjust_add">添加</string>
     <string name="stock_adjust_decrease_count">减少数量</string>
     <string name="stock_adjust_increase_count">增加数量</string>
-
     <!-- Stock section overflow + current container edit dialog -->
     <string name="stock_section_more_options">更多选项</string>
     <string name="stock_current_edit_action_vial">编辑当前药瓶</string>
@@ -1152,17 +1152,19 @@
     <string name="stock_current_edit_dialog_title_container">设置当前容器</string>
     <string name="stock_current_edit_dialog_field">剩余量</string>
     <string name="stock_current_edit_dialog_invalid">请输入有效的数字</string>
-
     <string name="stock_warnat_row_title">库存不足提醒</string>
     <string name="stock_warnat_value_off">关闭</string>
     <string name="stock_warnat_value_days">%1$d 天</string>
-
     <string name="stock_disable_menu_action">关闭库存追踪</string>
     <string name="stock_disable_title">关闭库存追踪？</string>
     <string name="stock_disable_body">这会清除库存信息</string>
     <string name="stock_disable_confirm">关闭</string>
     <string name="stock_cancel">取消</string>
     <string name="anchor_shortcut_disabled_message">此日期已删除</string>
+
+    <string name="settings_medication_day_ends_at_four_am">修仙模式</string>
+    <string name="settings_medication_day_ends_at_four_am_summary">%1$s 前的用药计入前一天</string>
+    <string name="medication_day_past_midnight">凌晨</string>
 
     <!-- Route-isolated E2 calibration (PK) — global prerequisite states -->
     <string name="calibration_pk_global_no_dose_history_title">请添加用药记录</string>
@@ -1171,11 +1173,9 @@
     <string name="calibration_pk_global_no_usable_labs_body">添加雌二醇检查结果前将显示人群估算</string>
     <string name="calibration_pk_global_numeric_failure_title">无法更新估算</string>
     <string name="calibration_pk_global_numeric_failure_body">计算未完成，将显示人群估算</string>
-
     <!-- Route-isolated E2 calibration (PK) — per-route display states -->
     <string name="calibration_pk_route_tag_no_supporting_labs">暂无可用结果</string>
     <string name="calibration_pk_route_tag_numeric_failure">无法校准</string>
-
     <!-- Route-isolated E2 calibration (PK) — hero and counts -->
     <string name="calibration_pk_hero_population">人群估算</string>
     <string name="calibration_pk_hero_adjusted">已校准</string>
@@ -1183,7 +1183,6 @@
     <plurals name="calibration_pk_supporting_lab_count">
         <item quantity="other">%1$d 项结果</item>
     </plurals>
-
     <!-- Route-isolated E2 calibration (PK) — status section -->
     <string name="calibration_pk_section_title">估算校准</string>
     <string name="calibration_pk_status_population_title">正在使用人群估算</string>
@@ -1196,7 +1195,6 @@
     <string name="calibration_pk_confidence_high">高</string>
     <string name="calibration_pk_route_meta_confidence">%1$s · 可信度%2$s</string>
     <string name="calibration_pk_coaching_row_title">让估算更准确</string>
-
     <!-- Route-isolated E2 calibration (PK) — sheets -->
     <string name="calibration_pk_got_it">知道了</string>
     <string name="calibration_pk_coaching_time_title">填写采样时间</string>
@@ -1210,22 +1208,22 @@
     <string name="calibration_pk_coaching_safety_note">未经医生同意，请勿更改用药或检查时间</string>
     <string name="calibration_pk_edu_title">估算校准的原理</string>
     <string name="calibration_pk_edu_intro_title">根据检查结果校准雌二醇估算</string>
-    <string name="calibration_pk_edu_intro">各给药途径的权重会根据您的检查结果进行调整</string>
+    <string name="calibration_pk_edu_intro">各给药途径的权重会根据你的检查结果进行调整</string>
     <string name="calibration_pk_edu_does_header">能做什么</string>
     <string name="calibration_pk_edu_doesnt_header">不能做什么</string>
     <string name="calibration_pk_edu_does_routes_title">分别校准每个给药途径</string>
     <string name="calibration_pk_edu_does_routes_body">每个结果只校准抽血时有效的途径</string>
     <string name="calibration_pk_edu_does_band_title">显示可能的范围</string>
     <string name="calibration_pk_edu_does_band_body">阴影是下次抽血结果可能落在的范围，它包含了化验误差和抽血时间的波动，不是置信区间</string>
-    <string name="calibration_pk_edu_doesnt_verify_title">判断HPG轴的抑制情况</string>
+    <string name="calibration_pk_edu_doesnt_verify_title">判断 HPG 轴的抑制情况</string>
     <string name="calibration_pk_edu_doesnt_verify_body">不会参考 FSH、LH 或睾酮</string>
-    <string name="calibration_pk_edu_doesnt_learn_title">了解您的吸收情况</string>
+    <string name="calibration_pk_edu_doesnt_learn_title">了解你的吸收情况</string>
     <string name="calibration_pk_edu_doesnt_learn_body">只调整各给药途径的整体水平，不调整吸收或清除速率</string>
-
     <!-- Route-isolated E2 calibration (PK) — lab row review flows -->
     <string name="calibration_pk_lab_ignored_numeric_note">未使用：无法计算此时间点的估算</string>
     <string name="calibration_pk_lab_ignored_signal_note">未使用：此时间点预计几乎没有来自用药的雌二醇</string>
-    <string name="calibration_pk_lab_invalid_body">数值需大于零。若报告显示低于检测下限，可忽略此提示</string>
+    <string name="calibration_pk_lab_ignored_future_note">暂未使用：抽血时间在未来</string>
+    <string name="calibration_pk_lab_invalid_body">数值需大于零，若报告显示低于检测下限，可忽略此提示</string>
     <string name="calibration_pk_lab_dismiss">忽略</string>
     <string name="calibration_pk_lab_keep">保留</string>
     <string name="calibration_pk_lab_outlier_body">此结果与%1$s的估算相差较大，请核对信息是否正确</string>
@@ -1235,13 +1233,12 @@
     <string name="calibration_pk_lab_reinclude">重新纳入</string>
     <string name="calibration_pk_review_action_rejected">无法保存此更改</string>
     <string name="medical_disclaimer_lab_adjustment">校准后的数值仍是模型估算，并非实测值或用药建议，不能替代实验室检查或医生指导</string>
-
     <!-- Route-isolated E2 calibration (PK) — home chart -->
     <string name="calibration_pk_chart_unavailable_title">无法显示图表</string>
-    <string name="calibration_pk_chart_unavailable_body">计算未完成，暂不显示曲线。已保存的数据不受影响</string>
+    <string name="calibration_pk_chart_unavailable_body">计算未完成，暂不显示曲线，已保存的数据不受影响</string>
     <string name="calibration_pk_band_unavailable_note">无法计算此视图的预测区间</string>
     <string name="calibration_pk_band_legend">68% / 95% 预测区间</string>
-    <string name="calibration_pk_band_a11y_summary">已校准的途径使用校准估算，其余途径使用人群估算。阴影为抽血结果的预测区间</string>
+    <string name="calibration_pk_band_a11y_summary">已校准的途径使用校准估算，其余途径使用人群估算，阴影为抽血结果的预测区间</string>
 
     <!-- Accepting a result only clears it from the review queue; numerical calibration is unchanged. -->
     <string name="calibration_pk_lab_accepted_body">已保留，将以较低权重计入</string>
@@ -1269,4 +1266,7 @@
     <string name="calibration_pk_edu_next">下一步</string>
     <string name="calibration_pk_edu_back">返回</string>
     <string name="calibration_pk_edu_finish">完成</string>
+    <string name="unsaved_changes_title">放弃更改</string>
+    <string name="unsaved_changes_confirmation">要放弃未保存的更改吗？</string>
+    <string name="unsaved_changes_discard">放弃</string>
 </resources>

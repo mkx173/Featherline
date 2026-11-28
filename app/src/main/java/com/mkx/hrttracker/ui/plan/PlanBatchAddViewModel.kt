@@ -13,21 +13,28 @@ import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
+import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
+import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.medication.isActive
+import com.mkx.hrttracker.model.medication.isScheduledAt
 import com.mkx.hrttracker.model.medication.ownsUnloggedOccurrence
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
+import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.PostLogStockWarning
+import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
 import com.mkx.hrttracker.reminder.captureStockStatesForLog
 import com.mkx.hrttracker.reminder.resolvePostLogStockWarning
 import com.mkx.hrttracker.util.AppTimeSource
+import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.util.systemLocale
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -45,7 +52,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
 
@@ -93,7 +99,8 @@ class PlanBatchAddViewModel @Inject constructor(
         val selectedGroup = selection.selectedGroupUuid?.let { groupUuid ->
             groups.firstOrNull { group -> group.uuid == groupUuid }
         }
-        val today = now.toLocalDate()
+        // The selected plan's own today; with no plan selected, the calendar's.
+        val today = batchAddToday(now, selectedGroup)
         // A not-yet-started plan (future `since`) has no past occurrences to
         // backfill, and defaulting startDate to `since` would invert the range
         // (start after end). Flag it so the UI shows a prompt instead.
@@ -125,6 +132,7 @@ class PlanBatchAddViewModel @Inject constructor(
         val stockPreviewItems = buildPlanBatchAddStockPreviewItems(
             entriesToAdd = entryPlan.entries,
             stockProjections = projections,
+            group = selectedGroup,
         )
         val deductStockAvailability = when {
             selectedGroup == null -> DeductStockAvailability.NO_GROUP
@@ -150,7 +158,7 @@ class PlanBatchAddViewModel @Inject constructor(
                 groups = groups,
                 entries = entries,
                 start = now,
-                limit = PLAN_BATCH_ADD_UPCOMING_OCCURRENCE_LIMIT
+                limit = PLAN_BATCH_ADD_UPCOMING_OCCURRENCE_LIMIT,
             ),
             entriesToAdd = entryPlan.entries,
             manualEntryCount = entryPlan.entries.count { entry -> entry.sourceGroupUuid == null },
@@ -186,15 +194,15 @@ class PlanBatchAddViewModel @Inject constructor(
                 medicationGroupRepository.observeGroups(),
                 selectionState,
                 currentDateTime,
-            ) { groupsOrNull, selection, now ->
-                Triple(groupsOrNull, selection, now.toLocalDate())
-            }.collect { (groupsOrNull, selection, today) ->
+                ::Triple,
+            ).collect { (groupsOrNull, selection, now) ->
                 if (selection.startDate != null || selection.endDate != null) {
                     return@collect
                 }
                 val selectedGroup = selection.selectedGroupUuid?.let { groupUuid ->
                     groupsOrNull?.firstOrNull { group -> group.uuid == groupUuid }
                 } ?: return@collect
+                val today = batchAddToday(now, selectedGroup)
                 if (!selectedGroup.schedule.since.isAfter(today)) {
                     selectionState.update { state ->
                         state.copy(
@@ -321,7 +329,7 @@ class PlanBatchAddViewModel @Inject constructor(
             } else {
                 emptyMap()
             }
-            val saveResult = runCatching {
+            val savedEntries = runCatching {
                 // The user already confirmed the batch; entry teardown (back
                 // press racing the 1-frame nav-lock gap) must not tear the
                 // write in half — and reminders must track a write that just
@@ -331,13 +339,11 @@ class PlanBatchAddViewModel @Inject constructor(
                     medicationLogRepository.saveBackfillEntries(
                         entries = entriesToSave,
                         deductStock = shouldDeductStock,
-                    )
-                    runCatching { medicationReminderScheduler.rescheduleAll() }
+                    ).also { runCatching { medicationReminderScheduler.rescheduleAll() } }
                 }
-            }.fold(
-                onSuccess = { null },
-                onFailure = { PlanBatchAddSaveResult.FAILURE },
-            )
+            }
+            val writtenCount = savedEntries.getOrNull()?.size
+            val saveResult = if (savedEntries.isSuccess) null else PlanBatchAddSaveResult.FAILURE
             val isSaved = saveResult == null
             val postLogStockWarning =
                 if (isSaved && shouldDeductStock && affectedMedicineUuids.isNotEmpty()) {
@@ -360,7 +366,7 @@ class PlanBatchAddViewModel @Inject constructor(
                         selectedGroupUuid = null,
                         isSaving = false,
                         isSaved = true,
-                        savedEntryCount = entriesToSave.size,
+                        savedEntryCount = writtenCount,
                         postLogStockWarning = postLogStockWarning,
                         saveResult = null,
                     )
@@ -478,6 +484,8 @@ data class PlanBatchAddStockPreviewItem(
 internal fun buildPlanBatchAddStockPreviewItems(
     entriesToAdd: List<MedicationLogEntryInput>,
     stockProjections: List<MedicineStockProjection>,
+    // The card shows the plan's dose: an entry for a partly logged time carries only what it misses.
+    group: MedicationGroup? = null,
 ): List<PlanBatchAddStockPreviewItem> {
     if (entriesToAdd.isEmpty() || stockProjections.isEmpty()) return emptyList()
 
@@ -516,7 +524,15 @@ internal fun buildPlanBatchAddStockPreviewItems(
             medicine = projection.medicine,
             applicationType = entry.applicationType,
             doseInstruction = entry.doseInstruction,
-            medicationCount = entry.count.coerceAtLeast(1),
+            medicationCount = group?.medications
+                ?.filter { medication ->
+                    medication.medicineUuid == entry.medicineUuid &&
+                            medication.applicationType == entry.applicationType &&
+                            medication.doseInstruction == entry.doseInstruction
+                }
+                ?.sumOf(MedicationGroupMedication::count)
+                ?.takeIf { count -> count > 0 }
+                ?: entry.count.coerceAtLeast(1),
             afterStock = afterStock,
             stockState = projection.state,
             runway = projection.runway,
@@ -559,11 +575,15 @@ internal fun buildPlanBatchAddEntryPlan(
         return PlanBatchAddEntryPlan()
     }
 
-    val fulfilledPlanSlots = existingEntries
-        .asSequence()
+    // Pre-start occurrences are saved as manual rows, which aren't matched: a rerun over a
+    // range before the plan's start adds them again (F9).
+
+    // A slot's records share its calendar date (isEntryForPlanSlot), so each occurrence reads
+    // only its own date's, not every record.
+    val planRecordsByDate = existingEntries
         .filter { entry -> entry.sourceGroupUuid == group.uuid }
-        .mapNotNull(MedicationLogEntry::scheduledFor)
-        .toSet()
+        .groupBy { entry -> entry.scheduledFor?.toLocalDate() }
+    val signatureCount = group.medications.distinctBy(MedicationSignature::fromGroupMedication).size
 
     val entries = mutableListOf<MedicationLogEntryInput>()
     var skippedEntryCount = 0
@@ -579,25 +599,38 @@ internal fun buildPlanBatchAddEntryPlan(
         val scheduleTime = group.schedule.timeSlots.firstOrNull { slot ->
             slot.time == occurrence.toLocalTime()
         } ?: return@forEach
-        val isBeforePlanStart = occurrence.toLocalDate().isBefore(group.schedule.since)
+        // An occurrence before the plan's own start is saved as a record not from a plan, on its calendar day.
+        val isBeforePlanStart = medicationDay(occurrence, group.schedule.dayBoundary).isBefore(group.schedule.since)
         if (!isBeforePlanStart && !group.ownsUnloggedOccurrence(scheduleTime, occurrence)) {
             return@forEach
         }
 
-        if (!isBeforePlanStart && occurrence in fulfilledPlanSlots) {
-            skippedEntryCount += group.medications.size
+        if (!isBeforePlanStart) {
+            // A partly logged time gets only what it misses, as saveBackfillEntries trims it.
+            val missing = buildMissingScheduledLogEntries(
+                group = group,
+                slot = MedicationReminderSlot(group.uuid, occurrence, scheduleTime.uuid),
+                entries = planRecordsByDate[occurrence.toLocalDate()].orEmpty(),
+                appliedAt = occurrence.atZone(zoneId).toInstant(),
+                zoneId = zoneId,
+            )
+            entries += missing
+            // One entry per signature with something missing; the rest are logged.
+            skippedEntryCount += signatureCount - missing.size
             return@forEach
         }
 
+        // A time in a spring-forward gap is saved at the shifted time.
+        val appliedAt = occurrence.atZone(zoneId)
         group.medications.forEach { medication ->
             entries += MedicationLogEntryInput(
                 medicineUuid = medication.medicineUuid,
                 applicationType = medication.applicationType,
                 doseInstruction = medication.doseInstruction,
-                sourceGroupUuid = if (isBeforePlanStart) null else group.uuid,
-                scheduleTimeUuid = if (isBeforePlanStart) null else scheduleTime.uuid,
-                appliedAt = occurrence.atZone(zoneId).toInstant(),
-                scheduledFor = if (isBeforePlanStart) null else occurrence,
+                sourceGroupUuid = null,
+                scheduleTimeUuid = null,
+                appliedAt = appliedAt.toInstant(),
+                scheduledFor = null,
                 count = medication.count,
                 appliedAtTimeZoneId = zoneId.id,
             )
@@ -621,11 +654,18 @@ internal fun buildPlanBatchAddOccurrences(
 
     val sortedTimes = schedule.times.sorted()
     val result = mutableListOf<LocalDateTime>()
+    // A medication day can reach into the next civil day's early hours.
+    val lastCalendarDate = endDate.plusDays(1)
     var currentDate = startDate
-    while (!currentDate.isAfter(endDate)) {
-        if (schedule.isScheduledOnForBatchAdd(currentDate)) {
-            sortedTimes.forEach { time ->
-                result += LocalDateTime.of(currentDate, time)
+    while (!currentDate.isAfter(lastCalendarDate)) {
+        sortedTimes.forEach { time ->
+            val occurrence = LocalDateTime.of(currentDate, time)
+            if (!schedule.isScheduledAt(occurrence, allowBeforeSince = true)) {
+                return@forEach
+            }
+            val day = medicationDay(occurrence, schedule.dayBoundary)
+            if (!day.isBefore(startDate) && !day.isAfter(endDate)) {
+                result += occurrence
             }
         }
         currentDate = currentDate.plusDays(1)
@@ -633,28 +673,8 @@ internal fun buildPlanBatchAddOccurrences(
     return result
 }
 
-private fun MedicationGroupSchedule.isScheduledOnForBatchAdd(date: LocalDate): Boolean {
-    val normalizedInterval = interval.coerceAtLeast(1)
-
-    return when (type) {
-        MedicationGroupScheduleType.DAILY ->
-            ChronoUnit.DAYS.between(since, date) % normalizedInterval.toLong() == 0L
-
-        MedicationGroupScheduleType.WEEKLY -> {
-            if (weeklyDaysOfWeek.isEmpty() || date.dayOfWeek !in weeklyDaysOfWeek) {
-                return false
-            }
-            // Mirrors MedicationGroupSchedule.isScheduledOn's since-anchored
-            // cadence. Diverges in that batch-add allows dates before `since`
-            // (for backfill), so the date.isBefore(since) guard is dropped
-            // and we use Math.floorDiv — JVM `/` truncates toward zero, which
-            // for negative deltas would lump dates in the 6 days before
-            // `since` into week 0 and push dates 7–13 days before into
-            // week -1, breaking every-N-weeks parity around the boundary.
-            val weekIndex = Math.floorDiv(ChronoUnit.DAYS.between(since, date), 7L)
-            weekIndex % normalizedInterval.toLong() == 0L
-        }
-    }
-}
+/** Batch add's today, range defaults and picker maximum follow the selected plan's own day ending. */
+private fun batchAddToday(now: LocalDateTime, selectedGroup: MedicationGroup?): LocalDate =
+    medicationDay(now, selectedGroup?.schedule?.dayBoundary ?: MedicationDayBoundary.Midnight)
 
 private const val PLAN_BATCH_ADD_UPCOMING_OCCURRENCE_LIMIT = 3

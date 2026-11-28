@@ -95,7 +95,9 @@ internal fun IntervalStepperCard(
         ) {
             Text(
                 text = value.toString(),
-                style = MaterialTheme.typography.headlineSmall,
+                // headlineSmall's 32sp line leaves ~7sp of empty space under the digits,
+                // which sat the card's text high; fit the line to the font size instead.
+                style = MaterialTheme.typography.headlineSmall.let { it.copy(lineHeight = it.fontSize) },
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.alignByBaseline()
@@ -140,11 +142,12 @@ internal fun EditorFieldRow(
     value: String,
     icon: Painter,
     onClick: () -> Unit,
+    iconContentDescription: String? = null,
     originalValue: String? = null,
     enabled: Boolean = true,
     locked: Boolean = false,
-    index: Int = 0,
-    count: Int = 1
+    index: Int? = null,
+    count: Int? = null,
 ) {
     val fieldEnabled = enabled && !locked
     EditorSegmentedListItem(
@@ -157,7 +160,7 @@ internal fun EditorFieldRow(
         leadingContent = {
             Icon(
                 painter = icon,
-                contentDescription = null,
+                contentDescription = iconContentDescription,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(24.dp)
             )
@@ -232,6 +235,8 @@ internal fun ScheduleTimeRow(
     formattedOriginalTime: String?,
     onClick: () -> Unit,
     enabled: Boolean,
+    /** With the day ending at 04:00, a time before it counts toward the night before and shows the night owl moon. */
+    isPastMidnight: Boolean = false,
     index: Int = 0,
     count: Int = 1,
 ) {
@@ -247,10 +252,10 @@ internal fun ScheduleTimeRow(
         pressedShape = MaterialTheme.shapes.medium,
         leadingContent = {
             Icon(
-                painter = painterResource(R.drawable.ic_schedule),
-                contentDescription = null,
+                painter = painterResource(if (isPastMidnight) R.drawable.ic_moon_stars else R.drawable.ic_schedule),
+                contentDescription = if (isPastMidnight) stringResource(R.string.medication_day_past_midnight) else null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(20.dp).then(if (isPastMidnight) Modifier.padding(0.5.dp) else Modifier)
             )
         },
         trailingContent = if (enabled) {

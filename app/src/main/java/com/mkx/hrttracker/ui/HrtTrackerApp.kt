@@ -17,7 +17,9 @@ fun HrtTrackerApp(
     milestonesDeepLinkSignal: Int = 0,
     onConsumeMilestonesDeepLink: () -> Boolean = { false },
     onMilestonesDeepLinkSettled: () -> Unit = {},
+    onDropHomeDeepLinkHighlight: (Int) -> Unit = {},
     highlightEffectsEnabled: Boolean,
+    classicNavigationBar: Boolean,
 ) {
     // The post-log stock snackbar is hosted inside HrtTrackerNavHost so it sits
     // above the app's bottom navigation bar rather than overlapping it.
@@ -27,7 +29,9 @@ fun HrtTrackerApp(
         milestonesDeepLinkSignal = milestonesDeepLinkSignal,
         onConsumeMilestonesDeepLink = onConsumeMilestonesDeepLink,
         onMilestonesDeepLinkSettled = onMilestonesDeepLinkSettled,
+        onDropHomeDeepLinkHighlight = onDropHomeDeepLinkHighlight,
         highlightEffectsEnabled = highlightEffectsEnabled,
+        classicNavigationBar = classicNavigationBar,
     )
 }
 

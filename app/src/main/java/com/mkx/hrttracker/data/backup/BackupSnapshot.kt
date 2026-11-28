@@ -32,14 +32,20 @@ data class BackupSettingsSnapshot(
     val adaptiveColorEnabled: Boolean,
     val pureBlackEnabled: Boolean = false,
     val hazeBlurEnabled: Boolean = true,
+    val classicNavigationBarEnabled: Boolean = false,
     val remindersEnabled: Boolean,
-    val healthConnectWeightSyncEnabled: Boolean = false,
+    // Both null in a backup from before reminder repeats: the restore keeps the device's setting.
+    val reminderRepeatCount: Int? = null,
+    val reminderRepeatIntervalMinutes: Int? = null,
+    // Null in a backup from before weight sync: the restore keeps the device's setting.
+    val healthConnectWeightSyncEnabled: Boolean? = null,
     val showArchivedGroupRecords: Boolean = true,
     val hideReferenceRanges: Boolean = false,
     val appLockGracePeriodOption: String,
     val hideScreenContentEnabled: Boolean,
     val onboardingCompleted: Boolean,
     val pkCalibrationIntroSeen: Boolean = false,
+    // An AppLanguageOption name, or FOLLOW_SYSTEM_APP_LANGUAGE.
     val appLanguageOption: String,
     val homeE2DisplayUnit: String = "pg_ml",
     val homeE2ChartWindow: String = "SEVEN_DAYS",
@@ -70,7 +76,7 @@ data class BackupUserProfileSnapshot(
     val weightOriginalUnit: String,
     val updatedAtEpochMillis: Long? = null,
     // Additive (no snapshot version bump): a backup without it restores null,
-    // which only blanks the "Measured" time until the next sync.
+    // an undated weight until the next typed or synced one.
     val weightMeasuredAtEpochMillis: Long? = null,
 )
 
@@ -132,6 +138,9 @@ data class BackupMedicationGroupSnapshot(
     val includePastScheduledSlots: Boolean = true,
     val replacedByGroupUuid: String? = null,
     val recreatedFromGroupUuid: String? = null,
+    // Added in v8: the plan's own day ending (night owl). A backup without it
+    // restores the plan at midnight, as it was before the setting existed.
+    val dayEndsAtFourAm: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
@@ -294,7 +303,15 @@ data class BackupNoteSnapshot(
 // v2–v6 backups remain readable, a pre-v7 app would ignore them and silently
 // lose explicit exclusions.
 //
-const val CURRENT_BACKUP_SNAPSHOT_VERSION = 7
+// The 7→8 bump added BackupMedicationGroupSnapshot.dayEndsAtFourAm (a plan's
+// own night owl day ending). A pre-v8 app would ignore it and silently move a
+// night owl plan's doses before 04:00 to the next day.
+//
+const val CURRENT_BACKUP_SNAPSHOT_VERSION = 8
+
+// The app language follows the phone's. Builds before it fall back to the phone's language
+// mapped to a supported one, as for any language name they don't know.
+const val FOLLOW_SYSTEM_APP_LANGUAGE = "FOLLOW_SYSTEM"
 
 // Stable logical app identity for backups. Do not derive this from
 // Context.packageName: build variants may add an install suffix, but their

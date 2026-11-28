@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.history
 
+import androidx.compose.animation.animateColorAsState
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -42,6 +43,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -54,17 +56,22 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -78,6 +85,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -105,6 +113,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
+import com.mkx.hrttracker.model.medication.dayBoundary
 import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.FlipSlot
@@ -128,22 +137,28 @@ import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.components.updateSelectionFabScrollState
 import com.mkx.hrttracker.ui.plan.PlanCalendarDayStatus
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.calendarMonthTitleFormatter
 import com.mkx.hrttracker.util.dateLabelFormatter
-import com.mkx.hrttracker.util.formatEntryWallTime
 import com.mkx.hrttracker.util.historyEntryGroupDateFormatter
 import com.mkx.hrttracker.util.historyMonthLabelFormatter
 import com.mkx.hrttracker.util.isCrossZone
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
+import com.mkx.hrttracker.util.appliedAtAsLocalDateTime
+import com.mkx.hrttracker.util.MedicationDayTimeLabel
+import com.mkx.hrttracker.util.isPastMidnight
+import com.mkx.hrttracker.util.medicationDayTimeText
 import com.swmansion.kmpwheelpicker.WheelPicker
 import com.swmansion.kmpwheelpicker.WheelPickerState
 import com.swmansion.kmpwheelpicker.rememberWheelPickerState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.DayOfWeek
 import java.time.Instant
@@ -155,6 +170,8 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import java.util.UUID
 
@@ -169,13 +186,13 @@ internal fun historyEntryIndicatorIconRes(entry: MedicationLogEntry): Int? = whe
     else -> null
 }
 
-internal val HistoryEntryRowIndicatorSlotSize = 18.dp
-internal val HistoryEntryCrossZoneIndicatorGlyphSize = 16.5.dp
+internal val HistoryEntryRowIndicatorSlotSize = 14.dp
+internal val HistoryEntryCrossZoneIndicatorGlyphSize = 13.dp
 
 internal fun historyEntryRowIndicatorGlyphSize(@DrawableRes iconDrawableRes: Int): Dp =
     when (iconDrawableRes) {
-        R.drawable.ic_download -> 16.dp
-        R.drawable.ic_edit_square -> 17.dp
+        R.drawable.ic_download -> 13.dp
+        R.drawable.ic_edit_square -> 13.dp
 
         else -> HistoryEntryRowIndicatorSlotSize
     }
@@ -494,42 +511,85 @@ private fun HistoryScreenContent(
             calendarEndMonth = uiState.calendarEndMonth
         )
     }
-    val monthDayStates = remember(
+    // Built off the main thread: with a few months of records this takes tens of milliseconds
+    // per month, which held History's first frame for the whole push transition. The displayed
+    // month comes first so it lands while the transition still hides the page, then the
+    // preloaded neighbors; the previous states stay up until then.
+    // Keyed on today, not now: only yesterday and today change minute to minute.
+    val settledMonthDayStates by produceState(
+        initialValue = emptyMap<LocalDate, HistoryCalendarDayUiState>(),
         uiState.calendarMedicationGroups,
         uiState.entries,
         dayStateMonthRanges,
+        uiState.groupsByUuid,
+        today,
     ) {
-        dayStateMonthRanges.fold(linkedMapOf<LocalDate, HistoryCalendarDayUiState>()) { dayStates, range ->
-            dayStates.apply {
-                putAll(
-                    buildHistoryCalendarDayUiState(
-                        groups = uiState.calendarMedicationGroups,
-                        entries = uiState.entries,
-                        startDate = range.startMonth.atDay(1),
-                        endDate = range.endMonth.atEndOfMonth(),
-                    )
-                )
-            }
+        val groups = uiState.calendarMedicationGroups
+        val entries = uiState.entries
+        val now = uiState.now
+        val groupsByUuid = uiState.groupsByUuid
+        val month = displayedMonth.yearMonth
+        val ranges = dayStateMonthRanges
+        val displayedMonthStates = withContext(Dispatchers.Default) {
+            buildHistoryMonthDayStates(
+                ranges = listOf(HistoryCalendarDayStateMonthRange(startMonth = month, endMonth = month)),
+                groups = groups,
+                entries = entries,
+                now = now,
+                groupsByUuid = groupsByUuid,
+            )
         }
+        value = value + displayedMonthStates
+        // The neighbors around it, not the displayed month again.
+        value = withContext(Dispatchers.Default) {
+            buildHistoryMonthDayStates(
+                ranges = ranges.flatMap { range -> range.without(month) },
+                groups = groups,
+                entries = entries,
+                now = now,
+                groupsByUuid = groupsByUuid,
+            )
+        } + displayedMonthStates
     }
-    val monthSummary = remember(uiState.entries, displayedMonth.yearMonth, monthDayStates, today) {
+    val monthDayStates = remember(
+        settledMonthDayStates,
+        uiState.calendarMedicationGroups,
+        uiState.entries,
+        uiState.groupsByUuid,
+        uiState.now,
+    ) {
+        withHistoryLiveDayStates(
+            dayStates = settledMonthDayStates,
+            groups = uiState.calendarMedicationGroups,
+            entries = uiState.entries,
+            now = uiState.now,
+            groupsByUuid = uiState.groupsByUuid,
+        )
+    }
+    val recordDates = remember(uiState.entries, uiState.groupsByUuid) {
+        historyRecordDates(uiState.entries, groupsByUuid = uiState.groupsByUuid)
+    }
+    val monthSummary = remember(uiState.entries, displayedMonth.yearMonth, monthDayStates, today, uiState.groupsByUuid) {
         buildHistoryMonthSummary(
             entries = uiState.entries,
             displayedMonth = displayedMonth.yearMonth,
             dayStates = monthDayStates,
-            today = today
+            today = today,
+            groupsByUuid = uiState.groupsByUuid,
         )
     }
     val visibleEntries =
-        remember(uiState.entries, displayedMonth.yearMonth, effectiveSelectedDate) {
+        remember(uiState.entries, displayedMonth.yearMonth, effectiveSelectedDate, uiState.groupsByUuid) {
             buildHistoryVisibleEntries(
                 entries = uiState.entries,
                 displayedMonth = displayedMonth.yearMonth,
-                selectedDate = effectiveSelectedDate
+                selectedDate = effectiveSelectedDate,
+                groupsByUuid = uiState.groupsByUuid,
             )
         }
-    val groupedEntries = remember(visibleEntries) {
-        groupHistoryEntriesByDate(visibleEntries)
+    val contentStage by rememberHistoryContentStage()
+    val groupedEntries = remember(visibleEntries, uiState.groupsByUuid) {
+        groupHistoryEntriesByDate(visibleEntries, groupsByUuid = uiState.groupsByUuid)
     }
     val visibleEntryIds = remember(visibleEntries) {
         visibleEntries.mapTo(linkedSetOf()) { entry -> entry.uuid }
@@ -737,11 +797,10 @@ private fun HistoryScreenContent(
             FloatingActionButton(
                 onClick = onDeleteSelectedClick,
                 modifier = Modifier
-                    // The page now paints edge-to-edge behind the bottom navigation bar, so the
-                    // Scaffold-positioned FAB must clear it by the same inset the body content uses
-                    // (the bar height in compact, the gesture inset beside the wide rail). The
-                    // padding must sit outside animateFloatingActionButton or it inflates the
-                    // bounds the BottomEnd scale pivot is computed on.
+                    // The page paints edge-to-edge behind the system navigation bar, so the
+                    // Scaffold-positioned FAB must clear it by the same inset the body content
+                    // uses. The padding must sit outside animateFloatingActionButton or it
+                    // inflates the bounds the BottomEnd scale pivot is computed on.
                     .padding(bottom = LocalAppContentBottomInset.current)
                     .animateFloatingActionButton(
                         visible = uiState.isSelectionMode && isSelectionFabVisible,
@@ -891,9 +950,12 @@ private fun HistoryScreenContent(
                             calendarState = calendarState,
                             displayedMonth = displayedMonth.yearMonth,
                             settledDisplayedMonth = settledDisplayedMonth.yearMonth,
+                            navigationStartMonth = uiState.calendarNavigationStartMonth,
+                            navigationEndMonth = uiState.calendarNavigationEndMonth,
                             today = today,
                             firstDayOfWeek = uiState.calendarFirstDayOfWeek,
                             dayStates = monthDayStates,
+                            recordDates = recordDates,
                             appLocale = appLocale,
                             selectedDate = calendarSelectedDate,
                             hasResettableSelection = uiState.selectedDate != null &&
@@ -920,6 +982,7 @@ private fun HistoryScreenContent(
                                 pendingSelectedDate.value = it
                             },
                             onNavigationMonthChange = { calendarNavigationMonth = it },
+                            composedWeekRows = contentStage,
                         )
                     }
                 }
@@ -944,6 +1007,9 @@ private fun HistoryScreenContent(
                         )
                     }
                 }
+
+                // The records list composes after the calendar grid: see rememberHistoryContentStage.
+                if (contentStage <= HistoryCalendarWeekRowCount) return@LazyColumn
 
                 if (visibleEntries.isEmpty()) {
                     item(
@@ -977,8 +1043,13 @@ private fun HistoryScreenContent(
                                 HistoryEntryGroupHeader(
                                     date = date,
                                     today = today,
-                                    dayStatus = monthDayStates[date]?.status
-                                        ?: PlanCalendarDayStatus.NONE,
+                                    dayStatus = historyCalendarIndicatorStatus(
+                                        dayStatus = monthDayStates[date]?.status
+                                            ?: PlanCalendarDayStatus.NONE,
+                                        hasMissedDose = monthDayStates[date]?.hasMissedDose == true,
+                                        hasRecord = dateEntries.isNotEmpty()
+                                    ),
+                                    hasMissedDose = monthDayStates[date]?.hasMissedDose == true,
                                     hasOffPlanRecord = monthDayStates[date]?.hasOffPlanRecord == true,
                                     countLabel = dateEntries.size.toString(),
                                     appLocale = appLocale
@@ -1005,6 +1076,8 @@ private fun HistoryScreenContent(
                                     )
                                     HistoryEntryCardItem(
                                         entry = entry,
+                                        dayDate = date,
+                                        dayBoundary = entry.dayBoundary(uiState.groupsByUuid),
                                         timeFormatter = timeFormatter,
                                         groupColorKey = entry.sourceGroupUuid?.let(groupColorsById::get),
                                         isFromArchivedGroup = entry.sourceGroupUuid != null &&
@@ -1202,9 +1275,12 @@ private fun HistoryMonthCalendar(
     calendarState: CalendarState,
     displayedMonth: YearMonth,
     settledDisplayedMonth: YearMonth,
+    navigationStartMonth: YearMonth,
+    navigationEndMonth: YearMonth,
     today: LocalDate,
     firstDayOfWeek: DayOfWeek,
     dayStates: Map<LocalDate, HistoryCalendarDayUiState>,
+    recordDates: Set<LocalDate>,
     appLocale: Locale,
     selectedDate: LocalDate?,
     hasResettableSelection: Boolean,
@@ -1212,6 +1288,8 @@ private fun HistoryMonthCalendar(
     onSelectionReset: (YearMonth) -> Unit,
     onDeferredDaySelectionRequested: (LocalDate) -> Unit,
     onNavigationMonthChange: (YearMonth) -> Unit,
+    /** Week rows composed so far; later rows hold their space with placeholders. */
+    composedWeekRows: Int,
     modifier: Modifier = Modifier
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -1300,6 +1378,8 @@ private fun HistoryMonthCalendar(
         navigateToMonth(month = month, animate = false)
     }
 
+    val dayHeight = historyCalendarDayHeight()
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1313,13 +1393,13 @@ private fun HistoryMonthCalendar(
                 calendarStartMonth = calendarState.startMonth,
                 calendarEndMonth = calendarState.endMonth,
                 appLocale = appLocale,
-                canGoToPrevious = navigationMonth > calendarState.startMonth,
+                canGoToPrevious = navigationMonth > navigationStartMonth,
                 canGoToCurrent = canResetHistoryCalendar(
                     navigationMonth = navigationMonth,
                     currentMonth = YearMonth.from(today),
                     hasResettableSelection = hasResettableSelection,
                 ),
-                canGoToNext = navigationMonth < calendarState.endMonth,
+                canGoToNext = navigationMonth < navigationEndMonth,
                 onGoToPrevious = {
                     val baseMonth = latestNavigationMonth()
                     animateToMonth(baseMonth.minusMonths(1))
@@ -1355,7 +1435,12 @@ private fun HistoryMonthCalendar(
                 state = calendarState,
                 monthHeader = { _ -> },
                 dayContent = { day ->
+                    if (historyCalendarWeekRow(day, firstDayOfWeek) >= composedWeekRows) {
+                        Spacer(Modifier.fillMaxWidth().height(dayHeight))
+                        return@HorizontalCalendar
+                    }
                     val dayState = dayStates[day.date] ?: HistoryCalendarDayUiState()
+                    val hasRecord = day.date in recordDates
                     val targetMonth = historyCalendarDayClickTargetMonth(
                         position = day.position,
                         date = day.date
@@ -1366,12 +1451,15 @@ private fun HistoryMonthCalendar(
                         day = day,
                         today = today,
                         dayStatus = dayState.status,
+                        hasMissedDose = dayState.hasMissedDose,
                         hasOffPlanRecord = dayState.hasOffPlanRecord,
+                        hasRecord = hasRecord,
                         isSelected = day.date == selectedDate &&
                                 day.position == DayPosition.MonthDate,
                         isSelectable = canSelectHistoryCalendarDate(
                             date = day.date,
                             today = today,
+                            hasRecord = hasRecord,
                             targetMonth = targetMonth,
                             calendarStartMonth = calendarState.startMonth,
                             calendarEndMonth = calendarState.endMonth
@@ -1780,13 +1868,22 @@ private fun HistoryCalendarNavigationButton(
     onClick: () -> Unit,
     iconSize: Dp
 ) {
+    val colors = IconButtonDefaults.iconButtonColors()
+    val contentColor by animateColorAsState(
+        targetValue = if (enabled) colors.contentColor else colors.disabledContentColor,
+        label = "historyCalendarNavigationColor",
+    )
     CompositionLocalProvider(
         LocalMinimumInteractiveComponentSize provides Dp.Unspecified
     ) {
         IconButton(
             onClick = onClick,
             enabled = enabled,
-            modifier = modifier
+            modifier = modifier,
+            colors = colors.copy(
+                contentColor = contentColor,
+                disabledContentColor = contentColor,
+            ),
         ) {
             if (painter != null) {
                 Icon(
@@ -1811,7 +1908,9 @@ private fun HistoryCalendarDay(
     day: CalendarDay,
     today: LocalDate,
     dayStatus: PlanCalendarDayStatus,
+    hasMissedDose: Boolean,
     hasOffPlanRecord: Boolean,
+    hasRecord: Boolean,
     isSelected: Boolean,
     isSelectable: Boolean,
     onClick: (LocalDate) -> Unit,
@@ -1835,18 +1934,18 @@ private fun HistoryCalendarDay(
         else -> MaterialTheme.colorScheme.onSurface
     }
     val indicatorStatus = historyCalendarIndicatorStatus(
-        date = day.date,
-        today = today,
-        dayStatus = dayStatus
+        dayStatus = dayStatus,
+        hasMissedDose = hasMissedDose,
+        hasRecord = hasRecord
     )
     val showOffPlanBadge = historyShouldShowOffPlanBadge(
         status = indicatorStatus,
-        hasOffPlanRecord = !day.date.isAfter(today) && hasOffPlanRecord
+        hasOffPlanRecord = (!day.date.isAfter(today) || hasRecord) && hasOffPlanRecord
     )
 
     Box(
         modifier = modifier
-            .aspectRatio(1f)
+            .testTag("history_calendar_day_${day.date}")
             .fillMaxWidth()
             .padding(2.dp)
             .alpha(dayAlpha)
@@ -1864,7 +1963,7 @@ private fun HistoryCalendarDay(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.padding(bottom = 2.dp)
+            modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)
         ) {
             Text(
                 text = day.date.dayOfMonth.toString(),
@@ -1874,8 +1973,7 @@ private fun HistoryCalendarDay(
             )
 
             HistoryCalendarDayIndicator(
-                date = day.date,
-                today = today,
+                hasMissedDose = hasMissedDose,
                 isSelected = isSelected,
                 dayStatus = indicatorStatus,
                 showOffPlanBadge = showOffPlanBadge,
@@ -1900,16 +1998,66 @@ internal fun historyCalendarDayAlpha(
 }
 
 internal fun historyCalendarIndicatorStatus(
-    date: LocalDate,
-    today: LocalDate,
-    dayStatus: PlanCalendarDayStatus
+    dayStatus: PlanCalendarDayStatus,
+    hasMissedDose: Boolean,
+    hasRecord: Boolean
 ): PlanCalendarDayStatus {
-    return if (date.isAfter(today)) {
-        PlanCalendarDayStatus.NONE
-    } else {
-        dayStatus
+    // A day with no dose past due yet, today included, is drawn the way a future day is.
+    return when {
+        hasMissedDose -> dayStatus
+        !hasRecord -> PlanCalendarDayStatus.NONE
+        // A planned dose is not missed before it is due, so the unplanned record is all
+        // there is to show for that day.
+        dayStatus == PlanCalendarDayStatus.MISSED -> PlanCalendarDayStatus.OFFPLAN
+        else -> dayStatus
     }
 }
+
+// The height of a HistoryCalendarDay, for the placeholder of a day not composed yet: its label,
+// measured the way the cell sets it so it holds at any font scale, plus 32 dp for the paddings
+// (2 + 2 outside, 6 + 8 inside), the 2 dp gap and the 12 dp indicator.
+@Composable
+private fun historyCalendarDayHeight(): Dp {
+    val textMeasurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    val density = LocalDensity.current
+    return remember(textMeasurer, style, density) {
+        with(density) { textMeasurer.measure("30", style).size.height.toDp() } + 32.dp
+    }
+}
+
+/** The row [day] sits in on its month's grid, counting from 0. */
+internal fun historyCalendarWeekRow(day: CalendarDay, firstDayOfWeek: DayOfWeek): Int {
+    val month = when (day.position) {
+        DayPosition.InDate -> YearMonth.from(day.date).plusMonths(1)
+        DayPosition.MonthDate -> YearMonth.from(day.date)
+        DayPosition.OutDate -> YearMonth.from(day.date).minusMonths(1)
+    }
+    val gridStart = month.atDay(1).with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
+    return (ChronoUnit.DAYS.between(gridStart, day.date) / 7).toInt()
+}
+
+// The month grid and the records list made History's first frame its slowest, so they compose
+// over the frames after it, while a push transition still hides most of the page: one week row
+// a frame, behind placeholders of the same height, then the list. Counts frames from 0 to one
+// past the last row; previews, which run no effects, start with everything composed.
+@Composable
+private fun rememberHistoryContentStage(): State<Int> {
+    val inspectionMode = LocalInspectionMode.current
+    val stage = remember {
+        mutableIntStateOf(if (inspectionMode) HistoryCalendarWeekRowCount + 1 else 0)
+    }
+    LaunchedEffect(Unit) {
+        while (stage.intValue <= HistoryCalendarWeekRowCount) {
+            withFrameNanos { }
+            stage.intValue++
+        }
+    }
+    return stage
+}
+
+// OutDateStyle.EndOfGrid always lays a month out in six rows.
+private const val HistoryCalendarWeekRowCount = 6
 
 internal fun historyCalendarDayClickTargetMonth(
     position: DayPosition,
@@ -1924,17 +2072,12 @@ internal fun historyCalendarDayClickTargetMonth(
 
 @Composable
 private fun HistoryCalendarDayIndicator(
-    date: LocalDate,
-    today: LocalDate,
+    hasMissedDose: Boolean,
     isSelected: Boolean,
     dayStatus: PlanCalendarDayStatus,
     showOffPlanBadge: Boolean,
 ) {
-    val indicatorMode = if (date.isBefore(today)) {
-        HistoryIndicatorColorMode.Emphasized
-    } else {
-        HistoryIndicatorColorMode.Neutral
-    }
+    val indicatorMode = historyIndicatorColorMode(hasMissedDose)
     val selectedColor = if (isSelected) {
         MaterialTheme.colorScheme.onPrimary
     } else {
@@ -2032,6 +2175,7 @@ internal fun HistoryEntryGroupHeader(
     date: LocalDate,
     today: LocalDate,
     dayStatus: PlanCalendarDayStatus,
+    hasMissedDose: Boolean,
     hasOffPlanRecord: Boolean,
     countLabel: String?,
     appLocale: Locale,
@@ -2074,19 +2218,8 @@ internal fun HistoryEntryGroupHeader(
             HistoryStatusIndicator(
                 status = dayStatus,
                 colors = historyIndicatorColors(
-                    scheduledMode = if (dayStatus == PlanCalendarDayStatus.MISSED && date.isBefore(
-                            today
-                        )
-                    ) {
-                        HistoryIndicatorColorMode.Emphasized
-                    } else {
-                        HistoryIndicatorColorMode.Neutral
-                    },
-                    partialMode = if (isToday) {
-                        HistoryIndicatorColorMode.Neutral
-                    } else {
-                        HistoryIndicatorColorMode.Emphasized
-                    },
+                    scheduledMode = historyIndicatorColorMode(hasMissedDose),
+                    partialMode = historyIndicatorColorMode(hasMissedDose),
                     selectedColor = if (isToday) {
                         MaterialTheme.colorScheme.onTertiaryContainer
                     } else {
@@ -2135,7 +2268,11 @@ internal fun HistoryEntryGroupHeader(
     }
 }
 
-private enum class HistoryIndicatorColorMode {
+// A day with no dose past due yet, today included, is drawn neutral, the way a future day is.
+internal fun historyIndicatorColorMode(hasMissedDose: Boolean): HistoryIndicatorColorMode =
+    if (hasMissedDose) HistoryIndicatorColorMode.Emphasized else HistoryIndicatorColorMode.Neutral
+
+internal enum class HistoryIndicatorColorMode {
     Neutral,
     Emphasized
 }
@@ -2173,7 +2310,7 @@ private fun historyIndicatorColors(
             emphasizedColor = MaterialTheme.colorScheme.primary
         ),
         fulfilled = MaterialTheme.colorScheme.primary,
-        neutral = MaterialTheme.colorScheme.outlineVariant,
+        neutral = MaterialTheme.colorScheme.onSurfaceVariant,
         unplanned = MaterialTheme.colorScheme.tertiary
     )
 }
@@ -2193,6 +2330,9 @@ private fun historyIndicatorColor(
 internal fun HistoryEntryCardItem(
     entry: MedicationLogEntry,
     timeFormatter: DateTimeFormatter,
+    dayDate: LocalDate,
+    /** The record's own plan's day ending (midnight for one not from a plan): its moon and day label follow it. */
+    dayBoundary: MedicationDayBoundary,
     groupColorKey: MedicationGroupColorKey?,
     isFromArchivedGroup: Boolean,
     isSelected: Boolean,
@@ -2206,6 +2346,8 @@ internal fun HistoryEntryCardItem(
     key(entry.uuid) {
         HistoryEntryCard(
             entry = entry,
+            dayDate = dayDate,
+            dayBoundary = dayBoundary,
             timeFormatter = timeFormatter,
             groupColorKey = groupColorKey,
             isFromArchivedGroup = isFromArchivedGroup,
@@ -2225,6 +2367,9 @@ internal fun HistoryEntryCardItem(
 private fun HistoryEntryCard(
     entry: MedicationLogEntry,
     timeFormatter: DateTimeFormatter,
+    dayDate: LocalDate,
+    /** The record's own plan's day ending (midnight for one not from a plan): its moon and day label follow it. */
+    dayBoundary: MedicationDayBoundary,
     groupColorKey: MedicationGroupColorKey?,
     isFromArchivedGroup: Boolean,
     isSelected: Boolean,
@@ -2273,31 +2418,37 @@ private fun HistoryEntryCard(
             val crossZone = remember(entry) { isCrossZone(entry, deviceZone) }
             val indicatorIconRes = historyEntryIndicatorIconRes(entry)
             val indicatorContentDescriptionRes = historyEntryIndicatorContentDescriptionRes(entry)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                if (isFromArchivedGroup) {
-                    HistoryEntryRowIndicatorIcon(
-                        iconDrawableRes = R.drawable.ic_archive,
-                        contentDescriptionRes = R.string.archived_group_record_indicator,
-                    )
-                }
-                if (indicatorIconRes != null && indicatorContentDescriptionRes != null) {
-                    HistoryEntryRowIndicatorIcon(
-                        iconDrawableRes = indicatorIconRes,
-                        contentDescriptionRes = indicatorContentDescriptionRes,
-                    )
-                }
-                if (crossZone) {
-                    HistoryEntryCrossZoneIndicatorIcon()
-                }
-                Text(
-                    text = formatEntryWallTime(entry, timeFormatter, deviceZone),
+            Column(horizontalAlignment = Alignment.End) {
+                val appliedAt = appliedAtAsLocalDateTime(entry, deviceZone)
+                MedicationDayTimeLabel(
+                    text = medicationDayTimeText(LocalContext.current, appliedAt, dayDate, dayBoundary, timeFormatter),
+                    isPastMidnight = dayBoundary.isPastMidnight(appliedAt.toLocalTime()),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.End
                 )
+                if (isFromArchivedGroup || indicatorIconRes != null || crossZone) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (isFromArchivedGroup) {
+                            HistoryEntryRowIndicatorIcon(
+                                iconDrawableRes = R.drawable.ic_archive,
+                                contentDescriptionRes = R.string.archived_group_record_indicator,
+                            )
+                        }
+                        if (indicatorIconRes != null && indicatorContentDescriptionRes != null) {
+                            HistoryEntryRowIndicatorIcon(
+                                iconDrawableRes = indicatorIconRes,
+                                contentDescriptionRes = indicatorContentDescriptionRes,
+                            )
+                        }
+                        if (crossZone) {
+                            HistoryEntryCrossZoneIndicatorIcon()
+                        }
+                    }
+                }
             }
         }
     )
@@ -2638,7 +2789,18 @@ private fun rememberVisibleHistoryCalendarMonths(state: CalendarState): Set<Year
 internal data class HistoryCalendarDayStateMonthRange(
     val startMonth: YearMonth,
     val endMonth: YearMonth,
-)
+) {
+    // This range less [month]: itself, the part on either side, or nothing.
+    fun without(month: YearMonth): List<HistoryCalendarDayStateMonthRange> =
+        if (month < startMonth || month > endMonth) {
+            listOf(this)
+        } else {
+            listOfNotNull(
+                copy(endMonth = month.minusMonths(1)).takeIf { month > startMonth },
+                copy(startMonth = month.plusMonths(1)).takeIf { month < endMonth },
+            )
+        }
+}
 
 internal fun historyCalendarDayStateMonthRanges(
     displayedMonth: YearMonth,
@@ -2676,6 +2838,55 @@ internal fun historyCalendarDayStateMonthRanges(
 }
 
 private const val historyCalendarDayStatePreloadMonths = 2L
+
+internal fun buildHistoryMonthDayStates(
+    ranges: List<HistoryCalendarDayStateMonthRange>,
+    groups: List<MedicationGroup>,
+    entries: List<MedicationLogEntry>,
+    now: LocalDateTime,
+    groupsByUuid: Map<UUID, MedicationGroup>,
+): Map<LocalDate, HistoryCalendarDayUiState> =
+    ranges.fold(linkedMapOf()) { dayStates, range ->
+        dayStates.apply {
+            putAll(
+                buildHistoryCalendarDayUiState(
+                    groups = groups,
+                    entries = entries,
+                    startDate = range.startMonth.atDay(1),
+                    endDate = range.endMonth.atEndOfMonth(),
+                    now = now,
+                    groupsByUuid = groupsByUuid,
+                )
+            )
+        }
+    }
+
+/**
+ * Rebuilds yesterday and today in [dayStates] at [now]. Those are the only days a ticking clock
+ * can change: a medication day's slots all fall before 04:00 the next day, so they are past due
+ * by 04:59 then, and every day before yesterday is settled; a later day is all still to come.
+ * A day's state doesn't depend on the range it was built in.
+ */
+internal fun withHistoryLiveDayStates(
+    dayStates: Map<LocalDate, HistoryCalendarDayUiState>,
+    groups: List<MedicationGroup>,
+    entries: List<MedicationLogEntry>,
+    now: LocalDateTime,
+    groupsByUuid: Map<UUID, MedicationGroup>,
+): Map<LocalDate, HistoryCalendarDayUiState> {
+    val today = now.toLocalDate()
+    val yesterday = today.minusDays(1)
+    if (yesterday !in dayStates && today !in dayStates) return dayStates
+    val liveDayStates = buildHistoryCalendarDayUiState(
+        groups = groups,
+        entries = entries,
+        startDate = yesterday,
+        endDate = today,
+        now = now,
+        groupsByUuid = groupsByUuid,
+    ).filterKeys { date -> date in dayStates }
+    return dayStates + liveDayStates
+}
 
 private fun CalendarLayoutInfo.mostVisibleMonth(): CalendarMonth? {
     return visibleMonthsInfo

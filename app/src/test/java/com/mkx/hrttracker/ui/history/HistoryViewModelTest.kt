@@ -17,7 +17,9 @@ import com.mkx.hrttracker.model.medication.testMedicine
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
+import com.mkx.hrttracker.ui.plan.PlanCalendarDayStatus
 import com.mkx.hrttracker.util.FakeAppTimeSource
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -48,6 +50,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.YearMonth
+import java.time.ZoneId
 import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -477,6 +480,182 @@ class HistoryViewModelTest {
     }
 
     @Test
+    fun clockMovingBackClearsASelectionThatBecomesTheFuture() = runTest {
+        val appTimeSource = FakeAppTimeSource(LocalDateTime.of(2026, 10, 28, 2, 0))
+        every { medicationLogRepository.observeEntries() } returns flowOf(emptyList())
+        every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+        val viewModel = HistoryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            appTimeSource = appTimeSource,
+        )
+        startUiStateCollection(viewModel)
+        advanceUntilIdle()
+
+        viewModel.toggleSelectedDate(LocalDate.of(2026, 10, 28))
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 10, 28), viewModel.uiState.value.selectedDate)
+
+        // Moving to a zone behind puts the clock back on yesterday.
+        appTimeSource.setCurrentMinute(LocalDateTime.of(2026, 10, 27, 20, 0))
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 10, 27), viewModel.uiState.value.today)
+        assertNull(viewModel.uiState.value.selectedDate)
+
+        viewModel.toggleSelectedDate(LocalDate.of(2026, 10, 26))
+        appTimeSource.setCurrentMinute(LocalDateTime.of(2026, 10, 28, 2, 0))
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 10, 26), viewModel.uiState.value.selectedDate)
+    }
+
+    @Test
+    fun todayTurnsMissedOnTheMinuteItsDoseIsPastDueWithoutReopening() = runTest {
+        val appTimeSource = FakeAppTimeSource(LocalDateTime.of(2026, 10, 29, 9, 59))
+        val group = testGroup(
+            uuid = UUID.fromString("9b2d4c6e-8f0a-4b1c-9d2e-3f4a5b6c7d8e"),
+            since = LocalDate.of(2026, 10, 29),
+            archivedAt = null,
+        )
+        every { medicationLogRepository.observeEntries() } returns flowOf(emptyList())
+        every { medicationGroupRepository.observeGroups() } returns flowOf(listOf(group))
+        val viewModel = HistoryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            appTimeSource = appTimeSource,
+        )
+        startUiStateCollection(viewModel)
+        advanceUntilIdle()
+
+        fun todayHasMissedDose(): Boolean {
+            val state = viewModel.uiState.value
+            return buildHistoryCalendarDayUiState(
+                groups = state.calendarMedicationGroups,
+                entries = state.entries,
+                startDate = state.today,
+                endDate = state.today,
+                now = state.now,
+                groupsByUuid = state.groupsByUuid,
+            ).getValue(state.today).hasMissedDose
+        }
+
+        // The 09:00 dose is past due an hour after its time.
+        assertFalse(todayHasMissedDose())
+        appTimeSource.setCurrentMinute(LocalDateTime.of(2026, 10, 29, 10, 0))
+        advanceUntilIdle()
+        assertEquals(LocalDateTime.of(2026, 10, 29, 10, 0), viewModel.uiState.value.now)
+        assertTrue(todayHasMissedDose())
+    }
+
+    @Test
+    fun nightOwlPlansDawnRecordShowsOnItsEveningWhileAManualOneKeepsItsCalendarDay() = runTest {
+        val appTimeSource = FakeAppTimeSource(LocalDateTime.of(2026, 10, 29, 1, 30))
+        val nightOwl = testGroup(
+            uuid = UUID.fromString("5f3f0e44-4a49-4bb4-8d0f-6a1c9e3d7b21"),
+            since = LocalDate.of(2026, 10, 1),
+            archivedAt = null,
+            time = LocalTime.of(1, 0),
+            dayBoundary = MedicationDayBoundary.FourAm,
+        )
+        val dawn = LocalDateTime.of(2026, 10, 29, 1, 0)
+        val medication = nightOwl.medications.single()
+        val planRecord = testMedicationLogEntry(
+            medicine = medication.medicine,
+            applicationType = medication.applicationType,
+            doseInstruction = medication.doseInstruction,
+            sourceGroupUuid = nightOwl.uuid,
+            scheduleTimeUuid = nightOwl.schedule.timeSlots.single().uuid,
+            appliedAt = testInstant(dawn),
+            scheduledFor = dawn,
+        )
+        val manualRecord = testMedicationLogEntry(
+            medicine = testMedicine(key = MedicationKey.ESTRADIOL),
+            sourceGroupUuid = null,
+            appliedAt = testInstant(dawn),
+        )
+        every { medicationLogRepository.observeEntries() } returns flowOf(listOf(planRecord, manualRecord))
+        every { medicationGroupRepository.observeGroups() } returns flowOf(listOf(nightOwl))
+        val viewModel = HistoryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            appTimeSource = appTimeSource,
+        )
+        startUiStateCollection(viewModel)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        // Today and its highlight are the calendar date, whatever the plans' endings.
+        assertEquals(LocalDate.of(2026, 10, 29), state.today)
+        assertEquals(
+            mapOf(
+                LocalDate.of(2026, 10, 28) to listOf(planRecord),
+                LocalDate.of(2026, 10, 29) to listOf(manualRecord),
+            ),
+            groupHistoryEntriesByDate(state.entries, groupsByUuid = state.groupsByUuid),
+        )
+        assertEquals(
+            listOf(planRecord),
+            buildHistoryVisibleEntries(
+                entries = state.entries,
+                displayedMonth = state.displayedMonth,
+                selectedDate = LocalDate.of(2026, 10, 28),
+                groupsByUuid = state.groupsByUuid,
+            ),
+        )
+        val dayStates = buildHistoryCalendarDayUiState(
+            groups = state.calendarMedicationGroups,
+            entries = state.entries,
+            startDate = LocalDate.of(2026, 10, 28),
+            endDate = LocalDate.of(2026, 10, 29),
+            now = state.now,
+            groupsByUuid = state.groupsByUuid,
+        )
+        assertEquals(PlanCalendarDayStatus.FULFILLED, dayStates.getValue(LocalDate.of(2026, 10, 28)).status)
+        assertFalse(dayStates.getValue(LocalDate.of(2026, 10, 28)).hasOffPlanRecord)
+        assertTrue(dayStates.getValue(LocalDate.of(2026, 10, 29)).hasOffPlanRecord)
+    }
+
+    @Test
+    fun recordFromAZoneAheadKeepsItsFutureDayReachable() = runTest {
+        val appTimeSource = FakeAppTimeSource(LocalDateTime.of(2026, 4, 30, 18, 0))
+        val entry = testMedicationLogEntry(
+            medicine = testMedicine(key = MedicationKey.ESTRADIOL),
+            sourceGroupUuid = null,
+            appliedAt = LocalDateTime.of(2026, 5, 1, 10, 0)
+                .atZone(ZoneId.of("Asia/Tokyo"))
+                .toInstant(),
+            appliedAtTimeZoneId = "Asia/Tokyo",
+        )
+        every { medicationLogRepository.observeEntries() } returns flowOf(listOf(entry))
+        every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+        val viewModel = HistoryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            appTimeSource = appTimeSource,
+        )
+        startUiStateCollection(viewModel)
+        advanceUntilIdle()
+
+        assertEquals(LocalDate.of(2026, 4, 30), viewModel.uiState.value.today)
+        assertEquals(YearMonth.of(2026, 5), viewModel.uiState.value.calendarEndMonth)
+
+        viewModel.toggleSelectedDate(LocalDate.of(2026, 5, 1))
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 5, 1), viewModel.uiState.value.selectedDate)
+
+        viewModel.toggleSelectedDate(LocalDate.of(2026, 5, 2))
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 5, 1), viewModel.uiState.value.selectedDate)
+    }
+
+    @Test
     fun hiddenArchivedGroupRecords_areCountedForDeleteAllWarning() = runTest {
         val settingsState = MutableStateFlow(
             SettingsState(
@@ -607,6 +786,33 @@ class HistoryViewModelTest {
     }
 
     @Test
+    fun calendarRange_startsAtANightOwlPlansOwnStartMonth() = runTest {
+        // Its first 01:00 dose is on medication day Nov 1, so History has no October page.
+        val nightOwl = testGroup(
+            uuid = UUID.fromString("7c1e9a3b-2d4f-4e6a-8b0c-1d2e3f4a5b6c"),
+            since = LocalDate.of(2026, 11, 1),
+            archivedAt = null,
+            time = LocalTime.of(1, 0),
+            dayBoundary = MedicationDayBoundary.FourAm,
+        )
+        every { medicationLogRepository.observeEntries() } returns flowOf(emptyList())
+        every { medicationGroupRepository.observeGroups() } returns flowOf(listOf(nightOwl))
+
+        val viewModel = HistoryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            appTimeSource = FakeAppTimeSource(LocalDateTime.of(2026, 11, 20, 10, 0)),
+        )
+        startUiStateCollection(viewModel)
+        advanceUntilIdle()
+
+        assertEquals(YearMonth.of(2026, 11), viewModel.uiState.value.calendarNavigationStartMonth)
+        assertEquals(YearMonth.of(2026, 11), viewModel.uiState.value.calendarStartMonth)
+    }
+
+    @Test
     fun calendarRange_includesArchivedGroupStartWhenArchivedRecordsAreShown() = runTest {
         val archivedGroup = testGroup(
             uuid = UUID.fromString("38685781-560d-4a70-b53d-b50e939df536"),
@@ -627,6 +833,34 @@ class HistoryViewModelTest {
         advanceUntilIdle()
 
         assertEquals(YearMonth.of(2026, 3), viewModel.uiState.value.calendarStartMonth)
+    }
+
+    @Test
+    fun deletingLastRecordOfDisplayedMonth_keepsPagerMonthButNotNavigationMonth() = runTest {
+        val entry = testMedicationLogEntry(
+            medicine = testMedicine(key = MedicationKey.ESTRADIOL),
+            sourceGroupUuid = null,
+            appliedAt = Instant.parse("2026-03-10T00:00:00Z"),
+        )
+        val entries = MutableStateFlow(listOf(entry))
+        every { medicationLogRepository.observeEntries() } returns entries
+        every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+        val viewModel = HistoryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            appTimeSource = appTimeSource,
+        )
+        startUiStateCollection(viewModel)
+        viewModel.setDisplayedMonth(YearMonth.of(2026, 3))
+        advanceUntilIdle()
+
+        entries.value = emptyList()
+        advanceUntilIdle()
+
+        assertEquals(YearMonth.of(2026, 3), viewModel.uiState.value.calendarStartMonth)
+        assertEquals(YearMonth.of(2026, 4), viewModel.uiState.value.calendarNavigationStartMonth)
     }
 
     @Test
@@ -704,6 +938,8 @@ class HistoryViewModelTest {
         uuid: UUID,
         since: LocalDate,
         archivedAt: Instant?,
+        time: LocalTime = LocalTime.of(9, 0),
+        dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
     ): MedicationGroup {
         return MedicationGroup(
             uuid = uuid,
@@ -714,7 +950,8 @@ class HistoryViewModelTest {
                 interval = 1,
                 since = since,
                 weeklyDaysOfWeek = emptySet(),
-                times = listOf(LocalTime.of(9, 0)),
+                times = listOf(time),
+                dayBoundary = dayBoundary,
             ),
             medications = listOf(
                 testMedicationGroupMedication(

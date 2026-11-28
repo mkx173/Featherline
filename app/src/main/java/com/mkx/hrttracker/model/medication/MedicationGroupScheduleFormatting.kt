@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.model.medication
 
+import com.mkx.hrttracker.util.timeOfDayOrder
 import java.time.DayOfWeek
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -12,9 +13,9 @@ fun MedicationGroupSchedule.formatSummary(
     weeklyIntervalLabel: String,
     firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
 ): String {
-    val formattedTimes = times.map { time ->
-        time.format(timeFormatter)
-    }
+    // With the day ending at 04:00, dawn times read last, after the evening ones.
+    val orderedTimes = if (dayBoundary.endsAtFourAm) times.sortedBy(dayBoundary::timeOfDayOrder) else times
+    val formattedTimes = orderedTimes.map { time -> time.format(timeFormatter) }
 
     return when (type) {
         MedicationGroupScheduleType.WEEKLY -> {

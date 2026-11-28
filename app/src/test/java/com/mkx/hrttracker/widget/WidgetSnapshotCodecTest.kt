@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.widget
 
+import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -7,6 +9,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.nio.ByteBuffer
 import java.time.LocalDateTime
 
 class WidgetSnapshotCodecTest {
@@ -15,6 +18,9 @@ class WidgetSnapshotCodecTest {
         schemaVersion = WIDGET_SNAPSHOT_SCHEMA_VERSION,
         zoneId = "UTC",
         anchorDateEpochDay = LocalDateTime.of(2026, 5, 18, 0, 0, 0).toLocalDate().toEpochDay(),
+        // Built before 04:00, so the medication day at 04:00 is the day before.
+        fourAmAnchorDateEpochDay = LocalDateTime.of(2026, 5, 17, 0, 0, 0).toLocalDate().toEpochDay(),
+        builtAt = LocalDateTime.of(2026, 5, 18, 1, 0, 0),
         doneCount = 1,
         totalCount = 3,
         manualCount = 1,
@@ -100,6 +106,37 @@ class WidgetSnapshotCodecTest {
     )
 
     @Test
+    fun staleDateCheck_catchesAMissedFourAmReAnchor() {
+        // Built at 01:00: the calendar day is Oct 2, the medication day at 04:00 still Oct 1.
+        val builtAt = LocalDateTime.of(2026, 10, 2, 1, 0)
+        val record = baseRecord.copy(
+            anchorDateEpochDay = builtAt.toLocalDate().toEpochDay(),
+            fourAmAnchorDateEpochDay = medicationDay(builtAt, MedicationDayBoundary.FourAm).toEpochDay(),
+            builtAt = builtAt,
+        )
+        assertFalse(record.isAnchoredBefore(builtAt.withHour(3).withMinute(59)))
+        assertTrue(record.isAnchoredBefore(builtAt.withHour(4)))
+        // Built after 18:00, the day's last section start, it holds until midnight.
+        val rebuilt = record.copy(
+            fourAmAnchorDateEpochDay = builtAt.toLocalDate().toEpochDay(),
+            builtAt = builtAt.withHour(18),
+        )
+        assertFalse(rebuilt.isAnchoredBefore(builtAt.withHour(23).withMinute(59)))
+        assertTrue(rebuilt.isAnchoredBefore(builtAt.plusDays(1).withHour(0)))
+    }
+
+    @Test
+    fun `codec round-trips the source stamp, and reads a v19 record with an unknown one`() {
+        val stamped = baseRecord.copy(sourceGeneratedAtEpochMillis = 1_747_540_123_456L)
+        assertEquals(stamped, WidgetSnapshotCodec.decode(WidgetSnapshotCodec.encode(stamped)))
+
+        // A v19 record is v20's bytes without the trailing stamp: still drawn after the update.
+        val v20 = WidgetSnapshotCodec.encode(baseRecord)
+        val v19 = v20.copyOf(v20.size - 1).also { bytes -> ByteBuffer.wrap(bytes).putInt(0, 19) }
+        assertEquals(baseRecord.copy(sourceGeneratedAtEpochMillis = null), WidgetSnapshotCodec.decode(v19))
+    }
+
+    @Test
     fun `codec round-trips a full record`() {
         val bytes = WidgetSnapshotCodec.encode(baseRecord)
         val decoded = WidgetSnapshotCodec.decode(bytes)
@@ -174,10 +211,21 @@ class WidgetSnapshotCodecTest {
         val record = baseRecord.copy(
             anchorDateEpochDay = LocalDateTime.of(2026, 5, 19, 0, 0).toLocalDate().toEpochDay()
         )
-        assertEquals(
-            record.anchorDateEpochDay,
-            WidgetSnapshotCodec.decode(WidgetSnapshotCodec.encode(record)).anchorDateEpochDay,
-        )
+        val decoded = WidgetSnapshotCodec.decode(WidgetSnapshotCodec.encode(record))
+        assertEquals(record.anchorDateEpochDay, decoded.anchorDateEpochDay)
+        assertEquals(record.fourAmAnchorDateEpochDay, decoded.fourAmAnchorDateEpochDay)
+        assertEquals(record.builtAt, decoded.builtAt)
+    }
+
+    @Test
+    fun `a record of the codec version before builtAt reads as no record`() {
+        // Like any other version: dropped, so the worker rewrites the widget it finds empty.
+        val bytes = WidgetSnapshotCodec.encode(baseRecord)
+        ByteBuffer.wrap(bytes).putInt(0, 18)
+        val state = kotlinx.coroutines.runBlocking {
+            WidgetSnapshotSerializer(PassthroughWidgetCrypto).readFrom(ByteArrayInputStream(bytes))
+        }
+        assertEquals(WidgetSnapshotState.Empty, state)
     }
 
     @Test
@@ -186,8 +234,11 @@ class WidgetSnapshotCodecTest {
 
         assertTrue(baseRecord.isAnchoredBefore(now))
         assertFalse(
-            baseRecord.copy(anchorDateEpochDay = now.toLocalDate().toEpochDay())
-                .isAnchoredBefore(now)
+            baseRecord.copy(
+                anchorDateEpochDay = now.toLocalDate().toEpochDay(),
+                fourAmAnchorDateEpochDay = medicationDay(now, MedicationDayBoundary.FourAm).toEpochDay(),
+                builtAt = now,
+            ).isAnchoredBefore(now)
         )
     }
 
@@ -240,17 +291,6 @@ class WidgetSnapshotCodecTest {
     }
 
     @Test
-    fun `codec round-trips imported row flag`() {
-        val row = baseRecord.doseRows.first().copy(
-            isManualRecord = true,
-            isImportedRecord = true,
-        )
-        val record = baseRecord.copy(doseRows = listOf(row))
-
-        assertEquals(record, WidgetSnapshotCodec.decode(WidgetSnapshotCodec.encode(record)))
-    }
-
-    @Test
     fun `codec round-trips isFromArchivedGroup flag`() {
         val archivedRow = baseRecord.doseRows[1].copy(isFromArchivedGroup = true)
         val activeRow = baseRecord.doseRows.first().copy(isFromArchivedGroup = false)
@@ -259,6 +299,16 @@ class WidgetSnapshotCodecTest {
         assertEquals(record, decoded)
         assertTrue(decoded.doseRows[0].isFromArchivedGroup)
         assertFalse(decoded.doseRows[1].isFromArchivedGroup)
+    }
+
+    @Test
+    fun `codec round-trips isPastMidnight flag`() {
+        val dawnRow = baseRecord.doseRows.first().copy(isPastMidnight = true)
+        val record = baseRecord.copy(doseRows = listOf(dawnRow, baseRecord.doseRows[1]))
+        val decoded = WidgetSnapshotCodec.decode(WidgetSnapshotCodec.encode(record))
+        assertEquals(record, decoded)
+        assertTrue(decoded.doseRows[0].isPastMidnight)
+        assertFalse(decoded.doseRows[1].isPastMidnight)
     }
 
     @Test

@@ -12,6 +12,7 @@ import com.mkx.hrttracker.model.medication.testInstant
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -532,6 +533,37 @@ class PkPlannedEntriesTest {
             sourceGroupUuid = null,
             appliedAt = testInstant(appliedAt),
         )
+
+    @Test
+    fun build_fourAmIntervalCadenceUsesMedicationDayParity() {
+        val now = LocalDateTime.of(2026, 11, 1, 6, 0)
+        val group = dailyEstradiolGroup(
+            since = LocalDate.of(2026, 10, 29),
+            time = LocalTime.of(1, 0),
+        ).copy(
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 2,
+                since = LocalDate.of(2026, 10, 29),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(1, 0)),
+                dayBoundary = MedicationDayBoundary.FourAm,
+            ),
+        )
+
+        val result = buildEstradiolPkSimulationEntries(
+            realEntries = emptyList(),
+            activeGroups = listOf(group),
+            now = now,
+            horizon = LocalDateTime.of(2026, 11, 5, 0, 0),
+            zoneId = zoneId,
+        )
+
+        assertEquals(
+            listOf(LocalDateTime.of(2026, 11, 3, 1, 0)),
+            result.planned.map { entry -> entry.scheduledFor },
+        )
+    }
 
     private fun dailyEstradiolGroup(
         since: LocalDate = LocalDate.of(2026, 5, 1),

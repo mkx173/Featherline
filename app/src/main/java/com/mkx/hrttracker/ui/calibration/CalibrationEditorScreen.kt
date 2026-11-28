@@ -80,6 +80,7 @@ import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
+import com.mkx.hrttracker.ui.components.unsavedChangesBack
 import com.mkx.hrttracker.ui.dismissInputAndRun
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
@@ -93,7 +94,6 @@ import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
 import com.mkx.hrttracker.util.rememberUses24HourTimeFormat
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -102,7 +102,8 @@ import java.util.UUID
 
 @Composable
 fun CalibrationEditorScreen(
-    onNavigateBack: () -> Unit,
+    // Whether it navigated, for a discard to tell whether the editor was left.
+    onNavigateBack: () -> Boolean,
     // Pops the editor after a confirmed save/delete; returns whether the pop
     // landed (the flag that triggered it is consumed only on true).
     onSaved: () -> Boolean,
@@ -110,6 +111,7 @@ fun CalibrationEditorScreen(
     viewModel: CalibrationEditorViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val navigateBackAskingFirst = unsavedChangesBack(editor = viewModel, onBack = onNavigateBack)
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -261,7 +263,7 @@ fun CalibrationEditorScreen(
         uiState = uiState,
         dateFormatter = dateFormatter,
         timeFormatter = timeFormatter,
-        onNavigateBack = onNavigateBack,
+        onNavigateBack = navigateBackAskingFirst,
         onDateClick = { isDatePickerVisible = true },
         onTimeClick = { isTimePickerVisible = true },
         onNotesCommit = viewModel::updateNotes,
@@ -423,13 +425,11 @@ private fun CalibrationEditorScreenContent(
                         uiState.collectedDate,
                         uiState.collectedTime,
                         uiState.collectedZoneId,
+                        uiState.collectedOffset,
                         deviceZone,
                         itemLocale,
                     ) {
-                        val pickerInstant = LocalDateTime
-                            .of(uiState.collectedDate, uiState.collectedTime)
-                            .atZone(uiState.collectedZoneId)
-                            .toInstant()
+                        val pickerInstant = uiState.toCollectedAtInstant()
                         formatEditorZoneLabel(
                             appliedZoneId = uiState.collectedZoneId,
                             appliedAtInstant = pickerInstant,

@@ -4,24 +4,46 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.WideNavigationRail
+import androidx.compose.material3.WideNavigationRailDefaults
+import androidx.compose.material3.WideNavigationRailItem
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuite
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScope
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,16 +55,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
 import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -78,11 +105,24 @@ import com.mkx.hrttracker.ui.catalog.nudge.StockTrackingNudgeViewModel
 import com.mkx.hrttracker.ui.catalog.stock.AdjustStockSheet
 import com.mkx.hrttracker.ui.components.HrtSnackbar
 import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
+import com.mkx.hrttracker.ui.components.LocalAppContentStartInset
+import com.mkx.hrttracker.ui.components.LocalTopAppBarBackdrop
+import com.mkx.hrttracker.ui.components.TopAppBarBackdrop
+import com.mkx.hrttracker.ui.components.LocalAppLocked
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.LocalModalHostIsCurrentDestination
 import com.mkx.hrttracker.ui.components.LocalNavigationLock
+import com.mkx.hrttracker.ui.components.LocalUnsavedChanges
+import com.mkx.hrttracker.ui.components.PagerSwipeExemption
 import com.mkx.hrttracker.ui.components.StockNudgeVisuals
+import com.mkx.hrttracker.ui.components.UnsavedChangesDialog
+import com.mkx.hrttracker.ui.components.UnsavedChangesState
+import com.mkx.hrttracker.ui.components.consumeTapsClosingMenus
+import com.mkx.hrttracker.ui.components.hazeChrome
+import com.mkx.hrttracker.ui.components.hazeNavigationSuiteColors
+import com.mkx.hrttracker.ui.components.redrawWhilePagesMove
 import com.mkx.hrttracker.ui.components.rememberChromeHazeState
+import com.mkx.hrttracker.ui.components.springToPage
 import com.mkx.hrttracker.ui.components.stockInventoryCountText
 import com.mkx.hrttracker.ui.history.HistoryScreen
 import com.mkx.hrttracker.ui.journal.AllNotesScreen
@@ -105,6 +145,7 @@ import com.mkx.hrttracker.ui.settings.BackupKeysScreen
 import com.mkx.hrttracker.ui.settings.BackupSettingsScreen
 import com.mkx.hrttracker.ui.settings.SettingsScreen
 import com.mkx.hrttracker.util.medicineDisplayName
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -352,6 +393,121 @@ internal val topLevelNavigationItems = listOf(
     NavigationItemContent(Screen.Settings, R.drawable.ic_settings, R.drawable.ic_settings_alt),
 )
 
+// The classic bottom bar's items; the classic rail lists the same items as WideNavigationRailItems.
+private fun topLevelNavigationSuiteItems(
+    selectedScreen: Screen,
+    onItemClick: (Screen) -> Unit,
+): NavigationSuiteScope.() -> Unit = {
+    topLevelNavigationItems.forEach { navItem ->
+        val isSelected = selectedScreen == navItem.screen
+        item(
+            selected = isSelected,
+            onClick = { onItemClick(navItem.screen) },
+            icon = {
+                Icon(
+                    painter = painterResource(
+                        if (isSelected) navItem.icon else navItem.iconAlt
+                    ),
+                    // The label below already names it.
+                    contentDescription = null,
+                )
+            },
+            label = {
+                Text(text = stringResource(navItem.screen.label))
+            }
+        )
+    }
+}
+
+// The top-level pages' navigation: the floating pill, along the bottom or with a rail
+// [layoutType] upright at the side, or with the classic navigation bar setting on, the stock
+// Material bar spanning the bottom edge; [classic] with a rail [layoutType], the rail.
+@Composable
+private fun TopLevelNavigationBar(
+    classic: Boolean,
+    layoutType: NavigationSuiteType,
+    selectedScreen: Screen,
+    onItemClick: (Screen) -> Unit,
+    hazeState: HazeState?,
+    pagerState: PagerState? = null,
+    pagerDragInteractions: InteractionSource? = null,
+    askBeforeSwitching: Boolean = false,
+) {
+    if (classic && !layoutType.isBottomBar) {
+        // The items centred on the window's full height, as the upright pill is: the rail's
+        // own vertical insets, the status bar's taller than the navigation bar's, would sit
+        // them low.
+        WideNavigationRail(
+            windowInsets = WideNavigationRailDefaults.windowInsets.only(WindowInsetsSides.Start),
+            arrangement = Arrangement.Center,
+        ) {
+            topLevelNavigationItems.forEach { navItem ->
+                val isSelected = selectedScreen == navItem.screen
+                WideNavigationRailItem(
+                    selected = isSelected,
+                    onClick = { onItemClick(navItem.screen) },
+                    icon = {
+                        Icon(
+                            painter = painterResource(if (isSelected) navItem.icon else navItem.iconAlt),
+                            contentDescription = null,
+                        )
+                    },
+                    label = { Text(text = stringResource(navItem.screen.label)) },
+                    railExpanded = false,
+                )
+            }
+        }
+    } else if (classic) {
+        // The opaque container stays under the blur, as on the pill (see PillNavigationBar):
+        // Haze's first frame after blur turns on draws nothing here.
+        Box(
+            Modifier
+                .background(NavigationBarDefaults.containerColor)
+                .hazeChrome(hazeState)
+                .redrawWhilePagesMove(pagerState)
+                .drawBehind { selectedScreen },
+        ) {
+            NavigationSuite(
+                layoutType = layoutType,
+                colors = hazeNavigationSuiteColors(hazeState),
+                content = topLevelNavigationSuiteItems(selectedScreen, onItemClick),
+            )
+        }
+    } else if (!layoutType.isBottomBar) {
+        PillNavigationBar(
+            items = topLevelNavigationItems,
+            selectedScreen = selectedScreen,
+            onItemClick = onItemClick,
+            hazeState = hazeState,
+            // Beside the pages, which are not swiped between, so it has no swipe to follow.
+            vertical = true,
+            askBeforeSwitching = askBeforeSwitching,
+        )
+    } else {
+        // The page fades into its background under the floating pill instead of running
+        // into the screen edge behind it.
+        val fadeColor = MaterialTheme.colorScheme.background
+        Box(
+            Modifier.drawBehind {
+                drawRect(Brush.verticalGradient(listOf(fadeColor.copy(alpha = 0f), fadeColor.copy(alpha = 0.5f))))
+            }
+        ) {
+            PillNavigationBar(
+                items = topLevelNavigationItems,
+                selectedScreen = selectedScreen,
+                onItemClick = onItemClick,
+                hazeState = hazeState,
+                pagerState = pagerState,
+                pagerDragInteractions = pagerDragInteractions,
+            )
+        }
+    }
+}
+
+// The top-level pager's page showing this screen.
+private val Screen.topLevelPage: Int
+    get() = topLevelNavigationItems.indexOfFirst { item -> item.screen == this }
+
 internal enum class TopLevelNavigationTapAction {
     NAVIGATE,
     POP_TO_TOP_LEVEL,
@@ -382,15 +538,6 @@ internal fun topLevelNavigationTapAction(
     }
 }
 
-internal fun topLevelNavigationReplacementPopUpToRoute(
-    targetScreen: Screen,
-    selectedBottomScreen: Screen?,
-): String? {
-    return selectedBottomScreen
-        ?.takeIf { screen -> screen != targetScreen }
-        ?.route
-}
-
 internal fun topLevelRootBackAction(
     selectedBottomScreen: Screen?,
     currentRoute: String?,
@@ -412,14 +559,19 @@ internal enum class HomeDeepLinkNavigationAction {
     NONE,
 }
 
+// [isBusy]: a save or other write in flight, which the deep link waits for rather than leave.
+// [isAppLocked]: the app lock screen up, which it waits for too, rather than ask over it.
 internal fun homeDeepLinkNavigationAction(
     homeDeepLinkSignal: Int,
     lastHandledHomeDeepLinkSignal: Int,
     currentRoute: String?,
+    isBusy: Boolean = false,
+    isAppLocked: Boolean = false,
 ): HomeDeepLinkNavigationAction {
     if (homeDeepLinkSignal <= lastHandledHomeDeepLinkSignal) {
         return HomeDeepLinkNavigationAction.NONE
     }
+    if (isBusy || isAppLocked) return HomeDeepLinkNavigationAction.AWAIT_ROUTE
 
     return when (normalizeNavigationRoute(currentRoute)) {
         null -> HomeDeepLinkNavigationAction.AWAIT_ROUTE
@@ -428,6 +580,27 @@ internal fun homeDeepLinkNavigationAction(
     }
 }
 
+// Whether the milestones deep link waits before it leaves: for a save in flight, which pops its
+// editor once written and would pop milestones instead, and for the app lock, rather than close
+// the windows hidden under it, drafts and all.
+internal fun milestonesDeepLinkWaits(isBusy: Boolean, isAppLocked: Boolean): Boolean =
+    isBusy || isAppLocked
+
+// Whether a Home deep link whose discard prompt is gone still goes home: with nothing left to
+// discard, as once the editor asking finished, rather than kept editing, replaced by another
+// leave, or lost with a recreation ([waitingLeave] null), which drop it.
+internal fun waitingHomeDeepLinkStillGoesHome(
+    unsavedChanges: UnsavedChangesState,
+    waitingLeave: UnsavedChangesState.Leave?,
+): Boolean = waitingLeave != null &&
+        unsavedChanges.pendingLeave == null &&
+        waitingLeave.editors.none(unsavedChanges::asks)
+
+// The calibration editor under the current page, as under milestones a widget opened over it.
+// ponytail: only the entry right below; milestones, the one page pushed over the editor, is a leaf.
+internal fun NavController.coveredCalibrationEditorEntry(): NavBackStackEntry? =
+    previousBackStackEntry?.takeIf { it.destination.route == Screen.SettingsCalibrationEntry.route }
+
 internal fun homeDeepLinkHighlightEffectsEnabled(
     shellHighlightEffectsEnabled: Boolean,
     homeDeepLinkSignal: Int,
@@ -435,10 +608,22 @@ internal fun homeDeepLinkHighlightEffectsEnabled(
 ): Boolean =
     shellHighlightEffectsEnabled && homeDeepLinkSignal <= readyHomeDeepLinkHighlightSignal
 
+// The bottom navigation bar a top-level destination draws over its own bottom edge, and
+// where its measured height goes besides the content's inset.
+internal class RoutedBottomBar(
+    val onHeightChange: (Dp) -> Unit,
+    val content: @Composable () -> Unit,
+)
+
+// The room the upright pill takes at the page's start edge, the body and snackbar centred beside it.
+@Composable
+private fun verticalPillStartInset(): Dp = dimensionResource(R.dimen.padding_medium) + VerticalPillNavigationBarWidth
+
 @Composable
 private fun RoutedTopChromeHazeProvider(
     navController: NavHostController,
     backStackEntry: NavBackStackEntry,
+    bottomBar: RoutedBottomBar? = null,
     content: @Composable () -> Unit,
 ) {
     val routeTopChromeHazeState = rememberChromeHazeState()
@@ -452,8 +637,27 @@ private fun RoutedTopChromeHazeProvider(
     CompositionLocalProvider(
         LocalChromeHazeState provides routeTopChromeHazeState,
         LocalModalHostIsCurrentDestination provides isCurrentDestination,
+        LocalTopAppBarBackdrop provides remember { TopAppBarBackdrop() },
     ) {
-        content()
+        // Consumed per destination rather than on the NavHost, so the bottom bar drawn
+        // beside the page still pads itself for the gesture area.
+        val page = @Composable {
+            Box(
+                Modifier.consumeWindowInsets(WindowInsets.navigationBars),
+                propagateMinConstraints = true,
+            ) {
+                content()
+            }
+        }
+        if (bottomBar == null) {
+            page()
+        } else {
+            BottomBarOverPage(
+                bar = bottomBar.content,
+                onBarHeightChange = bottomBar.onHeightChange,
+                page = page,
+            )
+        }
     }
 }
 
@@ -465,13 +669,18 @@ fun HrtTrackerNavHost(
     milestonesDeepLinkSignal: Int = 0,
     onConsumeMilestonesDeepLink: () -> Boolean = { false },
     onMilestonesDeepLinkSettled: () -> Unit = {},
+    // A Home deep link dropped for an editor's unsaved changes takes its highlight with it, the
+    // link named by its signal, so that a newer one keeps its own.
+    onDropHomeDeepLinkHighlight: (Int) -> Unit = {},
     highlightEffectsEnabled: Boolean = true,
+    classicNavigationBar: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var medicationLogEntrySheetRequest by rememberSaveable(stateSaver = MedicationLogEntrySheetRequestSaver) {
         mutableStateOf<MedicationLogEntrySheetRequest?>(null)
     }
     val navigationLock = LocalNavigationLock.current
+    val unsavedChanges = LocalUnsavedChanges.current
     var mainScrollToTopSignal by remember { mutableIntStateOf(0) }
     var planScrollToTopSignal by remember { mutableIntStateOf(0) }
     var journalScrollToTopSignal by remember { mutableIntStateOf(0) }
@@ -503,7 +712,31 @@ fun HrtTrackerNavHost(
     val layoutDirection = LocalLayoutDirection.current
     val currentBackStackEntry = navController.currentBackStackEntryAsState().value
     val currentDestination = currentBackStackEntry?.destination
-    val currentRoute = currentDestination?.route
+    // The four top-level pages share one destination, a pager registered as Screen.Main.route.
+    // On it, the current route is that of the page the pager shows or is heading to.
+    val topLevelPagerState = rememberPagerState { topLevelNavigationItems.size }
+    // A code-only switch, so it never changes while composed: with it on the pager holds the page,
+    // with it off nonPagerSelectedPage does, and each is saved and restored on its own.
+    val bodySwipeAndSlideEnabled = TopLevelNavigationExperiments.bodySwipeAndSlideEnabled
+    var nonPagerSelectedPage by rememberSaveable { mutableIntStateOf(0) }
+    val latestNonPagerSelectedPage by rememberUpdatedState(nonPagerSelectedPage)
+    val topLevelPagerDrags = remember { MutableInteractionSource() }
+    val topLevelPagerSwipeExemption = remember { PagerSwipeExemption() }
+    val topLevelPagerDragged by topLevelPagerDrags.collectIsDraggedAsState()
+    val currentRoute = if (currentDestination?.route == Screen.Main.route) {
+        // Under a dragging finger, the page nearest the middle: the target page follows the
+        // drag's direction, so a wiggle would flip it back and forth.
+        val page = if (!bodySwipeAndSlideEnabled) {
+            nonPagerSelectedPage
+        } else if (topLevelPagerDragged) {
+            topLevelPagerState.currentPage
+        } else {
+            topLevelPagerState.targetPage
+        }
+        topLevelNavigationItems[page].screen.route
+    } else {
+        currentDestination?.route
+    }
     // Whether a NavHost-hosted overlay sheet may open from [entry] right now —
     // see canOpenOverlaySheetFrom. Captured once so the five row/quick-log call
     // sites stay in lockstep and none skips the current-destination check.
@@ -525,10 +758,27 @@ fun HrtTrackerNavHost(
     val explicitParentRoute = currentBackStackEntry?.arguments?.getString(TOP_LEVEL_PARENT_ARG)
     val selectedBottomScreen =
         Screen.topLevelScreenForRoute(explicitParentRoute)
-            ?: topLevelNavigationItems.firstOrNull { navItem ->
-                currentDestination?.hierarchy?.any { it.route == navItem.screen.route } == true
-            }?.screen
+            ?: Screen.topLevelScreenForRoute(currentRoute)
             ?: Screen.Main
+    val latestSelectedBottomScreen by rememberUpdatedState(selectedBottomScreen)
+    val navigationSuiteType = rememberNavigationSuiteType(classic = classicNavigationBar)
+    val pagerScope = rememberCoroutineScope()
+    // Back on the pager, on [screen]'s page: slid to when already there with the bottom bar
+    // and body swipe/slide is enabled, else shown immediately (with optional fade-through).
+    // Returns whether it got there, for a discard to mark the editors it left.
+    fun showTopLevelPage(screen: Screen): Boolean {
+        val onPager = navController.currentDestination?.route == Screen.Main.route
+        nonPagerSelectedPage = screen.topLevelPage
+        if (onPager && navigationSuiteType.isBottomBar && bodySwipeAndSlideEnabled) {
+            pagerScope.launch { topLevelPagerState.springToPage(screen.topLevelPage) }
+            return true
+        }
+        val left = onPager || navController.popBackStack(Screen.Main.route, inclusive = false)
+        if (bodySwipeAndSlideEnabled) {
+            topLevelPagerState.requestScrollToPage(screen.topLevelPage)
+        }
+        return left
+    }
     // actionLabel is resolved at snackbar time off the localized snackbarContext;
     // stringResource() isn't callable in this callback, so the
     // LocalContextGetResourceValueCall lint false-positives here.
@@ -546,10 +796,11 @@ fun HrtTrackerNavHost(
                 duration = SnackbarDuration.Indefinite,
             )
             if (result == SnackbarResult.ActionPerformed) {
-                // Root the destination under the tab the user is on now so the
-                // highlighted tab stays put and back returns there directly.
+                // Root the destination under the tab the user is on now, read at the
+                // tap: pages swipe without navigating, so the one the snackbar
+                // appeared over may be gone.
                 navController.navigate(
-                    postLogStockWarningDestination(warning, selectedBottomScreen.route),
+                    postLogStockWarningDestination(warning, latestSelectedBottomScreen.route),
                 ) {
                     launchSingleTop = true
                 }
@@ -617,22 +868,47 @@ fun HrtTrackerNavHost(
         }
     }
 
+    // After process death, a calibration editor under milestones is neither composed nor has a
+    // ViewModel to report the draft it restores, and a pop to the pager would lose that draft
+    // without asking. Created here, its ViewModel compares the draft with where it started, and
+    // asks as it did before the process died. Read live, as the entry may be gone a frame before
+    // currentBackStackEntry follows.
+    navController.coveredCalibrationEditorEntry()?.let { entry ->
+        key(entry.id) {
+            val editor: CalibrationEditorViewModel = hiltViewModel(entry)
+            SideEffect { unsavedChanges.hostInBackStack(editor) }
+        }
+    }
+
     var lastHandledHomeDeepLinkSignal by rememberSaveable { mutableIntStateOf(0) }
     var pendingHomeDeepLinkHighlightSignal by rememberSaveable { mutableIntStateOf(0) }
     var readyHomeDeepLinkHighlightSignal by rememberSaveable { mutableIntStateOf(0) }
+    // The Home deep link the discard dialog asks about, saved, for one a recreation drops to be
+    // settled too, and its leave, which goes with the composition.
+    var waitingHomeDeepLinkSignal by rememberSaveable { mutableIntStateOf(0) }
+    var waitingHomeDeepLinkLeave by remember { mutableStateOf<UnsavedChangesState.Leave?>(null) }
+    // The Home deep link let go, discarded or with nothing to, until it's home: saved, as its
+    // handled marker is, for a recreation while the modals over the page close to see it through.
+    var leavingHomeDeepLinkSignal by rememberSaveable { mutableIntStateOf(0) }
 
-    LaunchedEffect(homeDeepLinkSignal, currentRoute) {
+    val appLocked = LocalAppLocked.current
+    val latestAppLocked by rememberUpdatedState(appLocked)
+    LaunchedEffect(homeDeepLinkSignal, currentRoute, navigationLock.isBusy, appLocked) {
         val hasUnhandledSignal = homeDeepLinkSignal > lastHandledHomeDeepLinkSignal
         when (
             homeDeepLinkNavigationAction(
                 homeDeepLinkSignal = homeDeepLinkSignal,
                 lastHandledHomeDeepLinkSignal = lastHandledHomeDeepLinkSignal,
                 currentRoute = currentRoute,
+                isBusy = navigationLock.isBusy,
+                isAppLocked = appLocked,
             )
         ) {
             HomeDeepLinkNavigationAction.AWAIT_ROUTE -> Unit
             HomeDeepLinkNavigationAction.NONE -> {
                 if (hasUnhandledSignal) {
+                    // Already home: close what's open over it, for the highlight to show.
+                    navigationLock.dismissModals()
                     pendingHomeDeepLinkHighlightSignal = homeDeepLinkSignal
                 }
                 lastHandledHomeDeepLinkSignal = maxOf(
@@ -643,21 +919,71 @@ fun HrtTrackerNavHost(
 
             HomeDeepLinkNavigationAction.NAVIGATE_HOME -> {
                 lastHandledHomeDeepLinkSignal = homeDeepLinkSignal
-                pendingHomeDeepLinkHighlightSignal = homeDeepLinkSignal
-                navController.navigateToTopLevelScreen(
-                    targetScreen = Screen.Main,
-                    selectedBottomScreen = selectedBottomScreen,
-                )
+                // An editor's unsaved changes ask first, over whatever sheet or dialog is open,
+                // which closes only once the user discards; keeping them drops the deep link.
+                // Home comes once those have closed, not under them (below); the leave counts as
+                // navigating, its editors marked at once, since that sees it through.
+                val signal = homeDeepLinkSignal
+                val leave = unsavedChanges.leaveBackStack {
+                    waitingHomeDeepLinkSignal = 0
+                    pendingHomeDeepLinkHighlightSignal = signal
+                    leavingHomeDeepLinkSignal = signal
+                    true
+                }
+                waitingHomeDeepLinkLeave = leave
+                if (leave != null) waitingHomeDeepLinkSignal = signal
             }
         }
     }
 
-    LaunchedEffect(milestonesDeepLinkSignal) {
+    // Kept editing, replaced by another leave, or lost with a recreation: the deep link is
+    // dropped, its highlight with it, and Home's highlights, held off for it, turn back on. With
+    // nothing left to discard instead, it goes home as it would have had nothing asked.
+    val waitingSignal = waitingHomeDeepLinkSignal
+    val waitingLeave = waitingHomeDeepLinkLeave
+    if (waitingSignal != 0 && (waitingLeave == null || unsavedChanges.pendingLeave !== waitingLeave)) {
+        LaunchedEffect(waitingSignal) {
+            waitingHomeDeepLinkSignal = 0
+            waitingHomeDeepLinkLeave = null
+            if (waitingHomeDeepLinkStillGoesHome(unsavedChanges, waitingLeave)) {
+                waitingLeave?.action?.invoke()
+                return@LaunchedEffect
+            }
+            onDropHomeDeepLinkHighlight(waitingSignal)
+            readyHomeDeepLinkHighlightSignal = maxOf(readyHomeDeepLinkHighlightSignal, waitingSignal)
+        }
+    }
+
+    LaunchedEffect(leavingHomeDeepLinkSignal) {
+        if (leavingHomeDeepLinkSignal == 0) return@LaunchedEffect
+        navigationLock.dismissModalsAndAwait { latestAppLocked }
+        showTopLevelPage(Screen.Main)
+        leavingHomeDeepLinkSignal = 0
+    }
+
+    // The milestones deep link consumed, until it has settled: saved, as the ViewModel's handled
+    // marker outlives a recreation, for one while the modals over the page close to see it through.
+    var leavingForMilestones by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(milestonesDeepLinkSignal, navigationLock.isBusy, appLocked) {
+        // Waits, like the Home deep link, before consuming the signal.
+        if (milestonesDeepLinkWaits(isBusy = navigationLock.isBusy, isAppLocked = appLocked)) {
+            return@LaunchedEffect
+        }
         // The dedup marker lives in the ViewModel (consumeMilestonesDeepLink), not
         // rememberSaveable here: it must share the signal's exact lifetime so a
         // process-death re-tap navigates and a config-change recreation doesn't
         // replay. See MainViewModel.lastHandledMilestonesSignal.
         if (!onConsumeMilestonesDeepLink()) return@LaunchedEffect
+        leavingForMilestones = true
+    }
+
+    // Apart, keyed by its flag alone: a save starting while the modals close won't restart it.
+    LaunchedEffect(leavingForMilestones) {
+        if (!leavingForMilestones) return@LaunchedEffect
+        // Pushed over whatever is open, which loses nothing, but not under a sheet or dialog:
+        // once those have closed.
+        navigationLock.dismissModalsAndAwait { latestAppLocked }
         // Read the destination live from the controller: the composition-captured
         // currentRoute is still null when this effect fires on the cold-start first
         // composition (currentBackStackEntryAsState hasn't delivered its first value),
@@ -669,13 +995,16 @@ fun HrtTrackerNavHost(
         // `!= baseRoute` check never matches and the guard would be dead. Compare with
         // startsWith against the bare baseRoute instead.
         if (liveRoute?.startsWith(Screen.JournalMilestones.baseRoute) != true) {
-            // From the root home entry (the cold-start case), synthesize the parent
-            // chain — home → journal → milestones — so back walks down the hierarchy
+            // From the top-level pager (the cold-start case), turn it to the journal page
+            // first, so back walks down the hierarchy — milestones → journal → home —
             // instead of jumping straight to home. At cold start all of this composes
             // beneath the splash screen, which MainActivity holds until the settle
             // callback below, so neither home nor the push transition is ever visible.
             if (liveRoute == Screen.Main.route) {
-                navController.navigate(Screen.Journal.route)
+                nonPagerSelectedPage = Screen.Journal.topLevelPage
+                if (bodySwipeAndSlideEnabled) {
+                    topLevelPagerState.requestScrollToPage(Screen.Journal.topLevelPage)
+                }
             }
             navController.navigate(Screen.JournalMilestones.createRoute())
         }
@@ -692,6 +1021,7 @@ fun HrtTrackerNavHost(
             withFrameNanos { }
         }
         onMilestonesDeepLinkSettled()
+        leavingForMilestones = false
     }
 
     LaunchedEffect(
@@ -732,10 +1062,7 @@ fun HrtTrackerNavHost(
             currentRoute = currentRoute,
         ) == TopLevelRootBackAction.NAVIGATE_HOME
     ) {
-        navController.navigateToTopLevelScreen(
-            targetScreen = Screen.Main,
-            selectedBottomScreen = selectedBottomScreen,
-        )
+        showTopLevelPage(Screen.Main)
     }
 
     val topLevelNavigationChromeLocked = isTopLevelNavigationChromeLocked(
@@ -744,230 +1071,311 @@ fun HrtTrackerNavHost(
         hasPendingStockOptInSheet = optInTarget != null || optInResolving,
     )
 
-    val navigationSuiteType = rememberNavigationSuiteType()
     val navigationChromeHazeState = rememberChromeHazeState()
 
+    // Re-evaluates the chrome lock at tap time (not captured at composition) so a row tap
+    // that just requested a sheet in this same frame already locks the chrome.
+    val onTopLevelItemClick: (Screen) -> Unit = { tappedScreen ->
+        val chromeLocked = isTopLevelNavigationChromeLocked(
+            isNavigationLockHeld = navigationLock.isLocked,
+            hasPendingLogEntrySheetRequest = medicationLogEntrySheetRequest != null,
+            hasPendingStockOptInSheet = optInTarget != null || optInResolving,
+        )
+        val tapAction = if (chromeLocked) {
+            TopLevelNavigationTapAction.NONE
+        } else {
+            topLevelNavigationTapAction(
+                tappedScreen = tappedScreen,
+                selectedBottomScreen = selectedBottomScreen,
+                currentRoute = currentRoute,
+            )
+        }
+        when (tapAction) {
+            TopLevelNavigationTapAction.POP_TO_TOP_LEVEL -> unsavedChanges.leaveBackStack {
+                navController.popBackStackSafely(Screen.Main.route, inclusive = false).also { left ->
+                    if (left) {
+                        nonPagerSelectedPage = tappedScreen.topLevelPage
+                        if (bodySwipeAndSlideEnabled) {
+                            topLevelPagerState.requestScrollToPage(tappedScreen.topLevelPage)
+                        }
+                    }
+                }
+            }
+
+            TopLevelNavigationTapAction.SCROLL_TO_TOP -> {
+                when (tappedScreen) {
+                    Screen.Main -> mainScrollToTopSignal++
+                    Screen.Plan -> planScrollToTopSignal++
+                    Screen.Journal -> journalScrollToTopSignal++
+                    Screen.Settings -> settingsScrollToTopSignal++
+                    else -> Unit
+                }
+            }
+
+            TopLevelNavigationTapAction.NAVIGATE -> unsavedChanges.leaveBackStack {
+                showTopLevelPage(tappedScreen)
+            }
+
+            TopLevelNavigationTapAction.NONE -> Unit
+        }
+    }
+
+    // NavHost rebuilds its graph whenever a value its builder captures changes, so the builder
+    // reads the ones that change with every page switch or sheet through State instead.
+    val latestOnTopLevelItemClick by rememberUpdatedState(onTopLevelItemClick)
+    val latestShowPostLogStockWarning by rememberUpdatedState(showPostLogStockWarning)
+    val latestTopLevelNavigationChromeLocked by rememberUpdatedState(topLevelNavigationChromeLocked)
+    // Also the bar's layout and style, which a rotation, window resize or setting changes.
+    val latestNavigationSuiteType by rememberUpdatedState(navigationSuiteType)
+    val latestClassicNavigationBar by rememberUpdatedState(classicNavigationBar)
+    val latestHomeDeepLinkHighlightEffectsEnabled by rememberUpdatedState(homeDeepLinkHighlightEffectsEnabled)
+
+    // For the snackbar, which rides above the bar on the top-level pages; their own content gets
+    // it in the frame the bar is measured.
+    var topLevelBottomBarHeight by remember { mutableStateOf(0.dp) }
+    // Side navigation beside every page, its destinations picked from it on sub pages too. On a
+    // sub page it shows the tab the page was opened from.
+    val sideNavigation = !navigationSuiteType.isBottomBar
     EdgeToEdgeNavigationSuiteScaffold(
         modifier = modifier,
-        navigationSuiteType = navigationSuiteType,
         navigationChromeHazeState = navigationChromeHazeState,
-        navigationSuiteItems = {
-            topLevelNavigationItems.forEach { navItem ->
-                item(
-                    selected = selectedBottomScreen == navItem.screen,
-                    onClick = {
-                        // Re-evaluated at tap time (not captured at composition)
-                        // so a row tap that just requested a sheet in this same
-                        // frame already locks the chrome.
-                        val chromeLocked = isTopLevelNavigationChromeLocked(
-                            isNavigationLockHeld = navigationLock.isLocked,
-                            hasPendingLogEntrySheetRequest =
-                                medicationLogEntrySheetRequest != null,
-                            hasPendingStockOptInSheet = optInTarget != null || optInResolving,
-                        )
-                        val tapAction = if (chromeLocked) {
-                            TopLevelNavigationTapAction.NONE
-                        } else {
-                            topLevelNavigationTapAction(
-                                tappedScreen = navItem.screen,
-                                selectedBottomScreen = selectedBottomScreen,
-                                currentRoute = currentRoute,
-                            )
-                        }
-                        when (tapAction) {
-                            TopLevelNavigationTapAction.POP_TO_TOP_LEVEL -> {
-                                navController.popBackStackSafely(
-                                    navItem.screen.route,
-                                    inclusive = false
-                                )
-                            }
-
-                            TopLevelNavigationTapAction.SCROLL_TO_TOP -> {
-                                when (navItem.screen) {
-                                    Screen.Main -> mainScrollToTopSignal++
-                                    Screen.Plan -> planScrollToTopSignal++
-                                    Screen.Journal -> journalScrollToTopSignal++
-                                    Screen.Settings -> settingsScrollToTopSignal++
-                                    else -> Unit
-                                }
-                            }
-
-                            TopLevelNavigationTapAction.NAVIGATE -> {
-                                navController.navigateToTopLevelScreen(
-                                    targetScreen = navItem.screen,
-                                    selectedBottomScreen = selectedBottomScreen,
-                                )
-                            }
-
-                            TopLevelNavigationTapAction.NONE -> Unit
-                        }
-                    },
-                    icon = {
-                        val isSelected = selectedBottomScreen == navItem.screen
-                        Icon(
-                            painter = painterResource(
-                                if (isSelected) navItem.icon else navItem.iconAlt
-                            ),
-                            contentDescription = stringResource(navItem.screen.label)
-                        )
-                    },
-                    label = {
-                        val screenLabelText = stringResource(navItem.screen.label)
-                        Text(
-                            text = screenLabelText,
-                        )
-                    }
+        rail = if (sideNavigation && classicNavigationBar) {
+            {
+                TopLevelNavigationBar(
+                    classic = true,
+                    layoutType = navigationSuiteType,
+                    selectedScreen = selectedBottomScreen,
+                    onItemClick = onTopLevelItemClick,
+                    hazeState = null,
                 )
             }
-        }
+        } else {
+            null
+        },
+        pill = if (sideNavigation && !classicNavigationBar) {
+            {
+                TopLevelNavigationBar(
+                    classic = false,
+                    layoutType = navigationSuiteType,
+                    selectedScreen = selectedBottomScreen,
+                    onItemClick = onTopLevelItemClick,
+                    hazeState = navigationChromeHazeState,
+                    askBeforeSwitching = unsavedChanges.backStackHasUnsavedChanges,
+                )
+            }
+        } else {
+            null
+        },
+        pillStartInset = verticalPillStartInset(),
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        // Over the pages and what sits beside them, the bar, the rail and the snackbar alike.
+        Box(modifier = Modifier.fillMaxSize().consumeTapsClosingMenus(topLevelPagerSwipeExemption)) {
             NavHost(
                 navController = navController,
                 startDestination = Screen.Main.route,
-                modifier = Modifier.consumeWindowInsets(WindowInsets.navigationBars),
                 enterTransition = { hrtNavHostEnterTransition(density, layoutDirection) },
                 exitTransition = { hrtNavHostExitTransition(density, layoutDirection) },
                 popEnterTransition = { hrtNavHostPopEnterTransition(density, layoutDirection) },
                 popExitTransition = { hrtNavHostPopExitTransition(density, layoutDirection) },
             ) {
                 composable(Screen.Main.route) { backStackEntry ->
-                    RoutedTopChromeHazeProvider(navController, backStackEntry) {
-                        MainScreen(
-                            modifier,
-                            scrollToTopSignal = mainScrollToTopSignal,
-                            highlightEffectsEnabled = homeDeepLinkHighlightEffectsEnabled,
-                            onEntryClick = { request ->
-                                if (canOpenOverlaySheet(backStackEntry)) {
-                                    medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
-                                        entryIds = request.entryUuids.map(UUID::toString),
-                                        editSnapshot = request.toMedicationLogEntryEditSnapshot(),
-                                    )
-                                }
-                            },
-                            onMedicineDetailClick = { medicineId ->
-                                // Root the detail under the current tab (Home) so the
-                                // highlighted tab stays put and back returns straight
-                                // here, instead of stacking under a different tab.
-                                navController.navigate(
-                                    Screen.MedicineDetail.createRoute(
-                                        medicineId = medicineId.toString(),
-                                        topLevelParentRoute = selectedBottomScreen.route,
-                                    ),
-                                )
-                            },
-                            onAddEntryClick = {
-                                // Jump straight to the manager; its dose sheet saves
-                                // the manual log directly in manual-log mode.
-                                navController.navigate(
-                                    Screen.Medicines.createRoute(
-                                        topLevelParentRoute = selectedBottomScreen.route,
-                                        slotResultKey = ADD_ENTRY_SLOT_RESULT_KEY,
-                                    ),
-                                )
-                            },
-                            onOpenTimeline = {
-                                // Open the timeline (Milestones) page on top of the current
-                                // home tab rather than switching to the Journal tab, so the
-                                // bottom bar stays on Home and Back returns here.
-                                navController.navigate(
-                                    Screen.JournalMilestones.createRoute(
-                                        topLevelParentRoute = selectedBottomScreen.route,
-                                    ),
-                                )
-                            },
-                            onQuickLogDoseClick = { request ->
-                                if (
-                                    request.medicationCount > 0 &&
-                                    canOpenOverlaySheet(backStackEntry)
-                                ) {
-                                    medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
-                                        quickLogRequest = MedicationLogEntryQuickLogRequest(
-                                            groupId = request.groupUuid,
-                                            scheduleTimeUuid = request.scheduleTimeUuid,
-                                            scheduledFor = request.scheduledAt,
-                                            medicine = request.medicine,
-                                            applicationType = request.applicationType,
-                                            doseInstruction = request.doseInstruction,
-                                            medicationCount = request.medicationCount,
-                                            sourceGroupName = request.sourceGroupName,
-                                            sourceGroupColorKey = request.sourceGroupColorKey,
-                                            sourceGroupIsArchived = request.sourceGroupIsArchived,
-                                            sourceGroupPreviousScheduledFor = request.sourceGroupPreviousScheduledFor,
-                                            sourceGroupNextScheduledFor = request.sourceGroupNextScheduledFor,
-                                        )
-                                    )
-                                }
-                            }
-                        )
+                    // Passed beside side navigation too, empty, so a switch between the two keeps
+                    // the pages where they are in the composition and with them their state.
+                    val isBottomBar = latestNavigationSuiteType.isBottomBar
+                    val bottomBar = RoutedBottomBar(onHeightChange = { height -> topLevelBottomBarHeight = height }) {
+                        if (isBottomBar) {
+                            TopLevelNavigationBar(
+                                classic = latestClassicNavigationBar,
+                                layoutType = latestNavigationSuiteType,
+                                selectedScreen = latestSelectedBottomScreen,
+                                onItemClick = { screen -> latestOnTopLevelItemClick(screen) },
+                                hazeState = LocalChromeHazeState.current,
+                                pagerState = topLevelPagerState.takeIf { bodySwipeAndSlideEnabled },
+                                pagerDragInteractions = topLevelPagerDrags.takeIf { bodySwipeAndSlideEnabled },
+                            )
+                        }
                     }
-                }
-                composable(Screen.Plan.route) { backStackEntry ->
-                    RoutedTopChromeHazeProvider(navController, backStackEntry) {
-                        PlanScreen(
-                            modifier = modifier,
-                            scrollToTopSignal = planScrollToTopSignal,
-                            onGroupClick = { groupId ->
-                                navController.navigate(
-                                    Screen.EditMedicationGroup.createRoute(
-                                        topLevelParentRoute = Screen.Plan.route,
-                                        groupId = groupId.toString()
-                                    )
-                                )
-                            },
-                            onEntryClick = { entryIds ->
-                                if (canOpenOverlaySheet(backStackEntry)) {
-                                    medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
-                                        entryIds = entryIds.map(UUID::toString)
-                                    )
-                                }
-                            },
-                            onQuickLogClick = { groupId, scheduleTimeUuid, scheduledAt, medication, medicationCount ->
-                                if (
-                                    medicationCount > 0 &&
-                                    canOpenOverlaySheet(backStackEntry)
-                                ) {
-                                    medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
-                                        quickLogRequest = MedicationLogEntryQuickLogRequest(
-                                            groupId = groupId,
-                                            scheduleTimeUuid = scheduleTimeUuid,
-                                            scheduledFor = scheduledAt,
-                                            medicine = medication.medicine,
-                                            applicationType = medication.applicationType,
-                                            doseInstruction = medication.doseInstruction,
-                                            medicationCount = medicationCount
+                    RoutedTopChromeHazeProvider(navController, backStackEntry, bottomBar) {
+                        TopLevelPager(
+                            state = topLevelPagerState,
+                            dragInteractions = topLevelPagerDrags,
+                            swipeExemption = topLevelPagerSwipeExemption,
+                            // Side navigation's destinations are picked from it, not swiped.
+                            swipeEnabled = bodySwipeAndSlideEnabled && isBottomBar && !latestTopLevelNavigationChromeLocked,
+                            pagerMode = bodySwipeAndSlideEnabled,
+                            activePage = latestNonPagerSelectedPage,
+                        ) { screen ->
+                            when (screen) {
+                                Screen.Main -> MainScreen(
+                                    modifier,
+                                    scrollToTopSignal = mainScrollToTopSignal,
+                                    highlightEffectsEnabled = latestHomeDeepLinkHighlightEffectsEnabled,
+                                    onEntryClick = { request ->
+                                        if (canOpenOverlaySheet(backStackEntry)) {
+                                            medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
+                                                entryIds = request.entryUuids.map(UUID::toString),
+                                                editSnapshot = request.toMedicationLogEntryEditSnapshot(),
+                                            )
+                                        }
+                                    },
+                                    onMedicineDetailClick = { medicineId ->
+                                        // Root the detail under the current tab (Home) so the
+                                        // highlighted tab stays put and back returns straight
+                                        // here, instead of stacking under a different tab.
+                                        navController.navigate(
+                                            Screen.MedicineDetail.createRoute(
+                                                medicineId = medicineId.toString(),
+                                                topLevelParentRoute = Screen.Main.route,
+                                            ),
                                         )
-                                    )
-                                }
-                            },
-                            onAddGroupClick = {
-                                navController.navigate(
-                                    Screen.EditMedicationGroup.createRoute(
-                                        topLevelParentRoute = Screen.Plan.route
-                                    )
+                                    },
+                                    onAddEntryClick = {
+                                        // Jump straight to the manager; its dose sheet saves
+                                        // the manual log directly in manual-log mode.
+                                        navController.navigate(
+                                            Screen.Medicines.createRoute(
+                                                topLevelParentRoute = Screen.Main.route,
+                                                slotResultKey = ADD_ENTRY_SLOT_RESULT_KEY,
+                                            ),
+                                        )
+                                    },
+                                    onOpenTimeline = {
+                                        // Open the timeline (Milestones) page on top of the current
+                                        // home tab rather than switching to the Journal tab, so the
+                                        // bottom bar stays on Home and Back returns here.
+                                        navController.navigate(
+                                            Screen.JournalMilestones.createRoute(
+                                                topLevelParentRoute = Screen.Main.route,
+                                            ),
+                                        )
+                                    },
+                                    onQuickLogDoseClick = { request ->
+                                        if (
+                                            request.medicationCount > 0 &&
+                                            canOpenOverlaySheet(backStackEntry)
+                                        ) {
+                                            medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
+                                                quickLogRequest = MedicationLogEntryQuickLogRequest(
+                                                    groupId = request.groupUuid,
+                                                    scheduleTimeUuid = request.scheduleTimeUuid,
+                                                    scheduledFor = request.scheduledAt,
+                                                    medicine = request.medicine,
+                                                    applicationType = request.applicationType,
+                                                    doseInstruction = request.doseInstruction,
+                                                    medicationCount = request.medicationCount,
+                                                    sourceGroupName = request.sourceGroupName,
+                                                    sourceGroupColorKey = request.sourceGroupColorKey,
+                                                    sourceGroupIsArchived = request.sourceGroupIsArchived,
+                                                    sourceGroupPreviousScheduledFor = request.sourceGroupPreviousScheduledFor,
+                                                    sourceGroupNextScheduledFor = request.sourceGroupNextScheduledFor,
+                                                )
+                                            )
+                                        }
+                                    }
                                 )
-                            },
-                            onHistoryClick = {
-                                navController.navigate(Screen.History.createRoute(Screen.Plan.route)) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            onBatchAddClick = {
-                                navController.navigate(Screen.PlanBatchAdd.createRoute(Screen.Plan.route)) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            onArchivedGroupsClick = {
-                                navController.navigate(Screen.PlanArchivedGroups.createRoute(Screen.Plan.route)) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            onMedicinesClick = {
-                                navController.navigate(Screen.Medicines.createRoute(Screen.Plan.route)) {
-                                    launchSingleTop = true
-                                }
+                                Screen.Plan -> PlanScreen(
+                                    modifier = modifier,
+                                    scrollToTopSignal = planScrollToTopSignal,
+                                    onGroupClick = { groupId ->
+                                        navController.navigate(
+                                            Screen.EditMedicationGroup.createRoute(
+                                                topLevelParentRoute = Screen.Plan.route,
+                                                groupId = groupId.toString()
+                                            )
+                                        )
+                                    },
+                                    onEntryClick = { entryIds ->
+                                        if (canOpenOverlaySheet(backStackEntry)) {
+                                            medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
+                                                entryIds = entryIds.map(UUID::toString)
+                                            )
+                                        }
+                                    },
+                                    onQuickLogClick = { groupId, scheduleTimeUuid, scheduledAt, medication, medicationCount ->
+                                        if (
+                                            medicationCount > 0 &&
+                                            canOpenOverlaySheet(backStackEntry)
+                                        ) {
+                                            medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
+                                                quickLogRequest = MedicationLogEntryQuickLogRequest(
+                                                    groupId = groupId,
+                                                    scheduleTimeUuid = scheduleTimeUuid,
+                                                    scheduledFor = scheduledAt,
+                                                    medicine = medication.medicine,
+                                                    applicationType = medication.applicationType,
+                                                    doseInstruction = medication.doseInstruction,
+                                                    medicationCount = medicationCount
+                                                )
+                                            )
+                                        }
+                                    },
+                                    onAddGroupClick = {
+                                        navController.navigate(
+                                            Screen.EditMedicationGroup.createRoute(
+                                                topLevelParentRoute = Screen.Plan.route
+                                            )
+                                        )
+                                    },
+                                    onHistoryClick = {
+                                        navController.navigate(Screen.History.createRoute(Screen.Plan.route)) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onBatchAddClick = {
+                                        navController.navigate(Screen.PlanBatchAdd.createRoute(Screen.Plan.route)) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onArchivedGroupsClick = {
+                                        navController.navigate(Screen.PlanArchivedGroups.createRoute(Screen.Plan.route)) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onMedicinesClick = {
+                                        navController.navigate(Screen.Medicines.createRoute(Screen.Plan.route)) {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                )
+                                Screen.Journal -> JournalScreen(
+                                    onOpenMilestones = {
+                                        navController.navigate(
+                                            Screen.JournalMilestones.createRoute(Screen.Journal.route)
+                                        )
+                                    },
+                                    onAddDate = {
+                                        navController.navigate(
+                                            Screen.JournalMilestones.createRoute(
+                                                Screen.Journal.route,
+                                                openAddDate = true,
+                                            )
+                                        )
+                                    },
+                                    onOpenAllNotes = {
+                                        navController.navigate(
+                                            Screen.JournalAllNotes.createRoute(Screen.Journal.route)
+                                        )
+                                    },
+                                    scrollToTopSignal = journalScrollToTopSignal,
+                                    modifier = modifier,
+                                )
+                                Screen.Settings -> SettingsScreen(
+                                    modifier = modifier,
+                                    scrollToTopSignal = settingsScrollToTopSignal,
+                                    onCalibrationClick = {
+                                        navController.navigate(
+                                            Screen.SettingsCalibration.createRoute(Screen.Settings.route)
+                                        )
+                                    },
+                                    onBackupRestoreClick = {
+                                        navController.navigate(
+                                            Screen.SettingsBackup.createRoute(Screen.Settings.route)
+                                        )
+                                    },
+                                )
+                                else -> Unit
                             }
-                        )
+                        }
                     }
                 }
                 composable(
@@ -983,7 +1391,7 @@ fun HrtTrackerNavHost(
                         PlanBatchAddScreen(
                             modifier = modifier,
                             onNavigateBack = { navController.popBackStackSafely() },
-                            onStockWarning = showPostLogStockWarning,
+                            onStockWarning = { warning -> latestShowPostLogStockWarning(warning) },
                         )
                     }
                 }
@@ -1035,32 +1443,6 @@ fun HrtTrackerNavHost(
                         )
                     }
                 }
-                composable(Screen.Journal.route) { backStackEntry ->
-                    RoutedTopChromeHazeProvider(navController, backStackEntry) {
-                        JournalScreen(
-                            onOpenMilestones = {
-                                navController.navigate(
-                                    Screen.JournalMilestones.createRoute(Screen.Journal.route)
-                                )
-                            },
-                            onAddDate = {
-                                navController.navigate(
-                                    Screen.JournalMilestones.createRoute(
-                                        Screen.Journal.route,
-                                        openAddDate = true,
-                                    )
-                                )
-                            },
-                            onOpenAllNotes = {
-                                navController.navigate(
-                                    Screen.JournalAllNotes.createRoute(Screen.Journal.route)
-                                )
-                            },
-                            scrollToTopSignal = journalScrollToTopSignal,
-                            modifier = modifier,
-                        )
-                    }
-                }
                 composable(
                     route = Screen.JournalMilestones.route,
                     arguments = topLevelParentArgs(Screen.Journal.route) + navArgument(OPEN_ADD_DATE_ARG) {
@@ -1087,24 +1469,6 @@ fun HrtTrackerNavHost(
                         )
                     }
                 }
-                composable(Screen.Settings.route) {
-                    RoutedTopChromeHazeProvider(navController, it) {
-                        SettingsScreen(
-                            modifier = modifier,
-                            scrollToTopSignal = settingsScrollToTopSignal,
-                            onCalibrationClick = {
-                                navController.navigate(
-                                    Screen.SettingsCalibration.createRoute(Screen.Settings.route)
-                                )
-                            },
-                            onBackupRestoreClick = {
-                                navController.navigate(
-                                    Screen.SettingsBackup.createRoute(Screen.Settings.route)
-                                )
-                            }
-                        )
-                    }
-                }
                 composable(
                     route = Screen.SettingsBackup.route,
                     arguments = listOf(
@@ -1114,12 +1478,12 @@ fun HrtTrackerNavHost(
                         }
                     )
                 ) { backStackEntry ->
-                    // Scope the ViewModel to the Settings entry, as when this state
-                    // lived in SettingsViewModel: popping this page (back, a Settings
-                    // tab re-tap, back behind the app-lock screen) must not cancel an
-                    // in-flight restore or import running in its viewModelScope.
+                    // Scope the ViewModel to the Main entry, whose pager hosts Settings,
+                    // as when this state lived in SettingsViewModel: popping this page
+                    // (back, a Settings tab re-tap, back behind the app-lock screen) must
+                    // not cancel an in-flight restore or import running in its viewModelScope.
                     val settingsEntry = remember(backStackEntry) {
-                        runCatching { navController.getBackStackEntry(Screen.Settings.route) }
+                        runCatching { navController.getBackStackEntry(Screen.Main.route) }
                             .getOrNull() ?: backStackEntry
                     }
                     RoutedTopChromeHazeProvider(navController, backStackEntry) {
@@ -1146,7 +1510,7 @@ fun HrtTrackerNavHost(
                 ) { backStackEntry ->
                     // The Backup page's ViewModel, scoped as there.
                     val settingsEntry = remember(backStackEntry) {
-                        runCatching { navController.getBackStackEntry(Screen.Settings.route) }
+                        runCatching { navController.getBackStackEntry(Screen.Main.route) }
                             .getOrNull() ?: backStackEntry
                     }
                     RoutedTopChromeHazeProvider(navController, backStackEntry) {
@@ -1327,7 +1691,7 @@ fun HrtTrackerNavHost(
                             },
                             onManualLogSaved = { warning ->
                                 popBackStackWhenResumed()
-                                warning?.let(showPostLogStockWarning)
+                                warning?.let { latestShowPostLogStockWarning(it) }
                             },
                             onNewMedicineCreated = stockNudgeViewModel::onNewMedicineCreated,
                             stockNudgeEnabled = stockNudgeEnabled,
@@ -1438,15 +1802,7 @@ fun HrtTrackerNavHost(
                             // confirmed pop.
                             onGroupSaved = { navController.popBackStack() },
                             onGroupSavedToPlan = {
-                                if (!navController.popBackStack(
-                                        Screen.Plan.route,
-                                        inclusive = false
-                                    )
-                                ) {
-                                    navController.navigate(Screen.Plan.route) {
-                                        launchSingleTop = true
-                                    }
-                                }
+                                showTopLevelPage(Screen.Plan)
                                 true
                             },
                             openedFromArchivedGroupsPage = openedFromArchivedGroupsPage,
@@ -1470,17 +1826,18 @@ fun HrtTrackerNavHost(
                     }
                 }
             }
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .imePadding()
-                    // Content now extends behind the bottom bar, so lift the snackbar by the
-                    // scaffold-provided inset to keep it riding above the bar (the gesture
-                    // inset in the wide-rail layout, where there is no bottom bar).
-                    .padding(bottom = LocalAppContentBottomInset.current),
-                snackbar = { snackbarData -> HrtSnackbar(snackbarData) },
-            )
+            // Top-level pages draw the bottom bar over their content, so lift the snackbar above
+            // it there; elsewhere clear the scaffold-provided gesture inset.
+            val snackbarBottomTarget = if (
+                navigationSuiteType.isBottomBar &&
+                Screen.topLevelScreenForRoute(currentRoute) != null
+            ) {
+                topLevelBottomBarHeight
+            } else {
+                LocalAppContentBottomInset.current
+            }
+            NavHostSnackbarHost(snackbarHostState, bottomTarget = snackbarBottomTarget)
+            UnsavedChangesDialog(hazeState = navigationChromeHazeState, state = unsavedChanges)
             optInTarget?.let { projection ->
                 CompositionLocalProvider(
                     LocalChromeHazeState provides navigationChromeHazeState
@@ -1536,6 +1893,41 @@ fun HrtTrackerNavHost(
     }
 }
 
+// Its own recomposition scope: the snackbar's rise, read every frame, and each one shown recompose
+// only it, not the NavHost and sheets beside it.
+@Composable
+private fun BoxScope.NavHostSnackbarHost(snackbarHostState: SnackbarHostState, bottomTarget: Dp) {
+    // Each snackbar starts where the page puts it and from there only rises: opening a
+    // sub page from under it leaves it in place rather than dropping it to the gesture
+    // inset, and the one leaving keeps its place as it fades.
+    val snackbarBottom = remember { Animatable(bottomTarget, Dp.VectorConverter) }
+    val shownSnackbar = snackbarHostState.currentSnackbarData
+    val latestSnackbarBottomTarget by rememberUpdatedState(bottomTarget)
+    LaunchedEffect(shownSnackbar) {
+        if (shownSnackbar != null) snackbarBottom.snapTo(latestSnackbarBottomTarget)
+    }
+    LaunchedEffect(bottomTarget) {
+        if (
+            snackbarHostState.currentSnackbarData != null &&
+            bottomTarget > snackbarBottom.value
+        ) {
+            snackbarBottom.animateTo(bottomTarget)
+        }
+    }
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .imePadding()
+            .padding(
+                // Centred on the body beside the pill; the rail sits beside this already.
+                start = LocalAppContentStartInset.current,
+                bottom = snackbarBottom.value,
+            ),
+        snackbar = { snackbarData -> HrtSnackbar(snackbarData) },
+    )
+}
+
 // Tap-debounced popBackStack: only fires while the current entry is RESUMED.
 // Compose Navigation drops the outgoing entry's lifecycle to STARTED the
 // moment a pop begins, so a rapid second tap on the same back button sees a
@@ -1589,25 +1981,6 @@ internal fun canOpenOverlaySheetFrom(
     isCurrentDestination: Boolean,
 ): Boolean =
     isCurrentDestination && originState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
-
-private fun NavHostController.navigateToTopLevelScreen(
-    targetScreen: Screen,
-    selectedBottomScreen: Screen?,
-) {
-    navigate(targetScreen.route) {
-        topLevelNavigationReplacementPopUpToRoute(
-            targetScreen = targetScreen,
-            selectedBottomScreen = selectedBottomScreen,
-        )?.let { popUpToRoute ->
-            popUpTo(popUpToRoute) {
-                inclusive = true
-                saveState = true
-            }
-        }
-        launchSingleTop = true
-        restoreState = true
-    }
-}
 
 private fun topLevelParentArgs(defaultValue: String) = listOf(
     navArgument(TOP_LEVEL_PARENT_ARG) {

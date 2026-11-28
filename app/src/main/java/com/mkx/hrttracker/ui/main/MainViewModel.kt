@@ -3,6 +3,7 @@ package com.mkx.hrttracker.ui.main
 import com.mkx.hrttracker.ui.calibration.PkCalibrationUiState
 import com.mkx.hrttracker.ui.calibration.pkCalibrationScreenState
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.repository.CalibrationEstimate
@@ -36,6 +37,8 @@ import com.mkx.hrttracker.util.TimeZoneChangeNotice
 import com.mkx.hrttracker.util.TimeZoneChangeNoticeController
 import com.mkx.hrttracker.util.holdWhileUpdating
 import com.mkx.hrttracker.util.tickWhileSubscribed
+import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.util.medicationDay
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -71,8 +74,9 @@ class MainViewModel @Inject constructor(
     private val timeZoneChangeNoticeController: TimeZoneChangeNoticeController,
     private val e2EstimateRepository: E2EstimateRepository,
     @ProcessLifecycleState processLifecycleState: StateFlow<@JvmSuppressWildcards Lifecycle.State>,
-    appTimeSource: AppTimeSource,
+    private val appTimeSource: AppTimeSource,
     @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
+    savedStateHandle: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
     private val currentSnapshot = appTimeSource.currentSnapshot
 
@@ -111,16 +115,17 @@ class MainViewModel @Inject constructor(
     // count: a live minute tick would otherwise rebuild the ui state every
     // minute for the activity's whole lifetime, including backgrounded.
     // While unsubscribed only date/zone changes pass through, keeping the
-    // midnight/timezone re-anchor.
+    // midnight/timezone re-anchor, and the 04:00 one a night-owl plan's rows
+    // leave Today at, whatever the plans are.
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private val gatedSnapshot: StateFlow<AppTimeSnapshot> =
         currentSnapshot.tickWhileSubscribed(_uiState.subscriptionCount) { snapshot ->
-            snapshot.minute.toLocalDate() to snapshot.zone
+            Triple(snapshot.minute.toLocalDate(), medicationDay(snapshot.minute, MedicationDayBoundary.FourAm), snapshot.zone)
         }
     private val gatedMinute: StateFlow<LocalDateTime> =
         appTimeSource.currentMinute.tickWhileSubscribed(_uiState.subscriptionCount) { minute ->
-            minute.toLocalDate()
+            minute.toLocalDate() to medicationDay(minute, MedicationDayBoundary.FourAm)
         }
 
     /**
@@ -274,7 +279,11 @@ class MainViewModel @Inject constructor(
     private val _highlightRequest = MutableStateFlow<DoseRowHighlightRequest?>(null)
     val highlightRequest: StateFlow<DoseRowHighlightRequest?> = _highlightRequest.asStateFlow()
 
-    private val _homeDeepLinkSignal = MutableStateFlow(0)
+    // Saved, unlike the milestones signal: the NavHost keeps its Home markers (the last link it
+    // handled, the highlight it waits on) in saved instance state, so the signal lives as long.
+    // A ViewModel-lifetime signal restarted at 0 after process death, behind the restored
+    // markers, and the next Home deep links were taken as handled and dropped.
+    private val _homeDeepLinkSignal = savedStateHandle.getMutableStateFlow(HOME_DEEP_LINK_SIGNAL_KEY, 0)
     val homeDeepLinkSignal: StateFlow<Int> = _homeDeepLinkSignal.asStateFlow()
 
     private val _milestonesDeepLinkSignal = MutableStateFlow(0)
@@ -288,15 +297,6 @@ class MainViewModel @Inject constructor(
     // fresh 0-based signal and silently drop the deep link, and a font-scale (or
     // any non-configChanges) recreation would replay the retained intent.
     private var lastHandledMilestonesSignal = 0
-
-    // True once an onCreate has parsed its launch intent. ViewModel-lifetime on purpose
-    // (same rationale as lastHandledMilestonesSignal): survives a config recreation, so
-    // the retained intent's widget extras are not replayed and cannot yank the user back
-    // to a deep link they navigated away from — but resets on process death, so a widget
-    // or shortcut tap that recreates a killed task (which lands in onCreate with a
-    // non-null savedInstanceState, because a dead instance can never receive onNewIntent)
-    // still parses the fresh intent and navigates.
-    var launchIntentParsed = false
 
     fun setScreenVisible(visible: Boolean) {
         screenVisible.value = visible
@@ -324,6 +324,14 @@ class MainViewModel @Inject constructor(
         }
         _highlightRequest.value = DoseRowHighlightRequest(keys)
         _homeDeepLinkSignal.update { it + 1 }
+    }
+
+    /**
+     * For the Home deep link [signal] the user didn't follow, kept editing instead: its request
+     * only, which a newer link's has replaced if the signal has moved on since.
+     */
+    fun dropHighlightRequest(signal: Int) {
+        if (_homeDeepLinkSignal.value == signal) _highlightRequest.value = null
     }
 
     fun consumeHighlightRequest(request: DoseRowHighlightRequest) {
@@ -423,6 +431,19 @@ class MainViewModel @Inject constructor(
             option = chartWindowOption,
         )
 
+        // Which pass of a fall-back hour `now` is on, for every due and late test below.
+        val clockNow = appTimeSource.now()
+        val doseSections = buildMainDoseSections(
+            groups = scheduleGroups,
+            entries = visibleEntries,
+            now = now,
+            zoneId = zoneId,
+            includeUnloggedArchivedSlots = false,
+            unloggedArchivedSlotCutoff = now,
+            allGroups = allGroups,
+            clockNow = clockNow,
+        )
+
         return MainUiState(
             homeDataReady = true,
             isUpdating = isUpdating,
@@ -456,6 +477,7 @@ class MainViewModel @Inject constructor(
                 displayUnit = homeE2DisplayUnit,
                 zoneId = zoneId,
                 now = now,
+                clockNow = clockNow,
             ),
             e2Chart = buildMainE2Chart(
                 trendResult = trendResult,
@@ -473,34 +495,14 @@ class MainViewModel @Inject constructor(
                     now = now,
                     zoneId = zoneId,
                     category = category,
+                    clockNow = clockNow,
                 )
                 cards.takeIf { it.isNotEmpty() }
                     ?.let { MainMedicationCategorySection(category = category, cards = it) }
             },
-            todaySection = buildMainTodaySection(
-                groups = scheduleGroups,
-                entries = visibleEntries,
-                now = now,
-                zoneId = zoneId,
-                includeUnloggedArchivedSlots = false,
-                unloggedArchivedSlotCutoff = now,
-            ),
-            lastNightSection = buildMainLastNightSection(
-                groups = scheduleGroups,
-                entries = visibleEntries,
-                now = now,
-                zoneId = zoneId,
-                includeUnloggedArchivedSlots = false,
-                unloggedArchivedSlotCutoff = now,
-            ),
-            comingUpSection = buildMainComingUpSection(
-                groups = scheduleGroups,
-                entries = visibleEntries,
-                now = now,
-                zoneId = zoneId,
-                includeUnloggedArchivedSlots = false,
-                unloggedArchivedSlotCutoff = now,
-            ),
+            todaySection = doseSections.today,
+            lastNightSection = doseSections.lastNight,
+            comingUpSection = doseSections.comingUp,
             upcomingSection = buildMainUpcomingSection(
                 groups = inputs.activeGroups,
                 entries = homeEntries,
@@ -589,3 +591,5 @@ class MainViewModel @Inject constructor(
 /** Null while the estimate loads; a failed fit or render shows the numeric-failure sheet. */
 internal fun pkCalibrationSheetUiState(estimate: CalibrationEstimate?): PkCalibrationUiState? =
     estimate?.let { pkCalibrationScreenState(it).ui }
+
+private const val HOME_DEEP_LINK_SIGNAL_KEY = "home_deep_link_signal"

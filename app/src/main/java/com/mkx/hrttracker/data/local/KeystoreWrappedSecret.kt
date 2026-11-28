@@ -5,14 +5,25 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/**
+ * A value is stored but can't be unwrapped: the Keystore key is gone, or isn't the one
+ * that wrapped it, or the stored value is damaged. Retrying doesn't heal it.
+ */
+class WrappedSecretLostException(message: String, cause: Throwable? = null) :
+    IllegalStateException(message, cause)
+
 /** A small secret stored in prefs, encrypted under a Keystore key. Seam for JVM tests. */
 interface WrappedSecret {
-    /** The clear bytes, or null when nothing is stored. The caller zeroes them. */
+    /**
+     * The clear bytes, or null when nothing is stored. The caller zeroes them.
+     * Throws [WrappedSecretLostException] when a stored value can't be unwrapped.
+     */
     fun read(): ByteArray?
 
     fun write(clearBytes: ByteArray)
@@ -40,10 +51,21 @@ class KeystoreWrappedSecret(
         val iv = prefs.getString(ivPrefKey, null)
         if (encryptedBytes == null || iv == null) return null
 
-        return decrypt(
-            encryptedBytes = Base64.decode(encryptedBytes, Base64.NO_WRAP),
-            iv = Base64.decode(iv, Base64.NO_WRAP)
-        )
+        return try {
+            decrypt(
+                encryptedBytes = Base64.decode(encryptedBytes, Base64.NO_WRAP),
+                iv = Base64.decode(iv, Base64.NO_WRAP)
+            )
+        } catch (e: AEADBadTagException) {
+            // Not the key that wrapped it: v1.4.2 created a new one under the alias when
+            // the old one was lost. Or the stored value is damaged. Neither heals by retrying.
+            throw WrappedSecretLostException("The keystore key doesn't unwrap $blobPrefKey.", e)
+        } catch (e: IllegalArgumentException) {
+            // Base64.decode: the stored value isn't Base64.
+            throw WrappedSecretLostException("The stored $blobPrefKey is damaged.", e)
+        }
+        // ponytail: other keystore failures (UnrecoverableKeyException included) stay untyped;
+        // they may be transient, and the lost-key toast tells the user to clear data.
     }
 
     override fun write(clearBytes: ByteArray) {
@@ -71,7 +93,10 @@ class KeystoreWrappedSecret(
         val cipher = Cipher.getInstance(TRANSFORMATION).apply {
             init(
                 Cipher.DECRYPT_MODE,
-                getOrCreateMasterKey(),
+                // Read only: a key created here couldn't unwrap what the lost one wrapped.
+                findMasterKey() ?: throw WrappedSecretLostException(
+                    "The keystore key that unwraps $blobPrefKey is missing."
+                ),
                 GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv)
             )
         }
@@ -79,9 +104,13 @@ class KeystoreWrappedSecret(
         return cipher.doFinal(encryptedBytes)
     }
 
-    private fun getOrCreateMasterKey(): SecretKey {
+    private fun findMasterKey(): SecretKey? {
         val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
-        val existingKey = keyStore.getKey(keyAlias, null) as? SecretKey
+        return keyStore.getKey(keyAlias, null) as? SecretKey
+    }
+
+    private fun getOrCreateMasterKey(): SecretKey {
+        val existingKey = findMasterKey()
         if (existingKey != null) {
             return existingKey
         }

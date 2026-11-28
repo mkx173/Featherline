@@ -14,7 +14,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -38,7 +38,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.mkx.hrttracker.R
@@ -51,6 +51,7 @@ import com.mkx.hrttracker.ui.calibration.calibrationAllowedUnitsFor
 import com.mkx.hrttracker.ui.calibration.smallShareRoutes
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.HazeCenterAlignedTopAppBar
+import com.mkx.hrttracker.ui.components.HrtDropdownMenuPopup
 import com.mkx.hrttracker.ui.components.ScrollToTopSignalEffect
 import com.mkx.hrttracker.ui.components.TopUpdatingIndicator
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
@@ -137,9 +138,10 @@ fun MainScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val highlightRequest by viewModel.highlightRequest.collectAsStateWithLifecycle()
-    LifecycleStartEffect(viewModel) {
+    // Resumed, not started: off screen in the top-level pager, Home stays started.
+    LifecycleResumeEffect(viewModel) {
         viewModel.setScreenVisible(true)
-        onStopOrDispose { viewModel.setScreenVisible(false) }
+        onPauseOrDispose { viewModel.setScreenVisible(false) }
     }
     val scrollState = rememberScrollState()
     var highlightFlashReady by remember { mutableStateOf(false) }
@@ -356,7 +358,7 @@ internal fun HomeMoreOptionsMenu(
             )
         }
 
-        DropdownMenuPopup(
+        HrtDropdownMenuPopup(
             expanded = menuExpansion.optionsExpanded,
             onDismissRequest = ::dismissMenus,
         ) {
@@ -373,7 +375,7 @@ internal fun HomeMoreOptionsMenu(
                         )
                     },
                     shape = MaterialTheme.shapes.medium,
-                    trailingIcon = {
+                    trailingContent = {
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
                             contentDescription = null,
@@ -398,7 +400,7 @@ internal fun HomeMoreOptionsMenu(
             }
         }
 
-        DropdownMenuPopup(
+        HrtDropdownMenuPopup(
             expanded = menuExpansion.displayUnitExpanded,
             onDismissRequest = ::dismissMenus,
         ) {
@@ -433,12 +435,12 @@ private fun HomeDisplayUnitSubmenu(
         shapes = MenuDefaults.groupShape(0, 1),
     ) {
         units.forEachIndexed { index, unit ->
-            DropdownMenuItem(
+            SelectableDropdownMenuItem(
                 selected = selectedUnit == unit,
                 onClick = { onUnitSelected(unit) },
                 text = { Text(text = calibrationUnitLabel(unit)) },
                 shapes = MenuDefaults.itemShape(index, units.size),
-                trailingIcon = {
+                trailingContent = {
                     if (selectedUnit == unit) {
                         Icon(
                             imageVector = Icons.Rounded.Check,

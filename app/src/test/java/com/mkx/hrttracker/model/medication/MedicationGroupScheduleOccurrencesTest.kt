@@ -22,9 +22,12 @@ class MedicationGroupScheduleOccurrencesTest {
             times = listOf(LocalTime.of(9, 0))
         )
 
-        assertTrue(schedule.isScheduledOn(LocalDate.of(2026, 4, 16)))
-        assertTrue(schedule.isScheduledOn(LocalDate.of(2026, 4, 20)))
-        assertFalse(schedule.isScheduledOn(LocalDate.of(2026, 4, 21)))
+        assertTrue(schedule.isScheduledOn(LocalDate.of(2026, 4, 16),
+        ))
+        assertTrue(schedule.isScheduledOn(LocalDate.of(2026, 4, 20),
+        ))
+        assertFalse(schedule.isScheduledOn(LocalDate.of(2026, 4, 21),
+        ))
     }
 
     @Test
@@ -44,17 +47,25 @@ class MedicationGroupScheduleOccurrencesTest {
             times = listOf(LocalTime.of(9, 0))
         )
 
-        assertFalse(schedule.isScheduledOn(LocalDate.of(2026, 4, 13)))
-        assertTrue(schedule.isScheduledOn(LocalDate.of(2026, 4, 16)))
-        assertTrue(schedule.isScheduledOn(LocalDate.of(2026, 4, 20)))
+        assertFalse(schedule.isScheduledOn(LocalDate.of(2026, 4, 13),
+        ))
+        assertTrue(schedule.isScheduledOn(LocalDate.of(2026, 4, 16),
+        ))
+        assertTrue(schedule.isScheduledOn(LocalDate.of(2026, 4, 20),
+        ))
 
-        assertFalse(schedule.isScheduledOn(LocalDate.of(2026, 4, 23)))
-        assertFalse(schedule.isScheduledOn(LocalDate.of(2026, 4, 27)))
+        assertFalse(schedule.isScheduledOn(LocalDate.of(2026, 4, 23),
+        ))
+        assertFalse(schedule.isScheduledOn(LocalDate.of(2026, 4, 27),
+        ))
 
-        assertTrue(schedule.isScheduledOn(LocalDate.of(2026, 4, 30)))
-        assertTrue(schedule.isScheduledOn(LocalDate.of(2026, 5, 4)))
+        assertTrue(schedule.isScheduledOn(LocalDate.of(2026, 4, 30),
+        ))
+        assertTrue(schedule.isScheduledOn(LocalDate.of(2026, 5, 4),
+        ))
 
-        assertFalse(schedule.isScheduledOn(LocalDate.of(2026, 5, 7)))
+        assertFalse(schedule.isScheduledOn(LocalDate.of(2026, 5, 7),
+        ))
     }
 
     @Test
@@ -69,7 +80,7 @@ class MedicationGroupScheduleOccurrencesTest {
 
         val occurrences = schedule.occurrencesBetween(
             startDate = LocalDate.of(2026, 4, 16),
-            endDate = LocalDate.of(2026, 4, 23)
+            endDate = LocalDate.of(2026, 4, 23),
         )
 
         assertEquals(

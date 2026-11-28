@@ -133,7 +133,8 @@ class MedicineStockRepositoryTest {
             )
         )
 
-        val projection = repository.projectAll(listOf(medicine), emptyList()).single()
+        val projection = repository.projectAll(listOf(medicine), emptyList(),
+        ).single()
 
         assertEquals(MedicineStockState.NO_RUNWAY, projection.state)
         assertEquals(RunwayProjection.NoSchedule, projection.runway)

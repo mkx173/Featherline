@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.main
 
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.SavedStateHandle
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
 import com.mkx.hrttracker.data.repository.E2Pending
 import com.mkx.hrttracker.data.repository.E2State
@@ -43,6 +44,7 @@ import com.mkx.hrttracker.model.pk.PkProjectionResult
 import com.mkx.hrttracker.model.pk.PkTrendResult
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.util.FakeAppTimeSource
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.TimeZoneChangeNoticeController
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -114,6 +116,45 @@ class MainViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun reAnchorsAtFourAmWithANightOwlPlanWhileUnsubscribed() = runTest {
+        val firstMinute = LocalDateTime.of(2026, 10, 2, 3, 59)
+        val appTimeSource = FakeAppTimeSource(firstMinute)
+        val nightOwlPlan = medicationGroup().copy(
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 4, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(22, 0)),
+                dayBoundary = MedicationDayBoundary.FourAm,
+            ),
+        )
+        every { homeRepository.observeHomeInputs(any(), any(), any()) } returns flowOf(
+            homeInputs(now = firstMinute, activeGroups = listOf(nightOwlPlan))
+        )
+        val viewModel = MainViewModel(
+            homeRepository = homeRepository, settingsRepository = settingsRepository,
+            timeZoneChangeNoticeController = timeZoneChangeNoticeController,
+            e2EstimateRepository = e2EstimateRepository,
+            processLifecycleState = processLifecycleState,
+            appTimeSource = appTimeSource, defaultDispatcher = dispatcher,
+        )
+        advanceUntilIdle()
+        val lastEvening = LocalDateTime.of(2026, 10, 1, 22, 0)
+        // Before 04:00 the plan's evening is still Today, under the calendar date.
+        assertEquals(firstMinute.toLocalDate(), viewModel.uiState.value.todaySection.date)
+        assertEquals(listOf(lastEvening), viewModel.uiState.value.todaySection.rows.map { it.scheduledAt })
+        appTimeSource.setCurrentMinute(firstMinute.plusMinutes(1))
+        advanceUntilIdle()
+        assertEquals(
+            listOf(LocalDateTime.of(2026, 10, 2, 22, 0)),
+            viewModel.uiState.value.todaySection.rows.map { it.scheduledAt },
+        )
+        assertEquals(listOf(lastEvening), viewModel.uiState.value.lastNightSection.rows.map { it.scheduledAt })
+        verify(exactly = 1) { homeRepository.observeHomeInputs(any(), any(), any()) }
     }
 
     @Test
@@ -1926,7 +1967,40 @@ class MainViewModelTest {
         assertEquals(true, viewModel.pkCalibrationSheetState.value?.numericFailure)
     }
 
-    private fun viewModel(now: LocalDateTime) = MainViewModel(
+    @Test
+    fun homeDeepLinkSignal_carriesOnAfterProcessDeath() {
+        // The NavHost restores the last link it handled with the saved state: a link after
+        // process death must still count past it, not start again at 0 behind it.
+        val now = LocalDateTime.of(2026, 4, 30, 12, 0)
+        val key = DoseRowHighlightKey.Manual(entryUuid = UUID.randomUUID())
+        val saved = SavedStateHandle()
+        viewModel(now, saved).requestDoseRowHighlight(listOf(key))
+        val restored = viewModel(now, SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        assertEquals(1, restored.homeDeepLinkSignal.value)
+        restored.requestDoseRowHighlight(listOf(key))
+        assertEquals(2, restored.homeDeepLinkSignal.value)
+    }
+
+    @Test
+    fun droppingAHomeDeepLink_keepsTheHighlightOfANewerOne() {
+        // Kept editing over one link while another arrived: the newer link still highlights.
+        val viewModel = viewModel(LocalDateTime.of(2026, 4, 30, 12, 0))
+        viewModel.requestDoseRowHighlight(listOf(DoseRowHighlightKey.Manual(entryUuid = UUID.randomUUID())))
+        val older = viewModel.homeDeepLinkSignal.value
+        val newer = DoseRowHighlightRequest(listOf(DoseRowHighlightKey.Manual(entryUuid = UUID.randomUUID())))
+        viewModel.requestDoseRowHighlight(newer.keys)
+
+        viewModel.dropHighlightRequest(older)
+        assertEquals("Dropping the older link cleared the newer one's highlight", newer, viewModel.highlightRequest.value)
+
+        viewModel.dropHighlightRequest(viewModel.homeDeepLinkSignal.value)
+        assertNull(viewModel.highlightRequest.value)
+    }
+
+    private fun viewModel(
+        now: LocalDateTime,
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    ) = MainViewModel(
         homeRepository = homeRepository,
         settingsRepository = settingsRepository,
         timeZoneChangeNoticeController = timeZoneChangeNoticeController,
@@ -1934,6 +2008,7 @@ class MainViewModelTest {
         processLifecycleState = processLifecycleState,
         appTimeSource = FakeAppTimeSource(now),
         defaultDispatcher = dispatcher,
+        savedStateHandle = savedStateHandle,
     )
 
     private fun TestScope.startUiStateCollection(viewModel: MainViewModel) {

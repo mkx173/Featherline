@@ -1,6 +1,10 @@
 package com.mkx.hrttracker.data.backup
 
 import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import com.mkx.hrttracker.data.local.DatabaseHolder
+import com.mkx.hrttracker.data.local.HrtTrackerDatabase
 import com.mkx.hrttracker.data.local.NoteEntity
 import com.mkx.hrttracker.data.local.TrackedDateEntity
 import com.mkx.hrttracker.data.repository.BloodTestRepository
@@ -45,6 +49,7 @@ import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.SettingsState
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.widget.WidgetAppearance
 import com.mkx.hrttracker.widget.WidgetAppearanceCodec
 import com.mkx.hrttracker.widget.WidgetAppearanceRepository
@@ -52,7 +57,11 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -64,6 +73,7 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.file.Files
 import java.time.DayOfWeek
 import java.time.Instant
@@ -75,6 +85,7 @@ import java.util.UUID
 
 class BackupExportServiceTest {
     private val context: Context = mockk(relaxed = true)
+    private val databaseHolder: DatabaseHolder = mockk()
     private val settingsRepository: SettingsRepository = mockk()
     private val userProfileRepository: UserProfileRepository = mockk()
     private val medicineRepository: MedicineRepository = mockk()
@@ -106,9 +117,14 @@ class BackupExportServiceTest {
         coEvery { journalRepository.getTrackedDateEntities() } returns emptyList()
         coEvery { journalRepository.getNoteEntities() } returns emptyList()
         coEvery { pkCalibrationStorageRepository.getAllMetadata() } returns emptyList()
+        val database: HrtTrackerDatabase = mockk()
+        coEvery { databaseHolder.withTransaction<Any?>(any()) } coAnswers {
+            firstArg<suspend (HrtTrackerDatabase) -> Any?>().invoke(database)
+        }
         backupCrypto = BackupCrypto(TestBackupArgon2KeyDeriver())
         service = BackupExportService(
             context = context,
+            databaseHolder = databaseHolder,
             settingsRepository = settingsRepository,
             userProfileRepository = userProfileRepository,
             medicineRepository = medicineRepository,
@@ -128,8 +144,10 @@ class BackupExportServiceTest {
     }
 
     @Test
-    fun backupExport_versionTripwire_includesCalibrationReviewMetadata() {
-        assertEquals(7, CURRENT_BACKUP_SNAPSHOT_VERSION)
+    fun backupExport_versionTripwire_planDayEndingBumpedSnapshotVersion() {
+        // The 7→8 bump is intentional for a plan's own day ending (night owl).
+        // Keep this tripwire aligned with BackupSnapshot.kt's compatibility notes.
+        assertEquals(8, CURRENT_BACKUP_SNAPSHOT_VERSION)
     }
 
     @Test
@@ -150,6 +168,38 @@ class BackupExportServiceTest {
         )!!
 
         assertEquals(false, snapshot.settings.stockNudgeEnabled)
+    }
+
+    @Test
+    fun buildBackupSnapshotJson_exportsFollowSystemAsTheAppLanguage_andAChosenOneByName() = runTest {
+        every { settingsRepository.onboardingCompleted } returns flowOf(false)
+        every { settingsRepository.pkCalibrationIntroSeen } returns flowOf(false)
+        every { settingsRepository.stockNudgeEnabledFlow } returns flowOf(true)
+        coEvery { userProfileRepository.getCurrentProfile() } returns UserProfile()
+        coEvery { medicineRepository.getAll() } returns emptyList()
+        coEvery { medicationGroupRepository.getGroups() } returns emptyList()
+        coEvery { medicationLogRepository.getEntries() } returns emptyList()
+        coEvery { bloodTestRepository.getCustomAnalytes() } returns emptyList()
+        coEvery { bloodTestRepository.getPanels() } returns emptyList()
+
+        for ((followsSystem, expected) in listOf(true to FOLLOW_SYSTEM_APP_LANGUAGE, false to "CANTONESE")) {
+            // Following the system shows the phone's language, here Cantonese, which isn't a choice.
+            coEvery { settingsRepository.getCurrentSettings() } returns SettingsState(
+                appLanguageOption = AppLanguageOption.CANTONESE,
+                appLanguageFollowsSystem = followsSystem,
+            )
+
+            val exported = BackupSnapshotJsonCodec.decode(
+                service.buildBackupSnapshotJson(Instant.parse("2026-04-26T03:04:05Z"))
+            )!!
+
+            assertEquals(expected, exported.settings.appLanguageOption)
+            assertEquals(
+                AppLanguageOption.CANTONESE.takeUnless { followsSystem },
+                exported.toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
+                    .settings.appLanguageOption,
+            )
+        }
     }
 
     @Test
@@ -518,6 +568,7 @@ class BackupExportServiceTest {
                     since = LocalDate.of(2026, 4, 1),
                     weeklyDaysOfWeek = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY),
                     times = listOf(LocalTime.of(9, 0), LocalTime.of(21, 30)),
+                    dayBoundary = MedicationDayBoundary.FourAm,
                     timeSlots = listOf(
                         MedicationGroupScheduleTime(
                             uuid = morningScheduleTimeUuid,
@@ -624,7 +675,7 @@ class BackupExportServiceTest {
         snapshot!!
 
         assertEquals(CURRENT_BACKUP_SNAPSHOT_VERSION, snapshot.snapshotVersion)
-        assertEquals(7, CURRENT_BACKUP_SNAPSHOT_VERSION) // Catches a stale bump.
+        assertEquals(8, CURRENT_BACKUP_SNAPSHOT_VERSION) // Catches a stale bump.
         assertEquals(exportedAt.toEpochMilli(), snapshot.exportedAtEpochMillis)
         assertEquals("com.mkx.hrttracker", snapshot.app.packageName)
         assertEquals(true, snapshot.settings.pureBlackEnabled)
@@ -663,6 +714,7 @@ class BackupExportServiceTest {
             group.schedule.times.map { it.effectiveFromLocalIso },
         )
         assertEquals(sourceGroupUuid.toString(), group.recreatedFromGroupUuid)
+        assertEquals(true, group.dayEndsAtFourAm)
 
         val groupMedication = group.medications.single()
         assertEquals(groupMedicationUuid.toString(), groupMedication.uuid)
@@ -1036,6 +1088,88 @@ class BackupExportServiceTest {
         coEvery { medicationLogRepository.getEntries() } returns emptyList()
         coEvery { bloodTestRepository.getCustomAnalytes() } returns emptyList()
         coEvery { bloodTestRepository.getPanels() } returns emptyList()
+    }
+
+    @Test
+    fun prepareBackupExport_cancelledOnceItsFileIsWrittenLeavesNoTempFile() = runTest {
+        stubEmptyData()
+        lateinit var export: Job
+        // Cancelled as it creates the file, say by the screen going away: the file is still
+        // written, but no caller gets it to delete.
+        every { context.cacheDir } answers {
+            export.cancel()
+            cacheDir
+        }
+
+        val keyringCrypto = KeyringCrypto(backupCrypto)
+        val mk = ByteArray(32)
+        val keyringJson = keyringCrypto.encode(keyringCrypto.newKeyring(mk, "0000000000000000", now = 1L))
+        export = launch { service.prepareBackupExport(mk = mk, keyringJson = keyringJson) }
+        export.join()
+
+        assertEquals(
+            "temp files left by a cancelled export",
+            emptyList<String>(),
+            cacheDir.list()!!.toList(),
+        )
+    }
+
+    @Test
+    fun exportPreparedBackup_cancelledWhileCopyingStillDeletesTheTempFile() = runTest {
+        stubEmptyData()
+        val prepared = prepareV4Export()
+        val directoryUri: Uri = mockk()
+        val documentUri: Uri = mockk()
+        mockkStatic(DocumentsContract::class)
+        try {
+            every { DocumentsContract.getTreeDocumentId(directoryUri) } returns "tree"
+            every { DocumentsContract.buildDocumentUriUsingTree(directoryUri, "tree") } returns
+                    mockk()
+            every { DocumentsContract.createDocument(any(), any(), any(), any()) } returns
+                    documentUri
+            lateinit var export: Job
+            every { context.contentResolver.openOutputStream(documentUri) } returns
+                    object : OutputStream() {
+                        override fun write(b: Int) = export.cancel()
+                        override fun write(b: ByteArray, off: Int, len: Int) = export.cancel()
+                    }
+
+            export = launch { service.exportPreparedBackup(directoryUri, prepared) }
+            export.join()
+        } finally {
+            unmockkStatic(DocumentsContract::class)
+        }
+
+        assertFalse(
+            "the temp file of an export cancelled while copying",
+            File(prepared.tempFilePath).exists(),
+        )
+    }
+
+    @Test
+    fun discardAbandonedPreparedBackups_removesOnlyFilesNoExportStillOwns() = runTest {
+        stubEmptyData()
+        // Left by an earlier process that died while the folder picker was open.
+        val abandoned = File(cacheDir, "prepared-backup-1234.tmp").apply { writeText("old") }
+        val unrelated = File(cacheDir, "something-else.tmp").apply { writeText("keep") }
+        val awaitingPicker = prepareV4Export()
+
+        service.discardAbandonedPreparedBackups()
+
+        assertFalse("an abandoned prepared backup", abandoned.exists())
+        assertTrue(
+            "the export still waiting for the folder picker",
+            File(awaitingPicker.tempFilePath).exists(),
+        )
+        assertTrue("a file that isn't a prepared backup", unrelated.exists())
+    }
+
+    private suspend fun prepareV4Export() = KeyringCrypto(backupCrypto).let { keyringCrypto ->
+        val mk = ByteArray(32)
+        service.prepareBackupExport(
+            mk = mk,
+            keyringJson = keyringCrypto.encode(keyringCrypto.newKeyring(mk, "0000000000000000", now = 1L)),
+        )
     }
 
     @Test

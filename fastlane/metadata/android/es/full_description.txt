@@ -1,0 +1,36 @@
+Featherline es un app de seguimiento de medicación diseñada para personas que siguen la terapia hormonal a largo plazo que quieren mantener privados sus registros personales.
+
+Todo lo que registras — dosis, horarios, notas personales — se almacena dentro de una base de datos cifrada en tu dispositivo, bajo tu control.
+
+Registra tu rutina, como realmente la vives
+
+Crea un horario de medicación personal, diaria o semanal. Recibe recordatorios a la hora de cada dosis con acciones rápidas para marcar dosis como tomadas, registrarlas más tarde o anotar cuando tomes algo fuera de tu plan. Tu horario, tus registros, tu ritmo.
+
+Visualiza tú rutina
+
+Featherline te muestra cómo cambia tu ritmo de dosis diaria y semanalmente — las visualizaciónes te ayudan a ver patrones en tu rutina. Establece tu propios rangos objetivo , marca dosis en una línea de tiempo y chequear los cambios de las últimas 24 horas cuando quieras verlos más de cerca. También, puedes registrar resultados de análisis personales y Featherline puede calibrar la visualización según ellos, vía por vía, para que siga siendo significativa para ti.
+
+Diseñada pensando en la privacidad
+
+- Almacenamiento local y cifrado — tus datos permanecen en tu dispositivo por defecto
+- Bloqueo opcional con biometría o la contraseña de dispositivo
+- Ocultación opcional del contenido en capturas de pantalla y apps recientes 
+- Copias de seguridad cifradas con contraseña que tú controles — lleva tus registros a un dispositivo nuevo o mantén una copia externa
+
+Características de un vistazo
+
+- Horarios de medicación personalizados, diarios o semanales
+- Recordatorios inteligentes con registro por lotes
+- Visualización de tu rutina
+- Calibración según tus resultados de análisis, con un intervalo de predicción en el gráfico
+- Historial con vista mensual y resúmenes personales
+- Registros personales con campos personalizados y personalizados
+- Ingresa tu peso corporal para una visualización más personalizada
+- Widget de pantalla de inicio — ve tu proxima dosis y marcala como tomada directamente desde tu pantalla de inicio
+-Widget de fechas del diario y accesos directos en la pantalla de inicio con contador de días
+- Control de reservas de medicación — llava la cuenta de lo que tienes a mano, con recordatorios de bajas reservas y un estimación de duración para que puedas reponer antes de se vacia las reservas
+- Diario personal — anota cómo te fue en cualquier día y marca fechas significativas con hitos
+
+Acerca de Featherline
+
+Featherline es una herramienta de seguimiento personal, no un dispositivo médico. Las visualizaciones se basan en las horas y cantidades que has ingresado, calculadas con modelos disponibles al público. Están pensadas para ayudarte a organizarte y estar al tanto de tu propia rutina. Para los decisiónes o interpretaciónes de salud, consulta siempre tu proveedor de atención médica.

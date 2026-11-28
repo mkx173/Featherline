@@ -37,7 +37,10 @@ val isFdroidBuild = providers.gradleProperty("fdroid").isPresent
 
 android {
     namespace = "com.mkx.hrttracker"
-    compileSdk = 37
+    // 37.1 or later for Compose UI 1.13.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     flavorDimensions += "distribution"
 
     signingConfigs {
@@ -146,7 +149,9 @@ android {
     }
 
     androidResources{
-        generateLocaleConfig = true
+        // res/xml/locales_config.xml lists only the languages the app can show (AppLanguageOption);
+        // a generated one would list every values-* folder.
+        generateLocaleConfig = false
     }
 
     bundle {

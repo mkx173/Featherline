@@ -360,7 +360,8 @@ internal fun WidgetConfigScreen(
                                 onClick = { previewDark = !previewDark },
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
-                                    .padding(12.dp)
+                                    // 10 = window corner (28) − button radius (18): concentric.
+                                    .padding(10.dp)
                                     .size(36.dp),
                             ) {
                                 Icon(
@@ -691,7 +692,7 @@ private fun SliderRow(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            Slider(
+            TrackSlider(
                 value = value,
                 onValueChange = onValueChange,
                 valueRange = valueRange,
@@ -760,7 +761,7 @@ private fun HueSliderRow(
                     )
                 }
             }
-            Slider(
+            TrackSlider(
                 value = hue ?: restingHue,
                 onValueChange = onHueChange,
                 // Ends at 359 so the canonical mod-360 stored value round-trips to the

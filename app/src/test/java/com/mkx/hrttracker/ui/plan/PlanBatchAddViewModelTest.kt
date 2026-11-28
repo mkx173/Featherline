@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.plan
 
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicationLogEntryInput
@@ -15,6 +16,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
+import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.testInstant
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
@@ -233,6 +235,180 @@ class PlanBatchAddViewModelTest {
     }
 
     @Test
+    fun selectedNightOwlPlan_usesItsOwnTodayBeforeFour() = runTest {
+        val nightOwl = medicationGroup(
+            uuid = UUID.fromString("b7d1f0a2-6c3e-4f59-9a1d-2e8c4b6f0a13"),
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 10, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(1, 0)),
+                dayBoundary = MedicationDayBoundary.FourAm,
+            ),
+            medications = listOf(testMedicationGroupMedication(medicine = estradiolMedicine())),
+        )
+        val startsTonight = medicationGroup(
+            uuid = UUID.fromString("c2e4a6b8-1d3f-4a5c-8e7b-9f0a1b2c3d4e"),
+            schedule = nightOwl.schedule.copy(since = LocalDate.of(2026, 10, 29)),
+            medications = nightOwl.medications,
+        )
+        val viewModel = planBatchAddViewModel(
+            groups = listOf(nightOwl, startsTonight),
+            now = LocalDateTime.of(2026, 10, 29, 1, 30),
+        )
+        advanceUntilIdle()
+
+        // With no plan selected, today is the calendar date.
+        assertEquals(LocalDate.of(2026, 10, 29), viewModel.uiState.value.today)
+
+        viewModel.selectGroup(nightOwl.uuid)
+        advanceUntilIdle()
+
+        // Before 04:00 the night-owl plan is still on the evening of Oct 28, and so is
+        // its default range; tonight's 01:00 dose is that evening's last.
+        assertEquals(LocalDate.of(2026, 10, 28), viewModel.uiState.value.today)
+        assertEquals(LocalDate.of(2026, 10, 1), viewModel.uiState.value.startDate)
+        assertEquals(LocalDate.of(2026, 10, 28), viewModel.uiState.value.endDate)
+        assertEquals(28, viewModel.uiState.value.entryCount)
+        assertEquals(
+            LocalDateTime.of(2026, 10, 29, 1, 0),
+            viewModel.uiState.value.entriesToAdd.last().scheduledFor,
+        )
+
+        // A plan starting on the calendar's today hasn't started on its own day yet.
+        viewModel.selectGroup(startsTonight.uuid)
+        advanceUntilIdle()
+        assertEquals(true, viewModel.uiState.value.selectedGroupStartsInFuture)
+    }
+
+    @Test
+    fun switchingTheSelectedPlanBeforeFour_followsEachPlansOwnToday() = runTest {
+        val nightOwl = medicationGroup(
+            uuid = UUID.fromString("e1f3a5c7-9b2d-4f6e-8a0c-2b4d6f8a0c1e"),
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 10, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(1, 0), LocalTime.of(22, 0)),
+                dayBoundary = MedicationDayBoundary.FourAm,
+            ),
+            medications = listOf(testMedicationGroupMedication(medicine = estradiolMedicine())),
+        )
+        val midnight = medicationGroup(
+            uuid = UUID.fromString("f2a4b6c8-0d1e-4a3b-9c5d-7e9f1a3b5c7d"),
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 10, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(9, 0)),
+            ),
+            medications = listOf(testMedicationGroupMedication(medicine = estradiolMedicine())),
+        )
+        val tonight = LocalDateTime.of(2026, 10, 29, 1, 0)
+        val loggedTonight = testMedicationLogEntry(
+            medicine = estradiolMedicine(),
+            sourceGroupUuid = nightOwl.uuid,
+            scheduleTimeUuid = nightOwl.schedule.timeSlots.first { slot -> slot.time == tonight.toLocalTime() }.uuid,
+            appliedAt = testInstant(tonight),
+            scheduledFor = tonight,
+        )
+        val timeSource = FakeAppTimeSource(initialMinute = LocalDateTime.of(2026, 10, 29, 1, 30))
+        val viewModel = planBatchAddViewModel(
+            groups = listOf(nightOwl, midnight),
+            appTimeSource = timeSource,
+            entries = listOf(loggedTonight),
+        )
+        advanceUntilIdle()
+
+        // The night-owl plan is still on the evening of Oct 28: its 28 evenings and 28 dawns,
+        // less tonight's 01:00, which is already logged.
+        viewModel.selectGroup(nightOwl.uuid)
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 10, 28), viewModel.uiState.value.today)
+        assertEquals(LocalDate.of(2026, 10, 1), viewModel.uiState.value.startDate)
+        assertEquals(LocalDate.of(2026, 10, 28), viewModel.uiState.value.endDate)
+        assertEquals(55, viewModel.uiState.value.entryCount)
+        assertEquals(1, viewModel.uiState.value.skippedEntryCount)
+
+        // The midnight plan is already on Oct 29.
+        viewModel.selectGroup(midnight.uuid)
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 10, 29), viewModel.uiState.value.today)
+        assertEquals(LocalDate.of(2026, 10, 1), viewModel.uiState.value.startDate)
+        assertEquals(LocalDate.of(2026, 10, 29), viewModel.uiState.value.endDate)
+        assertEquals(28, viewModel.uiState.value.entryCount)
+
+        // A range chosen for one plan doesn't carry over to the other.
+        viewModel.updateStartDate(LocalDate.of(2026, 10, 10))
+        advanceUntilIdle()
+        viewModel.selectGroup(nightOwl.uuid)
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 10, 1), viewModel.uiState.value.startDate)
+        assertEquals(LocalDate.of(2026, 10, 28), viewModel.uiState.value.endDate)
+
+        // At 04:00 the picker can reach Oct 29, but the chosen range stays.
+        timeSource.setCurrentMinute(LocalDateTime.of(2026, 10, 29, 4, 0))
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 10, 29), viewModel.uiState.value.today)
+        assertEquals(LocalDate.of(2026, 10, 28), viewModel.uiState.value.endDate)
+        assertEquals(55, viewModel.uiState.value.entryCount)
+    }
+
+    @Test
+    fun buildPlanBatchAddEntries_checksThePlanStartWithThePlansOwnEnding() {
+        val groupUuid = UUID.fromString("d4f6b8a0-2e4c-4b6d-9f1a-3c5e7a9b1d2f")
+        val midnightPlan = medicationGroup(
+            uuid = groupUuid,
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 10, 28),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(1, 0)),
+            ),
+            medications = listOf(testMedicationGroupMedication(medicine = estradiolMedicine())),
+        )
+
+        // A midnight plan's 01:00 on its start date is the plan's own dose.
+        val midnightEntries = buildPlanBatchAddEntries(
+            group = midnightPlan,
+            startDate = LocalDate.of(2026, 10, 27),
+            endDate = LocalDate.of(2026, 10, 28),
+            now = LocalDateTime.of(2026, 10, 30, 12, 0),
+            zoneId = ZoneId.of("UTC"),
+        )
+        assertEquals(listOf(null, groupUuid), midnightEntries.map { entry -> entry.sourceGroupUuid })
+        assertEquals(
+            listOf(null, LocalDateTime.of(2026, 10, 28, 1, 0)),
+            midnightEntries.map { entry -> entry.scheduledFor },
+        )
+
+        // On a night-owl plan the same 01:00 belongs to Oct 27, before the start, so it is
+        // saved as a record not from a plan, on its calendar day.
+        val nightOwlEntries = buildPlanBatchAddEntries(
+            group = midnightPlan.copy(
+                schedule = midnightPlan.schedule.copy(dayBoundary = MedicationDayBoundary.FourAm),
+            ),
+            startDate = LocalDate.of(2026, 10, 27),
+            endDate = LocalDate.of(2026, 10, 28),
+            now = LocalDateTime.of(2026, 10, 30, 12, 0),
+            zoneId = ZoneId.of("UTC"),
+        )
+        assertEquals(listOf(null, groupUuid), nightOwlEntries.map { entry -> entry.sourceGroupUuid })
+        assertEquals(
+            listOf(Instant.parse("2026-10-28T01:00:00Z"), Instant.parse("2026-10-29T01:00:00Z")),
+            nightOwlEntries.map { entry -> entry.appliedAt },
+        )
+        assertEquals(
+            listOf(null, LocalDateTime.of(2026, 10, 29, 1, 0)),
+            nightOwlEntries.map { entry -> entry.scheduledFor },
+        )
+    }
+
+    @Test
     fun buildPlanBatchAddEntries_adds_beforePlanStartAsManual_and_afterPlanStartAsScheduled() {
         val groupUuid = UUID.fromString("3b877888-5d32-4b3a-86ab-422b9d29d5f1")
         val group = medicationGroup(
@@ -266,6 +442,138 @@ class PlanBatchAddViewModelTest {
         assertEquals(Instant.parse("2026-04-09T09:00:00Z"), entries[0].appliedAt)
         assertEquals(groupUuid, entries[1].sourceGroupUuid)
         assertEquals(LocalDateTime.of(2026, 4, 10, 9, 0), entries[1].scheduledFor)
+    }
+
+    // F9: pre-start occurrences aren't matched against manual rows, so a rerun before the
+    // plan's start adds them again: the accepted duplicate.
+    @Test
+    fun buildPlanBatchAddEntryPlan_rerunBeforePlanStart_addsTheManualRowsAgain() {
+        val saved = savedRows(preStartRun())
+
+        val secondRun = preStartRun(existingEntries = saved)
+
+        assertEquals(4, secondRun.entries.size)
+        assertEquals(0, secondRun.skippedEntryCount)
+    }
+
+    // A plan slot that already has a record is still skipped, so a rerun from the start adds nothing.
+    @Test
+    fun buildPlanBatchAddEntryPlan_rerunFromPlanStart_addsNothingNew() {
+        val group = preStartBatchAddGroup()
+        val firstRun = buildPlanBatchAddEntryPlan(
+            group = group,
+            startDate = LocalDate.of(2026, 4, 10),
+            endDate = LocalDate.of(2026, 4, 11),
+            now = LocalDateTime.of(2026, 4, 11, 12, 0),
+            zoneId = ZoneId.of("UTC"),
+        )
+        assertEquals(4, firstRun.entries.size)
+
+        val secondRun = buildPlanBatchAddEntryPlan(
+            group = group,
+            existingEntries = savedRows(firstRun),
+            startDate = LocalDate.of(2026, 4, 10),
+            endDate = LocalDate.of(2026, 4, 11),
+            now = LocalDateTime.of(2026, 4, 11, 12, 0),
+            zoneId = ZoneId.of("UTC"),
+        )
+
+        assertEquals(0, secondRun.entries.size)
+        assertEquals(4, secondRun.skippedEntryCount)
+    }
+
+    private fun preStartRun(existingEntries: List<MedicationLogEntry> = emptyList()) =
+        buildPlanBatchAddEntryPlan(
+            group = preStartBatchAddGroup(),
+            existingEntries = existingEntries,
+            startDate = LocalDate.of(2026, 4, 8),
+            endDate = LocalDate.of(2026, 4, 9),
+            zoneId = ZoneId.of("UTC"),
+        )
+
+    // What a run saved, as the next run reads it back.
+    private fun savedRows(run: PlanBatchAddEntryPlan): List<MedicationLogEntry> {
+        val medicinesByUuid = listOf(estradiolMedicine(), spironolactoneMedicine()).associateBy { it.uuid }
+        return run.entries.map { input ->
+            testMedicationLogEntry(
+                medicine = medicinesByUuid.getValue(input.medicineUuid!!),
+                applicationType = input.applicationType,
+                doseInstruction = input.doseInstruction,
+                sourceGroupUuid = input.sourceGroupUuid,
+                scheduleTimeUuid = input.scheduleTimeUuid,
+                appliedAt = input.appliedAt,
+                appliedAtTimeZoneId = input.appliedAtTimeZoneId,
+                scheduledFor = input.scheduledFor,
+                count = input.count,
+            )
+        }
+    }
+
+    @Test
+    fun buildPlanBatchAddEntries_savesASpringForwardGapTimeAtItsShiftedTime() {
+        // 02:30 on Mar 8 does not exist in New York: it's saved at 03:30 EDT.
+        val entries = buildPlanBatchAddEntries(
+            group = preStartBatchAddGroup(since = LocalDate.of(2026, 3, 9), time = LocalTime.of(2, 30)),
+            startDate = LocalDate.of(2026, 3, 8),
+            endDate = LocalDate.of(2026, 3, 8),
+            now = LocalDateTime.of(2026, 3, 9, 12, 0),
+            zoneId = ZoneId.of("America/New_York"),
+        )
+
+        assertEquals(
+            listOf(Instant.parse("2026-03-08T07:30:00Z"), Instant.parse("2026-03-08T07:30:00Z")),
+            entries.map(MedicationLogEntryInput::appliedAt),
+        )
+    }
+
+    @Test
+    fun buildPlanBatchAddEntryPlan_fromPlanStart_aManualRowAtTheSlotDoesNotSkipThePlanRow() {
+        val manualRow = testMedicationLogEntry(
+            medicine = estradiolMedicine(),
+            sourceGroupUuid = null,
+            appliedAt = Instant.parse("2026-04-10T09:00:00Z"),
+            appliedAtTimeZoneId = "UTC",
+        )
+        val group = preStartBatchAddGroup()
+
+        val plan = buildPlanBatchAddEntryPlan(
+            group = group,
+            existingEntries = listOf(manualRow),
+            startDate = LocalDate.of(2026, 4, 10),
+            endDate = LocalDate.of(2026, 4, 10),
+            zoneId = ZoneId.of("UTC"),
+        )
+
+        assertEquals(0, plan.skippedEntryCount)
+        assertEquals(listOf(group.uuid, group.uuid), plan.entries.map { entry -> entry.sourceGroupUuid })
+    }
+
+    @Test
+    fun buildPlanBatchAddEntries_iteratesMedicationDaysAtFourAm() {
+        val group = medicationGroup(
+            uuid = UUID.fromString("8f0d5c3c-8f31-4a0a-9d4b-0d1b8f1c2a11"),
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 10, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(1, 0)),
+                dayBoundary = MedicationDayBoundary.FourAm,
+            ),
+            medications = listOf(testMedicationGroupMedication(medicine = estradiolMedicine())),
+        )
+
+        val entries = buildPlanBatchAddEntries(
+            group = group,
+            startDate = LocalDate.of(2026, 10, 1),
+            endDate = LocalDate.of(2026, 10, 31),
+            now = LocalDateTime.of(2026, 11, 1, 6, 0),
+            zoneId = ZoneId.of("UTC"),
+        )
+
+        assertEquals(31, entries.size)
+        assertEquals(LocalDateTime.of(2026, 10, 2, 1, 0), entries.first().scheduledFor)
+        assertEquals(LocalDateTime.of(2026, 11, 1, 1, 0), entries.last().scheduledFor)
     }
 
     @Test
@@ -402,7 +710,7 @@ class PlanBatchAddViewModelTest {
     }
 
     @Test
-    fun buildPlanBatchAddEntries_skipsPlannedSlotWhenRecordAlreadyExists() {
+    fun buildPlanBatchAddEntries_addsOnlyWhatAPartlyLoggedSlotMisses() {
         val groupUuid = UUID.fromString("865b9574-199f-4bbb-a90b-07b2738bd1ee")
         val existingSlot = LocalDateTime.of(2026, 4, 10, 9, 0)
         val remainingSlot = LocalDateTime.of(2026, 4, 10, 21, 0)
@@ -435,12 +743,12 @@ class PlanBatchAddViewModelTest {
             zoneId = ZoneId.of("UTC"),
         )
 
-        val entries = plan.entries
-        assertEquals(2, entries.size)
-        assertEquals(2, plan.skippedEntryCount)
+        // 09:00 has 1 of 3 estradiol and no spironolactone: 2 estradiol and 1 spironolactone left.
         assertEquals(
-            listOf(remainingSlot, remainingSlot),
-            entries.map { entry -> entry.scheduledFor })
+            listOf(existingSlot to 2, existingSlot to 1, remainingSlot to 3, remainingSlot to 1),
+            plan.entries.map { entry -> entry.scheduledFor to entry.count },
+        )
+        assertEquals(0, plan.skippedEntryCount)
     }
 
     @Test
@@ -572,7 +880,7 @@ class PlanBatchAddViewModelTest {
                 any(),
                 deductStock = true
             )
-        } returns Unit
+        } coAnswers { firstArg<Collection<MedicationLogEntryInput>>().toList() }
         coEvery { medicineStockRepository.projectAllOnce(any()) } returnsMany listOf(
             listOf(
                 stockProjection(
@@ -727,7 +1035,7 @@ class PlanBatchAddViewModelTest {
                 any(),
                 deductStock = false
             )
-        } returns Unit
+        } coAnswers { firstArg<Collection<MedicationLogEntryInput>>().toList() }
 
         val viewModel = PlanBatchAddViewModel(
             medicationGroupRepository = medicationGroupRepository,
@@ -791,6 +1099,7 @@ class PlanBatchAddViewModelTest {
         } coAnswers {
             writeGate.await()
             writeCompleted = true
+            firstArg<Collection<MedicationLogEntryInput>>().toList()
         }
 
         val viewModel = PlanBatchAddViewModel(
@@ -1170,6 +1479,92 @@ class PlanBatchAddViewModelTest {
         )
     }
 
+    @Test
+    fun saveSelectedRange_reportsWhatTheWriteWrote() = runTest {
+        // Apr 8-10 at 09:00: three doses offered; one logged meanwhile, so the write trims it.
+        val group = medicationGroup(
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 4, 8),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(9, 0)),
+            ),
+            medications = listOf(testMedicationGroupMedication(medicine = estradiolMedicine())),
+        )
+        val medicationGroupRepository = mockk<MedicationGroupRepository>()
+        val medicationLogRepository = mockk<MedicationLogRepository>()
+        val settingsRepository = mockk<SettingsRepository>()
+        val medicineStockRepository = mockk<MedicineStockRepository>()
+        every { medicationGroupRepository.observeGroups() } returns flowOf(listOf(group))
+        every { medicationLogRepository.observeEntries() } returns flowOf(emptyList())
+        every { settingsRepository.settingsState } returns MutableStateFlow(SettingsState(remindersEnabled = true))
+        every { medicineStockRepository.getCachedProjections() } returns emptyList()
+        every { medicineStockRepository.observeProjections() } returns flowOf(emptyList())
+        coEvery {
+            medicationLogRepository.saveBackfillEntries(any(), deductStock = false)
+        } coAnswers { firstArg<Collection<MedicationLogEntryInput>>().drop(1) }
+        val viewModel = PlanBatchAddViewModel(
+            medicationGroupRepository = medicationGroupRepository,
+            medicationLogRepository = medicationLogRepository,
+            medicationReminderScheduler = mockk<MedicationReminderScheduler>(relaxed = true),
+            settingsRepository = settingsRepository,
+            medicineStockRepository = medicineStockRepository,
+            appTimeSource = FakeAppTimeSource(initialMinute = LocalDateTime.of(2026, 4, 10, 12, 0)),
+        )
+        advanceUntilIdle()
+        viewModel.selectGroup(group.uuid)
+        advanceUntilIdle()
+        assertEquals(3, viewModel.uiState.value.entryCount)
+
+        viewModel.saveSelectedRange()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isSaved)
+        assertEquals(2, viewModel.uiState.value.savedEntryCount)
+    }
+
+    @Test
+    fun buildPlanBatchAddStockPreviewItems_showsThePlansDose_notAPartlyLoggedTimesRest() {
+        val medicine = estradiolMedicine().copy(
+            stock = com.mkx.hrttracker.model.medication.MedicineStock(
+                trackingEnabled = true,
+                unitsRemaining = 10.0,
+                unitsLastTotal = 10.0,
+            )
+        )
+        val group = medicationGroup(
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 4, 10),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0)),
+            ),
+            medications = listOf(testMedicationGroupMedication(medicine = medicine, count = 2)),
+        )
+        val entry = MedicationLogEntryInput(
+            medicineUuid = medicine.uuid,
+            applicationType = MedicationApplicationType.ORAL,
+            doseInstruction = DoseInstruction.TabletFraction(1, 1),
+            sourceGroupUuid = group.uuid,
+            appliedAt = Instant.EPOCH,
+            count = 2,
+        )
+
+        // 08:00 has 1 of 2 tablets logged, so its entry comes first with the 1 left.
+        val items = buildPlanBatchAddStockPreviewItems(
+            entriesToAdd = listOf(entry.copy(count = 1), entry),
+            stockProjections = listOf(
+                stockProjection(medicine, com.mkx.hrttracker.model.medication.MedicineStockState.HEALTHY),
+            ),
+            group = group,
+        )
+
+        assertEquals(2, items.single().medicationCount)
+        assertEquals(7.0, items.single().afterStock.unitsRemaining!!, 0.0)
+    }
+
     private fun medicationGroup(
         uuid: UUID = UUID.fromString("621f4792-93d2-4d42-aa86-fab9d5c968b1"),
         schedule: MedicationGroupSchedule,
@@ -1186,6 +1581,26 @@ class PlanBatchAddViewModelTest {
             updatedAt = Instant.parse("2026-04-01T00:00:00Z"),
         )
     }
+
+    /** A daily 09:00 plan starting on Apr 10, so batch add over Apr 8-9 writes manual rows. */
+    private fun preStartBatchAddGroup(
+        medications: List<MedicationGroupMedication> = listOf(
+            testMedicationGroupMedication(medicine = estradiolMedicine(), count = 2),
+            testMedicationGroupMedication(medicine = spironolactoneMedicine()),
+        ),
+        since: LocalDate = LocalDate.of(2026, 4, 10),
+        time: LocalTime = LocalTime.of(9, 0),
+    ) = medicationGroup(
+        uuid = UUID.fromString("b4b4b4b4-0000-4000-8000-000000000000"),
+        schedule = MedicationGroupSchedule(
+            type = MedicationGroupScheduleType.DAILY,
+            interval = 1,
+            since = since,
+            weeklyDaysOfWeek = emptySet(),
+            times = listOf(time),
+        ),
+        medications = medications,
+    )
 
     private fun estradiolMedicine() = testMedicine(
         uuid = UUID.fromString("e2e2e2e2-0000-0000-0000-000000000000"),
@@ -1221,6 +1636,7 @@ class PlanBatchAddViewModelTest {
         groups: List<MedicationGroup>,
         now: LocalDateTime = LocalDateTime.of(2026, 4, 25, 12, 0),
         appTimeSource: FakeAppTimeSource = FakeAppTimeSource(initialMinute = now),
+        entries: List<MedicationLogEntry> = emptyList(),
     ): PlanBatchAddViewModel {
         val medicationGroupRepository = mockk<MedicationGroupRepository>()
         val medicationLogRepository = mockk<MedicationLogRepository>()
@@ -1228,7 +1644,7 @@ class PlanBatchAddViewModelTest {
         val settingsRepository = mockk<SettingsRepository>()
 
         every { medicationGroupRepository.observeGroups() } returns flowOf(groups)
-        every { medicationLogRepository.observeEntries() } returns flowOf(emptyList())
+        every { medicationLogRepository.observeEntries() } returns flowOf(entries)
         every { medicineStockRepository.getCachedProjections() } returns emptyList()
         every { medicineStockRepository.observeProjections() } returns flowOf(emptyList())
         every { settingsRepository.settingsState } returns MutableStateFlow(

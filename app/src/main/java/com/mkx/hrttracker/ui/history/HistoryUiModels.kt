@@ -2,14 +2,15 @@ package com.mkx.hrttracker.ui.history
 
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
+import com.mkx.hrttracker.model.medication.dayBoundary
 import com.mkx.hrttracker.model.medication.isEntryWithinScheduleFulfillmentWindow
-import com.mkx.hrttracker.model.medication.isPlanOffPlanEntry
-import com.mkx.hrttracker.model.medication.isScheduledOn
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.ui.plan.PlanCalendarDayStatus
 import com.mkx.hrttracker.ui.plan.PlanCalendarDayUiState
 import com.mkx.hrttracker.ui.plan.buildPlanCalendarDayUiState
+import com.mkx.hrttracker.util.medicationDay
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -18,6 +19,8 @@ import java.util.UUID
 data class HistoryCalendarDayUiState(
     val status: PlanCalendarDayStatus = PlanCalendarDayStatus.NONE,
     val hasOffPlanRecord: Boolean = false,
+    /** See [PlanCalendarDayUiState.hasMissedDose]. */
+    val hasMissedDose: Boolean = false,
 )
 
 data class HistoryMonthSummary(
@@ -45,11 +48,12 @@ internal fun buildHistoryVisibleEntries(
     entries: List<MedicationLogEntry>,
     displayedMonth: YearMonth,
     selectedDate: LocalDate?,
-    zoneId: ZoneId = ZoneId.systemDefault()
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    groupsByUuid: Map<UUID, MedicationGroup>,
 ): List<MedicationLogEntry> {
     return entries
         .filter { entry ->
-            val entryDate = entry.planCalendarDate(zoneId)
+            val entryDate = entry.planCalendarDate(entry.dayBoundary(groupsByUuid), zoneId)
             if (selectedDate != null) {
                 entryDate == selectedDate
             } else {
@@ -59,21 +63,33 @@ internal fun buildHistoryVisibleEntries(
         .sortedByDescending { it.appliedAt }
 }
 
+internal fun historyRecordDates(
+    entries: List<MedicationLogEntry>,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    groupsByUuid: Map<UUID, MedicationGroup>,
+): Set<LocalDate> {
+    return entries.mapTo(hashSetOf()) { entry -> entry.planCalendarDate(entry.dayBoundary(groupsByUuid), zoneId) }
+}
+
+// Moving to a zone behind the one a record was logged in can put that record after today,
+// so a future day with records still behaves like a past one.
 internal fun canSelectHistoryCalendarDate(
     date: LocalDate,
-    today: LocalDate
+    today: LocalDate,
+    hasRecord: Boolean,
 ): Boolean {
-    return !date.isAfter(today)
+    return !date.isAfter(today) || hasRecord
 }
 
 internal fun canSelectHistoryCalendarDate(
     date: LocalDate,
     today: LocalDate,
+    hasRecord: Boolean,
     targetMonth: YearMonth?,
     calendarStartMonth: YearMonth,
     calendarEndMonth: YearMonth,
 ): Boolean {
-    if (!canSelectHistoryCalendarDate(date = date, today = today)) {
+    if (!canSelectHistoryCalendarDate(date = date, today = today, hasRecord = hasRecord)) {
         return false
     }
     val adjacentTargetMonth = targetMonth ?: return true
@@ -279,11 +295,14 @@ internal fun buildHistoryMonthSummary(
     displayedMonth: YearMonth,
     dayStates: Map<LocalDate, HistoryCalendarDayUiState>,
     today: LocalDate,
-    zoneId: ZoneId = ZoneId.systemDefault()
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    groupsByUuid: Map<UUID, MedicationGroup>,
 ): HistoryMonthSummary {
-    val logged = entries.count { entry ->
-        YearMonth.from(entry.planCalendarDate(zoneId)) == displayedMonth
-    }
+    val loggedDates = entries
+        .map { entry -> entry.planCalendarDate(entry.dayBoundary(groupsByUuid), zoneId) }
+        .filter { date -> YearMonth.from(date) == displayedMonth }
+    val logged = loggedDates.size
+    val recordDates = loggedDates.toSet()
 
     var onTrack = 0
     var partial = 0
@@ -293,16 +312,13 @@ internal fun buildHistoryMonthSummary(
     val endDate = displayedMonth.atEndOfMonth()
 
     while (!currentDate.isAfter(endDate)) {
-        if (!currentDate.isAfter(today)) {
+        if (!currentDate.isAfter(today) || currentDate in recordDates) {
             val dayState = dayStates[currentDate] ?: HistoryCalendarDayUiState()
+            // A day counts as missed or partial only once a dose in it is past due.
             when (dayState.status) {
                 PlanCalendarDayStatus.FULFILLED -> onTrack++
-                PlanCalendarDayStatus.PARTIAL -> partial++
-                PlanCalendarDayStatus.MISSED -> {
-                    if (currentDate.isBefore(today)) {
-                        missed++
-                    }
-                }
+                PlanCalendarDayStatus.PARTIAL -> if (dayState.hasMissedDose) partial++
+                PlanCalendarDayStatus.MISSED -> if (dayState.hasMissedDose) missed++
 
                 PlanCalendarDayStatus.OFFPLAN,
                 PlanCalendarDayStatus.NONE -> Unit
@@ -328,44 +344,40 @@ internal fun buildHistoryCalendarDayUiState(
     entries: List<MedicationLogEntry>,
     startDate: LocalDate,
     endDate: LocalDate,
-    zoneId: ZoneId = ZoneId.systemDefault()
+    now: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    /** Every plan a record can come from, archived ones too; [groups] may be filtered. */
+    groupsByUuid: Map<UUID, MedicationGroup>,
 ): Map<LocalDate, HistoryCalendarDayUiState> {
     val rangeEntries = entries.filter { entry ->
-        val entryDate = entry.planCalendarDate(zoneId)
-        val appliedDate = entry.appliedAt.atZone(zoneId).toLocalDate()
-        (!entryDate.isBefore(startDate) && !entryDate.isAfter(endDate)) ||
-                (!appliedDate.isBefore(startDate) && !appliedDate.isAfter(endDate))
+        val entryDate = entry.planCalendarDate(entry.dayBoundary(groupsByUuid), zoneId)
+        if (!entryDate.isBefore(startDate) && !entryDate.isAfter(endDate)) return@filter true
+        val appliedDate = medicationDay(entry.appliedAt.atZone(zoneId).toLocalDateTime(), entry.dayBoundary(groupsByUuid))
+        !appliedDate.isBefore(startDate) && !appliedDate.isAfter(endDate)
     }
     val planDayStates = buildPlanCalendarDayUiState(
         groups = groups,
         entries = rangeEntries,
         startDate = startDate,
         endDate = endDate,
-        zoneId = zoneId
+        now = now,
+        zoneId = zoneId,
+        groupsByUuid = groupsByUuid,
     )
     val entriesByPlanDate = rangeEntries.groupBy { entry ->
-        entry.planCalendarDate(zoneId)
+        entry.planCalendarDate(entry.dayBoundary(groupsByUuid), zoneId)
     }
 
     val dayStates = linkedMapOf<LocalDate, HistoryCalendarDayUiState>()
     var currentDate = startDate
 
     while (!currentDate.isAfter(endDate)) {
-        val scheduledGroups = groups.filter { group -> group.schedule.isScheduledOn(currentDate) }
         val planDateEntries = entriesByPlanDate[currentDate].orEmpty()
         val primaryState = planDayStates[currentDate] ?: PlanCalendarDayUiState()
-        val hasOffPlanRecord = planDateEntries.any { entry ->
-            isPlanOffPlanEntry(
-                entry = entry,
-                scheduledGroups = scheduledGroups,
-                date = currentDate,
-                zoneId = zoneId,
-            )
-        } || planDateEntries.any { entry ->
+        val hasOffPlanRecord = primaryState.hasOffPlanRecord || planDateEntries.any { entry ->
             isHistoryAppliedDateOffPlanRecord(
                 entry = entry,
                 groups = groups,
-                date = currentDate,
                 zoneId = zoneId,
             )
         }
@@ -375,7 +387,8 @@ internal fun buildHistoryCalendarDayUiState(
             } else {
                 primaryState.status
             },
-            hasOffPlanRecord = hasOffPlanRecord
+            hasOffPlanRecord = hasOffPlanRecord,
+            hasMissedDose = primaryState.hasMissedDose,
         )
         currentDate = currentDate.plusDays(1)
     }
@@ -386,12 +399,8 @@ internal fun buildHistoryCalendarDayUiState(
 private fun isHistoryAppliedDateOffPlanRecord(
     entry: MedicationLogEntry,
     groups: List<MedicationGroup>,
-    date: LocalDate,
     zoneId: ZoneId,
 ): Boolean {
-    if (entry.planCalendarDate(zoneId) != date) {
-        return false
-    }
     val sourceGroupUuid = entry.sourceGroupUuid ?: return false
     if (entry.scheduledFor == null) {
         return false
@@ -406,10 +415,11 @@ private fun isHistoryAppliedDateOffPlanRecord(
 
 internal fun groupHistoryEntriesByDate(
     entries: List<MedicationLogEntry>,
-    zoneId: ZoneId = ZoneId.systemDefault()
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    groupsByUuid: Map<UUID, MedicationGroup>,
 ): Map<LocalDate, List<MedicationLogEntry>> {
     return entries
-        .groupBy { entry -> entry.planCalendarDate(zoneId) }
+        .groupBy { entry -> entry.planCalendarDate(entry.dayBoundary(groupsByUuid), zoneId) }
         .mapValues { (_, dateEntries) ->
             dateEntries.sortedBy { entry -> entry.appliedAt }
         }

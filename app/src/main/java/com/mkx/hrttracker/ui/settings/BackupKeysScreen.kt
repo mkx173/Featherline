@@ -44,7 +44,6 @@ import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
-import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
 import com.mkx.hrttracker.ui.security.AppLockViewModel
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 
@@ -62,7 +61,6 @@ fun BackupKeysScreen(
     val appLockViewModel: AppLockViewModel = hiltViewModel(
         viewModelStoreOwner = activity as ComponentActivity,
     )
-    val isAppLocked = appLockViewModel.uiState.collectAsStateWithLifecycle().value.shouldShowLockScreen
     val encryptionKey = uiState.encryptionKey
     val securityKeyStatus by viewModel.securityKeyStatus.collectAsStateWithLifecycle()
 
@@ -72,9 +70,10 @@ fun BackupKeysScreen(
         Toast.makeText(latestContext, latestContext.getString(messageRes), Toast.LENGTH_LONG).show()
         viewModel.consumeEncryptionKeyMessage()
     }
-    AppAuthenticationPromptEffect(
+    BackupKeyCredentialPromptEffect(
         request = encryptionKey.pendingPrompt,
-        onAuthenticated = { viewModel.onKeyCredentialAuthenticated() },
+        appLockViewModel = appLockViewModel,
+        onAuthenticated = viewModel::onKeyCredentialAuthenticated,
         onError = viewModel::onKeyCredentialError,
     )
 
@@ -89,7 +88,7 @@ fun BackupKeysScreen(
         modifier = modifier,
     )
 
-    if (encryptionKey.isKeyChoiceShown && !isAppLocked) {
+    if (encryptionKey.isKeyChoiceShown) {
         BackupKeyChoiceSheet(
             title = stringResource(R.string.settings_backup_add_passkey_or_security_key),
             onPasskey = viewModel::onAddPasskeyClick,
@@ -97,7 +96,7 @@ fun BackupKeysScreen(
             onDismiss = viewModel::dismissKeyChoice,
         )
     }
-    encryptionKey.securityKeyPrompt?.takeUnless { isAppLocked }?.let { prompt ->
+    encryptionKey.securityKeyPrompt?.let { prompt ->
         BackupSecurityKeySheet(
             status = securityKeyStatus,
             prompt = prompt,
@@ -106,13 +105,13 @@ fun BackupKeysScreen(
         )
     }
 
-    if (encryptionKey.isAddPasskeyNoticeShown && !isAppLocked) {
+    if (encryptionKey.isAddPasskeyNoticeShown) {
         BackupAddPasskeyNoticeDialog(
             onContinue = { viewModel.confirmAddPasskey(activity) },
             onCancel = viewModel::dismissAddPasskeyNotice,
         )
     }
-    encryptionKey.removeSlot?.takeUnless { isAppLocked }?.let { slot ->
+    encryptionKey.removeSlot?.let { slot ->
         BackupRemoveSlotDialog(
             isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY,
             onRemove = viewModel::confirmRemoveSlot,

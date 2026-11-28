@@ -6,12 +6,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -34,11 +37,12 @@ val AppContentMaxWidth: Dp = 640.dp
 
 /**
  * Bottom padding the body content should apply inside its scrollable region so the
- * last item can scroll past the system navigation gesture bar in tablet layouts.
+ * last item can scroll past whatever covers the bottom of the screen.
  *
- * The navigation host computes the effective value once and provides it here:
- * - On compact layouts (bottom `NavigationBar` covers the gesture bar): `0.dp`.
- * - On medium / expanded layouts (rail / drawer on the side): the real
+ * The navigation host provides it per destination:
+ * - Top-level destinations in bottom-bar layouts: the height of the bottom navigation
+ *   bar they draw over their content.
+ * - Everywhere else (sub pages, and every page beside the wide rail): the real
  *   `WindowInsets.navigationBars` bottom inset.
  *
  * Body content reads this via [appContentPaddingValues] and adds it to its
@@ -49,13 +53,19 @@ val AppContentMaxWidth: Dp = 640.dp
 val LocalAppContentBottomInset = compositionLocalOf { 0.dp }
 
 /**
+ * Width at the page's start edge covered by navigation floating over it, the upright pill
+ * beside the top-level pages: [AppContentContainer] centres the body beside it, and the top
+ * app bar its title and actions with the body.
+ */
+val LocalAppContentStartInset = compositionLocalOf { 0.dp }
+
+/**
  * Standard [PaddingValues] for a routed screen's scrollable body — applied as
  * `LazyColumn.contentPadding` or via `Modifier.padding(...)` inside a
  * `verticalScroll(...)` chain.
  *
  * Adds [LocalAppContentBottomInset] to the bottom so the last item scrolls past the
- * system navigation gesture bar on tablet layouts. On compact layouts the local
- * resolves to `0.dp`, so this returns the plain padding values unchanged.
+ * bottom navigation bar or the system navigation gesture bar.
  *
  * @param horizontal padding applied to both `start` and `end`. Defaults to
  *   `R.dimen.padding_medium`.
@@ -117,6 +127,7 @@ fun appContentPaddingValuesBehindTopAppBar(
  * while [isUpdating] and back up when it ends, for content refreshing in the background.
  */
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun BoxScope.TopUpdatingIndicator(
     isUpdating: Boolean,
     innerPadding: PaddingValues,
@@ -153,17 +164,27 @@ fun AppContentContainer(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .hazeSourceArea(LocalChromeHazeState.current),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Box(
-            modifier = Modifier
-                .widthIn(max = AppContentMaxWidth)
-                .fillMaxSize(),
-            content = content,
-        )
-    }
+            // The page under the floating navigation still blurs behind it.
+            .hazeSourceArea(LocalChromeHazeState.current)
+            // And under the top app bar, for its native progressive blur.
+            .topAppBarBackdropSource()
+            .appContentColumn(),
+        content = content,
+    )
 }
+
+/**
+ * The body's column: beside the side pill ([LocalAppContentStartInset]), centred in the rest of
+ * the room, at most [AppContentMaxWidth] wide. The top bar takes it too, to line up with the body.
+ */
+@Composable
+fun Modifier.appContentColumn(): Modifier = this
+    .padding(start = LocalAppContentStartInset.current)
+    // Filled first, for room to centre in: the Scaffold measures its top bar loosely.
+    .fillMaxWidth()
+    .wrapContentWidth(Alignment.CenterHorizontally)
+    .widthIn(max = AppContentMaxWidth)
+    .fillMaxWidth()
 
 @Preview(name = "AppContentContainer - phone", widthDp = 420, heightDp = 600, showBackground = true)
 @Preview(

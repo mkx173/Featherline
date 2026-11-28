@@ -22,6 +22,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
@@ -138,7 +139,43 @@ fun TimePickerModal(
     initialTime: LocalTime,
     is24Hour: Boolean,
     onRemove: (() -> Unit)? = null,
+    // Like DatePickerModal's: a left-aligned button that clears the caller's
+    // selection and dismisses. Ignored when onRemove is set.
+    onReset: (() -> Unit)? = null,
+    resetButtonText: String? = null,
 ) {
+    val leadingButton: (@Composable () -> Unit)? = when {
+        onRemove != null -> {
+            {
+                TextButton(
+                    onClick = {
+                        onRemove()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                ) {
+                    Text(stringResource(R.string.remove_time))
+                }
+            }
+        }
+
+        onReset != null && resetButtonText != null -> {
+            {
+                TextButton(
+                    onClick = {
+                        onReset()
+                        onDismiss()
+                    },
+                ) {
+                    Text(resetButtonText)
+                }
+            }
+        }
+
+        else -> null
+    }
     val timePickerState = rememberTimePickerState(
         initialHour = initialTime.hour,
         initialMinute = initialTime.minute,
@@ -156,22 +193,12 @@ fun TimePickerModal(
                     onDismiss()
                 }
             }
-            if (onRemove != null) {
+            if (leadingButton != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    TextButton(
-                        onClick = {
-                            onRemove()
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        ),
-                    ) {
-                        Text(stringResource(R.string.remove_time))
-                    }
+                    leadingButton()
                     Spacer(modifier = Modifier.weight(1f))
                     TextButton(onClick = onDismiss) {
                         Text(stringResource(R.string.cancel))
@@ -188,7 +215,7 @@ fun TimePickerModal(
                 }
             }
         },
-        dismissButton = if (onRemove == null) {
+        dismissButton = if (leadingButton == null) {
             {
                 TextButton(onClick = onDismiss) {
                     Text(stringResource(R.string.cancel))
@@ -209,7 +236,7 @@ fun TimePickerModal(
         // clock digits are Latin-only, so stock displayLarge metrics lose nothing here.
         val current = MaterialTheme.typography
         MaterialTheme(typography = current.copy(displayLarge = Typography().displayLarge)) {
-            TimePicker(state = timePickerState)
+            TimePicker(state = timePickerState, modifier = Modifier.testTag("time_picker"))
         }
     }
 }

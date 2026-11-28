@@ -10,27 +10,40 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
+import com.mkx.hrttracker.model.medication.MedicationDaySectionSource
+import com.mkx.hrttracker.model.medication.MedicationDayTimeRange
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
+import com.mkx.hrttracker.model.medication.PlanDaySchedule
+import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
+import com.mkx.hrttracker.model.medication.planDayScheduleEntryComparator
+import com.mkx.hrttracker.model.medication.buildMedicationDaySections
 import com.mkx.hrttracker.model.medication.buildPlanDaySchedule
 import com.mkx.hrttracker.model.medication.findLastEstradiolEntry
+import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.isArchived
-import com.mkx.hrttracker.model.medication.isSlotFulfilledForMedication
+import com.mkx.hrttracker.model.medication.missingSlotCounts
+import com.mkx.hrttracker.model.medication.comingUpTimeRange
+import com.mkx.hrttracker.model.medication.isComingUpVisible
 import com.mkx.hrttracker.model.medication.nextScheduledForAfter
-import com.mkx.hrttracker.model.medication.occurrencesBetweenInPlanWindow
+import com.mkx.hrttracker.model.medication.occurrencesInPlanWindowFrom
 import com.mkx.hrttracker.model.medication.previousScheduledForBefore
 import com.mkx.hrttracker.model.medication.scheduleFulfillmentAllowedOffset
+import com.mkx.hrttracker.model.medication.scheduleOffsetMinutes
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkTrendResult
 import com.mkx.hrttracker.ui.journal.AnchorRowUiState
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.TimeZoneChangeNotice
 import com.mkx.hrttracker.util.appliedAtAsLocalDateTime
 import com.mkx.hrttracker.util.calibrationUnitLabel
 import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
+import com.mkx.hrttracker.util.medicationDay
+import com.mkx.hrttracker.util.medicationDayStart
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -109,6 +122,8 @@ data class MainComingUpSectionUiState(
     val totalCount: Int = 0,
     val manualCount: Int = 0,
     val rows: List<MainTodayDoseRowUiState> = emptyList(),
+    /** The day ending the section was built under: at 04:00 it holds the next morning. */
+    val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
 )
 
 // Pure view state for the home-screen last-dose line (Q2). A null `medicine`
@@ -172,6 +187,8 @@ data class MainAntiandrogenCardUiState(
     val isManualRow: Boolean = false,
     val nextDoseAt: LocalDateTime? = null,
     val isNextDosePastDue: Boolean = false,
+    /** The plan's day ending, for the next dose's day label. */
+    val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
 )
 
 data class MainTodayDoseRowUiState(
@@ -187,17 +204,20 @@ data class MainTodayDoseRowUiState(
     val doseAmountDelta: Double? = null,
     val loggedAt: LocalDateTime? = null,
     val outsideScheduleWindowLoggedAt: LocalDateTime? = null,
+    /** Real minutes from the slot to its log, or to now while unlogged: the trailing "late" text. */
+    val scheduleOffsetMinutes: Long = 0L,
     val fulfillingEntryUuids: List<UUID> = emptyList(),
     val outsideScheduleWindowEntryUuids: List<UUID> = emptyList(),
     val loggedCount: Int = 0,
     val isManualRecord: Boolean = false,
-    val isImportedRecord: Boolean = false,
     val isFromArchivedGroup: Boolean = false,
     val groupCreatedAt: Instant = Instant.EPOCH,
     val medicationSortOrder: Int = 0,
     val sourceGroupPreviousScheduledFor: LocalDateTime? = null,
     val sourceGroupNextScheduledFor: LocalDateTime? = null,
     val editSnapshotEntries: List<MedicationLogEntry> = emptyList(),
+    /** The row's own plan's day ending, for its moon and day label; midnight for a manual record. */
+    val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
 )
 
 enum class MainTodayDoseStatus {
@@ -225,6 +245,8 @@ data class MainUpcomingDoseRowUiState(
     val scheduleTimeUuid: UUID?,
     val scheduledAt: LocalDateTime,
     val medication: MedicationGroupMedication,
+    /** The row's own plan's day ending, for its moon and day label. */
+    val dayBoundary: MedicationDayBoundary = MedicationDayBoundary.Midnight,
 )
 
 data class MainQuickLogDoseRequest(
@@ -265,8 +287,12 @@ internal fun buildMainE2Hero(
     // currently displayed minute still counts rather than hiding until the next
     // tick. When `now` is null no upper bound is applied (used by previews/tests).
     now: LocalDateTime? = null,
+    /** The clock's instant: which pass of a fall-back hour [now] is on. */
+    clockNow: Instant? = null,
 ): MainE2HeroUiState {
-    val lastDoseCutoff = now?.let { mainHomeLatestDoseCutoff(now = it, zoneId = zoneId) }
+    val lastDoseCutoff = now?.let {
+        mainHomeLatestDoseCutoff(now = it, zoneId = zoneId, clockNow = clockNow ?: it.atZone(zoneId).toInstant())
+    }
     val lastEstradiolEntry = findLastEstradiolEntry(
         entries = if (lastDoseCutoff == null) {
             entries
@@ -519,12 +545,15 @@ internal fun buildMainAntiandrogenCards(
     now: LocalDateTime,
     zoneId: ZoneId = ZoneId.systemDefault(),
     category: MedicationCategory = MedicationCategory.ANTIANDROGEN,
+    /** The clock's instant: which pass of a fall-back hour [now] is on. */
+    clockNow: Instant = now.atZone(zoneId).toInstant(),
 ): List<MainAntiandrogenCardUiState> {
+    val nowInstant = now.instantAsOf(clockNow, zoneId)
     // `entries` includes the schedule window, which can carry a dose the user
     // pre-logged for later today. Such a dose has not been taken yet, so exclude
     // anything after `now` from the last dose a card reports (mirrors the E2
     // hero's findLastEstradiolEntry bound).
-    val lastDoseCutoff = mainHomeLatestDoseCutoff(now = now, zoneId = zoneId)
+    val lastDoseCutoff = mainHomeLatestDoseCutoff(now = now, zoneId = zoneId, clockNow = clockNow)
     val antiandrogenEntriesAtOrBeforeNow = entries.filter { entry ->
         entry.category == category &&
                 lastDoseCutoff.contains(entry.appliedAt)
@@ -552,6 +581,7 @@ internal fun buildMainAntiandrogenCards(
                             medication = medication,
                             entries = entries,
                             now = now,
+                            nowInstant = nowInstant,
                             zoneId = zoneId,
                         )
                         val lastMatchingEntry = antiandrogenEntriesAtOrBeforeNow
@@ -575,6 +605,7 @@ internal fun buildMainAntiandrogenCards(
                             isManualRow = false,
                             nextDoseAt = nextDose?.scheduledAt,
                             isNextDosePastDue = nextDose?.isPastDue == true,
+                            dayBoundary = group.schedule.dayBoundary,
                         )
                     }
                 if (
@@ -618,19 +649,22 @@ private data class MainHomeLatestDoseCutoff(
 private fun mainHomeLatestDoseCutoff(
     now: LocalDateTime,
     zoneId: ZoneId,
+    /** Which pass of a fall-back hour [now] is on: the first would put the cutoff an hour early. */
+    clockNow: Instant,
 ): MainHomeLatestDoseCutoff {
     val minuteNow = now.truncatedTo(ChronoUnit.MINUTES)
+    val nowInstant = now.instantAsOf(clockNow, zoneId)
     return if (now == minuteNow) {
         // The home clock is minute-granular. When Room emits a dose logged at
         // 09:00:05 while the UI still says 09:00, treat it as part of the
         // current displayed minute instead of hiding it until the next tick.
         MainHomeLatestDoseCutoff(
-            instant = minuteNow.plusMinutes(1).atZone(zoneId).toInstant(),
+            instant = nowInstant.plus(Duration.ofMinutes(1)),
             inclusive = false,
         )
     } else {
         MainHomeLatestDoseCutoff(
-            instant = now.atZone(zoneId).toInstant(),
+            instant = nowInstant,
             inclusive = true,
         )
     }
@@ -644,23 +678,48 @@ internal fun buildMainTodaySection(
     includeUnloggedArchivedSlots: Boolean = true,
     unloggedArchivedSlotCutoff: LocalDateTime? = null,
 ): MainTodaySectionUiState {
-    val today = now.toLocalDate()
+    val sections = buildMedicationDaySections(
+        source = MedicationDaySectionSource(
+            groups = groups,
+            entries = entries,
+            includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
+            unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
+        ),
+        now = now,
+        zoneId = zoneId,
+        clockNow = now.atZone(zoneId).toInstant(),
+    )
     val entriesByUuid = entries.associateBy { it.uuid }
-    val todayRows = buildMainTodayRowsForDate(
-        date = today,
+    return mainTodaySectionUiState(
+        date = sections.today,
+        daySchedule = sections.todaySchedule,
         groups = groups,
-        entries = entries,
+        entriesByUuid = entriesByUuid,
+        now = now.atZone(zoneId).toInstant(),
+        zoneId = zoneId,
+    )
+}
+
+private fun mainTodaySectionUiState(
+    date: LocalDate,
+    daySchedule: PlanDaySchedule,
+    groups: List<MedicationGroup>,
+    entriesByUuid: Map<UUID, MedicationLogEntry>,
+    now: Instant,
+    zoneId: ZoneId,
+): MainTodaySectionUiState {
+    val todayRows = buildMainTodayRows(
+        daySchedule = daySchedule,
+        groups = groups,
         entriesByUuid = entriesByUuid,
         now = now,
         zoneId = zoneId,
-        includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
-        unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
     )
     val rows = (todayRows.scheduledRows + todayRows.manualRows)
         .sortedWith(mainTodayDoseRowComparator)
 
     return MainTodaySectionUiState(
-        date = today,
+        date = date,
         doneCount = todayRows.scheduledRows.count { it.status == MainTodayDoseStatus.DONE },
         totalCount = todayRows.scheduledRows.size,
         manualCount = todayRows.manualRows.size,
@@ -676,27 +735,48 @@ internal fun buildMainLastNightSection(
     includeUnloggedArchivedSlots: Boolean = true,
     unloggedArchivedSlotCutoff: LocalDateTime? = null,
 ): MainLastNightSectionUiState {
-    if (!mainIsOvernightTime(now.toLocalTime())) {
+    val sections = buildMedicationDaySections(
+        source = MedicationDaySectionSource(
+            groups = groups,
+            entries = entries,
+            includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
+            unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
+        ),
+        now = now,
+        zoneId = zoneId,
+        clockNow = now.atZone(zoneId).toInstant(),
+    )
+    return mainLastNightSectionUiState(
+        schedule = sections.lastNight,
+        groups = groups,
+        entriesByUuid = entries.associateBy { it.uuid },
+        now = now.atZone(zoneId).toInstant(),
+        zoneId = zoneId,
+    )
+}
+
+private fun mainLastNightSectionUiState(
+    schedule: PlanDaySchedule?,
+    groups: List<MedicationGroup>,
+    entriesByUuid: Map<UUID, MedicationLogEntry>,
+    now: Instant,
+    zoneId: ZoneId,
+): MainLastNightSectionUiState {
+    if (schedule == null) {
         return MainLastNightSectionUiState()
     }
-    val today = now.toLocalDate()
-    val previousDate = today.minusDays(1)
-    val entriesByUuid = entries.associateBy { it.uuid }
-    val lastNightRows = buildMainTodayRowsForDate(
-        date = previousDate,
+    val lastNightRows = buildMainTodayRows(
+        daySchedule = schedule,
         groups = groups,
-        entries = entries,
         entriesByUuid = entriesByUuid,
         now = now,
         zoneId = zoneId,
-        includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
-        unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
-    ).filter { row -> mainIsLastNightTime(row.scheduledAt.toLocalTime()) }
+    )
     val rows = (lastNightRows.scheduledRows + lastNightRows.manualRows)
         .sortedWith(mainTodayDoseRowComparator)
 
     return MainLastNightSectionUiState(
-        date = previousDate,
+        date = schedule.date,
         doneCount = lastNightRows.scheduledRows.count { it.status == MainTodayDoseStatus.DONE },
         totalCount = lastNightRows.scheduledRows.size,
         manualCount = lastNightRows.manualRows.size,
@@ -712,30 +792,118 @@ internal fun buildMainComingUpSection(
     includeUnloggedArchivedSlots: Boolean = true,
     unloggedArchivedSlotCutoff: LocalDateTime? = null,
 ): MainComingUpSectionUiState {
-    if (!mainIsEveningComingUpWindow(now.toLocalTime())) {
+    val sections = buildMedicationDaySections(
+        source = MedicationDaySectionSource(
+            groups = groups,
+            entries = entries,
+            includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
+            unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
+        ),
+        now = now,
+        zoneId = zoneId,
+        clockNow = now.atZone(zoneId).toInstant(),
+    )
+    return mainComingUpSectionUiState(
+        schedule = sections.comingUp,
+        dayBoundary = sections.comingUpDayBoundary,
+        groups = groups,
+        entriesByUuid = entries.associateBy { it.uuid },
+        now = now.atZone(zoneId).toInstant(),
+        zoneId = zoneId,
+    )
+}
+
+private fun mainComingUpSectionUiState(
+    schedule: PlanDaySchedule?,
+    dayBoundary: MedicationDayBoundary,
+    groups: List<MedicationGroup>,
+    entriesByUuid: Map<UUID, MedicationLogEntry>,
+    now: Instant,
+    zoneId: ZoneId,
+): MainComingUpSectionUiState {
+    if (schedule == null) {
         return MainComingUpSectionUiState()
     }
-    val tomorrow = now.toLocalDate().plusDays(1)
-    val entriesByUuid = entries.associateBy { it.uuid }
-    val comingUpRows = buildMainTodayRowsForDate(
-        date = tomorrow,
+    val comingUpRows = buildMainTodayRows(
+        daySchedule = schedule,
         groups = groups,
-        entries = entries,
         entriesByUuid = entriesByUuid,
         now = now,
         zoneId = zoneId,
-        includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
-        unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
-    ).filter { row -> mainIsOvernightTime(row.scheduledAt.toLocalTime()) }
+    )
     val rows = (comingUpRows.scheduledRows + comingUpRows.manualRows)
         .sortedWith(mainTodayDoseRowComparator)
 
     return MainComingUpSectionUiState(
-        date = tomorrow,
+        date = schedule.date,
         doneCount = comingUpRows.scheduledRows.count { it.status == MainTodayDoseStatus.DONE },
         totalCount = comingUpRows.scheduledRows.size,
         manualCount = comingUpRows.manualRows.size,
-        rows = rows
+        rows = rows,
+        dayBoundary = dayBoundary,
+    )
+}
+
+internal data class MainDoseSectionsUiState(
+    val today: MainTodaySectionUiState,
+    val lastNight: MainLastNightSectionUiState,
+    val comingUp: MainComingUpSectionUiState,
+)
+
+/**
+ * Builds all three Home dose sections from one shared section pass. [allGroups]
+ * holds every plan, archived ones too, so each record finds its plan's day ending
+ * even when [groups] leaves its plan out.
+ */
+internal fun buildMainDoseSections(
+    groups: List<MedicationGroup>,
+    entries: List<MedicationLogEntry>,
+    now: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    includeUnloggedArchivedSlots: Boolean = true,
+    unloggedArchivedSlotCutoff: LocalDateTime? = null,
+    allGroups: List<MedicationGroup> = groups,
+    /** The clock's instant: which pass of a fall-back hour [now] is on. */
+    clockNow: Instant = Instant.now(),
+): MainDoseSectionsUiState {
+    val sections = buildMedicationDaySections(
+        source = MedicationDaySectionSource(
+            groups = groups,
+            entries = entries,
+            includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
+            unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
+            allGroups = allGroups,
+        ),
+        now = now,
+        zoneId = zoneId,
+        clockNow = clockNow,
+    )
+    val entriesByUuid = entries.associateBy { it.uuid }
+    val nowInstant = now.instantAsOf(clockNow, zoneId)
+    return MainDoseSectionsUiState(
+        today = mainTodaySectionUiState(
+            date = sections.today,
+            daySchedule = sections.todaySchedule,
+            groups = groups,
+            entriesByUuid = entriesByUuid,
+            now = nowInstant,
+            zoneId = zoneId,
+        ),
+        lastNight = mainLastNightSectionUiState(
+            schedule = sections.lastNight,
+            groups = groups,
+            entriesByUuid = entriesByUuid,
+            now = nowInstant,
+            zoneId = zoneId,
+        ),
+        comingUp = mainComingUpSectionUiState(
+            schedule = sections.comingUp,
+            dayBoundary = sections.comingUpDayBoundary,
+            groups = groups,
+            entriesByUuid = entriesByUuid,
+            now = nowInstant,
+            zoneId = zoneId,
+        ),
     )
 }
 
@@ -812,34 +980,16 @@ private fun mainE2ConcentrationToCanonical(
 private data class MainTodayRowsForDate(
     val scheduledRows: List<MainTodayDoseRowUiState> = emptyList(),
     val manualRows: List<MainTodayDoseRowUiState> = emptyList(),
-) {
-    fun filter(predicate: (MainTodayDoseRowUiState) -> Boolean): MainTodayRowsForDate {
-        return MainTodayRowsForDate(
-            scheduledRows = scheduledRows.filter(predicate),
-            manualRows = manualRows.filter(predicate),
-        )
-    }
-}
+)
 
-private fun buildMainTodayRowsForDate(
-    date: LocalDate,
+private fun buildMainTodayRows(
+    daySchedule: PlanDaySchedule,
     groups: List<MedicationGroup>,
-    entries: List<MedicationLogEntry>,
     entriesByUuid: Map<UUID, MedicationLogEntry>,
-    now: LocalDateTime,
+    /** Now as an instant: the late offset counts real minutes, as the status does. */
+    now: Instant,
     zoneId: ZoneId,
-    includeUnloggedArchivedSlots: Boolean,
-    unloggedArchivedSlotCutoff: LocalDateTime?,
 ): MainTodayRowsForDate {
-    val daySchedule = buildPlanDaySchedule(
-        date = date,
-        groups = groups,
-        entries = entries,
-        now = now,
-        zoneId = zoneId,
-        includeUnloggedArchivedSlots = includeUnloggedArchivedSlots,
-        unloggedArchivedSlotCutoff = unloggedArchivedSlotCutoff,
-    )
     val groupsByUuid = groups.associateBy { group -> group.uuid }
     val archivedGroupUuids = groups.filter(MedicationGroup::isArchived)
         .mapTo(mutableSetOf()) { group -> group.uuid }
@@ -875,26 +1025,27 @@ private fun buildMainTodayRowsForDate(
             status = when {
                 scheduledEntry.isFulfilled -> MainTodayDoseStatus.DONE
                 scheduledEntry.isDueSoon -> MainTodayDoseStatus.DUE_SOON
-                scheduledAt.isBefore(now) -> MainTodayDoseStatus.OVERDUE
+                scheduledEntry.isPastDue -> MainTodayDoseStatus.OVERDUE
                 else -> MainTodayDoseStatus.UPCOMING
             },
+            scheduleOffsetMinutes = (lastFulfillingEntry ?: outsideScheduleWindowEntries.lastOrNull())
+                ?.let { entry -> scheduleOffsetMinutes(scheduledAt, entry, zoneId) }
+                ?: scheduleOffsetMinutes(scheduledAt, now, zoneId),
             doseAmountDelta = lastFulfillingEntry?.doseAmountDelta,
             loggedAt = lastFulfillingEntry?.let { appliedAtAsLocalDateTime(it, zoneId) },
             outsideScheduleWindowLoggedAt = scheduledEntry.outsideScheduleWindowLoggedAt,
             fulfillingEntryUuids = fulfillingEntries.map { it.uuid },
             outsideScheduleWindowEntryUuids = scheduledEntry.outsideScheduleWindowEntryUuids,
             loggedCount = scheduledEntry.loggedCount,
-            isImportedRecord = editSnapshotEntries.any { entry -> entry.importSourceApp != null },
             isFromArchivedGroup = scheduledEntry.groupUuid in archivedGroupUuids,
             groupCreatedAt = scheduledEntry.groupCreatedAt,
             medicationSortOrder = scheduledEntry.medicationSortOrder,
             editSnapshotEntries = editSnapshotEntries,
+            dayBoundary = scheduledEntry.dayBoundary,
         )
     }
     val manualRows = daySchedule.unplannedEntries.map { entry ->
-        val appliedAt = entry.appliedAt
-            .atZone(zoneId)
-            .toLocalDateTime()
+        val appliedAt = appliedAtAsLocalDateTime(entry, zoneId)
 
         MainTodayDoseRowUiState(
             groupUuid = null,
@@ -915,7 +1066,6 @@ private fun buildMainTodayRowsForDate(
             fulfillingEntryUuids = listOf(entry.uuid),
             loggedCount = entry.count,
             isManualRecord = true,
-            isImportedRecord = entry.importSourceApp != null,
             isFromArchivedGroup = entry.sourceGroupUuid != null &&
                     entry.sourceGroupUuid in archivedGroupUuids,
             editSnapshotEntries = listOf(entry),
@@ -928,18 +1078,6 @@ private fun buildMainTodayRowsForDate(
     )
 }
 
-private fun mainIsOvernightTime(time: LocalTime): Boolean {
-    return time.isBefore(MainOvernightEndTime)
-}
-
-private fun mainIsLastNightTime(time: LocalTime): Boolean {
-    return !time.isBefore(MainLastNightStartTime)
-}
-
-private fun mainIsEveningComingUpWindow(time: LocalTime): Boolean {
-    return !time.isBefore(MainLastNightStartTime)
-}
-
 private val mainTodayDoseRowComparator =
     compareBy<MainTodayDoseRowUiState> { row -> row.scheduledAt }
         .thenBy { row -> if (row.isManualRecord) 1 else 0 }
@@ -950,45 +1088,75 @@ internal fun buildMainUpcomingSection(
     groups: List<MedicationGroup>,
     entries: List<MedicationLogEntry>,
     now: LocalDateTime,
-    lookaheadDays: Long = MainUpcomingLookaheadDays,
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): MainUpcomingSectionUiState {
-    val tomorrow = now.toLocalDate().plusDays(1)
-    val shouldExcludeTomorrowOvernightRows = mainIsEveningComingUpWindow(now.toLocalTime())
-    val tomorrowRows = buildMainPreviewRowsForDate(
-        date = tomorrow,
-        groups = groups,
-        entries = entries,
-        zoneId = zoneId
-    ).filterNot { row ->
-        shouldExcludeTomorrowOvernightRows && mainIsOvernightTime(row.scheduledAt.toLocalTime())
-    }
+    val groupsByBoundary = groups.groupBy { group -> group.schedule.dayBoundary }
+    // Rows on each plan's own medication day [dateFor] gives its ending (null skips the
+    // plan), in Today's order. Only scheduled rows are read, so the other plans'
+    // records, placed here at midnight, never show.
+    fun rowsOn(dateFor: (MedicationDayBoundary) -> LocalDate?): List<MainUpcomingDoseRowUiState> =
+        groupsByBoundary
+            .flatMap { (boundary, groupsWithBoundary) ->
+                val date = dateFor(boundary) ?: return@flatMap emptyList()
+                val shouldExcludeComingUpRows = boundary.isComingUpVisible(now) &&
+                    date == medicationDay(now, boundary).plusDays(1)
+                mainPreviewEntriesForDate(
+                    date = date,
+                    groups = groupsWithBoundary,
+                    entries = entries,
+                    zoneId = zoneId,
+                ).filterNot { entry ->
+                    shouldExcludeComingUpRows &&
+                        entry.scheduledFor.toLocalDate() == date &&
+                        MedicationDayTimeRange.of(entry.scheduledFor.toLocalTime()) == boundary.comingUpTimeRange
+                }
+            }
+            .sortedWith(planDayScheduleEntryComparator)
+            .map(PlanDayScheduleEntry::toMainUpcomingDoseRow)
 
+    // Each plan's own tomorrow: between 00:00 and 04:00 a night-owl plan's is the calendar today.
+    val tomorrowRows = rowsOn { boundary -> medicationDay(now, boundary).plusDays(1) }
     if (tomorrowRows.isNotEmpty()) {
+        val calendarTomorrow = now.toLocalDate().plusDays(1)
         return MainUpcomingSectionUiState(
             title = MainUpcomingSectionTitle.TOMORROW,
-            anchorDate = tomorrow,
+            // The date only when every row falls on it; otherwise the header reads just Tomorrow.
+            anchorDate = calendarTomorrow.takeIf {
+                tomorrowRows.all { row -> medicationDay(row.scheduledAt, row.dayBoundary) == calendarTomorrow }
+            },
             rows = tomorrowRows
         )
     }
 
-    val lastLookaheadDate = now.toLocalDate().plusDays(lookaheadDays)
-    var date = tomorrow.plusDays(1)
-    while (!date.isAfter(lastLookaheadDate)) {
-        val upcomingRows = buildMainPreviewRowsForDate(
-            date = date,
-            groups = groups,
-            entries = entries,
-            zoneId = zoneId
-        )
+    // The first medication day on or after [from] that some plan doses on, with no horizon, as
+    // reminders: a dose months away still shows. A plan with a medication misses every slot past
+    // its last record, so the scan below ends after the dosing days already logged ahead.
+    val dosingGroups = groups.filter { group -> group.medications.isNotEmpty() }
+    fun nextDosingDate(from: LocalDate): LocalDate? = dosingGroups.mapNotNull { group ->
+        val boundary = group.schedule.dayBoundary
+        group.occurrencesInPlanWindowFrom(start = medicationDayStart(from, boundary))
+            .firstOrNull()
+            ?.let { occurrence -> medicationDay(occurrence.scheduledFor, boundary) }
+    }.minOrNull()
+
+    // A date after every plan's own tomorrow, so the rows and the header name the same day.
+    val firstUpcomingDate = groupsByBoundary.keys.minOfOrNull { boundary ->
+        medicationDay(now, boundary).plusDays(2)
+    }
+    var date = firstUpcomingDate?.let(::nextDosingDate)
+    while (date != null) {
+        val upcomingDate = date
+        val upcomingRows = rowsOn { boundary ->
+            upcomingDate.takeUnless { upcomingDate.isBefore(medicationDay(now, boundary).plusDays(2)) }
+        }
         if (upcomingRows.isNotEmpty()) {
             return MainUpcomingSectionUiState(
                 title = MainUpcomingSectionTitle.UPCOMING,
-                anchorDate = date,
+                anchorDate = upcomingDate,
                 rows = upcomingRows
             )
         }
-        date = date.plusDays(1)
+        date = nextDosingDate(upcomingDate.plusDays(1))
     }
 
     return MainUpcomingSectionUiState(
@@ -998,33 +1166,44 @@ internal fun buildMainUpcomingSection(
     )
 }
 
-internal fun buildMainPreviewRowsForDate(
+private fun mainPreviewEntriesForDate(
     date: LocalDate,
     groups: List<MedicationGroup>,
     entries: List<MedicationLogEntry>,
-    zoneId: ZoneId = ZoneId.systemDefault(),
-): List<MainUpcomingDoseRowUiState> {
+    zoneId: ZoneId,
+): List<PlanDayScheduleEntry> {
+    val groupsByUuid = groups.associateBy(MedicationGroup::uuid)
     return buildPlanDaySchedule(
         date = date,
         groups = groups,
         entries = entries,
         now = date.atStartOfDay(),
         zoneId = zoneId,
+        // Only scheduled rows are read, and a plan's rows only look at its own records,
+        // which this lookup always finds; other plans' records only feed unplannedEntries.
+        groupsByUuid = groupsByUuid,
     ).scheduledEntries
-        .asSequence()
-        .filterNot { it.isFulfilled }
-        .map { scheduledEntry ->
-            MainUpcomingDoseRowUiState(
-                groupUuid = scheduledEntry.groupUuid,
-                groupName = scheduledEntry.groupName,
-                groupColorKey = scheduledEntry.groupColorKey,
-                scheduleTimeUuid = scheduledEntry.scheduleTimeUuid,
-                scheduledAt = scheduledEntry.scheduledFor,
-                medication = scheduledEntry.medication
+        .filter { row ->
+            // A record logged early or late still takes the dose off the list, as on the Plan
+            // screen's upcoming list and in reminders.
+            MedicationSignature.fromGroupMedication(row.medication) in missingSlotCounts(
+                group = groupsByUuid.getValue(row.groupUuid),
+                slot = MedicationGroupSlotKey(row.scheduleTimeUuid, row.scheduledFor),
+                entries = entries,
             )
         }
-        .toList()
 }
+
+private fun PlanDayScheduleEntry.toMainUpcomingDoseRow(): MainUpcomingDoseRowUiState =
+    MainUpcomingDoseRowUiState(
+        groupUuid = groupUuid,
+        groupName = groupName,
+        groupColorKey = groupColorKey,
+        scheduleTimeUuid = scheduleTimeUuid,
+        scheduledAt = scheduledFor,
+        medication = medication,
+        dayBoundary = dayBoundary,
+    )
 
 // Group-linked logs are matched strictly to a plan row by group and full
 // signature, keeping two dose types for the same medicine pinned to their own
@@ -1083,32 +1262,34 @@ private fun MedicationGroup.nextMainAntiandrogenDueSlot(
     medication: MedicationGroupMedication,
     entries: List<MedicationLogEntry>,
     now: LocalDateTime,
+    nowInstant: Instant,
     zoneId: ZoneId,
 ): MainAntiandrogenDueSlot? {
-    return occurrencesBetweenInPlanWindow(
-        startDate = now.toLocalDate().minusDays(MainAntiandrogenDueLookbackDays),
-        endDate = now.toLocalDate().plusDays(MainAntiandrogenDueLookaheadDays),
-        zoneId = zoneId,
+    // No horizon, as reminders; the first slot past the medication's last record ends the scan.
+    return occurrencesInPlanWindowFrom(
+        start = now.toLocalDate().minusDays(MainAntiandrogenDueLookbackDays).atStartOfDay(),
     )
-        .asSequence()
         .firstNotNullOfOrNull { occurrence ->
             val scheduledAt = occurrence.scheduledFor
             val slot = MedicationGroupSlotKey(
                 scheduleTimeUuid = occurrence.scheduleTimeUuid,
                 scheduledFor = scheduledAt,
             )
-            val isFulfilled = isSlotFulfilledForMedication(
+            // A dose taken early or late, outside its window, is taken: Home doesn't
+            // ask for it again, as reminders don't.
+            val isTaken = missingSlotCounts(
                 group = this,
                 slot = slot,
-                medication = medication,
                 entries = entries,
-                zoneId = zoneId,
-            )
-            if (isFulfilled) {
+                medications = listOf(medication),
+            ).isEmpty()
+            if (isTaken) {
                 return@firstNotNullOfOrNull null
             }
 
-            if (now.isBefore(scheduledAt.plus(MainAntiandrogenDisplayGracePeriod))) {
+            // Between instants, as the dose rows' status.
+            val scheduledInstant = scheduledAt.atZone(zoneId).toInstant()
+            if (nowInstant.isBefore(scheduledInstant.plus(MainAntiandrogenDisplayGracePeriod))) {
                 MainAntiandrogenDueSlot(
                     scheduledAt = scheduledAt,
                     isPastDue = false,
@@ -1120,8 +1301,9 @@ private fun MedicationGroup.nextMainAntiandrogenDueSlot(
                         scheduledFor = scheduledAt,
                         zoneId = zoneId,
                     ),
+                    zoneId = zoneId,
                 )
-                if (!now.isAfter(scheduledAt.plus(pastDueWindow))) {
+                if (!nowInstant.isAfter(scheduledInstant.plus(pastDueWindow))) {
                     MainAntiandrogenDueSlot(
                         scheduledAt = scheduledAt,
                         isPastDue = true,
@@ -1140,12 +1322,8 @@ private fun Double.toVicoXHour(): Double {
 private const val E2_TARGET_MIN_CANONICAL = 100.0
 private const val E2_TARGET_MAX_CANONICAL = 200.0
 private const val E2_UNIT_PG_ML = "pg/mL"
-private const val MainUpcomingLookaheadDays = 90L
 private const val MainAntiandrogenDueLookbackDays = 2L
-private const val MainAntiandrogenDueLookaheadDays = 90L
 private val MainAntiandrogenDisplayGracePeriod = Duration.ofHours(1)
-private val MainOvernightEndTime = LocalTime.of(6, 0)
-private val MainLastNightStartTime = LocalTime.of(18, 0)
 private const val VicoXPrecisionScale = 10_000.0
 internal const val MainE2ChartPastDays = 3L
 private const val MainE2YAxisMaxTickIntervals = 5
