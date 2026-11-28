@@ -25,6 +25,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,7 +59,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -2512,7 +2512,7 @@ private fun NoteEditorCard(
     // is not an edit.
     var draftSeed by rememberSaveable { mutableStateOf(text) }
     if (draftSeed != text) {
-        if (draft.text.toString().trim() == draftSeed.trim() && !savePending) draft.setTextAndPlaceCursorAtEnd(text)
+        if (draft.text.toString().trim() == draftSeed.trim() && !savePending) draft.reseed(text)
         draftSeed = text
     }
     var isDeleteConfirmationVisible by rememberSaveable(identity) { mutableStateOf(false) }
@@ -2584,10 +2584,7 @@ private fun NoteEditorCard(
     val openAtCursor = { cursorOffset: Int? ->
         val seed = if (savePending) draft.text.toString() else text
         val offset = (cursorOffset ?: seed.length).coerceIn(0, seed.length)
-        draft.edit {
-            replace(0, length, seed)
-            selection = TextRange(offset)
-        }
+        draft.reseed(seed, offset)
         editingExistingNote = text.isNotEmpty()
         releaseFailedSave()
         controller.begin(identity)
@@ -2626,7 +2623,7 @@ private fun NoteEditorCard(
             pendingSaveText = trimmed
             pendingSaveId = onSave(trimmed)
         } else if (text.isNotEmpty()) {
-            draft.setTextAndPlaceCursorAtEnd(text)
+            draft.reseed(text)
         }
         finishEditing()
     }
@@ -2639,7 +2636,7 @@ private fun NoteEditorCard(
     // only copy.
     val cancelEditing = {
         val revertTo = if (savePending) pendingSaveText else text.ifEmpty { null }
-        if (revertTo != null) draft.setTextAndPlaceCursorAtEnd(revertTo)
+        if (revertTo != null) draft.reseed(revertTo)
         finishEditing()
     }
     val latestCancelEditing by rememberUpdatedState(cancelEditing)
@@ -2821,7 +2818,7 @@ private fun NoteEditorCard(
             if (firstCompositionSettled) runCatching { focusRequester.requestFocus() }
         } else {
             val kept = if (savePending) pendingSaveText else text
-            if (kept != null) draft.setTextAndPlaceCursorAtEnd(kept)
+            if (kept != null) draft.reseed(kept)
         }
         firstCompositionSettled = true
     }
@@ -2861,7 +2858,7 @@ private fun NoteEditorCard(
             if (!shown && pendingSaveId != landedWhileAwayId) return@LaunchedEffect
             pendingSaveId = null
             hold(false)
-            if (!isEditing) draft.setTextAndPlaceCursorAtEnd(text)
+            if (!isEditing) draft.reseed(text)
         } else {
             pendingSaveId = null
             val openEditor = controller.activeEditorId
@@ -2909,6 +2906,18 @@ private fun NoteEditorCard(
             },
         )
     }
+}
+
+// Sets the draft and drops its undo history. A programmatic edit adds a full-text undo entry that
+// rememberTextFieldState saves (up to 100), so without this the unkeyed composer's saved state
+// grows each day and Ctrl+Z can bring back another day's note.
+@OptIn(ExperimentalFoundationApi::class)
+private fun TextFieldState.reseed(text: String, cursor: Int = text.length) {
+    edit {
+        replace(0, length, text)
+        selection = TextRange(cursor)
+    }
+    undoState.clearHistory()
 }
 
 @Composable

@@ -3,6 +3,7 @@ package com.mkx.hrttracker.ui.catalog.stock
 import androidx.annotation.DrawableRes
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -243,10 +245,11 @@ internal fun RecountForm(
         isContainer = isContainer,
     )
 
+    // Steps read the state, not the last composition's text, so two steps before a redraw both count.
     val stepRecount: (Int) -> Unit = { delta ->
         unitsRemainingState.setTextAndPlaceCursorAtEnd(
             stepAdjustStockCountText(
-                unitsRemainingText.ifEmpty { placeholderText },
+                unitsRemainingState.text.toString().ifEmpty { placeholderText },
                 delta,
                 allowDecimal,
             ),
@@ -337,7 +340,7 @@ internal fun ReceivedForm(
 
     val stepReceived: (Int) -> Unit = { delta ->
         receivedState.setTextAndPlaceCursorAtEnd(
-            stepAdjustStockCountText(receivedText, delta, allowDecimal),
+            stepAdjustStockCountText(receivedState.text.toString(), delta, allowDecimal),
         )
     }
 
@@ -468,7 +471,7 @@ private fun AdjustPreviewRunwayText.resolve(): String {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StockStepperCard(
     label: String,
@@ -482,9 +485,18 @@ private fun StockStepperCard(
 ) {
     val value = state.text.toString()
     val inputTransformation = remember(allowDecimal) {
+        // Delete only the characters the count can't take, not the whole text, so the cursor
+        // stays where it was.
         InputTransformation {
-            val sanitized = sanitizeAdjustStockCountText(toString(), allowDecimal)
-            if (sanitized != toString()) replace(0, length, sanitized)
+            val typed = BooleanArray(length)
+            for (change in 0 until changes.changeCount) {
+                val range = changes.getRange(change)
+                for (i in range.min until range.max) typed[i] = true
+            }
+            // From the end, so each deletion leaves the earlier indices where they were.
+            rejectedAdjustStockCountChars(toString(), typed::get, allowDecimal)
+                .asReversed()
+                .forEach { delete(it, it + 1) }
         }
     }
     val effectiveCount = parseAdjustStockCount(value.ifEmpty { placeholder }, allowDecimal) ?: 0.0
@@ -674,22 +686,27 @@ internal fun parseAdjustStockCount(
 internal fun canConfirmReceived(received: Double?, trackingEnabled: Boolean): Boolean =
     received != null && (received > 0.0 || !trackingEnabled)
 
-internal fun sanitizeAdjustStockCountText(
-    input: String,
+// The indices of an edited count to drop. [typed] marks the characters just typed or pasted; the
+// rest were already valid and stay. A typed character goes unless it is a digit or the count's
+// one separator: one typed into a count that already has one goes too, so typing "," into 12.5
+// can't make it 1,25.
+internal fun rejectedAdjustStockCountChars(
+    text: String,
+    typed: (Int) -> Boolean,
     allowDecimal: Boolean,
-): String {
-    var hasSeparator = false
-    val filtered = StringBuilder()
-    input.forEach { char ->
+): List<Int> {
+    fun isSeparator(char: Char) = allowDecimal && (char == '.' || char == ',')
+    var hasSeparator = text.indices.any { !typed(it) && isSeparator(text[it]) }
+    return text.indices.filter { i ->
         when {
-            char.isDigit() -> filtered.append(char)
-            allowDecimal && (char == '.' || char == ',') && !hasSeparator -> {
-                filtered.append(char)
+            !typed(i) || text[i].isDigit() -> false
+            isSeparator(text[i]) && !hasSeparator -> {
                 hasSeparator = true
+                false
             }
+            else -> true
         }
     }
-    return filtered.toString()
 }
 
 internal fun stepAdjustStockCountText(
