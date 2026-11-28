@@ -112,11 +112,7 @@
     <string name="reminder_notification_channel_name">Připomínky dávek</string>
     <string name="reminder_notification_channel_description">Oznámení o naplánovaných dávkách.</string>
     <string name="reminder_notification_single_title">Je čas na dávku</string>
-    <string name="reminder_notification_merged_title">Je čas na dávky</string>
     <string name="reminder_notification_action_log_now">Zaznamenat teď</string>
-    <string name="reminder_notification_action_log_all">Zaznamenat vše</string>
-    <string name="reminder_notification_action_remind_later">Připomenout později</string>
-    <string name="reminder_notification_snoozed">Připomeneme vám to za %1$d minut.</string>
     <string name="stock_toast_out_single">Došla zásoba: %1$s</string>
     <plurals name="stock_toast_out_multiple">
         <item quantity="one">%1$d lék bez zásoby</item>
@@ -395,8 +391,6 @@
     <string name="decrease_schedule_interval">Zkrátit interval rozvrhu</string>
     <string name="increase_schedule_interval">Prodloužit interval rozvrhu</string>
     <string name="group_schedule_since">Datum zahájení</string>
-    <string name="group_schedule_recreated_start_date_past_note">U znovu vytvořených skupin nelze nastavit datum zahájení v minulosti.</string>
-    <string name="group_past_schedule_recreated_locked_note">U znovu vytvořených skupin se minulý rozvrh nezobrazí.</string>
     <string name="group_schedule_backfill_records_empty">Nebyly přidány žádné záznamy.</string>
     <string name="group_schedule_backfill_records_failure">Skupina byla uložena, ale záznamy se nepodařilo přidat.</string>
     <string name="group_schedule_days_of_week">Dny v týdnu</string>
@@ -457,8 +451,6 @@
     </plurals>
     <string name="archive_create_active_copy">Po archivaci vytvořit aktivní kopii</string>
     <string name="duplicate_medication_group">Vytvořit kopii jako novou skupinu</string>
-    <string name="archive_and_recreate_medication_group_success">Archivováno.</string>
-    <string name="archive_and_recreate_medication_group_failure">Skupinu se nepodařilo archivovat a znovu vytvořit.</string>
     <string name="group_locked_banner">Tato skupina už má související záznamy, proto některá nastavení nelze změnit. Pokud je potřebujete upravit, archivujte aktuální skupinu a vytvořte novou.</string>
     <string name="group_locked_time_note">Změnou naplánovaného času se zároveň změní naplánovaný čas zobrazený u minulých záznamů.</string>
     <string name="add">Přidat</string>
@@ -865,13 +857,6 @@
     <string name="main_duration_days_hours">%1$d d %2$d h</string>
     <string name="main_duration_hours_minutes">%1$d h %2$d min</string>
     <string name="main_duration_minutes">%1$d min</string>
-    <string name="reminder_notification_two_groups">%1$s a %2$s</string>
-    <plurals name="reminder_notification_more_groups">
-        <item quantity="one">%1$s, %2$s a další %3$d skupina</item>
-        <item quantity="few">%1$s, %2$s a další %3$d skupiny</item>
-        <item quantity="many">%1$s, %2$s a dalších %3$d skupin</item>
-        <item quantity="other">%1$s, %2$s a dalších %3$d skupin</item>
-    </plurals>
     <plurals name="reminder_notification_more_medications">
         <item quantity="one">…a ještě %1$d lék</item>
         <item quantity="few">…a ještě %1$d léky</item>
@@ -1143,7 +1128,6 @@
     <string name="settings_calibration_collection_time">Čas odběru</string>
     <string name="personalization_weight_no_records">Žádné záznamy</string>
     <string name="personalization_weight_dialog_description_recorded">Slouží ke zpřesnění odhadů plazmatické koncentrace · zaznamenáno %1$s</string>
-    <string name="personalization_weight_dialog_description_no_reading">Slouží ke zpřesnění odhadů plazmatické koncentrace · zatím žádné záznamy hmotnosti</string>
     <string name="personalization_weight_dialog_description_invalid_reading">Slouží ke zpřesnění odhadů plazmatické koncentrace · poslední záznam neobsahuje platnou hmotnost</string>
     <string name="personalization_weight_unit_a11y">Jednotka: %1$s. Přepnout na %2$s</string>
     <string name="personalization_weight_display_health_connect">%1$s · Health Connect</string>

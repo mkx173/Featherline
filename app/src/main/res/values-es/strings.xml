@@ -72,9 +72,7 @@
     <string name="home_card_layout_title">Personalizar tarjetas</string>
     <string name="home_card_name_low_stock">Bajas reservas</string>
     <string name="reminder_notification_single_title">Hora de tu dosis</string>
-    <string name="reminder_notification_merged_title">Hora de tus dosis</string>
     <string name="reminder_notification_action_log_now">Registrar ahora</string>
-    <string name="reminder_notification_action_remind_later">Recuérdame más tarde</string>
     <string name="stock_toast_out_single">Sin reservas: %1$s</string>
     <plurals name="stock_toast_out_multiple">
         <item quantity="one">%1$d medicamento sin reservas</item>
@@ -82,7 +80,6 @@
         <item quantity="other">%1$d medicamentos sin reservas</item>
     </plurals>
     <string name="stock_toast_imminent_single">Casi sin reservas: %1$s</string>
-    <string name="reminder_notification_snoozed">Vamos a recordarte en %1$d minutos.</string>
     <string name="stock_snackbar_action_view">Ver</string>
     <string name="stock_snackbar_action_dismiss">Descartar</string>
     <string name="stock_nudge_action_enable">Habilitar</string>
@@ -140,7 +137,6 @@
     <string name="home_low_stock_title_with_count">Bajas reservas · %1$d</string>
     <string name="home_low_stock_collapsed_state">Oculto</string>
     <string name="reminder_notification_scheduled_at">Programada %1$s,%2$s</string>
-    <string name="reminder_notification_action_log_all">Registrar todo</string>
     <string name="stock_toast_user_low_single">Bajas reservas: %1$s</string>
     <string name="fab_add_entry">Añadir registro de medicación</string>
     <string name="plan_schedule_entry_due_soon">Programada para pronto</string>
@@ -422,10 +418,8 @@
     <string name="group_past_schedule_mark_completed">Marcar como completado</string>
     <string name="group_past_schedule_mark_missed">Marcar como perdida</string>
     <string name="group_past_schedule_hide">Ocultar</string>
-    <string name="group_past_schedule_recreated_locked_note">Los grupos recreados no mostrarán el horario pasado.</string>
     <string name="group_schedule_backfill_records_empty">No registros añadidos.</string>
     <string name="group_schedule_backfill_records_failure">Se ha guardado el grupo, pero no se pueden añadir los registros.</string>
-    <string name="group_schedule_recreated_start_date_past_note">Los grupos recreados no se pueden elegir una fecha de inicio en el pasado.</string>
     <string name="group_schedule_days_of_week">Días de la semana</string>
     <string name="group_schedule_time">Tiempo</string>
     <string name="group_schedule_times_with_count">Horas del día · %d</string>
@@ -473,8 +467,6 @@
     </plurals>
     <string name="archive_create_active_copy">Crear cópia despues de archivar</string>
     <string name="duplicate_medication_group">Duplicar como grupo nuevo</string>
-    <string name="archive_and_recreate_medication_group_success">Archivado.</string>
-    <string name="archive_and_recreate_medication_group_failure">No se puede archivar y restaurar el grupo.</string>
     <string name="group_locked_banner">Este grupo ya tiene registros relacionados, por lo que algunos ajustes no se pueden cambiar. Archiva el grupo actual y crea uno nuevo para hacer ajustes.</string>
     <string name="group_locked_time_note">Los cambios de la hora programada también actualizan la hora programada que se muestra en los registros pasados.</string>
     <string name="add">Añadir</string>
