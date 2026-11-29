@@ -1,11 +1,15 @@
 package com.mkx.hrttracker.data.backup
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.nfc.NfcAdapter
 import android.nfc.tech.IsoDep
 import androidx.activity.ComponentActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.withResumed
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.yubico.yubikit.android.YubiKitManager
@@ -52,6 +56,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.security.MessageDigest
@@ -263,30 +268,64 @@ class SecurityKeySlots @Inject constructor(
      */
     private suspend fun <T> withKey(activity: Activity, block: (SecurityKeyAuthenticator) -> T): T {
         if (!isAvailable()) throw SecurityKeyUnavailableException()
-        val devices = Channel<YubiKeyDevice>(Channel.CONFLATED)
+        // Unlimited: yubikit reports every USB device that is already attached
+        // and allowed before the loop below first receives, and each gets its turn.
+        val devices = Channel<YubiKeyDevice>(Channel.UNLIMITED)
         val manager = YubiKitManager(context)
+        // Reader mode needs a resumed activity; the device-credential
+        // prompt before Add may still be closing.
+        suspend fun whenResumed(action: () -> Unit) {
+            (activity as? ComponentActivity)?.lifecycle?.withResumed(action) ?: withContext(Dispatchers.Main) { action() }
+        }
+        // Run again whenever NFC goes on or off: the stop ends a discovery
+        // from before, and the start sets the status line either way.
+        val startNfc = {
+            manager.stopNfcDiscovery(activity)
+            try {
+                // yubikit's 1 s default is shorter than a YubiKey's makeCredential
+                // or getAssertion over NFC, and a transceive timeout throws the same
+                // TagLostException as a real contact loss. A pulled key still fails
+                // at once whatever this value is.
+                manager.startNfcDiscovery(NfcConfiguration().timeout(NFC_TIMEOUT_MS), activity) { devices.trySend(it) }
+                statusState.compareAndSet(SecurityKeyStatus.NFC_OFF, SecurityKeyStatus.WAITING)
+            } catch (error: NfcNotAvailable) {
+                diagnosticsLogger.info(TAG, "security_key_nfc_unavailable disabled=${error.isDisabled}")
+                if (error.isDisabled) statusState.value = SecurityKeyStatus.NFC_OFF
+            }
+            Unit
+        }
+        val nfcSwitched = Channel<Unit>(Channel.CONFLATED)
+        val nfcStateReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val state = intent.getIntExtra(NfcAdapter.EXTRA_ADAPTER_STATE, -1)
+                if (state == NfcAdapter.STATE_ON || state == NfcAdapter.STATE_OFF) nfcSwitched.trySend(Unit)
+            }
+        }
         statusState.value = SecurityKeyStatus.WAITING
+        // Exported: the NFC service that sends this isn't the system uid a
+        // non-exported receiver hears, and no app can fake a protected action.
+        ContextCompat.registerReceiver(
+            context,
+            nfcStateReceiver,
+            IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED),
+            ContextCompat.RECEIVER_EXPORTED,
+        )
         try {
-            // Reader mode needs a resumed activity; the device-credential
-            // prompt before Add may still be closing.
-            val start = {
+            whenResumed {
                 // ponytail: match-all, so non-Yubico keys work; any other USB
                 // device plugged in meanwhile gets a permission dialog too.
                 manager.startUsbDiscovery(UsbConfiguration().setDeviceFilter(DeviceFilter())) { devices.trySend(it) }
-                try {
-                    // yubikit's 1 s default is shorter than a YubiKey's makeCredential
-                    // or getAssertion over NFC, and a transceive timeout throws the same
-                    // TagLostException as a real contact loss. A pulled key still fails
-                    // at once whatever this value is.
-                    manager.startNfcDiscovery(NfcConfiguration().timeout(NFC_TIMEOUT_MS), activity) { devices.trySend(it) }
-                } catch (error: NfcNotAvailable) {
-                    diagnosticsLogger.info(TAG, "security_key_nfc_unavailable disabled=${error.isDisabled}")
-                    if (error.isDisabled) statusState.value = SecurityKeyStatus.NFC_OFF
-                }
+                startNfc()
             }
-            (activity as? ComponentActivity)?.lifecycle?.withResumed(start) ?: withContext(Dispatchers.Main) { start() }
             while (true) {
-                val device = devices.receive()
+                val device = select {
+                    devices.onReceive { it }
+                    nfcSwitched.onReceive { null }
+                }
+                if (device == null) {
+                    whenResumed(startNfc)
+                    continue
+                }
                 val nfc = device.transport == Transport.NFC
                 diagnosticsLogger.info(TAG, "security_key_found transport=${device.transport}")
                 try {
@@ -303,8 +342,12 @@ class SecurityKeySlots @Inject constructor(
                         }
                         try {
                             withContext(Dispatchers.IO) {
-                                statusState.value = if (nfc) SecurityKeyStatus.KEEP_HOLDING else SecurityKeyStatus.TOUCH
-                                session(device, commandState) { block(it) }
+                                session(device, commandState) {
+                                    // Only now is it known to be a key: another USB device or
+                                    // a payment card must not change the status line.
+                                    statusState.value = if (nfc) SecurityKeyStatus.KEEP_HOLDING else SecurityKeyStatus.TOUCH
+                                    block(it)
+                                }
                             }
                         } finally {
                             canceller.cancel()
@@ -333,6 +376,7 @@ class SecurityKeySlots @Inject constructor(
                 }
             }
         } finally {
+            context.unregisterReceiver(nfcStateReceiver)
             withContext(NonCancellable + Dispatchers.Main) {
                 manager.stopUsbDiscovery()
                 // Android throws IllegalStateException for a destroyed activity;
@@ -371,7 +415,14 @@ class SecurityKeySlots @Inject constructor(
     // own client opens for every ceremony; null when the device has no FIDO2.
     private fun openCtap(device: YubiKeyDevice): Ctap2Session? {
         val connection = when {
-            device.supportsConnection(FidoConnection::class.java) -> device.openConnection(FidoConnection::class.java)
+            device.supportsConnection(FidoConnection::class.java) -> try {
+                device.openConnection(FidoConnection::class.java)
+            } catch (error: IllegalStateException) {
+                // yubikit takes any non-boot HID interface for FIDO (USB-C
+                // earphones, a game controller), then finds no FIDO usage page.
+                diagnosticsLogger.info(TAG, "security_key_not_fido reason=${error.message}")
+                return null
+            }
             device.supportsConnection(SmartCardConnection::class.java) -> NfcCtapConnection(
                 device.openConnection(SmartCardConnection::class.java),
                 (device as? NfcYubiKeyDevice)?.tag?.let(IsoDep::get)?.maxTransceiveLength ?: 0,
@@ -559,8 +610,9 @@ class SecurityKeySlots @Inject constructor(
  * takes none); its chunks are answered 9000 here. Otherwise it is chained as
  * yubikit asked. 61xx and 9100 replies go back to yubikit, which sends the
  * GET RESPONSE or NFCCTAP_GETRESPONSE poll. yubikit re-sends the whole
- * request with every such poll; CTAP and python-fido2 send it with no data,
- * so this drops the data.
+ * request with every such poll; python-fido2 and the other clients send the
+ * header and Le 00, so this does. Without Le a strict ISO 7816 key may take
+ * the poll for one that expects no data back.
  */
 internal class NfcCtapApdus(
     private val maxExtendedLength: Int,
@@ -571,7 +623,7 @@ internal class NfcCtapApdus(
     fun sendAndReceive(apdu: ByteArray): ByteArray {
         val chained = apdu[0].toInt() and CLA_CHAINING != 0
         if (apdu[1].toInt() and 0xff == INS_NFCCTAP_GETRESPONSE) {
-            return if (chained) SW_OK.copyOf() else transmit(apdu.copyOf(4), false)
+            return if (chained) SW_OK.copyOf() else transmit(apdu.copyOf(4) + 0, false)
         }
         if (maxExtendedLength == 0) return transmit(apdu, false)
         if (chained) {

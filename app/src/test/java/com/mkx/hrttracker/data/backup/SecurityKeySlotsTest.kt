@@ -246,11 +246,11 @@ class NfcCtapApdusTest {
     }
 
     @Test
-    fun a_short_command_and_the_poll_go_as_before() {
+    fun a_short_command_goes_as_before_and_the_poll_as_its_header_and_le() {
         val apdus = apdus(maxExtended = 1000)
         apdus.sendAndReceive(unhex(last))
         assertEquals("9000", hex(apdus.sendAndReceive(unhex("90110000ff" + "aa".repeat(255)))))
         apdus.sendAndReceive(unhex("8011000005" + "bb".repeat(5)))
-        assertEquals(listOf(last to false, "80110000" to false), sent)
+        assertEquals(listOf(last to false, "8011000000" to false), sent)
     }
 }
