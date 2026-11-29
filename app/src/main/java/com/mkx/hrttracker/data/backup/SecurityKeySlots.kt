@@ -118,11 +118,13 @@ internal interface SecurityKeyAuthenticator {
     fun makeCredential(userId: ByteArray, pin: CharArray, hmacSalt: ByteArray?): Pair<ByteArray, ByteArray?>
 
     /**
-     * [SecurityKeySlots.requestOptions] on the key with [pin]: the credential
-     * id and its 32-byte hmac-secret output (null when the key returned none),
-     * or null when none of [credentialIds] is on this key. PIN errors as above.
+     * [SecurityKeySlots.requestOptions] on the key with [pin], for
+     * [credentials] (each credential id with its own salt): the id of the one
+     * this key holds and its 32-byte hmac-secret output for that salt (null
+     * when the key returned none), or null when it holds none of them. One
+     * touch either way. PIN errors as above.
      */
-    fun getAssertion(credentialIds: List<ByteArray>, salt: ByteArray, pin: CharArray): Pair<ByteArray, ByteArray?>?
+    fun getAssertion(credentials: List<Pair<ByteArray, ByteArray>>, pin: CharArray): Pair<ByteArray, ByteArray?>?
 }
 
 /**
@@ -184,7 +186,7 @@ class SecurityKeySlots @Inject constructor(
         // this salt. Without it, a second ceremony.
         val output = created ?: run {
             statusState.compareAndSet(SecurityKeyStatus.TOUCH, SecurityKeyStatus.TOUCH_AGAIN)
-            val (assertedId, asserted) = key.getAssertion(listOf(credentialId), hmacSalt, pin)
+            val (assertedId, asserted) = key.getAssertion(listOf(credentialId to hmacSalt), pin)
                 ?: throw SecurityKeyException("The security key doesn't hold the credential just made.")
             if (!MessageDigest.isEqual(assertedId, credentialId)) {
                 asserted?.fill(0)
@@ -208,25 +210,25 @@ class SecurityKeySlots @Inject constructor(
         val keySlots = slots.filter { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }
         require(keySlots.isNotEmpty()) { "No security-key slot." }
         requireUsable(key)
-        // One assertion per salt; each slot this app writes has its own.
-        for ((salt, group) in keySlots.groupBy { requireNotNull(it.hmacSalt) }) {
-            val ids = group.map { decodeBase64Url(requireNotNull(it.credentialId)) }
-            val (assertedId, output) = key.getAssertion(ids, Base64.getDecoder().decode(salt), pin) ?: continue
-            val slot = group.firstOrNull { MessageDigest.isEqual(decodeBase64Url(requireNotNull(it.credentialId)), assertedId) }
-            if (slot == null) {
-                output?.fill(0)
-                throw SecurityKeyException("The security key asserted a credential not in this keyring.")
-            }
-            return useOutput(output) { hmacOutput -> slot to unwrap(slot, hmacOutput) }
+        // One assertion for every slot, each credential with its own salt: an
+        // assertion per slot would ask for a touch per slot the key doesn't hold.
+        val credentials = keySlots.map {
+            decodeBase64Url(requireNotNull(it.credentialId)) to Base64.getDecoder().decode(requireNotNull(it.hmacSalt))
         }
-        throw SecurityKeyNotLinkedException()
+        val (assertedId, output) = key.getAssertion(credentials, pin) ?: throw SecurityKeyNotLinkedException()
+        val slot = keySlots.getOrNull(credentials.indexOfFirst { MessageDigest.isEqual(it.first, assertedId) })
+        if (slot == null) {
+            output?.fill(0)
+            throw SecurityKeyException("The security key asserted a credential not in this keyring.")
+        }
+        return useOutput(output) { hmacOutput -> slot to unwrap(slot, hmacOutput) }
     }
 
     internal fun rewrap(key: SecurityKeyAuthenticator, slot: KeyringSlot, newMk: ByteArray, pin: CharArray): KeyringSlot {
         val credentialId = requireNotNull(slot.credentialId)
         val hmacSalt = requireNotNull(slot.hmacSalt)
         requireUsable(key)
-        val (_, output) = key.getAssertion(listOf(decodeBase64Url(credentialId)), Base64.getDecoder().decode(hmacSalt), pin)
+        val (_, output) = key.getAssertion(listOf(decodeBase64Url(credentialId) to Base64.getDecoder().decode(hmacSalt)), pin)
             ?: throw SecurityKeyNotLinkedException()
         return useOutput(output) { hmacOutput ->
             // Proves it's the same key before the new MK goes under it.
@@ -377,6 +379,9 @@ class SecurityKeySlots @Inject constructor(
             }
         } finally {
             context.unregisterReceiver(nfcStateReceiver)
+            // Before the withContext: back from it, a cancelled caller throws
+            // at once and nothing after it runs.
+            statusState.value = null
             withContext(NonCancellable + Dispatchers.Main) {
                 manager.stopUsbDiscovery()
                 // Android throws IllegalStateException for a destroyed activity;
@@ -387,7 +392,6 @@ class SecurityKeySlots @Inject constructor(
                     diagnosticsLogger.warning(TAG, "security_key_nfc_stop_failed", error)
                 }
             }
-            statusState.value = null
         }
     }
 
@@ -509,12 +513,11 @@ class SecurityKeySlots @Inject constructor(
         }
 
         override fun getAssertion(
-            credentialIds: List<ByteArray>,
-            salt: ByteArray,
+            credentials: List<Pair<ByteArray, ByteArray>>,
             pin: CharArray,
         ): Pair<ByteArray, ByteArray?>? = withClient { client ->
             val credential = try {
-                client.getAssertion(clientData(), requestOptions(credentialIds, salt), RP_ID, pin, commandState)
+                client.getAssertion(clientData(), requestOptions(credentials), RP_ID, pin, commandState)
             } catch (error: ClientError) {
                 if (error.errorCode == ClientError.Code.DEVICE_INELIGIBLE) return@withClient null
                 throw pinError(error)
@@ -581,16 +584,26 @@ class SecurityKeySlots @Inject constructor(
         )
 
         // UV required as at creation: the output is CredRandomWithUV's every time.
-        internal fun requestOptions(credentialIds: List<ByteArray>, salt: ByteArray) = PublicKeyCredentialRequestOptions(
+        // evalByCredential: yubikit finds the credential the key holds without a
+        // touch, then asserts once with that credential's salt.
+        internal fun requestOptions(credentials: List<Pair<ByteArray, ByteArray>>) = PublicKeyCredentialRequestOptions(
             randomBytes(CHALLENGE_LENGTH_BYTES),
             null,
             RP_ID,
-            credentialIds.map { PublicKeyCredentialDescriptor("public-key", it) },
+            credentials.map { (id, _) -> PublicKeyCredentialDescriptor("public-key", id) },
             UserVerificationRequirement.REQUIRED,
-            Extensions.fromMap(mapOf("prf" to prfEval(salt))),
+            Extensions.fromMap(
+                mapOf(
+                    "prf" to mapOf(
+                        "evalByCredential" to credentials.associate { (id, salt) -> base64Url(id) to prfInput(salt) },
+                    ),
+                ),
+            ),
         )
 
-        private fun prfEval(salt: ByteArray) = mapOf("eval" to mapOf("first" to base64Url(salt)))
+        private fun prfInput(salt: ByteArray) = mapOf("first" to base64Url(salt))
+
+        private fun prfEval(salt: ByteArray) = mapOf("eval" to prfInput(salt))
 
         private fun base64Url(bytes: ByteArray): String =
             Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)

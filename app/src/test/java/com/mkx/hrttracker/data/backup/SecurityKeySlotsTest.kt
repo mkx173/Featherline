@@ -90,10 +90,22 @@ class SecurityKeySlotsTest {
             SecurityKeySlots.creationOptions(ByteArray(16), salt).extensions?.get("prf"),
         )
 
-        val request = SecurityKeySlots.requestOptions(listOf(ByteArray(16)), ByteArray(32))
+        // Each credential with its own salt, in one request.
+        val ids = listOf(ByteArray(16) { 1 }, ByteArray(16) { 2 })
+        val request = SecurityKeySlots.requestOptions(listOf(ids[0] to salt, ids[1] to ByteArray(32) { 4 }))
         assertEquals(UserVerificationRequirement.REQUIRED, request.userVerification)
         assertEquals(SecurityKeySlots.RP_ID, request.rpId)
-        assertEquals(1, request.allowCredentials.size)
+        assertEquals(2, request.allowCredentials.size)
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        assertEquals(
+            mapOf(
+                "evalByCredential" to mapOf(
+                    encoder.encodeToString(ids[0]) to mapOf("first" to encoder.encodeToString(salt)),
+                    encoder.encodeToString(ids[1]) to mapOf("first" to encoder.encodeToString(ByteArray(32) { 4 })),
+                ),
+            ),
+            request.extensions?.get("prf"),
+        )
     }
 
     @Test
@@ -131,9 +143,12 @@ class SecurityKeySlotsTest {
 
         assertSame(mine, slot)
         assertArrayEquals(mk, unlocked)
-        // Add's creation salt, then one assertion per salt group: the other slot's, then this one's.
-        assertEquals(3, key.saltsSeen.size)
+        // One assertion (one touch) for both slots, with this key's own salt.
+        assertEquals(listOf("mc", "ga"), key.calls)
+        assertArrayEquals(Base64.getDecoder().decode(mine.hmacSalt), key.saltsSeen.last())
         assertFails<SecurityKeyNotLinkedException> { slots.unlock(key, listOf(other), pin) }
+        // And one for a key that holds none of them.
+        assertEquals(listOf("mc", "ga", "ga"), key.calls)
     }
 
     @Test
@@ -190,10 +205,11 @@ class SecurityKeySlotsTest {
             return id to hmacSalt?.takeIf { returnsMcOutput }?.let { output(id, it) }
         }
 
-        override fun getAssertion(credentialIds: List<ByteArray>, salt: ByteArray, pin: CharArray): Pair<ByteArray, ByteArray?>? {
+        override fun getAssertion(credentials: List<Pair<ByteArray, ByteArray>>, pin: CharArray): Pair<ByteArray, ByteArray?>? {
             checkPin("ga", pin)
+            val (id, salt) = credentials.firstOrNull { (wanted, _) -> this.credentials.any { it.contentEquals(wanted) } }
+                ?: return null
             saltsSeen += salt.copyOf()
-            val id = credentialIds.firstOrNull { wanted -> credentials.any { it.contentEquals(wanted) } } ?: return null
             return id to output(id, salt).takeIf { returnsOutput }
         }
 
