@@ -169,6 +169,9 @@ class PasskeySlots @Inject constructor(
         val prfSalt = requireNotNull(slot.prfSalt)
         val (_, prfOutput) = assert(activity, listOf(credentialId), Base64.getDecoder().decode(prfSalt))
         return try {
+            // Proves it's the same passkey before the new MK goes under it: a
+            // provider may hand back another one with the same name.
+            unwrap(slot, prfOutput).fill(0)
             keyringCrypto.wrapPasskeySlot(
                 mk = newMk,
                 prfOutput = prfOutput,

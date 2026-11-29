@@ -500,7 +500,7 @@ class BackupSettingsViewModel @Inject constructor(
             } catch (error: SecurityKeyWrongPinException) {
                 showSecurityKeyPin(SecurityKeyUse.ADD, isWrongPin = true, retries = error.retries)
             } catch (error: Exception) {
-                endSecurityKeyAction(slotErrorMessageRes(error))
+                endSecurityKeyAction(slotErrorMessageRes(error, isSecurityKey = true))
             } finally {
                 mk?.fill(0)
                 pin.fill(' ')
@@ -557,7 +557,11 @@ class BackupSettingsViewModel @Inject constructor(
             mk = checkNotNull(backupKeyStore.masterKey()) { "No backup key." }
             val keyring = keyringCrypto.decode(checkNotNull(backupKeyStore.keyringJson()))
             val slot = passkeySlots.add(activity, mk)
-            backupKeyStore.replaceKeyring(keyringCrypto.encode(keyring.copy(slots = keyring.slots + slot)))
+            // The passkey exists now: leaving the screen (the offer runs in its
+            // scope) must not strand it in the password manager without a slot.
+            withContext(NonCancellable) {
+                backupKeyStore.replaceKeyring(keyringCrypto.encode(keyring.copy(slots = keyring.slots + slot)))
+            }
         } finally {
             mk?.fill(0)
         }
@@ -644,7 +648,12 @@ class BackupSettingsViewModel @Inject constructor(
                 // The PIN step is back; the dialog stays under it.
             } catch (error: Exception) {
                 // The dialog stays: try again or Skip.
-                endPasskeyAction(slotErrorMessageRes(error))
+                endPasskeyAction(
+                    slotErrorMessageRes(
+                        error,
+                        isSecurityKey = encryptionKey.value.relinkSlot?.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY,
+                    )
+                )
             }
         }
     }
@@ -678,7 +687,9 @@ class BackupSettingsViewModel @Inject constructor(
 
     // Cancel is silent. [error] from a passkey or a security-key call.
     @StringRes
-    private fun slotErrorMessageRes(error: Exception): Int? = when (error) {
+    // [isSecurityKey] names the flow for a failure neither kind's exception
+    // explains (the keyring write, say).
+    private fun slotErrorMessageRes(error: Exception, isSecurityKey: Boolean = false): Int? = when (error) {
         is PasskeyCancelledException -> null
         is PasskeyProviderUnavailableException -> R.string.settings_backup_passkey_no_provider
         is PasskeyPrfUnsupportedException -> R.string.settings_backup_passkey_no_prf
@@ -689,7 +700,7 @@ class BackupSettingsViewModel @Inject constructor(
         is SecurityKeyPinBlockedException -> R.string.settings_backup_security_key_pin_blocked
         is SecurityKeyWrongPinException -> R.string.settings_backup_security_key_pin_failed
         is SecurityKeyException -> R.string.settings_backup_security_key_failed
-        else -> R.string.settings_backup_passkey_failed
+        else -> if (isSecurityKey) R.string.settings_backup_security_key_failed else R.string.settings_backup_passkey_failed
     }
 
     fun dismissShownRecoveryKey() {
@@ -1194,7 +1205,8 @@ class BackupSettingsViewModel @Inject constructor(
                 if (pendingRestoreRequest.value === request) {
                     restoreKey.update { it?.copy(isUnlocking = false) }
                     if (error !is SecurityKeyWrongPinException) {
-                        encryptionKey.update { it.copy(messageRes = slotErrorMessageRes(error)) }
+                        val isSecurityKey = slots.first().type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
+                        encryptionKey.update { it.copy(messageRes = slotErrorMessageRes(error, isSecurityKey)) }
                     }
                 }
             } finally {
