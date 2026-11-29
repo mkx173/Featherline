@@ -756,6 +756,7 @@
     <string name="settings_backup_show_key_prompt_subtitle">驗證身份以查看復原密鑰</string>
     <string name="settings_backup_replace_key_prompt_subtitle">驗證身份以更換加密密鑰</string>
     <string name="settings_backup_key_read_failed">讀取唔到復原密鑰</string>
+    <string name="settings_backup_key_unreadable">讀取唔到加密密鑰，請再試一次或者重新開機</string>
     <string name="settings_backup_key_show_hint">加新手機：喺新手機打開「由備份還原」，撳「掃描」。任何人有呢條密鑰同你嘅備份檔案，都可以睇到入面嘅內容</string>
     <string name="settings_backup_key_qr_description">復原密鑰 QR code</string>
     <string name="settings_backup_key_done">完成</string>

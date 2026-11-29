@@ -782,6 +782,7 @@
     <string name="settings_backup_show_key_prompt_subtitle">Verify your identity to see your recovery key.</string>
     <string name="settings_backup_replace_key_prompt_subtitle">Verify your identity to replace your encryption key.</string>
     <string name="settings_backup_key_read_failed">Couldn’t read the recovery key</string>
+    <string name="settings_backup_key_unreadable">Couldn’t read the encryption key, please try again or restart your phone</string>
     <string name="settings_backup_key_show_hint">To add a phone: on the new phone, Restore from backup → Scan. Anyone with this key and your backup files can read them.</string>
     <string name="settings_backup_key_qr_description">QR code of the recovery key</string>
     <string name="settings_backup_key_done">Done</string>

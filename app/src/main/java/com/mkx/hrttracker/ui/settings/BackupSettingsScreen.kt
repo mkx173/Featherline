@@ -224,6 +224,9 @@ fun BackupSettingsScreen(
 
                 BackupExportEvent.Failure ->
                     latestContext.getString(R.string.settings_backup_export_failed)
+
+                BackupExportEvent.KeyReadFailed ->
+                    latestContext.getString(R.string.settings_backup_key_unreadable)
             }
             message?.let { Toast.makeText(latestContext, it, Toast.LENGTH_SHORT).show() }
             viewModel.consumeBackupExportEvent()

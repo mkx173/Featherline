@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.data.backup
 
 import com.mkx.hrttracker.data.local.FakeWrappedSecret
+import com.mkx.hrttracker.data.local.WrappedSecretLostException
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -152,16 +153,53 @@ class BackupKeyStoreTest {
     }
 
     @Test
-    fun keystore_failure_is_unreadable_not_no_key_and_clears_nothing() = runTest {
+    fun lost_keystore_key_is_unreadable_not_no_key_and_clears_nothing() = runTest {
         val store = newStore()
         store.install(mk, RECOVERY_KEY, keyringJson)
-        masterKeySecret.readError = IllegalStateException("Keystore")
+        masterKeySecret.readError = WrappedSecretLostException("Keystore")
 
         val error = runCatching { store.masterKey() }.exceptionOrNull()
 
         assertTrue(error is BackupKeyUnreadableException)
         assertTrue(keyringFile.isFile)
         assertTrue(recoveryKeySecret.value != null)
+    }
+
+    @Test
+    fun other_keystore_failure_is_a_read_failure_and_the_key_is_back_once_it_passes() = runTest {
+        val store = newStore()
+        store.install(mk, RECOVERY_KEY, keyringJson)
+        masterKeySecret.readError = IllegalStateException("Keystore")
+
+        val error = runCatching { store.masterKey() }.exceptionOrNull()
+
+        // Not the type the UI reads as No key and answers with a new key.
+        assertTrue(error is BackupKeyReadFailedException)
+        masterKeySecret.readError = null
+        assertArrayEquals(mk, store.masterKey())
+        assertEquals(RECOVERY_KEY, store.recoveryKey())
+    }
+
+    @Test
+    fun install_that_fails_at_either_secret_keeps_the_current_key() = runTest {
+        val newMk = ByteArray(32) { 7 }
+        val newKeyringJson = keyringCrypto.encode(keyringCrypto.newKeyring(newMk, "new recovery key", now = CREATED_AT))
+        for (failing in listOf(recoveryKeySecret, masterKeySecret)) {
+            val store = newStore()
+            store.install(mk, RECOVERY_KEY, keyringJson)
+            failing.writeError = IllegalStateException("Keystore")
+
+            val result = runCatching { store.install(newMk, "new recovery key", newKeyringJson) }
+
+            assertTrue(result.exceptionOrNull() is IllegalStateException)
+            failing.writeError = null
+            // A fresh store reads the disk: the old key, whole.
+            val reread = newStore()
+            assertArrayEquals(mk, reread.masterKey())
+            assertEquals(keyringJson, reread.keyringJson())
+            // MK's failure comes after the new recovery key went in.
+            assertEquals(RECOVERY_KEY, reread.recoveryKey())
+        }
     }
 
     @Test

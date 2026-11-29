@@ -12,6 +12,7 @@ import com.mkx.hrttracker.data.backup.BackupDecryptionException
 import com.mkx.hrttracker.data.backup.BackupExportService
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.BackupKeyStore
+import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
 import com.mkx.hrttracker.data.backup.BackupKeyUnreadableException
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
@@ -783,6 +784,8 @@ class BackupSettingsViewModel @Inject constructor(
                 prepare()?.let { BackupExportEvent.ChooseDirectory }
             } catch (error: CancellationException) {
                 throw error
+            } catch (_: BackupKeyReadFailedException) {
+                BackupExportEvent.KeyReadFailed
             } catch (_: Exception) {
                 BackupExportEvent.Failure
             } finally {
@@ -1371,6 +1374,8 @@ fun BackupRestoreEvent.messageRes(): Int = when (this) {
         is IncompatibleBackupFileException,
         is IllegalArgumentException -> R.string.settings_backup_restore_incompatible_file
 
+        is BackupKeyReadFailedException -> R.string.settings_backup_key_unreadable
+
         else -> R.string.settings_backup_restore_unable
     }
 }
@@ -1380,6 +1385,9 @@ sealed interface BackupExportEvent {
     data object ChooseDirectory : BackupExportEvent
     data class Success(val displayName: String) : BackupExportEvent
     data object Failure : BackupExportEvent
+
+    /** The Keystore failed to read this phone's key; nothing was replaced. */
+    data object KeyReadFailed : BackupExportEvent
 }
 
 sealed interface ExternalImportEvent {

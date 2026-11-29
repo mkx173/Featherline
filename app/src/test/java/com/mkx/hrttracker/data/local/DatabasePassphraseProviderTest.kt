@@ -212,7 +212,10 @@ class FakeWrappedSecret(var value: ByteArray? = null) : WrappedSecret {
         return value?.copyOf()
     }
 
+    var writeError: Throwable? = null
+
     override fun write(clearBytes: ByteArray) {
+        writeError?.let { throw it }
         writes++
         value = clearBytes.copyOf()
     }

@@ -756,6 +756,7 @@
     <string name="settings_backup_show_key_prompt_subtitle">验证身份以查看恢复密钥</string>
     <string name="settings_backup_replace_key_prompt_subtitle">验证身份以更换加密密钥</string>
     <string name="settings_backup_key_read_failed">无法读取恢复密钥</string>
+    <string name="settings_backup_key_unreadable">无法读取加密密钥，请重试或重启手机</string>
     <string name="settings_backup_key_show_hint">添加手机：在新手机上打开「从备份恢复」，轻点「扫描」。任何人拿到这个密钥和你的备份文件，都能读取其中内容</string>
     <string name="settings_backup_key_qr_description">恢复密钥二维码</string>
     <string name="settings_backup_key_done">完成</string>

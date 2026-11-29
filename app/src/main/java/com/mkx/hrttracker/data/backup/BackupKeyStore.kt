@@ -3,6 +3,7 @@ package com.mkx.hrttracker.data.backup
 import android.content.Context
 import com.mkx.hrttracker.data.local.KeystoreWrappedSecret
 import com.mkx.hrttracker.data.local.WrappedSecret
+import com.mkx.hrttracker.data.local.WrappedSecretLostException
 import com.mkx.hrttracker.di.AppScope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -34,11 +35,19 @@ sealed interface BackupKeyState {
 }
 
 /**
- * The Keystore can't decrypt the MK blob. Not NoKey, and it won't recover in
- * this process; callers tell it apart from a plain file read failure.
+ * The Keystore can't decrypt the MK blob, and retrying won't heal it
+ * ([WrappedSecretLostException]). Not NoKey; callers tell it apart from
+ * [BackupKeyReadFailedException] and from a plain file read failure.
  */
 class BackupKeyUnreadableException(cause: Throwable) :
     IOException("The backup key can't be read.", cause)
+
+/**
+ * Any other Keystore failure reading the MK blob. It may pass, so no caller
+ * takes it for No key and replaces the key this phone holds.
+ */
+class BackupKeyReadFailedException(cause: Throwable) :
+    IOException("The backup key can't be read right now.", cause)
 
 /**
  * The device's backup key: MK and recovery key Keystore-wrapped in prefs, and
@@ -48,9 +57,10 @@ class BackupKeyUnreadableException(cause: Throwable) :
  * The two stores can't be written atomically, so [install] writes the keyring
  * first and MK last, and every read applies one rule: Key only when MK and the
  * keyring both exist and `mkCheck(MK)` matches. Anything else is NoKey and the
- * leftovers are deleted, so a crash mid-write lands at NoKey. The one
- * exception is a keyring this build can't decode: it is left in place for the
- * newer build that may have written it.
+ * leftovers are deleted, so a crash mid-write lands at NoKey. A write that
+ * throws instead puts the old keyring and recovery key back, so the key the
+ * phone held stays. The one exception to the read rule is a keyring this build
+ * can't decode: it is left in place for the newer build that may have written it.
  */
 @Singleton
 class BackupKeyStore internal constructor(
@@ -121,20 +131,46 @@ class BackupKeyStore internal constructor(
 
         withContext(ioDispatcher) {
             mutex.withLock {
-                writeKeyringFile(keyringJson)
-                // Recovery key before MK: MK is the commit point, so a crash
-                // never pairs a new MK with an old recovery key.
-                if (recoveryKey == null) {
-                    recoveryKeySecret.clear()
-                } else {
-                    val bytes = recoveryKey.toByteArray(Charsets.UTF_8)
-                    try {
-                        recoveryKeySecret.write(bytes)
-                    } finally {
-                        bytes.fill(0)
-                    }
+                // Read before anything is written, for the catch below. A
+                // recovery key that can't be read just now fails the install
+                // here; one that is lost for good has nothing to put back.
+                val oldKeyringJson = if (keyringFile.isFile) keyringFile.readText(Charsets.UTF_8) else null
+                val oldRecoveryKey = try {
+                    recoveryKeySecret.read()
+                } catch (_: WrappedSecretLostException) {
+                    null
                 }
-                masterKeySecret.write(mk)
+                var recoveryKeyReplaced = false
+                try {
+                    writeKeyringFile(keyringJson)
+                    // Recovery key before MK: MK is the commit point, so a crash
+                    // never pairs a new MK with an old recovery key.
+                    val bytes = recoveryKey?.toByteArray(Charsets.UTF_8)
+                    try {
+                        writeRecoveryKey(bytes)
+                        recoveryKeyReplaced = true
+                    } finally {
+                        bytes?.fill(0)
+                    }
+                    masterKeySecret.write(mk)
+                } catch (error: Exception) {
+                    // MK wasn't replaced. Left as they are, the new keyring
+                    // wouldn't match it and the next read would clear the key
+                    // the phone still holds.
+                    runCatching {
+                        if (oldKeyringJson != null) writeKeyringFile(oldKeyringJson) else keyringFile.delete()
+                    }.onFailure(error::addSuppressed)
+                    if (recoveryKeyReplaced) {
+                        runCatching { writeRecoveryKey(oldRecoveryKey) }.onFailure {
+                            // No stored recovery key beats the new one beside the old MK.
+                            runCatching { recoveryKeySecret.clear() }
+                            error.addSuppressed(it)
+                        }
+                    }
+                    throw error
+                } finally {
+                    oldRecoveryKey?.fill(0)
+                }
                 state.value = keyStateOf(keyring)
             }
         }
@@ -186,8 +222,10 @@ class BackupKeyStore internal constructor(
         val keyringJson = if (keyringFile.isFile) keyringFile.readText(Charsets.UTF_8) else null
         val mk = try {
             masterKeySecret.read()
-        } catch (error: Exception) {
+        } catch (error: WrappedSecretLostException) {
             throw BackupKeyUnreadableException(error)
+        } catch (error: Exception) {
+            throw BackupKeyReadFailedException(error)
         }
         if (mk != null && keyringJson != null) {
             val keyring = runCatching { keyringCrypto.decode(keyringJson) }.getOrNull()
@@ -215,6 +253,10 @@ class BackupKeyStore internal constructor(
         keyringTempFile.delete()
         recoveryKeySecret.clear()
         state.value = BackupKeyState.NoKey
+    }
+
+    private fun writeRecoveryKey(bytes: ByteArray?) {
+        if (bytes == null) recoveryKeySecret.clear() else recoveryKeySecret.write(bytes)
     }
 
     private fun writeKeyringFile(keyringJson: String) {

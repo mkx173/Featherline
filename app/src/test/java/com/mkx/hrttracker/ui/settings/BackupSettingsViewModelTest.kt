@@ -12,6 +12,7 @@ import com.mkx.hrttracker.data.backup.BackupCrypto
 import com.mkx.hrttracker.data.backup.BackupExportService
 import com.mkx.hrttracker.data.backup.BackupExportedFile
 import com.mkx.hrttracker.data.backup.BackupKeyStore
+import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
 import com.mkx.hrttracker.data.backup.BackupKeyUnreadableException
 import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
 import com.mkx.hrttracker.data.backup.BackupRestoreService
@@ -689,6 +690,24 @@ class BackupSettingsViewModelTest {
         assertEquals(listOf(BackupExportEvent.Failure), viewModel.backupExportEvents.replayCache)
         assertNull(viewModel.uiState.value.keySetup)
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
+    }
+
+    @Test
+    fun backupToFile_whenTheKeystoreFailsForNow_saysSoWithoutKeySetup() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        coEvery { backupKeyStore.masterKey() } throws BackupKeyReadFailedException(IllegalStateException("Keystore"))
+
+        viewModel.onBackupToFileClick()
+        advanceUntilIdle()
+
+        assertEquals(listOf(BackupExportEvent.KeyReadFailed), viewModel.backupExportEvents.replayCache)
+        assertNull(viewModel.uiState.value.keySetup)
+        coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
+        assertEquals(
+            R.string.settings_backup_key_unreadable,
+            BackupRestoreEvent.Failure(BackupKeyReadFailedException(IllegalStateException())).messageRes(),
+        )
     }
 
     @Test
