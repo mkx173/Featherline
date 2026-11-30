@@ -469,6 +469,7 @@ fun BackupSettingsScreen(
                         try {
                             scanLauncher.launch(
                                 ScanOptions()
+                                    .setCaptureActivity(RecoveryKeyScanActivity::class.java)
                                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                                     .setOrientationLocked(false)
                                     .setBeepEnabled(false)

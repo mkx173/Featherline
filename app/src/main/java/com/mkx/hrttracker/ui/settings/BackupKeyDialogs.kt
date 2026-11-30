@@ -857,7 +857,11 @@ private fun BackupRestoreKeyDialog(
     onCancel: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    HazeBasicAlertDialog(onDismissRequest = onCancel) {
+    HazeBasicAlertDialog(
+        onDismissRequest = onCancel,
+        // C1's field shows the recovery key as it is typed, pasted or scanned.
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+    ) {
         HazeDialogSurface {
             Column(
                 modifier = Modifier

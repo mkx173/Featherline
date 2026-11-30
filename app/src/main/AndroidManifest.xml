@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -155,12 +154,14 @@
             </intent-filter>
         </receiver>
 
-        <!-- zxing's scanner (C1 Scan) is fixed to landscape by default; this lifts
-             that, as ScanOptions.setOrientationLocked(false) expects. -->
+        <!-- C1 Scan: zxing's scanner under FLAG_SECURE, declared as the library
+             declares its own but without the landscape lock, as
+             ScanOptions.setOrientationLocked(false) expects. -->
         <activity
-            android:name="com.journeyapps.barcodescanner.CaptureActivity"
-            android:screenOrientation="unspecified"
-            tools:ignore="DiscouragedApi"
-            tools:replace="android:screenOrientation" />
+            android:name=".ui.settings.RecoveryKeyScanActivity"
+            android:exported="false"
+            android:stateNotNeeded="true"
+            android:theme="@style/zxing_CaptureTheme"
+            android:windowSoftInputMode="stateAlwaysHidden" />
     </application>
 </manifest>
