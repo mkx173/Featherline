@@ -1063,6 +1063,13 @@ internal fun BackupSecurityKeySheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val padding = Modifier.padding(horizontal = dimensionResource(R.dimen.padding_large))
+    // The status is cleared a moment before the sheet closes (discovery stops,
+    // the keyring is written): the last one stays meanwhile, so the check mark
+    // doesn't fall back to "Waiting for your key…". Each PIN step starts over.
+    val lastStatus = remember(prompt.needsPin) { arrayOfNulls<SecurityKeyStatus>(1) }
+    if (status != null) lastStatus[0] = status
+    @Suppress("NAME_SHADOWING")
+    val status = status ?: lastStatus[0]
     BackupSheet(sheetState = sheetState, onDismiss = onCancel) {
         Column(
             modifier = padding,

@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.annotation.VisibleForTesting
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
@@ -134,7 +135,8 @@ class KeystoreWrappedSecret(
 
     private fun loadKey(): SecretKey? = keyStore().getKey(keyAlias, null) as? SecretKey
 
-    private fun keystoreWorks(): Boolean = runCatching {
+    @VisibleForTesting
+    internal fun keystoreWorks(): Boolean = runCatching {
         generateKey("$keyAlias.probe")
         keyStore().deleteEntry("$keyAlias.probe")
     }.isSuccess
