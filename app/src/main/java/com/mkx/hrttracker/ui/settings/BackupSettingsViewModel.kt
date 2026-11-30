@@ -51,7 +51,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -510,11 +509,10 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Flow A's offer, Add passkey: adds a passkey slot as E3 does, then the
-     * export (Flow B). A failure stays on the offer with its message, for
-     * another try or Not now: the key is already installed. A cancelled
-     * passkey sheet goes on to the export, as Not now. An added passkey says
-     * so on the offer for a moment first.
+     * Flow A's offer, Add passkey: adds a passkey slot as E3 does and says so
+     * in a toast, then the export (Flow B). A failure stays on the offer with
+     * its message, for another try or Not now: the key is already installed.
+     * A cancelled passkey sheet goes on to the export, as Not now.
      */
     suspend fun acceptPasskeyOffer(activity: Activity) {
         val state = encryptionKey.value
@@ -522,7 +520,7 @@ class BackupSettingsViewModel @Inject constructor(
         encryptionKey.update { it.copy(isPasskeyInProgress = true, passkeyOfferMessageRes = null) }
         val messageRes = try {
             addPasskeySlot(activity)
-            encryptionKey.update { it.copy(isPasskeyAddedShown = true) }
+            encryptionKey.update { it.copy(toastRes = R.string.settings_backup_passkey_add_success) }
             null
         } catch (error: CancellationException) {
             // The screen went away mid-sheet; the offer stays for another try.
@@ -535,18 +533,11 @@ class BackupSettingsViewModel @Inject constructor(
             encryptionKey.update { it.copy(isPasskeyInProgress = false, passkeyOfferMessageRes = messageRes) }
             return
         }
-        try {
-            if (encryptionKey.value.isPasskeyAddedShown) delay(SecurityKeySlots.DONE_DISPLAY_MILLIS)
-        } finally {
-            // Leaving the screen meanwhile skips the wait, not the export.
-            encryptionKey.update {
-                it.copy(isPasskeyOfferShown = false, isPasskeyInProgress = false, isPasskeyAddedShown = false)
-            }
-            onBackupToFileClick()
-        }
+        encryptionKey.update { it.copy(isPasskeyOfferShown = false, isPasskeyInProgress = false) }
+        onBackupToFileClick()
     }
 
-    /** Flow A's offer, Not now or back: the export (Flow B). */
+    /** Flow A's offer, Not now, X or Back: the export (Flow B). */
     fun declinePasskeyOffer() {
         val state = encryptionKey.value
         if (!state.isPasskeyOfferShown || state.isPasskeyInProgress) return
@@ -600,7 +591,6 @@ class BackupSettingsViewModel @Inject constructor(
             it.copy(
                 securityKeyPrompt = SecurityKeyPromptUiState(
                     needsPin = true,
-                    isAdd = use == SecurityKeyUse.ADD,
                     isWrongPin = isWrongPin,
                     pinRetries = retries?.takeIf { count -> count >= 0 },
                 ),
@@ -637,10 +627,10 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    // E4 after the PIN, then the slot is appended.
+    // E4 after the PIN, then the slot is appended; the sheet closes and a toast says so.
     private fun addSecurityKey(activity: Activity, pin: CharArray) {
         encryptionKey.update {
-            it.copy(securityKeyPrompt = SecurityKeyPromptUiState(isAdd = true), isPasskeyInProgress = true)
+            it.copy(securityKeyPrompt = SecurityKeyPromptUiState(), isPasskeyInProgress = true)
         }
         securityKeyJob = viewModelScope.launch {
             var mk: ByteArray? = null
@@ -653,6 +643,7 @@ class BackupSettingsViewModel @Inject constructor(
                     backupKeyStore.replaceKeyring(keyringCrypto.encode(keyring.copy(slots = keyring.slots + slot)))
                 }
                 endSecurityKeyAction(null)
+                encryptionKey.update { it.copy(toastRes = R.string.settings_backup_security_key_add_success) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: SecurityKeyWrongPinException) {
@@ -692,16 +683,15 @@ class BackupSettingsViewModel @Inject constructor(
         encryptionKey.update { it.copy(isAddPasskeyNoticeShown = false) }
     }
 
-    /** The notice's Continue: creates the passkey and appends its slot, then "Passkey added" for a moment. */
+    /** The notice's Continue: creates the passkey and appends its slot, then a toast says "Passkey added". */
     fun confirmAddPasskey(activity: Activity) {
         if (encryptionKey.value.isPasskeyInProgress) return
         encryptionKey.update { it.copy(isAddPasskeyNoticeShown = false, isPasskeyInProgress = true) }
         viewModelScope.launch {
             try {
                 addPasskeySlot(activity)
-                encryptionKey.update { it.copy(isPasskeyAddedShown = true) }
-                delay(SecurityKeySlots.DONE_DISPLAY_MILLIS)
                 endPasskeyAction(null)
+                encryptionKey.update { it.copy(toastRes = R.string.settings_backup_passkey_add_success) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -884,9 +874,7 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     private fun endPasskeyAction(@StringRes messageRes: Int?) {
-        encryptionKey.update {
-            it.copy(isPasskeyInProgress = false, isPasskeyAddedShown = false, messageRes = messageRes)
-        }
+        encryptionKey.update { it.copy(isPasskeyInProgress = false, messageRes = messageRes) }
     }
 
     // Cancel is silent. [error] from a passkey or a security-key call.
@@ -1568,11 +1556,8 @@ data class BackupEncryptionKeyUiState(
     val newKeyActive: NewKeyActiveUiState? = null,
     // E3 Add: "Anyone who can sign in…".
     val isAddPasskeyNoticeShown: Boolean = false,
-    // Flow A, after the install: Add a passkey? (Not now / Add passkey).
+    // Flow A, after the install: the "Add a passkey?" page (Not now / Add passkey).
     val isPasskeyOfferShown: Boolean = false,
-    // A passkey was just added: its sheet (the offer, or E3's Add passkey)
-    // says so for a moment.
-    val isPasskeyAddedShown: Boolean = false,
     // The offer's Add passkey failed: said on the offer, which stays.
     @param:StringRes val passkeyOfferMessageRes: Int? = null,
     // E3 Remove, after the credential: the confirm for this slot.
@@ -1585,7 +1570,8 @@ data class BackupEncryptionKeyUiState(
     val isPasskeyInProgress: Boolean = false,
     // A one-shot message for the page's snackbar.
     @param:StringRes val messageRes: Int? = null,
-    // Shown as a toast: over a key page a snackbar would sit behind the page's window.
+    // Shown as a toast: over a key page a snackbar would sit behind the page's window, and
+    // after a passkey or security key is added the folder picker or another window comes next.
     @param:StringRes val toastRes: Int? = null,
 )
 
@@ -1610,8 +1596,6 @@ enum class NewKeyActiveLeave { DONE, BACK_UP_NOW }
 data class SecurityKeyPromptUiState(
     // E4's first step (Add, C1, re-link): the key's PIN; then the status line.
     val needsPin: Boolean = false,
-    // Add rather than C1 or Keep: the check reads "Security key added".
-    val isAdd: Boolean = false,
     val isWrongPin: Boolean = false,
     val pinRetries: Int? = null,
 )

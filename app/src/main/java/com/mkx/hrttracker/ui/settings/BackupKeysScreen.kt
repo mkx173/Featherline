@@ -70,6 +70,7 @@ fun BackupKeysScreen(
         onMessage(latestContext.getString(messageRes))
         viewModel.consumeEncryptionKeyMessage()
     }
+    BackupKeyToastEffect(encryptionKey.toastRes, viewModel::consumeEncryptionKeyToast)
     BackupKeyCredentialPromptEffect(
         request = encryptionKey.pendingPrompt,
         appLockViewModel = appLockViewModel,
@@ -106,12 +107,10 @@ fun BackupKeysScreen(
         )
     }
 
-    // Back for a moment once the passkey is in, saying so.
-    if (encryptionKey.isAddPasskeyNoticeShown || encryptionKey.isPasskeyAddedShown) {
+    if (encryptionKey.isAddPasskeyNoticeShown) {
         BackupAddPasskeyNoticeSheet(
             onContinue = { viewModel.confirmAddPasskey(activity) },
             onCancel = viewModel::dismissAddPasskeyNotice,
-            isAdded = encryptionKey.isPasskeyAddedShown,
         )
     }
     encryptionKey.removeSlot?.let { slot ->

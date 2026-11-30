@@ -155,7 +155,7 @@ class SecurityKeySlots @Inject constructor(
      * salt (at creation, or from one assertion), and wraps [mk].
      */
     suspend fun add(activity: Activity, mk: ByteArray, pin: CharArray): KeyringSlot =
-        withKey(activity) { add(it, mk, pin) }
+        withKey(activity, showDone = false) { add(it, mk, pin) }
 
     /** MK from whichever of [slots] the key holds. The caller zeroes it. */
     suspend fun unlock(activity: Activity, slots: List<KeyringSlot>, pin: CharArray): Pair<KeyringSlot, ByteArray> =
@@ -266,9 +266,14 @@ class SecurityKeySlots @Inject constructor(
     /**
      * Discovers a key over NFC (reader mode) and USB until [block] finishes on
      * one; a lost NFC contact or unplugged key waits for it again. Discovery
-     * stops when this returns or is cancelled.
+     * stops when this returns or is cancelled. [showDone] false returns at
+     * once, without the check: Add's sheet closes and a toast says the rest.
      */
-    private suspend fun <T> withKey(activity: Activity, block: (SecurityKeyAuthenticator) -> T): T {
+    private suspend fun <T> withKey(
+        activity: Activity,
+        showDone: Boolean = true,
+        block: (SecurityKeyAuthenticator) -> T,
+    ): T {
         if (!isAvailable()) throw SecurityKeyUnavailableException()
         // Unlimited: yubikit reports every USB device that is already attached
         // and allowed before the loop below first receives, and each gets its turn.
@@ -355,8 +360,10 @@ class SecurityKeySlots @Inject constructor(
                             canceller.cancel()
                         }
                     } ?: continue
-                    statusState.value = SecurityKeyStatus.DONE
-                    delay(DONE_DISPLAY_MILLIS)
+                    if (showDone) {
+                        statusState.value = SecurityKeyStatus.DONE
+                        delay(DONE_DISPLAY_MILLIS)
+                    }
                     return result
                 } catch (error: SecurityKeyException) {
                     diagnosticsLogger.warning(
@@ -559,8 +566,8 @@ class SecurityKeySlots @Inject constructor(
         private const val CHALLENGE_LENGTH_BYTES = 32
         private const val HMAC_SALT_LENGTH_BYTES = 32
         private const val HMAC_OUTPUT_LENGTH_BYTES = 32
-        // How long a sheet shows its check before it closes; "Passkey added" takes the same.
-        const val DONE_DISPLAY_MILLIS = 600L
+        // How long the sheet shows its check before it closes.
+        private const val DONE_DISPLAY_MILLIS = 600L
 
         private fun randomBytes(size: Int) = ByteArray(size).also(SecureRandom()::nextBytes)
 

@@ -20,12 +20,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -76,6 +76,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -95,6 +96,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
@@ -141,8 +143,8 @@ import java.time.ZoneId
 import kotlin.math.floor
 
 // ---------------------------------------------------------------------------
-// Full-screen pages: an X at top left (a Back arrow on Confirm, none on New
-// key active), one primary button at the bottom. Secure windows, gated and hidden under the app lock.
+// Full-screen pages: an X at top left (a Back arrow on Confirm), the buttons
+// at the bottom. Secure windows, gated and hidden under the app lock.
 // ---------------------------------------------------------------------------
 
 /**
@@ -302,9 +304,51 @@ internal fun BackupRecoveryKeyPage(
 }
 
 /**
+ * Flow A, after the key is confirmed: offers a passkey before the folder
+ * picker. X and Back are Not now; nothing closes while Add passkey runs.
+ * [messageRes]: why the last Add passkey failed.
+ */
+@Composable
+internal fun BackupPasskeyOfferPage(
+    isInProgress: Boolean,
+    messageRes: Int?,
+    onNotNow: () -> Unit,
+    onAdd: () -> Unit,
+) {
+    BackupFullScreenPage(
+        onBack = { if (!isInProgress) onNotNow() },
+        closeLabel = stringResource(R.string.cancel),
+        closeEnabled = !isInProgress,
+        bottomBar = {
+            BackupButton(
+                text = stringResource(R.string.settings_backup_passkey_offer_not_now),
+                onClick = onNotNow,
+                enabled = !isInProgress,
+                tonal = true,
+                modifier = Modifier.weight(1f),
+            )
+            BackupButton(
+                text = stringResource(R.string.settings_backup_add_passkey),
+                onClick = onAdd,
+                isInProgress = isInProgress,
+                modifier = Modifier.weight(1f),
+            )
+        },
+    ) {
+        BackupPageTitle(stringResource(R.string.settings_backup_passkey_offer_title))
+        BackupSheetLine(stringResource(R.string.settings_backup_passkey_offer_message))
+        BackupKeyNote(
+            painter = rememberVectorPainter(Icons.Outlined.Shield),
+            text = stringResource(R.string.settings_backup_add_passkey_notice),
+        )
+        messageRes?.let { BackupErrorLine(stringResource(it)) }
+    }
+}
+
+/**
  * E2 done: the new key is in. Each old passkey or security key can be kept
- * ([onKeep]); a row at work holds every other button. No X: Back is Done.
- * [overlay] carries the sheets that open over the page.
+ * ([onKeep]); a row at work holds every other button, the X included. X and
+ * Back are Done. [overlay] carries the sheets that open over the page.
  */
 @Composable
 internal fun BackupNewKeyActivePage(
@@ -317,7 +361,8 @@ internal fun BackupNewKeyActivePage(
     val isBusy = state.keepingId != null
     BackupFullScreenPage(
         onBack = { if (!isBusy) onDone() },
-        closeLabel = null,
+        closeLabel = stringResource(R.string.cancel),
+        closeEnabled = !isBusy,
         bottomBar = {
             BackupButton(
                 text = stringResource(R.string.settings_backup_key_done),
@@ -335,26 +380,8 @@ internal fun BackupNewKeyActivePage(
         },
         overlay = overlay,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 36.dp, bottom = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            BackupStateIcon(Icons.Rounded.Check)
-            Text(
-                text = stringResource(R.string.settings_backup_new_key_active_title),
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = stringResource(R.string.settings_backup_new_key_active_message),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
+        BackupPageTitle(stringResource(R.string.settings_backup_new_key_active_title))
+        BackupSheetLine(stringResource(R.string.settings_backup_new_key_active_message))
         if (state.slots.isNotEmpty()) {
             HrtSection(title = stringResource(R.string.settings_backup_passkeys)) {
                 state.slots.forEach { slot ->
@@ -691,13 +718,13 @@ internal fun BackupRestorePasswordPage(
  * A secure full-screen window: screenshots, recording and the recents
  * thumbnail are blocked on this window only; the activity's own "hide screen
  * content" setting is untouched. Hidden, not closed, under the app lock, as the
- * Haze modals are. [closeLabel] null drops the X ([closeIcon]); [onBack] is system Back.
+ * Haze modals are. The X ([closeIcon], [closeLabel]) and system Back are [onBack].
  * [overlay] composes inside the window, so its sheets open above the page.
  */
 @Composable
 private fun BackupFullScreenPage(
     onBack: () -> Unit,
-    closeLabel: String?,
+    closeLabel: String,
     bottomBar: @Composable RowScope.() -> Unit,
     closeEnabled: Boolean = true,
     closeIcon: ImageVector = Icons.Rounded.Close,
@@ -737,7 +764,7 @@ private fun BackupFullScreenPage(
 @Composable
 private fun BackupFullScreenPageLayout(
     onClose: () -> Unit,
-    closeLabel: String?,
+    closeLabel: String,
     closeIcon: ImageVector,
     closeEnabled: Boolean,
     bottomBar: @Composable RowScope.() -> Unit,
@@ -747,15 +774,13 @@ private fun BackupFullScreenPageLayout(
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
             modifier = Modifier
-                .systemBarsPadding()
+                // The bars' size whether or not they show: a system sheet over the page (the
+                // password manager's on HyperOS) hides the status bar, and the page would jump.
+                .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility)
                 .imePadding(),
         ) {
-            if (closeLabel != null) {
-                IconButton(onClick = onClose, enabled = closeEnabled, modifier = Modifier.padding(4.dp)) {
-                    Icon(imageVector = closeIcon, contentDescription = closeLabel)
-                }
-            } else {
-                Spacer(modifier = Modifier.height(56.dp))
+            IconButton(onClick = onClose, enabled = closeEnabled, modifier = Modifier.padding(4.dp)) {
+                Icon(imageVector = closeIcon, contentDescription = closeLabel)
             }
             Column(
                 modifier = Modifier
@@ -1078,7 +1103,10 @@ internal fun RecoveryKeyField(
         modifier = modifier
             .fillMaxWidth()
             .semantics {
-                if (isPasswordField) contentType = ContentType.Password
+                // Every text field is autofillable unless it says otherwise: dropping the
+                // password type alone still lets the autofill service offer its saved
+                // passwords here and offer to save what was typed.
+                if (isPasswordField) contentType = ContentType.Password else contentDataType = ContentDataType.None
                 if (!showLabel) contentDescription = label
             },
         label = if (showLabel) {
@@ -1158,37 +1186,6 @@ private val SecureFullScreenDialogProperties = DialogProperties(
 // its action runs, its button spins and the sheet doesn't close.
 // ---------------------------------------------------------------------------
 
-/**
- * Flow A, after the key is confirmed: offers a passkey before the folder
- * picker. Back is Not now. [isAdded]: "Passkey added" for a moment.
- */
-@Composable
-internal fun BackupPasskeyOfferSheet(
-    isInProgress: Boolean,
-    messageRes: Int?,
-    onNotNow: () -> Unit,
-    onAdd: () -> Unit,
-    isAdded: Boolean = false,
-) {
-    BackupConfirmSheet(
-        title = stringResource(R.string.settings_backup_passkey_offer_title),
-        icon = Icons.Outlined.Fingerprint,
-        dismissLabel = stringResource(R.string.settings_backup_passkey_offer_not_now),
-        confirmLabel = stringResource(R.string.settings_backup_add_passkey),
-        doneLabel = stringResource(R.string.settings_backup_passkey_add_success).takeIf { isAdded },
-        isInProgress = isInProgress,
-        onConfirm = onAdd,
-        onDismiss = onNotNow,
-    ) {
-        BackupSheetLine(stringResource(R.string.settings_backup_passkey_offer_message))
-        BackupKeyNote(
-            painter = rememberVectorPainter(Icons.Outlined.Shield),
-            text = stringResource(R.string.settings_backup_add_passkey_notice),
-        )
-        messageRes?.let { BackupErrorLine(stringResource(it)) }
-    }
-}
-
 /** E2: what Replace does, before the device credential. */
 @Composable
 internal fun BackupReplaceKeySheet(
@@ -1206,18 +1203,16 @@ internal fun BackupReplaceKeySheet(
     }
 }
 
-/** E3 Add passkey: who else can open the backups. [isAdded]: back for a moment, with "Passkey added". */
+/** E3 Add passkey: who else can open the backups. */
 @Composable
 internal fun BackupAddPasskeyNoticeSheet(
     onContinue: () -> Unit,
     onCancel: () -> Unit,
-    isAdded: Boolean = false,
 ) {
     BackupConfirmSheet(
         title = stringResource(R.string.settings_backup_add_passkey),
         icon = Icons.Outlined.Fingerprint,
         confirmLabel = stringResource(R.string.settings_backup_add_passkey_continue),
-        doneLabel = stringResource(R.string.settings_backup_passkey_add_success).takeIf { isAdded },
         onConfirm = onContinue,
         onDismiss = onCancel,
     ) {
@@ -1337,8 +1332,8 @@ internal fun BackupKeyChoiceSheet(
 
 /**
  * E4 (Add, C1, Keep): the key's PIN first ([prompt]'s PIN step), then
- * discovery with [status]'s line. Back and Cancel cancel; the check stands
- * alone, without Cancel.
+ * discovery with [status]'s line. Back and Cancel cancel; the check (C1 and
+ * Keep; Add closes at once) stands alone, without Cancel.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1403,7 +1398,7 @@ internal fun BackupSecurityKeySheet(
                 text = stringResource(R.string.settings_backup_security_key_prompt_title),
                 style = MaterialTheme.typography.titleLarge,
             )
-            SecurityKeyStatusBlock(status, isAdd = prompt.isAdd)
+            SecurityKeyStatusBlock(status)
             if (status != SecurityKeyStatus.DONE) {
                 BackupSheetButtons {
                     BackupButton(
@@ -1418,13 +1413,11 @@ internal fun BackupSecurityKeySheet(
     }
 }
 
-// The sheet's middle, from the moment it opens to the check, which says
-// "Security key added" after Add ([isAdd]) and "Done" after C1 or Keep.
+// The sheet's middle, from the moment it opens to the "Done" check after C1 or Keep.
 @Composable
-private fun SecurityKeyStatusBlock(status: SecurityKeyStatus?, isAdd: Boolean) {
+private fun SecurityKeyStatusBlock(status: SecurityKeyStatus?) {
     val (lineRes, detailRes) = when (status) {
-        SecurityKeyStatus.DONE ->
-            (if (isAdd) R.string.settings_backup_security_key_add_success else R.string.settings_backup_key_done) to null
+        SecurityKeyStatus.DONE -> R.string.settings_backup_key_done to null
         SecurityKeyStatus.TOUCH -> R.string.settings_backup_security_key_touch to null
         SecurityKeyStatus.TOUCH_AGAIN -> R.string.settings_backup_security_key_touch_again to null
         SecurityKeyStatus.KEEP_HOLDING -> R.string.settings_backup_security_key_keep_holding to null
@@ -1476,8 +1469,6 @@ private fun BackupSheetState(icon: ImageVector, line: String, detail: String? = 
  * A one-tap question: [icon] and [title] (with [subtitle]), [content], then
  * the dismiss and confirm buttons side by side. While [isInProgress] the
  * confirm spins and neither the buttons, Back, a scrim tap nor a drag close it.
- * [doneLabel]: the action is done, and the sheet shows only its title, a
- * check and this line until the caller closes it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1490,10 +1481,9 @@ internal fun BackupConfirmSheet(
     subtitle: String? = null,
     dismissLabel: String = stringResource(R.string.cancel),
     isInProgress: Boolean = false,
-    doneLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
-    val locked by rememberUpdatedState(isInProgress || doneLabel != null)
+    val locked by rememberUpdatedState(isInProgress)
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         confirmValueChange = { it != SheetValue.Hidden || !locked },
@@ -1501,11 +1491,6 @@ internal fun BackupConfirmSheet(
     val scope = rememberCoroutineScope()
     val dismiss = { if (!locked) onDismiss() }
     BackupSheet(sheetState = sheetState, onDismiss = dismiss) {
-        if (doneLabel != null) {
-            Text(text = title, style = MaterialTheme.typography.titleLarge)
-            BackupSheetState(icon = Icons.Rounded.Check, line = doneLabel)
-            return@BackupSheet
-        }
         BackupSheetHead(title = title, icon = icon, subtitle = subtitle)
         content()
         BackupSheetButtons {
@@ -1716,19 +1701,32 @@ private fun BackupKeyRevealPageDiscardPreview() {
     }
 }
 
-@Preview(name = "Passkey offer", showBackground = true, widthDp = 390)
+@Preview(name = "Passkey offer", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-private fun BackupPasskeyOfferSheetPreview() {
+private fun BackupPasskeyOfferPagePreview() {
     HrtTrackerTheme(dynamicColor = false) {
-        BackupPasskeyOfferSheet(isInProgress = false, messageRes = null, onNotNow = {}, onAdd = {})
+        BackupPasskeyOfferPage(isInProgress = false, messageRes = null, onNotNow = {}, onAdd = {})
     }
 }
 
-@Preview(name = "Passkey offer · added", showBackground = true, widthDp = 390)
+@Preview(name = "Passkey offer · at work", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-private fun BackupPasskeyOfferSheetAddedPreview() {
+private fun BackupPasskeyOfferPageInProgressPreview() {
     HrtTrackerTheme(dynamicColor = false) {
-        BackupPasskeyOfferSheet(isInProgress = true, messageRes = null, onNotNow = {}, onAdd = {}, isAdded = true)
+        BackupPasskeyOfferPage(isInProgress = true, messageRes = null, onNotNow = {}, onAdd = {})
+    }
+}
+
+@Preview(name = "Passkey offer · add failed", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun BackupPasskeyOfferPageFailedPreview() {
+    HrtTrackerTheme(dynamicColor = false) {
+        BackupPasskeyOfferPage(
+            isInProgress = false,
+            messageRes = R.string.settings_backup_passkey_failed,
+            onNotNow = {},
+            onAdd = {},
+        )
     }
 }
 
@@ -1916,14 +1914,6 @@ private fun BackupAddPasskeyNoticeSheetPreview() {
     }
 }
 
-@Preview(name = "Add passkey · added", showBackground = true, widthDp = 390)
-@Composable
-private fun BackupAddPasskeyAddedSheetPreview() {
-    HrtTrackerTheme(dynamicColor = false) {
-        BackupAddPasskeyNoticeSheet(onContinue = {}, onCancel = {}, isAdded = true)
-    }
-}
-
 @Preview(name = "Remove passkey", showBackground = true, widthDp = 390)
 @Composable
 private fun BackupRemoveSlotSheetPreview() {
@@ -1992,13 +1982,4 @@ private fun BackupSecurityKeySheetTouchPreview() {
 @Composable
 private fun BackupSecurityKeySheetDonePreview() {
     BackupSecurityKeySheetPreviewContent(status = SecurityKeyStatus.DONE)
-}
-
-@Preview(name = "Security key (E4) · added", showBackground = true, widthDp = 390)
-@Composable
-private fun BackupSecurityKeySheetAddedPreview() {
-    BackupSecurityKeySheetPreviewContent(
-        status = SecurityKeyStatus.DONE,
-        prompt = SecurityKeyPromptUiState(isAdd = true),
-    )
 }

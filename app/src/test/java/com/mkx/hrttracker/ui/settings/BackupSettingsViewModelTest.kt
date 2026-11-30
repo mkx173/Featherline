@@ -637,6 +637,7 @@ class BackupSettingsViewModelTest {
         assertFalse(state.isPasskeyOfferShown)
         assertFalse(state.isPasskeyInProgress)
         assertNull(state.messageRes)
+        assertEquals(R.string.settings_backup_passkey_add_success, state.toastRes)
     }
 
     @Test
@@ -682,6 +683,7 @@ class BackupSettingsViewModelTest {
             assertFalse(state.isPasskeyInProgress)
             assertEquals(messageRes, state.passkeyOfferMessageRes)
             assertNull(state.messageRes)
+            assertNull(state.toastRes)
             assertTrue(prepareCalls.isEmpty())
 
             // Not now goes on to the export as before.
@@ -1092,7 +1094,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun passkeyOffer_anAddedPasskeySaysSoForAMomentThenPrepares_aCancelNeverDoes() = runTest {
+    fun passkeyOffer_anAddedPasskeyToastsAndPreparesAtOnce_aCancelNeverToasts() = runTest {
         var viewModel = createViewModel()
         advanceUntilIdle()
         var prepareCalls = stubPrepare()
@@ -1101,28 +1103,22 @@ class BackupSettingsViewModelTest {
         val written = stubReplaceKeyring()
         coEvery { backupKeyStore.keyringJson() } answers { written.lastOrNull() ?: keyringJson }
 
+        val addedAt = testScheduler.currentTime
         val offer = launch { viewModel.acceptPasskeyOffer(activity) }
         runCurrent()
-        // The passkey is in; the offer says so, still locked, with no export yet.
+        // The passkey is in: a toast says so, and the page is gone with no wait.
+        assertTrue(offer.isCompleted)
         var state = viewModel.uiState.value.encryptionKey
-        assertTrue(state.isPasskeyOfferShown)
-        assertTrue(state.isPasskeyAddedShown)
-        assertTrue(state.isPasskeyInProgress)
-        assertEquals(1, written.size)
-        assertTrue(prepareCalls.isEmpty())
-        viewModel.declinePasskeyOffer()
-        runCurrent()
-        assertTrue(viewModel.uiState.value.encryptionKey.isPasskeyOfferShown)
-        assertTrue(prepareCalls.isEmpty())
-
-        val shownAt = testScheduler.currentTime
-        offer.join()
-        advanceUntilIdle()
-        assertEquals(SecurityKeySlots.DONE_DISPLAY_MILLIS, testScheduler.currentTime - shownAt)
-        state = viewModel.uiState.value.encryptionKey
         assertFalse(state.isPasskeyOfferShown)
-        assertFalse(state.isPasskeyAddedShown)
         assertFalse(state.isPasskeyInProgress)
+        assertEquals(R.string.settings_backup_passkey_add_success, state.toastRes)
+        assertEquals(1, written.size)
+        advanceUntilIdle()
+        assertEquals(addedAt, testScheduler.currentTime)
+        assertEquals(1, prepareCalls.size)
+        // The offer is gone: Not now does nothing more.
+        viewModel.declinePasskeyOffer()
+        advanceUntilIdle()
         assertEquals(1, prepareCalls.size)
 
         // A cancelled passkey sheet goes straight on, saying nothing.
@@ -1135,13 +1131,14 @@ class BackupSettingsViewModelTest {
         val cancelled = launch { viewModel.acceptPasskeyOffer(activity) }
         runCurrent()
         assertTrue(cancelled.isCompleted)
-        assertFalse(viewModel.uiState.value.encryptionKey.isPasskeyAddedShown)
-        assertFalse(viewModel.uiState.value.encryptionKey.isPasskeyOfferShown)
+        state = viewModel.uiState.value.encryptionKey
+        assertNull(state.toastRes)
+        assertFalse(state.isPasskeyOfferShown)
         assertEquals(cancelledAt, testScheduler.currentTime)
     }
 
     @Test
-    fun addPasskey_anAddedPasskeySaysSoForAMomentThenItsSheetCloses_aFailureNeverDoes() = runTest {
+    fun addPasskey_anAddedPasskeyToastsAtOnce_aCancelNeverDoes() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         coEvery { backupKeyStore.masterKey() } answers { fileMk.copyOf() }
@@ -1149,30 +1146,26 @@ class BackupSettingsViewModelTest {
         coEvery { passkeySlots.add(activity, any(), any()) } returns passkeySlot(fileMk)
         val written = stubReplaceKeyring()
 
+        val addedAt = testScheduler.currentTime
         viewModel.onAddPasskeyClick()
         viewModel.confirmAddPasskey(activity)
-        runCurrent()
-        var state = viewModel.uiState.value.encryptionKey
-        assertTrue(state.isPasskeyAddedShown)
-        assertFalse(state.isAddPasskeyNoticeShown)
-        // Still at work under the check: no second Add or Remove meanwhile.
-        assertTrue(state.isPasskeyInProgress)
-        assertEquals(1, written.size)
-
-        val shownAt = testScheduler.currentTime
         advanceUntilIdle()
-        assertEquals(SecurityKeySlots.DONE_DISPLAY_MILLIS, testScheduler.currentTime - shownAt)
-        state = viewModel.uiState.value.encryptionKey
-        assertFalse(state.isPasskeyAddedShown)
+        var state = viewModel.uiState.value.encryptionKey
+        assertEquals(R.string.settings_backup_passkey_add_success, state.toastRes)
+        assertFalse(state.isAddPasskeyNoticeShown)
         assertFalse(state.isPasskeyInProgress)
         assertNull(state.messageRes)
+        assertEquals(1, written.size)
+        assertEquals(addedAt, testScheduler.currentTime)
+        viewModel.consumeEncryptionKeyToast()
 
         coEvery { passkeySlots.add(any(), any(), any()) } throws PasskeyCancelledException(IOException())
         viewModel.onAddPasskeyClick()
         viewModel.confirmAddPasskey(activity)
-        runCurrent()
-        assertFalse(viewModel.uiState.value.encryptionKey.isPasskeyAddedShown)
-        assertFalse(viewModel.uiState.value.encryptionKey.isPasskeyInProgress)
+        advanceUntilIdle()
+        state = viewModel.uiState.value.encryptionKey
+        assertNull(state.toastRes)
+        assertFalse(state.isPasskeyInProgress)
     }
 
     @Test
@@ -2092,7 +2085,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         // The PIN step first; nothing talks to the key before Continue.
         assertEquals(
-            SecurityKeyPromptUiState(needsPin = true, isAdd = true),
+            SecurityKeyPromptUiState(needsPin = true),
             viewModel.uiState.value.encryptionKey.securityKeyPrompt,
         )
         coVerify(exactly = 0) { securityKeySlots.add(any<Activity>(), any(), any()) }
@@ -2105,10 +2098,12 @@ class BackupSettingsViewModelTest {
         val keyring = keyringCrypto.decode(written.single())
         assertEquals(phoneKeyring.slots + added, keyring.slots)
         assertEquals("c2FsdA==", keyring.slots.last().hmacSalt)
+        // The sheet is closed, and a toast says the key is in.
         val state = viewModel.uiState.value.encryptionKey
         assertNull(state.securityKeyPrompt)
         assertFalse(state.isPasskeyInProgress)
         assertNull(state.messageRes)
+        assertEquals(R.string.settings_backup_security_key_add_success, state.toastRes)
     }
 
     @Test
@@ -2131,7 +2126,7 @@ class BackupSettingsViewModelTest {
         viewModel.submitSecurityKeyPin(activity, "0000")
         advanceUntilIdle()
         assertEquals(
-            SecurityKeyPromptUiState(needsPin = true, isAdd = true, isWrongPin = true, pinRetries = 7),
+            SecurityKeyPromptUiState(needsPin = true, isWrongPin = true, pinRetries = 7),
             viewModel.uiState.value.encryptionKey.securityKeyPrompt,
         )
         assertFalse(viewModel.uiState.value.encryptionKey.isPasskeyInProgress)
@@ -2229,8 +2224,7 @@ class BackupSettingsViewModelTest {
         viewModel.onAddSecurityKeyClick()
         viewModel.submitSecurityKeyPin(activity, "1234")
         advanceUntilIdle()
-        // Add's sheet: its check will read "Security key added".
-        assertEquals(SecurityKeyPromptUiState(isAdd = true), viewModel.uiState.value.encryptionKey.securityKeyPrompt)
+        assertEquals(SecurityKeyPromptUiState(), viewModel.uiState.value.encryptionKey.securityKeyPrompt)
         viewModel.cancelSecurityKey()
         advanceUntilIdle()
 
@@ -2238,6 +2232,7 @@ class BackupSettingsViewModelTest {
         assertNull(state.securityKeyPrompt)
         assertFalse(state.isPasskeyInProgress)
         assertNull(state.messageRes)
+        assertNull(state.toastRes)
         assertArrayEquals(ByteArray(32), mkSeen)
         coVerify(exactly = 0) { backupKeyStore.replaceKeyring(any()) }
     }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.widget.Toast
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.annotation.StringRes
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -88,6 +89,20 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+
+/**
+ * The key actions' toast, on the Backup page or E3: over a key page, or with
+ * the folder picker coming next, a snackbar would sit behind that window.
+ */
+@Composable
+internal fun BackupKeyToastEffect(@StringRes toastRes: Int?, onShown: () -> Unit) {
+    val latestContext by rememberUpdatedState(LocalContext.current)
+    LaunchedEffect(toastRes) {
+        toastRes ?: return@LaunchedEffect
+        Toast.makeText(latestContext, toastRes, Toast.LENGTH_SHORT).show()
+        onShown()
+    }
+}
 
 /** The key actions' device credential, on the Backup page or E3. */
 @Composable
@@ -179,13 +194,7 @@ fun BackupSettingsScreen(
             viewModel.consumeExternalImportEvent()
         }
     }
-    // Over a key page, which is its own window: a toast, where a snackbar would sit behind it.
-    val keyToastRes = encryptionKey.toastRes
-    LaunchedEffect(keyToastRes) {
-        keyToastRes ?: return@LaunchedEffect
-        Toast.makeText(latestContext, keyToastRes, Toast.LENGTH_SHORT).show()
-        viewModel.consumeEncryptionKeyToast()
-    }
+    BackupKeyToastEffect(encryptionKey.toastRes, viewModel::consumeEncryptionKeyToast)
     val keyMessageRes = encryptionKey.messageRes
     LaunchedEffect(keyMessageRes) {
         keyMessageRes ?: return@LaunchedEffect
@@ -433,12 +442,11 @@ fun BackupSettingsScreen(
     }
 
     if (encryptionKey.isPasskeyOfferShown) {
-        BackupPasskeyOfferSheet(
+        BackupPasskeyOfferPage(
             isInProgress = encryptionKey.isPasskeyInProgress,
             messageRes = encryptionKey.passkeyOfferMessageRes,
             onNotNow = viewModel::declinePasskeyOffer,
             onAdd = { activity?.let { coroutineScope.launch { viewModel.acceptPasskeyOffer(it) } } },
-            isAdded = encryptionKey.isPasskeyAddedShown,
         )
     }
 
