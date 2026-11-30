@@ -7,10 +7,15 @@ that file is read back. The whole subsystem lives in
 ## Two version numbers
 
 - **Envelope format version** —
-  [`CURRENT_BACKUP_CONTAINER_VERSION = 3`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt).
-  Describes the on-disk byte layout. Bumps are rare and crypto-
-  breaking — they cover changes to the framing or to the
-  cryptographic primitives.
+  [`KEY_BACKUP_CONTAINER_VERSION = 4`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
+  is what an export writes: the payload is encrypted under the backup
+  key, and the keyring that unlocks it rides in the header.
+  [`CURRENT_BACKUP_CONTAINER_VERSION = 3`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
+  is the password envelope earlier versions exported. It is still
+  read, and still written in one place: the keyring's recovery slot
+  wraps the backup key as a small v3 envelope. The version describes
+  the on-disk byte layout. Bumps are rare and crypto-breaking — they
+  cover changes to the framing or to the cryptographic primitives.
 - **Snapshot JSON version** —
   [`CURRENT_BACKUP_SNAPSHOT_VERSION = 8`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupSnapshot.kt).
   Describes the plaintext payload — the `BackupSnapshot` data-class
@@ -22,9 +27,9 @@ that file is read back. The whole subsystem lives in
   identity refactor renamed and removed denormalized fields on group
   items and log entries (see "Cross-version restore matrix" below).
 
-The envelope reader still accepts a legacy v2 envelope: same framing
-without the compression byte or uncompressed-length field, payload
-stored as-is. Writers only emit version `3`.
+The envelope reader still accepts v3 files, and a legacy v2 envelope:
+v3's framing without the compression byte or uncompressed-length
+field, payload stored as-is. Exports only emit version `4`.
 
 ## v3 envelope structure
 
@@ -62,9 +67,110 @@ than assumed, so differently-sized envelopes still parse.
 [`FIXED_HEADER_LENGTH_V3 = 37`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
 gates the minimum-bytes check; the legacy v2 header was 28 bytes.
 
+## v4 envelope structure
+
+The v3 field layout with no KDF: the key is not derived from a
+password, so the KDF byte is `0`, the Argon2 fields and the salt length
+are zero, and a length-prefixed keyring follows the nonce. Built by
+[`buildKeyHeader`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
+and parsed by
+[`parseKeyContainer`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt):
+
+```text
+offset  size  field
+------  ----  -----------------------------------------------
+   0      7   magic               "HRTBKP1" (ASCII)
+   7      1   envelope version    4
+   8      1   kdf identifier      0  (none)
+   9      1   cipher identifier   1  (AES-256-GCM)
+  10      1   compression         1  (gzip)
+  11      8   uncompressed length big-endian int64, plaintext bytes
+  19     16   argon2 parameters   all zero
+  35      1   salt length         0
+  36      1   nonce length        12
+  37     12   nonce               AES-GCM IV
+  49      4   keyring length      big-endian int32, K; 0 = no keyring
+  53      K   keyring             UTF-8 JSON, at most 64 KiB
+  53+K    N   ciphertext + tag    GCM ciphertext || 16-byte tag
+```
+
+The whole header, keyring included, is the AAD: a keyring swapped or
+edited in a file fails the tag at decrypt. Until then it is untrusted
+input. It is read before any tag check (`peekKeyring`), so the keyring
+decoder caps its size and rejects malformed JSON, and a keyring is
+only installed on the phone after the payload it came with has
+decrypted. Every exported file has a keyring; a v4 file without one is
+reserved for a later format and is refused as incompatible.
+
+### Keyring
+
+A JSON document
+([`Keyring.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/Keyring.kt))
+in which each slot wraps the same 32-byte backup master key (MK) under
+one way of unlocking it. The phone keeps its copy in
+`files/keyring.json`; every export embeds that copy.
+
+```json
+{
+  "version": 1,
+  "createdAt": 1760140000000,
+  "mkCheck": "<base64, 16 bytes>",
+  "recoveryKeyWrapped": "<base64: 12-byte nonce || AES-256-GCM ciphertext>",
+  "slots": [
+    { "type": "recovery", "id": "<uuid>", "createdAt": 1760140000000,
+      "wrapped": "<base64: a v3 envelope of MK under the recovery key>" },
+    { "type": "passkey", "id": "<uuid>", "createdAt": 1760140000000,
+      "rpId": "asterismlabs.io", "credentialId": "<base64url>",
+      "prfSalt": "<base64, 32 bytes>", "nonce": "<base64, 12 bytes>",
+      "wrapped": "<base64: AES-256-GCM(MK)>" },
+    { "type": "securityKey", "id": "<uuid>", "createdAt": 1760140000000,
+      "rpId": "featherline-backup", "credentialId": "<base64url>",
+      "hmacSalt": "<base64, 32 bytes>", "nonce": "<base64, 12 bytes>",
+      "wrapped": "<base64: AES-256-GCM(MK)>" }
+  ]
+}
+```
+
+- `mkCheck` is `HMAC-SHA256(MK, "featherline-keyring-check-v1")` cut
+  to 16 bytes. A phone that holds MK uses it to recognise its own
+  files without unwrapping a slot. It is the same in every file made
+  under one key.
+- Every keyring this app writes has a **recovery** slot. The recovery
+  key is 80 random bits shown as 16 Crockford Base32 characters
+  ([`RecoveryKey.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/RecoveryKey.kt));
+  it goes through Argon2id exactly as a v3 password does.
+- A **passkey** slot wraps MK with AES-256-GCM under the passkey's
+  32-byte WebAuthn PRF output for `prfSalt`, with the slot id as AAD.
+  A keyring's passkey slots share one `prfSalt`, so one Credential
+  Manager request offers all of them; each passkey's output still
+  differs.
+- A **security key** slot does the same under the key's CTAP2
+  hmac-secret output for `hmacSalt`, always with the key's PIN.
+- `recoveryKeyWrapped` is the recovery key itself under
+  `HMAC-SHA256(MK, "featherline-recovery-wrap-v1")`, so a phone that
+  unlocked with a passkey or security key can still show it.
+
+Slots are picked by `type` and unknown fields are skipped, so a
+keyring from a newer build still opens with the methods this build
+knows. A keyring taken from a restored file is stored verbatim. Adding,
+removing or re-linking a slot re-encodes the keyring from this build's
+model, which drops fields it doesn't know.
+
 ## Encryption
 
-### Key derivation
+### Keys
+
+A v4 payload is encrypted under `HMAC-SHA256(MK,
+"featherline-payload-v1")`
+([`payloadKey`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)),
+not under MK itself: MK is only ever an HMAC key, with one label per
+use (the payload, `mkCheck`, the recovery-key wrap). MK is 32 bytes
+from `SecureRandom`, made at the first backup and replaced only by
+Replace key; on the phone it is kept wrapped under an Android Keystore
+key ([`BackupKeyStore`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupKeyStore.kt)).
+
+A v3 envelope's key (a password-protected file, or the recovery slot)
+comes from Argon2id:
 
 [`BackupArgon2KeyDeriver`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
 wraps the [argon2kt][argon2kt] library and calls `Argon2Mode.ARGON2_ID`
@@ -88,14 +194,20 @@ not a defence against an in-process attacker.
 
 `AES/GCM/NoPadding` via platform JCA in
 [`encryptWithAesGcm`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt):
-32-byte key from Argon2; 12-byte nonce fresh per export from
+32-byte key (above); 12-byte nonce fresh per export from
 `SecureRandom`, never reused; 128-bit auth tag appended to the
-ciphertext by JCA. The full 65-byte header is the AAD, so tampering
-with any declared parameter fails the tag check. On decrypt, a tag
-mismatch becomes `BackupDecryptionException`, an `IOException` — wrong
-password and tampered ciphertext are not distinguished externally.
-It is the only failure Settings reports as "Wrong password or
-corrupted backup file".
+ciphertext by JCA. The full header is the AAD (65 bytes in v3; 53
+bytes plus the keyring in v4), so tampering with any declared
+parameter fails the tag check. On decrypt, a tag mismatch becomes
+`BackupDecryptionException`, an `IOException`. For a v2 or v3 file a
+wrong password and tampered ciphertext are not distinguished
+externally: it is the only failure Settings reports as "Wrong password
+or corrupted backup file". A v4 payload is only decrypted once MK is
+known to be right (`mkCheck` matched, or a slot unwrapped it), so
+there a tag failure means the file: `DamagedBackupFileException`,
+"This backup file is damaged." A recovery key that fails its slot's
+tag is `WrongRecoveryKeyException`, "That key doesn’t open this
+backup."
 
 The plaintext fed into AES-GCM is `gzip(json)`, not the JSON. The
 header's uncompressed-length field is the pre-gzip JSON byte count;
@@ -307,10 +419,11 @@ runs on `Dispatchers.IO`:
    its `Backup*Snapshot`.
 3. Encode to JSON via `BackupSnapshotJsonCodec.encode`.
 4. Gzip the JSON.
-5. Derive a 32-byte AES-256 key with Argon2id over a fresh 16-byte
-   salt.
-6. Encrypt with AES-GCM under a fresh 12-byte nonce; the 65-byte
-   header is the AAD.
+5. Check that the keyring handed in belongs to MK (`mkCheck`), so a
+   file is never written with a keyring that can't open it, and derive
+   the payload key from MK.
+6. Encrypt with AES-GCM under a fresh 12-byte nonce; the header, with
+   the keyring in it, is the AAD.
 7. Write the envelope to a temp file in `context.cacheDir`
    (`prepareBackupExport`).
 8. On user confirmation of the destination folder, copy the temp file
@@ -318,9 +431,11 @@ runs on `Dispatchers.IO`:
    (`exportPreparedBackup`); delete the temp file in `finally`
    whether the copy succeeded or failed.
 
-Splitting at step 7 lets the password dialog and the directory picker
-run as separate user steps without holding plaintext or unsealed keys
-between them.
+Splitting at step 7 lets key setup and the directory picker run as
+separate user steps without holding plaintext or unsealed keys
+between them. The first backup on a phone has no key yet: Settings
+makes MK and a recovery key, shows the recovery key, and installs both
+with a one-slot keyring before step 1.
 
 ## Restore flow
 
@@ -331,7 +446,7 @@ incompatible files are rejected at the cheapest detection point.
 1. **Buffer the file.** SAF picker grants are single-use, so the
    bytes are read into memory up front (`loadEncryptedBackupBytes`);
    later passes re-read the buffer (`validateBackupBytes`, then
-   `restoreBackupBytes` with the password). The read stops at once on a
+   `restoreBackupBytes` with the password or MK). The read stops at once on a
    file that doesn't start with the magic, and fails past 192 MiB
    (`MAX_ENCRYPTED_BACKUP_BYTES`); running out of heap before the
    database is touched fails only the restore, as an `IOException`.
@@ -343,16 +458,26 @@ incompatible files are rejected at the cheapest detection point.
    backup" from "wrong password". A container version above this
    app's throws `NewerBackupVersionException`, which Settings shows as
    "Unable to restore, please try again", as other rare failures. Runs
-   before the password dialog opens.
-3. **Pass 2 — decrypt + auth-tag verify.**
+   before any dialog opens.
+3. **Unlock (v4 only).** `peekRestoreKeyring` reads the keyring from
+   the header; one that doesn't decode is an
+   `IncompatibleBackupFileException`. If this phone's MK matches its
+   `mkCheck`, there is nothing to unlock. Otherwise the user enters or
+   scans the recovery key, or uses a passkey or security key from the
+   keyring, and the slot yields MK. A phone with no key of its own can
+   keep the file's key ("Use the same recovery key on this phone");
+   the keyring is installed only after pass 2 has succeeded and the
+   data is in.
+4. **Pass 2 — decrypt + auth-tag verify.** For v2 and v3,
    [`decrypt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
-   derives the key from the entered password and the envelope's salt,
-   runs AES-GCM with the header as AAD.
-4. **Pass 3 — decompress + JSON decode.** Gunzip refuses payloads
+   derives the key from the entered password and the envelope's salt;
+   for v4, `decryptWithKey` derives the payload key from MK. Both run
+   AES-GCM with the header as AAD.
+5. **Pass 3 — decompress + JSON decode.** Gunzip refuses payloads
    whose expansion exceeds the declared `uncompressedLengthBytes` or
    the 128 MiB cap; `BackupSnapshotJsonCodec.decode` throws on
    missing required fields.
-5. **Pass 4 — semantic validation.**
+6. **Pass 4 — semantic validation.**
    [`toValidatedSnapshot`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupRestoreService.kt)
    runs these checks:
    - version + identity: `snapshotVersion` must fall in
@@ -427,29 +552,29 @@ incompatible files are rejected at the cheapest detection point.
    unsupported unit fails before the database is touched. It also
    parses `homeE2ChartWindow` as a `HomeE2ChartWindowOption`, so an
    unknown chart-window name rejects the backup during validation.
-6. **Mark a reconcile owed.** Inside
+7. **Mark a reconcile owed.** Inside
    `homeSnapshotRepository.runHomeDataMutation`,
    `markReconcilePending` stores a flag, so the next app launch runs a
    full reminder pass if the process dies before the restore's own.
    It is best-effort: if the flag can't be stored, the restore goes
    ahead without it, since a cold start runs a full pass anyway.
-   Reminders on screen are left alone; the reschedule in step 9
+   Reminders on screen are left alone; the reschedule in step 10
    reconciles them with the restored data.
-7. **Restore in one transaction.** Still inside the mutation,
+8. **Restore in one transaction.** Still inside the mutation,
    `databaseHolder.runTransaction { … }` deletes every backed-up
    table in dependency order, including `notes` and `tracked_dates`,
    then inserts the validated entities. Journal rows are restored via
    `JournalDao.insertTrackedDates` and `JournalDao.insertNotes` after
    the core medication and blood-test rows are back in place.
    Either the whole import lands or none of it does.
-8. **Restore settings.** `settingsRepository.restoreSettings` writes
+9. **Restore settings.** `settingsRepository.restoreSettings` writes
    the validated `BackupSettingsSnapshot` to DataStore, inside the
    mutation but outside the Room transaction — DataStore is a separate
    storage layer. From here on the data is restored, so a failure,
    even a `CancellationException` (the mutation is `NonCancellable`),
    no longer fails the restore; it is reported as `FOLLOW_UP_FAILED`
-   (step 9).
-9. **Best-effort follow-ups.** After the mutation, in
+   (step 10).
+10. **Best-effort follow-ups.** After the mutation, in
    `withContext(NonCancellable)` so a cancelled caller can't skip
    them: the widget appearance write, `clearSkips` (each plan's skip
    watermark was this phone's), then a forced
@@ -575,6 +700,9 @@ inner snapshot version moved.
 | v3 | v3 with omitted optional fields | This version | Restores; missing fields take their data-class defaults, including omitted journal `trackedDates` / `notes` lists defaulting empty. |
 | v3 | v4, v5, v6, v7, or v8 with omitted external-import fields | This version | Restores; missing import fields default to non-imported rows. |
 | v3 | v5 with additive same-version fields, such as `trackedDates` / `notes` | Same-version pre-field v5 reader | May restore after the version gate; Moshi ignores unknown keys, so the additive data is not imported. |
+| v4 | v2 through v8 | This version | Restores as the same snapshot would from v3, once the recovery key, a passkey or a security key (or this phone's own key) has unlocked it. |
+| v4 | any | v1.4.2 or older | Rejected at `parseContainer`, which there knows no envelope above v3: "Selected file is not a compatible backup". |
+| v4, no keyring | any | This version | Rejected before any dialog: "Selected file is not a compatible backup". |
 | Any | v1 | This version | Rejected by `toValidatedSnapshot`'s floor check — `MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION = 2`. No migration path: the medicine-identity refactor removed the denormalized fields v1 carried. |
 | Future | any | This version | Rejected at `parseContainer` with `NewerBackupVersionException`: "Unable to restore, please try again". |
 | v3 | Future snapshot version | This version | Rejected right after decryption with `NewerBackupVersionException`: "Unable to restore, please try again". |

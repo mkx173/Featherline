@@ -192,8 +192,10 @@ See
 
 [`data/backup`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/backup)
 holds `BackupExportService`, `BackupRestoreService`, `BackupCrypto`,
-`BackupSnapshot`, and `BackupSnapshotJsonCodec` — the v3 compressed,
-password-encrypted backup format used for manual user-driven backups.
+`BackupSnapshot`, and `BackupSnapshotJsonCodec` — the compressed,
+encrypted backup format used for manual user-driven backups — plus the
+backup key: `BackupKeyStore`, `Keyring` (`KeyringCrypto`), `RecoveryKey`,
+`PasskeySlots` and `SecurityKeySlots`.
 Detailed in [backup-format.md](backup-format.md).
 
 [`data/importer`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/importer)
