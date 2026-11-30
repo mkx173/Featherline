@@ -62,6 +62,8 @@ class BackupCrypto internal constructor(
         require(keyringBytes.size <= MAX_KEYRING_JSON_BYTES) {
             "Keyring exceeds the maximum supported size."
         }
+        // The reader's own limit: a file it would refuse is never written.
+        requireSupportedUncompressedLength(plaintext.size.toLong())
         val nonce = ByteArray(NONCE_LENGTH_BYTES)
         SecureRandom().nextBytes(nonce)
 

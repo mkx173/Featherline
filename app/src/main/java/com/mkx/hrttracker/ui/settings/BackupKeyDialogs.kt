@@ -904,7 +904,7 @@ private fun BackupRestoreKeyDialog(
 /**
  * The recovery key input for unlock (C1). Not
  * masked, since typos have to be visible. The value is the bare symbols
- * ([RecoveryKey.symbols]); [RecoveryKeyVisualTransformation] shows the groups.
+ * ([RecoveryKey.fieldSymbols]); [RecoveryKeyVisualTransformation] shows the groups.
  * [trailingActions] sits before Paste (C1's Scan).
  */
 @Composable
@@ -919,7 +919,7 @@ internal fun RecoveryKeyField(
     val context = LocalContext.current
     OutlinedTextField(
         value = value,
-        onValueChange = { onValueChange(RecoveryKey.symbols(it)) },
+        onValueChange = { onValueChange(RecoveryKey.fieldSymbols(it)) },
         modifier = modifier
             .fillMaxWidth()
             .semantics { contentType = ContentType.Password },
@@ -952,7 +952,7 @@ internal fun RecoveryKeyField(
                             ?.takeIf { it.itemCount > 0 }
                             ?.getItemAt(0)
                             ?.coerceToText(context)
-                            ?.let { onValueChange(RecoveryKey.symbols(it.toString())) }
+                            ?.let { onValueChange(RecoveryKey.fieldSymbols(it)) }
                     },
                 ) {
                     Icon(

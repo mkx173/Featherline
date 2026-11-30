@@ -11,6 +11,7 @@ object RecoveryKey {
     private const val KEY_LENGTH_BYTES = 10
     private const val SYMBOL_COUNT = 16
     private const val GROUP_LENGTH = 4
+    private const val MAX_FIELD_INPUT_LENGTH = 64
 
     fun generate(secureRandom: SecureRandom = SecureRandom()): String {
         val bytes = ByteArray(KEY_LENGTH_BYTES)
@@ -42,6 +43,11 @@ object RecoveryKey {
         val symbols = symbols(input)
         return symbols.takeIf { it.length == SYMBOL_COUNT && it.all { symbol -> symbol in ALPHABET } }
     }
+
+    // What the recovery key field holds for [input]: the [symbols] of its
+    // start. A key with its dashes is 19 characters, so the rest of a long
+    // paste is never normalized or laid out.
+    fun fieldSymbols(input: CharSequence): String = symbols(input.take(MAX_FIELD_INPUT_LENGTH).toString())
 
     // [input] reduced to what [parse] validates, and what the recovery key
     // field holds while typing. NFKC folds full-width letters and digits from

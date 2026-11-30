@@ -85,4 +85,10 @@ class RecoveryKeyTest {
         assertEquals("K7QMU", RecoveryKey.symbols("k7qm-u"))
         assertEquals("K7QM!", RecoveryKey.symbols("k7qm !"))
     }
+
+    @Test
+    fun field_symbols_reads_only_the_start_of_a_long_paste() {
+        assertEquals("K7QM3XRT9F2BHW4D", RecoveryKey.fieldSymbols(" k7qm-3xrt-9f2b-hw4d\n"))
+        assertEquals(64, RecoveryKey.fieldSymbols("A".repeat(1_000_000)).length)
+    }
 }

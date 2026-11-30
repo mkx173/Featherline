@@ -213,7 +213,8 @@ The plaintext fed into AES-GCM is `gzip(json)`, not the JSON. The
 header's uncompressed-length field is the pre-gzip JSON byte count;
 gunzip refuses payloads that don't match or that exceed the
 [`MAX_BACKUP_JSON_BYTES = 128 MiB`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
-cap (decompression-bomb defence).
+cap (decompression-bomb defence). An export refuses a snapshot above
+the same cap, so it never writes a file no restore would take.
 
 ## Snapshot tree
 

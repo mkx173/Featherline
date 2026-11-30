@@ -44,7 +44,7 @@ One optional feature makes other software on the phone use the network: a **pass
 
 - To check that the app may use passkeys for `asterismlabs.io`, the system or the provider fetches `https://asterismlabs.io/.well-known/assetlinks.json`. The request carries no user data; the server sees the phone's IP address, as for any web request.
 - The provider stores the passkey and may sync it to the user's account with that provider, under the provider's own policy. The passkey record holds the site (`asterismlabs.io`), the name "Featherline backup" and a random user id; it holds no health data and no backup.
-- Whoever can use that passkey can open the user's backup files with it, since the passkey yields the secret that unwraps the backup key. Adding one from Settings shows a notice saying so first.
+- Whoever can use that passkey can open the user's backup files with it, since the passkey yields the secret that unwraps the backup key. The app says so before a passkey is added.
 
 A passkey is never created unless the user chooses to add one. Recovery keys and security keys (USB or NFC, talked to directly through [`SecurityKeySlots`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/SecurityKeySlots.kt)) involve no network at all.
 
