@@ -769,6 +769,13 @@ fun HazeModalBottomSheet(
         ) {
             val sheetWindowBackOwner = LocalView.current.findViewTreeNavigationEventDispatcherOwner()
             SideEffect { windowBackOwner = sheetWindowBackOwner }
+            // Opened from inside a dialog window (a full-screen page), the sheet's window takes
+            // that dialog's dim-behind from its theme, on top of the sheet's own scrim.
+            val sheetWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+            DisposableEffect(sheetWindow) {
+                sheetWindow?.clearFlags(FLAG_DIM_BEHIND)
+                onDispose { }
+            }
             HazeBottomSheetSurface(
                 sheetState = sheetState,
                 onDismissRequest = onDismissRequest,

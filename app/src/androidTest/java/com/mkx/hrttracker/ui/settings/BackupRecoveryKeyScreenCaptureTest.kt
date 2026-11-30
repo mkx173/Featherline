@@ -23,12 +23,13 @@ class BackupRecoveryKeyScreenCaptureTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun the_unlock_dialog_window_is_secure() {
+    fun the_unlock_page_window_is_secure() {
         composeRule.setContent {
             HrtTrackerTheme(dynamicColor = false) {
-                BackupUnlockDialog(
+                BackupUnlockPage(
                     displayName = "backup.hrtbackup",
                     state = BackupRestoreKeyUiState(isUnlocked = false, canAdopt = false),
+                    isRestoring = false,
                     onInputChange = {},
                     onUnlock = {},
                     onScan = {},
@@ -60,7 +61,8 @@ class BackupRecoveryKeyScreenCaptureTest {
                 .setCaptureActivity(RecoveryKeyScanActivity::class.java)
                 .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                 .setOrientationLocked(false)
-                .setBeepEnabled(false),
+                .setBeepEnabled(false)
+                .setPrompt("Scan\nhint"),
         )
 
         ActivityScenario.launch<RecoveryKeyScanActivity>(intent).use { scenario ->

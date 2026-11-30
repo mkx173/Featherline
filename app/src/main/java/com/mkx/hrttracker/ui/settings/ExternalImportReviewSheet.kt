@@ -2,17 +2,13 @@ package com.mkx.hrttracker.ui.settings
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.os.SystemClock
-import android.widget.Toast
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetState
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,30 +28,37 @@ import com.mkx.hrttracker.data.importer.ExternalImportWarningReason
 import com.mkx.hrttracker.data.importer.ExternalTrackerSourceApp
 import com.mkx.hrttracker.data.importer.skippedRows
 import com.mkx.hrttracker.ui.components.HrtSection
-import com.mkx.hrttracker.ui.components.SupportMessageListItem
-import com.mkx.hrttracker.ui.medication.MedicationEditorSheetScaffold
+import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Import's review: where the file is from and what it adds. Its Import spins
+ * and the sheet stays until the import is done; a failed import says so here.
+ */
 @Composable
 fun ExternalImportReviewSheet(
     preview: ExternalImportPreview,
     isImporting: Boolean,
-    sheetState: SheetState,
     onDismissRequest: () -> Unit,
     onImportClick: () -> Unit,
+    isFailed: Boolean = false,
 ) {
-    MedicationEditorSheetScaffold(
+    BackupConfirmSheet(
         title = stringResource(R.string.external_import_review_title),
-        sheetState = sheetState,
-        confirmButtonText = stringResource(R.string.external_import_confirm),
-        onDismissRequest = { if (!isImporting) onDismissRequest() },
-        onCloseClick = { if (!isImporting) onDismissRequest() },
-        fillAvailableHeight = false,
-        isSaving = isImporting,
+        subtitle = stringResource(R.string.external_import_source, preview.sourceAppLabel),
+        confirmLabel = stringResource(R.string.external_import_confirm),
+        isInProgress = isImporting,
         onConfirm = onImportClick,
+        onDismiss = onDismissRequest,
     ) {
         ExternalImportReviewSheetContent(preview = preview)
+        if (isFailed) {
+            Text(
+                text = stringResource(R.string.external_import_failed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
     }
 }
 
@@ -63,60 +66,29 @@ fun ExternalImportReviewSheet(
 private fun ExternalImportReviewSheetContent(preview: ExternalImportPreview) {
     val skippedWarnings = preview.warnings.skippedRows()
 
-    HrtSection(title = null) {
+    HrtSection(title = null, topPadding = false) {
         item {
-            SupportMessageListItem(
-                text = stringResource(R.string.external_import_detected_source),
-                supportingText = preview.sourceAppLabel,
-                painter = painterResource(R.drawable.ic_data_object),
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                leadingIconSize = 19.dp
-            )
-        }
-        item {
-            SupportMessageListItem(
-                text = stringResource(R.string.external_import_medication_label),
-                supportingText = externalImportRowSummary(
-                    newText = stringResource(
-                        R.string.external_import_summary_new,
-                        preview.medicationRowsToCreate,
-                    ),
-                    updatedText = stringResource(
-                        R.string.external_import_summary_updated,
-                        preview.medicationRowsToUpdate,
-                    ),
+            ExternalImportCountRow(
+                label = stringResource(R.string.external_import_medication_label),
+                value = externalImportRowSummary(
+                    newText = stringResource(R.string.external_import_summary_new, preview.medicationRowsToCreate),
+                    updatedText = stringResource(R.string.external_import_summary_updated, preview.medicationRowsToUpdate),
                     updatedCount = preview.medicationRowsToUpdate,
-                    existingText = stringResource(
-                        R.string.external_import_summary_existing,
-                        preview.medicationRowsUnchanged,
-                    ),
+                    existingText = stringResource(R.string.external_import_summary_existing, preview.medicationRowsUnchanged),
                     existingCount = preview.medicationRowsUnchanged,
                 ),
-                painter = painterResource(R.drawable.ic_medication),
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
             )
         }
         item {
-            SupportMessageListItem(
-                text = stringResource(R.string.external_import_lab_label),
-                supportingText = externalImportRowSummary(
-                    newText = stringResource(
-                        R.string.external_import_summary_new,
-                        preview.labRowsToCreate,
-                    ),
-                    updatedText = stringResource(
-                        R.string.external_import_summary_updated,
-                        preview.labRowsToUpdate,
-                    ),
+            ExternalImportCountRow(
+                label = stringResource(R.string.external_import_lab_label),
+                value = externalImportRowSummary(
+                    newText = stringResource(R.string.external_import_summary_new, preview.labRowsToCreate),
+                    updatedText = stringResource(R.string.external_import_summary_updated, preview.labRowsToUpdate),
                     updatedCount = preview.labRowsToUpdate,
-                    existingText = stringResource(
-                        R.string.external_import_summary_existing,
-                        preview.labRowsUnchanged,
-                    ),
+                    existingText = stringResource(R.string.external_import_summary_existing, preview.labRowsUnchanged),
                     existingCount = preview.labRowsUnchanged,
                 ),
-                painter = painterResource(R.drawable.ic_experiment),
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
             )
         }
         if (skippedWarnings.isNotEmpty()) {
@@ -128,55 +100,58 @@ private fun ExternalImportReviewSheetContent(preview: ExternalImportPreview) {
 }
 
 @Composable
-private fun ExternalImportSkippedRowsItem(skippedWarnings: List<ExternalImportWarning>) {
-    val context = LocalContext.current
-    val clipLabel = stringResource(R.string.external_import_skipped_rows_title)
-    val copiedMessage = stringResource(R.string.external_import_skipped_rows_copied)
-    val copyDescription = stringResource(R.string.external_import_skipped_rows_copy)
-    var lastCopiedAtMillis by remember { mutableLongStateOf(-EXTERNAL_IMPORT_COPY_THROTTLE_MS) }
-    var lastCopiedToast by remember { mutableStateOf<Toast?>(null) }
-
-    SupportMessageListItem(
-        text = pluralStringResource(
-            R.plurals.external_import_skipped_rows_count,
-            skippedWarnings.size,
-            skippedWarnings.size,
-        ),
-        painter = painterResource(R.drawable.ic_error_outline),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        onClick = {
-            // Throttle like the settings copy action: ignore rapid repeat taps and
-            // cancel the previous toast so confirmations don't queue up.
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastCopiedAtMillis >= EXTERNAL_IMPORT_COPY_THROTTLE_MS) {
-                context.getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(
-                        ClipData.newPlainText(
-                            clipLabel,
-                            externalImportSkippedRowsJson(skippedWarnings),
-                        ),
-                    )
-                lastCopiedAtMillis = now
-                lastCopiedToast?.cancel()
-                lastCopiedToast = Toast.makeText(
-                    context,
-                    copiedMessage,
-                    Toast.LENGTH_SHORT,
-                ).also { it.show() }
-            }
-        },
+private fun ExternalImportCountRow(label: String, value: String) {
+    PreferenceSegmentedListItem(
+        title = label,
         trailingContent = {
-            Icon(
-                painter = painterResource(R.drawable.ic_content_copy),
-                contentDescription = copyDescription,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+// Copy puts the skipped records' {id, reason} JSON on the clipboard; "copied"
+// shows in the row, as a snackbar would sit under the sheet.
+@Composable
+private fun ExternalImportSkippedRowsItem(skippedWarnings: List<ExternalImportWarning>) {
+    val context = LocalContext.current
+    val clipLabel = stringResource(R.string.external_import_skipped_rows_title)
+    var copied by remember { mutableStateOf(false) }
+
+    PreferenceSegmentedListItem(
+        title = pluralStringResource(
+            R.plurals.external_import_skipped_rows_count,
+            skippedWarnings.size,
+            skippedWarnings.size,
+        ),
+        supportingText = if (copied) stringResource(R.string.external_import_skipped_rows_copied) else null,
+        leadingContent = {
+            SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_error_outline), iconSize = 22.dp)
+        },
+        trailingContent = {
+            IconButton(
+                onClick = {
+                    context.getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(
+                            ClipData.newPlainText(clipLabel, externalImportSkippedRowsJson(skippedWarnings)),
+                        )
+                    copied = true
+                },
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_content_copy),
+                    contentDescription = stringResource(R.string.external_import_skipped_rows_copy),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        },
+    )
+}
+
 @Preview(
     name = "Review sheet · with skipped rows",
     showBackground = true,
@@ -189,14 +164,12 @@ private fun ExternalImportReviewSheetPreview() {
         ExternalImportReviewSheet(
             preview = externalImportSamplePreview(externalImportSampleWarnings()),
             isImporting = false,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             onDismissRequest = {},
             onImportClick = {},
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Preview(
     name = "Review sheet · no skipped rows",
     showBackground = true,
@@ -209,7 +182,6 @@ private fun ExternalImportReviewSheetNoSkippedPreview() {
         ExternalImportReviewSheet(
             preview = externalImportSamplePreview(warnings = emptyList()),
             isImporting = false,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             onDismissRequest = {},
             onImportClick = {},
         )
@@ -281,8 +253,6 @@ private fun externalImportSampleWarnings(): List<ExternalImportWarning> = listOf
         messageKey = ExternalImportWarningMessageKey.MEDICATION_DUPLICATE_ID,
     ),
 )
-
-private const val EXTERNAL_IMPORT_COPY_THROTTLE_MS = 2_000L
 
 private const val EXTERNAL_IMPORT_SUMMARY_SEPARATOR = " · "
 

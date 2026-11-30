@@ -85,6 +85,8 @@ class BackupSettingsViewModel @Inject constructor(
     private val isBackupExportInProgress = MutableStateFlow(false)
     private val isBackupRestoreInProgress = MutableStateFlow(false)
     private val isExternalImportInProgress = MutableStateFlow(false)
+    // The review sheet's Import failed: said on the sheet, which stays open.
+    private val isExternalImportFailed = MutableStateFlow(false)
     private val keySetup = MutableStateFlow<BackupKeySetupUiState?>(null)
     private val restoreKey = MutableStateFlow<BackupRestoreKeyUiState?>(null)
     private val encryptionKey = MutableStateFlow(BackupEncryptionKeyUiState())
@@ -99,12 +101,13 @@ class BackupSettingsViewModel @Inject constructor(
     // What E4's PIN step is for.
     private var securityKeyUse: SecurityKeyUse? = null
 
-    // E2 re-link: the new MK, held from the install until the last old
-    // passkey or security-key slot is linked or skipped, then zeroed by [endRelink].
+    // E2's new MK, held from the install while New key active can still keep
+    // an old passkey or security-key slot, then zeroed by [endRelink].
     @VisibleForTesting
     internal var relinkMasterKey: ByteArray? = null
         private set
-    private var relinkQueue: List<KeyringSlot> = emptyList()
+    // The old slot New key active's Keep is linking.
+    private var keepingSlot: KeyringSlot? = null
 
     // Flow C's MK, from this phone's store (C2 directly) or the file's
     // recovery slot (C1), with the recovery key typed at C1. Kept out of the
@@ -151,6 +154,7 @@ class BackupSettingsViewModel @Inject constructor(
         keySetup,
         restoreKey,
         encryptionKey,
+        isExternalImportFailed,
     ) { values ->
         BackupSettingsUiState(
             pendingPreparedBackupExport = values[0] as PendingPreparedBackupExport?,
@@ -162,6 +166,7 @@ class BackupSettingsViewModel @Inject constructor(
             keySetup = values[6] as BackupKeySetupUiState?,
             restoreKey = values[7] as BackupRestoreKeyUiState?,
             encryptionKey = values[8] as BackupEncryptionKeyUiState,
+            isExternalImportFailed = values[9] as Boolean,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -226,7 +231,18 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** Cancel or system back in key setup: nothing is written. */
+    /** X or Back on the recovery key: asks "Discard this key?" first. Not while I saved it runs. */
+    fun requestDiscardKeySetup() {
+        if (isBackupExportInProgress.value) return
+        keySetup.update { it?.copy(isDiscardShown = true) }
+    }
+
+    /** The discard sheet's Cancel: back to the key, unchanged. */
+    fun dismissDiscardKeySetup() {
+        keySetup.update { it?.copy(isDiscardShown = false) }
+    }
+
+    /** Discard: nothing is written. */
     fun cancelKeySetup() {
         if (isBackupExportInProgress.value) return
         endKeySetup()
@@ -297,16 +313,7 @@ class BackupSettingsViewModel @Inject constructor(
                         }
                         KeyAction.ADD_SECURITY_KEY -> R.string.settings_backup_add_security_key
                     },
-                    subtitleRes = when (action) {
-                        KeyAction.SHOW -> R.string.settings_backup_show_key_prompt_subtitle
-                        KeyAction.REPLACE -> R.string.settings_backup_replace_key_prompt_subtitle
-                        KeyAction.REMOVE_SLOT -> if (pendingRemoveSlot?.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) {
-                            R.string.settings_backup_remove_security_key_prompt_subtitle
-                        } else {
-                            R.string.settings_backup_remove_passkey_prompt_subtitle
-                        }
-                        KeyAction.ADD_SECURITY_KEY -> R.string.settings_backup_add_security_key_prompt_subtitle
-                    },
+                    subtitleRes = R.string.settings_backup_verify_prompt_subtitle,
                 ),
             )
         }
@@ -373,12 +380,14 @@ class BackupSettingsViewModel @Inject constructor(
 
     /**
      * Flow A's offer, Add passkey: adds a passkey slot as E3 does, then the
-     * export (Flow B). A failure only toasts: the key is already installed.
+     * export (Flow B). A failure stays on the offer with its message, for
+     * another try or Not now: the key is already installed. A cancelled
+     * passkey sheet goes on to the export, as Not now.
      */
     suspend fun acceptPasskeyOffer(activity: Activity) {
         val state = encryptionKey.value
         if (!state.isPasskeyOfferShown || state.isPasskeyInProgress) return
-        encryptionKey.update { it.copy(isPasskeyInProgress = true) }
+        encryptionKey.update { it.copy(isPasskeyInProgress = true, passkeyOfferMessageRes = null) }
         val messageRes = try {
             addPasskeySlot(activity)
             null
@@ -389,9 +398,11 @@ class BackupSettingsViewModel @Inject constructor(
         } catch (error: Exception) {
             slotErrorMessageRes(error)
         }
-        encryptionKey.update {
-            it.copy(isPasskeyOfferShown = false, isPasskeyInProgress = false, messageRes = messageRes)
+        if (messageRes != null) {
+            encryptionKey.update { it.copy(isPasskeyInProgress = false, passkeyOfferMessageRes = messageRes) }
+            return
         }
+        encryptionKey.update { it.copy(isPasskeyOfferShown = false, isPasskeyInProgress = false) }
         onBackupToFileClick()
     }
 
@@ -399,7 +410,7 @@ class BackupSettingsViewModel @Inject constructor(
     fun declinePasskeyOffer() {
         val state = encryptionKey.value
         if (!state.isPasskeyOfferShown || state.isPasskeyInProgress) return
-        encryptionKey.update { it.copy(isPasskeyOfferShown = false) }
+        encryptionKey.update { it.copy(isPasskeyOfferShown = false, passkeyOfferMessageRes = null) }
         onBackupToFileClick()
     }
 
@@ -475,7 +486,14 @@ class BackupSettingsViewModel @Inject constructor(
         securityKeyJob = null
         securityKeyUse = null
         restoreKey.update { it?.copy(isUnlocking = false) }
-        encryptionKey.update { it.copy(securityKeyPrompt = null, isPasskeyInProgress = false) }
+        keepingSlot = null
+        encryptionKey.update {
+            it.copy(
+                securityKeyPrompt = null,
+                isPasskeyInProgress = false,
+                newKeyActive = it.newKeyActive?.copy(keepingId = null),
+            )
+        }
     }
 
     // E4 after the PIN, then the slot is appended.
@@ -613,21 +631,28 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** E2 re-link: wraps the new MK under the current old passkey or security-key slot. */
-    fun linkSlot(activity: Activity) {
-        val slot = encryptionKey.value.relinkSlot ?: return
-        if (relinkMasterKey == null || encryptionKey.value.isPasskeyInProgress) return
+    /**
+     * New key active, Keep: wraps the new MK under this old passkey or
+     * security-key slot, as Link did. The row shows its work; the rest of
+     * the page waits for it.
+     */
+    fun keepSlot(activity: Activity, slot: KeyringSlot) {
+        val state = encryptionKey.value.newKeyActive ?: return
+        if (relinkMasterKey == null || state.keepingId != null || slot.id in state.keptIds) return
+        if (state.slots.none { it.id == slot.id }) return
+        keepingSlot = slot
+        updateNewKeyActive { it.copy(keepingId = slot.id, failedId = null, failedMessageRes = null) }
         if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) {
             showSecurityKeyPin(SecurityKeyUse.RELINK)
         } else {
-            relink { mk -> passkeySlots.rewrap(activity, slot, mk) }
+            relink(slot) { mk -> passkeySlots.rewrap(activity, slot, mk) }
         }
     }
 
     private fun linkSecurityKey(activity: Activity, pin: CharArray) {
-        val slot = encryptionKey.value.relinkSlot
+        val slot = keepingSlot
         securityKeyJob = slot?.let {
-            relink { mk ->
+            relink(slot) { mk ->
                 withSecurityKeyPrompt(SecurityKeyUse.RELINK, pin) { securityKeySlots.rewrap(activity, slot, mk, pin) }
             }
         }
@@ -637,53 +662,82 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    private fun relink(rewrap: suspend (ByteArray) -> KeyringSlot): Job? {
+    private fun relink(slot: KeyringSlot, rewrap: suspend (ByteArray) -> KeyringSlot): Job? {
         val mk = relinkMasterKey ?: return null
-        encryptionKey.update { it.copy(isPasskeyInProgress = true) }
         return viewModelScope.launch {
             try {
                 val newSlot = rewrap(mk)
-                val keyring = keyringCrypto.decode(checkNotNull(backupKeyStore.keyringJson()))
-                backupKeyStore.replaceKeyring(keyringCrypto.encode(keyring.copy(slots = keyring.slots + newSlot)))
-                encryptionKey.update { it.copy(isPasskeyInProgress = false) }
-                nextRelink()
+                // The key was touched or the passkey used: the slot goes in whatever happens to the screen.
+                withContext(NonCancellable) {
+                    val keyring = keyringCrypto.decode(checkNotNull(backupKeyStore.keyringJson()))
+                    backupKeyStore.replaceKeyring(keyringCrypto.encode(keyring.copy(slots = keyring.slots + newSlot)))
+                }
+                updateNewKeyActive { it.copy(keepingId = null, keptIds = it.keptIds + slot.id) }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: SecurityKeyWrongPinException) {
-                // The PIN step is back; the dialog stays under it.
+                // The PIN step is back; the row stays at work under it.
             } catch (error: Exception) {
-                // The dialog stays: try again or Skip.
-                endPasskeyAction(
-                    slotErrorMessageRes(
-                        error,
-                        isSecurityKey = encryptionKey.value.relinkSlot?.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY,
-                    )
+                // The row's Keep is back, with the message in its place; a cancel says nothing.
+                val messageRes = slotErrorMessageRes(
+                    error,
+                    isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY,
                 )
+                updateNewKeyActive {
+                    it.copy(
+                        keepingId = null,
+                        failedId = messageRes?.let { slot.id },
+                        failedMessageRes = messageRes,
+                    )
+                }
+            } finally {
+                if (encryptionKey.value.newKeyActive?.keepingId == null) keepingSlot = null
             }
         }
     }
 
-    /** E2 re-link Skip: the old slot is left out of the new keyring. */
-    fun skipSlotLink() {
-        if (encryptionKey.value.isPasskeyInProgress) return
-        nextRelink()
+    /**
+     * New key active's Done, Back up now or Back. With a key not kept, asks
+     * "Remove N keys?" first; otherwise leaves, then backs up if asked.
+     */
+    fun leaveNewKeyActive(backUpNow: Boolean) {
+        val state = encryptionKey.value.newKeyActive ?: return
+        if (state.keepingId != null) return
+        if (state.unkept.isEmpty()) {
+            finishNewKeyActive(backUpNow)
+        } else {
+            updateNewKeyActive { it.copy(leave = if (backUpNow) NewKeyActiveLeave.BACK_UP_NOW else NewKeyActiveLeave.DONE) }
+        }
     }
 
-    private fun nextRelink() {
-        val next = relinkQueue.firstOrNull()
-        relinkQueue = relinkQueue.drop(1)
-        if (next == null) {
-            endRelink()
-            encryptionKey.update { it.copy(relinkSlot = null, isNewKeyActive = true) }
-        } else {
-            encryptionKey.update { it.copy(relinkSlot = next) }
-        }
+    /** "Remove N keys?" Cancel: back to the page. */
+    fun dismissLeaveNewKeyActive() {
+        updateNewKeyActive { it.copy(leave = null) }
+    }
+
+    /**
+     * "Remove N keys?" Remove: the keys not kept were never written to the
+     * new keyring, so leaving drops them; then what was tapped.
+     */
+    fun confirmLeaveNewKeyActive() {
+        val leave = encryptionKey.value.newKeyActive?.leave ?: return
+        finishNewKeyActive(backUpNow = leave == NewKeyActiveLeave.BACK_UP_NOW)
+    }
+
+    private fun finishNewKeyActive(backUpNow: Boolean) {
+        endRelink()
+        encryptionKey.update { it.copy(newKeyActive = null) }
+        if (backUpNow) onBackupToFileClick()
+    }
+
+    private fun updateNewKeyActive(transform: (NewKeyActiveUiState) -> NewKeyActiveUiState) {
+        encryptionKey.update { state -> state.copy(newKeyActive = state.newKeyActive?.let(transform)) }
     }
 
     private fun endRelink() {
         relinkMasterKey?.fill(0)
         relinkMasterKey = null
-        relinkQueue = emptyList()
+        keepingSlot = null
     }
 
     private fun endPasskeyAction(@StringRes messageRes: Int?) {
@@ -714,8 +768,9 @@ class BackupSettingsViewModel @Inject constructor(
 
     /**
      * E2's I saved it: installs the new key over the old one. No export; the
-     * "New key active" dialog offers one. Runs in viewModelScope so a
-     * recreate mid-install still reaches that dialog.
+     * "New key active" page offers one, and to keep each old passkey or
+     * security key. Runs in viewModelScope so a recreate mid-install still
+     * reaches that page.
      */
     fun confirmReplaceKey() {
         if (isBackupExportInProgress.value) return
@@ -724,7 +779,7 @@ class BackupSettingsViewModel @Inject constructor(
         setBackupExportInProgress(true)
         viewModelScope.launch {
             try {
-                // The old passkey and security-key slots, offered for re-link
+                // The old passkey and security-key slots, offered to keep
                 // once the new key is in. Security keys only where one can
                 // talk to this phone; elsewhere their slots are dropped.
                 val canUseSecurityKeys = securityKeySlots.isAvailable()
@@ -738,7 +793,7 @@ class BackupSettingsViewModel @Inject constructor(
                         }
                     }
                 } catch (_: BackupKeyUnreadableException) {
-                    // The old key is lost for good; there is nothing to re-link.
+                    // The old key is lost for good; there is nothing to keep.
                     null
                 }.orEmpty()
                 val keyringJson = withContext(Dispatchers.Default) {
@@ -751,8 +806,7 @@ class BackupSettingsViewModel @Inject constructor(
                 backupKeyStore.install(mk, setup.recoveryKey, keyringJson)
                 endRelink()
                 relinkMasterKey = mk.copyOf()
-                relinkQueue = oldSlots
-                nextRelink()
+                encryptionKey.update { it.copy(newKeyActive = NewKeyActiveUiState(slots = oldSlots)) }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -762,10 +816,6 @@ class BackupSettingsViewModel @Inject constructor(
                 setBackupExportInProgress(false)
             }
         }
-    }
-
-    fun dismissNewKeyActive() {
-        encryptionKey.update { it.copy(isNewKeyActive = false) }
     }
 
     fun consumeEncryptionKeyMessage() {
@@ -901,6 +951,8 @@ class BackupSettingsViewModel @Inject constructor(
         // v4 still at C1, or v2/v3 without its password.
         if (keyringJson != null && mk == null) return
         if (keyringJson == null && password == null) return
+        if (request.isWrongPassword) pendingRestoreRequest.value = request.withWrongPassword(false)
+        var wrongPassword = false
         // Flip the in-progress flag *synchronously* before launching so
         // a second click that lands before the coroutine runs sees it
         // and short-circuits at the guard above.
@@ -946,11 +998,22 @@ class BackupSettingsViewModel @Inject constructor(
                 ensureActive()
                 restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
             } catch (error: Exception) {
-                restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
+                // A password that doesn't open a v2/v3 file: nothing was written, so the file is
+                // kept for another try and the page shows the error under its field.
+                if (keyringJson == null && error is BackupDecryptionException) {
+                    wrongPassword = true
+                } else {
+                    restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
+                }
             } finally {
-                ownedBytes.fill(0)
-                setBackupRestoreInProgress(false)
-                clearPendingRestoreRequest()
+                if (wrongPassword) {
+                    pendingRestoreRequest.update { it?.withWrongPassword(true) }
+                    setBackupRestoreInProgress(false)
+                } else {
+                    ownedBytes.fill(0)
+                    setBackupRestoreInProgress(false)
+                    clearPendingRestoreRequest()
+                }
             }
         }
     }
@@ -1014,6 +1077,7 @@ class BackupSettingsViewModel @Inject constructor(
         if (isExternalImportInProgress.value) return
         val preview = pendingExternalImportPreview.value ?: return
         setExternalImportInProgress(true)
+        isExternalImportFailed.value = false
         viewModelScope.launch {
             try {
                 val result = externalImportService.commit(preview)
@@ -1021,8 +1085,8 @@ class BackupSettingsViewModel @Inject constructor(
                 externalImportEventsInternal.tryEmit(ExternalImportEvent.Success(result))
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Exception) {
-                externalImportEventsInternal.tryEmit(ExternalImportEvent.Failure(error))
+            } catch (_: Exception) {
+                isExternalImportFailed.value = true
             } finally {
                 setExternalImportInProgress(false)
             }
@@ -1031,6 +1095,7 @@ class BackupSettingsViewModel @Inject constructor(
 
     fun clearPendingExternalImportPreview() {
         pendingExternalImportPreview.value = null
+        isExternalImportFailed.value = false
     }
 
     /**
@@ -1067,6 +1132,8 @@ class BackupSettingsViewModel @Inject constructor(
             }
             restoreKeyState = BackupRestoreKeyUiState(
                 isUnlocked = mk != null,
+                // This phone's own key opens it: the confirm comes straight over the main page.
+                needsUnlock = mk == null,
                 canAdopt = !hasKey,
                 passkeySlots = keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY },
                 // Hidden where no key can talk to this phone; the recovery key still opens it.
@@ -1088,6 +1155,29 @@ class BackupSettingsViewModel @Inject constructor(
             keyringJson = keyringJson,
         )
         previous?.encryptedBytes?.fill(0)
+    }
+
+    /**
+     * The restore confirm's Cancel or Back. Over Unlock, back to it with what
+     * was typed still there; the held MK is zeroed, so Unlock asks again.
+     * Opened by this phone's own key, the file is dropped. Not while restoring.
+     */
+    fun dismissRestoreConfirm() {
+        if (isBackupRestoreInProgress.value) return
+        val state = restoreKey.value ?: return
+        if (!state.needsUnlock) {
+            clearPendingRestoreRequest()
+            return
+        }
+        restoreMasterKey?.fill(0)
+        restoreMasterKey = null
+        restoreRecoveryKey = null
+        restoreKey.value = state.copy(isUnlocked = false, adopt = true)
+    }
+
+    /** The older-backup password was edited: its wrong-password line goes. */
+    fun onRestorePasswordEdited() {
+        pendingRestoreRequest.update { if (it?.isWrongPassword == true) it.withWrongPassword(false) else it }
     }
 
     fun clearPendingRestoreRequest() {
@@ -1121,7 +1211,7 @@ class BackupSettingsViewModel @Inject constructor(
         val state = restoreKey.value ?: return
         if (state.isUnlocked || state.isUnlocking) return
         val recoveryKey = RecoveryKey.parse(state.input) ?: return
-        restoreKey.value = state.copy(isUnlocking = true, isWrongKey = false, isNotAKey = false)
+        restoreKey.value = state.copy(isUnlocking = true, isWrongKey = false, isNotAKey = false, keyErrorRes = null)
         viewModelScope.launch {
             var mk: ByteArray? = null
             try {
@@ -1194,7 +1284,7 @@ class BackupSettingsViewModel @Inject constructor(
         val state = restoreKey.value ?: return null
         val slots = slotsOf(state)
         if (state.isUnlocked || state.isUnlocking || slots.isEmpty()) return null
-        restoreKey.value = state.copy(isUnlocking = true, isWrongKey = false, isNotAKey = false)
+        restoreKey.value = state.copy(isUnlocking = true, isWrongKey = false, isNotAKey = false, keyErrorRes = null)
         return viewModelScope.launch {
             var mk: ByteArray? = null
             try {
@@ -1210,14 +1300,13 @@ class BackupSettingsViewModel @Inject constructor(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                // C1 stays with the field: the recovery key still works. A
-                // wrong PIN has already brought E4's PIN step back.
+                // C1 stays with the field: the recovery key still works. Its
+                // message shows on the page. A wrong PIN has already brought
+                // E4's PIN step back.
                 if (pendingRestoreRequest.value === request) {
-                    restoreKey.update { it?.copy(isUnlocking = false) }
-                    if (error !is SecurityKeyWrongPinException) {
-                        val isSecurityKey = slots.first().type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
-                        encryptionKey.update { it.copy(messageRes = slotErrorMessageRes(error, isSecurityKey)) }
-                    }
+                    val isSecurityKey = slots.first().type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
+                    val messageRes = if (error is SecurityKeyWrongPinException) null else slotErrorMessageRes(error, isSecurityKey)
+                    restoreKey.update { it?.copy(isUnlocking = false, keyErrorRes = messageRes) }
                 }
             } finally {
                 mk?.fill(0)
@@ -1302,6 +1391,7 @@ data class BackupSettingsUiState(
     // Flow C, for a v4 file in [pendingRestoreRequest]; null for v2/v3.
     val restoreKey: BackupRestoreKeyUiState? = null,
     val encryptionKey: BackupEncryptionKeyUiState = BackupEncryptionKeyUiState(),
+    val isExternalImportFailed: Boolean = false,
 )
 
 // The Encryption key group (E1, E2).
@@ -1309,25 +1399,43 @@ data class BackupEncryptionKeyUiState(
     val pendingPrompt: AuthenticationPromptRequest? = null,
     // E1 Show: the recovery key on screen.
     val shownRecoveryKey: String? = null,
-    // E2 done: "New key active".
-    val isNewKeyActive: Boolean = false,
+    // E2 done: the "New key active" page.
+    val newKeyActive: NewKeyActiveUiState? = null,
     // E3 Add: "Anyone who can sign in…".
     val isAddPasskeyNoticeShown: Boolean = false,
     // Flow A, after the install: Add a passkey? (Not now / Add passkey).
     val isPasskeyOfferShown: Boolean = false,
+    // The offer's Add passkey failed: said on the offer, which stays.
+    @param:StringRes val passkeyOfferMessageRes: Int? = null,
     // E3 Remove, after the credential: the confirm for this slot.
     val removeSlot: KeyringSlot? = null,
-    // E2 re-link: the old passkey or security-key slot being offered (Link / Skip).
-    val relinkSlot: KeyringSlot? = null,
     // E3 Add or C1: "Passkey" / "Security key".
     val isKeyChoiceShown: Boolean = false,
     // E4, the security key sheet.
     val securityKeyPrompt: SecurityKeyPromptUiState? = null,
     // A Credential Manager or security-key call, or a keyring write, is running.
     val isPasskeyInProgress: Boolean = false,
-    // A one-shot toast.
+    // A one-shot message for the page's snackbar.
     @param:StringRes val messageRes: Int? = null,
 )
+
+// E2 done: the old passkey and security-key slots, each kept (re-wrapped
+// under the new key) or left out of the new keyring.
+data class NewKeyActiveUiState(
+    val slots: List<KeyringSlot>,
+    val keptIds: Set<String> = emptySet(),
+    // The slot Keep is linking; every other button waits.
+    val keepingId: String? = null,
+    // The last Keep that failed, and why; shown in its row.
+    val failedId: String? = null,
+    @param:StringRes val failedMessageRes: Int? = null,
+    // Done, Back up now or Back with keys not kept: "Remove N keys?".
+    val leave: NewKeyActiveLeave? = null,
+) {
+    val unkept: List<KeyringSlot> get() = slots.filterNot { it.id in keptIds }
+}
+
+enum class NewKeyActiveLeave { DONE, BACK_UP_NOW }
 
 data class SecurityKeyPromptUiState(
     // E4's first step (Add, C1, re-link): the key's PIN; then the status line.
@@ -1343,6 +1451,8 @@ private enum class SecurityKeyUse { ADD, UNLOCK, RELINK }
 data class BackupRestoreKeyUiState(
     // False: C1 (unlock). True: C2 (confirm), with the MK held.
     val isUnlocked: Boolean,
+    // C2 over C1, so its Cancel goes back to C1; false when this phone's key opened the file.
+    val needsUnlock: Boolean = true,
     // A No-key phone: C2 offers to keep the file's recovery key.
     val canAdopt: Boolean,
     val adopt: Boolean = true,
@@ -1351,6 +1461,8 @@ data class BackupRestoreKeyUiState(
     // A scanned code that isn't a recovery key; cleared like [isWrongKey].
     val isNotAKey: Boolean = false,
     val isUnlocking: Boolean = false,
+    // Use passkey or security key failed: said on C1, under that button.
+    @param:StringRes val keyErrorRes: Int? = null,
     // The file's passkey slots: C1 offers Use passkey when there are any.
     val passkeySlots: List<KeyringSlot> = emptyList(),
     // Its security-key slots, empty on a phone with neither NFC nor USB host.
@@ -1361,6 +1473,8 @@ data class BackupKeySetupUiState(
     val recoveryKey: String,
     // E2 Replace rather than Flow A: no export follows.
     val isReplace: Boolean = false,
+    // X or Back before I saved it: "Discard this key?".
+    val isDiscardShown: Boolean = false,
 )
 
 data class PendingPreparedBackupExport(
@@ -1426,7 +1540,12 @@ class PendingBackupRestoreRequest(
     val encryptedBytes: ByteArray,
     // A v4 file's keyring, verbatim as peeked; null for v2/v3.
     val keyringJson: String? = null,
-)
+    // A v2/v3 file its password didn't open: the page says so, with what was typed still there.
+    val isWrongPassword: Boolean = false,
+) {
+    fun withWrongPassword(wrong: Boolean) =
+        PendingBackupRestoreRequest(uri, displayName, encryptedBytes, keyringJson, wrong)
+}
 
 private fun readBoundedExternalImportBytes(inputStream: InputStream): ByteArray {
     val buffer = ByteArrayOutputStream()

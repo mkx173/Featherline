@@ -1,6 +1,5 @@
 package com.mkx.hrttracker.ui.settings
 
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Column
@@ -27,10 +26,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
@@ -40,6 +37,7 @@ import com.mkx.hrttracker.data.backup.KeyringSlot
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
@@ -51,6 +49,8 @@ import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 @Composable
 fun BackupKeysScreen(
     onNavigateBack: () -> Unit,
+    // Posts a message to the app's snackbar.
+    onMessage: (String) -> Unit,
     viewModel: BackupSettingsViewModel,
     modifier: Modifier = Modifier,
 ) {
@@ -67,7 +67,7 @@ fun BackupKeysScreen(
     val messageRes = encryptionKey.messageRes
     LaunchedEffect(messageRes) {
         messageRes ?: return@LaunchedEffect
-        Toast.makeText(latestContext, latestContext.getString(messageRes), Toast.LENGTH_LONG).show()
+        onMessage(latestContext.getString(messageRes))
         viewModel.consumeEncryptionKeyMessage()
     }
     BackupKeyCredentialPromptEffect(
@@ -91,6 +91,7 @@ fun BackupKeysScreen(
     if (encryptionKey.isKeyChoiceShown) {
         BackupKeyChoiceSheet(
             title = stringResource(R.string.settings_backup_add_passkey_or_security_key),
+            securityKeyDetail = stringResource(R.string.settings_backup_choice_security_key_detail_with_pin),
             onPasskey = viewModel::onAddPasskeyClick,
             onSecurityKey = { viewModel.onAddSecurityKeyClick() },
             onDismiss = viewModel::dismissKeyChoice,
@@ -106,14 +107,14 @@ fun BackupKeysScreen(
     }
 
     if (encryptionKey.isAddPasskeyNoticeShown) {
-        BackupAddPasskeyNoticeDialog(
+        BackupAddPasskeyNoticeSheet(
             onContinue = { viewModel.confirmAddPasskey(activity) },
             onCancel = viewModel::dismissAddPasskeyNotice,
         )
     }
     encryptionKey.removeSlot?.let { slot ->
-        BackupRemoveSlotDialog(
-            isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY,
+        BackupRemoveSlotSheet(
+            slot = slot,
             onRemove = viewModel::confirmRemoveSlot,
             onCancel = viewModel::dismissRemoveSlot,
         )
@@ -136,7 +137,6 @@ private fun BackupKeysScreenContent(
         scrollState = scrollState,
         state = rememberTopAppBarState()
     )
-    val textPadding = Modifier.padding(horizontal = dimensionResource(R.dimen.padding_medium))
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -161,17 +161,11 @@ private fun BackupKeysScreenContent(
                     .verticalScroll(scrollState)
                     .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
             ) {
-                Text(
-                    text = stringResource(R.string.settings_backup_passkeys_intro),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = textPadding.padding(bottom = 10.dp),
-                )
                 HrtSection(title = null, topPadding = false) {
                     slots.forEach { slot ->
                         val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
                         item {
-                            SettingsSegmentedListItem(
+                            PreferenceSegmentedListItem(
                                 title = stringResource(
                                     if (isSecurityKey) R.string.settings_backup_security_key else R.string.settings_backup_passkey
                                 ),
@@ -179,7 +173,6 @@ private fun BackupKeysScreenContent(
                                     R.string.settings_backup_passkey_added,
                                     backupKeyDateLabel(slot.createdAt),
                                 ),
-                                onClick = { if (!isInProgress) onRemoveSlotClick(slot) },
                                 leadingContent = {
                                     SettingsLeadingIconSlot(
                                         icon = if (isSecurityKey) Icons.Outlined.Key else Icons.Outlined.Fingerprint
@@ -212,26 +205,12 @@ private fun BackupKeysScreenContent(
                             ),
                             enabled = !isInProgress,
                             onClick = onAddClick,
+                            titleColor = MaterialTheme.colorScheme.primary,
                             leadingContent = {
-                                SettingsLeadingIconSlot(icon = Icons.Rounded.Add)
+                                SettingsLeadingIconSlot(icon = Icons.Rounded.Add, tint = MaterialTheme.colorScheme.primary)
                             },
                         )
                     }
-                }
-                Text(
-                    text = stringResource(R.string.settings_backup_passkeys_footer),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = textPadding.padding(top = 10.dp),
-                )
-                // Hidden with the option on a phone with neither NFC nor USB host.
-                if (addKeyChoice != AddKeyChoice.PASSKEY) {
-                    Text(
-                        text = stringResource(R.string.settings_backup_security_keys_footer),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = textPadding.padding(top = 10.dp),
-                    )
                 }
             }
         }

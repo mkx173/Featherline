@@ -1,7 +1,5 @@
 package com.mkx.hrttracker.ui.settings
 
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -25,7 +23,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-@OptIn(ExperimentalMaterial3Api::class)
 class BackupSettingsScreenExternalImportTest {
     @get:Rule
     val composeRule = createComposeRule()
@@ -68,7 +65,6 @@ class BackupSettingsScreenExternalImportTest {
                 ExternalImportReviewSheet(
                     preview = preview,
                     isImporting = false,
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                     onDismissRequest = {},
                     onImportClick = {},
                 )
@@ -77,7 +73,7 @@ class BackupSettingsScreenExternalImportTest {
 
         composeRule.onNodeWithText(context.getString(R.string.external_import_review_title))
             .assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.external_import_detected_source, "NoMTF"))
+        composeRule.onNodeWithText(context.getString(R.string.external_import_source, "NoMTF"))
             .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.external_import_medication_label))
             .assertIsDisplayed()
@@ -128,14 +124,13 @@ class BackupSettingsScreenExternalImportTest {
                 ExternalImportReviewSheet(
                     preview = preview,
                     isImporting = false,
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                     onDismissRequest = {},
                     onImportClick = {},
                 )
             }
         }
 
-        // The skipped count is shown inline, and the copy action is reachable...
+        // The skipped count is shown inline, and the copy action is reachable, saying so in its row...
         composeRule
             .onNodeWithText(
                 context.resources.getQuantityString(
@@ -153,6 +148,7 @@ class BackupSettingsScreenExternalImportTest {
             )
             .assertIsDisplayed()
             .performClick()
+        composeRule.onNodeWithText(context.getString(R.string.external_import_skipped_rows_copied)).assertIsDisplayed()
         // ...but the raw warning message is never rendered in the sheet (only the JSON,
         // copied to the clipboard, carries it). Serialization itself is unit-tested.
         composeRule.onAllNodesWithText("RAW WARNING SHOULD NOT RENDER").assertCountEquals(0)

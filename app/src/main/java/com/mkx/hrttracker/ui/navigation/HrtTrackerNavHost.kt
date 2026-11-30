@@ -808,6 +808,23 @@ fun HrtTrackerNavHost(
         }
     }
 
+    // The smallest way for a page to post to this host: the message, resolved by the page in the
+    // current language, shown for HrtSnackbar's countdown. In this scope, so it outlives the page.
+    val showAppMessage: (String) -> Unit = { message ->
+        snackbarScope.launch {
+            snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Indefinite)
+        }
+    }
+    // Such a message ends when a sheet, page or mutation starts over it: under that window's
+    // scrim it can't be read, and it would come back after. The stock snackbars, with their
+    // action or dismiss button, are left as they were.
+    LaunchedEffect(navigationLock.isLocked) {
+        if (!navigationLock.isLocked) return@LaunchedEffect
+        snackbarHostState.currentSnackbarData
+            ?.takeIf { it.visuals.actionLabel == null && !it.visuals.withDismissAction }
+            ?.dismiss()
+    }
+
     LaunchedEffect(pendingNudge) {
         val medicine = pendingNudge ?: return@LaunchedEffect
         val displayName = medicineDisplayName(medicine, snackbarContext)
@@ -1495,6 +1512,7 @@ fun HrtTrackerNavHost(
                                     Screen.SettingsBackupKeys.createRoute(Screen.Settings.route)
                                 )
                             },
+                            onMessage = showAppMessage,
                             viewModel = hiltViewModel(settingsEntry),
                         )
                     }
@@ -1517,6 +1535,7 @@ fun HrtTrackerNavHost(
                         BackupKeysScreen(
                             modifier = modifier,
                             onNavigateBack = { navController.popBackStackSafely() },
+                            onMessage = showAppMessage,
                             viewModel = hiltViewModel(settingsEntry),
                         )
                     }
