@@ -65,7 +65,10 @@ class PasskeySlots @Inject constructor(
         // Credential Manager has no passkeys below Android 9.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw PasskeyProviderUnavailableException(null)
         val random = SecureRandom()
-        val prfSalt = sharedPrfSalt?.let(Base64.getDecoder()::decode)
+        // An adopted keyring's salt that isn't one this build would write is not shared.
+        val prfSalt = sharedPrfSalt
+            ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
+            ?.takeIf { it.size == PRF_SALT_LENGTH_BYTES }
             ?: ByteArray(PRF_SALT_LENGTH_BYTES).also(random::nextBytes)
         val createJson = JSONObject()
             .put("rp", JSONObject().put("id", RP_ID).put("name", RP_NAME))

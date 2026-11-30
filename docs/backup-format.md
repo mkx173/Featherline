@@ -140,14 +140,19 @@ one way of unlocking it. The phone keeps its copy in
   ([`RecoveryKey.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/RecoveryKey.kt));
   it goes through Argon2id exactly as a v3 password does.
 - A **passkey** slot wraps MK with AES-256-GCM under the passkey's
-  32-byte WebAuthn PRF output for `prfSalt`, with the slot id as AAD.
+  32-byte WebAuthn PRF output for `prfSalt` (the request's
+  `prf.eval.first`), with the slot id's UTF-8 bytes as AAD.
   A keyring's passkey slots share one `prfSalt`, so one Credential
   Manager request offers all of them; each passkey's output still
   differs.
 - A **security key** slot does the same under the key's CTAP2
-  hmac-secret output for `hmacSalt`, always with the key's PIN.
-- `recoveryKeyWrapped` is the recovery key itself under
-  `HMAC-SHA256(MK, "featherline-recovery-wrap-v1")`, so a phone that
+  hmac-secret output, always with the key's PIN. `hmacSalt` is a
+  WebAuthn PRF input, not the salt sent to the key: the key gets
+  `SHA-256("WebAuthn PRF" || 0x00 || hmacSalt)`, so the same slot
+  opens through any WebAuthn PRF client.
+- `recoveryKeyWrapped` is the recovery key's 16 characters under
+  AES-256-GCM, keyed by `HMAC-SHA256(MK, "featherline-recovery-wrap-v1")`
+  with the UTF-8 bytes of `recoveryKeyWrapped` as AAD, so a phone that
   unlocked with a passkey or security key can still show it.
 
 Slots are picked by `type` and unknown fields are skipped, so a

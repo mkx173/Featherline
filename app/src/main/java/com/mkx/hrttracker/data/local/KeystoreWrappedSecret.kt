@@ -1,7 +1,6 @@
 package com.mkx.hrttracker.data.local
 
 import android.content.Context
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -39,9 +38,10 @@ interface WrappedSecret {
  * authentication). Several instances may share one alias.
  *
  * [replacesUnrecoverableKey]: a Keystore key that can't be loaded
- * ([UnrecoverableKeyException]) counts as lost, and [write] makes a new one
- * under the alias. For a secret the app can make again (the backup key);
- * without it the failure stays untyped and nothing is replaced.
+ * ([UnrecoverableKeyException]) while the Keystore itself works counts as
+ * lost, and [write] makes a new one under the alias. For a secret the app can
+ * make again (the backup key); without it the failure stays untyped and
+ * nothing is replaced.
  */
 class KeystoreWrappedSecret(
     private val context: Context,
@@ -71,9 +71,6 @@ class KeystoreWrappedSecret(
         } catch (e: IllegalArgumentException) {
             // Base64.decode: the stored value isn't Base64.
             throw WrappedSecretLostException("The stored $blobPrefKey is damaged.", e)
-        } catch (e: UnrecoverableKeyException) {
-            if (!isLostKey(e)) throw e
-            throw WrappedSecretLostException("The keystore key that unwraps $blobPrefKey can't be loaded.", e)
         }
         // ponytail: other keystore failures stay untyped; they may be transient, and the
         // database's lost-key toast tells the user to clear data.
@@ -115,38 +112,52 @@ class KeystoreWrappedSecret(
         return cipher.doFinal(encryptedBytes)
     }
 
-    private fun findMasterKey(): SecretKey? {
-        val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
-        return keyStore.getKey(keyAlias, null) as? SecretKey
+    /**
+     * The Keystore key, or null when there is none. With
+     * [replacesUnrecoverableKey], one that can't be loaded is
+     * [WrappedSecretLostException], but only once the Keystore has made a key
+     * and still won't load this one: the same exception also reports a
+     * Keystore that is down for a moment, which loses nothing.
+     */
+    private fun findMasterKey(): SecretKey? = try {
+        loadKey()
+    } catch (e: UnrecoverableKeyException) {
+        if (!replacesUnrecoverableKey || !keystoreWorks()) throw e
+        try {
+            loadKey()
+        } catch (again: UnrecoverableKeyException) {
+            throw WrappedSecretLostException("The keystore key $keyAlias can't be loaded.", again)
+        }
     }
 
-    // Android 13 and later say when a Keystore failure may pass; such a key isn't lost.
-    private fun isLostKey(error: UnrecoverableKeyException): Boolean {
-        if (!replacesUnrecoverableKey) return false
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
-        return (error.cause as? android.security.KeyStoreException)?.isTransientFailure != true
-    }
+    private fun keyStore(): KeyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
+
+    private fun loadKey(): SecretKey? = keyStore().getKey(keyAlias, null) as? SecretKey
+
+    private fun keystoreWorks(): Boolean = runCatching {
+        generateKey("$keyAlias.probe")
+        keyStore().deleteEntry("$keyAlias.probe")
+    }.isSuccess
 
     private fun getOrCreateMasterKey(): SecretKey {
         val existingKey = try {
             findMasterKey()
-        } catch (e: UnrecoverableKeyException) {
-            if (!isLostKey(e)) throw e
+        } catch (_: WrappedSecretLostException) {
             // What it wrapped is lost either way; the new key takes the alias.
-            KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }.deleteEntry(keyAlias)
+            keyStore().deleteEntry(keyAlias)
             null
         }
-        if (existingKey != null) {
-            return existingKey
-        }
+        return existingKey ?: generateKey(keyAlias)
+    }
 
+    private fun generateKey(alias: String): SecretKey {
         val keyGenerator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES,
             ANDROID_KEY_STORE
         )
 
         val spec = KeyGenParameterSpec.Builder(
-            keyAlias,
+            alias,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
         )
             .setKeySize(KEY_SIZE_BITS)

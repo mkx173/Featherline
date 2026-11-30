@@ -660,7 +660,7 @@ private fun BackupKeyNote(
     }
 }
 
-/** Flow C1: opens a v4 file with its recovery key. Nothing secret is shown. */
+/** Flow C1: opens a v4 file with its recovery key, which its field shows as typed. */
 @Composable
 internal fun BackupUnlockDialog(
     displayName: String?,
@@ -951,7 +951,9 @@ internal fun RecoveryKeyField(
                             ?.primaryClip
                             ?.takeIf { it.itemCount > 0 }
                             ?.getItemAt(0)
-                            ?.coerceToText(context)
+                            // Its text only: coerceToText would read a whole
+                            // content URI's document here, on the main thread.
+                            ?.text
                             ?.let { onValueChange(RecoveryKey.fieldSymbols(it)) }
                     },
                 ) {

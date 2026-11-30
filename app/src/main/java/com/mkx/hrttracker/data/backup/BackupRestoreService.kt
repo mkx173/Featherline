@@ -213,17 +213,17 @@ class BackupRestoreService @Inject constructor(
         logRestoreStart(encryptedBytes)
         // The MK is known right (mkCheck or the recovery slot passed), so a
         // payload that fails its tag or decompression is a damaged file.
-        val plaintext = try {
-            backupCrypto.decryptWithKey(encryptedBytes = encryptedBytes, key = mk)
+        val json = try {
+            val plaintext = backupCrypto.decryptWithKey(encryptedBytes = encryptedBytes, key = mk)
+            try {
+                plaintext.toString(Charsets.UTF_8)
+            } finally {
+                plaintext.fill(0)
+            }
         } catch (error: OutOfMemoryError) {
             throw tooLargeForTheHeap("restore_backup_decrypt", error)
         } catch (error: IOException) {
             throw DamagedBackupFileException(error)
-        }
-        val json = try {
-            plaintext.toString(Charsets.UTF_8)
-        } finally {
-            plaintext.fill(0)
         }
         restoreSnapshotJson(json)
     }

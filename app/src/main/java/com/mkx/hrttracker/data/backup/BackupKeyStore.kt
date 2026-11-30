@@ -79,9 +79,9 @@ class BackupKeyStore internal constructor(
         keyringCrypto: KeyringCrypto,
         @AppScope appScope: CoroutineScope,
     ) : this(
-        // A Keystore key that can't be loaded is a lost backup key: the next
-        // backup sets up a new one, where a retry that never works would leave
-        // no way to back up at all.
+        // A Keystore key that can't be loaded while the Keystore works is a
+        // lost backup key: the next backup sets up a new one, where a retry
+        // that never works would leave no way to back up at all.
         masterKeySecret = KeystoreWrappedSecret(
             context, KEY_ALIAS, "backup_master_key", "backup_master_key_iv", replacesUnrecoverableKey = true,
         ),
@@ -115,14 +115,21 @@ class BackupKeyStore internal constructor(
     /** A copy of MK, or null at NoKey. The caller zeroes it. */
     suspend fun masterKey(): ByteArray? = withStored { it.mk.copyOf() }
 
-    suspend fun recoveryKey(): String? = withStored {
-        recoveryKeySecret.read()?.let { bytes ->
-            try {
-                String(bytes, Charsets.UTF_8)
-            } finally {
-                bytes.fill(0)
+    /**
+     * From the keyring where it carries one: that copy is under this MK, beside
+     * the slot it opens. The stored copy is a write of its own, which an
+     * install that failed halfway can leave holding another key's; it only
+     * serves a keyring without `recoveryKeyWrapped`.
+     */
+    suspend fun recoveryKey(): String? = withStored { stored ->
+        keyringCrypto.unwrapRecoveryKey(stored.keyring, stored.mk)
+            ?: recoveryKeySecret.read()?.let { bytes ->
+                try {
+                    String(bytes, Charsets.UTF_8)
+                } finally {
+                    bytes.fill(0)
+                }
             }
-        }
     }
 
     /** The keyring exactly as installed. */

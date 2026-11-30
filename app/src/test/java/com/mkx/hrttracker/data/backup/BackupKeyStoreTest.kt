@@ -226,6 +226,19 @@ class BackupKeyStoreTest {
     }
 
     @Test
+    fun a_stored_recovery_key_left_by_a_failed_rotation_is_never_the_one_shown() = runTest {
+        newStore().install(mk, RECOVERY_KEY, keyringJson)
+        // The rotation's recovery key reached the disk, its MK didn't, and
+        // nothing could be put back: what the next process start reads.
+        recoveryKeySecret.value = "GHJKMNPQRSTVWXYZ".toByteArray()
+
+        val shown = checkNotNull(newStore().recoveryKey())
+
+        assertEquals(RECOVERY_KEY, shown)
+        assertArrayEquals(mk, keyringCrypto.unwrapRecovery(keyringCrypto.decode(keyringJson), shown))
+    }
+
+    @Test
     fun replace_old_exports_open_with_the_old_recovery_key_only_new_ones_with_the_new_only() = runTest {
         val backupCrypto = BackupCrypto(TestBackupArgon2KeyDeriver())
         val store = newStore()

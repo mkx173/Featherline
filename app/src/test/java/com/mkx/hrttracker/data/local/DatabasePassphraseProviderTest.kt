@@ -19,14 +19,17 @@ import java.io.OutputStream
 import java.security.Key
 import java.security.KeyStoreSpi
 import java.security.Provider
+import java.security.ProviderException
 import java.security.SecureRandom
 import java.security.Security
+import java.security.UnrecoverableKeyException
 import java.security.cert.Certificate
 import java.security.spec.AlgorithmParameterSpec
 import java.util.Collections
 import java.util.Date
 import java.util.Enumeration
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.KeyGeneratorSpi
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
@@ -142,6 +145,23 @@ class DatabasePassphraseProviderTest {
 object FakeAndroidKeyStore : Provider("AndroidKeyStore", 1.0, "In-memory AndroidKeyStore") {
     val storedKeys = ConcurrentHashMap<String, SecretKey>()
 
+    /** Aliases whose key won't load, as a damaged Keystore entry. */
+    val unloadableAliases: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The Keystore service is out: no key loads and none can be made. */
+    @Volatile
+    var isDown = false
+
+    /** This many loads fail before the Keystore answers again. */
+    val failingLoads = AtomicInteger(0)
+
+    fun reset() {
+        storedKeys.clear()
+        unloadableAliases.clear()
+        isDown = false
+        failingLoads.set(0)
+    }
+
     init {
         put("KeyStore.AndroidKeyStore", FakeKeyStoreSpi::class.java.name)
         put("KeyGenerator.AES", FakeAesKeyGeneratorSpi::class.java.name)
@@ -151,10 +171,21 @@ object FakeAndroidKeyStore : Provider("AndroidKeyStore", 1.0, "In-memory Android
 class FakeKeyStoreSpi : KeyStoreSpi() {
     private val keys get() = FakeAndroidKeyStore.storedKeys
 
-    override fun engineGetKey(alias: String, password: CharArray?): Key? = keys[alias]
+    override fun engineGetKey(alias: String, password: CharArray?): Key? {
+        if (
+            FakeAndroidKeyStore.isDown ||
+            alias in FakeAndroidKeyStore.unloadableAliases ||
+            FakeAndroidKeyStore.failingLoads.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0
+        ) {
+            throw UnrecoverableKeyException("Failed to obtain information about key")
+        }
+        return keys[alias]
+    }
+
     override fun engineContainsAlias(alias: String): Boolean = keys.containsKey(alias)
     override fun engineDeleteEntry(alias: String) {
         keys.remove(alias)
+        FakeAndroidKeyStore.unloadableAliases.remove(alias)
     }
 
     override fun engineAliases(): Enumeration<String> = Collections.enumeration(keys.keys)
@@ -195,6 +226,7 @@ class FakeAesKeyGeneratorSpi : KeyGeneratorSpi() {
         throw UnsupportedOperationException()
 
     override fun engineGenerateKey(): SecretKey {
+        if (FakeAndroidKeyStore.isDown) throw ProviderException("Keystore is down")
         val key = SecretKeySpec(ByteArray(32).also(SecureRandom()::nextBytes), "AES")
         FakeAndroidKeyStore.storedKeys[checkNotNull(alias)] = key
         return key
