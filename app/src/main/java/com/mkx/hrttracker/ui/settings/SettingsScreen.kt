@@ -1930,7 +1930,8 @@ private const val MODEL_REPOSITORY_URL =
 private const val APP_REPOSITORY_URL =
     "https://github.com/mkx173/Featherline"
 private const val DEVELOPER_X_URL = "https://x.com/mikanmkx"
-private const val VERSION_COPY_THROTTLE_MS = 2_000L
+// Also how long the recovery key's Copy button shows its check.
+internal const val VERSION_COPY_THROTTLE_MS = 2_000L
 private const val VERSION_EASTER_EGG_TAP_COUNT = 5
 private const val VERSION_TAP_WINDOW_MS = 1_000L
 

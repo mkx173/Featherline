@@ -67,6 +67,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,6 +101,7 @@ import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -141,6 +143,7 @@ import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.floor
+import kotlinx.coroutines.delay
 
 // ---------------------------------------------------------------------------
 // Full-screen pages: an X at top left (a Back arrow on Confirm), the buttons
@@ -900,21 +903,27 @@ private fun RecoveryKeyCard(recoveryKey: String, showQr: Boolean = false) {
                     )
                 }
             }
+            // A tap copies and turns the icon into a check, for as long as the Settings version
+            // row holds its next copy. The label stays, so the button keeps its width.
+            LaunchedEffect(copied) {
+                if (copied) {
+                    delay(VERSION_COPY_THROTTLE_MS)
+                    copied = false
+                }
+            }
+            val copiedLabel = stringResource(R.string.settings_backup_key_copied)
             BackupChipButton(
                 text = stringResource(R.string.settings_backup_key_copy),
-                iconPainter = painterResource(R.drawable.ic_content_copy),
+                icon = Icons.Rounded.Check.takeIf { copied },
+                iconPainter = painterResource(R.drawable.ic_content_copy).takeUnless { copied },
                 onClick = {
-                    clipboard?.setPrimaryClip(recoveryKeyClip(formattedKey))
-                    copied = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                    if (!copied) {
+                        clipboard?.setPrimaryClip(recoveryKeyClip(formattedKey))
+                        copied = true
+                    }
                 },
+                modifier = Modifier.semantics { if (copied) stateDescription = copiedLabel },
             )
-            if (copied) {
-                Text(
-                    text = stringResource(R.string.settings_backup_key_copied),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }
@@ -1029,8 +1038,9 @@ private fun BackupChipButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     iconPainter: Painter? = null,
+    modifier: Modifier = Modifier,
 ) {
-    FilledTonalButton(onClick = onClick, enabled = enabled) {
+    FilledTonalButton(onClick = onClick, modifier = modifier, enabled = enabled) {
         val iconModifier = Modifier.size(18.dp)
         when {
             icon != null -> Icon(imageVector = icon, contentDescription = null, modifier = iconModifier)
