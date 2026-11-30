@@ -1712,7 +1712,7 @@ class BackupSettingsViewModelTest {
         keyringCrypto.wrapSecurityKeySlot(mk, hmacOutput, "featherline-backup", credentialId, "c2FsdA==", now = 3L)
 
     private fun passkeySlot(mk: ByteArray, credentialId: String = "Y3JlZA") =
-        keyringCrypto.wrapPasskeySlot(mk, prfOutput, "asterismlabs.io", credentialId, "c2FsdA==", now = 2L)
+        keyringCrypto.wrapPasskeySlot(mk, prfOutput, "featherline.asterismlabs.io", credentialId, "c2FsdA==", now = 2L)
 
     private fun stubReplaceKeyring(): MutableList<String> {
         val calls = mutableListOf<String>()

@@ -120,7 +120,7 @@ one way of unlocking it. The phone keeps its copy in
     { "type": "recovery", "id": "<uuid>", "createdAt": 1760140000000,
       "wrapped": "<base64: a v3 envelope of MK under the recovery key>" },
     { "type": "passkey", "id": "<uuid>", "createdAt": 1760140000000,
-      "rpId": "asterismlabs.io", "credentialId": "<base64url>",
+      "rpId": "featherline.asterismlabs.io", "credentialId": "<base64url>",
       "prfSalt": "<base64, 32 bytes>", "nonce": "<base64, 12 bytes>",
       "wrapped": "<base64: AES-256-GCM(MK)>" },
     { "type": "securityKey", "id": "<uuid>", "createdAt": 1760140000000,

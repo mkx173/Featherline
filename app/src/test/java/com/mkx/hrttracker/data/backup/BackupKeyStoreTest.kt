@@ -273,7 +273,7 @@ class BackupKeyStoreTest {
         val store = newStore()
         store.install(mk, RECOVERY_KEY, keyringJson)
         val keyring = keyringCrypto.decode(keyringJson)
-        val slot = keyringCrypto.wrapPasskeySlot(mk, ByteArray(32) { 1 }, "asterismlabs.io", "aWQ", "c2FsdA==", now = 9L)
+        val slot = keyringCrypto.wrapPasskeySlot(mk, ByteArray(32) { 1 }, "featherline.asterismlabs.io", "aWQ", "c2FsdA==", now = 9L)
         val withPasskey = keyringCrypto.encode(keyring.copy(slots = keyring.slots + slot))
 
         store.replaceKeyring(withPasskey)

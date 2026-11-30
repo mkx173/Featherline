@@ -169,11 +169,11 @@ class KeyringTest {
 
     @Test
     fun passkey_slot_unwraps_with_its_prf_output_only() {
-        val slot = keyringCrypto.wrapPasskeySlot(mk, prfOutput, "asterismlabs.io", "Y3JlZA", "c2FsdA==", now = 5L)
+        val slot = keyringCrypto.wrapPasskeySlot(mk, prfOutput, "featherline.asterismlabs.io", "Y3JlZA", "c2FsdA==", now = 5L)
 
         assertEquals("passkey", slot.type)
         assertEquals(5L, slot.createdAt)
-        assertEquals("asterismlabs.io", slot.rpId)
+        assertEquals("featherline.asterismlabs.io", slot.rpId)
         assertEquals("Y3JlZA", slot.credentialId)
         assertEquals("c2FsdA==", slot.prfSalt)
         assertEquals(12, Base64.getDecoder().decode(slot.nonce).size)
@@ -195,7 +195,7 @@ class KeyringTest {
     @Test
     fun keyring_with_a_passkey_slot_round_trips_and_still_opens_with_the_recovery_key() {
         val keyring = keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 0L)
-        val slot = keyringCrypto.wrapPasskeySlot(mk, prfOutput, "asterismlabs.io", "Y3JlZA", "c2FsdA==", now = 5L)
+        val slot = keyringCrypto.wrapPasskeySlot(mk, prfOutput, "featherline.asterismlabs.io", "Y3JlZA", "c2FsdA==", now = 5L)
         val withPasskey = keyring.copy(slots = keyring.slots + slot)
 
         val decoded = keyringCrypto.decode(keyringCrypto.encode(withPasskey))
@@ -249,7 +249,7 @@ class KeyringTest {
         val securityKey = keyringCrypto.wrapSecurityKeySlot(mk, hmacOutput, "featherline-backup", "a2V5", "c2FsdA==", now = 6L)
         val stored = keyringCrypto.encode(keyring.copy(slots = keyring.slots + securityKey))
         // What 1.6's Add passkey does: decode, append, encode.
-        val passkey = keyringCrypto.wrapPasskeySlot(mk, prfOutput, "asterismlabs.io", "Y3JlZA", "c2FsdA==", now = 7L)
+        val passkey = keyringCrypto.wrapPasskeySlot(mk, prfOutput, "featherline.asterismlabs.io", "Y3JlZA", "c2FsdA==", now = 7L)
         val decoded = keyringCrypto.decode(stored)
         val rewritten = keyringCrypto.decode(keyringCrypto.encode(decoded.copy(slots = decoded.slots + passkey)))
 

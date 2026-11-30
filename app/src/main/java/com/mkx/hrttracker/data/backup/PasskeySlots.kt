@@ -18,6 +18,7 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
 import com.mkx.hrttracker.BuildConfig
+import com.mkx.hrttracker.R
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import org.json.JSONArray
 import org.json.JSONObject
@@ -65,6 +66,9 @@ class PasskeySlots @Inject constructor(
         // Credential Manager has no passkeys below Android 9.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw PasskeyProviderUnavailableException(null)
         val random = SecureRandom()
+        // The line a password manager shows under the site: the app's own
+        // name, so a debug build's passkey reads "Featherline Debug backup".
+        val userName = "${activity.getString(R.string.app_name)} backup"
         // An adopted keyring's salt that isn't one this build would write is not shared.
         val prfSalt = sharedPrfSalt
             ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
@@ -76,8 +80,8 @@ class PasskeySlots @Inject constructor(
                 "user",
                 JSONObject()
                     .put("id", base64Url(ByteArray(16).also(random::nextBytes)))
-                    .put("name", USER_NAME)
-                    .put("displayName", USER_NAME),
+                    .put("name", userName)
+                    .put("displayName", userName),
             )
             .put("challenge", base64Url(ByteArray(32).also(random::nextBytes)))
             .put(
@@ -302,9 +306,10 @@ class PasskeySlots @Inject constructor(
 
     companion object {
         private const val TAG = "PasskeySlots"
-        const val RP_ID = "asterismlabs.io"
+        // What a password manager lists the passkey under. It must serve
+        // /.well-known/assetlinks.json itself, with no redirect.
+        const val RP_ID = "featherline.asterismlabs.io"
         private const val RP_NAME = "Featherline"
-        private const val USER_NAME = "Featherline backup"
         private const val PRF_SALT_LENGTH_BYTES = 32
         private const val PRF_OUTPUT_LENGTH_BYTES = 32
     }
