@@ -218,8 +218,10 @@ class BackupKeyStoreTest {
             // The same process reads on, and sees the old key, whole.
             assertArrayEquals(mk, store.masterKey())
             assertEquals(keyringJson, store.keyringJson())
-            // Never the new recovery key beside the old MK.
+            // Never the new recovery key beside the old MK: not shown, and not
+            // left in the stored copy, which Show no longer reads first.
             assertEquals(RECOVERY_KEY, store.recoveryKey())
+            assertArrayEquals(RECOVERY_KEY.toByteArray(), recoveryKeySecret.value)
             failing.writeErrorAfterChange = null
             store.install(mk, RECOVERY_KEY, keyringJson)
         }
