@@ -135,6 +135,7 @@ class BackupExportServiceTest {
             widgetAppearanceRepository = widgetAppearanceRepository,
             journalRepository = journalRepository,
             backupCrypto = backupCrypto,
+            keyringCrypto = KeyringCrypto(backupCrypto),
         )
     }
 
@@ -1056,6 +1057,18 @@ class BackupExportServiceTest {
         assertArrayEquals(mk, keyringCrypto.unwrapRecovery(peekedKeyring, recoveryKey))
         val decryptedJson = backupCrypto.decryptWithKey(encryptedBytes, mk).toString(Charsets.UTF_8)
         assertNotNull(BackupSnapshotJsonCodec.decode(decryptedJson))
+    }
+
+    @Test
+    fun prepareBackupExport_refuses_a_keyring_of_another_key_and_writes_nothing() = runTest {
+        stubEmptyData()
+        val keyringCrypto = KeyringCrypto(backupCrypto)
+        val keyringJson = keyringCrypto.encode(keyringCrypto.newKeyring(ByteArray(32) { 1 }, "0000000000000000", now = 1L))
+
+        val result = runCatching { service.prepareBackupExport(mk = ByteArray(32) { 2 }, keyringJson = keyringJson) }
+
+        assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(cacheDir.listFiles().orEmpty().isEmpty())
     }
 
     @Test

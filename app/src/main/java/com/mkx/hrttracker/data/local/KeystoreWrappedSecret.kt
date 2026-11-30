@@ -1,10 +1,12 @@
 package com.mkx.hrttracker.data.local
 
 import android.content.Context
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -35,12 +37,18 @@ interface WrappedSecret {
  * Stores [blobPrefKey]/[ivPrefKey] in [PREFS_NAME] as Base64, AES-256-GCM
  * encrypted under the Keystore key [keyAlias] (created on first use, no user
  * authentication). Several instances may share one alias.
+ *
+ * [replacesUnrecoverableKey]: a Keystore key that can't be loaded
+ * ([UnrecoverableKeyException]) counts as lost, and [write] makes a new one
+ * under the alias. For a secret the app can make again (the backup key);
+ * without it the failure stays untyped and nothing is replaced.
  */
 class KeystoreWrappedSecret(
     private val context: Context,
     internal val keyAlias: String,
     internal val blobPrefKey: String,
     internal val ivPrefKey: String,
+    private val replacesUnrecoverableKey: Boolean = false,
 ) : WrappedSecret {
     private val prefs by lazy {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -63,9 +71,12 @@ class KeystoreWrappedSecret(
         } catch (e: IllegalArgumentException) {
             // Base64.decode: the stored value isn't Base64.
             throw WrappedSecretLostException("The stored $blobPrefKey is damaged.", e)
+        } catch (e: UnrecoverableKeyException) {
+            if (!isLostKey(e)) throw e
+            throw WrappedSecretLostException("The keystore key that unwraps $blobPrefKey can't be loaded.", e)
         }
-        // ponytail: other keystore failures (UnrecoverableKeyException included) stay untyped;
-        // they may be transient, and the lost-key toast tells the user to clear data.
+        // ponytail: other keystore failures stay untyped; they may be transient, and the
+        // database's lost-key toast tells the user to clear data.
     }
 
     override fun write(clearBytes: ByteArray) {
@@ -109,8 +120,22 @@ class KeystoreWrappedSecret(
         return keyStore.getKey(keyAlias, null) as? SecretKey
     }
 
+    // Android 13 and later say when a Keystore failure may pass; such a key isn't lost.
+    private fun isLostKey(error: UnrecoverableKeyException): Boolean {
+        if (!replacesUnrecoverableKey) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return (error.cause as? android.security.KeyStoreException)?.isTransientFailure != true
+    }
+
     private fun getOrCreateMasterKey(): SecretKey {
-        val existingKey = findMasterKey()
+        val existingKey = try {
+            findMasterKey()
+        } catch (e: UnrecoverableKeyException) {
+            if (!isLostKey(e)) throw e
+            // What it wrapped is lost either way; the new key takes the alias.
+            KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }.deleteEntry(keyAlias)
+            null
+        }
         if (existingKey != null) {
             return existingKey
         }

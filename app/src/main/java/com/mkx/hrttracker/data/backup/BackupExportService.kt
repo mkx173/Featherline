@@ -59,6 +59,7 @@ class BackupExportService @Inject constructor(
     private val widgetAppearanceRepository: WidgetAppearanceRepository,
     private val journalRepository: JournalRepository,
     private val backupCrypto: BackupCrypto,
+    private val keyringCrypto: KeyringCrypto,
 ) {
     // Paths of the prepared backups this process created; see discardAbandonedPreparedBackups.
     private val preparedThisProcess = mutableSetOf<String>()
@@ -78,6 +79,11 @@ class BackupExportService @Inject constructor(
         var createdFile: File? = null
         try {
             return withContext(Dispatchers.IO) {
+                // The caller read the two apart, and a Replace elsewhere may have
+                // come between: a file whose keyring isn't its key's opens with nothing.
+                require(keyringCrypto.mkCheckMatches(mk, keyringCrypto.decode(keyringJson))) {
+                    "The keyring does not belong to this master key."
+                }
                 val displayName = buildBackupFileName(exportedAt)
                 val json = buildBackupSnapshotJson(exportedAt).toByteArray(Charsets.UTF_8)
                 val payload = try {

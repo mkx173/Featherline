@@ -2289,6 +2289,7 @@ class BackupRestoreServiceTest {
             widgetAppearanceRepository = exportWidgetAppearanceRepository,
             journalRepository = exportJournalRepository,
             backupCrypto = backupCrypto,
+            keyringCrypto = KeyringCrypto(backupCrypto),
         )
     }
 

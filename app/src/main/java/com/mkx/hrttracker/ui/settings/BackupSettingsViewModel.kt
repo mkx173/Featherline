@@ -64,7 +64,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.inject.Inject
 
@@ -556,7 +555,13 @@ class BackupSettingsViewModel @Inject constructor(
         try {
             mk = checkNotNull(backupKeyStore.masterKey()) { "No backup key." }
             val keyring = keyringCrypto.decode(checkNotNull(backupKeyStore.keyringJson()))
-            val slot = passkeySlots.add(activity, mk)
+            // The keyring's passkeys share one PRF salt, so unlock asks for
+            // all of them in one sheet.
+            val slot = passkeySlots.add(
+                activity,
+                mk,
+                sharedPrfSalt = keyring.slots.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }?.prfSalt,
+            )
             // The passkey exists now: leaving the screen (the offer runs in its
             // scope) must not strand it in the password manager without a slot.
             withContext(NonCancellable) {
@@ -723,14 +728,19 @@ class BackupSettingsViewModel @Inject constructor(
                 // once the new key is in. Security keys only where one can
                 // talk to this phone; elsewhere their slots are dropped.
                 val canUseSecurityKeys = securityKeySlots.isAvailable()
-                val oldSlots = runCatching {
+                // A read that only failed just now stops the replace: going on
+                // would drop every slot without asking.
+                val oldSlots = try {
                     backupKeyStore.keyringJson()?.let { json ->
                         keyringCrypto.decode(json).slots.filter {
                             it.type == KeyringCrypto.SLOT_TYPE_PASSKEY ||
                                     (canUseSecurityKeys && it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY)
                         }
                     }
-                }.getOrNull().orEmpty()
+                } catch (_: BackupKeyUnreadableException) {
+                    // The old key is lost for good; there is nothing to re-link.
+                    null
+                }.orEmpty()
                 val keyringJson = withContext(Dispatchers.Default) {
                     keyringCrypto.encode(
                         keyringCrypto.newKeyring(mk, setup.recoveryKey, now = System.currentTimeMillis())
@@ -1051,7 +1061,7 @@ class BackupSettingsViewModel @Inject constructor(
                 null
             }
             val hasKey = mk != null
-            if (mk != null && !mkCheckMatches(mk, keyring.mkCheck)) {
+            if (mk != null && !keyringCrypto.mkCheckMatches(mk, keyring)) {
                 mk.fill(0)
                 mk = null
             }
@@ -1240,11 +1250,6 @@ class BackupSettingsViewModel @Inject constructor(
     } catch (_: Exception) {
         true
     }
-
-    private fun mkCheckMatches(mk: ByteArray, mkCheck: String): Boolean = MessageDigest.isEqual(
-        keyringCrypto.mkCheck(mk).toByteArray(Charsets.UTF_8),
-        mkCheck.toByteArray(Charsets.UTF_8),
-    )
 
     fun setPendingPreparedBackupExport(
         displayName: String,

@@ -214,10 +214,14 @@ class FakeWrappedSecret(var value: ByteArray? = null) : WrappedSecret {
 
     var writeError: Throwable? = null
 
+    // As SharedPreferences.commit(): the value changes, then the write reports failure.
+    var writeErrorAfterChange: Throwable? = null
+
     override fun write(clearBytes: ByteArray) {
         writeError?.let { throw it }
         writes++
         value = clearBytes.copyOf()
+        writeErrorAfterChange?.let { throw it }
     }
 
     override fun clear() {

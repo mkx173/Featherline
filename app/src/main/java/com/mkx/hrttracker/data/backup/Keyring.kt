@@ -6,6 +6,7 @@ import com.squareup.moshi.Moshi
 import java.io.IOException
 import java.util.Base64
 import java.util.UUID
+import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
@@ -65,6 +66,12 @@ class KeyringCrypto @Inject constructor(
             digest.fill(0)
         }
     }
+
+    /** Whether [keyring] is [mk]'s. */
+    fun mkCheckMatches(mk: ByteArray, keyring: Keyring): Boolean = MessageDigest.isEqual(
+        mkCheck(mk).toByteArray(Charsets.UTF_8),
+        keyring.mkCheck.toByteArray(Charsets.UTF_8),
+    )
 
     // [recoveryKey] is the canonical form from [RecoveryKey.parse] or [RecoveryKey.generate].
     fun newKeyring(

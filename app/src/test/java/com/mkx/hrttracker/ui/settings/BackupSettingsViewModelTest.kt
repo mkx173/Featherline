@@ -575,7 +575,7 @@ class BackupSettingsViewModelTest {
         val (mk, keyringJson) = installWithOffer(viewModel, prepareCalls)
         val added = passkeySlot(mk)
         lateinit var addedWith: ByteArray
-        coEvery { passkeySlots.add(activity, any()) } coAnswers {
+        coEvery { passkeySlots.add(activity, any(), any()) } coAnswers {
             addedWith = secondArg<ByteArray>().copyOf()
             added
         }
@@ -611,7 +611,7 @@ class BackupSettingsViewModelTest {
         assertArrayEquals(mk, prepareCalls.single().first)
         assertEquals(keyringJson, prepareCalls.single().second)
         assertFalse(viewModel.uiState.value.encryptionKey.isPasskeyOfferShown)
-        coVerify(exactly = 0) { passkeySlots.add(any(), any()) }
+        coVerify(exactly = 0) { passkeySlots.add(any(), any(), any()) }
         // The offer is gone: a second tap does nothing.
         viewModel.declinePasskeyOffer()
         advanceUntilIdle()
@@ -630,7 +630,7 @@ class BackupSettingsViewModelTest {
             advanceUntilIdle()
             val prepareCalls = stubPrepare()
             val (mk, keyringJson) = installWithOffer(viewModel, prepareCalls)
-            coEvery { passkeySlots.add(any(), any()) } throws error
+            coEvery { passkeySlots.add(any(), any(), any()) } throws error
 
             viewModel.acceptPasskeyOffer(activity)
             advanceUntilIdle()
@@ -1036,6 +1036,9 @@ class BackupSettingsViewModelTest {
             installedMk = firstArg<ByteArray>().copyOf()
             installedKeyring = thirdArg()
         }
+        coEvery { backupKeyStore.keyringJson() } returns keyringCrypto.encode(
+            keyringCrypto.newKeyring(fileMk, fileRecoveryKey, now = 1L)
+        )
 
         viewModel.onReplaceKeyClick()
         advanceUntilIdle()
@@ -1079,6 +1082,32 @@ class BackupSettingsViewModelTest {
         assertEquals(listOf(BackupExportEvent.ChooseDirectory), viewModel.backupExportEvents.replayCache)
         assertArrayEquals(mk, prepareCalls.single().first)
         assertEquals(installedKeyring, prepareCalls.single().second)
+    }
+
+    @Test
+    fun replaceKey_stopsWhenTheOldSlotsCantBeReadJustNow_andGoesOnWhenTheKeyIsLost() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        every { appLockSecurityManager.isScreenLockMissing() } returns true
+        coEvery { backupKeyStore.install(any(), any(), any()) } just Runs
+
+        // It may pass: installing now would drop every passkey without asking.
+        coEvery { backupKeyStore.keyringJson() } throws BackupKeyReadFailedException(IllegalStateException("Keystore"))
+        viewModel.onReplaceKeyClick()
+        viewModel.confirmReplaceKey()
+        viewModel.uiState.first { it.encryptionKey.messageRes != null }
+        assertEquals(R.string.settings_backup_replace_key_failed, viewModel.uiState.value.encryptionKey.messageRes)
+        assertFalse(viewModel.uiState.value.encryptionKey.isNewKeyActive)
+        coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
+        awaitExportIdle(viewModel)
+
+        // Lost for good: nothing to re-link, and the new key goes in.
+        coEvery { backupKeyStore.keyringJson() } throws BackupKeyUnreadableException(IOException("Keystore"))
+        viewModel.onReplaceKeyClick()
+        viewModel.confirmReplaceKey()
+        viewModel.uiState.first { it.encryptionKey.isNewKeyActive }
+        assertNull(viewModel.uiState.value.encryptionKey.relinkSlot)
+        coVerify(exactly = 1) { backupKeyStore.install(any(), any(), any()) }
     }
 
     @Test
@@ -1144,9 +1173,11 @@ class BackupSettingsViewModelTest {
         coEvery { backupKeyStore.masterKey() } answers { fileMk.copyOf() }
         coEvery { backupKeyStore.keyringJson() } returns keyringCrypto.encode(phoneKeyring)
         lateinit var addedWith: ByteArray
+        val sharedSalts = mutableListOf<String?>()
         val added = passkeySlot(fileMk)
-        coEvery { passkeySlots.add(activity, any()) } coAnswers {
+        coEvery { passkeySlots.add(activity, any(), any()) } coAnswers {
             addedWith = secondArg<ByteArray>().copyOf()
+            sharedSalts += thirdArg<String?>()
             added
         }
         val written = stubReplaceKeyring()
@@ -1166,6 +1197,14 @@ class BackupSettingsViewModelTest {
         assertFalse(state.isAddPasskeyNoticeShown)
         assertFalse(state.isPasskeyInProgress)
         assertNull(state.messageRes)
+
+        // The keyring's first passkey makes its own salt; the next one takes
+        // it, so unlock can ask for both in one sheet.
+        coEvery { backupKeyStore.keyringJson() } returns written.single()
+        viewModel.onAddPasskeyClick()
+        viewModel.confirmAddPasskey(activity)
+        advanceUntilIdle()
+        assertEquals(listOf(null, added.prfSalt), sharedSalts)
     }
 
     @Test
@@ -1180,7 +1219,7 @@ class BackupSettingsViewModelTest {
             PasskeyCancelledException(IOException()) to null,
             IOException("other") to R.string.settings_backup_passkey_failed,
         ).forEach { (error, messageRes) ->
-            coEvery { passkeySlots.add(any(), any()) } throws error
+            coEvery { passkeySlots.add(any(), any(), any()) } throws error
             viewModel.onAddPasskeyClick()
             viewModel.confirmAddPasskey(activity)
             advanceUntilIdle()

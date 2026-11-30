@@ -203,6 +203,29 @@ class BackupKeyStoreTest {
     }
 
     @Test
+    fun install_whose_write_changes_the_secret_and_then_fails_keeps_the_current_key() = runTest {
+        val newMk = ByteArray(32) { 7 }
+        val newKeyringJson = keyringCrypto.encode(keyringCrypto.newKeyring(newMk, "new recovery key", now = CREATED_AT))
+        for (failing in listOf(recoveryKeySecret, masterKeySecret)) {
+            val store = newStore()
+            store.install(mk, RECOVERY_KEY, keyringJson)
+            // The disk stays full: putting the old value back fails the same way.
+            failing.writeErrorAfterChange = IllegalStateException("commit")
+
+            val result = runCatching { store.install(newMk, "new recovery key", newKeyringJson) }
+
+            assertTrue(result.exceptionOrNull() is IllegalStateException)
+            // The same process reads on, and sees the old key, whole.
+            assertArrayEquals(mk, store.masterKey())
+            assertEquals(keyringJson, store.keyringJson())
+            // Never the new recovery key beside the old MK.
+            assertEquals(RECOVERY_KEY, store.recoveryKey())
+            failing.writeErrorAfterChange = null
+            store.install(mk, RECOVERY_KEY, keyringJson)
+        }
+    }
+
+    @Test
     fun replace_old_exports_open_with_the_old_recovery_key_only_new_ones_with_the_new_only() = runTest {
         val backupCrypto = BackupCrypto(TestBackupArgon2KeyDeriver())
         val store = newStore()

@@ -55,12 +55,18 @@ class PasskeySlots @Inject constructor(
     fun canOffer(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && BuildConfig.FLAVOR == "play")
 
-    /** Creates a passkey, asserts it once for its PRF output, and wraps [mk]. */
-    suspend fun add(activity: Activity, mk: ByteArray): KeyringSlot {
+    /**
+     * Creates a passkey, asserts it once for its PRF output, and wraps [mk].
+     * [sharedPrfSalt] is the base64 salt of the keyring's other passkey slots,
+     * null for its first: with one salt, [unlock] offers every passkey in one
+     * sheet. Each passkey's PRF output differs whatever the salt.
+     */
+    suspend fun add(activity: Activity, mk: ByteArray, sharedPrfSalt: String? = null): KeyringSlot {
         // Credential Manager has no passkeys below Android 9.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw PasskeyProviderUnavailableException(null)
         val random = SecureRandom()
-        val prfSalt = ByteArray(PRF_SALT_LENGTH_BYTES).also(random::nextBytes)
+        val prfSalt = sharedPrfSalt?.let(Base64.getDecoder()::decode)
+            ?: ByteArray(PRF_SALT_LENGTH_BYTES).also(random::nextBytes)
         val createJson = JSONObject()
             .put("rp", JSONObject().put("id", RP_ID).put("name", RP_NAME))
             .put(
@@ -141,8 +147,8 @@ class PasskeySlots @Inject constructor(
     suspend fun unlock(activity: Activity, slots: List<KeyringSlot>): Pair<KeyringSlot, ByteArray> {
         val passkeySlots = slots.filter { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }
         require(passkeySlots.isNotEmpty()) { "No passkey slot." }
-        // One request per salt; every slot this build writes has its own
-        // salt, but one passkey has one slot, so in practice this is one sheet.
+        // One request per salt. A keyring's passkey slots share theirs (see
+        // [add]), so in practice this is one sheet listing all of them.
         var lastError: IOException? = null
         for ((salt, group) in passkeySlots.groupBy { requireNotNull(it.prfSalt) }) {
             val (credentialId, prfOutput) = try {

@@ -19,7 +19,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -58,8 +57,9 @@ class BackupKeyReadFailedException(cause: Throwable) :
  * first and MK last, and every read applies one rule: Key only when MK and the
  * keyring both exist and `mkCheck(MK)` matches. Anything else is NoKey and the
  * leftovers are deleted, so a crash mid-write lands at NoKey. A write that
- * throws instead puts the old keyring and recovery key back, so the key the
- * phone held stays. The one exception to the read rule is a keyring this build
+ * throws instead puts the old keyring, recovery key and MK back (a prefs commit
+ * that reports failure has still changed what this process reads), so the key
+ * the phone held stays. The one exception to the read rule is a keyring this build
  * can't decode: it is left in place for the newer build that may have written it.
  */
 @Singleton
@@ -79,8 +79,15 @@ class BackupKeyStore internal constructor(
         keyringCrypto: KeyringCrypto,
         @AppScope appScope: CoroutineScope,
     ) : this(
-        masterKeySecret = KeystoreWrappedSecret(context, KEY_ALIAS, "backup_master_key", "backup_master_key_iv"),
-        recoveryKeySecret = KeystoreWrappedSecret(context, KEY_ALIAS, "backup_recovery_key", "backup_recovery_key_iv"),
+        // A Keystore key that can't be loaded is a lost backup key: the next
+        // backup sets up a new one, where a retry that never works would leave
+        // no way to back up at all.
+        masterKeySecret = KeystoreWrappedSecret(
+            context, KEY_ALIAS, "backup_master_key", "backup_master_key_iv", replacesUnrecoverableKey = true,
+        ),
+        recoveryKeySecret = KeystoreWrappedSecret(
+            context, KEY_ALIAS, "backup_recovery_key", "backup_recovery_key_iv", replacesUnrecoverableKey = true,
+        ),
         keyringFile = File(context.filesDir, KEYRING_FILE_NAME),
         // no_backup is never backed up or transferred, so the temp needs no
         // exclusion rule, and it sits beside files/ in the app's data dir.
@@ -127,49 +134,64 @@ class BackupKeyStore internal constructor(
      */
     suspend fun install(mk: ByteArray, recoveryKey: String?, keyringJson: String) {
         val keyring = keyringCrypto.decode(keyringJson)
-        require(mkCheckMatches(mk, keyring)) { "The keyring does not belong to this master key." }
+        require(keyringCrypto.mkCheckMatches(mk, keyring)) { "The keyring does not belong to this master key." }
 
         withContext(ioDispatcher) {
             mutex.withLock {
                 // Read before anything is written, for the catch below. A
-                // recovery key that can't be read just now fails the install
-                // here; one that is lost for good has nothing to put back.
+                // secret that can't be read just now fails the install here;
+                // one that is lost for good has nothing to put back.
                 val oldKeyringJson = if (keyringFile.isFile) keyringFile.readText(Charsets.UTF_8) else null
-                val oldRecoveryKey = try {
-                    recoveryKeySecret.read()
-                } catch (_: WrappedSecretLostException) {
-                    null
-                }
-                var recoveryKeyReplaced = false
+                var oldRecoveryKey: ByteArray? = null
+                var oldMk: ByteArray? = null
+                // Set before each write: a prefs commit that reports failure
+                // has already changed what this process reads back.
+                var recoveryKeyTouched = false
+                var mkTouched = false
                 try {
+                    oldRecoveryKey = readOrNullIfLost(recoveryKeySecret)
+                    oldMk = readOrNullIfLost(masterKeySecret)
                     writeKeyringFile(keyringJson)
                     // Recovery key before MK: MK is the commit point, so a crash
                     // never pairs a new MK with an old recovery key.
                     val bytes = recoveryKey?.toByteArray(Charsets.UTF_8)
                     try {
+                        recoveryKeyTouched = true
                         writeRecoveryKey(bytes)
-                        recoveryKeyReplaced = true
                     } finally {
                         bytes?.fill(0)
                     }
+                    mkTouched = true
                     masterKeySecret.write(mk)
                 } catch (error: Exception) {
-                    // MK wasn't replaced. Left as they are, the new keyring
-                    // wouldn't match it and the next read would clear the key
-                    // the phone still holds.
+                    // Everything goes back. Left as they are, the new keyring
+                    // wouldn't match the old MK and the next read would clear
+                    // the key the phone still holds, or Show would hand out a
+                    // recovery key that opens nothing.
                     runCatching {
                         if (oldKeyringJson != null) writeKeyringFile(oldKeyringJson) else keyringFile.delete()
-                    }.onFailure(error::addSuppressed)
-                    if (recoveryKeyReplaced) {
+                    }.onFailure { error.suppress(it) }
+                    if (recoveryKeyTouched) {
                         runCatching { writeRecoveryKey(oldRecoveryKey) }.onFailure {
-                            // No stored recovery key beats the new one beside the old MK.
-                            runCatching { recoveryKeySecret.clear() }
-                            error.addSuppressed(it)
+                            // A commit that reports failure may still have put it
+                            // back. If not, no stored recovery key beats the new
+                            // one beside the old MK.
+                            val current = runCatching { recoveryKeySecret.read() }.getOrNull()
+                            if (!(current contentEquals oldRecoveryKey)) runCatching { recoveryKeySecret.clear() }
+                            current?.fill(0)
+                            error.suppress(it)
                         }
+                    }
+                    if (mkTouched) {
+                        // If this fails too, the next read finds a mismatch and lands at NoKey.
+                        runCatching {
+                            if (oldMk != null) masterKeySecret.write(oldMk) else masterKeySecret.clear()
+                        }.onFailure { error.suppress(it) }
                     }
                     throw error
                 } finally {
                     oldRecoveryKey?.fill(0)
+                    oldMk?.fill(0)
                 }
                 state.value = keyStateOf(keyring)
             }
@@ -187,7 +209,7 @@ class BackupKeyStore internal constructor(
             mutex.withLock {
                 val stored = readLocked() ?: throw IOException("No backup key to update.")
                 try {
-                    require(mkCheckMatches(stored.mk, keyring)) { "The keyring does not belong to this master key." }
+                    require(keyringCrypto.mkCheckMatches(stored.mk, keyring)) { "The keyring does not belong to this master key." }
                 } finally {
                     stored.mk.fill(0)
                 }
@@ -236,7 +258,7 @@ class BackupKeyStore internal constructor(
                 mk.fill(0)
                 return null
             }
-            if (mkCheckMatches(mk, keyring)) return Stored(mk, keyringJson, keyring)
+            if (keyringCrypto.mkCheckMatches(mk, keyring)) return Stored(mk, keyringJson, keyring)
         }
         // A stray half (crash between the two writes, or an interrupted
         // Replace's mkCheck mismatch) and any leftover recovery key go.
@@ -255,6 +277,17 @@ class BackupKeyStore internal constructor(
         state.value = BackupKeyState.NoKey
     }
 
+    // A putting-back that fails with the very same exception must not replace it.
+    private fun Throwable.suppress(other: Throwable) {
+        if (other !== this) addSuppressed(other)
+    }
+
+    private fun readOrNullIfLost(secret: WrappedSecret): ByteArray? = try {
+        secret.read()
+    } catch (_: WrappedSecretLostException) {
+        null
+    }
+
     private fun writeRecoveryKey(bytes: ByteArray?) {
         if (bytes == null) recoveryKeySecret.clear() else recoveryKeySecret.write(bytes)
     }
@@ -269,11 +302,6 @@ class BackupKeyStore internal constructor(
             throw IOException("Failed to move the keyring into place.")
         }
     }
-
-    private fun mkCheckMatches(mk: ByteArray, keyring: Keyring): Boolean = MessageDigest.isEqual(
-        keyringCrypto.mkCheck(mk).toByteArray(Charsets.UTF_8),
-        keyring.mkCheck.toByteArray(Charsets.UTF_8),
-    )
 
     private fun keyStateOf(keyring: Keyring) = BackupKeyState.Key(
         recoveryCreatedAt = keyring.slots.firstOrNull { it.type == RECOVERY_SLOT_TYPE }?.createdAt,
