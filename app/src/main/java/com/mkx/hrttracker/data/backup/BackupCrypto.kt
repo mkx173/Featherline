@@ -13,6 +13,7 @@ import java.security.SecureRandom
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import javax.crypto.Cipher
+import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
@@ -46,8 +47,9 @@ class BackupCrypto internal constructor(
         parseContainer(encryptedBytes).wipe()
     }
 
-    // Container v4: the key is supplied directly (the backup master key), and
-    // the optional keyring rides in the header so the AES-GCM tag covers it.
+    // Container v4: the key is the backup master key, whose [payloadKey]
+    // encrypts, and the optional keyring rides in the header so the AES-GCM
+    // tag covers it.
     fun encryptWithKey(
         plaintext: ByteArray,
         key: ByteArray,
@@ -75,7 +77,7 @@ class BackupCrypto internal constructor(
                     plaintext = compressedPlaintext,
                     nonce = nonce,
                     header = header,
-                    key = SecretKeySpec(key, AES_KEY_ALGORITHM),
+                    key = payloadKey(key),
                 )
             } finally {
                 header.fill(0)
@@ -83,6 +85,19 @@ class BackupCrypto internal constructor(
         } finally {
             compressedPlaintext.fill(0)
             nonce.fill(0)
+        }
+    }
+
+    // MK is only ever an HMAC key (here, the keyring's mkCheck and its
+    // recovery-key wrap), never the AES key itself: each use has its own label.
+    private fun payloadKey(mk: ByteArray): SecretKeySpec {
+        val mac = Mac.getInstance(HMAC_ALGORITHM)
+        mac.init(SecretKeySpec(mk, HMAC_ALGORITHM))
+        val rawKey = mac.doFinal(PAYLOAD_KEY_LABEL.toByteArray(Charsets.UTF_8))
+        return try {
+            SecretKeySpec(rawKey, AES_KEY_ALGORITHM)
+        } finally {
+            rawKey.fill(0)
         }
     }
 
@@ -100,7 +115,7 @@ class BackupCrypto internal constructor(
             }
             decryptParsedContainer(
                 parsedContainer = parsedContainer,
-                key = SecretKeySpec(key, AES_KEY_ALGORITHM),
+                key = payloadKey(key),
             )
         } finally {
             parsedContainer.wipe()
@@ -623,6 +638,8 @@ class BackupCrypto internal constructor(
         private const val AES_KEY_LENGTH_BYTES = 32
         private const val BYTE_MASK = 0xFF
         private const val AES_KEY_ALGORITHM = "AES"
+        private const val HMAC_ALGORITHM = "HmacSHA256"
+        private const val PAYLOAD_KEY_LABEL = "featherline-payload-v1"
         private const val CIPHER_TRANSFORMATION = "AES/GCM/NoPadding"
     }
 }

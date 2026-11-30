@@ -5,6 +5,7 @@ import com.mkx.hrttracker.ui.settings.BackupRestoreEvent
 import com.mkx.hrttracker.ui.settings.messageRes
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -15,6 +16,7 @@ import java.nio.ByteBuffer
 import java.security.SecureRandom
 import java.util.zip.GZIPOutputStream
 import javax.crypto.Cipher
+import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
@@ -268,6 +270,31 @@ class BackupCryptoTest {
         assertEquals(0, ByteBuffer.wrap(encryptedBytes, V4_KEYRING_LENGTH_OFFSET, 4).int)
         assertNull(backupCrypto.peekKeyring(encryptedBytes))
         assertArrayEquals(plaintext, backupCrypto.decryptWithKey(encryptedBytes, MASTER_KEY))
+    }
+
+    @Test
+    fun v4_payload_is_under_mks_payload_subkey_and_not_mk_itself() {
+        val encryptedBytes = backupCrypto.encryptWithKey(byteArrayOf(1, 2, 3), MASTER_KEY, keyringJson = null)
+        val headerLength = V4_KEYRING_LENGTH_OFFSET + 4
+        fun opensWith(key: ByteArray): Boolean = runCatching {
+            Cipher.getInstance("AES/GCM/NoPadding").run {
+                init(
+                    Cipher.DECRYPT_MODE,
+                    SecretKeySpec(key, "AES"),
+                    GCMParameterSpec(128, encryptedBytes, V4_KEYRING_LENGTH_OFFSET - 12, 12),
+                )
+                updateAAD(encryptedBytes, 0, headerLength)
+                doFinal(encryptedBytes, headerLength, encryptedBytes.size - headerLength)
+            }
+        }.isSuccess
+        // The label is part of the format: files written today must open later.
+        val payloadKey = Mac.getInstance("HmacSHA256").run {
+            init(SecretKeySpec(MASTER_KEY, "HmacSHA256"))
+            doFinal("featherline-payload-v1".toByteArray())
+        }
+
+        assertFalse(opensWith(MASTER_KEY))
+        assertTrue(opensWith(payloadKey))
     }
 
     @Test
