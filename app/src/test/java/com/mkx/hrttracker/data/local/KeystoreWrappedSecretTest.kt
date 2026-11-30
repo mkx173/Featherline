@@ -12,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.security.ProviderException
 import java.security.Security
 import java.security.UnrecoverableKeyException
 
@@ -75,6 +76,22 @@ class KeystoreWrappedSecretTest {
         secret.write(first)
         FakeAndroidKeyStore.failingLoads.set(1)
 
+        assertArrayEquals(first, secret.read())
+    }
+
+    @Test
+    fun a_keystore_that_is_down_and_answers_no_such_key_loses_nothing() {
+        val secret = secret()
+        secret.write(first)
+        FakeAndroidKeyStore.failedLoadsFindNoKey = true
+        FakeAndroidKeyStore.isDown = true
+
+        val error = runCatching { secret.read() }.exceptionOrNull()
+        assertTrue("$error", error is ProviderException)
+
+        // Back for a moment's lookup only: found on the second try.
+        FakeAndroidKeyStore.isDown = false
+        FakeAndroidKeyStore.failingLoads.set(1)
         assertArrayEquals(first, secret.read())
     }
 

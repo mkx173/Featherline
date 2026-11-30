@@ -155,11 +155,16 @@ object FakeAndroidKeyStore : Provider("AndroidKeyStore", 1.0, "In-memory Android
     /** This many loads fail before the Keystore answers again. */
     val failingLoads = AtomicInteger(0)
 
+    /** A failed load answers "no such key", as before Android 12, where it throws since. */
+    @Volatile
+    var failedLoadsFindNoKey = false
+
     fun reset() {
         storedKeys.clear()
         unloadableAliases.clear()
         isDown = false
         failingLoads.set(0)
+        failedLoadsFindNoKey = false
     }
 
     init {
@@ -177,6 +182,7 @@ class FakeKeyStoreSpi : KeyStoreSpi() {
             alias in FakeAndroidKeyStore.unloadableAliases ||
             FakeAndroidKeyStore.failingLoads.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0
         ) {
+            if (FakeAndroidKeyStore.failedLoadsFindNoKey) return null
             throw UnrecoverableKeyException("Failed to obtain information about key")
         }
         return keys[alias]

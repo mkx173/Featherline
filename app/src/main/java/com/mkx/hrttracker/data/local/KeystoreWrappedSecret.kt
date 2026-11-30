@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.annotation.VisibleForTesting
 import java.security.KeyStore
+import java.security.ProviderException
 import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
@@ -39,8 +40,8 @@ interface WrappedSecret {
  * authentication). Several instances may share one alias.
  *
  * [replacesUnrecoverableKey]: a Keystore key that can't be loaded
- * ([UnrecoverableKeyException]) while the Keystore itself works counts as
- * lost, and [write] makes a new one under the alias. For a secret the app can
+ * ([UnrecoverableKeyException]) or found while the Keystore itself works
+ * counts as lost, and [write] makes a new one under the alias. For a secret the app can
  * make again (the backup key); without it the failure stays untyped and
  * nothing is replaced.
  */
@@ -103,9 +104,7 @@ class KeystoreWrappedSecret(
             init(
                 Cipher.DECRYPT_MODE,
                 // Read only: a key created here couldn't unwrap what the lost one wrapped.
-                findMasterKey() ?: throw WrappedSecretLostException(
-                    "The keystore key that unwraps $blobPrefKey is missing."
-                ),
+                keyOfStoredValue(),
                 GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv)
             )
         }
@@ -129,6 +128,21 @@ class KeystoreWrappedSecret(
         } catch (again: UnrecoverableKeyException) {
             throw WrappedSecretLostException("The keystore key $keyAlias can't be loaded.", again)
         }
+    }
+
+    /**
+     * The key a stored value was wrapped under; none is a lost one. With
+     * [replacesUnrecoverableKey], only once the Keystore has made a key and
+     * still finds none here: before Android 12 a lookup that can't reach the
+     * Keystore answers "no such key" too (KeyStore.contains returns false).
+     */
+    private fun keyOfStoredValue(): SecretKey {
+        findMasterKey()?.let { return it }
+        if (replacesUnrecoverableKey) {
+            if (!keystoreWorks()) throw ProviderException("The Keystore isn't answering.")
+            findMasterKey()?.let { return it }
+        }
+        throw WrappedSecretLostException("The keystore key that unwraps $blobPrefKey is missing.")
     }
 
     private fun keyStore(): KeyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
