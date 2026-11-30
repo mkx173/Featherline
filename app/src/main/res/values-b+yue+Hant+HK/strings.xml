@@ -743,6 +743,14 @@
     <string name="settings_backup_key_copy">複製</string>
     <string name="settings_backup_key_copied">已複製復原密鑰</string>
     <string name="settings_backup_key_saved">我已經儲存咗</string>
+    <string name="settings_backup_key_save_to_password_manager">儲存到密碼管理工具</string>
+    <string name="settings_backup_key_saved_to_password_manager">已儲存</string>
+    <string name="settings_backup_key_save_failed">未能儲存到密碼管理工具</string>
+    <string name="settings_backup_key_confirm_title">確認你嘅復原密鑰</string>
+    <string name="settings_backup_key_confirm">確認</string>
+    <string name="settings_backup_key_confirm_wrong">呢條唔係啱先顯示嘅密鑰</string>
+    <string name="settings_backup_key_use_saved">使用已儲存嘅密鑰</string>
+    <string name="settings_backup_key_no_saved">搵唔到已儲存嘅密鑰</string>
     <string name="settings_backup_key_field_label">復原密鑰</string>
     <string name="settings_backup_key_field_helper">16 個字母同數字</string>
     <string name="settings_backup_key_paste">貼上</string>
@@ -793,6 +801,7 @@
     <string name="settings_backup_passkey">通行密鑰</string>
     <string name="settings_backup_passkey_added">喺 %1$s 新增</string>
     <string name="settings_backup_add_passkey">新增通行密鑰</string>
+    <string name="settings_backup_passkey_add_success">已新增通行密鑰</string>
     <string name="settings_backup_remove_passkey">移除通行密鑰</string>
     <string name="settings_backup_add_passkey_notice">任何登入到儲存呢個通行密鑰嘅帳戶嘅人，都可以開啟你嘅備份</string>
     <string name="settings_backup_add_passkey_continue">繼續</string>
@@ -821,6 +830,7 @@
     <string name="settings_backup_security_key_waiting">等緊你嘅密鑰……</string>
     <string name="settings_backup_security_key_touch">掂一下你嘅密鑰</string>
     <string name="settings_backup_security_key_touch_again">再掂多一下你嘅密鑰</string>
+    <string name="settings_backup_security_key_add_success">已新增安全密鑰</string>
     <string name="settings_backup_security_key_keep_holding">繼續貼住……</string>
     <string name="settings_backup_security_key_nfc_off">NFC 已關閉</string>
     <string name="settings_backup_security_key_pin_label">PIN</string>

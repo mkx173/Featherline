@@ -770,6 +770,14 @@
     <string name="settings_backup_key_copy">Copy</string>
     <string name="settings_backup_key_copied">Recovery key copied</string>
     <string name="settings_backup_key_saved">I saved it</string>
+    <string name="settings_backup_key_save_to_password_manager">Save to password manager</string>
+    <string name="settings_backup_key_saved_to_password_manager">Saved</string>
+    <string name="settings_backup_key_save_failed">Unable to save to password manager</string>
+    <string name="settings_backup_key_confirm_title">Confirm your recovery key</string>
+    <string name="settings_backup_key_confirm">Confirm</string>
+    <string name="settings_backup_key_confirm_wrong">That isn’t the key you were shown</string>
+    <string name="settings_backup_key_use_saved">Use saved key</string>
+    <string name="settings_backup_key_no_saved">No saved key found</string>
     <string name="settings_backup_key_field_label">Recovery key</string>
     <string name="settings_backup_key_field_helper">16 letters and numbers</string>
     <string name="settings_backup_key_paste">Paste</string>
@@ -821,6 +829,7 @@
     <string name="settings_backup_passkey">Passkey</string>
     <string name="settings_backup_passkey_added">Added %1$s</string>
     <string name="settings_backup_add_passkey">Add passkey</string>
+    <string name="settings_backup_passkey_add_success">Passkey added</string>
     <string name="settings_backup_remove_passkey">Remove passkey</string>
     <string name="settings_backup_add_passkey_notice">Anyone who can sign in to the account that stores it can open your backups</string>
     <string name="settings_backup_add_passkey_continue">Continue</string>
@@ -850,6 +859,7 @@
     <string name="settings_backup_security_key_waiting">Waiting for your key…</string>
     <string name="settings_backup_security_key_touch">Touch your key</string>
     <string name="settings_backup_security_key_touch_again">Touch your key again</string>
+    <string name="settings_backup_security_key_add_success">Security key added</string>
     <string name="settings_backup_security_key_keep_holding">Keep holding it…</string>
     <string name="settings_backup_security_key_nfc_off">NFC is off</string>
     <string name="settings_backup_security_key_pin_label">PIN</string>

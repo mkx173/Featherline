@@ -559,7 +559,8 @@ class SecurityKeySlots @Inject constructor(
         private const val CHALLENGE_LENGTH_BYTES = 32
         private const val HMAC_SALT_LENGTH_BYTES = 32
         private const val HMAC_OUTPUT_LENGTH_BYTES = 32
-        private const val DONE_DISPLAY_MILLIS = 600L
+        // How long a sheet shows its check before it closes; "Passkey added" takes the same.
+        const val DONE_DISPLAY_MILLIS = 600L
 
         private fun randomBytes(size: Int) = ByteArray(size).also(SecureRandom()::nextBytes)
 

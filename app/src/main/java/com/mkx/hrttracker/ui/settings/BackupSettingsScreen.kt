@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.settings
 
 import android.content.Context
+import android.widget.Toast
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
@@ -177,6 +178,13 @@ fun BackupSettingsScreen(
             latestOnMessage(latestContext.getString(messageRes))
             viewModel.consumeExternalImportEvent()
         }
+    }
+    // Over a key page, which is its own window: a toast, where a snackbar would sit behind it.
+    val keyToastRes = encryptionKey.toastRes
+    LaunchedEffect(keyToastRes) {
+        keyToastRes ?: return@LaunchedEffect
+        Toast.makeText(latestContext, keyToastRes, Toast.LENGTH_SHORT).show()
+        viewModel.consumeEncryptionKeyToast()
     }
     val keyMessageRes = encryptionKey.messageRes
     LaunchedEffect(keyMessageRes) {
@@ -387,20 +395,40 @@ fun BackupSettingsScreen(
         }
     }
 
+    // Null where no password manager can answer: Save to password manager and
+    // Use saved key are not shown.
+    val passwordManagerActivity = activity.takeIf { uiState.isPasswordManagerOffered }
+    val useSavedKey: (() -> Unit)? = passwordManagerActivity?.let { { viewModel.useSavedRecoveryKey(it) } }
+
     keySetup?.let { setup ->
+        val entryName = stringResource(R.string.settings_backup_recovery_key)
         BackupKeyRevealPage(
             state = setup,
-            isInProgress = isBackupExportInProgress,
             onClose = viewModel::requestDiscardKeySetup,
-            onSaved = {
-                if (setup.isReplace) {
-                    viewModel.confirmReplaceKey()
-                } else {
-                    viewModel.confirmKeySetup()
-                }
-            },
+            onSaved = viewModel::onKeySavedClick,
             onDiscard = viewModel::cancelKeySetup,
             onKeepKey = viewModel::dismissDiscardKeySetup,
+            onSaveToPasswordManager = passwordManagerActivity?.let {
+                { viewModel.saveRecoveryKeyToPasswordManager(it, entryName) }
+            },
+            confirmPage = {
+                setup.confirm?.let { confirm ->
+                    BackupKeyConfirmPage(
+                        state = confirm,
+                        isInProgress = isBackupExportInProgress,
+                        onInputChange = viewModel::onKeyConfirmInputChanged,
+                        onConfirm = {
+                            if (setup.isReplace) {
+                                viewModel.confirmReplaceKey()
+                            } else {
+                                viewModel.confirmKeySetup()
+                            }
+                        },
+                        onBack = viewModel::leaveKeyConfirm,
+                        onUseSavedKey = useSavedKey,
+                    )
+                }
+            },
         )
     }
 
@@ -410,6 +438,7 @@ fun BackupSettingsScreen(
             messageRes = encryptionKey.passkeyOfferMessageRes,
             onNotNow = viewModel::declinePasskeyOffer,
             onAdd = { activity?.let { coroutineScope.launch { viewModel.acceptPasskeyOffer(it) } } },
+            isAdded = encryptionKey.isPasskeyAddedShown,
         )
     }
 
@@ -424,10 +453,15 @@ fun BackupSettingsScreen(
     }
 
     encryptionKey.shownRecoveryKey?.let { recoveryKey ->
+        val entryName = stringResource(R.string.settings_backup_recovery_key)
         BackupRecoveryKeyPage(
             recoveryKey = recoveryKey,
             createdLabel = keyCreatedLabel,
             onDone = viewModel::dismissShownRecoveryKey,
+            isSavedToPasswordManager = encryptionKey.isShownRecoveryKeySaved,
+            onSaveToPasswordManager = passwordManagerActivity?.let {
+                { viewModel.saveRecoveryKeyToPasswordManager(it, entryName) }
+            },
         )
     }
 
@@ -508,6 +542,7 @@ fun BackupSettingsScreen(
             onUsePasskey = { activity?.let(viewModel::unlockBackupRestoreWithPasskey) },
             onUseSecurityKey = viewModel::unlockBackupRestoreWithSecurityKey,
             onUseKeyChoice = viewModel::onUseKeyClick,
+            onUseSavedKey = useSavedKey,
             overlay = {
                 if (encryptionKey.isKeyChoiceShown) {
                     BackupKeyChoiceSheet(

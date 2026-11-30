@@ -106,10 +106,12 @@ fun BackupKeysScreen(
         )
     }
 
-    if (encryptionKey.isAddPasskeyNoticeShown) {
+    // Back for a moment once the passkey is in, saying so.
+    if (encryptionKey.isAddPasskeyNoticeShown || encryptionKey.isPasskeyAddedShown) {
         BackupAddPasskeyNoticeSheet(
             onContinue = { viewModel.confirmAddPasskey(activity) },
             onCancel = viewModel::dismissAddPasskeyNotice,
+            isAdded = encryptionKey.isPasskeyAddedShown,
         )
     }
     encryptionKey.removeSlot?.let { slot ->
