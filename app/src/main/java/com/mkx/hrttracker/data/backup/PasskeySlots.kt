@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.data.backup
 
 import android.app.Activity
+import android.content.Context
 import android.os.Build
 import androidx.credentials.CreateCredentialResponse
 import androidx.credentials.CreatePublicKeyCredentialRequest
@@ -19,7 +20,9 @@ import androidx.credentials.exceptions.GetCredentialProviderConfigurationExcepti
 import androidx.credentials.exceptions.NoCredentialException
 import com.mkx.hrttracker.BuildConfig
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.local.KeystoreWrappedSecret
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
+import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -36,7 +39,22 @@ class PasskeyProviderUnavailableException(cause: Throwable?) :
 class PasskeyCancelledException(cause: Throwable) : IOException("Passkey request cancelled.", cause)
 
 /** The provider returned no WebAuthn PRF result, so the passkey can't wrap a key. */
-class PasskeyPrfUnsupportedException : IOException("The passkey provider does not support PRF.")
+class PasskeyPrfUnsupportedException(
+    /** The provider's, where the creation said; null on unlock. */
+    val aaguid: String? = null,
+) : IOException("The passkey provider does not support PRF.")
+
+/**
+ * A passkey [PasskeySlots.create] made. [prfOutput] is its PRF result from
+ * the creation; null when the password manager gave none (Samsung Pass), and
+ * [PasskeySlots.finish] then asks for it with a second sheet.
+ */
+class CreatedPasskey(
+    val credentialId: String,
+    val prfSalt: ByteArray,
+    val aaguid: String?,
+    val prfOutput: ByteArray?,
+)
 
 /**
  * Passkey slots (WebAuthn PRF) through Credential Manager. The only class that
@@ -45,6 +63,7 @@ class PasskeyPrfUnsupportedException : IOException("The passkey provider does no
  */
 @Singleton
 class PasskeySlots @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val keyringCrypto: KeyringCrypto,
     private val diagnosticsLogger: AppDiagnosticsLogger = AppDiagnosticsLogger(),
 ) {
@@ -56,13 +75,25 @@ class PasskeySlots @Inject constructor(
     fun canOffer(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && BuildConfig.FLAVOR == "play")
 
+    /** The AAGUID of the password manager whose last passkey couldn't do PRF, or null. */
+    var failedProviderAaguid: String?
+        // ponytail: a synchronous prefs read; BackupKeyStore has the file loaded by then.
+        get() = prefs.getString(PREF_FAILED_AAGUID, null)
+        set(value) {
+            if (value == failedProviderAaguid) return
+            prefs.edit().apply { if (value == null) remove(PREF_FAILED_AAGUID) else putString(PREF_FAILED_AAGUID, value) }.apply()
+        }
+
+    // The backup key's own prefs file, kept out of Auto Backup: the AAGUID is this phone's provider.
+    private val prefs by lazy { context.getSharedPreferences(KeystoreWrappedSecret.PREFS_NAME, Context.MODE_PRIVATE) }
+
     /**
-     * Creates a passkey, asserts it once for its PRF output, and wraps [mk].
-     * [sharedPrfSalt] is the base64 salt of the keyring's other passkey slots,
-     * null for its first: with one salt, [unlock] offers every passkey in one
-     * sheet. Each passkey's PRF output differs whatever the salt.
+     * Creates a passkey: the first system sheet. [sharedPrfSalt] is the base64
+     * salt of the keyring's other passkey slots, null for its first: with one
+     * salt, [unlock] offers every passkey in one sheet. Each passkey's PRF
+     * output differs whatever the salt. [finish] then wraps the MK under it.
      */
-    suspend fun add(activity: Activity, mk: ByteArray, sharedPrfSalt: String? = null): KeyringSlot {
+    suspend fun create(activity: Activity, sharedPrfSalt: String? = null): CreatedPasskey {
         // Credential Manager has no passkeys below Android 9.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw PasskeyProviderUnavailableException(null)
         val random = SecureRandom()
@@ -116,33 +147,34 @@ class PasskeySlots @Inject constructor(
         }
         val registrationJson = (response as? CreatePublicKeyCredentialResponse)?.registrationResponseJson
             ?: throw IOException("Credential Manager returned no passkey.")
-        val credentialId = JSONObject(registrationJson).getString("id")
         val registrationExtensions = JSONObject(registrationJson).optJSONObject("clientExtensionResults")
         // Key names only: the values would include the PRF output.
         diagnosticsLogger.info(
             TAG,
-            "passkey_created prfKeys=${registrationExtensions?.optJSONObject("prf")?.keys()?.asSequence()?.toList()}",
+            "passkey_created aaguid=${aaguidOf(registrationJson)} prfKeys=${registrationExtensions?.optJSONObject("prf")?.keys()?.asSequence()?.toList()}",
         )
-        // Google Password Manager returns the PRF result at creation. A
-        // provider that doesn't gets one assertion as the runtime check.
-        val prfOutput = registrationExtensions
-            ?.optJSONObject("prf")
-            ?.optJSONObject("results")
-            ?.optString("first")
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { first ->
-                val bytes = decodeBase64Url(first)
-                if (bytes.size == PRF_OUTPUT_LENGTH_BYTES) bytes else null.also { bytes.fill(0) }
-            }
-            ?.also { diagnosticsLogger.info(TAG, "passkey_prf_from_creation") }
-            ?: assertCreated(activity, credentialId, prfSalt)
+        return CreatedPasskey(
+            credentialId = JSONObject(registrationJson).getString("id"),
+            prfSalt = prfSalt,
+            aaguid = aaguidOf(registrationJson),
+            prfOutput = prfAtCreation(registrationJson, failedProviderAaguid)
+                ?.also { diagnosticsLogger.info(TAG, "passkey_prf_from_creation") },
+        )
+    }
+
+    /**
+     * Wraps [mk] under [created]. Without a PRF result from the creation this
+     * asserts it once (the second system sheet) for one. Zeroes the output.
+     */
+    suspend fun finish(activity: Activity, created: CreatedPasskey, mk: ByteArray): KeyringSlot {
+        val prfOutput = created.prfOutput ?: assertCreated(activity, created)
         return try {
             keyringCrypto.wrapPasskeySlot(
                 mk = mk,
                 prfOutput = prfOutput,
                 rpId = RP_ID,
-                credentialId = credentialId,
-                prfSalt = Base64.getEncoder().encodeToString(prfSalt),
+                credentialId = created.credentialId,
+                prfSalt = Base64.getEncoder().encodeToString(created.prfSalt),
                 now = System.currentTimeMillis(),
             )
         } finally {
@@ -199,16 +231,17 @@ class PasskeySlots @Inject constructor(
     }
 
     // The PRF output of the passkey just created, by assertion.
-    private suspend fun assertCreated(
-        activity: Activity,
-        credentialId: String,
-        prfSalt: ByteArray,
-    ): ByteArray {
+    private suspend fun assertCreated(activity: Activity, created: CreatedPasskey): ByteArray {
         // Google Password Manager doesn't list a passkey for an allow list
-        // until minutes after creating it, which is why Add prefers the
-        // creation result above.
-        val (assertedId, prfOutput) = assert(activity, listOf(credentialId), prfSalt)
-        if (!sameId(assertedId, credentialId)) {
+        // until minutes after creating it; it returns the PRF result at
+        // creation, so it never gets here.
+        val (assertedId, prfOutput) = try {
+            assert(activity, listOf(created.credentialId), created.prfSalt)
+        } catch (_: PasskeyPrfUnsupportedException) {
+            // No PRF on get either: this provider can't do it.
+            throw PasskeyPrfUnsupportedException(created.aaguid)
+        }
+        if (!sameId(assertedId, created.credentialId)) {
             prfOutput.fill(0)
             throw IOException("The passkey returned is not the one just created.")
         }
@@ -300,12 +333,61 @@ class PasskeySlots @Inject constructor(
     private fun base64Url(bytes: ByteArray): String =
         Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 
-    // Providers send base64url; tolerate padding or the standard alphabet.
-    private fun decodeBase64Url(value: String): ByteArray =
-        Base64.getUrlDecoder().decode(value.trimEnd('=').replace('+', '-').replace('/', '_'))
-
     companion object {
         private const val TAG = "PasskeySlots"
+
+        // The provider's AAGUID from the registration's authenticatorData
+        // (bytes 37..52, present when the attested-data flag 0x40 is set).
+        internal fun aaguidOf(registrationJson: String): String? = runCatching {
+            val authData = Base64.getUrlDecoder().decode(
+                JSONObject(registrationJson).getJSONObject("response").getString("authenticatorData").trimEnd('='),
+            )
+            if (authData.size < 53 || authData[32].toInt() and 0x40 == 0) return@runCatching null
+            val hex = authData.copyOfRange(37, 53).joinToString("") { "%02x".format(it) }
+            "${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}"
+        }.getOrNull()
+
+        /**
+         * The PRF output a registration carries, or null when it has none and
+         * one assertion must ask (Samsung Pass gives only `enabled: true`).
+         * Throws where asking can't help: `enabled: false`, or no result from
+         * a provider known to ignore PRF or [failedAaguid], the one that
+         * failed last time.
+         */
+        internal fun prfAtCreation(registrationJson: String, failedAaguid: String?): ByteArray? {
+            val aaguid = aaguidOf(registrationJson)
+            val prf = JSONObject(registrationJson).optJSONObject("clientExtensionResults")?.optJSONObject("prf")
+            if (prf?.has("enabled") == true && !prf.optBoolean("enabled")) throw PasskeyPrfUnsupportedException(aaguid)
+            val output = prf?.optJSONObject("results")?.optString("first")?.takeIf { it.isNotEmpty() }?.let { first ->
+                val bytes = decodeBase64Url(first)
+                if (bytes.size == PRF_OUTPUT_LENGTH_BYTES) bytes else null.also { bytes.fill(0) }
+            }
+            if (output == null && aaguid != null && (aaguid in NO_PRF_AAGUIDS || aaguid == failedAaguid)) {
+                throw PasskeyPrfUnsupportedException(aaguid)
+            }
+            return output
+        }
+
+        // Providers send base64url; tolerate padding or the standard alphabet.
+        private fun decodeBase64Url(value: String): ByteArray =
+            Base64.getUrlDecoder().decode(value.trimEnd('=').replace('+', '-').replace('/', '_'))
+
+        private const val PREF_FAILED_AAGUID = "passkey_failed_provider_aaguid"
+
+        /** "Change password manager": the system's own settings for them, Android 14 and later. */
+        val canOpenProviderSettings: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+        fun openProviderSettings(context: Context) {
+            if (!canOpenProviderSettings) return
+            // ponytail: a cancelled PendingIntent does nothing; the chip stays for another tap.
+            runCatching { CredentialManager.create(context).createSettingsPendingIntent().send() }
+        }
+
+        // Providers measured to ignore PRF on both create and get, so Add
+        // fails at once instead of asking for a second sign-in. Xiaomi's
+        // own provider (ASCII "XMCTAP-000000003"), HyperOS, 2026-12-01.
+        private val NO_PRF_AAGUIDS = setOf("584d4354-4150-2d30-3030-303030303033")
+
         // What a password manager lists the passkey under. It must serve
         // /.well-known/assetlinks.json itself, with no redirect.
         const val RP_ID = "featherline.asterismlabs.io"

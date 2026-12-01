@@ -22,7 +22,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -38,7 +37,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -123,6 +121,7 @@ import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.UnsavedChangesDialog
 import com.mkx.hrttracker.ui.components.shortLabelRes
 import com.mkx.hrttracker.ui.hideBottomSheet
+import com.mkx.hrttracker.ui.components.SegmentedProgress
 import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterTransition
 import com.mkx.hrttracker.ui.navigation.sharedAxisXExitTransition
 import com.mkx.hrttracker.ui.plan.MedicationGroupEditorScreen
@@ -757,45 +756,6 @@ private fun OnboardingTopChrome(
             .alpha(resolveOnboardingProgressAlpha(showProgress))
             .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 12.dp),
     )
-}
-
-@Composable
-private fun SegmentedProgress(
-    total: Int,
-    current: Int,
-    modifier: Modifier = Modifier,
-) {
-    val primary = MaterialTheme.colorScheme.primary
-    val pending = MaterialTheme.colorScheme.surfaceContainerHighest
-    val notchInner = MaterialTheme.colorScheme.surfaceContainerLowest
-    Row(
-        modifier = modifier.height(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        repeat(total) { index ->
-            val isDone = index < current
-            val isActive = index == current
-            val color = if (isDone || isActive) primary else pending
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(50))
-                    .background(color),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                if (isActive) {
-                    Box(
-                        modifier = Modifier
-                            .padding(end = 2.dp)
-                            .size(4.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(notchInner),
-                    )
-                }
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

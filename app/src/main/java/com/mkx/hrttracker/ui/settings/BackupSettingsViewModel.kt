@@ -14,6 +14,7 @@ import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.BackupKeyStore
 import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
 import com.mkx.hrttracker.data.backup.BackupKeyUnreadableException
+import com.mkx.hrttracker.data.backup.CreatedPasskey
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
 import com.mkx.hrttracker.data.backup.PasskeyCancelledException
@@ -94,7 +95,7 @@ class BackupSettingsViewModel @Inject constructor(
     private val keySetup = MutableStateFlow<BackupKeySetupUiState?>(null)
     private val restoreKey = MutableStateFlow<BackupRestoreKeyUiState?>(null)
     private val encryptionKey = MutableStateFlow(BackupEncryptionKeyUiState())
-    // Save to password manager and Use saved key are shown; false for the rest
+    // Save to password manager, Use saved key and Choose's row are shown; false for the rest
     // of the session once a call finds no password manager.
     private val isPasswordManagerOffered = MutableStateFlow(recoveryKeyPasswordManager.canOffer())
     // A password manager sheet is open.
@@ -104,6 +105,8 @@ class BackupSettingsViewModel @Inject constructor(
     // What the device credential in [encryptionKey]'s prompt unlocks.
     private var pendingKeyAction: KeyAction? = null
     private var pendingRemoveSlot: KeyringSlot? = null
+    // A passkey created without a PRF result, for "One more step"'s Use passkey.
+    private var pendingPasskey: CreatedPasskey? = null
 
     // The running E4 operation (Add, C1, re-link); the sheet's Cancel cancels it.
     private var securityKeyJob: Job? = null
@@ -207,15 +210,16 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Backup to file. With a key on this phone, prepares the export and asks
-     * for a folder (Flow B). Without one, starts key setup (Flow A);
-     * [confirmKeySetup] then finishes the export, or shows the passkey offer
-     * first where one can work.
+     * Back up: prepares the export with this phone's key and asks for a
+     * folder (Flow B). The main page offers it only with a key; at No key
+     * nothing happens, and the page's Set up card is the way in. A key the
+     * Keystore has lost for good starts the setup instead.
      */
     fun onBackupToFileClick() {
         if (keySetup.value != null) return
         launchBackupExport {
             var mk: ByteArray? = null
+            var isKeyLost = false
             try {
                 // Asked on every tap: keyState may still be null (not read yet).
                 mk = try {
@@ -224,6 +228,7 @@ class BackupSettingsViewModel @Inject constructor(
                     // ponytail: the Keystore can't decrypt the MK blob, and it
                     // won't for the rest of this process. Set up a new key:
                     // install overwrites both halves.
+                    isKeyLost = true
                     null
                 }
                 // Any other failure (the keyring file, say) is an export
@@ -235,56 +240,95 @@ class BackupSettingsViewModel @Inject constructor(
             } finally {
                 mk?.fill(0)
             }
-            val secureRandom = SecureRandom()
-            keySetupMasterKey = ByteArray(MASTER_KEY_LENGTH_BYTES).also(secureRandom::nextBytes)
-            keySetup.value = BackupKeySetupUiState(recoveryKey = RecoveryKey.generate(secureRandom))
+            if (isKeyLost) startKeySetup(isReplace = false)
             null
         }
     }
 
-    /** X or Back on the recovery key: asks "Discard this key?" first. Not while Confirm runs. */
+    /**
+     * The main page's Set up (No key): intro, recovery key, Confirm, then the
+     * Choose page. Nothing is written until one way to unlock succeeds.
+     */
+    fun onSetUpClick() {
+        if (isBackupExportInProgress.value || keySetup.value != null) return
+        startKeySetup(isReplace = false)
+    }
+
+    // A new MK and recovery key, held here until the install. [hasKeepStep]:
+    // Replace's New key active can keep old passkeys or security keys.
+    private fun startKeySetup(isReplace: Boolean, hasKeepStep: Boolean = false) {
+        val secureRandom = SecureRandom()
+        keySetupMasterKey?.fill(0)
+        keySetupMasterKey = ByteArray(MASTER_KEY_LENGTH_BYTES).also(secureRandom::nextBytes)
+        val choices = buildList {
+            if (isPasswordManagerOffered.value) add(SetupChoice.PASSWORD_MANAGER)
+            if (passkeySlots.canOffer()) add(SetupChoice.PASSKEY)
+            if (securityKeySlots.isAvailable()) add(SetupChoice.SECURITY_KEY)
+        }
+        keySetup.value = BackupKeySetupUiState(
+            recoveryKey = RecoveryKey.generate(secureRandom),
+            isReplace = isReplace,
+            choices = choices,
+            hasLastStep = choices.isNotEmpty() || hasKeepStep,
+        )
+    }
+
+    /** The intro's Continue: the recovery key. */
+    fun continueKeySetupIntro() {
+        keySetup.update { it?.copy(isIntroShown = false) }
+    }
+
+    // A way to unlock or the install is running: the flow holds still.
+    private fun isKeySetupBusy(): Boolean = keySetup.value?.let { it.isInstalling || it.busyChoice != null } == true
+
+    /**
+     * X or Back on the recovery key, and X or Back on Choose: asks "Discard
+     * this key?" first. Not while a way to unlock or the install runs.
+     */
     fun requestDiscardKeySetup() {
-        if (isBackupExportInProgress.value) return
+        if (isKeySetupBusy()) return
         keySetup.update { it?.copy(isDiscardShown = true) }
     }
 
-    /** The discard sheet's Cancel: back to the key, unchanged. */
+    /** The discard sheet's Cancel: back to the page, unchanged. */
     fun dismissDiscardKeySetup() {
         keySetup.update { it?.copy(isDiscardShown = false) }
     }
 
     /** Discard: nothing is written. */
     fun cancelKeySetup() {
-        if (isBackupExportInProgress.value) return
+        if (isKeySetupBusy()) return
+        pendingPasskey = null
         endKeySetup()
     }
 
     /**
      * I saved it: opens "Confirm your recovery key". Nothing is installed
-     * until what is typed there is the key that was shown.
+     * until what is pasted there is the key that was shown.
      */
     fun onKeySavedClick() {
-        if (isBackupExportInProgress.value) return
+        if (isKeySetupBusy()) return
         keySetup.update { it?.copy(isDiscardShown = false, confirm = it.confirm ?: BackupKeyConfirmUiState()) }
     }
 
-    /** Confirm's Back: the key page again, with the same key. Not while Confirm runs. */
+    /** Confirm's Back: the key page again, with the same key. Not while the install runs. */
     fun leaveKeyConfirm() {
-        if (isBackupExportInProgress.value) return
+        if (isKeySetupBusy()) return
         keySetup.update { it?.copy(confirm = null) }
     }
 
+    /** Confirm's Paste: the field takes nothing typed. */
     fun onKeyConfirmInputChanged(input: String) {
-        if (isBackupExportInProgress.value) return
+        if (isKeySetupBusy()) return
         keySetup.update { setup ->
-            if (setup?.confirm == null) setup else setup.copy(confirm = BackupKeyConfirmUiState(input = input))
+            if (setup?.confirm == null || setup.isChoosing) setup else setup.copy(confirm = BackupKeyConfirmUiState(input = input))
         }
     }
 
     // The setup whose key the Confirm page's field holds, dashes, case and
     // look-alikes aside. Anything else says so under the field.
-    private fun confirmedKeySetup(isReplace: Boolean): BackupKeySetupUiState? {
-        val setup = keySetup.value?.takeIf { it.isReplace == isReplace } ?: return null
+    private fun confirmedKeySetup(): BackupKeySetupUiState? {
+        val setup = keySetup.value ?: return null
         val confirm = setup.confirm ?: return null
         if (RecoveryKey.parse(confirm.input) == setup.recoveryKey) return setup
         keySetup.value = setup.copy(confirm = confirm.copy(errorRes = R.string.settings_backup_key_confirm_wrong))
@@ -292,21 +336,251 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Save to password manager, on a key page: the key on screen as the
-     * password of the entry [entryName]. There is one entry: a later save,
+     * Confirm, with the key shown pasted: the Choose page. Where this phone
+     * can offer no way to unlock, the key goes in with its recovery slot
+     * only, and the flow ends on Setup done (New key active for Replace).
+     */
+    fun confirmKeySetup() {
+        if (isKeySetupBusy()) return
+        val setup = confirmedKeySetup() ?: return
+        if (setup.choices.isNotEmpty()) {
+            keySetup.value = setup.copy(isChoosing = true)
+            return
+        }
+        val mk = keySetupMasterKey ?: return
+        viewModelScope.launch { installKeySetup(setup, mk, slot = null, choice = null) }
+    }
+
+    // Choose: [choice]'s row at work, the others wait. Null when the page
+    // isn't open, something already runs, or the row isn't offered.
+    private fun beginSetupChoice(choice: SetupChoice): Pair<BackupKeySetupUiState, ByteArray>? {
+        val setup = keySetup.value ?: return null
+        if (!setup.isChoosing || setup.busyChoice != null || setup.isInstalling || choice !in setup.choices) return null
+        val mk = keySetupMasterKey ?: return null
+        return setup.copy(busyChoice = choice, chooseMessageRes = null).also { keySetup.value = it } to mk
+    }
+
+    // The row's work ended without a key: Choose again, with why if it says.
+    private fun endSetupChoice(@StringRes messageRes: Int? = null) {
+        keySetup.update { it?.copy(busyChoice = null, chooseMessageRes = messageRes) }
+    }
+
+    /**
+     * Choose, Save to password manager: the recovery key as the entry
+     * [entryName], then the install with the recovery slot only. A cancelled
+     * sheet stays on Choose; a failure is the toast; no password manager
+     * hides the row (with no row left, the key goes in as at Confirm).
+     */
+    fun chooseSetupPasswordManager(activity: Activity, entryName: String) {
+        if (isPasswordManagerInProgress) return
+        val (setup, mk) = beginSetupChoice(SetupChoice.PASSWORD_MANAGER) ?: return
+        isPasswordManagerInProgress = true
+        viewModelScope.launch {
+            try {
+                recoveryKeyPasswordManager.save(activity, entryName, RecoveryKey.format(setup.recoveryKey))
+            } catch (error: CancellationException) {
+                endSetupChoice()
+                throw error
+            } catch (_: SavedKeyCancelledException) {
+                endSetupChoice()
+                return@launch
+            } catch (_: SavedKeyUnavailableException) {
+                isPasswordManagerOffered.value = false
+                val choices = setup.choices - SetupChoice.PASSWORD_MANAGER
+                keySetup.update { it?.copy(choices = choices, busyChoice = null) }
+                if (choices.isEmpty()) installKeySetup(setup.copy(choices = choices), mk, slot = null, choice = null)
+                return@launch
+            } catch (_: Exception) {
+                endSetupChoice()
+                encryptionKey.update { it.copy(toastRes = R.string.settings_backup_key_save_failed) }
+                return@launch
+            } finally {
+                isPasswordManagerInProgress = false
+            }
+            installKeySetup(setup, mk, slot = null, choice = SetupChoice.PASSWORD_MANAGER)
+        }
+    }
+
+    /**
+     * Choose, Passkey: creates one and wraps the held MK under it, then the
+     * install with its slot. Without a PRF result at creation, "One more
+     * step" first. A cancel stays on Choose; a failure says why there.
+     */
+    fun chooseSetupPasskey(activity: Activity) {
+        val (setup, mk) = beginSetupChoice(SetupChoice.PASSKEY) ?: return
+        viewModelScope.launch {
+            val slot = try {
+                val created = passkeySlots.create(activity)
+                if (created.prfOutput == null) {
+                    pendingPasskey = created
+                    encryptionKey.update { it.copy(passkeyVerify = PasskeyVerifyUiState(isSetup = true)) }
+                    endSetupChoice()
+                    return@launch
+                }
+                passkeySlots.finish(activity, created, mk)
+            } catch (error: CancellationException) {
+                endSetupChoice()
+                throw error
+            } catch (error: Exception) {
+                endSetupChoice(setupPasskeyErrorRes(error))
+                return@launch
+            }
+            passkeySlots.failedProviderAaguid = null
+            installKeySetup(setup, mk, slot, SetupChoice.PASSKEY)
+        }
+    }
+
+    // A passkey's failure on Choose. No PRF names the password manager that
+    // just saved it, remembered so its next passkey fails at once.
+    @StringRes
+    private fun setupPasskeyErrorRes(error: Exception): Int? {
+        if (error is PasskeyPrfUnsupportedException) error.aaguid?.let { passkeySlots.failedProviderAaguid = it }
+        return addErrorMessageRes(error)
+    }
+
+    /** Choose, Security key: E4's PIN and touch sheets over the page, then the install. */
+    fun chooseSetupSecurityKey() {
+        beginSetupChoice(SetupChoice.SECURITY_KEY) ?: return
+        showSecurityKeyPin(SecurityKeyUse.SETUP)
+    }
+
+    private fun setupSecurityKey(activity: Activity, pin: CharArray) {
+        val setup = keySetup.value?.takeIf { it.busyChoice == SetupChoice.SECURITY_KEY }
+        val mk = keySetupMasterKey
+        if (setup == null || mk == null) {
+            pin.fill(' ')
+            encryptionKey.update { it.copy(securityKeyPrompt = null) }
+            return
+        }
+        encryptionKey.update { it.copy(securityKeyPrompt = SecurityKeyPromptUiState()) }
+        securityKeyJob = viewModelScope.launch {
+            val slot = try {
+                securityKeySlots.add(activity, mk, pin)
+            } catch (error: CancellationException) {
+                // Cancel on the sheet: [cancelSecurityKey] ended the row's work.
+                throw error
+            } catch (error: SecurityKeyWrongPinException) {
+                showSecurityKeyPin(SecurityKeyUse.SETUP, isWrongPin = true, retries = error.retries)
+                return@launch
+            } catch (error: Exception) {
+                securityKeyJob = null
+                encryptionKey.update { it.copy(securityKeyPrompt = null) }
+                endSetupChoice(slotErrorMessageRes(error, isSecurityKey = true))
+                return@launch
+            } finally {
+                pin.fill(' ')
+            }
+            // The key was touched for it: a Cancel now is too late.
+            securityKeyJob = null
+            installKeySetup(setup, mk, slot, SetupChoice.SECURITY_KEY)
+            encryptionKey.update { it.copy(securityKeyPrompt = null) }
+        }
+    }
+
+    /**
+     * Installs the setup's key with [slot] (null: the recovery slot only),
+     * then Setup done, or New key active for Replace. Until here nothing was
+     * written: the slot was made with the held MK. One [BackupKeyStore.install]
+     * writes the keyring with every slot, the recovery key, then MK, and puts
+     * the old ones back if a write throws, so the key goes in with its slot or
+     * not at all, and Replace's old key stays until then. A failure stays on
+     * the page with its message.
+     */
+    private suspend fun installKeySetup(
+        setup: BackupKeySetupUiState,
+        mk: ByteArray,
+        slot: KeyringSlot?,
+        choice: SetupChoice?,
+    ) {
+        keySetup.update { it?.copy(isInstalling = true) }
+        try {
+            // The slot exists now (a passkey, a touched key): leaving the screen mustn't strand it.
+            withContext(NonCancellable) {
+                // Replace: the old passkey and security-key slots, offered to
+                // keep once the new key is in. Security keys only where one
+                // can talk to this phone; elsewhere their slots are dropped.
+                // A read that only failed just now stops the replace: going
+                // on would drop every slot without asking.
+                val oldSlots = if (setup.isReplace) {
+                    val canUseSecurityKeys = securityKeySlots.isAvailable()
+                    try {
+                        backupKeyStore.keyringJson()?.let { json ->
+                            keyringCrypto.decode(json).slots.filter {
+                                it.type == KeyringCrypto.SLOT_TYPE_PASSKEY ||
+                                        (canUseSecurityKeys && it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY)
+                            }
+                        }
+                    } catch (_: BackupKeyUnreadableException) {
+                        // The old key is lost for good; there is nothing to keep.
+                        null
+                    }.orEmpty()
+                } else {
+                    emptyList()
+                }
+                // Argon2id (64 MiB, t=3): off the main thread, as at unlock.
+                val keyring = withContext(Dispatchers.Default) {
+                    keyringCrypto.newKeyring(mk, setup.recoveryKey, now = System.currentTimeMillis())
+                }
+                backupKeyStore.install(
+                    mk,
+                    setup.recoveryKey,
+                    keyringCrypto.encode(keyring.copy(slots = keyring.slots + listOfNotNull(slot))),
+                )
+                // The result page first, so the flow's window never finds nothing to show.
+                if (setup.isReplace) {
+                    endRelink()
+                    relinkMasterKey = mk.copyOf()
+                    encryptionKey.update {
+                        it.copy(
+                            newKeyActive = NewKeyActiveUiState(
+                                slots = oldSlots,
+                                stepCount = setup.stepCount,
+                                // The password manager still holds the old key, unless it took the new one at Choose.
+                                hasPasswordManagerRow = isPasswordManagerOffered.value && choice != SetupChoice.PASSWORD_MANAGER,
+                            ),
+                        )
+                    }
+                } else {
+                    encryptionKey.update {
+                        it.copy(setupDone = SetupDoneUiState(choice = choice, addedAt = slot?.createdAt ?: keyring.createdAt))
+                    }
+                }
+                endKeySetup()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            val messageRes = if (setup.isReplace) R.string.settings_backup_replace_key_failed else R.string.settings_backup_setup_failed
+            keySetup.update { state ->
+                when {
+                    state == null -> null
+                    state.isChoosing -> state.copy(isInstalling = false, busyChoice = null, chooseMessageRes = messageRes)
+                    else -> state.copy(isInstalling = false, confirm = state.confirm?.copy(errorRes = messageRes))
+                }
+            }
+        }
+    }
+
+    /** Setup done's Done, X or Back: the main page. */
+    fun dismissSetupDone() {
+        encryptionKey.update { it.copy(setupDone = null) }
+    }
+
+    /**
+     * Save to password manager, on the Recovery key page: the key on screen as
+     * the password of the entry [entryName]. There is one entry: a later save,
      * after Replace say, updates it. A cancelled sheet says nothing; one that
      * finds no password manager hides the button and Use saved key; any other
      * failure is a toast.
      */
     fun saveRecoveryKeyToPasswordManager(activity: Activity, entryName: String) {
-        val recoveryKey = keySetup.value?.recoveryKey ?: encryptionKey.value.shownRecoveryKey ?: return
+        val recoveryKey = encryptionKey.value.shownRecoveryKey ?: return
         if (!isPasswordManagerOffered.value || isPasswordManagerInProgress) return
         isPasswordManagerInProgress = true
         viewModelScope.launch {
             try {
                 recoveryKeyPasswordManager.save(activity, entryName, RecoveryKey.format(recoveryKey))
                 // Saved on the page that asked only: it may have closed under the sheet.
-                keySetup.update { if (it?.recoveryKey == recoveryKey) it.copy(isSavedToPasswordManager = true) else it }
                 encryptionKey.update {
                     if (it.shownRecoveryKey == recoveryKey) it.copy(isShownRecoveryKeySaved = true) else it
                 }
@@ -326,12 +600,12 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Use saved key, on Confirm or Unlock: the password manager's sheet, then
-     * the key it returns goes in the field. It isn't submitted. Nothing saved
-     * says so under the field; a cancelled sheet says nothing.
+     * Use saved key, on Unlock: the password manager's sheet, then the key it
+     * returns goes in the field. It isn't submitted. Nothing saved says so
+     * under the field; a cancelled sheet says nothing.
      */
     fun useSavedRecoveryKey(activity: Activity) {
-        if (!isPasswordManagerOffered.value || isPasswordManagerInProgress) return
+        if (restoreKey.value == null || !isPasswordManagerOffered.value || isPasswordManagerInProgress) return
         isPasswordManagerInProgress = true
         viewModelScope.launch {
             try {
@@ -350,22 +624,8 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    // Into the field that is open and not at work: Confirm's, else Unlock's.
-    // Null: "No saved key found" under it.
+    // Into Unlock's field while it isn't at work. Null: "No saved key found" under it.
     private fun fillRecoveryKeyField(input: String?) {
-        val setup = keySetup.value
-        val confirm = setup?.confirm
-        if (setup != null && confirm != null) {
-            if (isBackupExportInProgress.value) return
-            keySetup.value = setup.copy(
-                confirm = if (input != null) {
-                    BackupKeyConfirmUiState(input = input)
-                } else {
-                    confirm.copy(errorRes = R.string.settings_backup_key_no_saved)
-                }
-            )
-            return
-        }
         restoreKey.update { state ->
             if (state == null || state.isUnlocked || state.isUnlocking) return@update state
             state.copy(
@@ -377,42 +637,10 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Confirm, with the key typed: installs the key and prepares the export
-     * for the folder picker, or, where a passkey can work, shows the passkey
-     * offer first.
-     */
-    fun confirmKeySetup() {
-        if (isBackupExportInProgress.value) return
-        val setup = confirmedKeySetup(isReplace = false) ?: return
-        val mk = keySetupMasterKey ?: return
-        launchBackupExport {
-            try {
-                // Argon2id (64 MiB, t=3): off the main thread, as at unlock.
-                val keyringJson = withContext(Dispatchers.Default) {
-                    keyringCrypto.encode(
-                        keyringCrypto.newKeyring(mk, setup.recoveryKey, now = System.currentTimeMillis())
-                    )
-                }
-                backupKeyStore.install(mk, setup.recoveryKey, keyringJson)
-                if (passkeySlots.canOffer()) {
-                    encryptionKey.update { it.copy(isPasskeyOfferShown = true) }
-                    null
-                } else {
-                    prepareBackupExport(mk, keyringJson)
-                }
-            } finally {
-                // Installed or failed, this setup is over: a retry makes a new key,
-                // and after an install the next tap is Flow B.
-                endKeySetup()
-            }
-        }
-    }
-
     /** E1 Recovery key: the device credential, then Show. */
     fun onShowRecoveryKeyClick() = requestKeyCredential(KeyAction.SHOW)
 
-    /** E2, after the explain dialog: the device credential, then the new key. */
+    /** E2: the device credential, then the intro and the new key. */
     fun onReplaceKeyClick() {
         if (isBackupExportInProgress.value || keySetup.value != null) return
         requestKeyCredential(KeyAction.REPLACE)
@@ -490,11 +718,12 @@ class BackupSettingsViewModel @Inject constructor(
 
             KeyAction.REPLACE -> {
                 if (isBackupExportInProgress.value || keySetup.value != null) return
-                val secureRandom = SecureRandom()
-                keySetupMasterKey = ByteArray(MASTER_KEY_LENGTH_BYTES).also(secureRandom::nextBytes)
-                keySetup.value = BackupKeySetupUiState(
-                    recoveryKey = RecoveryKey.generate(secureRandom),
+                // New key active's Keep step: the old passkeys, and security keys where one works here.
+                val key = backupKeyStore.keyState.value as? BackupKeyState.Key
+                startKeySetup(
                     isReplace = true,
+                    hasKeepStep = key != null && (key.passkeySlots.isNotEmpty() ||
+                            (key.securityKeySlots.isNotEmpty() && securityKeySlots.isAvailable())),
                 )
             }
 
@@ -506,43 +735,6 @@ class BackupSettingsViewModel @Inject constructor(
 
             KeyAction.ADD_SECURITY_KEY -> showSecurityKeyPin(SecurityKeyUse.ADD)
         }
-    }
-
-    /**
-     * Flow A's offer, Add passkey: adds a passkey slot as E3 does and says so
-     * in a toast, then the export (Flow B). A failure stays on the offer with
-     * its message, for another try or Not now: the key is already installed.
-     * A cancelled passkey sheet goes on to the export, as Not now.
-     */
-    suspend fun acceptPasskeyOffer(activity: Activity) {
-        val state = encryptionKey.value
-        if (!state.isPasskeyOfferShown || state.isPasskeyInProgress) return
-        encryptionKey.update { it.copy(isPasskeyInProgress = true, passkeyOfferMessageRes = null) }
-        val messageRes = try {
-            addPasskeySlot(activity)
-            encryptionKey.update { it.copy(toastRes = R.string.settings_backup_passkey_add_success) }
-            null
-        } catch (error: CancellationException) {
-            // The screen went away mid-sheet; the offer stays for another try.
-            encryptionKey.update { it.copy(isPasskeyInProgress = false) }
-            throw error
-        } catch (error: Exception) {
-            slotErrorMessageRes(error)
-        }
-        if (messageRes != null) {
-            encryptionKey.update { it.copy(isPasskeyInProgress = false, passkeyOfferMessageRes = messageRes) }
-            return
-        }
-        encryptionKey.update { it.copy(isPasskeyOfferShown = false, isPasskeyInProgress = false) }
-        onBackupToFileClick()
-    }
-
-    /** Flow A's offer, Not now, X or Back: the export (Flow B). */
-    fun declinePasskeyOffer() {
-        val state = encryptionKey.value
-        if (!state.isPasskeyOfferShown || state.isPasskeyInProgress) return
-        encryptionKey.update { it.copy(isPasskeyOfferShown = false, passkeyOfferMessageRes = null) }
-        onBackupToFileClick()
     }
 
     /** E3 Add: the two-choice sheet, or straight to the one kind this phone can add. */
@@ -570,7 +762,13 @@ class BackupSettingsViewModel @Inject constructor(
      */
     fun onAddPasskeyClick() {
         if (encryptionKey.value.isPasskeyInProgress) return
-        encryptionKey.update { it.copy(isKeyChoiceShown = false, isAddPasskeyNoticeShown = true) }
+        encryptionKey.update {
+            it.copy(
+                isKeyChoiceShown = false,
+                isAddPasskeyNoticeShown = true,
+                isPasskeyProviderFailed = passkeySlots.failedProviderAaguid != null,
+            )
+        }
     }
 
     /**
@@ -607,6 +805,7 @@ class BackupSettingsViewModel @Inject constructor(
             SecurityKeyUse.ADD -> addSecurityKey(activity, chars)
             SecurityKeyUse.UNLOCK -> unlockRestoreWithSecurityKey(activity, chars)
             SecurityKeyUse.RELINK -> linkSecurityKey(activity, chars)
+            SecurityKeyUse.SETUP -> setupSecurityKey(activity, chars)
             null -> chars.fill(' ')
         }
     }
@@ -618,6 +817,10 @@ class BackupSettingsViewModel @Inject constructor(
         securityKeyUse = null
         restoreKey.update { it?.copy(isUnlocking = false) }
         keepingSlot = null
+        // Choose's row is free again, unless the key already went in and installs.
+        keySetup.update {
+            if (it?.busyChoice == SetupChoice.SECURITY_KEY && !it.isInstalling) it.copy(busyChoice = null) else it
+        }
         encryptionKey.update {
             it.copy(
                 securityKeyPrompt = null,
@@ -627,7 +830,7 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    // E4 after the PIN, then the slot is appended; the sheet closes and a toast says so.
+    // E4 after the PIN, then the slot is appended; the sheet turns into "Security key added".
     private fun addSecurityKey(activity: Activity, pin: CharArray) {
         encryptionKey.update {
             it.copy(securityKeyPrompt = SecurityKeyPromptUiState(), isPasskeyInProgress = true)
@@ -642,8 +845,8 @@ class BackupSettingsViewModel @Inject constructor(
                 withContext(NonCancellable) {
                     backupKeyStore.replaceKeyring(keyringCrypto.encode(keyring.copy(slots = keyring.slots + slot)))
                 }
-                endSecurityKeyAction(null)
-                encryptionKey.update { it.copy(toastRes = R.string.settings_backup_security_key_add_success) }
+                securityKeyJob = null
+                encryptionKey.update { it.copy(isPasskeyInProgress = false, addedSlot = slot) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: SecurityKeyWrongPinException) {
@@ -683,44 +886,152 @@ class BackupSettingsViewModel @Inject constructor(
         encryptionKey.update { it.copy(isAddPasskeyNoticeShown = false) }
     }
 
-    /** The notice's Continue: creates the passkey and appends its slot, then a toast says "Passkey added". */
+    /**
+     * The notice's Continue: creates the passkey and appends its slot, then
+     * "Passkey added"; or "One more step" when the password manager gave no
+     * PRF result.
+     */
     fun confirmAddPasskey(activity: Activity) {
         if (encryptionKey.value.isPasskeyInProgress) return
         encryptionKey.update { it.copy(isAddPasskeyNoticeShown = false, isPasskeyInProgress = true) }
         viewModelScope.launch {
             try {
-                addPasskeySlot(activity)
-                endPasskeyAction(null)
-                encryptionKey.update { it.copy(toastRes = R.string.settings_backup_passkey_add_success) }
+                val slot = addPasskeySlot(activity)
+                encryptionKey.update {
+                    if (slot == null) {
+                        it.copy(isPasskeyInProgress = false, passkeyVerify = PasskeyVerifyUiState(isSetup = false))
+                    } else {
+                        it.copy(isPasskeyInProgress = false, addedSlot = slot)
+                    }
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                endPasskeyAction(slotErrorMessageRes(error))
+                endPasskeyAction(addErrorMessageRes(error))
             }
         }
     }
 
-    // Creates a passkey for this phone's MK and appends its slot to the keyring.
-    private suspend fun addPasskeySlot(activity: Activity) {
+    /**
+     * "One more step"'s Use passkey: the second system sheet, for the PRF
+     * result the creation didn't give. Then "Passkey added" (Setup done in the
+     * setup), as without the step. A cancel or failure stays on the step,
+     * saying so; a provider without PRF after all ends it with that message,
+     * back on Choose in the setup.
+     */
+    fun verifyPasskey(activity: Activity) {
+        val verify = encryptionKey.value.passkeyVerify ?: return
+        val created = pendingPasskey ?: return
+        if (verify.isLeaveShown || encryptionKey.value.isPasskeyInProgress) return
+        encryptionKey.update { it.copy(isPasskeyInProgress = true, passkeyVerify = verify.copy(messageRes = null)) }
+        viewModelScope.launch {
+            val slot = try {
+                if (verify.isSetup) {
+                    passkeySlots.finish(activity, created, checkNotNull(keySetupMasterKey))
+                } else {
+                    checkNotNull(addPasskeySlot(activity, created))
+                }
+            } catch (error: CancellationException) {
+                encryptionKey.update { it.copy(isPasskeyInProgress = false) }
+                throw error
+            } catch (error: PasskeyPrfUnsupportedException) {
+                pendingPasskey = null
+                // The setup: back on Choose, which says so; Keys: the page's message.
+                if (verify.isSetup) {
+                    endSetupChoice(setupPasskeyErrorRes(error))
+                    encryptionKey.update { it.copy(passkeyVerify = null, isPasskeyInProgress = false) }
+                } else {
+                    encryptionKey.update {
+                        it.copy(passkeyVerify = null, isPasskeyInProgress = false, messageRes = addErrorMessageRes(error))
+                    }
+                }
+                return@launch
+            } catch (error: Exception) {
+                encryptionKey.update {
+                    it.copy(
+                        isPasskeyInProgress = false,
+                        passkeyVerify = it.passkeyVerify?.copy(
+                            messageRes = slotErrorMessageRes(error) ?: R.string.settings_backup_passkey_failed,
+                        ),
+                    )
+                }
+                return@launch
+            }
+            pendingPasskey = null
+            if (verify.isSetup) {
+                // The step stays at work through the install: Setup done, or Choose with why.
+                passkeySlots.failedProviderAaguid = null
+                keySetup.value?.let { setup -> installKeySetup(setup, checkNotNull(keySetupMasterKey), slot, SetupChoice.PASSKEY) }
+                encryptionKey.update { it.copy(passkeyVerify = null, isPasskeyInProgress = false) }
+            } else {
+                encryptionKey.update { it.copy(passkeyVerify = null, isPasskeyInProgress = false, addedSlot = slot) }
+            }
+        }
+    }
+
+    /** "One more step"'s X, Back or Cancel: "Stop adding the passkey?" first. */
+    fun requestLeavePasskeyVerify() {
+        if (encryptionKey.value.isPasskeyInProgress) return
+        encryptionKey.update { it.copy(passkeyVerify = it.passkeyVerify?.copy(isLeaveShown = true)) }
+    }
+
+    /** "Stop adding the passkey?" Cancel: back to the step. */
+    fun dismissLeavePasskeyVerify() {
+        encryptionKey.update { it.copy(passkeyVerify = it.passkeyVerify?.copy(isLeaveShown = false)) }
+    }
+
+    /**
+     * Stop: nothing goes in the keyring. The passkey stays in the password
+     * manager for the user to delete. The setup is back on Choose.
+     */
+    fun stopPasskeyVerify() {
+        val verify = encryptionKey.value.passkeyVerify ?: return
+        if (!verify.isLeaveShown || encryptionKey.value.isPasskeyInProgress) return
+        pendingPasskey = null
+        encryptionKey.update { it.copy(passkeyVerify = null) }
+    }
+
+    /**
+     * Creates a passkey for this phone's MK and appends its slot to the
+     * keyring. Null: the password manager gave no PRF result, and
+     * [pendingPasskey] waits for "One more step". With [created], that step:
+     * its second sheet, then the slot.
+     */
+    private suspend fun addPasskeySlot(activity: Activity, created: CreatedPasskey? = null): KeyringSlot? {
         var mk: ByteArray? = null
         try {
             mk = checkNotNull(backupKeyStore.masterKey()) { "No backup key." }
             val keyring = keyringCrypto.decode(checkNotNull(backupKeyStore.keyringJson()))
             // The keyring's passkeys share one PRF salt, so unlock asks for
             // all of them in one sheet.
-            val slot = passkeySlots.add(
+            val passkey = created ?: passkeySlots.create(
                 activity,
-                mk,
                 sharedPrfSalt = keyring.slots.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }?.prfSalt,
             )
+            if (passkey.prfOutput == null && created == null) {
+                pendingPasskey = passkey
+                return null
+            }
+            val slot = passkeySlots.finish(activity, passkey, mk)
             // The passkey exists now: leaving the screen (the offer runs in its
             // scope) must not strand it in the password manager without a slot.
             withContext(NonCancellable) {
                 backupKeyStore.replaceKeyring(keyringCrypto.encode(keyring.copy(slots = keyring.slots + slot)))
+                passkeySlots.failedProviderAaguid = null
             }
+            return slot
+        } catch (error: PasskeyPrfUnsupportedException) {
+            // Remembered for the next Add's note, and so it fails at once.
+            error.aaguid?.let { passkeySlots.failedProviderAaguid = it }
+            throw error
         } finally {
             mk?.fill(0)
         }
+    }
+
+    /** "Passkey added" / "Security key added": Done, Back or a scrim tap. */
+    fun dismissAddedSlot() {
+        encryptionKey.update { it.copy(addedSlot = null, securityKeyPrompt = null) }
     }
 
     /** E3 Remove (passkey or security key): the device credential, then the confirm. */
@@ -830,37 +1141,78 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * New key active's Done, Back up now or Back. With a key not kept, asks
-     * "Remove N keys?" first; otherwise leaves, then backs up if asked.
+     * New key active's password manager row, Save: the new recovery key over
+     * the one "Recovery key" entry. The row shows its work like a Keep; a
+     * failure says so in its place, a cancel says nothing, and no password
+     * manager after all hides the row.
      */
-    fun leaveNewKeyActive(backUpNow: Boolean) {
+    fun saveNewKeyToPasswordManager(activity: Activity, entryName: String) {
+        val state = encryptionKey.value.newKeyActive ?: return
+        if (!state.hasPasswordManagerRow || state.isPasswordManagerSaved || state.keepingId != null) return
+        if (isPasswordManagerInProgress) return
+        isPasswordManagerInProgress = true
+        updateNewKeyActive {
+            it.copy(keepingId = NewKeyActiveUiState.PASSWORD_MANAGER_ROW_ID, failedId = null, failedMessageRes = null)
+        }
+        viewModelScope.launch {
+            try {
+                // From the store: the new key is installed, and nothing else holds it now.
+                val recoveryKey = checkNotNull(backupKeyStore.recoveryKey()) { "No recovery key." }
+                recoveryKeyPasswordManager.save(activity, entryName, RecoveryKey.format(recoveryKey))
+                updateNewKeyActive { it.copy(keepingId = null, isPasswordManagerSaved = true) }
+            } catch (error: CancellationException) {
+                updateNewKeyActive { it.copy(keepingId = null) }
+                throw error
+            } catch (_: SavedKeyCancelledException) {
+                updateNewKeyActive { it.copy(keepingId = null) }
+            } catch (_: SavedKeyUnavailableException) {
+                isPasswordManagerOffered.value = false
+                updateNewKeyActive { it.copy(keepingId = null, hasPasswordManagerRow = false) }
+            } catch (_: Exception) {
+                updateNewKeyActive {
+                    it.copy(
+                        keepingId = null,
+                        failedId = NewKeyActiveUiState.PASSWORD_MANAGER_ROW_ID,
+                        failedMessageRes = R.string.settings_backup_key_save_failed,
+                    )
+                }
+            } finally {
+                isPasswordManagerInProgress = false
+            }
+        }
+    }
+
+    /**
+     * New key active's Done, X or Back. With a key not kept, asks
+     * "Remove N keys?" first; otherwise leaves.
+     */
+    fun leaveNewKeyActive() {
         val state = encryptionKey.value.newKeyActive ?: return
         if (state.keepingId != null) return
         if (state.unkept.isEmpty()) {
-            finishNewKeyActive(backUpNow)
+            finishNewKeyActive()
         } else {
-            updateNewKeyActive { it.copy(leave = if (backUpNow) NewKeyActiveLeave.BACK_UP_NOW else NewKeyActiveLeave.DONE) }
+            updateNewKeyActive { it.copy(isLeaveShown = true) }
         }
     }
 
     /** "Remove N keys?" Cancel: back to the page. */
     fun dismissLeaveNewKeyActive() {
-        updateNewKeyActive { it.copy(leave = null) }
+        updateNewKeyActive { it.copy(isLeaveShown = false) }
     }
 
     /**
      * "Remove N keys?" Remove: the keys not kept were never written to the
-     * new keyring, so leaving drops them; then what was tapped.
+     * new keyring, so leaving drops them.
      */
     fun confirmLeaveNewKeyActive() {
-        val leave = encryptionKey.value.newKeyActive?.leave ?: return
-        finishNewKeyActive(backUpNow = leave == NewKeyActiveLeave.BACK_UP_NOW)
+        if (encryptionKey.value.newKeyActive?.isLeaveShown != true) return
+        finishNewKeyActive()
     }
 
-    private fun finishNewKeyActive(backUpNow: Boolean) {
+    private fun finishNewKeyActive() {
         endRelink()
         encryptionKey.update { it.copy(newKeyActive = null) }
-        if (backUpNow) onBackupToFileClick()
     }
 
     private fun updateNewKeyActive(transform: (NewKeyActiveUiState) -> NewKeyActiveUiState) {
@@ -884,7 +1236,6 @@ class BackupSettingsViewModel @Inject constructor(
     private fun slotErrorMessageRes(error: Exception, isSecurityKey: Boolean = false): Int? = when (error) {
         is PasskeyCancelledException -> null
         is PasskeyProviderUnavailableException -> R.string.settings_backup_passkey_no_provider
-        is PasskeyPrfUnsupportedException -> R.string.settings_backup_passkey_no_prf
         is SecurityKeyUnavailableException -> R.string.settings_backup_security_key_unavailable
         is SecurityKeyUnsupportedException -> R.string.settings_backup_security_key_unsupported
         is SecurityKeyNotLinkedException -> R.string.settings_backup_security_key_not_linked
@@ -895,60 +1246,13 @@ class BackupSettingsViewModel @Inject constructor(
         else -> if (isSecurityKey) R.string.settings_backup_security_key_failed else R.string.settings_backup_passkey_failed
     }
 
+    // An Add's failure: no PRF names the password manager that just saved the passkey.
+    @StringRes
+    private fun addErrorMessageRes(error: Exception): Int? =
+        if (error is PasskeyPrfUnsupportedException) R.string.settings_backup_passkey_no_prf else slotErrorMessageRes(error)
+
     fun dismissShownRecoveryKey() {
         encryptionKey.update { it.copy(shownRecoveryKey = null, isShownRecoveryKeySaved = false) }
-    }
-
-    /**
-     * E2's Confirm, with the key typed: installs the new key over the old one. No export; the
-     * "New key active" page offers one, and to keep each old passkey or
-     * security key. Runs in viewModelScope so a recreate mid-install still
-     * reaches that page.
-     */
-    fun confirmReplaceKey() {
-        if (isBackupExportInProgress.value) return
-        val setup = confirmedKeySetup(isReplace = true) ?: return
-        val mk = keySetupMasterKey ?: return
-        setBackupExportInProgress(true)
-        viewModelScope.launch {
-            try {
-                // The old passkey and security-key slots, offered to keep
-                // once the new key is in. Security keys only where one can
-                // talk to this phone; elsewhere their slots are dropped.
-                val canUseSecurityKeys = securityKeySlots.isAvailable()
-                // A read that only failed just now stops the replace: going on
-                // would drop every slot without asking.
-                val oldSlots = try {
-                    backupKeyStore.keyringJson()?.let { json ->
-                        keyringCrypto.decode(json).slots.filter {
-                            it.type == KeyringCrypto.SLOT_TYPE_PASSKEY ||
-                                    (canUseSecurityKeys && it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY)
-                        }
-                    }
-                } catch (_: BackupKeyUnreadableException) {
-                    // The old key is lost for good; there is nothing to keep.
-                    null
-                }.orEmpty()
-                val keyringJson = withContext(Dispatchers.Default) {
-                    keyringCrypto.encode(
-                        keyringCrypto.newKeyring(mk, setup.recoveryKey, now = System.currentTimeMillis())
-                    )
-                }
-                // ponytail: keyring before MK, so a crash in between reads as
-                // No key: the old key is gone and the next backup runs Flow A.
-                backupKeyStore.install(mk, setup.recoveryKey, keyringJson)
-                endRelink()
-                relinkMasterKey = mk.copyOf()
-                encryptionKey.update { it.copy(newKeyActive = NewKeyActiveUiState(slots = oldSlots)) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                encryptionKey.update { it.copy(messageRes = R.string.settings_backup_replace_key_failed) }
-            } finally {
-                endKeySetup()
-                setBackupExportInProgress(false)
-            }
-        }
     }
 
     fun consumeEncryptionKeyMessage() {
@@ -1541,7 +1845,7 @@ data class BackupSettingsUiState(
     val restoreKey: BackupRestoreKeyUiState? = null,
     val encryptionKey: BackupEncryptionKeyUiState = BackupEncryptionKeyUiState(),
     val isExternalImportFailed: Boolean = false,
-    // The key pages show Save to password manager; Confirm and Unlock show Use saved key.
+    // Recovery key shows Save to password manager, Unlock Use saved key, Choose its row.
     val isPasswordManagerOffered: Boolean = false,
 )
 
@@ -1556,10 +1860,14 @@ data class BackupEncryptionKeyUiState(
     val newKeyActive: NewKeyActiveUiState? = null,
     // E3 Add: "Anyone who can sign in…".
     val isAddPasskeyNoticeShown: Boolean = false,
-    // Flow A, after the install: the "Add a passkey?" page (Not now / Add passkey).
-    val isPasskeyOfferShown: Boolean = false,
-    // The offer's Add passkey failed: said on the offer, which stays.
-    @param:StringRes val passkeyOfferMessageRes: Int? = null,
+    // E3 Add done: "Passkey added" / "Security key added" for this slot.
+    val addedSlot: KeyringSlot? = null,
+    // The setup installed its key: "Backups are set up".
+    val setupDone: SetupDoneUiState? = null,
+    // A passkey created without a PRF result: "One more step" (the setup's page, or a sheet on Keys).
+    val passkeyVerify: PasskeyVerifyUiState? = null,
+    // A password manager failed PRF before: the Add notice says so.
+    val isPasskeyProviderFailed: Boolean = false,
     // E3 Remove, after the credential: the confirm for this slot.
     val removeSlot: KeyringSlot? = null,
     // E3 Add or C1: "Passkey" / "Security key".
@@ -1570,8 +1878,7 @@ data class BackupEncryptionKeyUiState(
     val isPasskeyInProgress: Boolean = false,
     // A one-shot message for the page's snackbar.
     @param:StringRes val messageRes: Int? = null,
-    // Shown as a toast: over a key page a snackbar would sit behind the page's window, and
-    // after a passkey or security key is added the folder picker or another window comes next.
+    // Shown as a toast: over a key page a snackbar would sit behind the page's window.
     @param:StringRes val toastRes: Int? = null,
 )
 
@@ -1585,13 +1892,35 @@ data class NewKeyActiveUiState(
     // The last Keep that failed, and why; shown in its row.
     val failedId: String? = null,
     @param:StringRes val failedMessageRes: Int? = null,
-    // Done, Back up now or Back with keys not kept: "Remove N keys?".
-    val leave: NewKeyActiveLeave? = null,
+    // Done, X or Back with keys not kept: "Remove N keys?".
+    val isLeaveShown: Boolean = false,
+    // The Replace flow's step bar: 4 with Choose or a Keep step, else 3.
+    val stepCount: Int = 3,
+    // The password manager row: Save puts the new recovery key over the old one.
+    // Not a slot: leaving without it removes nothing.
+    val hasPasswordManagerRow: Boolean = false,
+    val isPasswordManagerSaved: Boolean = false,
 ) {
+    // Not kept, and so dropped on leaving; the password manager row isn't one.
     val unkept: List<KeyringSlot> get() = slots.filterNot { it.id in keptIds }
+
+    // The page lists rows to act on; without any it is a plain "New key active".
+    val hasRows: Boolean get() = slots.isNotEmpty() || hasPasswordManagerRow
+
+    companion object {
+        // [keepingId] and [failedId] for the password manager row.
+        const val PASSWORD_MANAGER_ROW_ID = "password-manager"
+    }
 }
 
-enum class NewKeyActiveLeave { DONE, BACK_UP_NOW }
+data class PasskeyVerifyUiState(
+    // The setup's page (Stop goes back to Choose), else the Keys page's sheet.
+    val isSetup: Boolean,
+    // The last Use passkey failed, and why.
+    @param:StringRes val messageRes: Int? = null,
+    // X, Back or Cancel: "Stop adding the passkey?".
+    val isLeaveShown: Boolean = false,
+)
 
 data class SecurityKeyPromptUiState(
     // E4's first step (Add, C1, re-link): the key's PIN; then the status line.
@@ -1602,7 +1931,16 @@ data class SecurityKeyPromptUiState(
 
 enum class AddKeyChoice { PASSKEY, SECURITY_KEY, BOTH }
 
-private enum class SecurityKeyUse { ADD, UNLOCK, RELINK }
+private enum class SecurityKeyUse { ADD, UNLOCK, RELINK, SETUP }
+
+/** The Choose page's ways to unlock, in its order. */
+enum class SetupChoice { PASSWORD_MANAGER, PASSKEY, SECURITY_KEY }
+
+// Setup done: what the setup added ([choice] null: the recovery key only, kept by you), and when.
+data class SetupDoneUiState(
+    val choice: SetupChoice?,
+    val addedAt: Long,
+)
 
 data class BackupRestoreKeyUiState(
     // False: C1 (unlock). True: C2 (confirm), with the MK held.
@@ -1629,21 +1967,36 @@ data class BackupRestoreKeyUiState(
 
 data class BackupKeySetupUiState(
     val recoveryKey: String,
-    // E2 Replace rather than Flow A: no export follows.
+    // E2 Replace rather than the first setup: New key active follows.
     val isReplace: Boolean = false,
-    // X or Back before I saved it: "Discard this key?".
+    // The flow's intro, before the key is shown.
+    val isIntroShown: Boolean = true,
+    // The rows Choose offers, those this phone can use. Empty: no Choose,
+    // Confirm installs the key with its recovery slot only.
+    val choices: List<SetupChoice> = emptyList(),
+    // The flow has its 4th step: Choose, or Replace's keeping old keys.
+    val hasLastStep: Boolean = false,
+    // X or Back on the key or Choose: "Discard this key?".
     val isDiscardShown: Boolean = false,
-    // The password manager took this key: the page's button reads Saved.
-    val isSavedToPasswordManager: Boolean = false,
     // After I saved it: "Confirm your recovery key". Null on the key page.
     val confirm: BackupKeyConfirmUiState? = null,
-)
+    // The key pasted at Confirm matched: Choose.
+    val isChoosing: Boolean = false,
+    // Choose's row whose system sheet runs; the others wait.
+    val busyChoice: SetupChoice? = null,
+    // Why the last way to unlock failed, under Choose's rows.
+    @param:StringRes val chooseMessageRes: Int? = null,
+    // The key is going in: the page holds still.
+    val isInstalling: Boolean = false,
+) {
+    val stepCount: Int get() = if (hasLastStep) 4 else 3
+}
 
 // What was typed to confirm the key shown. Held here only, never in
 // saved-instance state.
 data class BackupKeyConfirmUiState(
     val input: String = "",
-    // Not the key shown, or Use saved key found none.
+    // Not the key shown, or the install failed.
     @param:StringRes val errorRes: Int? = null,
 )
 

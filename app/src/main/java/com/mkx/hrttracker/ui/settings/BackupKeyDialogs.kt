@@ -1,3 +1,6 @@
+// LoadingIndicator, the spinner of every row and button at work.
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.mkx.hrttracker.ui.settings
 
 import android.content.ClipData
@@ -5,6 +8,32 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.os.Build
 import android.os.PersistableBundle
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.insert
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.TextRange
+import com.mkx.hrttracker.ui.components.SegmentedProgress
+import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterTransition
+import com.mkx.hrttracker.ui.navigation.sharedAxisXExitTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,44 +44,28 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Fingerprint
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.rounded.Autorenew
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Nfc
-import androidx.compose.material.icons.rounded.Password
-import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -82,12 +95,17 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -96,21 +114,19 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -128,11 +144,13 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
+import com.mkx.hrttracker.data.backup.PasskeySlots
 import com.mkx.hrttracker.data.backup.RecoveryKey
 import com.mkx.hrttracker.data.backup.SecurityKeyStatus
 import com.mkx.hrttracker.ui.components.BackupPasswordValidationError
 import com.mkx.hrttracker.ui.components.HazeModalBottomSheet
 import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.HrtSectionHeader
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.hiddenUnderAppLock
@@ -150,26 +168,358 @@ import kotlinx.coroutines.delay
 // at the bottom. Secure windows, gated and hidden under the app lock.
 // ---------------------------------------------------------------------------
 
+/** A page of a full-screen flow; [step] orders it, for the slide's direction. */
+private sealed interface BackupFlowPage {
+    val step: Int
+
+    data class Intro(val setup: BackupKeySetupUiState) : BackupFlowPage {
+        override val step get() = 0
+    }
+
+    data class Key(val setup: BackupKeySetupUiState) : BackupFlowPage {
+        override val step get() = 1
+    }
+
+    data class Confirm(val setup: BackupKeySetupUiState, val confirm: BackupKeyConfirmUiState) : BackupFlowPage {
+        override val step get() = 2
+    }
+
+    data class Choose(val setup: BackupKeySetupUiState) : BackupFlowPage {
+        override val step get() = 3
+    }
+
+    data class PasskeyVerify(val isInProgress: Boolean, val state: PasskeyVerifyUiState) : BackupFlowPage {
+        override val step get() = 4
+    }
+
+    data class SetupDone(val state: SetupDoneUiState) : BackupFlowPage {
+        override val step get() = 5
+    }
+
+    data class NewKeyActive(val state: NewKeyActiveUiState) : BackupFlowPage {
+        override val step get() = 5
+    }
+}
+
 /**
- * Flow A: the new recovery key; E2 Replace reuses it titled "Your new
- * recovery key" ([BackupKeySetupUiState.isReplace]). X and Back ask
- * "Discard this key?" ([onClose]). I saved it opens [confirmPage] over it,
- * which goes back to this page and the same key.
- * [onSaveToPasswordManager] null: no password manager, no button.
+ * The setup (intro, key, confirm, Choose, Setup done) and Replace key (E2:
+ * intro, new key, confirm, Choose, New key active) in one window: the X and
+ * the step bar stay, the page slides as in onboarding. Shown while one of the
+ * states is set. [overlay] carries sheets of the caller's (E4 for Choose and Keep).
  */
 @Composable
-internal fun BackupKeyRevealPage(
-    state: BackupKeySetupUiState,
-    onClose: () -> Unit,
-    onSaved: () -> Unit,
-    onDiscard: () -> Unit,
+internal fun BackupKeyFlow(
+    keySetup: BackupKeySetupUiState?,
+    isPasskeyInProgress: Boolean,
+    setupDone: SetupDoneUiState?,
+    newKeyActive: NewKeyActiveUiState?,
+    // The setup's "One more step"; a Keys page's is a sheet of its own.
+    passkeyVerify: PasskeyVerifyUiState?,
+    keyCreatedLabel: String?,
+    onIntroContinue: () -> Unit,
+    onCancelSetup: () -> Unit,
+    onDiscardRequest: () -> Unit,
     onKeepKey: () -> Unit,
-    onSaveToPasswordManager: (() -> Unit)? = null,
-    confirmPage: @Composable () -> Unit = {},
+    onSaved: () -> Unit,
+    onConfirmInputChange: (String) -> Unit,
+    onConfirm: () -> Unit,
+    onConfirmBack: () -> Unit,
+    onChoose: (SetupChoice) -> Unit,
+    onSetupDone: () -> Unit,
+    onUsePasskey: () -> Unit,
+    onLeavePasskeyVerify: () -> Unit,
+    onStopPasskeyVerify: () -> Unit,
+    onDismissLeavePasskeyVerify: () -> Unit,
+    onKeep: (KeyringSlot) -> Unit,
+    onLeaveNewKeyActive: () -> Unit,
+    onConfirmLeave: () -> Unit,
+    onDismissLeave: () -> Unit,
+    // New key active's password manager row.
+    onSaveNewKey: () -> Unit = {},
+    overlay: @Composable () -> Unit = {},
 ) {
-    BackupFullScreenPage(
+    val setupVerify = passkeyVerify?.takeIf { it.isSetup }
+    val page: BackupFlowPage = when {
+        keySetup != null -> when {
+            keySetup.isIntroShown -> BackupFlowPage.Intro(keySetup)
+            setupVerify != null -> BackupFlowPage.PasskeyVerify(isPasskeyInProgress, setupVerify)
+            keySetup.isChoosing -> BackupFlowPage.Choose(keySetup)
+            keySetup.confirm != null -> BackupFlowPage.Confirm(keySetup, keySetup.confirm)
+            else -> BackupFlowPage.Key(keySetup)
+        }
+
+        setupDone != null -> BackupFlowPage.SetupDone(setupDone)
+        newKeyActive != null -> BackupFlowPage.NewKeyActive(newKeyActive)
+        else -> return
+    }
+    val isSetupBusy = keySetup != null && (keySetup.isInstalling || keySetup.busyChoice != null)
+    // The X, and Back: cancels before the key is shown, asks before it is lost,
+    // steps back from Confirm, and is Done after the install.
+    val onClose: () -> Unit = when (page) {
+        is BackupFlowPage.Intro -> onCancelSetup
+        is BackupFlowPage.Key -> onDiscardRequest
+        is BackupFlowPage.Confirm -> { { if (!isSetupBusy) onConfirmBack() } }
+        is BackupFlowPage.Choose -> { { if (!isSetupBusy) onDiscardRequest() } }
+        is BackupFlowPage.PasskeyVerify -> { { if (!page.isInProgress) onLeavePasskeyVerify() } }
+        is BackupFlowPage.SetupDone -> onSetupDone
+        is BackupFlowPage.NewKeyActive -> onLeaveNewKeyActive
+    }
+    val closeEnabled = when (page) {
+        is BackupFlowPage.Confirm, is BackupFlowPage.Choose -> !isSetupBusy
+        is BackupFlowPage.PasskeyVerify -> !page.isInProgress
+        is BackupFlowPage.NewKeyActive -> page.state.keepingId == null
+        else -> true
+    }
+    // The steps acted on; a result page shows the bar full. Choose is the 4th
+    // where this phone offers a way to unlock; New key active's Keep stands in it.
+    val (current, total) = when (page) {
+        is BackupFlowPage.Intro -> page.step to page.setup.stepCount
+        is BackupFlowPage.Key -> page.step to page.setup.stepCount
+        is BackupFlowPage.Confirm -> page.step to page.setup.stepCount
+        is BackupFlowPage.Choose -> page.step to page.setup.stepCount
+        is BackupFlowPage.PasskeyVerify -> 3 to 4
+        is BackupFlowPage.SetupDone -> if (page.state.choice == null) 3 to 3 else 4 to 4
+        is BackupFlowPage.NewKeyActive -> if (page.state.hasRows) {
+            3 to 4
+        } else {
+            page.state.stepCount to page.state.stepCount
+        }
+    }
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    BackupSecureWindow(
         onBack = onClose,
-        closeLabel = stringResource(R.string.cancel),
+        overlay = {
+            if (keySetup?.isDiscardShown == true) {
+                BackupConfirmSheet(
+                    title = stringResource(R.string.settings_backup_key_discard_title),
+                    icon = ImageVector.vectorResource(R.drawable.ic_delete),
+                    confirmLabel = stringResource(R.string.unsaved_changes_discard),
+                    onConfirm = onCancelSetup,
+                    onDismiss = onKeepKey,
+                ) {
+                    BackupSheetLine(stringResource(R.string.settings_backup_key_discard_message))
+                }
+            }
+            if (setupVerify?.isLeaveShown == true) {
+                BackupStopPasskeySheet(onStop = onStopPasskeyVerify, onCancel = onDismissLeavePasskeyVerify)
+            }
+            if (newKeyActive?.isLeaveShown == true) {
+                BackupRemoveKeysSheet(unkept = newKeyActive.unkept, onRemove = onConfirmLeave, onCancel = onDismissLeave)
+            }
+            overlay()
+        },
+    ) { modifier ->
+        BackupPageFrame(
+            onClose = onClose,
+            closeLabel = stringResource(
+                when (page) {
+                    is BackupFlowPage.Confirm -> R.string.navigate_back
+                    is BackupFlowPage.SetupDone -> R.string.settings_backup_key_done
+                    else -> R.string.cancel
+                }
+            ),
+            closeIcon = ImageVector.vectorResource(
+                if (page is BackupFlowPage.Confirm) R.drawable.ic_arrow_back else R.drawable.ic_close
+            ),
+            closeEnabled = closeEnabled,
+            progress = current to total,
+            modifier = modifier,
+        ) {
+            AnimatedContent(
+                targetState = page,
+                modifier = Modifier.weight(1f),
+                contentKey = { it.step },
+                transitionSpec = {
+                    val forward = targetState.step > initialState.step
+                    sharedAxisXEnterTransition(density, layoutDirection, forward) togetherWith
+                            sharedAxisXExitTransition(density, layoutDirection, forward)
+                },
+                label = "backup-flow-page",
+            ) { shown ->
+                val pageModifier = Modifier.fillMaxSize()
+                when (shown) {
+                    is BackupFlowPage.Intro -> BackupIntroBody(
+                        title = stringResource(
+                            if (shown.setup.isReplace) R.string.settings_backup_replace_key else R.string.settings_backup_intro_title
+                        ),
+                        points = if (shown.setup.isReplace) {
+                            ReplaceIntroPoints
+                        } else {
+                            FirstBackupIntroPoints.take(if (SetupChoice.PASSKEY in shown.setup.choices) 4 else 3)
+                        },
+                        onContinue = onIntroContinue,
+                        modifier = pageModifier,
+                    )
+
+                    is BackupFlowPage.Key -> BackupKeyRevealBody(
+                        state = shown.setup,
+                        onSaved = onSaved,
+                        modifier = pageModifier,
+                    )
+
+                    is BackupFlowPage.Confirm -> BackupKeyConfirmBody(
+                        state = shown.confirm,
+                        isInProgress = shown.setup.isInstalling,
+                        onInputChange = onConfirmInputChange,
+                        onConfirm = onConfirm,
+                        modifier = pageModifier,
+                    )
+
+                    is BackupFlowPage.Choose -> BackupChooseBody(
+                        state = shown.setup,
+                        onChoose = onChoose,
+                        modifier = pageModifier,
+                    )
+
+                    is BackupFlowPage.PasskeyVerify -> BackupPasskeyVerifyBody(
+                        isInProgress = shown.isInProgress,
+                        messageRes = shown.state.messageRes,
+                        onUsePasskey = onUsePasskey,
+                        modifier = pageModifier,
+                    )
+
+                    is BackupFlowPage.SetupDone -> BackupAddedBody(
+                        title = stringResource(R.string.settings_backup_setup_done_title),
+                        rowTitle = stringResource(
+                            when (shown.state.choice) {
+                                SetupChoice.PASSKEY -> R.string.settings_backup_passkey
+                                SetupChoice.SECURITY_KEY -> R.string.settings_backup_security_key
+                                else -> R.string.settings_backup_recovery_key
+                            }
+                        ),
+                        rowDetail = when (shown.state.choice) {
+                            null -> stringResource(R.string.settings_backup_setup_done_kept)
+                            SetupChoice.PASSWORD_MANAGER -> stringResource(R.string.settings_backup_passkey_added_detail)
+                            else -> stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(shown.state.addedAt))
+                        },
+                        icon = ImageVector.vectorResource(
+                            when (shown.state.choice) {
+                                null -> R.drawable.ic_key
+                                SetupChoice.PASSWORD_MANAGER -> R.drawable.ic_password
+                                SetupChoice.PASSKEY -> R.drawable.ic_passkey
+                                SetupChoice.SECURITY_KEY -> R.drawable.ic_usb
+                            }
+                        ),
+                        buttonLabel = stringResource(R.string.settings_backup_key_done),
+                        onButton = onSetupDone,
+                        modifier = pageModifier,
+                    )
+
+                    is BackupFlowPage.NewKeyActive -> if (!shown.state.hasRows) {
+                        BackupAddedBody(
+                            title = stringResource(R.string.settings_backup_new_key_active_title),
+                            rowTitle = stringResource(R.string.settings_backup_recovery_key),
+                            rowDetail = keyCreatedLabel,
+                            icon = ImageVector.vectorResource(R.drawable.ic_key),
+                            buttonLabel = stringResource(R.string.settings_backup_key_done),
+                            onButton = onLeaveNewKeyActive,
+                            modifier = pageModifier,
+                        )
+                    } else {
+                        BackupNewKeyActiveBody(
+                            state = shown.state,
+                            onKeep = onKeep,
+                            onSaveNewKey = onSaveNewKey,
+                            onDone = onLeaveNewKeyActive,
+                            modifier = pageModifier,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** An intro point: icon, bold line, grey line under it. */
+private class BackupIntroPoint(@DrawableRes val icon: Int, @StringRes val title: Int, @StringRes val detail: Int)
+
+// The last one, the passkey, only where a passkey can be offered.
+private val FirstBackupIntroPoints = listOf(
+    BackupIntroPoint(R.drawable.ic_key, R.string.settings_backup_intro_key_title, R.string.settings_backup_intro_key_detail),
+    BackupIntroPoint(R.drawable.ic_visibility_off, R.string.settings_backup_intro_private_title, R.string.settings_backup_intro_private_detail),
+    BackupIntroPoint(R.drawable.ic_lock, R.string.settings_backup_intro_reset_title, R.string.settings_backup_intro_reset_detail),
+    BackupIntroPoint(R.drawable.ic_fingerprint, R.string.settings_backup_intro_passkey_title, R.string.settings_backup_intro_passkey_detail),
+)
+
+private val ReplaceIntroPoints = listOf(
+    BackupIntroPoint(R.drawable.ic_key, R.string.settings_backup_replace_intro_key_title, R.string.settings_backup_replace_intro_key_detail),
+    BackupIntroPoint(R.drawable.ic_history, R.string.settings_backup_replace_intro_old_title, R.string.settings_backup_replace_intro_old_detail),
+)
+
+/** Before the key: what it is for, then Continue. */
+@Composable
+private fun BackupIntroBody(
+    title: String,
+    points: List<BackupIntroPoint>,
+    onContinue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackupPageBody(
+        modifier = modifier,
+        bottomBar = {
+            BackupButton(
+                text = stringResource(R.string.settings_backup_add_passkey_continue),
+                onClick = onContinue,
+                modifier = Modifier.weight(1f),
+            )
+        },
+    ) {
+        BackupPageTitle(title)
+        Column(
+            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+            points.forEach { point ->
+                Row(
+                    modifier = Modifier.semantics(mergeDescendants = true) {},
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = ImageVector.vectorResource(point.icon),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.padding(top = 1.dp)) {
+                        Text(
+                            text = stringResource(point.title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = stringResource(point.detail),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The setup's new recovery key, with Copy only; E2 Replace reuses it titled
+ * "Your new recovery key" ([BackupKeySetupUiState.isReplace]). I saved it is
+ * Confirm, which goes back to this page and the same key.
+ */
+@Composable
+private fun BackupKeyRevealBody(
+    state: BackupKeySetupUiState,
+    onSaved: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackupPageBody(
+        modifier = modifier,
         bottomBar = {
             BackupButton(
                 text = stringResource(R.string.settings_backup_key_saved),
@@ -177,67 +527,36 @@ internal fun BackupKeyRevealPage(
                 modifier = Modifier.weight(1f),
             )
         },
-        overlay = {
-            confirmPage()
-            if (state.isDiscardShown) {
-                BackupConfirmSheet(
-                    title = stringResource(R.string.settings_backup_key_discard_title),
-                    icon = Icons.Rounded.WarningAmber,
-                    confirmLabel = stringResource(R.string.unsaved_changes_discard),
-                    onConfirm = onDiscard,
-                    onDismiss = onKeepKey,
-                ) {
-                    BackupSheetLine(stringResource(R.string.settings_backup_key_discard_message))
-                }
-            }
-        },
     ) {
         BackupPageTitle(
             stringResource(
                 if (state.isReplace) R.string.settings_backup_key_replace_reveal_title else R.string.settings_backup_key_reveal_title
             )
         )
-        Text(
-            text = stringResource(
-                if (state.isReplace) R.string.settings_backup_key_replace_reveal_message else R.string.settings_backup_key_reveal_message
-            ),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         RecoveryKeyCard(recoveryKey = state.recoveryKey)
-        onSaveToPasswordManager?.let { SaveToPasswordManagerButton(state.isSavedToPasswordManager, it) }
         BackupKeyNote(
-            painter = rememberVectorPainter(Icons.Outlined.Shield),
-            text = stringResource(R.string.settings_backup_key_reveal_save_hint),
-        )
-        BackupKeyNote(
-            painter = painterResource(R.drawable.ic_lock),
+            painter = painterResource(R.drawable.ic_visibility_off),
             text = stringResource(R.string.settings_backup_key_screenshots_off),
         )
     }
 }
 
 /**
- * After I saved it, on a new key (Flow A and E2 Replace): the key typed or
- * taken from the password manager, then Confirm. Back goes to the key page;
- * nothing closes while Confirm runs. [onUseSavedKey] null: no password
- * manager, no chip.
+ * After I saved it, on a new key (the setup and E2 Replace): the key copied
+ * on the last page, pasted (the field takes no typing), then Confirm.
+ * Nothing closes while the install runs.
  */
 @Composable
-internal fun BackupKeyConfirmPage(
+private fun BackupKeyConfirmBody(
     state: BackupKeyConfirmUiState,
     isInProgress: Boolean,
     onInputChange: (String) -> Unit,
     onConfirm: () -> Unit,
-    onBack: () -> Unit,
-    onUseSavedKey: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val canConfirm = RecoveryKey.parse(state.input) != null && !isInProgress
-    BackupFullScreenPage(
-        onBack = { if (!isInProgress) onBack() },
-        closeLabel = stringResource(R.string.navigate_back),
-        closeIcon = Icons.AutoMirrored.Rounded.ArrowBack,
-        closeEnabled = !isInProgress,
+    BackupPageBody(
+        modifier = modifier,
         bottomBar = {
             BackupButton(
                 text = stringResource(R.string.settings_backup_key_confirm),
@@ -253,12 +572,549 @@ internal fun BackupKeyConfirmPage(
             value = state.input,
             onValueChange = onInputChange,
             errorMessage = state.errorRes?.let { stringResource(it) },
-            onDone = { if (canConfirm) onConfirm() },
+            helper = stringResource(R.string.settings_backup_key_confirm_paste_hint),
             // Not a password field here: Autofill would open its own sheet and offer to save
-            // whatever was typed, a wrong key included. Save to password manager does the saving.
+            // whatever was pasted, a wrong key included.
             isPasswordField = false,
+            readOnly = true,
         )
-        RecoveryKeyFieldChips(enabled = !isInProgress, onInputChange = onInputChange, onUseSavedKey = onUseSavedKey)
+        RecoveryKeyFieldChips(enabled = !isInProgress, onInputChange = onInputChange, onUseSavedKey = null)
+    }
+}
+
+/**
+ * The setup's last choice, required: how the backups open besides the
+ * recovery key. Only the rows this phone can use. A row's tap starts it; while
+ * its system sheet runs it spins and the others wait. [BackupKeySetupUiState.chooseMessageRes]:
+ * why the last one failed, under the rows.
+ */
+@Composable
+private fun BackupChooseBody(
+    state: BackupKeySetupUiState,
+    onChoose: (SetupChoice) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isBusy = state.busyChoice != null || state.isInstalling
+    // No buttons: a row is the action.
+    BackupPageBody(modifier = modifier, bottomBar = {}) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            BackupPageTitle(stringResource(R.string.settings_backup_choose_title))
+            BackupSheetLine(stringResource(R.string.settings_backup_choose_message))
+        }
+        HrtSection(title = null, topPadding = false) {
+            state.choices.forEach { choice ->
+                item {
+                    val isWorking = state.busyChoice == choice
+                    val workingLabel = stringResource(R.string.settings_backup_new_key_keeping)
+                    SettingsSegmentedListItem(
+                        title = stringResource(
+                            when (choice) {
+                                SetupChoice.PASSWORD_MANAGER -> R.string.settings_backup_key_save_to_password_manager
+                                SetupChoice.PASSKEY -> R.string.settings_backup_passkey
+                                SetupChoice.SECURITY_KEY -> R.string.settings_backup_security_key
+                            }
+                        ),
+                        supportingText = stringResource(
+                            when (choice) {
+                                SetupChoice.PASSWORD_MANAGER -> R.string.settings_backup_choose_password_manager_detail
+                                SetupChoice.PASSKEY -> R.string.settings_backup_choose_passkey_detail
+                                SetupChoice.SECURITY_KEY -> R.string.settings_backup_choose_security_key_detail
+                            }
+                        ),
+                        // The row at work stays as it is; its taps do nothing.
+                        enabled = !isBusy || isWorking,
+                        onClick = { if (!isBusy) onChoose(choice) },
+                        modifier = Modifier.backupRowDimmed(isBusy && !isWorking),
+                        leadingContent = {
+                            SettingsLeadingIconSlot(
+                                icon = ImageVector.vectorResource(
+                                    when (choice) {
+                                        SetupChoice.PASSWORD_MANAGER -> R.drawable.ic_password
+                                        SetupChoice.PASSKEY -> R.drawable.ic_passkey
+                                        SetupChoice.SECURITY_KEY -> R.drawable.ic_usb
+                                    }
+                                ),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        trailingContent = if (isWorking) {
+                            {
+                                LoadingIndicator(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .semantics { contentDescription = workingLabel },
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+        }
+        state.chooseMessageRes?.let { messageRes ->
+            BackupErrorLine(stringResource(messageRes))
+            if (messageRes == R.string.settings_backup_passkey_no_prf) ChangePasswordManagerChip(enabled = !isBusy)
+        }
+    }
+}
+
+/**
+ * The setup's "One more step": the password manager saved the passkey without
+ * a PRF result, so Use passkey asks it once more (the second system sheet).
+ * [messageRes]: why the last try failed.
+ */
+@Composable
+private fun BackupPasskeyVerifyBody(
+    isInProgress: Boolean,
+    messageRes: Int?,
+    onUsePasskey: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackupPageBody(
+        modifier = modifier,
+        bottomBar = {
+            BackupButton(
+                text = stringResource(R.string.settings_backup_use_passkey),
+                onClick = onUsePasskey,
+                isInProgress = isInProgress,
+                modifier = Modifier.weight(1f),
+            )
+        },
+    ) {
+        BackupPageTitle(stringResource(R.string.settings_backup_passkey_verify_title))
+        HrtSection(title = null, topPadding = false) {
+            item {
+                PreferenceSegmentedListItem(
+                    title = stringResource(R.string.settings_backup_passkey),
+                    supportingText = stringResource(R.string.settings_backup_passkey_added_detail),
+                    leadingContent = { SettingsLeadingIconSlot(icon = ImageVector.vectorResource(R.drawable.ic_passkey)) },
+                )
+            }
+        }
+        BackupSheetLine(stringResource(R.string.settings_backup_passkey_verify_message))
+        messageRes?.let { BackupErrorLine(stringResource(it)) }
+    }
+}
+
+/** X, Back or Cancel on "One more step": Stop adds nothing; the passkey stays in the password manager. */
+@Composable
+private fun BackupStopPasskeySheet(onStop: () -> Unit, onCancel: () -> Unit) {
+    BackupConfirmSheet(
+        title = stringResource(R.string.settings_backup_passkey_stop_title),
+        icon = ImageVector.vectorResource(R.drawable.ic_delete),
+        confirmLabel = stringResource(R.string.settings_backup_passkey_stop),
+        onConfirm = onStop,
+        onDismiss = onCancel,
+    ) {
+        BackupSheetLine(stringResource(R.string.settings_backup_passkey_stop_message))
+    }
+}
+
+// A password manager failed PRF before: change it before trying again.
+@Composable
+private fun BackupProviderFailedNote() {
+    BackupKeyNote(
+        painter = painterResource(R.drawable.ic_info_filled),
+        text = stringResource(R.string.settings_backup_passkey_provider_failed),
+    )
+}
+
+/** Opens the system's password manager settings; nothing below Android 14, which has none to open. */
+@Composable
+private fun ChangePasswordManagerChip(enabled: Boolean = true) {
+    if (!PasskeySlots.canOpenProviderSettings) return
+    val context = LocalContext.current
+    BackupChipButton(
+        text = stringResource(R.string.settings_backup_change_password_manager),
+        onClick = { PasskeySlots.openProviderSettings(context) },
+        enabled = enabled,
+    )
+}
+
+/** A flow's result: [title], the one row it added with a check, and [buttonLabel]. */
+@Composable
+private fun BackupAddedBody(
+    title: String,
+    rowTitle: String,
+    rowDetail: String?,
+    icon: ImageVector,
+    buttonLabel: String,
+    onButton: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackupPageBody(
+        modifier = modifier,
+        bottomBar = {
+            BackupButton(text = buttonLabel, onClick = onButton, modifier = Modifier.weight(1f))
+        },
+    ) {
+        BackupPageTitle(title)
+        HrtSection(title = null, topPadding = false) {
+            item {
+                PreferenceSegmentedListItem(
+                    title = rowTitle,
+                    supportingText = rowDetail,
+                    leadingContent = { SettingsLeadingIconSlot(icon = icon) },
+                    trailingContent = {
+                        Icon(
+                            imageVector = ImageVector.vectorResource(R.drawable.ic_check_circle_filled),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 2.dp),
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * E2 done, with something to carry over: the password manager's saved key,
+ * which [onSaveNewKey] replaces with the new one, and old passkeys or
+ * security keys, each of which can be kept ([onKeep]). A row at work holds
+ * every other button, the X included.
+ */
+@Composable
+private fun BackupNewKeyActiveBody(
+    state: NewKeyActiveUiState,
+    onKeep: (KeyringSlot) -> Unit,
+    onSaveNewKey: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isBusy = state.keepingId != null
+    BackupPageBody(
+        modifier = modifier,
+        bottomBar = {
+            BackupButton(
+                text = stringResource(R.string.settings_backup_key_done),
+                onClick = onDone,
+                enabled = !isBusy,
+                modifier = Modifier.weight(1f),
+            )
+        },
+    ) {
+        BackupPageTitle(stringResource(R.string.settings_backup_new_key_active_title))
+        // Its own group: the saved key is replaced, not kept.
+        if (state.hasPasswordManagerRow) {
+            HrtSection(title = stringResource(R.string.settings_backup_password_manager), topPadding = false) {
+                item {
+                    val rowId = NewKeyActiveUiState.PASSWORD_MANAGER_ROW_ID
+                    NewKeyActiveRow(
+                        title = stringResource(R.string.settings_backup_recovery_key),
+                        detail = stringResource(
+                            if (state.isPasswordManagerSaved) {
+                                R.string.settings_backup_new_key_password_manager_saved
+                            } else {
+                                R.string.settings_backup_new_key_password_manager_old
+                            }
+                        ),
+                        icon = R.drawable.ic_password,
+                        actionLabel = stringResource(R.string.save),
+                        doneLabel = stringResource(R.string.settings_backup_new_key_password_manager_saved),
+                        isDone = state.isPasswordManagerSaved,
+                        isWorking = state.keepingId == rowId,
+                        isEnabled = !isBusy,
+                        errorRes = state.failedMessageRes.takeIf { state.failedId == rowId },
+                        onAction = onSaveNewKey,
+                    )
+                }
+            }
+        }
+        if (state.slots.isNotEmpty()) {
+            // The figure and its line explain Keep, so they sit inside this
+            // section, between its title and its rows.
+            Column {
+                HrtSectionHeader(text = stringResource(R.string.settings_backup_passkeys), topPadding = false)
+                NewKeyActiveFigure(state)
+                Spacer(Modifier.height(12.dp))
+                BackupSheetLine(stringResource(R.string.settings_backup_new_key_keep_message))
+            }
+            HrtSection(title = null) {
+                state.slots.forEach { slot ->
+                    item {
+                        NewKeyActiveSlotRow(
+                            slot = slot,
+                            isKept = slot.id in state.keptIds,
+                            isKeeping = slot.id == state.keepingId,
+                            isEnabled = !isBusy,
+                            errorRes = state.failedMessageRes.takeIf { slot.id == state.failedId },
+                            onKeep = { onKeep(slot) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Old key → New key, each with its passkeys and security keys under it: the
+ * ones not kept under Old, the kept ones under New, plus an empty place there
+ * while any can still be kept. The two key icons line up, the arrow between them.
+ */
+@Composable
+private fun NewKeyActiveFigure(state: NewKeyActiveUiState) {
+    val description = stringResource(R.string.settings_backup_new_key_figure_description)
+    val oldIcons = state.unkept.map(::figureSlotIcon)
+    val newIcons = state.slots.filter { it.id in state.keptIds }.map(::figureSlotIcon)
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 20.dp)
+                .clearAndSetSemantics { contentDescription = description },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            NewKeyActiveFigureSide(
+                label = stringResource(R.string.settings_backup_new_key_old),
+                icons = oldIcons,
+                isNew = false,
+                hasEmptyPlace = false,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_forward),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outline,
+                // Centred on the 64dp key icons.
+                modifier = Modifier
+                    .padding(top = 20.dp)
+                    .size(24.dp),
+            )
+            NewKeyActiveFigureSide(
+                label = stringResource(R.string.settings_backup_new_key_new),
+                icons = newIcons,
+                isNew = true,
+                hasEmptyPlace = oldIcons.isNotEmpty(),
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@DrawableRes
+private fun figureSlotIcon(slot: KeyringSlot): Int =
+    if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) R.drawable.ic_usb else R.drawable.ic_passkey
+
+@Composable
+private fun NewKeyActiveFigureSide(
+    label: String,
+    @DrawableRes icons: List<Int>,
+    isNew: Boolean,
+    hasEmptyPlace: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val (circle, tint) = if (isNew) {
+        colors.primaryContainer to colors.onPrimaryContainer
+    } else {
+        colors.surfaceContainerHighest to colors.onSurfaceVariant
+    }
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(circle),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = ImageVector.vectorResource(R.drawable.ic_key),
+                contentDescription = null,
+                tint = if (isNew) tint else colors.outline,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isNew) FontWeight.SemiBold else null,
+            color = if (isNew) colors.primary else colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            // As many per row as fit, two rows at most; past that the last place says +N.
+            val perRow = ((maxWidth + FigureSlotGap) / (FigureSlotSize + FigureSlotGap)).toInt().coerceAtLeast(1)
+            val places = perRow * FIGURE_SLOT_ROWS - if (hasEmptyPlace) 1 else 0
+            val shown = if (icons.size <= places) icons else icons.take(places - 1)
+            val more = icons.size - shown.size
+            FlowRow(
+                modifier = Modifier.heightIn(min = FigureSlotSize),
+                horizontalArrangement = Arrangement.spacedBy(FigureSlotGap, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(FigureSlotGap),
+                maxItemsInEachRow = perRow,
+            ) {
+                shown.forEach { icon ->
+                    Box(
+                        modifier = Modifier
+                            .size(FigureSlotSize)
+                            .clip(CircleShape)
+                            .background(circle),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = ImageVector.vectorResource(icon),
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                if (more > 0) {
+                    Box(
+                        modifier = Modifier
+                            .size(FigureSlotSize)
+                            .clip(CircleShape)
+                            .background(circle),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(text = "+$more", style = MaterialTheme.typography.labelMedium, color = tint)
+                    }
+                }
+                if (hasEmptyPlace) {
+                    val outline = colors.outline
+                    Canvas(modifier = Modifier.size(FigureSlotSize)) {
+                        val stroke = 1.5.dp.toPx()
+                        drawCircle(
+                            color = outline,
+                            radius = (size.minDimension - stroke) / 2f,
+                            alpha = 0.6f,
+                            style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val FigureSlotSize = 34.dp
+private val FigureSlotGap = 6.dp
+private const val FIGURE_SLOT_ROWS = 2
+
+@Composable
+private fun NewKeyActiveSlotRow(
+    slot: KeyringSlot,
+    isKept: Boolean,
+    isKeeping: Boolean,
+    isEnabled: Boolean,
+    errorRes: Int?,
+    onKeep: () -> Unit,
+) {
+    val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
+    NewKeyActiveRow(
+        title = stringResource(if (isSecurityKey) R.string.settings_backup_security_key else R.string.settings_backup_passkey),
+        detail = stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(slot.createdAt)),
+        icon = figureSlotIcon(slot),
+        actionLabel = stringResource(R.string.settings_backup_new_key_keep),
+        doneLabel = stringResource(R.string.settings_backup_new_key_kept),
+        isDone = isKept,
+        isWorking = isKeeping,
+        isEnabled = isEnabled,
+        errorRes = errorRes,
+        onAction = onKeep,
+    )
+}
+
+// A New key active row: its chip ([actionLabel]), a spinner while at work, a check once done.
+@Composable
+private fun NewKeyActiveRow(
+    title: String,
+    detail: String,
+    @DrawableRes icon: Int,
+    actionLabel: String,
+    doneLabel: String,
+    isDone: Boolean,
+    isWorking: Boolean,
+    isEnabled: Boolean,
+    errorRes: Int?,
+    onAction: () -> Unit,
+) {
+    PreferenceSegmentedListItem(
+        title = title,
+        // A failure says why in the detail's place.
+        supportingText = errorRes?.let { stringResource(it) } ?: detail,
+        supportingTextColor = if (errorRes != null) MaterialTheme.colorScheme.error else null,
+        leadingContent = { SettingsLeadingIconSlot(icon = ImageVector.vectorResource(icon)) },
+        trailingContent = {
+            when {
+                isDone -> Icon(
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_check),
+                    contentDescription = doneLabel,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(end = 10.dp),
+                )
+
+                isWorking -> {
+                    val workingLabel = stringResource(R.string.settings_backup_new_key_keeping)
+                    LoadingIndicator(
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .size(22.dp)
+                            .semantics { contentDescription = workingLabel },
+                    )
+                }
+
+                else -> BackupChipButton(text = actionLabel, onClick = onAction, enabled = isEnabled)
+            }
+        },
+    )
+}
+
+/**
+ * New key active, leaving with keys not kept: "Remove N keys?". With one
+ * key left it reads as Remove passkey / security key.
+ */
+@Composable
+internal fun BackupRemoveKeysSheet(
+    unkept: List<KeyringSlot>,
+    onRemove: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val single = unkept.singleOrNull()
+    val passkeys = unkept.count { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }
+    val securityKeys = unkept.size - passkeys
+    BackupConfirmSheet(
+        title = when {
+            single == null -> pluralStringResource(R.plurals.settings_backup_remove_keys_title, unkept.size, unkept.size)
+            single.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY -> stringResource(R.string.settings_backup_remove_security_key_title)
+            else -> stringResource(R.string.settings_backup_remove_passkey_title)
+        },
+        subtitle = if (single != null) {
+            stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(single.createdAt))
+        } else {
+            listOfNotNull(
+                passkeys.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.settings_backup_passkeys_count, it, it) },
+                securityKeys.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.settings_backup_security_keys_count, it, it) },
+            ).joinToString(" · ")
+        },
+        icon = ImageVector.vectorResource(R.drawable.ic_delete),
+        confirmLabel = stringResource(R.string.remove),
+        onConfirm = onRemove,
+        onDismiss = onCancel,
+    ) {
+        // A passkey also stays in the password manager.
+        BackupSheetLine(
+            stringResource(
+                when {
+                    single != null && passkeys > 0 -> R.string.settings_backup_remove_passkey_message
+                    single != null -> R.string.settings_backup_remove_key_message
+                    passkeys > 0 -> R.string.settings_backup_remove_keys_passkeys_message
+                    else -> R.string.settings_backup_remove_keys_message
+                }
+            )
+        )
     }
 }
 
@@ -296,197 +1152,12 @@ internal fun BackupRecoveryKeyPage(
         RecoveryKeyCard(recoveryKey = recoveryKey, showQr = true)
         onSaveToPasswordManager?.let { SaveToPasswordManagerButton(isSavedToPasswordManager, it) }
         BackupKeyNote(
-            painter = rememberVectorPainter(Icons.Rounded.QrCodeScanner),
+            painter = painterResource(R.drawable.ic_qr_code_scanner),
             text = stringResource(R.string.settings_backup_key_show_hint),
         )
         BackupKeyNote(
-            painter = painterResource(R.drawable.ic_lock),
+            painter = painterResource(R.drawable.ic_visibility_off),
             text = stringResource(R.string.settings_backup_key_screenshots_off),
-        )
-    }
-}
-
-/**
- * Flow A, after the key is confirmed: offers a passkey before the folder
- * picker. X and Back are Not now; nothing closes while Add passkey runs.
- * [messageRes]: why the last Add passkey failed.
- */
-@Composable
-internal fun BackupPasskeyOfferPage(
-    isInProgress: Boolean,
-    messageRes: Int?,
-    onNotNow: () -> Unit,
-    onAdd: () -> Unit,
-) {
-    BackupFullScreenPage(
-        onBack = { if (!isInProgress) onNotNow() },
-        closeLabel = stringResource(R.string.cancel),
-        closeEnabled = !isInProgress,
-        bottomBar = {
-            BackupButton(
-                text = stringResource(R.string.settings_backup_passkey_offer_not_now),
-                onClick = onNotNow,
-                enabled = !isInProgress,
-                tonal = true,
-                modifier = Modifier.weight(1f),
-            )
-            BackupButton(
-                text = stringResource(R.string.settings_backup_add_passkey),
-                onClick = onAdd,
-                isInProgress = isInProgress,
-                modifier = Modifier.weight(1f),
-            )
-        },
-    ) {
-        BackupPageTitle(stringResource(R.string.settings_backup_passkey_offer_title))
-        BackupSheetLine(stringResource(R.string.settings_backup_passkey_offer_message))
-        BackupKeyNote(
-            painter = rememberVectorPainter(Icons.Outlined.Shield),
-            text = stringResource(R.string.settings_backup_add_passkey_notice),
-        )
-        messageRes?.let { BackupErrorLine(stringResource(it)) }
-    }
-}
-
-/**
- * E2 done: the new key is in. Each old passkey or security key can be kept
- * ([onKeep]); a row at work holds every other button, the X included. X and
- * Back are Done. [overlay] carries the sheets that open over the page.
- */
-@Composable
-internal fun BackupNewKeyActivePage(
-    state: NewKeyActiveUiState,
-    onKeep: (KeyringSlot) -> Unit,
-    onDone: () -> Unit,
-    onBackUpNow: () -> Unit,
-    overlay: @Composable () -> Unit = {},
-) {
-    val isBusy = state.keepingId != null
-    BackupFullScreenPage(
-        onBack = { if (!isBusy) onDone() },
-        closeLabel = stringResource(R.string.cancel),
-        closeEnabled = !isBusy,
-        bottomBar = {
-            BackupButton(
-                text = stringResource(R.string.settings_backup_key_done),
-                onClick = onDone,
-                enabled = !isBusy,
-                tonal = true,
-                modifier = Modifier.weight(1f),
-            )
-            BackupButton(
-                text = stringResource(R.string.settings_backup_new_key_back_up_now),
-                onClick = onBackUpNow,
-                enabled = !isBusy,
-                modifier = Modifier.weight(1f),
-            )
-        },
-        overlay = overlay,
-    ) {
-        BackupPageTitle(stringResource(R.string.settings_backup_new_key_active_title))
-        BackupSheetLine(stringResource(R.string.settings_backup_new_key_active_message))
-        if (state.slots.isNotEmpty()) {
-            HrtSection(title = stringResource(R.string.settings_backup_passkeys)) {
-                state.slots.forEach { slot ->
-                    item {
-                        NewKeyActiveSlotRow(
-                            slot = slot,
-                            isKept = slot.id in state.keptIds,
-                            isKeeping = slot.id == state.keepingId,
-                            isEnabled = !isBusy,
-                            errorRes = state.failedMessageRes.takeIf { slot.id == state.failedId },
-                            onKeep = { onKeep(slot) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NewKeyActiveSlotRow(
-    slot: KeyringSlot,
-    isKept: Boolean,
-    isKeeping: Boolean,
-    isEnabled: Boolean,
-    errorRes: Int?,
-    onKeep: () -> Unit,
-) {
-    val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
-    PreferenceSegmentedListItem(
-        title = stringResource(if (isSecurityKey) R.string.settings_backup_security_key else R.string.settings_backup_passkey),
-        // A failed Keep says why in the date's place.
-        supportingText = errorRes?.let { stringResource(it) }
-            ?: stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(slot.createdAt)),
-        supportingTextColor = if (errorRes != null) MaterialTheme.colorScheme.error else null,
-        leadingContent = {
-            SettingsLeadingIconSlot(icon = if (isSecurityKey) Icons.Outlined.Key else Icons.Outlined.Fingerprint)
-        },
-        trailingContent = {
-            when {
-                isKept -> Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = stringResource(R.string.settings_backup_new_key_kept),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(end = 10.dp),
-                )
-
-                isKeeping -> {
-                    val workingLabel = stringResource(R.string.settings_backup_new_key_keeping)
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .padding(end = 10.dp)
-                            .size(22.dp)
-                            .semantics { contentDescription = workingLabel },
-                        strokeWidth = 2.dp,
-                    )
-                }
-
-                else -> BackupChipButton(
-                    text = stringResource(R.string.settings_backup_new_key_keep),
-                    onClick = onKeep,
-                    enabled = isEnabled,
-                )
-            }
-        },
-    )
-}
-
-/**
- * New key active, leaving with keys not kept: "Remove N keys?". With one
- * key left it reads as Remove passkey / security key.
- */
-@Composable
-internal fun BackupRemoveKeysSheet(
-    unkept: List<KeyringSlot>,
-    onRemove: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    val single = unkept.singleOrNull()
-    val passkeys = unkept.count { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }
-    val securityKeys = unkept.size - passkeys
-    BackupConfirmSheet(
-        title = when {
-            single == null -> pluralStringResource(R.plurals.settings_backup_remove_keys_title, unkept.size, unkept.size)
-            single.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY -> stringResource(R.string.settings_backup_remove_security_key_title)
-            else -> stringResource(R.string.settings_backup_remove_passkey_title)
-        },
-        subtitle = if (single != null) {
-            stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(single.createdAt))
-        } else {
-            listOfNotNull(
-                passkeys.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.settings_backup_passkeys_count, it, it) },
-                securityKeys.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.settings_backup_security_keys_count, it, it) },
-            ).joinToString(" · ")
-        },
-        icon = Icons.Outlined.Delete,
-        confirmLabel = stringResource(R.string.remove),
-        onConfirm = onRemove,
-        onDismiss = onCancel,
-    ) {
-        BackupSheetLine(
-            stringResource(if (single != null) R.string.settings_backup_remove_key_message else R.string.settings_backup_remove_keys_message)
         )
     }
 }
@@ -604,14 +1275,14 @@ private fun RecoveryKeyFieldChips(
         onUseSavedKey?.let {
             BackupChipButton(
                 text = stringResource(R.string.settings_backup_key_use_saved),
-                icon = Icons.Rounded.Password,
+                icon = ImageVector.vectorResource(R.drawable.ic_password),
                 enabled = enabled,
                 onClick = it,
             )
         }
         BackupChipButton(
             text = stringResource(R.string.settings_backup_key_paste),
-            icon = Icons.Rounded.ContentPaste,
+            icon = ImageVector.vectorResource(R.drawable.ic_content_paste),
             enabled = enabled,
             onClick = {
                 context.getSystemService(ClipboardManager::class.java)
@@ -627,7 +1298,7 @@ private fun RecoveryKeyFieldChips(
         onScan?.let {
             BackupChipButton(
                 text = stringResource(R.string.settings_backup_key_scan),
-                icon = Icons.Rounded.QrCodeScanner,
+                icon = ImageVector.vectorResource(R.drawable.ic_qr_code_scanner),
                 enabled = enabled,
                 onClick = it,
             )
@@ -706,7 +1377,7 @@ internal fun BackupRestorePasswordPage(
             trailingIcon = {
                 IconButton(onClick = { passwordVisible = !passwordVisible }) {
                     Icon(
-                        imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        imageVector = if (passwordVisible) ImageVector.vectorResource(R.drawable.ic_visibility_off) else ImageVector.vectorResource(R.drawable.ic_visibility),
                         contentDescription = stringResource(
                             if (passwordVisible) R.string.settings_backup_password_hide else R.string.settings_backup_password_show
                         ),
@@ -717,26 +1388,39 @@ internal fun BackupRestorePasswordPage(
     }
 }
 
-/**
- * A secure full-screen window: screenshots, recording and the recents
- * thumbnail are blocked on this window only; the activity's own "hide screen
- * content" setting is untouched. Hidden, not closed, under the app lock, as the
- * Haze modals are. The X ([closeIcon], [closeLabel]) and system Back are [onBack].
- * [overlay] composes inside the window, so its sheets open above the page.
- */
+/** A page in its own [BackupSecureWindow]. [overlay] composes inside the window, so its sheets open above the page. */
 @Composable
 private fun BackupFullScreenPage(
     onBack: () -> Unit,
     closeLabel: String,
     bottomBar: @Composable RowScope.() -> Unit,
     closeEnabled: Boolean = true,
-    closeIcon: ImageVector = Icons.Rounded.Close,
+    closeIcon: ImageVector = ImageVector.vectorResource(R.drawable.ic_close),
     overlay: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    BackupSecureWindow(onBack = onBack, overlay = overlay) { modifier ->
+        BackupPageFrame(onBack, closeLabel, closeIcon, closeEnabled, modifier = modifier) {
+            BackupPageBody(modifier = Modifier.weight(1f), bottomBar = bottomBar, content = content)
+        }
+    }
+}
+
+/**
+ * A secure full-screen window: screenshots, recording and the recents
+ * thumbnail are blocked on this window only; the activity's own "hide screen
+ * content" setting is untouched. Hidden, not closed, under the app lock, as the
+ * Haze modals are: [page] gets the modifier that hides it. System Back is [onBack].
+ */
+@Composable
+private fun BackupSecureWindow(
+    onBack: () -> Unit,
+    overlay: @Composable () -> Unit,
+    page: @Composable (Modifier) -> Unit,
+) {
     // Previews never resume, so the window gate would hide it: draw inline.
     if (LocalInspectionMode.current) {
-        BackupFullScreenPageLayout(onBack, closeLabel, closeIcon, closeEnabled, bottomBar, content)
+        page(Modifier)
         overlay()
         return
     }
@@ -757,22 +1441,24 @@ private fun BackupFullScreenPage(
                 }
             }
         }
-        BackupFullScreenPageLayout(
-            onBack, closeLabel, closeIcon, closeEnabled, bottomBar, content, Modifier.hiddenUnderAppLock(),
-        )
+        page(Modifier.hiddenUnderAppLock())
         overlay()
     }
 }
 
+/**
+ * The page's X ([closeIcon], [closeLabel]) with a flow's step bar beside it
+ * ([progress]: current step and step count), then [body] below.
+ */
 @Composable
-private fun BackupFullScreenPageLayout(
+private fun BackupPageFrame(
     onClose: () -> Unit,
     closeLabel: String,
     closeIcon: ImageVector,
     closeEnabled: Boolean,
-    bottomBar: @Composable RowScope.() -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
     modifier: Modifier = Modifier,
+    progress: Pair<Int, Int>? = null,
+    body: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
@@ -782,31 +1468,59 @@ private fun BackupFullScreenPageLayout(
                 .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility)
                 .imePadding(),
         ) {
-            IconButton(onClick = onClose, enabled = closeEnabled, modifier = Modifier.padding(4.dp)) {
-                Icon(imageVector = closeIcon, contentDescription = closeLabel)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose, enabled = closeEnabled, modifier = Modifier.padding(4.dp)) {
+                    Icon(imageVector = closeIcon, contentDescription = closeLabel)
+                }
+                progress?.let { (current, total) ->
+                    SegmentedProgress(
+                        total = total,
+                        current = current,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 6.dp, end = dimensionResource(R.dimen.padding_large))
+                            .progressSemantics(
+                                value = (current + 1).coerceAtMost(total).toFloat(),
+                                valueRange = 1f..total.toFloat(),
+                                steps = total - 2,
+                            ),
+                    )
+                }
             }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = dimensionResource(R.dimen.padding_large)),
-                verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
-                content = content,
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = dimensionResource(R.dimen.padding_large),
-                        end = dimensionResource(R.dimen.padding_large),
-                        top = dimensionResource(R.dimen.padding_medium),
-                        bottom = dimensionResource(R.dimen.padding_large),
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_small)),
-                verticalAlignment = Alignment.CenterVertically,
-                content = bottomBar,
-            )
+            body()
         }
+    }
+}
+
+/** A page's scrolling [content], then its buttons ([bottomBar]) at the bottom. */
+@Composable
+private fun BackupPageBody(
+    modifier: Modifier,
+    bottomBar: @Composable RowScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = dimensionResource(R.dimen.padding_large)),
+            verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
+            content = content,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = dimensionResource(R.dimen.padding_large),
+                    end = dimensionResource(R.dimen.padding_large),
+                    top = dimensionResource(R.dimen.padding_medium),
+                    bottom = dimensionResource(R.dimen.padding_large),
+                ),
+            horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_small)),
+            verticalAlignment = Alignment.CenterVertically,
+            content = bottomBar,
+        )
     }
 }
 
@@ -846,7 +1560,7 @@ private fun BackupFileName(displayName: String) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Outlined.Description,
+                imageVector = ImageVector.vectorResource(R.drawable.ic_description),
                 contentDescription = null,
                 modifier = Modifier.size(22.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -861,11 +1575,7 @@ private fun BackupFileName(displayName: String) {
     }
 }
 
-/**
- * The key in its groups, with Copy, and its QR on Show. Below Android 13,
- * which confirms a copy itself, "Recovery key copied" shows under Copy:
- * a snackbar would sit under this window.
- */
+/** The key in its groups, with Copy, and its QR on Show. */
 @Composable
 private fun RecoveryKeyCard(recoveryKey: String, showQr: Boolean = false) {
     val context = LocalContext.current
@@ -903,8 +1613,8 @@ private fun RecoveryKeyCard(recoveryKey: String, showQr: Boolean = false) {
                     )
                 }
             }
-            // A tap copies and turns the icon into a check, for as long as the Settings version
-            // row holds its next copy. The label stays, so the button keeps its width.
+            // A tap copies and turns the chip into a check, for as long as the Settings version
+            // row holds its next copy.
             LaunchedEffect(copied) {
                 if (copied) {
                     delay(VERSION_COPY_THROTTLE_MS)
@@ -914,8 +1624,8 @@ private fun RecoveryKeyCard(recoveryKey: String, showQr: Boolean = false) {
             val copiedLabel = stringResource(R.string.settings_backup_key_copied)
             BackupChipButton(
                 text = stringResource(R.string.settings_backup_key_copy),
-                icon = Icons.Rounded.Check.takeIf { copied },
-                iconPainter = painterResource(R.drawable.ic_content_copy).takeUnless { copied },
+                iconPainter = painterResource(R.drawable.ic_content_copy),
+                checked = copied,
                 onClick = {
                     if (!copied) {
                         clipboard?.setPrimaryClip(recoveryKeyClip(formattedKey))
@@ -928,24 +1638,44 @@ private fun RecoveryKeyCard(recoveryKey: String, showQr: Boolean = false) {
     }
 }
 
-/** Under the key card. Saved: the password manager has this key, and the button rests. */
+/**
+ * Under the key card. Saved: the password manager has this key, and the button
+ * rests on its tonal container with a check and the label in primary.
+ */
 @Composable
 private fun SaveToPasswordManagerButton(isSaved: Boolean, onClick: () -> Unit) {
-    BackupButton(
-        text = stringResource(
-            if (isSaved) R.string.settings_backup_key_saved_to_password_manager else R.string.settings_backup_key_save_to_password_manager
-        ),
-        icon = if (isSaved) Icons.Rounded.Check else Icons.Rounded.Password,
+    val colors = ButtonDefaults.filledTonalButtonColors()
+    FilledTonalButton(
         onClick = onClick,
         enabled = !isSaved,
-        tonal = true,
+        colors = colors.copy(
+            disabledContainerColor = colors.containerColor,
+            disabledContentColor = MaterialTheme.colorScheme.primary,
+        ),
         modifier = Modifier.fillMaxWidth(),
-    )
+    ) {
+        Crossfade(targetState = isSaved, label = "saved-to-password-manager") { saved ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(if (saved) R.drawable.ic_check else R.drawable.ic_password),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(
+                        if (saved) R.string.settings_backup_key_saved_to_password_manager else R.string.settings_backup_key_save_to_password_manager
+                    ),
+                )
+            }
+        }
+    }
 }
 
 /**
- * Black on white in both themes with the quiet zone inside the white, since
- * some scanners fail on inverted codes. Fills the card width up to a cap.
+ * The key's QR in [MaterialTheme]'s onSurface straight on the key card, so a
+ * dark theme shows it light on dark; the scanner reads both ways. Fills the
+ * card width up to a cap.
  */
 @Composable
 private fun RecoveryKeyQrCode(
@@ -954,31 +1684,68 @@ private fun RecoveryKeyQrCode(
 ) {
     val matrix = remember(recoveryKey) { recoveryKeyQrMatrix(recoveryKey) }
     val description = stringResource(R.string.settings_backup_key_qr_description)
+    val color = MaterialTheme.colorScheme.onSurface
     Canvas(
         modifier = modifier
             .widthIn(max = 280.dp)
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color.White)
             .semantics { contentDescription = description },
     ) {
-        // Whole pixels per module, centered, so modules don't blur or seam.
-        val module = floor(size.width / matrix.width)
-        val origin = (size.width - module * matrix.width) / 2f
-        for (y in 0 until matrix.height) {
-            for (x in 0 until matrix.width) {
-                if (matrix[x, y]) {
-                    drawRect(
-                        color = Color.Black,
-                        topLeft = Offset(origin + x * module, origin + y * module),
-                        size = Size(module, module),
-                    )
-                }
+        drawRecoveryKeyQr(matrix, color)
+    }
+}
+
+/**
+ * [matrix] as dots: each dark module a filled circle 0.86 of a module wide,
+ * and the three finder patterns whole, a rounded 7x7 ring around a rounded
+ * 3x3 square. Version 1 has no alignment pattern. Whole pixels per module,
+ * centred, with the matrix's own quiet zone.
+ */
+internal fun DrawScope.drawRecoveryKeyQr(matrix: BitMatrix, color: Color) {
+    val module = floor(size.width / matrix.width)
+    val origin = (size.width - module * matrix.width) / 2f
+    val last = matrix.width - QR_QUIET_ZONE_MODULES - QR_FINDER_MODULES
+    val finders = listOf(
+        QR_QUIET_ZONE_MODULES to QR_QUIET_ZONE_MODULES,
+        last to QR_QUIET_ZONE_MODULES,
+        QR_QUIET_ZONE_MODULES to last,
+    )
+    fun isFinder(x: Int, y: Int) = finders.any { (fx, fy) ->
+        x in fx until fx + QR_FINDER_MODULES && y in fy until fy + QR_FINDER_MODULES
+    }
+    for (y in 0 until matrix.height) {
+        for (x in 0 until matrix.width) {
+            if (matrix[x, y] && !isFinder(x, y)) {
+                drawCircle(
+                    color = color,
+                    radius = module * 0.43f,
+                    center = Offset(origin + (x + 0.5f) * module, origin + (y + 0.5f) * module),
+                )
             }
         }
     }
+    finders.forEach { (fx, fy) ->
+        val left = origin + fx * module
+        val top = origin + fy * module
+        val ring = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRoundRect(RoundRect(Rect(left, top, left + 7 * module, top + 7 * module), CornerRadius(2.2f * module)))
+            addRoundRect(
+                RoundRect(Rect(left + module, top + module, left + 6 * module, top + 6 * module), CornerRadius(1.5f * module))
+            )
+        }
+        drawPath(ring, color)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(left + 2 * module, top + 2 * module),
+            size = Size(3 * module, 3 * module),
+            cornerRadius = CornerRadius(module),
+        )
+    }
 }
+
+private const val QR_FINDER_MODULES = 7
 
 /**
  * The QR for E1: only the 16 canonical characters, which alphanumeric mode
@@ -1022,15 +1789,29 @@ private fun BackupKeyNote(
 
 @Composable
 private fun BackupErrorLine(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.error,
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
-    )
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_error),
+            contentDescription = null,
+            // As tall as bodySmall's 16sp line, so it sits on the first line.
+            modifier = Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.error,
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
 }
 
-/** Paste, Scan, Copy and Keep: a labelled tonal button. */
+/**
+ * Paste, Scan, Copy and Keep: a labelled tonal button. [checked] fades it to a
+ * check in primary laid over the label, so the chip keeps its width.
+ */
 @Composable
 private fun BackupChipButton(
     text: String,
@@ -1038,16 +1819,35 @@ private fun BackupChipButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     iconPainter: Painter? = null,
+    checked: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     FilledTonalButton(onClick = onClick, modifier = modifier, enabled = enabled) {
-        val iconModifier = Modifier.size(18.dp)
-        when {
-            icon != null -> Icon(imageVector = icon, contentDescription = null, modifier = iconModifier)
-            iconPainter != null -> Icon(painter = iconPainter, contentDescription = null, modifier = iconModifier)
+        val checkAlpha by animateFloatAsState(if (checked) 1f else 0f, label = "chip-check")
+        Box(contentAlignment = Alignment.Center) {
+            Row(
+                modifier = Modifier.alpha(1f - checkAlpha),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val iconModifier = Modifier.size(18.dp)
+                when {
+                    icon != null -> Icon(imageVector = icon, contentDescription = null, modifier = iconModifier)
+                    iconPainter != null -> Icon(painter = iconPainter, contentDescription = null, modifier = iconModifier)
+                }
+                if (icon != null || iconPainter != null) Spacer(modifier = Modifier.width(8.dp))
+                Text(text = text)
+            }
+            if (checkAlpha > 0f) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_check),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .alpha(checkAlpha),
+                )
+            }
         }
-        if (icon != null || iconPainter != null) Spacer(modifier = Modifier.width(8.dp))
-        Text(text = text)
     }
 }
 
@@ -1068,9 +1868,8 @@ private fun BackupButton(
     val guardedClick = { if (!isInProgress) onClick() }
     val label: @Composable RowScope.() -> Unit = {
         if (isInProgress) {
-            CircularProgressIndicator(
+            LoadingIndicator(
                 modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
                 color = LocalContentColor.current,
             )
         } else {
@@ -1089,10 +1888,12 @@ private fun BackupButton(
 }
 
 /**
- * The recovery key input for unlock (C1). Not masked, since typos have to be
- * visible. The value is the bare symbols ([RecoveryKey.fieldSymbols]);
- * [RecoveryKeyVisualTransformation] shows the groups. [errorMessage] takes the
- * helper's place, or adds a line where there is none ([showLabel] false).
+ * The recovery key input (Confirm, Unlock). Not masked, since typos have to be
+ * visible. The text is the bare symbols ([RecoveryKey.fieldSymbols]);
+ * [RecoveryKeyOutputTransformation] shows the groups. A [value] set from
+ * outside (Paste, Use saved key, Scan) puts the cursor at the end. [errorMessage]
+ * takes the [helper]'s place, or adds a line where there is none ([showLabel] false).
+ * [readOnly]: Confirm's, which only Paste fills.
  */
 @Composable
 internal fun RecoveryKeyField(
@@ -1103,13 +1904,23 @@ internal fun RecoveryKeyField(
     errorMessage: String? = null,
     onDone: () -> Unit = {},
     isPasswordField: Boolean = true,
+    helper: String = stringResource(R.string.settings_backup_key_field_helper),
+    readOnly: Boolean = false,
 ) {
     val label = stringResource(R.string.settings_backup_key_field_label)
-    val helper = stringResource(R.string.settings_backup_key_field_helper)
     val monospace = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)
+    // Not saveable: the key never goes into the saved-state bundle.
+    val state = remember { TextFieldState(value, TextRange(value.length)) }
+    val latestValue by rememberUpdatedState(value)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { if (it != latestValue) latestOnValueChange(it) }
+    }
     OutlinedTextField(
-        value = value,
-        onValueChange = { onValueChange(RecoveryKey.fieldSymbols(it)) },
+        state = state,
         modifier = modifier
             .fillMaxWidth()
             .semantics {
@@ -1124,9 +1935,10 @@ internal fun RecoveryKeyField(
         } else {
             null
         },
+        readOnly = readOnly,
         placeholder = { Text(text = RECOVERY_KEY_PLACEHOLDER, style = monospace) },
         textStyle = monospace,
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         isError = errorMessage != null,
         supportingText = (errorMessage ?: helper.takeIf { showLabel })?.let { text -> { Text(text = text) } },
         // Password keeps the keyboard from learning or suggesting the key.
@@ -1136,33 +1948,32 @@ internal fun RecoveryKeyField(
             keyboardType = KeyboardType.Password,
             imeAction = ImeAction.Done,
         ),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-        visualTransformation = RecoveryKeyVisualTransformation,
+        onKeyboardAction = { onDone() },
+        inputTransformation = RecoveryKeyInputTransformation,
+        outputTransformation = RecoveryKeyOutputTransformation,
     )
 }
 
 private const val RECOVERY_KEY_PLACEHOLDER = "XXXX-XXXX-XXXX-XXXX"
+private const val RECOVERY_KEY_GROUP_LENGTH = 4
 
-/** Shows `XXXX-XXXX-XXXX-XXXX` while the value stays the bare symbols. */
-internal object RecoveryKeyVisualTransformation : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val length = text.length
-        return TransformedText(
-            AnnotatedString(RecoveryKey.format(text.text)),
-            object : OffsetMapping {
-                // A dash follows every 4th symbol that has one after it; a
-                // cursor right after a group stays before its dash.
-                override fun originalToTransformed(offset: Int): Int =
-                    offset + if (offset > 0) (offset - 1) / GROUP_LENGTH else 0
-
-                // Each group plus its dash is 5 characters wide.
-                override fun transformedToOriginal(offset: Int): Int =
-                    (offset - offset / (GROUP_LENGTH + 1)).coerceAtMost(length)
-            },
-        )
+/** Folds only what was typed or pasted to key symbols, so the cursor stays where it was. */
+internal val RecoveryKeyInputTransformation = InputTransformation {
+    // From the last change, so each replacement leaves the earlier ranges where they were.
+    for (index in changes.changeCount - 1 downTo 0) {
+        val range = changes.getRange(index)
+        val typed = toString().substring(range.min, range.max)
+        val symbols = RecoveryKey.fieldSymbols(typed)
+        if (symbols != typed) replace(range.min, range.max, symbols)
     }
+}
 
-    private const val GROUP_LENGTH = 4
+/** Shows `XXXX-XXXX-XXXX-XXXX` while the text stays the bare symbols. */
+internal val RecoveryKeyOutputTransformation = OutputTransformation {
+    // A dash after every 4th symbol that has one after it; from the end, so the indices hold.
+    for (group in (length - 1) / RECOVERY_KEY_GROUP_LENGTH downTo 1) {
+        insert(group * RECOVERY_KEY_GROUP_LENGTH, "-")
+    }
 }
 
 private const val RECOVERY_KEY_CLIP_LABEL = "featherline-recovery-key"
@@ -1196,40 +2007,101 @@ private val SecureFullScreenDialogProperties = DialogProperties(
 // its action runs, its button spins and the sheet doesn't close.
 // ---------------------------------------------------------------------------
 
-/** E2: what Replace does, before the device credential. */
-@Composable
-internal fun BackupReplaceKeySheet(
-    onReplace: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    BackupConfirmSheet(
-        title = stringResource(R.string.settings_backup_replace_key_title),
-        icon = Icons.Rounded.Autorenew,
-        confirmLabel = stringResource(R.string.settings_backup_replace_key_confirm),
-        onConfirm = onReplace,
-        onDismiss = onCancel,
-    ) {
-        BackupSheetLine(stringResource(R.string.settings_backup_replace_key_message))
-    }
-}
-
 /** E3 Add passkey: who else can open the backups. */
 @Composable
 internal fun BackupAddPasskeyNoticeSheet(
+    isProviderFailed: Boolean,
     onContinue: () -> Unit,
     onCancel: () -> Unit,
 ) {
     BackupConfirmSheet(
         title = stringResource(R.string.settings_backup_add_passkey),
-        icon = Icons.Outlined.Fingerprint,
+        icon = ImageVector.vectorResource(R.drawable.ic_passkey),
         confirmLabel = stringResource(R.string.settings_backup_add_passkey_continue),
         onConfirm = onContinue,
         onDismiss = onCancel,
     ) {
         BackupKeyNote(
-            painter = rememberVectorPainter(Icons.Outlined.Shield),
+            painter = painterResource(R.drawable.ic_shield),
             text = stringResource(R.string.settings_backup_add_passkey_notice),
         )
+        if (isProviderFailed) {
+            BackupProviderFailedNote()
+            ChangePasswordManagerChip()
+        }
+    }
+}
+
+/**
+ * The Keys page's "One more step", as Flow A's page: Use passkey runs the
+ * second system sheet. Cancel, Back, a scrim tap or a drag turn the sheet
+ * into "Stop adding the passkey?"; its Cancel turns it back.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BackupPasskeyVerifySheet(
+    state: PasskeyVerifyUiState,
+    isInProgress: Boolean,
+    onUsePasskey: () -> Unit,
+    onLeave: () -> Unit,
+    onStop: () -> Unit,
+    onDismissLeave: () -> Unit,
+) {
+    // A close asks first, so the sheet never hides itself: state ends it.
+    val close by rememberUpdatedState(
+        when {
+            isInProgress -> ({})
+            state.isLeaveShown -> onDismissLeave
+            else -> onLeave
+        }
+    )
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { value -> (value != SheetValue.Hidden).also { if (!it) close() } },
+    )
+    BackupSheet(sheetState = sheetState, onDismiss = { close() }) {
+        if (state.isLeaveShown) {
+            BackupSheetHead(
+                title = stringResource(R.string.settings_backup_passkey_stop_title),
+                icon = ImageVector.vectorResource(R.drawable.ic_delete),
+            )
+            BackupSheetLine(stringResource(R.string.settings_backup_passkey_stop_message))
+            BackupSheetButtons {
+                BackupButton(
+                    text = stringResource(R.string.cancel),
+                    onClick = onDismissLeave,
+                    tonal = true,
+                    modifier = Modifier.weight(1f),
+                )
+                BackupButton(
+                    text = stringResource(R.string.settings_backup_passkey_stop),
+                    onClick = onStop,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
+            BackupSheetHead(
+                title = stringResource(R.string.settings_backup_passkey_verify_title),
+                icon = ImageVector.vectorResource(R.drawable.ic_passkey),
+            )
+            BackupSheetLine(stringResource(R.string.settings_backup_passkey_verify_sheet_message))
+            state.messageRes?.let { BackupErrorLine(stringResource(it)) }
+            BackupSheetButtons {
+                BackupButton(
+                    text = stringResource(R.string.cancel),
+                    onClick = onLeave,
+                    enabled = !isInProgress,
+                    tonal = true,
+                    modifier = Modifier.weight(1f),
+                )
+                BackupButton(
+                    text = stringResource(R.string.settings_backup_use_passkey),
+                    onClick = onUsePasskey,
+                    isInProgress = isInProgress,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
     }
 }
 
@@ -1249,13 +2121,81 @@ internal fun BackupRemoveSlotSheet(
             }
         ),
         subtitle = stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(slot.createdAt)),
-        icon = Icons.Outlined.Delete,
+        icon = ImageVector.vectorResource(R.drawable.ic_delete),
         confirmLabel = stringResource(R.string.remove),
         onConfirm = onRemove,
         onDismiss = onCancel,
     ) {
-        BackupSheetLine(stringResource(R.string.settings_backup_remove_key_message))
+        // A passkey also stays in the password manager.
+        BackupSheetLine(
+            stringResource(
+                if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) {
+                    R.string.settings_backup_remove_key_message
+                } else {
+                    R.string.settings_backup_remove_passkey_message
+                }
+            )
+        )
     }
+}
+
+/** E3 Add passkey done: "Passkey added". A security key's comes in [BackupSecurityKeySheet]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BackupKeyAddedSheet(slot: KeyringSlot, onDone: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    BackupSheet(sheetState = sheetState, onDismiss = onDone) {
+        BackupKeyAddedContent(slot = slot, onDone = { hideBottomSheet(scope, sheetState, onDone) })
+    }
+}
+
+// The check in its circle, "Passkey added" or "Security key added", one line with the kind's icon, Done.
+@Composable
+private fun BackupKeyAddedContent(slot: KeyringSlot, onDone: () -> Unit) {
+    val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 4.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BackupStateIcon(ImageVector.vectorResource(R.drawable.ic_check))
+        Text(
+            text = stringResource(
+                if (isSecurityKey) R.string.settings_backup_security_key_add_success else R.string.settings_backup_passkey_add_success
+            ),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_usb else R.drawable.ic_passkey),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = if (isSecurityKey) {
+                    stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(slot.createdAt))
+                } else {
+                    stringResource(R.string.settings_backup_passkey_added_detail)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    BackupButton(
+        text = stringResource(R.string.settings_backup_key_done),
+        onClick = onDone,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /**
@@ -1320,8 +2260,8 @@ internal fun BackupKeyChoiceSheet(
             modifier = Modifier.padding(bottom = dimensionResource(R.dimen.padding_medium)),
         )
         val choices = listOf(
-            Triple(Icons.Outlined.Fingerprint, R.string.settings_backup_passkey, stringResource(R.string.settings_backup_choice_passkey_detail)) to onPasskey,
-            Triple(Icons.Outlined.Key, R.string.settings_backup_security_key, securityKeyDetail) to onSecurityKey,
+            Triple(ImageVector.vectorResource(R.drawable.ic_passkey), R.string.settings_backup_passkey, stringResource(R.string.settings_backup_choice_passkey_detail)) to onPasskey,
+            Triple(ImageVector.vectorResource(R.drawable.ic_usb), R.string.settings_backup_security_key, securityKeyDetail) to onSecurityKey,
         )
         HrtSection(title = null, topPadding = false) {
             choices.forEach { (labels, onClick) ->
@@ -1343,7 +2283,8 @@ internal fun BackupKeyChoiceSheet(
 /**
  * E4 (Add, C1, Keep): the key's PIN first ([prompt]'s PIN step), then
  * discovery with [status]'s line. Back and Cancel cancel; the check (C1 and
- * Keep; Add closes at once) stands alone, without Cancel.
+ * Keep) stands alone, without Cancel. Add ends on "Security key added"
+ * ([added]), whose Done, like Back, is [onCancel].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1352,6 +2293,7 @@ internal fun BackupSecurityKeySheet(
     prompt: SecurityKeyPromptUiState,
     onSubmitPin: (String) -> Unit,
     onCancel: () -> Unit,
+    added: KeyringSlot? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // The status is cleared a moment before the sheet closes (discovery stops,
@@ -1365,8 +2307,11 @@ internal fun BackupSecurityKeySheet(
         // Not saveable: a PIN never goes into the saved-state bundle.
         // Cleared each time the PIN step comes back (a wrong PIN).
         var pin by remember(prompt.needsPin) { mutableStateOf("") }
-        if (prompt.needsPin) {
-            BackupSheetHead(title = stringResource(R.string.settings_backup_security_key_prompt_title), icon = Icons.Outlined.Key)
+        if (added != null) {
+            val scope = rememberCoroutineScope()
+            BackupKeyAddedContent(slot = added, onDone = { hideBottomSheet(scope, sheetState, onCancel) })
+        } else if (prompt.needsPin) {
+            BackupSheetHead(title = stringResource(R.string.settings_backup_security_key_prompt_title), icon = ImageVector.vectorResource(R.drawable.ic_usb))
             OutlinedTextField(
                 value = pin,
                 onValueChange = { pin = it },
@@ -1436,7 +2381,7 @@ private fun SecurityKeyStatusBlock(status: SecurityKeyStatus?) {
         else -> R.string.settings_backup_security_key_waiting to R.string.settings_backup_security_key_prompt_message
     }
     BackupSheetState(
-        icon = if (status == SecurityKeyStatus.DONE) Icons.Rounded.Check else Icons.Rounded.Nfc,
+        icon = if (status == SecurityKeyStatus.DONE) ImageVector.vectorResource(R.drawable.ic_check) else ImageVector.vectorResource(R.drawable.ic_nfc),
         line = stringResource(lineRes),
         detail = detailRes?.let { stringResource(it) },
         hasSpinner = status == null || status == SecurityKeyStatus.WAITING || status == SecurityKeyStatus.KEEP_HOLDING,
@@ -1460,7 +2405,7 @@ private fun BackupSheetState(icon: ImageVector, line: String, detail: String? = 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (hasSpinner) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                LoadingIndicator(modifier = Modifier.size(20.dp))
             }
             Text(text = line, style = MaterialTheme.typography.titleMedium)
         }
@@ -1625,119 +2570,139 @@ internal fun previewKeyringSlot(type: String, id: String = type): KeyringSlot = 
     wrapped = "",
 )
 
-@Preview(name = "Key reveal · first backup", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-private fun BackupKeyRevealPagePreview() {
-    HrtTrackerTheme(dynamicColor = false) {
-        BackupKeyRevealPage(
-            state = BackupKeySetupUiState(recoveryKey = PREVIEW_RECOVERY_KEY),
-            onClose = {},
-            onSaved = {},
-            onDiscard = {},
-            onKeepKey = {},
-            onSaveToPasswordManager = {},
-        )
-    }
-}
-
-@Preview(name = "Key reveal · no password manager", showBackground = true, widthDp = 390, heightDp = 844)
-@Composable
-private fun BackupKeyRevealPageNoPasswordManagerPreview() {
-    HrtTrackerTheme(dynamicColor = false) {
-        BackupKeyRevealPage(
-            state = BackupKeySetupUiState(recoveryKey = PREVIEW_RECOVERY_KEY),
-            onClose = {},
-            onSaved = {},
-            onDiscard = {},
-            onKeepKey = {},
-        )
-    }
-}
-
-@Composable
-private fun BackupKeyConfirmPagePreviewContent(
-    state: BackupKeyConfirmUiState = BackupKeyConfirmUiState(),
-    isInProgress: Boolean = false,
+private fun BackupKeyFlowPreviewContent(
+    keySetup: BackupKeySetupUiState? = null,
+    isPasskeyInProgress: Boolean = false,
+    setupDone: SetupDoneUiState? = null,
+    newKeyActive: NewKeyActiveUiState? = null,
+    passkeyVerify: PasskeyVerifyUiState? = null,
 ) {
     HrtTrackerTheme(dynamicColor = false) {
-        BackupKeyConfirmPage(
-            state = state,
-            isInProgress = isInProgress,
-            onInputChange = {},
+        BackupKeyFlow(
+            keySetup = keySetup,
+            isPasskeyInProgress = isPasskeyInProgress,
+            setupDone = setupDone,
+            newKeyActive = newKeyActive,
+            passkeyVerify = passkeyVerify,
+            keyCreatedLabel = stringResource(R.string.settings_backup_recovery_key_created, PREVIEW_DATE_LABEL),
+            onIntroContinue = {},
+            onCancelSetup = {},
+            onDiscardRequest = {},
+            onKeepKey = {},
+            onSaved = {},
+            onConfirmInputChange = {},
             onConfirm = {},
-            onBack = {},
-            onUseSavedKey = {},
+            onConfirmBack = {},
+            onChoose = {},
+            onSetupDone = {},
+            onUsePasskey = {},
+            onLeavePasskeyVerify = {},
+            onStopPasskeyVerify = {},
+            onDismissLeavePasskeyVerify = {},
+            onKeep = {},
+            onLeaveNewKeyActive = {},
+            onConfirmLeave = {},
+            onDismissLeave = {},
         )
     }
+}
+
+private val previewKeySetup = BackupKeySetupUiState(
+    recoveryKey = PREVIEW_RECOVERY_KEY,
+    isIntroShown = false,
+    choices = SetupChoice.entries,
+    hasLastStep = true,
+)
+private val previewChoose = previewKeySetup.copy(confirm = BackupKeyConfirmUiState(input = PREVIEW_RECOVERY_KEY), isChoosing = true)
+
+@Preview(name = "Setup · intro", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun BackupIntroPreview() {
+    BackupKeyFlowPreviewContent(keySetup = previewKeySetup.copy(isIntroShown = true))
+}
+
+@Preview(name = "Replace key · intro", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun BackupReplaceIntroPreview() {
+    BackupKeyFlowPreviewContent(keySetup = previewKeySetup.copy(isIntroShown = true, isReplace = true))
+}
+
+@Preview(name = "Key reveal · setup", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun BackupKeyRevealPagePreview() {
+    BackupKeyFlowPreviewContent(keySetup = previewKeySetup)
 }
 
 @Preview(name = "Confirm key", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun BackupKeyConfirmPagePreview() {
-    BackupKeyConfirmPagePreviewContent()
+    BackupKeyFlowPreviewContent(keySetup = previewKeySetup.copy(confirm = BackupKeyConfirmUiState()))
 }
 
 @Preview(name = "Confirm key · not the key shown", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun BackupKeyConfirmPageWrongPreview() {
-    BackupKeyConfirmPagePreviewContent(
-        BackupKeyConfirmUiState(input = PREVIEW_RECOVERY_KEY, errorRes = R.string.settings_backup_key_confirm_wrong)
+    BackupKeyFlowPreviewContent(
+        keySetup = previewKeySetup.copy(
+            confirm = BackupKeyConfirmUiState(input = PREVIEW_RECOVERY_KEY, errorRes = R.string.settings_backup_key_confirm_wrong),
+        ),
     )
 }
 
-@Preview(name = "Confirm key · no saved key found", showBackground = true, widthDp = 390, heightDp = 844)
-@Composable
-private fun BackupKeyConfirmPageNoSavedKeyPreview() {
-    BackupKeyConfirmPagePreviewContent(BackupKeyConfirmUiState(errorRes = R.string.settings_backup_key_no_saved))
-}
-
-@Preview(name = "Confirm key · at work", showBackground = true, widthDp = 390, heightDp = 844)
+@Preview(name = "Confirm key · installing, no way to choose", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun BackupKeyConfirmPageInProgressPreview() {
-    BackupKeyConfirmPagePreviewContent(BackupKeyConfirmUiState(input = PREVIEW_RECOVERY_KEY), isInProgress = true)
+    BackupKeyFlowPreviewContent(
+        keySetup = previewKeySetup.copy(
+            choices = emptyList(),
+            hasLastStep = false,
+            confirm = BackupKeyConfirmUiState(input = PREVIEW_RECOVERY_KEY),
+            isInstalling = true,
+        ),
+    )
 }
 
 @Preview(name = "Key reveal · replace, discard sheet", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun BackupKeyRevealPageDiscardPreview() {
-    HrtTrackerTheme(dynamicColor = false) {
-        BackupKeyRevealPage(
-            state = BackupKeySetupUiState(recoveryKey = PREVIEW_RECOVERY_KEY, isReplace = true, isDiscardShown = true),
-            onClose = {},
-            onSaved = {},
-            onDiscard = {},
-            onKeepKey = {},
-        )
-    }
+    BackupKeyFlowPreviewContent(keySetup = previewKeySetup.copy(isReplace = true, isDiscardShown = true))
 }
 
-@Preview(name = "Passkey offer", showBackground = true, widthDp = 390, heightDp = 844)
+@Preview(name = "Setup · choose", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-private fun BackupPasskeyOfferPagePreview() {
-    HrtTrackerTheme(dynamicColor = false) {
-        BackupPasskeyOfferPage(isInProgress = false, messageRes = null, onNotNow = {}, onAdd = {})
-    }
+private fun BackupChoosePreview() {
+    BackupKeyFlowPreviewContent(keySetup = previewChoose)
 }
 
-@Preview(name = "Passkey offer · at work", showBackground = true, widthDp = 390, heightDp = 844)
+@Preview(name = "Setup · choose, at work", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-private fun BackupPasskeyOfferPageInProgressPreview() {
-    HrtTrackerTheme(dynamicColor = false) {
-        BackupPasskeyOfferPage(isInProgress = true, messageRes = null, onNotNow = {}, onAdd = {})
-    }
+private fun BackupChooseBusyPreview() {
+    BackupKeyFlowPreviewContent(keySetup = previewChoose.copy(busyChoice = SetupChoice.PASSKEY))
 }
 
-@Preview(name = "Passkey offer · add failed", showBackground = true, widthDp = 390, heightDp = 844)
+@Preview(name = "Setup · choose, passkey without PRF", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-private fun BackupPasskeyOfferPageFailedPreview() {
-    HrtTrackerTheme(dynamicColor = false) {
-        BackupPasskeyOfferPage(
-            isInProgress = false,
-            messageRes = R.string.settings_backup_passkey_failed,
-            onNotNow = {},
-            onAdd = {},
-        )
-    }
+private fun BackupChooseNoPrfPreview() {
+    BackupKeyFlowPreviewContent(keySetup = previewChoose.copy(chooseMessageRes = R.string.settings_backup_passkey_no_prf))
+}
+
+@Preview(name = "Setup · one more step", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun BackupPasskeyVerifyPreview() {
+    BackupKeyFlowPreviewContent(keySetup = previewChoose, passkeyVerify = PasskeyVerifyUiState(isSetup = true))
+}
+
+@Preview(name = "Setup done · password manager", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun BackupSetupDonePreview() {
+    BackupKeyFlowPreviewContent(setupDone = SetupDoneUiState(SetupChoice.PASSWORD_MANAGER, addedAt = 0L))
+}
+
+@Preview(name = "Setup done · kept by you", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun BackupSetupDoneKeptPreview() {
+    BackupKeyFlowPreviewContent(setupDone = SetupDoneUiState(choice = null, addedAt = 0L))
 }
 
 @Preview(name = "Recovery key · show with QR", showBackground = true, widthDp = 390, heightDp = 844)
@@ -1867,21 +2832,6 @@ private fun BackupRestoreConfirmSheetPreview() {
     }
 }
 
-@Preview(name = "Replace key", showBackground = true, widthDp = 390)
-@Composable
-private fun BackupReplaceKeySheetPreview() {
-    HrtTrackerTheme(dynamicColor = false) {
-        BackupReplaceKeySheet(onReplace = {}, onCancel = {})
-    }
-}
-
-@Composable
-private fun BackupNewKeyActivePagePreviewContent(state: NewKeyActiveUiState, overlay: @Composable () -> Unit = {}) {
-    HrtTrackerTheme(dynamicColor = false) {
-        BackupNewKeyActivePage(state = state, onKeep = {}, onDone = {}, onBackUpNow = {}, overlay = overlay)
-    }
-}
-
 private val previewOldSlots = listOf(
     previewKeyringSlot(KeyringCrypto.SLOT_TYPE_PASSKEY, "p1"),
     previewKeyringSlot(KeyringCrypto.SLOT_TYPE_PASSKEY, "p2"),
@@ -1891,21 +2841,32 @@ private val previewOldSlots = listOf(
 @Preview(name = "New key active · keys to keep", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun BackupNewKeyActiveKeysPreview() {
-    BackupNewKeyActivePagePreviewContent(NewKeyActiveUiState(slots = previewOldSlots))
+    BackupKeyFlowPreviewContent(newKeyActive = NewKeyActiveUiState(slots = previewOldSlots))
 }
 
 @Preview(name = "New key active · one kept, one at work", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun BackupNewKeyActiveKeptPreview() {
-    BackupNewKeyActivePagePreviewContent(
-        NewKeyActiveUiState(slots = previewOldSlots, keptIds = setOf("p1"), keepingId = "p2")
+    BackupKeyFlowPreviewContent(
+        newKeyActive = NewKeyActiveUiState(slots = previewOldSlots, keptIds = setOf("p1"), keepingId = "p2"),
+    )
+}
+
+@Preview(name = "New key active · many keys", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun BackupNewKeyActiveManyPreview() {
+    BackupKeyFlowPreviewContent(
+        newKeyActive = NewKeyActiveUiState(
+            slots = (1..5).map { previewKeyringSlot(KeyringCrypto.SLOT_TYPE_PASSKEY, "p$it") } +
+                    (1..2).map { previewKeyringSlot(KeyringCrypto.SLOT_TYPE_SECURITY_KEY, "s$it") },
+        ),
     )
 }
 
 @Preview(name = "New key active · no keys", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun BackupNewKeyActivePreview() {
-    BackupNewKeyActivePagePreviewContent(NewKeyActiveUiState(slots = emptyList()))
+    BackupKeyFlowPreviewContent(newKeyActive = NewKeyActiveUiState(slots = emptyList()))
 }
 
 @Preview(name = "New key active · remove keys", showBackground = true, widthDp = 390)
@@ -1920,7 +2881,30 @@ private fun BackupRemoveKeysSheetPreview() {
 @Composable
 private fun BackupAddPasskeyNoticeSheetPreview() {
     HrtTrackerTheme(dynamicColor = false) {
-        BackupAddPasskeyNoticeSheet(onContinue = {}, onCancel = {})
+        BackupAddPasskeyNoticeSheet(isProviderFailed = false, onContinue = {}, onCancel = {})
+    }
+}
+
+@Preview(name = "Add passkey notice · failed before", showBackground = true, widthDp = 390)
+@Composable
+private fun BackupAddPasskeyNoticeKnownSheetPreview() {
+    HrtTrackerTheme(dynamicColor = false) {
+        BackupAddPasskeyNoticeSheet(isProviderFailed = true, onContinue = {}, onCancel = {})
+    }
+}
+
+@Preview(name = "Add passkey · one more step", showBackground = true, widthDp = 390)
+@Composable
+private fun BackupPasskeyVerifySheetPreview() {
+    HrtTrackerTheme(dynamicColor = false) {
+        BackupPasskeyVerifySheet(
+            state = PasskeyVerifyUiState(isSetup = false),
+            isInProgress = false,
+            onUsePasskey = {},
+            onLeave = {},
+            onStop = {},
+            onDismissLeave = {},
+        )
     }
 }
 
@@ -1986,6 +2970,28 @@ private fun BackupSecurityKeySheetNfcOffPreview() {
 @Composable
 private fun BackupSecurityKeySheetTouchPreview() {
     BackupSecurityKeySheetPreviewContent(status = SecurityKeyStatus.TOUCH)
+}
+
+@Preview(name = "Passkey added sheet", showBackground = true, widthDp = 390)
+@Composable
+private fun BackupKeyAddedSheetPreview() {
+    HrtTrackerTheme(dynamicColor = false) {
+        BackupKeyAddedSheet(slot = previewKeyringSlot(KeyringCrypto.SLOT_TYPE_PASSKEY), onDone = {})
+    }
+}
+
+@Preview(name = "Security key (E4) · added", showBackground = true, widthDp = 390)
+@Composable
+private fun BackupSecurityKeySheetAddedPreview() {
+    HrtTrackerTheme(dynamicColor = false) {
+        BackupSecurityKeySheet(
+            status = null,
+            prompt = SecurityKeyPromptUiState(),
+            onSubmitPin = {},
+            onCancel = {},
+            added = previewKeyringSlot(KeyringCrypto.SLOT_TYPE_SECURITY_KEY),
+        )
+    }
 }
 
 @Preview(name = "Security key (E4) · done after unlocking or keeping", showBackground = true, widthDp = 390)

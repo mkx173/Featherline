@@ -129,7 +129,7 @@ private fun ExternalImportSkippedRowsItem(skippedWarnings: List<ExternalImportWa
         ),
         supportingText = if (copied) stringResource(R.string.external_import_skipped_rows_copied) else null,
         leadingContent = {
-            SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_error_outline), iconSize = 22.dp)
+            SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_error), iconSize = 22.dp)
         },
         trailingContent = {
             IconButton(

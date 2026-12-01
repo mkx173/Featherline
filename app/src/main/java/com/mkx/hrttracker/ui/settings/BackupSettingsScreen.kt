@@ -1,50 +1,49 @@
+// LoadingIndicator, the spinner of every row and button at work.
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.mkx.hrttracker.ui.settings
 
 import android.content.Context
-import android.widget.Toast
 import android.net.Uri
 import android.provider.OpenableColumns
-import androidx.annotation.StringRes
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Fingerprint
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.rounded.Autorenew
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,15 +55,18 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mkx.hrttracker.R
@@ -73,7 +75,6 @@ import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtSection
-import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
@@ -91,8 +92,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * The key actions' toast, on the Backup page or E3: over a key page, or with
- * the folder picker coming next, a snackbar would sit behind that window.
+ * The key actions' toast, on the Backup page: over a key page
+ * a snackbar would sit behind that window.
  */
 @Composable
 internal fun BackupKeyToastEffect(@StringRes toastRes: Int?, onShown: () -> Unit) {
@@ -168,7 +169,8 @@ fun BackupSettingsScreen(
     val keySetup = uiState.keySetup
     val encryptionKey = uiState.encryptionKey
     val isBackupFlowPending = uiState.pendingPreparedBackupExport != null || keySetup != null ||
-            encryptionKey.isPasskeyOfferShown || encryptionKey.newKeyActive != null
+            encryptionKey.setupDone != null || encryptionKey.newKeyActive != null ||
+            encryptionKey.passkeyVerify?.isSetup == true
     val isBackupActionBlocked = isBackupExportInProgress || isBackupRestoreInProgress ||
             isBackupFlowPending || uiState.isExternalImportInProgress
     val backupRestoreUnableMessage = stringResource(R.string.settings_backup_restore_unable)
@@ -207,7 +209,6 @@ fun BackupSettingsScreen(
         onAuthenticated = viewModel::onKeyCredentialAuthenticated,
         onError = viewModel::onKeyCredentialError,
     )
-    var isReplaceKeySheetShown by rememberSaveable { mutableStateOf(false) }
     val keyCreatedLabel = (backupKeyState as? BackupKeyState.Key)?.recoveryCreatedAt?.let { createdAt ->
         stringResource(R.string.settings_backup_recovery_key_created, backupKeyDateLabel(createdAt))
     }
@@ -353,13 +354,16 @@ fun BackupSettingsScreen(
             if (!isBackupActionBlocked) viewModel.onShowRecoveryKeyClick()
         },
         onReplaceKeyClick = {
-            if (!isBackupActionBlocked) isReplaceKeySheetShown = true
+            if (!isBackupActionBlocked) viewModel.onReplaceKeyClick()
         },
         onNavigateBack = onNavigateBack,
         onBackupToFileClick = {
             if (!isBackupActionBlocked) {
                 viewModel.onBackupToFileClick()
             }
+        },
+        onSetUpClick = {
+            if (!isBackupActionBlocked) viewModel.onSetUpClick()
         },
         onRestoreFromFileClick = {
             if (!isBackupActionBlocked) {
@@ -409,59 +413,46 @@ fun BackupSettingsScreen(
     val passwordManagerActivity = activity.takeIf { uiState.isPasswordManagerOffered }
     val useSavedKey: (() -> Unit)? = passwordManagerActivity?.let { { viewModel.useSavedRecoveryKey(it) } }
 
-    keySetup?.let { setup ->
-        val entryName = stringResource(R.string.settings_backup_recovery_key)
-        BackupKeyRevealPage(
-            state = setup,
-            onClose = viewModel::requestDiscardKeySetup,
-            onSaved = viewModel::onKeySavedClick,
-            onDiscard = viewModel::cancelKeySetup,
-            onKeepKey = viewModel::dismissDiscardKeySetup,
-            onSaveToPasswordManager = passwordManagerActivity?.let {
-                { viewModel.saveRecoveryKeyToPasswordManager(it, entryName) }
-            },
-            confirmPage = {
-                setup.confirm?.let { confirm ->
-                    BackupKeyConfirmPage(
-                        state = confirm,
-                        isInProgress = isBackupExportInProgress,
-                        onInputChange = viewModel::onKeyConfirmInputChanged,
-                        onConfirm = {
-                            if (setup.isReplace) {
-                                viewModel.confirmReplaceKey()
-                            } else {
-                                viewModel.confirmKeySetup()
-                            }
-                        },
-                        onBack = viewModel::leaveKeyConfirm,
-                        onUseSavedKey = useSavedKey,
-                    )
+    // The setup and E2 Replace, in one window from the intro to its last page.
+    val entryName = stringResource(R.string.settings_backup_recovery_key)
+    BackupKeyFlow(
+        keySetup = keySetup,
+        isPasskeyInProgress = encryptionKey.isPasskeyInProgress,
+        setupDone = encryptionKey.setupDone,
+        newKeyActive = encryptionKey.newKeyActive,
+        passkeyVerify = encryptionKey.passkeyVerify,
+        keyCreatedLabel = keyCreatedLabel,
+        onIntroContinue = viewModel::continueKeySetupIntro,
+        onCancelSetup = viewModel::cancelKeySetup,
+        onDiscardRequest = viewModel::requestDiscardKeySetup,
+        onKeepKey = viewModel::dismissDiscardKeySetup,
+        onSaved = viewModel::onKeySavedClick,
+        onConfirmInputChange = viewModel::onKeyConfirmInputChanged,
+        onConfirm = viewModel::confirmKeySetup,
+        onConfirmBack = viewModel::leaveKeyConfirm,
+        onChoose = { choice ->
+            activity?.let {
+                when (choice) {
+                    SetupChoice.PASSWORD_MANAGER -> viewModel.chooseSetupPasswordManager(it, entryName)
+                    SetupChoice.PASSKEY -> viewModel.chooseSetupPasskey(it)
+                    SetupChoice.SECURITY_KEY -> viewModel.chooseSetupSecurityKey()
                 }
-            },
-        )
-    }
-
-    if (encryptionKey.isPasskeyOfferShown) {
-        BackupPasskeyOfferPage(
-            isInProgress = encryptionKey.isPasskeyInProgress,
-            messageRes = encryptionKey.passkeyOfferMessageRes,
-            onNotNow = viewModel::declinePasskeyOffer,
-            onAdd = { activity?.let { coroutineScope.launch { viewModel.acceptPasskeyOffer(it) } } },
-        )
-    }
-
-    if (isReplaceKeySheetShown) {
-        BackupReplaceKeySheet(
-            onReplace = {
-                isReplaceKeySheetShown = false
-                viewModel.onReplaceKeyClick()
-            },
-            onCancel = { isReplaceKeySheetShown = false },
-        )
-    }
+            }
+        },
+        onSetupDone = viewModel::dismissSetupDone,
+        onUsePasskey = { activity?.let { viewModel.verifyPasskey(it) } },
+        onLeavePasskeyVerify = viewModel::requestLeavePasskeyVerify,
+        onStopPasskeyVerify = viewModel::stopPasskeyVerify,
+        onDismissLeavePasskeyVerify = viewModel::dismissLeavePasskeyVerify,
+        onKeep = { slot -> activity?.let { viewModel.keepSlot(it, slot) } },
+        onLeaveNewKeyActive = viewModel::leaveNewKeyActive,
+        onConfirmLeave = viewModel::confirmLeaveNewKeyActive,
+        onSaveNewKey = { activity?.let { viewModel.saveNewKeyToPasswordManager(it, entryName) } },
+        onDismissLeave = viewModel::dismissLeaveNewKeyActive,
+        overlay = { if (encryptionKey.newKeyActive != null || keySetup?.isChoosing == true) securityKeySheet() },
+    )
 
     encryptionKey.shownRecoveryKey?.let { recoveryKey ->
-        val entryName = stringResource(R.string.settings_backup_recovery_key)
         BackupRecoveryKeyPage(
             recoveryKey = recoveryKey,
             createdLabel = keyCreatedLabel,
@@ -469,25 +460,6 @@ fun BackupSettingsScreen(
             isSavedToPasswordManager = encryptionKey.isShownRecoveryKeySaved,
             onSaveToPasswordManager = passwordManagerActivity?.let {
                 { viewModel.saveRecoveryKeyToPasswordManager(it, entryName) }
-            },
-        )
-    }
-
-    encryptionKey.newKeyActive?.let { newKeyActive ->
-        BackupNewKeyActivePage(
-            state = newKeyActive,
-            onKeep = { slot -> activity?.let { viewModel.keepSlot(it, slot) } },
-            onDone = { viewModel.leaveNewKeyActive(backUpNow = false) },
-            onBackUpNow = { viewModel.leaveNewKeyActive(backUpNow = true) },
-            overlay = {
-                if (newKeyActive.leave != null) {
-                    BackupRemoveKeysSheet(
-                        unkept = newKeyActive.unkept,
-                        onRemove = viewModel::confirmLeaveNewKeyActive,
-                        onCancel = viewModel::dismissLeaveNewKeyActive,
-                    )
-                }
-                securityKeySheet()
             },
         )
     }
@@ -541,6 +513,8 @@ fun BackupSettingsScreen(
                             .setOrientationLocked(false)
                             .setBeepEnabled(false)
                             .setPrompt(scanPrompt)
+                            // The key page draws its code in onSurface: light on dark in a dark theme.
+                            .addExtra(Intents.Scan.SCAN_TYPE, Intents.Scan.MIXED_SCAN)
                     )
                 } catch (_: Exception) {
                     // ponytail: no scanner activity; Paste and typing remain.
@@ -591,6 +565,7 @@ internal fun BackupSettingsScreenContent(
     onPasskeysClick: () -> Unit = {},
     onRecoveryKeyClick: () -> Unit = {},
     onReplaceKeyClick: () -> Unit = {},
+    onSetUpClick: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     val scrollBehavior = pinnedTopAppBarScrollBehavior(
@@ -608,7 +583,7 @@ internal fun BackupSettingsScreenContent(
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
                             contentDescription = stringResource(R.string.navigate_back),
                         )
                     }
@@ -623,15 +598,21 @@ internal fun BackupSettingsScreenContent(
                     .verticalScroll(scrollState)
                     .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
             ) {
-                HrtSection(title = null, topPadding = false) {
+                // No key: setting one up comes first, and Back up waits for it.
+                val hasNoKey = keyRows == BackupKeyRows.NO_KEY
+                if (hasNoKey) {
+                    BackupSetUpCard(isBlocked = isBlocked, onSetUp = onSetUpClick)
+                }
+                HrtSection(title = stringResource(R.string.settings_backup_section_backups), topPadding = false) {
                     item {
                         BackupActionRow(
                             title = stringResource(R.string.settings_backup_to_file),
+                            supportingText = stringResource(R.string.settings_backup_set_up_first).takeIf { hasNoKey },
                             painter = painterResource(R.drawable.ic_file_export),
-                            accent = true,
+                            accent = !hasNoKey,
                             busyLabel = stringResource(R.string.settings_backup_backing_up)
                                 .takeIf { busyRow == BackupBusyRow.BACK_UP },
-                            isBlocked = isBlocked,
+                            isBlocked = isBlocked || hasNoKey,
                             onClick = onBackupToFileClick,
                         )
                     }
@@ -648,51 +629,46 @@ internal fun BackupSettingsScreenContent(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                // Before the first backup there is no key, and no group for it.
+                if (keyRows != BackupKeyRows.NO_KEY) {
+                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
 
-                HrtSection(title = stringResource(R.string.settings_backup_encryption_key)) {
-                    when (keyRows) {
-                        // Not read yet: placeholders, so the key's rows never flash.
-                        BackupKeyRows.LOADING -> repeat(3) { index ->
-                            item { BackupSkeletonRow(hasSubtitle = index < 2) }
-                        }
-
-                        // Before the first backup: the row the key will have, dimmed.
-                        BackupKeyRows.NO_KEY -> item {
-                            PreferenceSegmentedListItem(
-                                title = stringResource(R.string.settings_backup_recovery_key),
-                                supportingText = stringResource(R.string.settings_backup_recovery_key_first_backup),
-                                modifier = Modifier.backupRowDimmed(true),
-                                leadingContent = { SettingsLeadingIconSlot(icon = Icons.Outlined.Key) },
-                            )
-                        }
-
-                        BackupKeyRows.KEY -> {
-                            item {
-                                BackupActionRow(
-                                    title = stringResource(R.string.settings_backup_recovery_key),
-                                    supportingText = keyCreatedLabel,
-                                    icon = Icons.Outlined.Key,
-                                    isBlocked = isBlocked,
-                                    onClick = onRecoveryKeyClick,
-                                )
+                    HrtSection(title = stringResource(R.string.settings_backup_encryption_key)) {
+                        when (keyRows) {
+                            // Not read yet: placeholders, so the key's rows never flash.
+                            BackupKeyRows.LOADING -> repeat(3) { index ->
+                                item { BackupSkeletonRow(hasSubtitle = index < 2) }
                             }
-                            item {
-                                BackupActionRow(
-                                    title = stringResource(R.string.settings_backup_passkeys),
-                                    supportingText = passkeysLabel,
-                                    icon = Icons.Outlined.Fingerprint,
-                                    isBlocked = isBlocked,
-                                    onClick = onPasskeysClick,
-                                )
-                            }
-                            item {
-                                BackupActionRow(
-                                    title = stringResource(R.string.settings_backup_replace_key),
-                                    icon = Icons.Rounded.Autorenew,
-                                    isBlocked = isBlocked,
-                                    onClick = onReplaceKeyClick,
-                                )
+
+                            BackupKeyRows.NO_KEY -> Unit
+
+                            BackupKeyRows.KEY -> {
+                                item {
+                                    BackupActionRow(
+                                        title = stringResource(R.string.settings_backup_recovery_key),
+                                        supportingText = keyCreatedLabel,
+                                        icon = ImageVector.vectorResource(R.drawable.ic_key),
+                                        isBlocked = isBlocked,
+                                        onClick = onRecoveryKeyClick,
+                                    )
+                                }
+                                item {
+                                    BackupActionRow(
+                                        title = stringResource(R.string.settings_backup_passkeys),
+                                        supportingText = passkeysLabel,
+                                        icon = ImageVector.vectorResource(R.drawable.ic_fingerprint),
+                                        isBlocked = isBlocked,
+                                        onClick = onPasskeysClick,
+                                    )
+                                }
+                                item {
+                                    BackupActionRow(
+                                        title = stringResource(R.string.settings_backup_replace_key),
+                                        icon = ImageVector.vectorResource(R.drawable.ic_autorenew),
+                                        isBlocked = isBlocked,
+                                        onClick = onReplaceKeyClick,
+                                    )
+                                }
                             }
                         }
                     }
@@ -700,11 +676,11 @@ internal fun BackupSettingsScreenContent(
 
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
 
-                HrtSection(title = null) {
+                HrtSection(title = stringResource(R.string.settings_backup_section_import)) {
                     item {
                         BackupActionRow(
                             title = stringResource(R.string.settings_import_external_tracker_json),
-                            painter = painterResource(R.drawable.ic_download),
+                            painter = painterResource(R.drawable.ic_file_download),
                             iconSize = 20.dp,
                             busyLabel = stringResource(R.string.settings_backup_importing)
                                 .takeIf { busyRow == BackupBusyRow.IMPORT },
@@ -713,6 +689,63 @@ internal fun BackupSettingsScreenContent(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** No key yet: "Set up encrypted backups", needed once, and its Set up. */
+@Composable
+private fun BackupSetUpCard(isBlocked: Boolean, onSetUp: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = dimensionResource(R.dimen.padding_large)),
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_encrypted),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Column {
+                    Text(
+                        text = stringResource(R.string.settings_backup_set_up_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_backup_set_up_detail),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Button(
+                onClick = onSetUp,
+                enabled = !isBlocked,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = stringResource(R.string.settings_backup_set_up))
             }
         }
     }
@@ -749,14 +782,16 @@ private fun BackupActionRow(
                 tint = if (accent) MaterialTheme.colorScheme.primary else null,
             )
         },
-        trailingContent = busyLabel?.let { label ->
-            {
-                CircularProgressIndicator(
+        // A chevron like the rest of Settings, the spinner in its place while at work.
+        trailingContent = {
+            if (busyLabel != null) {
+                LoadingIndicator(
                     modifier = Modifier
                         .size(22.dp)
-                        .semantics { contentDescription = label },
-                    strokeWidth = 2.dp,
+                        .semantics { contentDescription = busyLabel },
                 )
+            } else {
+                SettingsChevronTrailingIcon()
             }
         },
     )

@@ -6,12 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Fingerprint
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -24,9 +18,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,7 +66,6 @@ fun BackupKeysScreen(
         onMessage(latestContext.getString(messageRes))
         viewModel.consumeEncryptionKeyMessage()
     }
-    BackupKeyToastEffect(encryptionKey.toastRes, viewModel::consumeEncryptionKeyToast)
     BackupKeyCredentialPromptEffect(
         request = encryptionKey.pendingPrompt,
         appLockViewModel = appLockViewModel,
@@ -98,19 +93,36 @@ fun BackupKeysScreen(
             onDismiss = viewModel::dismissKeyChoice,
         )
     }
-    encryptionKey.securityKeyPrompt?.let { prompt ->
+    // Adding ends on "Passkey added" or "Security key added": the waiting sheet turns into it.
+    val addedSlot = encryptionKey.addedSlot
+    val securityKeyPrompt = encryptionKey.securityKeyPrompt
+    if (securityKeyPrompt != null) {
         BackupSecurityKeySheet(
             status = securityKeyStatus,
-            prompt = prompt,
+            prompt = securityKeyPrompt,
             onSubmitPin = { pin -> viewModel.submitSecurityKeyPin(activity, pin) },
-            onCancel = viewModel::cancelSecurityKey,
+            onCancel = if (addedSlot != null) viewModel::dismissAddedSlot else viewModel::cancelSecurityKey,
+            added = addedSlot,
         )
+    } else if (addedSlot != null) {
+        BackupKeyAddedSheet(slot = addedSlot, onDone = viewModel::dismissAddedSlot)
     }
 
     if (encryptionKey.isAddPasskeyNoticeShown) {
         BackupAddPasskeyNoticeSheet(
+            isProviderFailed = encryptionKey.isPasskeyProviderFailed,
             onContinue = { viewModel.confirmAddPasskey(activity) },
             onCancel = viewModel::dismissAddPasskeyNotice,
+        )
+    }
+    encryptionKey.passkeyVerify?.takeIf { !it.isSetup }?.let { verify ->
+        BackupPasskeyVerifySheet(
+            state = verify,
+            isInProgress = encryptionKey.isPasskeyInProgress,
+            onUsePasskey = { viewModel.verifyPasskey(activity) },
+            onLeave = viewModel::requestLeavePasskeyVerify,
+            onStop = viewModel::stopPasskeyVerify,
+            onDismissLeave = viewModel::dismissLeavePasskeyVerify,
         )
     }
     encryptionKey.removeSlot?.let { slot ->
@@ -147,7 +159,7 @@ private fun BackupKeysScreenContent(
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
                             contentDescription = stringResource(R.string.navigate_back),
                         )
                     }
@@ -176,7 +188,7 @@ private fun BackupKeysScreenContent(
                                 ),
                                 leadingContent = {
                                     SettingsLeadingIconSlot(
-                                        icon = if (isSecurityKey) Icons.Outlined.Key else Icons.Outlined.Fingerprint
+                                        icon = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_usb else R.drawable.ic_passkey)
                                     )
                                 },
                                 trailingContent = {
@@ -185,7 +197,7 @@ private fun BackupKeysScreenContent(
                                         enabled = !isInProgress,
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.Delete,
+                                            imageVector = ImageVector.vectorResource(R.drawable.ic_delete),
                                             contentDescription = stringResource(
                                                 if (isSecurityKey) R.string.settings_backup_remove_security_key else R.string.settings_backup_remove_passkey
                                             ),
@@ -208,7 +220,7 @@ private fun BackupKeysScreenContent(
                             onClick = onAddClick,
                             titleColor = MaterialTheme.colorScheme.primary,
                             leadingContent = {
-                                SettingsLeadingIconSlot(icon = Icons.Rounded.Add, tint = MaterialTheme.colorScheme.primary)
+                                SettingsLeadingIconSlot(icon = ImageVector.vectorResource(R.drawable.ic_add), tint = MaterialTheme.colorScheme.primary)
                             },
                         )
                     }
