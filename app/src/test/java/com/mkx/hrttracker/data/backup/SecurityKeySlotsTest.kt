@@ -166,6 +166,24 @@ class SecurityKeySlotsTest {
         assertFails<SecurityKeyNotLinkedException> { slots.rewrap(FakeKey(), old, newMk, pin) }
     }
 
+    @Test
+    fun add_keeps_the_keys_aaguid_in_meta_and_rewrap_carries_it_to_the_new_mk() {
+        val key = FakeKey(aaguid = YUBIKEY_5_NFC)
+        val old = slots.add(key, mk, pin)
+        assertEquals(YUBIKEY_5_NFC, keyringCrypto.slotAaguid(old, mk))
+        assertEquals("YubiKey 5 Series with NFC", AuthenticatorNames.of(old.aaguid))
+        val newMk = ByteArray(32) { 4 }
+
+        val relinked = slots.rewrap(key, old, newMk, pin)
+
+        assertEquals(YUBIKEY_5_NFC, keyringCrypto.slotAaguid(relinked, newMk))
+        // Sealed afresh under the new MK, bound to the new slot id.
+        assertEquals(null, keyringCrypto.slotAaguid(relinked, mk))
+        assertTrue(relinked.meta != old.meta)
+        // A key without an AAGUID gets no meta.
+        assertEquals(null, slots.add(FakeKey(), mk, pin).meta)
+    }
+
     private inline fun <reified T : Throwable> assertFails(block: () -> Unit): T {
         try {
             block()
@@ -184,6 +202,7 @@ class SecurityKeySlotsTest {
         override val supportsHmacSecretMc: Boolean = true,
         private val returnsOutput: Boolean = true,
         private val returnsMcOutput: Boolean = true,
+        override val aaguid: String? = null,
     ) : SecurityKeyAuthenticator {
         private val secret = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
         val credentials = mutableListOf<ByteArray>()
@@ -220,6 +239,8 @@ class SecurityKeySlotsTest {
         }
     }
 }
+
+private const val YUBIKEY_5_NFC = "2fc0579f-8113-47ea-b116-bb5a8db9202a"
 
 class NfcCtapApdusTest {
     private val sent = mutableListOf<Pair<String, Boolean>>()

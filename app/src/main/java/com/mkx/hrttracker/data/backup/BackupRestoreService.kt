@@ -228,6 +228,32 @@ class BackupRestoreService @Inject constructor(
         restoreSnapshotJson(json)
     }
 
+    /**
+     * Which device made a container v4 file and when, read under the [mk] the
+     * unlock produced; writes nothing. Null for a backup that doesn't say
+     * (made before 1.7b, or not readable as a snapshot: the restore says why).
+     * A payload that fails its tag is [DamagedBackupFileException], as at restore.
+     */
+    suspend fun peekBackupDetails(
+        encryptedBytes: ByteArray,
+        mk: ByteArray,
+    ): BackupDetails? = withContext(Dispatchers.IO) {
+        val plaintext = try {
+            backupCrypto.decryptWithKey(encryptedBytes = encryptedBytes, key = mk)
+        } catch (error: OutOfMemoryError) {
+            throw tooLargeForTheHeap("restore_backup_peek", error)
+        } catch (error: IOException) {
+            throw DamagedBackupFileException(error)
+        }
+        try {
+            runCatching { BackupSnapshotJsonCodec.peekDetails(plaintext.toString(Charsets.UTF_8)) }
+                .getOrNull()
+                ?.takeIf { it.deviceName != null || it.deviceId != null }
+        } finally {
+            plaintext.fill(0)
+        }
+    }
+
     private fun logRestoreStart(encryptedBytes: ByteArray) {
         diagnosticsLogger.info(
             TAG,

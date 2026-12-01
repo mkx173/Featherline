@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.BackupDecryptionException
+import com.mkx.hrttracker.data.backup.BackupDevice
 import com.mkx.hrttracker.data.backup.BackupExportService
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.BackupKeyStore
@@ -83,6 +84,7 @@ class BackupSettingsViewModel @Inject constructor(
     private val securityKeySlots: SecurityKeySlots,
     private val recoveryKeyPasswordManager: RecoveryKeyPasswordManager,
     private val appLockSecurityManager: AppLockSecurityManager,
+    private val backupDevice: BackupDevice,
 ) : ViewModel() {
     private val pendingPreparedBackupExport = MutableStateFlow<PendingPreparedBackupExport?>(null)
     private val pendingRestoreRequest = MutableStateFlow<PendingBackupRestoreRequest?>(null)
@@ -519,10 +521,14 @@ class BackupSettingsViewModel @Inject constructor(
                     val canUseSecurityKeys = securityKeySlots.isAvailable()
                     try {
                         backupKeyStore.keyringJson()?.let { json ->
+                            // That read refreshed keyState from this keyring, its
+                            // slots' AAGUIDs opened with the old MK: New key active names them.
+                            val opened = (backupKeyStore.keyState.value as? BackupKeyState.Key)
+                                ?.let { it.passkeySlots + it.securityKeySlots }.orEmpty().associateBy { it.id }
                             keyringCrypto.decode(json).slots.filter {
                                 it.type == KeyringCrypto.SLOT_TYPE_PASSKEY ||
                                         (canUseSecurityKeys && it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY)
-                            }
+                            }.map { opened[it.id] ?: it }
                         }
                     } catch (_: BackupKeyUnreadableException) {
                         // The old key is lost for good; there is nothing to keep.
@@ -1589,8 +1595,16 @@ class BackupSettingsViewModel @Inject constructor(
                 mk.fill(0)
                 mk = null
             }
+            // This phone's key opens it: the confirm comes next, saying what the file is.
+            val details = try {
+                mk?.let { restoreDetails(encryptedBytes, it) }
+            } catch (error: Exception) {
+                mk?.fill(0)
+                throw error
+            }
             restoreKeyState = BackupRestoreKeyUiState(
                 isUnlocked = mk != null,
+                details = details,
                 // This phone's own key opens it: the confirm comes straight over the main page.
                 needsUnlock = mk == null,
                 canAdopt = !hasKey,
@@ -1631,8 +1645,19 @@ class BackupSettingsViewModel @Inject constructor(
         restoreMasterKey?.fill(0)
         restoreMasterKey = null
         restoreRecoveryKey = null
-        restoreKey.value = state.copy(isUnlocked = false, adopt = true)
+        restoreKey.value = state.copy(isUnlocked = false, adopt = true, details = null)
     }
+
+    // What the confirm says about the file: its device ("This device" when
+    // this install made it) and time. Throws [DamagedBackupFileException].
+    private suspend fun restoreDetails(encryptedBytes: ByteArray, mk: ByteArray): RestoreDetailsUiState? =
+        backupRestoreService.peekBackupDetails(encryptedBytes, mk)?.let { details ->
+            RestoreDetailsUiState(
+                deviceName = details.deviceName,
+                isThisDevice = details.deviceId != null && details.deviceId == runCatching { backupDevice.id() }.getOrNull(),
+                exportedAtEpochMillis = details.exportedAtEpochMillis,
+            )
+        }
 
     /** The older-backup password was edited: its wrong-password line goes. */
     fun onRestorePasswordEdited() {
@@ -1684,12 +1709,14 @@ class BackupSettingsViewModel @Inject constructor(
                 mk = withContext(Dispatchers.Default) {
                     keyringCrypto.unwrapRecovery(keyringCrypto.decode(keyringJson), recoveryKey)
                 }
+                // A damaged payload says so here, before the confirm.
+                val details = restoreDetails(request.encryptedBytes, mk)
                 // Cancelled or replaced while unwrapping: drop it.
                 if (pendingRestoreRequest.value !== request) return@launch
                 restoreMasterKey = mk
                 restoreRecoveryKey = recoveryKey
                 mk = null
-                restoreKey.update { it?.copy(isUnlocked = true, isUnlocking = false) }
+                restoreKey.update { it?.copy(isUnlocked = true, isUnlocking = false, details = details) }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: WrongRecoveryKeyException) {
@@ -1763,13 +1790,20 @@ class BackupSettingsViewModel @Inject constructor(
                 val recoveryKey = runCatching {
                     keyringCrypto.unwrapRecoveryKey(keyringCrypto.decode(keyringJson), mk)
                 }.getOrNull()
+                val details = restoreDetails(request.encryptedBytes, mk)
                 if (pendingRestoreRequest.value !== request) return@launch
                 restoreMasterKey = mk
                 restoreRecoveryKey = recoveryKey
                 mk = null
-                restoreKey.update { it?.copy(isUnlocked = true, isUnlocking = false) }
+                restoreKey.update { it?.copy(isUnlocked = true, isUnlocking = false, details = details) }
             } catch (error: CancellationException) {
                 throw error
+            } catch (error: DamagedBackupFileException) {
+                // The key was right and the file is damaged: close C1, as Unlock does.
+                if (pendingRestoreRequest.value === request) {
+                    clearPendingRestoreRequest()
+                    restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
+                }
             } catch (error: Exception) {
                 // C1 stays with the field: the recovery key still works. Its
                 // message shows on the page. A wrong PIN has already brought
@@ -1983,6 +2017,15 @@ data class BackupRestoreKeyUiState(
     val passkeySlots: List<KeyringSlot> = emptyList(),
     // Its security-key slots, empty on a phone with neither NFC nor USB host.
     val securityKeySlots: List<KeyringSlot> = emptyList(),
+    // Once unlocked: which device made the file and when. Null for a file
+    // from before 1.7b, which shows its name instead.
+    val details: RestoreDetailsUiState? = null,
+)
+
+data class RestoreDetailsUiState(
+    val deviceName: String?,
+    val isThisDevice: Boolean,
+    val exportedAtEpochMillis: Long?,
 )
 
 data class BackupKeySetupUiState(

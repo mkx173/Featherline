@@ -2,6 +2,7 @@ package com.mkx.hrttracker.data.backup
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
@@ -260,10 +261,62 @@ class KeyringTest {
         assertArrayEquals(mk, keyringCrypto.unwrapRecovery(rewritten, RECOVERY_KEY))
     }
 
+    @Test
+    fun slot_aaguid_is_sealed_in_meta_and_opens_with_its_master_key_only() {
+        val passkey = keyringCrypto.wrapPasskeySlot(mk, prfOutput, "example.com", "Y3JlZA", "c2FsdA==", now = 7L, aaguid = GPM)
+        val keyring = keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 0L)
+        val json = keyringCrypto.encode(keyring.copy(slots = keyring.slots + passkey))
+
+        // The keyring travels readable in every backup file: no AAGUID, no name.
+        assertFalse(json.contains(GPM) || json.contains("aaguid") || json.contains("Google"))
+        val decoded = keyringCrypto.decode(json).slots.single { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }
+        assertNull(decoded.aaguid)
+        assertEquals(GPM, keyringCrypto.slotAaguid(decoded, mk))
+        assertEquals(GPM, keyringCrypto.withAaguids(listOf(decoded), mk).single().aaguid)
+        // Another MK, or the meta moved to another slot, opens nothing.
+        assertNull(keyringCrypto.slotAaguid(decoded, ByteArray(32) { 1 }))
+        assertNull(keyringCrypto.slotAaguid(decoded.copy(id = "other"), mk))
+        assertNull(keyringCrypto.slotAaguid(decoded.copy(meta = "AAAA"), mk))
+    }
+
+    @Test
+    fun unknown_and_all_zero_aaguids_write_no_meta_and_a_keyring_without_meta_parses() {
+        val zero = keyringCrypto.wrapSecurityKeySlot(
+            mk, hmacOutput, "featherline-backup", "a2V5", "c2FsdA==", now = 6L, aaguid = "00000000-0000-0000-0000-000000000000",
+        )
+        val none = keyringCrypto.wrapSecurityKeySlot(mk, hmacOutput, "featherline-backup", "a2V5", "c2FsdA==", now = 6L)
+        assertNull(zero.meta)
+        assertNull(none.meta)
+        val keyring = keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 0L)
+        // A keyring from before meta: the slot simply has no name.
+        val decoded = keyringCrypto.decode(keyringCrypto.encode(keyring.copy(slots = keyring.slots + none)))
+        assertNull(keyringCrypto.withAaguids(decoded.slots, mk).last().aaguid)
+        assertArrayEquals(mk, keyringCrypto.unwrapSecurityKeySlot(decoded.slots.last(), hmacOutput))
+    }
+
+    @Test
+    fun meta_survives_a_slot_rewrite_and_a_rewrap_reseals_it_under_the_new_master_key() {
+        val keyring = keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 0L)
+        val old = keyringCrypto.wrapPasskeySlot(mk, prfOutput, "example.com", "Y3JlZA", "c2FsdA==", now = 7L, aaguid = SAMSUNG)
+        val stored = keyringCrypto.decode(keyringCrypto.encode(keyring.copy(slots = keyring.slots + old)))
+            .slots.single { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }
+        assertEquals(old.meta, stored.meta)
+
+        // What PasskeySlots.rewrap does: the old MK opens the meta, the new MK seals it.
+        val newMk = ByteArray(32) { 4 }
+        val rewrapped = keyringCrypto.wrapPasskeySlot(
+            newMk, prfOutput, "example.com", "Y3JlZA", "c2FsdA==", now = 8L, aaguid = keyringCrypto.slotAaguid(stored, mk),
+        )
+        assertEquals(SAMSUNG, keyringCrypto.slotAaguid(rewrapped, newMk))
+        assertEquals("Samsung Pass", AuthenticatorNames.of(rewrapped.aaguid))
+    }
+
     private val prfOutput = ByteArray(32) { index -> (index * 3).toByte() }
     private val hmacOutput = ByteArray(32) { index -> (index * 7).toByte() }
 
     private companion object {
         private const val RECOVERY_KEY = "K7QM3XRT9F2BHW4D"
+        private const val GPM = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
+        private const val SAMSUNG = "53414d53-554e-4700-0000-000000000000"
     }
 }

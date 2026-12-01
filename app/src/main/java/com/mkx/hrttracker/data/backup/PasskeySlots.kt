@@ -176,6 +176,7 @@ class PasskeySlots @Inject constructor(
                 credentialId = created.credentialId,
                 prfSalt = Base64.getEncoder().encodeToString(created.prfSalt),
                 now = System.currentTimeMillis(),
+                aaguid = created.aaguid,
             )
         } finally {
             prfOutput.fill(0)
@@ -215,8 +216,14 @@ class PasskeySlots @Inject constructor(
         val (_, prfOutput) = assert(activity, listOf(credentialId), Base64.getDecoder().decode(prfSalt))
         return try {
             // Proves it's the same passkey before the new MK goes under it: a
-            // provider may hand back another one with the same name.
-            unwrap(slot, prfOutput).fill(0)
+            // provider may hand back another one with the same name. The old
+            // MK also opens the slot's meta, which moves to the new one.
+            val oldMk = unwrap(slot, prfOutput)
+            val aaguid = try {
+                keyringCrypto.slotAaguid(slot, oldMk)
+            } finally {
+                oldMk.fill(0)
+            }
             keyringCrypto.wrapPasskeySlot(
                 mk = newMk,
                 prfOutput = prfOutput,
@@ -224,6 +231,7 @@ class PasskeySlots @Inject constructor(
                 credentialId = credentialId,
                 prfSalt = prfSalt,
                 now = System.currentTimeMillis(),
+                aaguid = aaguid,
             )
         } finally {
             prfOutput.fill(0)

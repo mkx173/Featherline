@@ -777,6 +777,8 @@
     <string name="settings_backup_restore_unable">未能還原，請再試一次</string>
     <string name="settings_backup_restore_incompatible_file">備份檔案唔相容</string>
     <string name="settings_backup_restore_confirm_title">還原備份？</string>
+    <string name="settings_backup_restore_this_device">呢部裝置</string>
+    <string name="settings_backup_restore_details_time">%1$s %2$s</string>
     <string name="settings_backup_restore_confirm">還原</string>
     <string name="settings_backup_unlock_title">解鎖備份</string>
     <string name="settings_backup_unlock">解鎖</string>
@@ -808,6 +810,7 @@
     <string name="settings_backup_new_key_keep_message">保留通行密鑰或者安全密鑰，就可以配合新密鑰使用</string>
     <string name="settings_backup_passkey_added_detail">已經儲存到你嘅密碼管理工具</string>
     <string name="settings_backup_remove_passkey_message">之前建立嘅備份仍然可以用佢開啟，佢唔會喺你嘅密碼管理工具度刪除</string>
+    <string name="settings_backup_remove_passkey_message_named">之前建立嘅備份仍然可以用佢開啟，佢唔會喺 %1$s 度刪除</string>
     <string name="settings_backup_remove_keys_passkeys_message">之前建立嘅備份仍然可以用佢哋開啟，通行密鑰唔會喺你嘅密碼管理工具度刪除</string>
     <string name="settings_backup_recovery_key">復原密鑰</string>
     <string name="settings_backup_recovery_key_created">喺 %1$s 建立</string>
@@ -831,6 +834,10 @@
     </plurals>
     <string name="settings_backup_passkey">通行密鑰</string>
     <string name="settings_backup_passkey_added">喺 %1$s 新增</string>
+    <string name="settings_backup_passkey_added_kind">通行密鑰 · 喺 %1$s 新增</string>
+    <string name="settings_backup_security_key_added_kind">安全密鑰 · 喺 %1$s 新增</string>
+    <string name="settings_backup_key_name_added">%1$s · 喺 %2$s 新增</string>
+    <string name="settings_backup_passkey_saved_to">已經儲存到 %1$s</string>
     <string name="settings_backup_add_passkey">新增通行密鑰</string>
     <string name="settings_backup_passkey_add_success">已新增通行密鑰</string>
     <string name="settings_backup_remove_passkey">移除通行密鑰</string>

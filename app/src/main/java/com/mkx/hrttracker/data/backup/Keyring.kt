@@ -44,7 +44,17 @@ data class KeyringSlot(
     val prfSalt: String? = null,
     val nonce: String? = null,
     val hmacSalt: String? = null,
+    // Passkey and security-key slots made from 1.7b: base64 nonce || AES-256-GCM
+    // under a key derived from MK (aad = slot id) of {"aaguid": "..."}, so the
+    // keyring, readable in every backup file, names no password manager or key
+    // model. Null in older slots and where the AAGUID was unknown or all zeros.
+    val meta: String? = null,
+    // [meta]'s AAGUID once opened with MK. Never written: only this process sees it.
+    @Transient val aaguid: String? = null,
 )
+
+@JsonClass(generateAdapter = true)
+internal data class KeyringSlotMeta(val aaguid: String? = null)
 
 // The recovery slot's GCM tag failed: the key was typed wrong, not a corrupt file.
 class WrongRecoveryKeyException(cause: Throwable) :
@@ -154,11 +164,12 @@ class KeyringCrypto @Inject constructor(
         credentialId: String,
         prfSalt: String,
         now: Long,
+        aaguid: String? = null,
     ): KeyringSlot = wrapSlot(SLOT_TYPE_PASSKEY, mk, prfOutput, now).copy(
         rpId = rpId,
         credentialId = credentialId,
         prfSalt = prfSalt,
-    )
+    ).withMeta(mk, aaguid)
 
     /** MK from a passkey slot; a wrong PRF output fails the GCM tag. The caller zeroes it. */
     fun unwrapPasskeySlot(slot: KeyringSlot, prfOutput: ByteArray): ByteArray {
@@ -174,16 +185,63 @@ class KeyringCrypto @Inject constructor(
         credentialId: String,
         hmacSalt: String,
         now: Long,
+        aaguid: String? = null,
     ): KeyringSlot = wrapSlot(SLOT_TYPE_SECURITY_KEY, mk, hmacOutput, now).copy(
         rpId = rpId,
         credentialId = credentialId,
         hmacSalt = hmacSalt,
-    )
+    ).withMeta(mk, aaguid)
 
     /** MK from a security-key slot; a wrong hmac-secret output fails the GCM tag. The caller zeroes it. */
     fun unwrapSecurityKeySlot(slot: KeyringSlot, hmacOutput: ByteArray): ByteArray {
         require(slot.type == SLOT_TYPE_SECURITY_KEY) { "Not a security-key slot." }
         return unwrapSlot(slot, hmacOutput)
+    }
+
+    /**
+     * The AAGUID in [slot]'s meta, opened with [mk]; null when it has none or
+     * it doesn't open (another MK's, damaged, a newer build's shape).
+     */
+    fun slotAaguid(slot: KeyringSlot, mk: ByteArray): String? {
+        val sealed = slot.meta ?: return null
+        return runCatching {
+            val bytes = Base64.getDecoder().decode(sealed)
+            require(bytes.size > GCM_NONCE_LENGTH_BYTES) { "meta is too short." }
+            val key = metaKey(mk)
+            val json = try {
+                gcm(
+                    Cipher.DECRYPT_MODE, key, bytes.copyOf(GCM_NONCE_LENGTH_BYTES), slot.id.toByteArray(Charsets.UTF_8),
+                    bytes.copyOfRange(GCM_NONCE_LENGTH_BYTES, bytes.size),
+                )
+            } finally {
+                key.fill(0)
+            }
+            metaAdapter.fromJson(String(json, Charsets.UTF_8))?.aaguid
+        }.getOrNull()
+    }
+
+    /** [slots] with each one's [KeyringSlot.aaguid] filled from its meta. */
+    fun withAaguids(slots: List<KeyringSlot>, mk: ByteArray): List<KeyringSlot> =
+        slots.map { slot -> slot.meta?.let { slot.copy(aaguid = slotAaguid(slot, mk)) } ?: slot }
+
+    // [aaguid] sealed into the slot's meta under [mk], bound to the slot id.
+    private fun KeyringSlot.withMeta(mk: ByteArray, aaguid: String?): KeyringSlot {
+        val known = aaguid?.lowercase()?.takeIf { it != ZERO_AAGUID } ?: return this
+        val key = metaKey(mk)
+        val nonce = ByteArray(GCM_NONCE_LENGTH_BYTES).also(SecureRandom()::nextBytes)
+        val plaintext = metaAdapter.toJson(KeyringSlotMeta(known)).toByteArray(Charsets.UTF_8)
+        val sealed = try {
+            gcm(Cipher.ENCRYPT_MODE, key, nonce, id.toByteArray(Charsets.UTF_8), plaintext)
+        } finally {
+            key.fill(0)
+        }
+        return copy(meta = Base64.getEncoder().encodeToString(nonce + sealed), aaguid = known)
+    }
+
+    private fun metaKey(mk: ByteArray): ByteArray {
+        val mac = Mac.getInstance(HMAC_ALGORITHM)
+        mac.init(SecretKeySpec(mk, HMAC_ALGORITHM))
+        return mac.doFinal(SLOT_META_LABEL.toByteArray(Charsets.UTF_8))
     }
 
     // AES-256-GCM under a 32-byte PRF or hmac-secret output, aad = the new slot id.
@@ -275,10 +333,14 @@ class KeyringCrypto @Inject constructor(
         private const val GCM_TRANSFORMATION = "AES/GCM/NoPadding"
         private const val RECOVERY_WRAP_LABEL = "featherline-recovery-wrap-v1"
         private val RECOVERY_WRAP_AAD = "recoveryKeyWrapped".toByteArray(Charsets.UTF_8)
+        private const val SLOT_META_LABEL = "featherline-slot-meta-v1"
+        private const val ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
         private const val MK_LENGTH_BYTES = 32
         private const val MK_CHECK_LENGTH_BYTES = 16
         private const val MK_CHECK_LABEL = "featherline-keyring-check-v1"
         private const val HMAC_ALGORITHM = "HmacSHA256"
-        private val adapter: JsonAdapter<Keyring> = Moshi.Builder().build().adapter(Keyring::class.java)
+        private val moshi = Moshi.Builder().build()
+        private val adapter: JsonAdapter<Keyring> = moshi.adapter(Keyring::class.java)
+        private val metaAdapter: JsonAdapter<KeyringSlotMeta> = moshi.adapter(KeyringSlotMeta::class.java)
     }
 }

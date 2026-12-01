@@ -179,13 +179,8 @@ private fun BackupKeysScreenContent(
                         val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
                         item {
                             PreferenceSegmentedListItem(
-                                title = stringResource(
-                                    if (isSecurityKey) R.string.settings_backup_security_key else R.string.settings_backup_passkey
-                                ),
-                                supportingText = stringResource(
-                                    R.string.settings_backup_passkey_added,
-                                    backupKeyDateLabel(slot.createdAt),
-                                ),
+                                title = backupSlotTitle(slot),
+                                supportingText = backupSlotDetail(slot),
                                 leadingContent = {
                                     SettingsLeadingIconSlot(
                                         icon = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_usb else R.drawable.ic_passkey)

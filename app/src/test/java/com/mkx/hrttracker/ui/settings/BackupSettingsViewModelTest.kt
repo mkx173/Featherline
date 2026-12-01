@@ -9,6 +9,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.backup.BackupCrypto
+import com.mkx.hrttracker.data.backup.BackupDevice
+import com.mkx.hrttracker.data.backup.DamagedBackupFileException
+import com.mkx.hrttracker.data.backup.BackupDetails
 import com.mkx.hrttracker.data.backup.BackupDecryptionException
 import com.mkx.hrttracker.data.backup.BackupExportService
 import com.mkx.hrttracker.data.backup.BackupKeyState
@@ -98,6 +101,7 @@ class BackupSettingsViewModelTest {
     private val securityKeySlots: SecurityKeySlots = mockk()
     private val recoveryKeyPasswordManager: RecoveryKeyPasswordManager = mockk()
     private val appLockSecurityManager: AppLockSecurityManager = mockk()
+    private val backupDevice: BackupDevice = mockk()
     private val preparedBackupExport = PreparedBackupExport(
         displayName = "featherline-backup.hrtbackup",
         tempFilePath = "/cache/prepared-backup.tmp",
@@ -113,6 +117,8 @@ class BackupSettingsViewModelTest {
         every { backupKeyStore.keyState } returns MutableStateFlow(null)
         coEvery { backupExportService.discardAbandonedPreparedBackups() } just Runs
         coEvery { backupRestoreService.peekRestoreKeyring(any()) } returns null
+        coEvery { backupRestoreService.peekBackupDetails(any(), any()) } returns null
+        every { backupDevice.id() } returns THIS_DEVICE_ID
         every { appLockSecurityManager.isScreenLockMissing() } returns false
         every { appLockSecurityManager.availabilityErrorMessageRes() } returns null
         every { passkeySlots.canOffer() } returns false
@@ -1459,6 +1465,55 @@ class BackupSettingsViewModelTest {
         assertNull(viewModel.uiState.value.pendingRestoreRequest)
         assertNull(viewModel.uiState.value.restoreKey)
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
+    }
+
+    @Test
+    fun restoreV4_detailsOnTheConfirm_thisDeviceByItsId_anotherByItsName_noneForAnOlderFile() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        stubKeyRestore()
+
+        // This install made it: "This device", whatever name it carried.
+        coEvery { backupRestoreService.peekBackupDetails(any(), any()) } returns
+            BackupDetails(exportedAtEpochMillis = 5L, deviceName = "Pixel 10 Pro XL", deviceId = THIS_DEVICE_ID)
+        assertEquals(
+            RestoreDetailsUiState(deviceName = "Pixel 10 Pro XL", isThisDevice = true, exportedAtEpochMillis = 5L),
+            openV4Restore(viewModel, phoneMk = fileMk).details,
+        )
+        viewModel.clearPendingRestoreRequest()
+
+        // Another phone's, opened at C1: its name, and only once unlocked.
+        coEvery { backupRestoreService.peekBackupDetails(any(), any()) } returns
+            BackupDetails(exportedAtEpochMillis = 6L, deviceName = "Galaxy S26", deviceId = "0f0f0f0f")
+        assertNull(openV4Restore(viewModel, phoneMk = null).details)
+        assertEquals(
+            RestoreDetailsUiState(deviceName = "Galaxy S26", isThisDevice = false, exportedAtEpochMillis = 6L),
+            unlock(viewModel, fileRecoveryKey).details,
+        )
+        viewModel.clearPendingRestoreRequest()
+
+        // A file from before 1.7b: no details, the sheet keeps its file name.
+        coEvery { backupRestoreService.peekBackupDetails(any(), any()) } returns null
+        assertNull(openV4Restore(viewModel, phoneMk = fileMk).details)
+    }
+
+    @Test
+    fun restoreV4_aDamagedPayloadSaysSoBeforeTheConfirm_andHoldsNoKey() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        stubKeyRestore()
+        coEvery { backupRestoreService.peekBackupDetails(any(), any()) } throws DamagedBackupFileException(IOException("tag"))
+
+        openV4Restore(viewModel, phoneMk = null)
+        viewModel.onUnlockInputChanged(RecoveryKey.symbols(fileRecoveryKey))
+        viewModel.unlockBackupRestore()
+        advanceUntilIdle()
+        viewModel.uiState.first { it.pendingRestoreRequest == null }
+
+        val event = viewModel.backupRestoreEvents.replayCache.single() as BackupRestoreEvent.Failure
+        assertEquals(R.string.settings_backup_restore_damaged, event.messageRes())
+        assertNull(viewModel.restoreMasterKey)
+        coVerify(exactly = 0) { backupRestoreService.restoreBackupBytes(any(), any<ByteArray>()) }
     }
 
     @Test
@@ -2899,6 +2954,7 @@ class BackupSettingsViewModelTest {
             securityKeySlots = securityKeySlots,
             recoveryKeyPasswordManager = recoveryKeyPasswordManager,
             appLockSecurityManager = appLockSecurityManager,
+            backupDevice = backupDevice,
         )
     }
 
@@ -3003,4 +3059,5 @@ class BackupSettingsViewModelTest {
 }
 
 // Samsung Pass ("SAMSUNG" in ASCII): no PRF result at creation, PRF on get.
+private const val THIS_DEVICE_ID = "a1b2c3d4"
 private const val SAMSUNG_AAGUID = "53414d53-554e-4700-0000-000000000000"

@@ -109,6 +109,9 @@ internal interface SecurityKeyAuthenticator {
     /** getInfo's clientPin option: the key has a PIN set. */
     val hasPin: Boolean
 
+    /** getInfo's AAGUID, the key's model; null when it is all zeros. */
+    val aaguid: String?
+
     /**
      * [SecurityKeySlots.creationOptions] on the key with [pin]: the credential
      * id and, when [hmacSalt] is given, hmac-secret-mc's 32-byte output for it
@@ -202,6 +205,7 @@ class SecurityKeySlots @Inject constructor(
                 credentialId = base64Url(credentialId),
                 hmacSalt = Base64.getEncoder().encodeToString(hmacSalt),
                 now = System.currentTimeMillis(),
+                aaguid = key.aaguid,
             )
         }
     }
@@ -231,8 +235,14 @@ class SecurityKeySlots @Inject constructor(
         val (_, output) = key.getAssertion(listOf(decodeBase64Url(credentialId) to Base64.getDecoder().decode(hmacSalt)), pin)
             ?: throw SecurityKeyNotLinkedException()
         return useOutput(output) { hmacOutput ->
-            // Proves it's the same key before the new MK goes under it.
-            unwrap(slot, hmacOutput).fill(0)
+            // Proves it's the same key before the new MK goes under it. The
+            // old MK also opens the slot's meta, which moves to the new one.
+            val oldMk = unwrap(slot, hmacOutput)
+            val aaguid = try {
+                keyringCrypto.slotAaguid(slot, oldMk)
+            } finally {
+                oldMk.fill(0)
+            }
             keyringCrypto.wrapSecurityKeySlot(
                 mk = newMk,
                 hmacOutput = hmacOutput,
@@ -240,6 +250,7 @@ class SecurityKeySlots @Inject constructor(
                 credentialId = credentialId,
                 hmacSalt = hmacSalt,
                 now = System.currentTimeMillis(),
+                aaguid = aaguid,
             )
         }
     }
@@ -502,6 +513,8 @@ class SecurityKeySlots @Inject constructor(
         override val supportsHmacSecretMc: Boolean = info.extensions.contains(HMAC_SECRET_MC)
 
         override val hasPin: Boolean = info.options[CLIENT_PIN] == true
+
+        override val aaguid: String? = AuthenticatorNames.format(info.aaguid)
 
         private fun <R> withClient(block: (Ctap2Client) -> R): R =
             open().use { block(Ctap2Client(it, listOf(HmacSecretExtension()))) }

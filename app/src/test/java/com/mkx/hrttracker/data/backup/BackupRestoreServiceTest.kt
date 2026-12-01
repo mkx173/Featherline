@@ -958,6 +958,78 @@ class BackupRestoreServiceTest {
     }
 
     @Test
+    fun peekBackupDetails_readsTheDeviceAndTimeAndWritesNothing() = runTest {
+        val mk = ByteArray(32) { 5 }
+        val snapshot = emptySnapshot().copy(deviceName = "Pixel 10 Pro XL", deviceId = "a1b2c3d4", appVersion = "1.4.2 (900)")
+        val encrypted = backupCrypto.encryptWithKey(
+            plaintext = BackupSnapshotJsonCodec.encode(snapshot).toByteArray(),
+            key = mk,
+            keyringJson = "{}",
+        )
+
+        assertEquals(
+            BackupDetails(exportedAtEpochMillis = 1_777_777_777_000L, deviceName = "Pixel 10 Pro XL", deviceId = "a1b2c3d4"),
+            service.peekBackupDetails(encryptedBytes = encrypted, mk = mk),
+        )
+        coVerify(exactly = 0) { databaseHolder.runTransaction(any()) }
+    }
+
+    // A v8 backup from before 1.7b: no device fields. It says nothing on the
+    // sheet (the file name shows) and still restores.
+    @Test
+    fun aV8FileWithoutDeviceFields_peeksNoDetails_andStillRestores() = runTest {
+        val mk = ByteArray(32) { 5 }
+        val json = """
+            {
+              "snapshotVersion": 8,
+              "exportedAtEpochMillis": 1777777777000,
+              "app": { "packageName": "com.mkx.hrttracker" },
+              "settings": {
+                "darkModeOption": "FOLLOW_SYSTEM",
+                "adaptiveColorEnabled": true,
+                "remindersEnabled": false,
+                "appLockGracePeriodOption": "ONE_MINUTE",
+                "hideScreenContentEnabled": false,
+                "onboardingCompleted": true,
+                "appLanguageOption": "ENGLISH",
+                "calibrationDefaultUnits": {}
+              },
+              "userProfile": { "weightKg": null, "weightOriginalValue": null, "weightOriginalUnit": "KILOGRAMS" },
+              "medicines": [],
+              "medicationGroups": [],
+              "medicationLogs": [],
+              "customBloodAnalytes": [],
+              "bloodTestPanels": []
+            }
+        """.trimIndent()
+        val encrypted = backupCrypto.encryptWithKey(plaintext = json.toByteArray(), key = mk, keyringJson = "{}")
+
+        assertNull(service.peekBackupDetails(encryptedBytes = encrypted, mk = mk))
+        service.restoreBackupBytes(encryptedBytes = encrypted, mk = mk)
+
+        coVerify(exactly = 1) { userProfileDao.upsertProfile(any()) }
+    }
+
+    @Test
+    fun peekBackupDetails_onATruncatedPayload_isDamagedAndWritesNothing() = runTest {
+        val mk = ByteArray(32) { 5 }
+        val encrypted = backupCrypto.encryptWithKey(
+            plaintext = BackupSnapshotJsonCodec.encode(emptySnapshot().copy(deviceName = "Pixel")).toByteArray(),
+            key = mk,
+            keyringJson = "{}",
+        )
+        val truncated = encrypted.copyOf(encrypted.size - 8)
+
+        try {
+            service.peekBackupDetails(encryptedBytes = truncated, mk = mk)
+            fail("Expected DamagedBackupFileException")
+        } catch (_: DamagedBackupFileException) {
+        }
+
+        coVerify(exactly = 0) { databaseHolder.runTransaction(any()) }
+    }
+
+    @Test
     fun restoreBackupBytes_v4WithAPassword_isIncompatible() = runTest {
         val encrypted = backupCrypto.encryptWithKey(
             plaintext = BackupSnapshotJsonCodec.encode(emptySnapshot()).toByteArray(),

@@ -144,6 +144,7 @@ import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.AuthenticatorNames
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
 import com.mkx.hrttracker.data.backup.PasskeySlots
@@ -160,6 +161,9 @@ import com.mkx.hrttracker.ui.components.rememberModalWindowAllowed
 import com.mkx.hrttracker.ui.components.validateBackupPasswordInput
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
+import com.mkx.hrttracker.util.rememberAppLocale
+import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.floor
@@ -1047,10 +1051,9 @@ private fun NewKeyActiveSlotRow(
     errorRes: Int?,
     onKeep: () -> Unit,
 ) {
-    val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
     NewKeyActiveRow(
-        title = stringResource(if (isSecurityKey) R.string.settings_backup_security_key else R.string.settings_backup_passkey),
-        detail = stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(slot.createdAt)),
+        title = backupSlotTitle(slot),
+        detail = backupSlotDetail(slot),
         icon = figureSlotIcon(slot),
         actionLabel = stringResource(R.string.settings_backup_new_key_keep),
         doneLabel = stringResource(R.string.settings_backup_new_key_kept),
@@ -1575,6 +1578,41 @@ private fun BackupStateIcon(icon: ImageVector) {
 
 @Composable
 private fun BackupFileName(displayName: String) {
+    BackupFileCard(icon = R.drawable.ic_description) {
+        Text(
+            text = displayName,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+// What a v4 backup says about itself once unlocked: its device over its time.
+@Composable
+private fun BackupDetailsCard(details: RestoreDetailsUiState, deviceName: String) {
+    BackupFileCard(icon = R.drawable.ic_smartphone) {
+        Column {
+            Text(
+                text = deviceName,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            details.exportedAtEpochMillis?.let { exportedAt ->
+                val time = Instant.ofEpochMilli(exportedAt).atZone(ZoneId.systemDefault())
+                    .format(rememberLocalizedShortTimeFormatter(rememberAppLocale()))
+                Text(
+                    text = stringResource(R.string.settings_backup_restore_details_time, backupKeyDateLabel(exportedAt), time),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupFileCard(@DrawableRes icon: Int, content: @Composable () -> Unit) {
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1586,17 +1624,12 @@ private fun BackupFileName(displayName: String) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = ImageVector.vectorResource(R.drawable.ic_description),
+                imageVector = ImageVector.vectorResource(icon),
                 contentDescription = null,
                 modifier = Modifier.size(22.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(
-                text = displayName,
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            content()
         }
     }
 }
@@ -2144,6 +2177,31 @@ internal fun BackupPasskeyVerifySheet(
     }
 }
 
+// A passkey or security key by the name its AAGUID gives, else by its kind.
+@Composable
+internal fun backupSlotTitle(slot: KeyringSlot): String = AuthenticatorNames.of(slot.aaguid) ?: stringResource(
+    if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) R.string.settings_backup_security_key else R.string.settings_backup_passkey
+)
+
+// Under [backupSlotTitle]: "Passkey · Added Oct 3" under a name, "Added Oct 3" under the kind.
+@Composable
+internal fun backupSlotDetail(slot: KeyringSlot): String {
+    val date = backupKeyDateLabel(slot.createdAt)
+    return when {
+        AuthenticatorNames.of(slot.aaguid) == null -> stringResource(R.string.settings_backup_passkey_added, date)
+        slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY -> stringResource(R.string.settings_backup_security_key_added_kind, date)
+        else -> stringResource(R.string.settings_backup_passkey_added_kind, date)
+    }
+}
+
+// "Google Password Manager · Added Oct 3", or "Added Oct 3" without a name.
+@Composable
+private fun backupSlotNameAndDate(slot: KeyringSlot): String {
+    val date = backupKeyDateLabel(slot.createdAt)
+    return AuthenticatorNames.of(slot.aaguid)?.let { stringResource(R.string.settings_backup_key_name_added, it, date) }
+        ?: stringResource(R.string.settings_backup_passkey_added, date)
+}
+
 /** E3 Remove passkey or security key, after the credential. */
 @Composable
 internal fun BackupRemoveSlotSheet(
@@ -2159,21 +2217,20 @@ internal fun BackupRemoveSlotSheet(
                 R.string.settings_backup_remove_passkey_title
             }
         ),
-        subtitle = stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(slot.createdAt)),
+        subtitle = backupSlotNameAndDate(slot),
         icon = ImageVector.vectorResource(R.drawable.ic_delete),
         confirmLabel = stringResource(R.string.remove),
         onConfirm = onRemove,
         onDismiss = onCancel,
     ) {
-        // A passkey also stays in the password manager.
+        // A passkey also stays in the password manager, named when known.
+        val name = AuthenticatorNames.of(slot.aaguid)
         BackupSheetLine(
-            stringResource(
-                if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) {
-                    R.string.settings_backup_remove_key_message
-                } else {
-                    R.string.settings_backup_remove_passkey_message
-                }
-            )
+            when {
+                slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY -> stringResource(R.string.settings_backup_remove_key_message)
+                name != null -> stringResource(R.string.settings_backup_remove_passkey_message_named, name)
+                else -> stringResource(R.string.settings_backup_remove_passkey_message)
+            }
         )
     }
 }
@@ -2219,11 +2276,12 @@ private fun BackupKeyAddedContent(slot: KeyringSlot, onDone: () -> Unit) {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp),
             )
+            val name = AuthenticatorNames.of(slot.aaguid)
             Text(
-                text = if (isSecurityKey) {
-                    stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(slot.createdAt))
-                } else {
-                    stringResource(R.string.settings_backup_passkey_added_detail)
+                text = when {
+                    isSecurityKey -> backupSlotNameAndDate(slot)
+                    name != null -> stringResource(R.string.settings_backup_passkey_saved_to, name)
+                    else -> stringResource(R.string.settings_backup_passkey_added_detail)
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2258,7 +2316,16 @@ internal fun BackupRestoreConfirmSheet(
         onConfirm = onRestore,
         onDismiss = onCancel,
     ) {
-        displayName?.let { BackupFileName(it) }
+        // The device and time from inside the file; one from before they were written shows its name.
+        val details = state.details
+        val deviceName = details?.let {
+            if (it.isThisDevice) stringResource(R.string.settings_backup_restore_this_device) else it.deviceName
+        }
+        if (details != null && deviceName != null) {
+            BackupDetailsCard(details, deviceName)
+        } else {
+            displayName?.let { BackupFileName(it) }
+        }
         BackupSheetLine(stringResource(R.string.settings_backup_restore_key_message))
         if (state.canAdopt) {
             HrtSection(title = null, topPadding = false) {

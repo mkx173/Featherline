@@ -26,6 +26,7 @@ sealed interface BackupKeyState {
     data object NoKey : BackupKeyState
 
     // Null only if the keyring has no recovery slot, which this build never writes.
+    // Slots carry their AAGUID, opened from their meta with MK.
     data class Key(
         val recoveryCreatedAt: Long?,
         val passkeySlots: List<KeyringSlot> = emptyList(),
@@ -200,7 +201,7 @@ class BackupKeyStore internal constructor(
                     oldRecoveryKey?.fill(0)
                     oldMk?.fill(0)
                 }
-                state.value = keyStateOf(keyring)
+                state.value = keyStateOf(keyring, mk)
             }
         }
     }
@@ -217,11 +218,11 @@ class BackupKeyStore internal constructor(
                 val stored = readLocked() ?: throw IOException("No backup key to update.")
                 try {
                     require(keyringCrypto.mkCheckMatches(stored.mk, keyring)) { "The keyring does not belong to this master key." }
+                    writeKeyringFile(keyringJson)
+                    state.value = keyStateOf(keyring, stored.mk)
                 } finally {
                     stored.mk.fill(0)
                 }
-                writeKeyringFile(keyringJson)
-                state.value = keyStateOf(keyring)
             }
         }
     }
@@ -235,7 +236,7 @@ class BackupKeyStore internal constructor(
     private suspend fun <T> withStored(block: (Stored) -> T): T? = withContext(ioDispatcher) {
         mutex.withLock {
             val stored = readLocked()
-            state.value = stored?.let { keyStateOf(it.keyring) } ?: BackupKeyState.NoKey
+            state.value = stored?.let { keyStateOf(it.keyring, it.mk) } ?: BackupKeyState.NoKey
             stored?.let {
                 try {
                     block(it)
@@ -310,10 +311,10 @@ class BackupKeyStore internal constructor(
         }
     }
 
-    private fun keyStateOf(keyring: Keyring) = BackupKeyState.Key(
+    private fun keyStateOf(keyring: Keyring, mk: ByteArray) = BackupKeyState.Key(
         recoveryCreatedAt = keyring.slots.firstOrNull { it.type == RECOVERY_SLOT_TYPE }?.createdAt,
-        passkeySlots = keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY },
-        securityKeySlots = keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY },
+        passkeySlots = keyringCrypto.withAaguids(keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }, mk),
+        securityKeySlots = keyringCrypto.withAaguids(keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }, mk),
     )
 
     private class Stored(val mk: ByteArray, val keyringJson: String, val keyring: Keyring)

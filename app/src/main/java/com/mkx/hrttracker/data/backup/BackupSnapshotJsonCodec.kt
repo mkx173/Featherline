@@ -11,6 +11,7 @@ object BackupSnapshotJsonCodec {
         .serializeNulls()
     private val versionEnvelopeAdapter: JsonAdapter<BackupVersionEnvelope> =
         moshi.adapter(BackupVersionEnvelope::class.java)
+    private val detailsAdapter: JsonAdapter<BackupDetails> = moshi.adapter(BackupDetails::class.java)
 
     fun encode(snapshot: BackupSnapshot): String {
         return adapter.toJson(snapshot)
@@ -27,7 +28,18 @@ object BackupSnapshotJsonCodec {
     fun peekSnapshotVersion(json: String): Int? {
         return versionEnvelopeAdapter.fromJson(json)?.snapshotVersion
     }
+
+    // As above, only the fields that say which device made the backup and when.
+    fun peekDetails(json: String): BackupDetails? = detailsAdapter.fromJson(json)
 }
+
+/** Which device made a backup and when ([BackupSnapshot.deviceName] and the rest). */
+@JsonClass(generateAdapter = true)
+data class BackupDetails(
+    val exportedAtEpochMillis: Long? = null,
+    val deviceName: String? = null,
+    val deviceId: String? = null,
+)
 
 @JsonClass(generateAdapter = true)
 internal data class BackupVersionEnvelope(val snapshotVersion: Int = 0)

@@ -804,6 +804,8 @@
     <string name="settings_backup_restore_unable">Unable to restore, please try again</string>
     <string name="settings_backup_restore_incompatible_file">Not a compatible backup</string>
     <string name="settings_backup_restore_confirm_title">Restore backup?</string>
+    <string name="settings_backup_restore_this_device">This device</string>
+    <string name="settings_backup_restore_details_time">%1$s, %2$s</string>
     <string name="settings_backup_restore_confirm">Restore</string>
     <string name="settings_backup_unlock_title">Unlock backup</string>
     <string name="settings_backup_unlock">Unlock</string>
@@ -835,6 +837,7 @@
     <string name="settings_backup_new_key_keep_message">Keep a passkey or security key to use it with the new key.</string>
     <string name="settings_backup_passkey_added_detail">Saved to your password manager</string>
     <string name="settings_backup_remove_passkey_message">Backups made before now still open with it. It isn’t deleted from your password manager.</string>
+    <string name="settings_backup_remove_passkey_message_named">Backups made before now still open with it. It isn’t deleted from %1$s.</string>
     <string name="settings_backup_remove_keys_passkeys_message">Backups made before now still open with them. Passkeys aren’t deleted from your password manager.</string>
     <string name="settings_backup_recovery_key">Recovery key</string>
     <string name="settings_backup_recovery_key_created">Created %1$s</string>
@@ -859,6 +862,10 @@
     </plurals>
     <string name="settings_backup_passkey">Passkey</string>
     <string name="settings_backup_passkey_added">Added %1$s</string>
+    <string name="settings_backup_passkey_added_kind">Passkey · Added %1$s</string>
+    <string name="settings_backup_security_key_added_kind">Security key · Added %1$s</string>
+    <string name="settings_backup_key_name_added">%1$s · Added %2$s</string>
+    <string name="settings_backup_passkey_saved_to">Saved to %1$s</string>
     <string name="settings_backup_add_passkey">Add passkey</string>
     <string name="settings_backup_passkey_add_success">Passkey added</string>
     <string name="settings_backup_remove_passkey">Remove passkey</string>

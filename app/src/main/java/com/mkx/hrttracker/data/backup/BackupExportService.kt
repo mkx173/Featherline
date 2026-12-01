@@ -60,6 +60,7 @@ class BackupExportService @Inject constructor(
     private val journalRepository: JournalRepository,
     private val backupCrypto: BackupCrypto,
     private val keyringCrypto: KeyringCrypto,
+    private val backupDevice: BackupDevice = BackupDevice(context),
 ) {
     // Paths of the prepared backups this process created; see discardAbandonedPreparedBackups.
     private val preparedThisProcess = mutableSetOf<String>()
@@ -203,6 +204,10 @@ class BackupExportService @Inject constructor(
         // settings — worse than a failed export the user can retry.
         widgetAppearanceRepository.migrateFromLegacySettingsIfNeeded()
         val defaultAppearance = widgetAppearanceRepository.currentEffective(null)
+        // Before the transaction: the first id() writes it to prefs.
+        val deviceName = backupDevice.name()
+        val deviceId = backupDevice.id()
+        val appVersion = backupDevice.appVersion()
         // Every Room read in one transaction. A writer committing between two of them,
         // such as an import adding a medicine and its doses after the medicines were read,
         // would leave doses the backup has no medicine for, and restore rejects that file.
@@ -225,6 +230,9 @@ class BackupExportService @Inject constructor(
 
             BackupSnapshot(
                 exportedAtEpochMillis = exportedAt.toEpochMilli(),
+                deviceName = deviceName,
+                deviceId = deviceId,
+                appVersion = appVersion,
                 app = BackupAppSnapshot(
                     packageName = BACKUP_APP_PACKAGE_NAME,
                 ),

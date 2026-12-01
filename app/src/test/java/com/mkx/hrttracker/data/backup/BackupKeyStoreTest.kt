@@ -61,6 +61,25 @@ class BackupKeyStoreTest {
     }
 
     @Test
+    fun key_state_names_each_slot_by_the_aaguid_its_meta_holds() = runTest {
+        val store = newStore()
+        store.install(mk, RECOVERY_KEY, keyringJson)
+        val keyring = keyringCrypto.decode(keyringJson)
+        val passkey = keyringCrypto.wrapPasskeySlot(
+            mk, ByteArray(32) { 2 }, "example.com", "Y3JlZA", "c2FsdA==", now = 7L,
+            aaguid = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4",
+        )
+        store.replaceKeyring(keyringCrypto.encode(keyring.copy(slots = keyring.slots + passkey)))
+
+        // A fresh store reads it back from disk, the AAGUID opened with MK.
+        val fresh = newStore()
+        fresh.masterKey()?.fill(0)
+        val state = fresh.keyState.value as BackupKeyState.Key
+        assertEquals("Google Password Manager", AuthenticatorNames.of(state.passkeySlots.single().aaguid))
+        assertFalse(keyringFile.readText().contains("ea9b8d66"))
+    }
+
+    @Test
     fun keyring_without_prefs_is_no_key_and_the_file_is_deleted() = runTest {
         newStore().install(mk, RECOVERY_KEY, keyringJson)
         masterKeySecret.clear()
