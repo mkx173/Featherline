@@ -716,7 +716,8 @@
     <string name="settings_backup_set_up_detail">首次備份前需要設定一次</string>
     <string name="settings_backup_set_up">設定</string>
     <string name="settings_backup_set_up_first">請先設定加密備份</string>
-    <string name="settings_backup_key_confirm_paste_hint">貼上你複製的金鑰</string>
+    <string name="settings_backup_key_see_again">再次查看金鑰</string>
+    <string name="settings_backup_choose_not_now">暫時不要</string>
     <string name="settings_backup_choose_title">選擇解鎖方式</string>
     <string name="settings_backup_choose_message">之後還可以新增更多</string>
     <string name="settings_backup_choose_password_manager_detail">最簡單，任何能登入它的人都能開啟你的備份</string>
@@ -734,6 +735,7 @@
     <string name="settings_backup_password_show">顯示密碼</string>
     <string name="settings_backup_password_hide">隱藏密碼</string>
     <string name="settings_backup_key_scan_hint">在那部裝置上：「備份與還原」→「復原金鑰」</string>
+    <string name="settings_backup_scan_no_camera">允許使用相機後才能掃描金鑰</string>
     <string name="settings_backup_verify_prompt_subtitle">驗證身份</string>
     <string name="settings_backup_new_key_keep">保留</string>
     <string name="settings_backup_new_key_kept">已保留</string>

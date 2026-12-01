@@ -6,6 +6,7 @@ package com.mkx.hrttracker.ui.settings
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
 import androidx.annotation.DrawableRes
@@ -78,6 +79,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -225,6 +227,7 @@ internal fun BackupKeyFlow(
     onConfirm: () -> Unit,
     onConfirmBack: () -> Unit,
     onChoose: (SetupChoice) -> Unit,
+    onNotNow: () -> Unit,
     onSetupDone: () -> Unit,
     onUsePasskey: () -> Unit,
     onLeavePasskeyVerify: () -> Unit,
@@ -278,7 +281,7 @@ internal fun BackupKeyFlow(
         is BackupFlowPage.Confirm -> page.step to page.setup.stepCount
         is BackupFlowPage.Choose -> page.step to page.setup.stepCount
         is BackupFlowPage.PasskeyVerify -> 3 to 4
-        is BackupFlowPage.SetupDone -> if (page.state.choice == null) 3 to 3 else 4 to 4
+        is BackupFlowPage.SetupDone -> page.state.stepCount to page.state.stepCount
         is BackupFlowPage.NewKeyActive -> if (page.state.hasRows) {
             3 to 4
         } else {
@@ -363,12 +366,14 @@ internal fun BackupKeyFlow(
                         isInProgress = shown.setup.isInstalling,
                         onInputChange = onConfirmInputChange,
                         onConfirm = onConfirm,
+                        onSeeKeyAgain = onConfirmBack,
                         modifier = pageModifier,
                     )
 
                     is BackupFlowPage.Choose -> BackupChooseBody(
                         state = shown.setup,
                         onChoose = onChoose,
+                        onNotNow = onNotNow,
                         modifier = pageModifier,
                     )
 
@@ -542,9 +547,9 @@ private fun BackupKeyRevealBody(
 }
 
 /**
- * After I saved it, on a new key (the setup and E2 Replace): the key copied
- * on the last page, pasted (the field takes no typing), then Confirm.
- * Nothing closes while the install runs.
+ * After I saved it, on a new key (the setup and E2 Replace), as Signal does:
+ * the key typed, or pasted with the field's Paste, then Confirm. See key again
+ * is Back. Nothing closes while the install runs.
  */
 @Composable
 private fun BackupKeyConfirmBody(
@@ -552,8 +557,10 @@ private fun BackupKeyConfirmBody(
     isInProgress: Boolean,
     onInputChange: (String) -> Unit,
     onConfirm: () -> Unit,
+    onSeeKeyAgain: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val canConfirm = RecoveryKey.parse(state.input) != null && !isInProgress
     BackupPageBody(
         modifier = modifier,
@@ -572,31 +579,59 @@ private fun BackupKeyConfirmBody(
             value = state.input,
             onValueChange = onInputChange,
             errorMessage = state.errorRes?.let { stringResource(it) },
-            helper = stringResource(R.string.settings_backup_key_confirm_paste_hint),
+            onDone = { if (canConfirm) onConfirm() },
             // Not a password field here: Autofill would open its own sheet and offer to save
-            // whatever was pasted, a wrong key included.
+            // whatever was typed, a wrong key included.
             isPasswordField = false,
-            readOnly = true,
+            readOnly = isInProgress,
+            trailingIcon = {
+                IconButton(
+                    onClick = { clipboardKeySymbols(context)?.let(onInputChange) },
+                    enabled = !isInProgress,
+                ) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_content_paste),
+                        contentDescription = stringResource(R.string.settings_backup_key_paste),
+                    )
+                }
+            },
         )
-        RecoveryKeyFieldChips(enabled = !isInProgress, onInputChange = onInputChange, onUseSavedKey = null)
+        TextButton(onClick = onSeeKeyAgain, enabled = !isInProgress) {
+            Text(text = stringResource(R.string.settings_backup_key_see_again))
+        }
     }
 }
 
 /**
- * The setup's last choice, required: how the backups open besides the
- * recovery key. Only the rows this phone can use. A row's tap starts it; while
- * its system sheet runs it spins and the others wait. [BackupKeySetupUiState.chooseMessageRes]:
- * why the last one failed, under the rows.
+ * The setup's last choice: how the backups open besides the recovery key.
+ * Only the rows this phone can use. A row's tap starts it; while its system
+ * sheet runs it spins and the others wait. Not now installs the key with the
+ * recovery key only. [BackupKeySetupUiState.chooseMessageRes]: why the last
+ * one failed, under the rows.
  */
 @Composable
 private fun BackupChooseBody(
     state: BackupKeySetupUiState,
     onChoose: (SetupChoice) -> Unit,
+    onNotNow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isBusy = state.busyChoice != null || state.isInstalling
-    // No buttons: a row is the action.
-    BackupPageBody(modifier = modifier, bottomBar = {}) {
+    // Not now's own install: no row at work.
+    val isNotNowWorking = state.isInstalling && state.busyChoice == null
+    BackupPageBody(
+        modifier = modifier,
+        bottomBar = {
+            BackupButton(
+                text = stringResource(R.string.settings_backup_choose_not_now),
+                onClick = onNotNow,
+                enabled = !isBusy || isNotNowWorking,
+                isInProgress = isNotNowWorking,
+                tonal = true,
+                modifier = Modifier.weight(1f),
+            )
+        },
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             BackupPageTitle(stringResource(R.string.settings_backup_choose_title))
             BackupSheetLine(stringResource(R.string.settings_backup_choose_message))
@@ -1284,16 +1319,7 @@ private fun RecoveryKeyFieldChips(
             text = stringResource(R.string.settings_backup_key_paste),
             icon = ImageVector.vectorResource(R.drawable.ic_content_paste),
             enabled = enabled,
-            onClick = {
-                context.getSystemService(ClipboardManager::class.java)
-                    ?.primaryClip
-                    ?.takeIf { it.itemCount > 0 }
-                    ?.getItemAt(0)
-                    // Its text only: coerceToText would read a whole
-                    // content URI's document here, on the main thread.
-                    ?.text
-                    ?.let { onInputChange(RecoveryKey.fieldSymbols(it)) }
-            },
+            onClick = { clipboardKeySymbols(context)?.let(onInputChange) },
         )
         onScan?.let {
             BackupChipButton(
@@ -1808,6 +1834,17 @@ private fun BackupErrorLine(text: String) {
     }
 }
 
+/** The clipboard's text as key symbols, for Paste; null when it holds none. */
+private fun clipboardKeySymbols(context: Context): String? =
+    context.getSystemService(ClipboardManager::class.java)
+        ?.primaryClip
+        ?.takeIf { it.itemCount > 0 }
+        ?.getItemAt(0)
+        // Its text only: coerceToText would read a whole
+        // content URI's document here, on the main thread.
+        ?.text
+        ?.let(RecoveryKey::fieldSymbols)
+
 /**
  * Paste, Scan, Copy and Keep: a labelled tonal button. [checked] fades it to a
  * check in primary laid over the label, so the chip keeps its width.
@@ -1892,8 +1929,8 @@ private fun BackupButton(
  * visible. The text is the bare symbols ([RecoveryKey.fieldSymbols]);
  * [RecoveryKeyOutputTransformation] shows the groups. A [value] set from
  * outside (Paste, Use saved key, Scan) puts the cursor at the end. [errorMessage]
- * takes the [helper]'s place, or adds a line where there is none ([showLabel] false).
- * [readOnly]: Confirm's, which only Paste fills.
+ * takes the helper's place, or adds a line where there is none ([showLabel] false).
+ * [readOnly]: while the page's work runs. [trailingIcon]: Confirm's Paste.
  */
 @Composable
 internal fun RecoveryKeyField(
@@ -1904,9 +1941,10 @@ internal fun RecoveryKeyField(
     errorMessage: String? = null,
     onDone: () -> Unit = {},
     isPasswordField: Boolean = true,
-    helper: String = stringResource(R.string.settings_backup_key_field_helper),
     readOnly: Boolean = false,
+    trailingIcon: (@Composable () -> Unit)? = null,
 ) {
+    val helper = stringResource(R.string.settings_backup_key_field_helper)
     val label = stringResource(R.string.settings_backup_key_field_label)
     val monospace = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)
     // Not saveable: the key never goes into the saved-state bundle.
@@ -1936,6 +1974,7 @@ internal fun RecoveryKeyField(
             null
         },
         readOnly = readOnly,
+        trailingIcon = trailingIcon,
         placeholder = { Text(text = RECOVERY_KEY_PLACEHOLDER, style = monospace) },
         textStyle = monospace,
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -2595,6 +2634,7 @@ private fun BackupKeyFlowPreviewContent(
             onConfirm = {},
             onConfirmBack = {},
             onChoose = {},
+            onNotNow = {},
             onSetupDone = {},
             onUsePasskey = {},
             onLeavePasskeyVerify = {},
@@ -2696,7 +2736,7 @@ private fun BackupPasskeyVerifyPreview() {
 @Preview(name = "Setup done · password manager", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun BackupSetupDonePreview() {
-    BackupKeyFlowPreviewContent(setupDone = SetupDoneUiState(SetupChoice.PASSWORD_MANAGER, addedAt = 0L))
+    BackupKeyFlowPreviewContent(setupDone = SetupDoneUiState(SetupChoice.PASSWORD_MANAGER, addedAt = 0L, stepCount = 4))
 }
 
 @Preview(name = "Setup done · kept by you", showBackground = true, widthDp = 390, heightDp = 844)

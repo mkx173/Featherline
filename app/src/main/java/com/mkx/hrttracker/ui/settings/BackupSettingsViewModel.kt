@@ -304,20 +304,20 @@ class BackupSettingsViewModel @Inject constructor(
 
     /**
      * I saved it: opens "Confirm your recovery key". Nothing is installed
-     * until what is pasted there is the key that was shown.
+     * until what is entered there is the key that was shown.
      */
     fun onKeySavedClick() {
         if (isKeySetupBusy()) return
         keySetup.update { it?.copy(isDiscardShown = false, confirm = it.confirm ?: BackupKeyConfirmUiState()) }
     }
 
-    /** Confirm's Back: the key page again, with the same key. Not while the install runs. */
+    /** Confirm's Back and See key again: the key page again, with the same key. Not while the install runs. */
     fun leaveKeyConfirm() {
         if (isKeySetupBusy()) return
         keySetup.update { it?.copy(confirm = null) }
     }
 
-    /** Confirm's Paste: the field takes nothing typed. */
+    /** Confirm's field, typed or pasted. */
     fun onKeyConfirmInputChanged(input: String) {
         if (isKeySetupBusy()) return
         keySetup.update { setup ->
@@ -336,7 +336,7 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Confirm, with the key shown pasted: the Choose page. Where this phone
+     * Confirm, with the key shown typed or pasted: the Choose page. Where this phone
      * can offer no way to unlock, the key goes in with its recovery slot
      * only, and the flow ends on Setup done (New key active for Replace).
      */
@@ -358,6 +358,20 @@ class BackupSettingsViewModel @Inject constructor(
         if (!setup.isChoosing || setup.busyChoice != null || setup.isInstalling || choice !in setup.choices) return null
         val mk = keySetupMasterKey ?: return null
         return setup.copy(busyChoice = choice, chooseMessageRes = null).also { keySetup.value = it } to mk
+    }
+
+    /**
+     * Choose's Not now: the key goes in with its recovery slot only, as where
+     * this phone offers no way to unlock: Setup done "Kept by you", or New key
+     * active for Replace. Not while a row is at work.
+     */
+    fun skipSetupChoice() {
+        val setup = keySetup.value?.takeIf { it.isChoosing } ?: return
+        if (isKeySetupBusy()) return
+        val mk = keySetupMasterKey ?: return
+        // At work at once, so a second tap finds the flow busy.
+        keySetup.value = setup.copy(isInstalling = true, chooseMessageRes = null)
+        viewModelScope.launch { installKeySetup(setup, mk, slot = null, choice = null) }
     }
 
     // The row's work ended without a key: Choose again, with why if it says.
@@ -542,7 +556,11 @@ class BackupSettingsViewModel @Inject constructor(
                     }
                 } else {
                     encryptionKey.update {
-                        it.copy(setupDone = SetupDoneUiState(choice = choice, addedAt = slot?.createdAt ?: keyring.createdAt))
+                        it.copy(setupDone = SetupDoneUiState(
+                                choice = choice,
+                                addedAt = slot?.createdAt ?: keyring.createdAt,
+                                stepCount = setup.stepCount,
+                            ))
                     }
                 }
                 endKeySetup()
@@ -1940,6 +1958,8 @@ enum class SetupChoice { PASSWORD_MANAGER, PASSKEY, SECURITY_KEY }
 data class SetupDoneUiState(
     val choice: SetupChoice?,
     val addedAt: Long,
+    // The setup's step bar: 4 where it had Choose (Not now included), else 3.
+    val stepCount: Int = 3,
 )
 
 data class BackupRestoreKeyUiState(
@@ -1980,7 +2000,7 @@ data class BackupKeySetupUiState(
     val isDiscardShown: Boolean = false,
     // After I saved it: "Confirm your recovery key". Null on the key page.
     val confirm: BackupKeyConfirmUiState? = null,
-    // The key pasted at Confirm matched: Choose.
+    // The key at Confirm matched: Choose.
     val isChoosing: Boolean = false,
     // Choose's row whose system sheet runs; the others wait.
     val busyChoice: SetupChoice? = null,

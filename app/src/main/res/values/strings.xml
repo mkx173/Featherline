@@ -742,7 +742,8 @@
     <string name="settings_backup_set_up_detail">Needed once before your first backup</string>
     <string name="settings_backup_set_up">Set up</string>
     <string name="settings_backup_set_up_first">Set up encrypted backups first</string>
-    <string name="settings_backup_key_confirm_paste_hint">Paste the key you copied</string>
+    <string name="settings_backup_key_see_again">See key again</string>
+    <string name="settings_backup_choose_not_now">Not now</string>
     <string name="settings_backup_choose_title">Choose how to unlock</string>
     <string name="settings_backup_choose_message">You can add more later.</string>
     <string name="settings_backup_choose_password_manager_detail">Easiest. Anyone who can sign in to it can open your backups</string>
@@ -760,6 +761,7 @@
     <string name="settings_backup_password_show">Show password</string>
     <string name="settings_backup_password_hide">Hide password</string>
     <string name="settings_backup_key_scan_hint">On that device: Backup &amp; restore → Recovery key</string>
+    <string name="settings_backup_scan_no_camera">Allow camera access to scan the key</string>
     <string name="settings_backup_verify_prompt_subtitle">Verify your identity</string>
     <string name="settings_backup_new_key_keep">Keep</string>
     <string name="settings_backup_new_key_kept">Kept</string>

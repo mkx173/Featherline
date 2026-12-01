@@ -302,11 +302,13 @@ fun BackupSettingsScreen(
     // C1 Scan. The library asks for the camera; a denial or back returns no
     // contents, which leaves C1 as it was.
     val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
-        viewModel.onUnlockScanned(result.contents)
+        // Camera denied: the scanner closes without its own dialog; say why here.
+        if (result.originalIntent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
+            Toast.makeText(latestContext, R.string.settings_backup_scan_no_camera, Toast.LENGTH_SHORT).show()
+        } else {
+            viewModel.onUnlockScanned(result.contents)
+        }
     }
-    // The scanner's own status line: what to scan, and where to find it.
-    val scanPrompt = stringResource(R.string.settings_backup_key_scan_prompt) + "\n" +
-            stringResource(R.string.settings_backup_key_scan_hint)
     val externalImportFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { fileUri ->
@@ -430,6 +432,7 @@ fun BackupSettingsScreen(
         onConfirmInputChange = viewModel::onKeyConfirmInputChanged,
         onConfirm = viewModel::confirmKeySetup,
         onConfirmBack = viewModel::leaveKeyConfirm,
+        onNotNow = viewModel::skipSetupChoice,
         onChoose = { choice ->
             activity?.let {
                 when (choice) {
@@ -512,9 +515,9 @@ fun BackupSettingsScreen(
                             .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                             .setOrientationLocked(false)
                             .setBeepEnabled(false)
-                            .setPrompt(scanPrompt)
                             // The key page draws its code in onSurface: light on dark in a dark theme.
                             .addExtra(Intents.Scan.SCAN_TYPE, Intents.Scan.MIXED_SCAN)
+                            .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, false)
                     )
                 } catch (_: Exception) {
                     // ponytail: no scanner activity; Paste and typing remain.

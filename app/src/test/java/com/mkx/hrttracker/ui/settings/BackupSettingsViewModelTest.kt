@@ -658,7 +658,7 @@ class BackupSettingsViewModelTest {
         // The passkey opens the MK that went in.
         assertArrayEquals(mk, keyringCrypto.unwrapPasskeySlot(keyring.slots[1], prfOutput))
         assertArrayEquals(mk, installs.single().first)
-        assertEquals(SetupDoneUiState(SetupChoice.PASSKEY, keyring.slots[1].createdAt), done)
+        assertEquals(SetupDoneUiState(SetupChoice.PASSKEY, keyring.slots[1].createdAt, stepCount = 4), done)
         // A passkey that worked forgets the provider that failed before.
         assertNull(failedAaguid)
         coVerify(exactly = 0) { recoveryKeyPasswordManager.save(any(), any(), any()) }
@@ -804,8 +804,9 @@ class BackupSettingsViewModelTest {
         typeShownKey(viewModel)
         viewModel.confirmKeySetup()
         val done = checkNotNull(viewModel.uiState.first { it.encryptionKey.setupDone != null }.encryptionKey.setupDone)
-        // "Recovery key · Kept by you".
+        // "Recovery key · Kept by you", on a bar of 3 steps.
         assertNull(done.choice)
+        assertEquals(3, done.stepCount)
         assertEquals(listOf("recovery"), keyringCrypto.decode(installs.single().third).slots.map { it.type })
         assertNull(viewModel.uiState.value.keySetup)
     }
@@ -874,7 +875,96 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun confirm_isPasteOnly_useSavedKeyNeverFillsIt() = runTest {
+    fun setup_notNowOnChoose_installsTheRecoveryKeyOnly_keptByYou() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val installs = stubInstall()
+        val setup = startKeySetup(viewModel)
+        val heldMk = checkNotNull(viewModel.keySetupMasterKey)
+        val mk = heldMk.copyOf()
+        // Not on Confirm: Choose's only.
+        typeShownKey(viewModel)
+        viewModel.skipSetupChoice()
+        advanceUntilIdle()
+        assertTrue(installs.isEmpty())
+        viewModel.confirmKeySetup()
+        runCurrent()
+        assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isChoosing)
+
+        // A second tap finds it at work.
+        viewModel.skipSetupChoice()
+        viewModel.skipSetupChoice()
+        val done = checkNotNull(viewModel.uiState.first { it.encryptionKey.setupDone != null }.encryptionKey.setupDone)
+        advanceUntilIdle()
+        // "Recovery key · Kept by you", the bar full at 4 steps.
+        assertNull(done.choice)
+        assertEquals(4, done.stepCount)
+        val (installedMk, recoveryKey, keyringJson) = installs.single()
+        assertArrayEquals(mk, installedMk)
+        assertEquals(setup.recoveryKey, recoveryKey)
+        assertEquals(listOf("recovery"), keyringCrypto.decode(keyringJson).slots.map { it.type })
+        assertNull(viewModel.uiState.value.keySetup)
+        assertArrayEquals(ByteArray(32), heldMk)
+        coVerify(exactly = 0) { recoveryKeyPasswordManager.save(any(), any(), any()) }
+    }
+
+    @Test
+    fun setup_notNowWaitsWhileAChoiceIsAtWork() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val saving = CompletableDeferred<Unit>()
+        coEvery { recoveryKeyPasswordManager.save(any(), any(), any()) } coAnswers { saving.await() }
+        val installs = stubInstall()
+        startKeySetup(viewModel)
+        typeShownKey(viewModel)
+        viewModel.confirmKeySetup()
+        runCurrent()
+
+        viewModel.chooseSetupPasswordManager(activity, "Recovery key")
+        runCurrent()
+        viewModel.skipSetupChoice()
+        runCurrent()
+        assertEquals(SetupChoice.PASSWORD_MANAGER, viewModel.uiState.value.keySetup?.busyChoice)
+        assertTrue(installs.isEmpty())
+
+        saving.complete(Unit)
+        val done = checkNotNull(viewModel.uiState.first { it.encryptionKey.setupDone != null }.encryptionKey.setupDone)
+        assertEquals(SetupChoice.PASSWORD_MANAGER, done.choice)
+        assertEquals(1, installs.size)
+    }
+
+    @Test
+    fun replaceKey_notNowOnChoose_installsTheRecoveryKeyOnly_thenNewKeyActive() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        every { appLockSecurityManager.isScreenLockMissing() } returns true
+        val installs = stubInstall()
+        coEvery { backupKeyStore.keyringJson() } returns fileKeyringJson
+
+        viewModel.onReplaceKeyClick()
+        advanceUntilIdle()
+        val setup = checkNotNull(viewModel.uiState.value.keySetup)
+        assertTrue(setup.isReplace)
+        typeShownKey(viewModel)
+        viewModel.confirmKeySetup()
+        runCurrent()
+        assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isChoosing)
+
+        viewModel.skipSetupChoice()
+        val active = checkNotNull(viewModel.uiState.first { it.encryptionKey.newKeyActive != null }.encryptionKey.newKeyActive)
+        val (_, recoveryKey, keyringJson) = installs.single()
+        assertEquals(setup.recoveryKey, recoveryKey)
+        assertEquals(listOf("recovery"), keyringCrypto.decode(keyringJson).slots.map { it.type })
+        // The password manager still holds the old key: its row offers the new one.
+        assertTrue(active.hasPasswordManagerRow)
+        assertEquals(4, active.stepCount)
+        assertNull(viewModel.uiState.value.encryptionKey.setupDone)
+        assertNull(viewModel.uiState.value.keySetup)
+        coVerify(exactly = 0) { recoveryKeyPasswordManager.save(any(), any(), any()) }
+    }
+
+    @Test
+    fun confirm_takesTypedInput_seeKeyAgainKeepsTheKey_useSavedKeyNeverFillsIt() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         val setup = startKeySetup(viewModel)
@@ -885,6 +975,28 @@ class BackupSettingsViewModelTest {
         viewModel.useSavedRecoveryKey(activity)
         advanceUntilIdle()
         coVerify(exactly = 0) { recoveryKeyPasswordManager.read(any()) }
+        assertEquals(BackupKeyConfirmUiState(), viewModel.uiState.value.keySetup?.confirm)
+
+        // Typed a symbol at a time: a key not yet whole says so at Confirm.
+        val typed = RecoveryKey.fieldSymbols(setup.recoveryKey.lowercase())
+        typed.indices.forEach { viewModel.onKeyConfirmInputChanged(typed.substring(0, it + 1)) }
+        viewModel.onKeyConfirmInputChanged(typed.dropLast(1))
+        viewModel.confirmKeySetup()
+        runCurrent()
+        assertEquals(R.string.settings_backup_key_confirm_wrong, viewModel.uiState.value.keySetup?.confirm?.errorRes)
+        // Typing again clears it.
+        viewModel.onKeyConfirmInputChanged(typed)
+        runCurrent()
+        assertEquals(BackupKeyConfirmUiState(input = typed), viewModel.uiState.value.keySetup?.confirm)
+
+        // See key again: the key page, the same key; I saved it opens Confirm afresh.
+        viewModel.leaveKeyConfirm()
+        runCurrent()
+        val back = checkNotNull(viewModel.uiState.value.keySetup)
+        assertNull(back.confirm)
+        assertEquals(setup.recoveryKey, back.recoveryKey)
+        viewModel.onKeySavedClick()
+        runCurrent()
         assertEquals(BackupKeyConfirmUiState(), viewModel.uiState.value.keySetup?.confirm)
 
         // Paste fills it, dashes and case aside.
@@ -2833,7 +2945,7 @@ class BackupSettingsViewModelTest {
         return calls
     }
 
-    // Confirm with the key shown pasted, then Choose's password manager row,
+    // Confirm with the key shown entered, then Choose's password manager row,
     // the one the default stubs offer: the key goes in with its recovery slot.
     private fun TestScope.confirmAndChoosePasswordManager(viewModel: BackupSettingsViewModel) {
         coEvery { recoveryKeyPasswordManager.save(any(), any(), any()) } just Runs
@@ -2843,7 +2955,7 @@ class BackupSettingsViewModelTest {
         runCurrent()
     }
 
-    // I saved it, then the key that was shown pasted on the Confirm page.
+    // I saved it, then the key that was shown typed or pasted on the Confirm page.
     private fun TestScope.typeShownKey(viewModel: BackupSettingsViewModel) {
         runCurrent()
         viewModel.onKeySavedClick()

@@ -1,61 +1,104 @@
 package com.mkx.hrttracker.ui.settings
 
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.os.Bundle
-import android.util.TypedValue
-import android.view.Gravity
+import android.util.AttributeSet
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.FrameLayout
-import android.widget.ImageButton
-import android.widget.TextView
+import androidx.core.graphics.withScale
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
 import com.journeyapps.barcodescanner.CaptureActivity
+import com.journeyapps.barcodescanner.DecoratedBarcodeView
+import com.journeyapps.barcodescanner.ViewfinderView
 import com.mkx.hrttracker.R
 import kotlin.math.roundToInt
 
 /**
- * C1 Scan: zxing's scanner, kept out of screenshots and recordings whatever
- * Hide screen content says. Its preview shows the recovery key's QR.
- *
- * The library's layout knows nothing of edge to edge: its prompt would sit
- * under the navigation bar, and only system Back would leave. The prompt is
- * lifted over the bars here, and an X added.
+ * C1 Scan: zxing's camera and decoding (CaptureManager, inverted codes too)
+ * in this app's own layout: the camera full screen, four white corners for the
+ * frame, the title below it, and a round X. Kept out of screenshots and
+ * recordings whatever Hide screen content says. Back, the X and a camera
+ * denial return no result.
  */
 class RecoveryKeyScanActivity : CaptureActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Holo's theme leaves the bars' backgrounds to the system, which paints the
+        // navigation bar black over the camera; drawn here, they are transparent.
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
         super.onCreate(savedInstanceState)
 
-        val content = findViewById<ViewGroup>(android.R.id.content)
-        val prompt = findViewById<TextView>(com.google.zxing.client.android.R.id.zxing_status_view)
-        prompt.gravity = Gravity.CENTER_HORIZONTAL
-        prompt.setLineSpacing(dp(4).toFloat(), 1f)
+        val close = findViewById<View>(R.id.recovery_key_scan_close)
+        // No result, as Back: the unlock page stays as it was.
+        close.setOnClickListener { finish() }
+        val text = findViewById<View>(R.id.recovery_key_scan_text)
+        val textPadding = text.paddingLeft
+        val closeMargin = dp(8)
 
-        val close = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_close)
-            val ripple = TypedValue()
-            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
-            setBackgroundResource(ripple.resourceId)
-            contentDescription = getString(R.string.cancel)
-            // No result, as Back: the unlock page stays as it was.
-            setOnClickListener { finish() }
-        }
-        content.addView(close, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.START))
-
-        ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
+        // The layout is edge to edge: the X and the title keep clear of the bars.
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById<ViewGroup>(android.R.id.content)) { _, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            prompt.setPadding(bars.left + dp(24), 0, bars.right + dp(24), bars.bottom + dp(24))
-            close.updateLayoutParams<FrameLayout.LayoutParams> {
-                topMargin = bars.top + dp(4)
-                marginStart = maxOf(bars.left, bars.right) + dp(4)
+            text.updatePadding(left = bars.left + textPadding, right = bars.right + textPadding, bottom = bars.bottom)
+            close.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                topMargin = bars.top + closeMargin
+                marginStart = maxOf(bars.left, bars.right) + closeMargin
             }
             insets
         }
     }
 
+    override fun initializeContent(): DecoratedBarcodeView {
+        setContentView(R.layout.recovery_key_scan)
+        return findViewById(R.id.recovery_key_scanner)
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
+}
+
+/**
+ * The scan frame as four rounded white corners, in place of zxing's mask,
+ * laser line and result points.
+ */
+class RecoveryKeyViewfinderView(context: Context, attrs: AttributeSet?) : ViewfinderView(context, attrs) {
+    private val density = resources.displayMetrics.density
+    private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.WHITE
+        strokeWidth = 4 * density
+    }
+    private val corner = Path()
+
+    override fun onDraw(canvas: Canvas) {
+        refreshSizes()
+        val frame = framingRect ?: return
+        // The stroke inside the frame, as a CSS border: 52dp arms, a 24dp outer radius.
+        val inset = cornerPaint.strokeWidth / 2
+        val left = frame.left + inset
+        val top = frame.top + inset
+        val arm = 52 * density - inset
+        val radius = 24 * density - inset
+        corner.rewind()
+        corner.moveTo(left, top + arm)
+        corner.lineTo(left, top + radius)
+        corner.arcTo(left, top, left + 2 * radius, top + 2 * radius, 180f, 90f, false)
+        corner.lineTo(left + arm, top)
+        // The top left corner, mirrored for the other three.
+        for (scaleX in floatArrayOf(1f, -1f)) {
+            for (scaleY in floatArrayOf(1f, -1f)) {
+                canvas.withScale(scaleX, scaleY, frame.exactCenterX(), frame.exactCenterY()) {
+                    drawPath(corner, cornerPaint)
+                }
+            }
+        }
+    }
 }
