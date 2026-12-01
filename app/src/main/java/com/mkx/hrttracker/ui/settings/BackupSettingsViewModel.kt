@@ -565,6 +565,7 @@ class BackupSettingsViewModel @Inject constructor(
                         it.copy(setupDone = SetupDoneUiState(
                                 choice = choice,
                                 addedAt = slot?.createdAt ?: keyring.createdAt,
+                                slot = slot,
                                 stepCount = setup.stepCount,
                             ))
                     }
@@ -1992,6 +1993,8 @@ enum class SetupChoice { PASSWORD_MANAGER, PASSKEY, SECURITY_KEY }
 data class SetupDoneUiState(
     val choice: SetupChoice?,
     val addedAt: Long,
+    // The passkey or security key just added, for its name; null otherwise.
+    val slot: KeyringSlot? = null,
     // The setup's step bar: 4 where it had Choose (Not now included), else 3.
     val stepCount: Int = 3,
 )

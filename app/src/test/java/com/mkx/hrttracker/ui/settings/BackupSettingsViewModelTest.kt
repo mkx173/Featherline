@@ -664,7 +664,9 @@ class BackupSettingsViewModelTest {
         // The passkey opens the MK that went in.
         assertArrayEquals(mk, keyringCrypto.unwrapPasskeySlot(keyring.slots[1], prfOutput))
         assertArrayEquals(mk, installs.single().first)
-        assertEquals(SetupDoneUiState(SetupChoice.PASSKEY, keyring.slots[1].createdAt, stepCount = 4), done)
+        assertEquals(SetupDoneUiState(SetupChoice.PASSKEY, keyring.slots[1].createdAt, stepCount = 4), done.copy(slot = null))
+        // Setup done names the passkey just added, the same slot that went into the keyring.
+        assertEquals(keyring.slots[1].id, done.slot?.id)
         // A passkey that worked forgets the provider that failed before.
         assertNull(failedAaguid)
         coVerify(exactly = 0) { recoveryKeyPasswordManager.save(any(), any(), any()) }

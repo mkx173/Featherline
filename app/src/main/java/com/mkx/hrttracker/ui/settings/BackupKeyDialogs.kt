@@ -390,14 +390,15 @@ internal fun BackupKeyFlow(
 
                     is BackupFlowPage.SetupDone -> BackupAddedBody(
                         title = stringResource(R.string.settings_backup_setup_done_title),
-                        rowTitle = stringResource(
+                        // A passkey or security key reads as on the Keys page: its name when known.
+                        rowTitle = shown.state.slot?.let { backupSlotTitle(it) } ?: stringResource(
                             when (shown.state.choice) {
                                 SetupChoice.PASSKEY -> R.string.settings_backup_passkey
                                 SetupChoice.SECURITY_KEY -> R.string.settings_backup_security_key
                                 else -> R.string.settings_backup_recovery_key
                             }
                         ),
-                        rowDetail = when (shown.state.choice) {
+                        rowDetail = shown.state.slot?.let { backupSlotDetail(it) } ?: when (shown.state.choice) {
                             null -> stringResource(R.string.settings_backup_setup_done_kept)
                             SetupChoice.PASSWORD_MANAGER -> stringResource(R.string.settings_backup_passkey_added_detail)
                             else -> stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(shown.state.addedAt))
