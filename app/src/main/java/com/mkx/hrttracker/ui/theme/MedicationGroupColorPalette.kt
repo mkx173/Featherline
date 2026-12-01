@@ -23,7 +23,7 @@ fun rememberMedicationGroupColorScheme(
     harmonize: Boolean = false,
 ): ColorScheme {
     // Read the base scheme outside remember so a theme change (its identity flips) re-derives;
-    // the HCT math + copy() below is otherwise pure in (baseScheme, darkTheme, colorKey,
+    // the harmonize + copy() below is otherwise pure in (baseScheme, darkTheme, colorKey,
     // harmonize), so caching it skips the per-recomposition work on every row that uses it.
     val baseScheme = MaterialTheme.colorScheme
     return remember(baseScheme, darkTheme, colorKey, harmonize) {
@@ -39,10 +39,10 @@ fun rememberMedicationGroupColorScheme(
             listOf(container, accent, onContainer, onPrimary)
         }
         baseScheme.copy(
-            primary = finalAccent.desaturateHct(),
+            primary = finalAccent,
             onPrimary = finalOnPrimary,
-            primaryContainer = finalContainer.desaturateHct(),
-            onPrimaryContainer = finalAccent.desaturateHct(),
+            primaryContainer = finalContainer,
+            onPrimaryContainer = finalAccent,
             // Carries the high-contrast text-on-container color (used for chip body text;
             // icons keep using onPrimaryContainer = accent).
             onPrimaryFixed = finalOnContainer,
@@ -59,104 +59,111 @@ internal data class HuePalette(
     val darkOnContainer: Color,
 )
 
+// Generated in HCT and used as is (no desaturation on top). Each key has one hue; every role
+// shares a tone and chroma across keys, so no hue reads brighter or louder than the others:
+//   light container 93/13, accent 47/41, on-container 23/27
+//   dark  container 15/16, accent 76/37, on-container 91/22   (tone/chroma)
+// Hues are spread about 36 degrees apart, and a few accent tones are nudged (light/dark) to keep
+// ROSE, CORAL and AMBER apart: ROSE -5/-6, AMBER +10/+6, CITRON +4/+4, INDIGO -4/-4.
+// Values = Hct.from(hue, chroma, tone + nudge).
 internal val MedicationGroupPalettes: Map<MedicationGroupColorKey?, HuePalette> = mapOf(
     null to HuePalette(
-        // slate · L4/11/12 D3/11/12
-        lightContainer = Color(0xFFE7E8EC),
-        lightAccent = Color(0xFF60646C),
+        // slate (unchanged; was Radix slate with the old 0.7 desaturation baked in)
+        lightContainer = Color(0xFFE8E8EA),
+        lightAccent = Color(0xFF626469),
         lightOnContainer = Color(0xFF1C2024),
-        darkContainer = Color(0xFF212225),
-        darkAccent = Color(0xFFB0B4BA),
+        darkContainer = Color(0xFF222224),
+        darkAccent = Color(0xFFB2B4B7),
         darkOnContainer = Color(0xFFEDEEF0),
     ),
     MedicationGroupColorKey.ROSE to HuePalette(
-        // red · L4/11/12 D3/11/12
-        lightContainer = Color(0xFFFFDBDC),
-        lightAccent = Color(0xFFCE2C31),
-        lightOnContainer = Color(0xFF641723),
-        darkContainer = Color(0xFF3B1219),
-        darkAccent = Color(0xFFFF8A88),
-        darkOnContainer = Color(0xFFFFD1D9),
+        // hue 15 · accent tone -5/-6
+        lightContainer = Color(0xFFFFE5E5),
+        lightAccent = Color(0xFF9B4B51),
+        lightOnContainer = Color(0xFF56292D),
+        darkContainer = Color(0xFF381F20),
+        darkAccent = Color(0xFFEA9398),
+        darkOnContainer = Color(0xFFFFDDDE),
     ),
     MedicationGroupColorKey.CORAL to HuePalette(
-        // orange · L4/11/12 D3/11/12
-        lightContainer = Color(0xFFFFDDA9),
-        lightAccent = Color(0xFFD14E00),
-        lightOnContainer = Color(0xFF582D1D),
-        darkContainer = Color(0xFF331E0B),
-        darkAccent = Color(0xFFFF9B52),
-        darkOnContainer = Color(0xFFFFE0C2),
+        // hue 45
+        lightContainer = Color(0xFFFFE6DB),
+        lightAccent = Color(0xFFA75B33),
+        lightOnContainer = Color(0xFF552C16),
+        darkContainer = Color(0xFF372014),
+        darkAccent = Color(0xFFFCA77D),
+        darkOnContainer = Color(0xFFFFDFD1),
     ),
     MedicationGroupColorKey.AMBER to HuePalette(
-        // amber · L4/11/12 D3/9/12
-        lightContainer = Color(0xFFFFEE9C),
-        lightAccent = Color(0xFFAD6200),
-        lightOnContainer = Color(0xFF4F3422),
-        darkContainer = Color(0xFF302008),
-        darkAccent = Color(0xFFFFC100),
-        darkOnContainer = Color(0xFFFFE7B3),
+        // hue 80 · accent tone +10/+6
+        lightContainer = Color(0xFFFDE8CB),
+        lightAccent = Color(0xFFAF8127),
+        lightOnContainer = Color(0xFF4A3303),
+        darkContainer = Color(0xFF31240C),
+        darkAccent = Color(0xFFF6C46F),
+        darkOnContainer = Color(0xFFFFE1B4),
     ),
     MedicationGroupColorKey.CITRON to HuePalette(
-        // lime · L4/11/12 D3/9/12
-        lightContainer = Color(0xFFE2F0BD),
-        lightAccent = Color(0xFF5C7C2F),
-        lightOnContainer = Color(0xFF37401C),
-        darkContainer = Color(0xFF1F2917),
-        darkAccent = Color(0xFFBDEE63),
-        darkOnContainer = Color(0xFFE3F7BA),
+        // hue 115 · accent tone +4/+4
+        lightContainer = Color(0xFFEDEDCF),
+        lightAccent = Color(0xFF797F28),
+        lightOnContainer = Color(0xFF363A0B),
+        darkContainer = Color(0xFF262710),
+        darkAccent = Color(0xFFC6CC77),
+        darkOnContainer = Color(0xFFE7E9B6),
     ),
     MedicationGroupColorKey.SAGE to HuePalette(
-        // grass · L4/11/12 D3/11/12
-        lightContainer = Color(0xFFDAF0DB),
-        lightAccent = Color(0xFF2A7E3B),
-        lightOnContainer = Color(0xFF203C25),
-        darkContainer = Color(0xFF1B2A1E),
-        darkAccent = Color(0xFF71D083),
-        darkOnContainer = Color(0xFFC2F0C2),
+        // hue 148
+        lightContainer = Color(0xFFE1EFDB),
+        lightAccent = Color(0xFF427C46),
+        lightOnContainer = Color(0xFF1E3E20),
+        darkContainer = Color(0xFF1A291A),
+        darkAccent = Color(0xFF92C991),
+        darkOnContainer = Color(0xFFD0EDCB),
     ),
     MedicationGroupColorKey.TEAL to HuePalette(
-        // teal · L4/11/12 D3/11/12
-        lightContainer = Color(0xFFCCF3EA),
-        lightAccent = Color(0xFF00826D),
-        lightOnContainer = Color(0xFF0D3D38),
-        darkContainer = Color(0xFF0D2D2A),
-        darkAccent = Color(0xFF0AD8B6),
-        darkOnContainer = Color(0xFFADF0DD),
+        // hue 182
+        lightContainer = Color(0xFFDBF0E9),
+        lightAccent = Color(0xFF007E6E),
+        lightOnContainer = Color(0xFF003F36),
+        darkContainer = Color(0xFF112A25),
+        darkAccent = Color(0xFF75CBB9),
+        darkOnContainer = Color(0xFFC4EEE3),
     ),
     MedicationGroupColorKey.SKY to HuePalette(
-        // sky · L4/11/12 D3/9/12
-        lightContainer = Color(0xFFD1F0FB),
-        lightAccent = Color(0xFF00749E),
-        lightOnContainer = Color(0xFF1D3E56),
-        darkContainer = Color(0xFF112840),
-        darkAccent = Color(0xFF7CE2FE),
-        darkOnContainer = Color(0xFFC2F3FF),
+        // hue 228
+        lightContainer = Color(0xFFDDEEF7),
+        lightAccent = Color(0xFF05799A),
+        lightOnContainer = Color(0xFF033C4E),
+        darkContainer = Color(0xFF132831),
+        darkAccent = Color(0xFF7DC5E5),
+        darkOnContainer = Color(0xFFC8EBFC),
     ),
     MedicationGroupColorKey.INDIGO to HuePalette(
-        // indigo · L4/11/12 D3/11/12
-        lightContainer = Color(0xFFE0E9FF),
-        lightAccent = Color(0xFF3A5BC7),
-        lightOnContainer = Color(0xFF1F2D5C),
-        darkContainer = Color(0xFF182449),
-        darkAccent = Color(0xFF9DB1FF),
-        darkOnContainer = Color(0xFFD6E1FF),
+        // hue 268 · accent tone -4/-4
+        lightContainer = Color(0xFFE6EAFD),
+        lightAccent = Color(0xFF4864A2),
+        lightOnContainer = Color(0xFF273658),
+        darkContainer = Color(0xFF1F2636),
+        darkAccent = Color(0xFF98B0EB),
+        darkOnContainer = Color(0xFFDDE5FF),
     ),
     MedicationGroupColorKey.VIOLET to HuePalette(
-        // purple · L4/11/12 D3/11/12
-        lightContainer = Color(0xFFF2E2FC),
-        lightAccent = Color(0xFF8145B5),
-        lightOnContainer = Color(0xFF402060),
-        darkContainer = Color(0xFF2F1C3B),
-        darkAccent = Color(0xFFD59CFF),
-        darkOnContainer = Color(0xFFECD9FA),
+        // hue 308
+        lightContainer = Color(0xFFF3E7FB),
+        lightAccent = Color(0xFF8062A6),
+        lightOnContainer = Color(0xFF402F54),
+        darkContainer = Color(0xFF2B2235),
+        darkAccent = Color(0xFFCDAFF0),
+        darkOnContainer = Color(0xFFF0DFFF),
     ),
     MedicationGroupColorKey.PLUM to HuePalette(
-        // pink · L4/11/12 D3/11/12
-        lightContainer = Color(0xFFFBDCEF),
-        lightAccent = Color(0xFFC1298A),
-        lightOnContainer = Color(0xFF651249),
-        darkContainer = Color(0xFF37172F),
-        darkAccent = Color(0xFFFF80CA),
-        darkOnContainer = Color(0xFFFDD1EA),
+        // hue 345
+        lightContainer = Color(0xFFFFE4F0),
+        lightAccent = Color(0xFF9E5885),
+        lightOnContainer = Color(0xFF502A42),
+        darkContainer = Color(0xFF34202C),
+        darkAccent = Color(0xFFEEA5D0),
+        darkOnContainer = Color(0xFFFFDCED),
     ),
 )

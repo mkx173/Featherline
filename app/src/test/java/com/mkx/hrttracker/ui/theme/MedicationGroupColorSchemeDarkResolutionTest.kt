@@ -52,6 +52,25 @@ class MedicationGroupColorSchemeDarkResolutionTest {
         }
     }
 
+    // The palette table holds final colors; nothing is layered on top of them.
+    @Test
+    fun usesPaletteColorsAsIs() {
+        var primary: Color? = null
+        var primaryContainer: Color? = null
+        composeRule.setContent {
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                val scheme = rememberMedicationGroupColorScheme(colorKey = MedicationGroupColorKey.ROSE)
+                primary = scheme.primary
+                primaryContainer = scheme.primaryContainer
+            }
+        }
+        composeRule.runOnIdle {
+            val palette = MedicationGroupPalettes.getValue(MedicationGroupColorKey.ROSE)
+            assertEquals(palette.lightAccent, primary)
+            assertEquals(palette.lightContainer, primaryContainer)
+        }
+    }
+
     @Test
     fun followsResolvedLightTheme_whenSystemConfigIsLight() {
         var resolved: Color? = null
