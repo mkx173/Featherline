@@ -53,7 +53,7 @@ internal fun MedicationApplicationIcon(
 @DrawableRes
 internal fun medicationApplicationIconRes(applicationType: MedicationApplicationType): Int {
     return when (applicationType) {
-        MedicationApplicationType.ORAL -> R.drawable.ic_oral
+        MedicationApplicationType.ORAL -> R.drawable.ic_pill
         MedicationApplicationType.SUBLINGUAL -> R.drawable.ic_sublingual
         MedicationApplicationType.INJECTION -> R.drawable.ic_syringe
         MedicationApplicationType.GEL -> R.drawable.ic_water_drops
@@ -70,7 +70,7 @@ internal fun medicationApplicationIconRes(applicationType: MedicationApplication
 @DrawableRes
 internal fun medicinePreparationFormIconRes(form: MedicinePreparationForm): Int {
     return when (form) {
-        MedicinePreparationForm.TABLET -> R.drawable.ic_control_point_duplicate
+        MedicinePreparationForm.TABLET -> R.drawable.ic_tablet
         MedicinePreparationForm.CAPSULE -> R.drawable.ic_pill
         MedicinePreparationForm.INJECTION -> R.drawable.ic_syringe
         MedicinePreparationForm.GEL -> R.drawable.ic_water_drops
@@ -95,7 +95,7 @@ internal fun medicinePreparationIconRes(preparation: MedicinePreparation): Int {
 @DrawableRes
 internal fun medicationApplicationOutlinedIconRes(applicationType: MedicationApplicationType): Int {
     return when (applicationType) {
-        MedicationApplicationType.ORAL -> R.drawable.ic_oral_alt
+        MedicationApplicationType.ORAL -> R.drawable.ic_pill_alt
         MedicationApplicationType.SUBLINGUAL -> R.drawable.ic_sublingual_alt
         MedicationApplicationType.INJECTION -> R.drawable.ic_syringe_alt
         MedicationApplicationType.GEL -> R.drawable.ic_water_drops_alt
