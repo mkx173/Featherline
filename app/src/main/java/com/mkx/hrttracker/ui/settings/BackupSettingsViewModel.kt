@@ -11,6 +11,8 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.AutoBackupFolder
+import com.mkx.hrttracker.data.backup.AutoBackupRepository
 import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.BackupDecryptionException
 import com.mkx.hrttracker.data.backup.abandonableIo
@@ -40,6 +42,7 @@ import com.mkx.hrttracker.data.backup.SavedKeyCancelledException
 import com.mkx.hrttracker.data.backup.SavedKeyUnavailableException
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
+import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import com.mkx.hrttracker.data.backup.ScheduledBackupStore
 import com.mkx.hrttracker.data.backup.SecurityKeyException
 import com.mkx.hrttracker.data.backup.SecurityKeyNotLinkedException
@@ -72,7 +75,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.security.SecureRandom
@@ -93,11 +95,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -116,6 +117,7 @@ class BackupSettingsViewModel @Inject constructor(
     private val recoveryKeyPasswordManager: RecoveryKeyPasswordManager,
     private val appLockSecurityManager: AppLockSecurityManager,
     private val backupDevice: BackupDevice,
+    private val autoBackupRepository: AutoBackupRepository,
     private val scheduledBackupScheduler: ScheduledBackupScheduler,
     private val scheduledBackupStore: ScheduledBackupStore,
     private val backupFolders: BackupFolders,
@@ -263,25 +265,31 @@ class BackupSettingsViewModel @Inject constructor(
 
     // Automatic backup: its rows, and the Backups page's list. The folder is listed again
     // on each backup, on a folder change and when the page asks (it resumed).
-    private val autoBackupRefresh = MutableStateFlow(0)
     private val autoBackupMessage = MutableStateFlow<Int?>(null)
     private val isDeletingBackups = MutableStateFlow(false)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val autoBackupFolder = combine(
-        scheduledBackupStore.state.map { it.folderUri to it.lastSuccessAt }.distinctUntilChanged(),
-        autoBackupRefresh,
-    ) { (folderUri, _), _ -> folderUri }
-        .mapLatest { folderUri -> folderUri?.let { readAutoBackupFolder(it) } }
-
     val autoBackup: StateFlow<AutoBackupUiState> = combine(
-        scheduledBackupStore.state,
-        // No placeholder first: the page waits for the folder's first read, so the switch and
-        // the count never show a default that then flips.
-        autoBackupFolder,
+        // Read ahead from Settings and kept live (AutoBackupRepository), as calibration's data;
+        // no placeholder first, so the switch and the count never show a default that flips.
+        autoBackupRepository.loaded.filterNotNull(),
         autoBackupMessage,
         isDeletingBackups,
-    ) { state, folder, messageRes, isDeleting ->
+    ) { loaded, messageRes, isDeleting ->
+        autoBackupUiState(loaded.state, loaded.folder, messageRes, isDeleting)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        // Already read when the page opens, so its first frame has it.
+        initialValue = autoBackupRepository.loaded.value?.let { autoBackupUiState(it.state, it.folder, null, false) }
+            ?: AutoBackupUiState(),
+    )
+
+    private fun autoBackupUiState(
+        state: ScheduledBackupState,
+        folder: AutoBackupFolder?,
+        messageRes: Int?,
+        isDeleting: Boolean,
+    ): AutoBackupUiState =
         AutoBackupUiState(
             isLoaded = true,
             isOn = state.isOn,
@@ -295,29 +303,9 @@ class BackupSettingsViewModel @Inject constructor(
             isDeleting = isDeleting,
             messageRes = messageRes,
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = AutoBackupUiState(),
-    )
-
-    private suspend fun readAutoBackupFolder(folderUri: String): AutoBackupFolder = try {
-        AutoBackupFolder(
-            name = backupFolders.displayName(folderUri),
-            files = backupFolders.storage(folderUri).list(),
-            deviceId = backupDevice.id(),
-        )
-    } catch (error: CancellationException) {
-        throw error
-    } catch (error: Exception) {
-        val isUnreachable = error is SecurityException || error is FileNotFoundException || error is IllegalArgumentException
-        // Recorded, so the Settings row says it too until a backup gets through.
-        if (isUnreachable) scheduledBackupStore.setError(ScheduledBackupError.FOLDER)
-        AutoBackupFolder(name = null, files = null, isUnreachable = isUnreachable)
-    }
 
     fun refreshAutoBackup() {
-        autoBackupRefresh.update { it + 1 }
+        autoBackupRepository.refresh()
     }
 
     /**
@@ -2434,13 +2422,6 @@ data class AutoBackupUiState(
     val isDeleting: Boolean = false,
     // A message for the snackbar, then consumed.
     @param:StringRes val messageRes: Int? = null,
-)
-
-private class AutoBackupFolder(
-    val name: String?,
-    val files: List<StoredBackup>?,
-    val deviceId: String? = null,
-    val isUnreachable: Boolean = false,
 )
 
 data class BackupSettingsUiState(

@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.AutoBackupRepository
 import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.BackupCrypto
 import com.mkx.hrttracker.data.backup.BackupDecryptionException
@@ -129,6 +130,8 @@ class BackupSettingsViewModelTest {
     private val scheduledBackupState = MutableStateFlow(ScheduledBackupState())
     private val scheduledBackupStore: ScheduledBackupStore = mockk()
     private val backupFolders: BackupFolders = mockk(relaxed = true)
+    // The repository's own scope, on the test's Main dispatcher, cancelled after each test.
+    private val repositoryScope by lazy { CoroutineScope(Dispatchers.Main + SupervisorJob()) }
     private val folderStorage: BackupStorage = mockk()
     private val preparedBackupExport = PreparedBackupExport(
         displayName = "featherline-backup.hrtbackup",
@@ -173,6 +176,7 @@ class BackupSettingsViewModelTest {
 
     @After
     fun tearDown() {
+        repositoryScope.cancel()
         Dispatchers.resetMain()
     }
 
@@ -274,6 +278,25 @@ class BackupSettingsViewModelTest {
         verify { scheduledBackupScheduler.cancelNow() }
         verify { backupFolders.releaseGrant("content://com.android.externalstorage.documents/tree/primary%3Aa") }
         assertFalse(viewModel.autoBackup.value.isOn)
+    }
+
+    @Test
+    fun autoBackup_readAheadBySettings_thePageOpensLoaded() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
+        coEvery { folderStorage.list() } returns listOf(StoredBackup("1", "featherline-auto-Pixel-$THIS_DEVICE_ID-2026-12-02_12-00-00Z.hrtbackup", 1_000L, 0L))
+        val repository = autoBackupRepository()
+        // Settings' preload, a second after launch.
+        repository.loaded
+        advanceUntilIdle()
+
+        val viewModel = createViewModel(repository)
+
+        // Its first value, before the page's ViewModel has run anything.
+        val first = viewModel.autoBackup.value
+        assertTrue(first.isLoaded)
+        assertTrue(first.isOn)
+        assertEquals("Featherline", first.folderName)
+        assertEquals(1, first.files?.size)
     }
 
     @Test
@@ -3873,7 +3896,12 @@ class BackupSettingsViewModelTest {
         return checkNotNull(viewModel.uiState.first { it.restoreKey?.isUnlocking != true }.restoreKey)
     }
 
-    private fun createViewModel(): BackupSettingsViewModel {
+    private fun autoBackupRepository() =
+        AutoBackupRepository(scheduledBackupStore, backupFolders, backupDevice, repositoryScope)
+
+    private fun createViewModel(
+        autoBackupRepository: AutoBackupRepository = autoBackupRepository(),
+    ): BackupSettingsViewModel {
         return BackupSettingsViewModel(
             applicationContext = applicationContext,
             backupExportService = backupExportService,
@@ -3886,6 +3914,7 @@ class BackupSettingsViewModelTest {
             recoveryKeyPasswordManager = recoveryKeyPasswordManager,
             appLockSecurityManager = appLockSecurityManager,
             backupDevice = backupDevice,
+            autoBackupRepository = autoBackupRepository,
             scheduledBackupScheduler = scheduledBackupScheduler,
             scheduledBackupStore = scheduledBackupStore,
             backupFolders = backupFolders,

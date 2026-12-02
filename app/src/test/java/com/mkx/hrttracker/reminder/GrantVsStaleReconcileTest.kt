@@ -1,13 +1,11 @@
 package com.mkx.hrttracker.reminder
 
-import java.time.LocalDateTime
-import com.mkx.hrttracker.util.FakeAppTimeSource
-import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
 import com.mkx.hrttracker.data.repository.HomeE2Estimate
@@ -15,6 +13,7 @@ import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.UserProfileRepository
 import com.mkx.hrttracker.ui.settings.SettingsViewModel
 import com.mkx.hrttracker.util.AppLockSecurityManager
+import com.mkx.hrttracker.util.FakeAppTimeSource
 import com.mkx.hrttracker.util.appLanguageLocale
 import com.mkx.hrttracker.widget.WidgetAppearance
 import com.mkx.hrttracker.widget.WidgetAppearanceRepository
@@ -25,6 +24,10 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import java.time.LocalDateTime
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,9 +56,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * A reconcile pass that saw no notification access must not turn reminders off over the grant's
@@ -158,6 +158,8 @@ class GrantVsStaleReconcileTest {
             healthConnectCapabilityReconciler = mockk(relaxed = true),
             scheduledBackupStore = mockk { every { state } returns flowOf(ScheduledBackupState()) },
             appTimeSource = FakeAppTimeSource(LocalDateTime.of(2026, 12, 2, 12, 0)),
+            backupKeyStore = mockk(relaxed = true),
+            autoBackupRepository = mockk(relaxed = true),
         )
     }
 

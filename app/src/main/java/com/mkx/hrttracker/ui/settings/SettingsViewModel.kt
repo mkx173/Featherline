@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.AutoBackupRepository
+import com.mkx.hrttracker.data.backup.BackupKeyStore
 import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import com.mkx.hrttracker.data.backup.ScheduledBackupStore
 import com.mkx.hrttracker.data.repository.BloodTestRepository
@@ -65,6 +67,8 @@ class SettingsViewModel @Inject constructor(
     private val healthConnectCapabilityReconciler: HealthConnectCapabilityReconciler,
     scheduledBackupStore: ScheduledBackupStore,
     appTimeSource: AppTimeSource,
+    private val backupKeyStore: BackupKeyStore,
+    private val autoBackupRepository: AutoBackupRepository,
 ) : ViewModel() {
     // The app's clock, for the Backup & restore row's "Last backed up …".
     val timeSnapshot: StateFlow<AppTimeSnapshot> = appTimeSource.currentSnapshot
@@ -136,6 +140,7 @@ class SettingsViewModel @Inject constructor(
 
     init {
         preloadCalibrationData()
+        preloadBackupPage()
     }
 
     val healthConnectState: StateFlow<HealthConnectCapabilityState> =
@@ -438,6 +443,13 @@ class SettingsViewModel @Inject constructor(
                 bloodTestRepository.preloadActiveCustomAnalytes()
             }
         }
+    }
+
+    // As calibration's: starts the reads the Backup & restore page waits on (the key, and
+    // automatic backup's state and folder), so it opens with no spinner.
+    private fun preloadBackupPage() {
+        backupKeyStore.keyState
+        autoBackupRepository.loaded
     }
 
     private fun launchSettingsMutation(block: suspend () -> Unit) {
