@@ -214,6 +214,39 @@ class BackupKeyStoreTest {
     }
 
     @Test
+    fun a_lost_keystore_key_reads_as_lost_until_a_new_key_is_installed() = runTest {
+        newStore().install(mk, RECOVERY_KEY, keyringJson)
+        masterKeySecret.readError = WrappedSecretLostException("Keystore")
+        val store = newStore()
+        val keyState = store.keyState
+        testScheduler.runCurrent()
+
+        // Not null: the page would wait on it for good.
+        assertEquals(BackupKeyState.Lost, keyState.value)
+
+        // Set up again installs over it.
+        masterKeySecret.readError = null
+        store.install(mk, RECOVERY_KEY, keyringJson)
+        assertEquals(BackupKeyState.Key(recoveryCreatedAt = CREATED_AT, recoveryKeyId = keyringCrypto.decode(keyringJson).recoveryKeyId), keyState.value)
+    }
+
+    @Test
+    fun a_first_read_that_failed_is_read_again_on_retry() = runTest {
+        newStore().install(mk, RECOVERY_KEY, keyringJson)
+        val store = newStore()
+        masterKeySecret.readError = IllegalStateException("Keystore")
+        val keyState = store.keyState
+        testScheduler.runCurrent()
+        assertNull(keyState.value)
+
+        masterKeySecret.readError = null
+        store.retryKeyState()
+        testScheduler.runCurrent()
+
+        assertEquals(BackupKeyState.Key(recoveryCreatedAt = CREATED_AT, recoveryKeyId = keyringCrypto.decode(keyringJson).recoveryKeyId), keyState.value)
+    }
+
+    @Test
     fun install_that_fails_at_either_secret_keeps_the_current_key() = runTest {
         val newMk = ByteArray(32) { 7 }
         val newKeyringJson = keyringCrypto.encode(keyringCrypto.newKeyring(newMk, "new recovery key", now = CREATED_AT))

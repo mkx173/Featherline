@@ -437,6 +437,11 @@ class BackupSettingsViewModel @Inject constructor(
     // Null until the store's first read; the footer treats that as unknown.
     val backupKeyState: StateFlow<BackupKeyState?> = backupKeyStore.keyState
 
+    /** The page came back: a first read that failed (it is read ahead, at launch) is tried again. */
+    fun retryBackupKeyRead() {
+        backupKeyStore.retryKeyState()
+    }
+
     /**
      * The Backup page comes to the front, at first or back from another app. A password
      * manager set up meanwhile is offered again: "none on this device" held only until now.

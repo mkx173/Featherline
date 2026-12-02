@@ -307,6 +307,7 @@ fun BackupSettingsScreen(
     var isBatteryOptimizationExempt by remember { mutableStateOf(true) }
     LifecycleResumeEffect(viewModel) {
         viewModel.refreshAutoBackup()
+        viewModel.retryBackupKeyRead()
         isBatteryOptimizationExempt = context.isIgnoringBatteryOptimizations()
         onPauseOrDispose {}
     }
@@ -375,8 +376,9 @@ fun BackupSettingsScreen(
     BackupSettingsScreenContent(
         keyRows = when (backupKeyState) {
             null -> BackupKeyRows.LOADING
-            BackupKeyState.NoKey -> BackupKeyRows.NO_KEY
-            else -> BackupKeyRows.KEY
+            // Lost for good: Set up again, as with no key.
+            BackupKeyState.NoKey, BackupKeyState.Lost -> BackupKeyRows.NO_KEY
+            is BackupKeyState.Key -> BackupKeyRows.KEY
         },
         keyCreatedLabel = keyCreatedLabel,
         passkeysLabel = passkeysLabel,
