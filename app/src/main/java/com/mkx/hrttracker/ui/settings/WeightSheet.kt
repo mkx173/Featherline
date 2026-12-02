@@ -1,36 +1,25 @@
 package com.mkx.hrttracker.ui.settings
 
-import androidx.compose.animation.core.LinearEasing
-import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.material3.TextFieldColors
-import androidx.compose.foundation.layout.Box
 import android.content.Intent
-import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.ui.platform.LocalContext
-import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.PermissionController
-import com.mkx.hrttracker.healthconnect.HEALTH_CONNECT_READ_WEIGHT_PERMISSION
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,8 +31,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -52,22 +41,26 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -78,8 +71,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.PermissionController
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.repository.roundWeightToTenth
+import com.mkx.hrttracker.healthconnect.HEALTH_CONNECT_READ_WEIGHT_PERMISSION
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityState
 import com.mkx.hrttracker.healthconnect.ReadingProblem
 import com.mkx.hrttracker.model.personalization.UserProfile
@@ -89,15 +86,16 @@ import com.mkx.hrttracker.ui.components.FollowAccessDenial
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.HazeModalBottomSheet
 import com.mkx.hrttracker.ui.components.HrtButton
-import com.mkx.hrttracker.ui.components.SupportMessageListItem
-import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
+import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
+import com.mkx.hrttracker.ui.components.SupportMessageListItem
+import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.shortLabelRes
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.dateLabelFormatter
 import com.mkx.hrttracker.util.rememberAppLocale
-import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -166,32 +164,6 @@ private fun rememberHealthConnectWeightSync(
             },
         )
     }
-}
-
-/**
- * A read often returns in a few ms; holds the syncing state for one whole turn
- * of the sync icon so the sheet doesn't flash. UI timing only: the coordinator
- * releases its lock as soon as the data work is done.
- */
-@Composable
-private fun rememberSyncingHeldForATurn(isSyncing: Boolean): Boolean {
-    var shown by remember { mutableStateOf(false) }
-    var startedAtMillis by remember { mutableLongStateOf(-1L) }
-    // Set during composition too: the effect may be cancelled before its first frame.
-    if (isSyncing) shown = true
-    LaunchedEffect(isSyncing) {
-        // Frame time, which the test clock drives together with delay().
-        if (isSyncing) {
-            startedAtMillis = -1L
-            startedAtMillis = withFrameMillis { it }
-        } else if (shown) {
-            val nowMillis = withFrameMillis { it }
-            val elapsed = if (startedAtMillis < 0L) 0L else nowMillis - startedAtMillis
-            delay(SYNC_TURN_MILLIS - elapsed)
-            shown = false
-        }
-    }
-    return shown
 }
 
 /** One turn of the sync icon, and the shortest time the sheet shows "Syncing…". */
@@ -317,7 +289,8 @@ internal fun WeightSheetContent(
     // type one. That holds while Health Connect only needs an update, so the
     // reading after the update can't replace a weight typed meanwhile.
     val syncOn = healthConnect.isSyncOn(syncEnabled)
-    val isSyncingShown = rememberSyncingHeldForATurn(isSyncing)
+    // A read often returns in a few ms: "Syncing…" holds for one whole turn of the icon.
+    val isSyncingShown = rememberShownAtLeast(isSyncing, SYNC_TURN_MILLIS)
     val hasWeight = profile.weightOriginalValue != null
     var valueText by rememberSaveable {
         mutableStateOf(profile.weightOriginalValue?.let(::formatWeightForInput).orEmpty())

@@ -17,57 +17,24 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.progressSemantics
-import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.OutputTransformation
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.insert
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.text.TextRange
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.semantics.editableText
-import androidx.compose.ui.semantics.error
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.em
-import com.mkx.hrttracker.ui.components.SegmentedProgress
-import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterTransition
-import com.mkx.hrttracker.ui.navigation.sharedAxisXExitTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -76,18 +43,27 @@ import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.insert
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -107,50 +83,71 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -175,10 +172,14 @@ import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.HrtSectionHeader
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
+import com.mkx.hrttracker.ui.components.SegmentedProgress
 import com.mkx.hrttracker.ui.components.hiddenUnderAppLock
 import com.mkx.hrttracker.ui.components.rememberModalWindowAllowed
+import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.validateBackupPasswordInput
 import com.mkx.hrttracker.ui.hideBottomSheet
+import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterTransition
+import com.mkx.hrttracker.ui.navigation.sharedAxisXExitTransition
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
@@ -646,7 +647,7 @@ private fun BackupKeyConfirmBody(
         BackupChipButton(
             text = stringResource(R.string.settings_backup_key_paste),
             icon = ImageVector.vectorResource(R.drawable.ic_content_paste),
-            enabled = !isInProgress,
+            blocked = isInProgress,
             onClick = { clipboardRecoveryKey(context)?.let(onInputChange) ?: run { isPasteEmpty = true } },
         )
     }
@@ -677,7 +678,7 @@ private fun BackupChooseBody(
             BackupButton(
                 text = stringResource(R.string.settings_backup_choose_not_now),
                 onClick = onNotNow,
-                enabled = !isBusy || isNotNowWorking,
+                blocked = isBusy && !isNotNowWorking,
                 isInProgress = isNotNowWorking,
                 tonal = true,
                 modifier = Modifier.weight(1f),
@@ -692,6 +693,7 @@ private fun BackupChooseBody(
             state.choices.forEach { choice ->
                 item {
                     val isWorking = state.busyChoice == choice
+                    val isWorkingShown = rememberShownAtLeast(isWorking)
                     val workingLabel = stringResource(R.string.settings_backup_new_key_keeping)
                     val unavailableRes = state.unavailable[choice]
                     // Title and icon at the disabled alpha; the reason stays readable.
@@ -711,10 +713,10 @@ private fun BackupChooseBody(
                                 SetupChoice.SECURITY_KEY -> R.string.settings_backup_choose_security_key_detail
                             }
                         ),
-                        // The row at work stays as it is; its taps do nothing.
-                        enabled = unavailableRes == null && (!isBusy || isWorking),
+                        // Only a row this phone can't use looks disabled; while one is at
+                        // work the others keep their look and their taps do nothing.
+                        enabled = unavailableRes == null,
                         onClick = { if (!isBusy && unavailableRes == null) onChoose(choice) },
-                        modifier = Modifier.backupRowDimmed(isBusy && !isWorking && unavailableRes == null),
                         titleColor = disabledColor.takeIf { unavailableRes != null },
                         leadingContent = {
                             SettingsLeadingIconSlot(
@@ -730,7 +732,7 @@ private fun BackupChooseBody(
                         },
                         // A chevron as on the other rows that go somewhere; none on a disabled row.
                         trailingContent = when {
-                            isWorking -> {
+                            isWorkingShown -> {
                                 {
                                     LoadingIndicator(
                                         modifier = Modifier
@@ -750,7 +752,7 @@ private fun BackupChooseBody(
         state.chooseMessageRes?.let { messageRes -> BackupErrorLine(stringResource(messageRes)) }
         // A password manager without PRF dimmed the passkey row: switching it makes the row usable again.
         if (state.unavailable[SetupChoice.PASSKEY] == R.string.settings_backup_passkey_no_prf) {
-            ChangePasswordManagerChip(enabled = !isBusy, onOpened = onChangePasswordManager)
+            ChangePasswordManagerChip(blocked = isBusy, onOpened = onChangePasswordManager)
         }
     }
 }
@@ -818,7 +820,7 @@ private fun BackupProviderFailedNote() {
 
 /** Opens the system's password manager settings; nothing below Android 14, which has none to open. */
 @Composable
-private fun ChangePasswordManagerChip(enabled: Boolean = true, onOpened: () -> Unit = {}) {
+private fun ChangePasswordManagerChip(blocked: Boolean = false, onOpened: () -> Unit = {}) {
     if (!PasskeySlots.canOpenProviderSettings) return
     val context = LocalContext.current
     BackupChipButton(
@@ -827,7 +829,7 @@ private fun ChangePasswordManagerChip(enabled: Boolean = true, onOpened: () -> U
             PasskeySlots.openProviderSettings(context)
             onOpened()
         },
-        enabled = enabled,
+        blocked = blocked,
     )
 }
 
@@ -890,7 +892,7 @@ private fun BackupNewKeyActiveBody(
             BackupButton(
                 text = stringResource(R.string.settings_backup_key_done),
                 onClick = onDone,
-                enabled = !isBusy,
+                blocked = isBusy,
                 modifier = Modifier.weight(1f),
             )
         },
@@ -1139,6 +1141,7 @@ private fun NewKeyActiveRow(
     errorRes: Int?,
     onAction: () -> Unit,
 ) {
+    val isWorkingShown = rememberShownAtLeast(isWorking)
     PreferenceSegmentedListItem(
         title = title,
         // A failure says why in the detail's place.
@@ -1154,7 +1157,7 @@ private fun NewKeyActiveRow(
                     modifier = Modifier.padding(end = 10.dp),
                 )
 
-                isWorking -> {
+                isWorkingShown -> {
                     val workingLabel = stringResource(R.string.settings_backup_new_key_keeping)
                     LoadingIndicator(
                         modifier = Modifier
@@ -1164,7 +1167,7 @@ private fun NewKeyActiveRow(
                     )
                 }
 
-                else -> BackupChipButton(text = actionLabel, onClick = onAction, enabled = isEnabled)
+                else -> BackupChipButton(text = actionLabel, onClick = onAction, blocked = !isEnabled)
             }
         },
     )
@@ -1370,7 +1373,7 @@ internal fun BackupUnlockPage(
                         hasSecurityKey -> onUseSecurityKey
                         else -> onUsePasskey
                     },
-                    enabled = !isBusy,
+                    blocked = isBusy,
                     tonal = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1415,7 +1418,7 @@ internal fun BackupUnlockPage(
             onDone = { if (canUnlock) onUnlock() },
         )
         RecoveryKeyFieldChips(
-            enabled = !isBusy,
+            blocked = isBusy,
             onInputChange = onInputChange,
             onPasteEmpty = { isPasteEmpty = true },
             onUseSavedKey = onUseSavedKey,
@@ -1430,7 +1433,7 @@ internal fun BackupUnlockPage(
  */
 @Composable
 private fun RecoveryKeyFieldChips(
-    enabled: Boolean,
+    blocked: Boolean,
     onInputChange: (String) -> Unit,
     onUseSavedKey: (() -> Unit)?,
     onScan: (() -> Unit)? = null,
@@ -1442,21 +1445,21 @@ private fun RecoveryKeyFieldChips(
             BackupChipButton(
                 text = stringResource(R.string.settings_backup_key_use_saved),
                 icon = ImageVector.vectorResource(R.drawable.ic_password),
-                enabled = enabled,
+                blocked = blocked,
                 onClick = it,
             )
         }
         BackupChipButton(
             text = stringResource(R.string.settings_backup_key_paste),
             icon = ImageVector.vectorResource(R.drawable.ic_content_paste),
-            enabled = enabled,
+            blocked = blocked,
             onClick = { clipboardRecoveryKey(context)?.let(onInputChange) ?: onPasteEmpty() },
         )
         onScan?.let {
             BackupChipButton(
                 text = stringResource(R.string.settings_backup_key_scan),
                 icon = ImageVector.vectorResource(R.drawable.ic_qr_code_scanner),
-                enabled = enabled,
+                blocked = blocked,
                 onClick = it,
             )
         }
@@ -1525,7 +1528,8 @@ internal fun BackupRestorePasswordPage(
             modifier = Modifier.fillMaxWidth(),
             label = { Text(text = stringResource(R.string.settings_backup_password_label)) },
             singleLine = true,
-            enabled = !isInProgress,
+            // Read-only while it restores, keeping its look.
+            readOnly = isInProgress,
             isError = errorMessage != null,
             // No helper line: an error adds its own, last on the page, so nothing moves.
             supportingText = errorMessage?.let { message -> { BackupErrorText(message) } },
@@ -1650,7 +1654,8 @@ private fun BackupPageFrame(
                 .imePadding(),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose, enabled = closeEnabled, modifier = Modifier.padding(4.dp)) {
+                // Blocked while something runs: it keeps its look and does nothing.
+                IconButton(onClick = { if (closeEnabled) onClose() }, modifier = Modifier.padding(4.dp)) {
                     Icon(imageVector = closeIcon, contentDescription = closeLabel)
                 }
                 progress?.let { (current, total) ->
@@ -2253,8 +2258,10 @@ private fun BackupChipButton(
     iconPainter: Painter? = null,
     checked: Boolean = false,
     modifier: Modifier = Modifier,
+    // Another action is at work: the chip keeps its look and its tap does nothing.
+    blocked: Boolean = false,
 ) {
-    FilledTonalButton(onClick = onClick, modifier = modifier, enabled = enabled) {
+    FilledTonalButton(onClick = { if (!blocked) onClick() }, modifier = modifier, enabled = enabled) {
         val checkAlpha by animateFloatAsState(if (checked) 1f else 0f, label = "chip-check")
         Box(contentAlignment = Alignment.Center) {
             Row(
@@ -2298,10 +2305,14 @@ private fun BackupButton(
     icon: ImageVector? = null,
     // An action that deletes something: Material's error container, as iOS's destructive role.
     destructive: Boolean = false,
+    // Another action is at work: the button keeps its look and its tap does nothing.
+    blocked: Boolean = false,
 ) {
-    val guardedClick = { if (!isInProgress) onClick() }
+    // The spinner holds a moment past quick work; taps do nothing while it shows.
+    val showsSpinner = rememberShownAtLeast(isInProgress)
+    val guardedClick = { if (!isInProgress && !showsSpinner && !blocked) onClick() }
     val label: @Composable RowScope.() -> Unit = {
-        if (isInProgress) {
+        if (showsSpinner) {
             LoadingIndicator(
                 modifier = Modifier.size(18.dp),
                 color = LocalContentColor.current,
@@ -2530,7 +2541,7 @@ internal fun BackupPasskeyVerifySheet(
                 BackupButton(
                     text = stringResource(R.string.cancel),
                     onClick = onLeave,
-                    enabled = !isInProgress,
+                    blocked = isInProgress,
                     tonal = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -2962,7 +2973,7 @@ internal fun BackupConfirmSheet(
                 text = dismissLabel,
                 // Slides away as Back and a scrim tap do, then cancels.
                 onClick = { if (!isInProgress) hideBottomSheet(scope, sheetState, onDismiss) },
-                enabled = !isInProgress,
+                blocked = isInProgress,
                 tonal = true,
                 modifier = Modifier.weight(1f),
             )

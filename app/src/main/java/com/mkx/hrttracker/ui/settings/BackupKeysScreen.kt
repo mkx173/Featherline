@@ -188,8 +188,8 @@ private fun BackupKeysScreenContent(
                                 },
                                 trailingContent = {
                                     IconButton(
-                                        onClick = { onRemoveSlotClick(slot) },
-                                        enabled = !isInProgress,
+                                        // Blocked while a key is added: keeps its look, does nothing.
+                                        onClick = { if (!isInProgress) onRemoveSlotClick(slot) },
                                     ) {
                                         Icon(
                                             imageVector = ImageVector.vectorResource(R.drawable.ic_delete),
@@ -213,8 +213,7 @@ private fun BackupKeysScreenContent(
                             ),
                             // With none added yet, the row says what one is for here.
                             supportingText = stringResource(R.string.settings_backup_add_key_detail).takeIf { slots.isEmpty() },
-                            enabled = !isInProgress,
-                            onClick = onAddClick,
+                            onClick = { if (!isInProgress) onAddClick() },
                             titleColor = MaterialTheme.colorScheme.primary,
                             leadingContent = {
                                 SettingsLeadingIconSlot(icon = ImageVector.vectorResource(R.drawable.ic_add), tint = MaterialTheme.colorScheme.primary)

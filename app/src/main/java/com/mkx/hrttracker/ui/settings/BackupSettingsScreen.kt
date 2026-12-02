@@ -28,10 +28,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -41,9 +41,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,8 +61,8 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -78,6 +80,7 @@ import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
+import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
 import com.mkx.hrttracker.ui.security.AppLockViewModel
@@ -356,7 +359,7 @@ fun BackupSettingsScreen(
         passkeysLabel = passkeysLabel,
         passkeysTitleRes = backupPasskeysTitleRes(viewModel.addKeyChoice),
         busyRow = when {
-            isBackupExportInProgress || uiState.pendingPreparedBackupExport != null -> BackupBusyRow.BACK_UP
+            // Backup to file has no spinner: the folder picker opening is its answer.
             isBackupRestoreInProgress -> BackupBusyRow.RESTORE
             uiState.isExternalImportInProgress -> BackupBusyRow.IMPORT
             else -> null
@@ -583,7 +586,7 @@ internal fun backupPasskeysTitleRes(addKeyChoice: AddKeyChoice): Int =
 internal enum class BackupKeyRows { LOADING, NO_KEY, KEY }
 
 /** The row whose work is running: it spins, the others wait. */
-internal enum class BackupBusyRow { BACK_UP, RESTORE, IMPORT }
+internal enum class BackupBusyRow { RESTORE, IMPORT }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -648,9 +651,8 @@ internal fun BackupSettingsScreenContent(
                             supportingText = stringResource(R.string.settings_backup_set_up_first).takeIf { hasNoKey },
                             painter = painterResource(R.drawable.ic_file_export),
                             accent = !hasNoKey,
-                            busyLabel = stringResource(R.string.settings_backup_backing_up)
-                                .takeIf { busyRow == BackupBusyRow.BACK_UP },
-                            isBlocked = isBlocked || hasNoKey,
+                            isBlocked = isBlocked,
+                            isUnavailable = hasNoKey,
                             onClick = onBackupToFileClick,
                         )
                     }
@@ -772,8 +774,8 @@ private fun BackupSetUpCard(isBlocked: Boolean, onSetUp: () -> Unit) {
                 }
             }
             Button(
-                onClick = onSetUp,
-                enabled = !isBlocked,
+                // Blocked while something runs: it keeps its look and does nothing.
+                onClick = { if (!isBlocked) onSetUp() },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(text = stringResource(R.string.settings_backup_set_up))
@@ -783,8 +785,9 @@ private fun BackupSetUpCard(isBlocked: Boolean, onSetUp: () -> Unit) {
 }
 
 /**
- * A main-page row. [busyLabel] marks the row at work, with a spinner; while
- * [isBlocked] every other row is dimmed and does nothing.
+ * A main-page row. [busyLabel] marks the row at work, with a spinner held for at
+ * least a moment. While [isBlocked] (another row at work) it keeps its look and
+ * does nothing; only [isUnavailable] (no key yet) looks disabled.
  */
 @Composable
 private fun BackupActionRow(
@@ -797,14 +800,17 @@ private fun BackupActionRow(
     iconSize: Dp? = null,
     accent: Boolean = false,
     busyLabel: String? = null,
+    isUnavailable: Boolean = false,
 ) {
-    val isWaiting = isBlocked && busyLabel == null
+    val isBusyShown = rememberShownAtLeast(busyLabel != null)
+    var shownBusyLabel by remember { mutableStateOf(busyLabel) }
+    if (busyLabel != null) shownBusyLabel = busyLabel
     SettingsSegmentedListItem(
         title = title,
         supportingText = supportingText,
-        enabled = !isBlocked,
-        onClick = onClick,
-        modifier = Modifier.backupRowDimmed(isWaiting),
+        enabled = !isUnavailable,
+        onClick = { if (!isBlocked && !isBusyShown) onClick() },
+        modifier = Modifier.backupRowDimmed(isUnavailable),
         leadingContent = {
             SettingsLeadingIconSlot(
                 icon = icon,
@@ -815,11 +821,12 @@ private fun BackupActionRow(
         },
         // A chevron like the rest of Settings, the spinner in its place while at work.
         trailingContent = {
-            if (busyLabel != null) {
+            if (isBusyShown) {
+                val label = shownBusyLabel.orEmpty()
                 LoadingIndicator(
                     modifier = Modifier
                         .size(22.dp)
-                        .semantics { contentDescription = busyLabel },
+                        .semantics { contentDescription = label },
                 )
             } else {
                 SettingsChevronTrailingIcon()
@@ -930,7 +937,7 @@ private fun BackupSettingsScreenBusyPreview() {
         BackupSettingsScreenContent(
             keyCreatedLabel = stringResource(R.string.settings_backup_recovery_key_created, "12 Oct 2026"),
             passkeysLabel = pluralStringResource(R.plurals.settings_backup_passkeys_count, 2, 2),
-            busyRow = BackupBusyRow.BACK_UP,
+            busyRow = BackupBusyRow.RESTORE,
             onNavigateBack = { },
             onBackupToFileClick = { },
             onRestoreFromFileClick = { },

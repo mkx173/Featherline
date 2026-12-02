@@ -238,7 +238,9 @@ Soft and quiet throughout: tonal fills, round shapes, no outlines or shadows on 
 
 ### Inputs / Fields
 - **Sheet fields:** rows on Plate, label left in Body, value right in Body 600 Ink Blue (time, amount). Steppers use 36dp Plate Subtle circles around a tabular value.
-- **Error:** see Messages. **Disabled:** M3 defaults until designed.
+- **Error:** see Messages.
+- **Disabled vs blocked.** A control looks disabled (M3 defaults, or 38% for a row) only when it can't be used at all: a missing setup step, a phone without the feature, an empty required field. A control blocked only because another action is running keeps its normal look and its taps do nothing; the running action shows its own progress. The rest of the app already works this way.
+- **Progress.** A spinner or a "…ing" line, once shown, stays at least 400 ms (`UPDATING_MIN_HOLD_MILLIS`, through `rememberShownAtLeast`), so quick work doesn't flash; taps on its control stay blocked while it shows. An action that ends on a visible result says so in place of the progress, as Health Connect's "Syncing…" becomes "Synced". An action whose own screen answers it at once (a picker opening) shows no spinner.
 
 ### Messages
 Set by the backup flow redesign (Dec 2026) for the whole app. Screens adopt them as each is redesigned.
