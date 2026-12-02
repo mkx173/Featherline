@@ -2,9 +2,9 @@ package com.mkx.hrttracker.data.backup
 
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import java.time.Instant
 
 /** Runs the shared cases in scheduled-backup-cases.json, which the iOS app runs too. */
 class ScheduledBackupRulesTest {
@@ -20,16 +20,17 @@ class ScheduledBackupRulesTest {
 
     @Test
     fun every_file_name_case_gives_its_name_and_parses_back() {
-        assertEquals(12, list("fileName").size)
+        assertEquals(13, list("fileName").size)
         for (case in list("fileName")) {
             val model = case["model"] as String?
             val deviceId = case["deviceId"] as String
             val createdAt = Instant.parse(case["createdAt"] as String)
-            val name = scheduledBackupFileName(model, deviceId, createdAt)
+            val kind = kindOf(case["kind"])
+            val name = scheduledBackupFileName(model, deviceId, createdAt, kind)
 
             assertEquals("model $model", case["name"], name)
             assertEquals(
-                ScheduledBackupName(fileNameModel(model), deviceId, Instant.ofEpochSecond(createdAt.epochSecond)),
+                ScheduledBackupName(fileNameModel(model), deviceId, Instant.ofEpochSecond(createdAt.epochSecond), kind),
                 parseScheduledBackupName(name),
             )
         }
@@ -37,11 +38,11 @@ class ScheduledBackupRulesTest {
 
     @Test
     fun every_parse_case_gives_its_fields_or_null() {
-        assertEquals(11, list("parse").size)
+        assertEquals(13, list("parse").size)
         for (case in list("parse")) {
             @Suppress("UNCHECKED_CAST")
             val expected = (case["parsed"] as Map<String, Any?>?)?.let {
-                ScheduledBackupName(it["model"] as String, it["deviceId"] as String, Instant.parse(it["createdAt"] as String))
+                ScheduledBackupName(it["model"] as String, it["deviceId"] as String, Instant.parse(it["createdAt"] as String), kindOf(it["kind"]))
             }
             assertEquals(case["name"] as String, expected, parseScheduledBackupName(case["name"] as String))
         }
@@ -49,7 +50,7 @@ class ScheduledBackupRulesTest {
 
     @Test
     fun every_retention_case_deletes_its_files() {
-        assertEquals(4, list("retention").size)
+        assertEquals(5, list("retention").size)
         for (case in list("retention")) {
             @Suppress("UNCHECKED_CAST")
             val files = (case["files"] as List<String>).map { StoredBackup(id = it, name = it, sizeBytes = 1, modifiedAtEpochMillis = 0) }
@@ -110,6 +111,9 @@ class ScheduledBackupRulesTest {
             assertEquals(case["about"] as String, expected, names.map { scheduledBackupLabel(it, names, case["deviceId"] as String) })
         }
     }
+
+    private fun kindOf(value: Any?) =
+        if (value == "manual") ScheduledBackupKind.MANUAL else ScheduledBackupKind.AUTO
 
     @Test(expected = IllegalArgumentException::class)
     fun a_device_id_that_is_not_8_hex_characters_is_refused() {

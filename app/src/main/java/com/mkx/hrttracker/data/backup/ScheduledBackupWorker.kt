@@ -63,10 +63,10 @@ class ScheduledBackupWorker(
             deviceId = entryPoint.backupDevice().id(),
             model = Build.MODEL,
             now = Instant.now(),
+            kind = if (inputData.getBoolean(BACK_UP_NOW, false)) ScheduledBackupKind.MANUAL else ScheduledBackupKind.AUTO,
         )
         return when (outcome) {
-            ScheduledBackupOutcome.WRITTEN -> Result.success(workDataOf(OUTPUT_WROTE to true))
-            ScheduledBackupOutcome.UNCHANGED -> Result.success(workDataOf(OUTPUT_WROTE to false))
+            ScheduledBackupOutcome.WRITTEN, ScheduledBackupOutcome.UNCHANGED -> Result.success()
             ScheduledBackupOutcome.RETRY -> Result.retry()
             ScheduledBackupOutcome.FAILURE -> Result.failure()
         }
@@ -121,7 +121,8 @@ class ScheduledBackupScheduler @Inject constructor(
     }
 
     // No constraints: the reminder re-arm mustn't wait for a charge. A backup that
-    // finds no room fails and retries.
+    // finds no room fails and retries. ponytail: no time or interval setting; Android
+    // decides when within the day (and iOS's background tasks can't be timed at all).
     fun queueDaily() {
         val request = PeriodicWorkRequestBuilder<ScheduledBackupWorker>(24, TimeUnit.HOURS)
             .setInputData(workDataOf(REARM_REMINDERS to true))
@@ -133,17 +134,20 @@ class ScheduledBackupScheduler @Inject constructor(
      * The Back up now row: a run of its own, after one already running, so the row
      * follows this run's [runStatus] and never an earlier or a daily one's.
      */
-    fun backUpNow(): UUID = queueNow(ExistingWorkPolicy.APPEND_OR_REPLACE)
+    fun backUpNow(): UUID = queueNow(ExistingWorkPolicy.APPEND_OR_REPLACE, manual = true)
 
-    fun queueNow(policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE): UUID {
-        val request = OneTimeWorkRequestBuilder<ScheduledBackupWorker>().build()
+    /** [manual]: Back up now's, a backup the user keeps; otherwise automatic backup's own. */
+    fun queueNow(policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE, manual: Boolean = false): UUID {
+        val request = OneTimeWorkRequestBuilder<ScheduledBackupWorker>()
+            .setInputData(workDataOf(BACK_UP_NOW to manual))
+            .build()
         workManager.enqueueUniqueWork(NOW_WORK, policy, request)
         return request.id
     }
 
     /** How the run [id] is going, for Back up now's line; null once it's gone or cancelled. */
     fun runStatus(id: UUID): Flow<BackUpNowStatus?> = workManager.getWorkInfoByIdFlow(id).map { info ->
-        info?.let { backUpNowStatusOf(it.state, it.runAttemptCount, it.outputData.getBoolean(OUTPUT_WROTE, false)) }
+        info?.let { backUpNowStatusOf(it.state, it.runAttemptCount) }
     }
 
     /** Scheduled backups turned off. The daily work stays for the reminders; its backup finds no folder. */
@@ -158,6 +162,7 @@ class ScheduledBackupScheduler @Inject constructor(
 }
 
 private const val REARM_REMINDERS = "rearm_reminders"
+private const val BACK_UP_NOW = "back_up_now"
 
 /**
  * Re-arms every reminder through the forced capability reconcile (decision R5 in
@@ -180,23 +185,22 @@ internal suspend fun rearmReminders(
 
 internal enum class ScheduledBackupOutcome { WRITTEN, UNCHANGED, RETRY, FAILURE }
 
-/** Back up now's line: "Backing up…", then "Backed up", "No changes to back up" or why not. */
-enum class BackUpNowStatus { RUNNING, WRITTEN, UNCHANGED, FAILED }
+/** Back up now's line: "Backing up…", then "Backed up" or why not. */
+enum class BackUpNowStatus { RUNNING, WRITTEN, FAILED }
 
 /**
  * A run's WorkManager state as Back up now's line. A run that will retry
  * (queued again after an attempt) failed this time; a cancelled one (turned off,
  * or a Replace's run took its place) shows nothing.
  */
-internal fun backUpNowStatusOf(state: WorkInfo.State, runAttemptCount: Int, wrote: Boolean): BackUpNowStatus? = when (state) {
+internal fun backUpNowStatusOf(state: WorkInfo.State, runAttemptCount: Int): BackUpNowStatus? = when (state) {
     WorkInfo.State.ENQUEUED -> if (runAttemptCount > 0) BackUpNowStatus.FAILED else BackUpNowStatus.RUNNING
     WorkInfo.State.BLOCKED, WorkInfo.State.RUNNING -> BackUpNowStatus.RUNNING
-    WorkInfo.State.SUCCEEDED -> if (wrote) BackUpNowStatus.WRITTEN else BackUpNowStatus.UNCHANGED
+    // Back up now always writes: it never skips as an automatic run does.
+    WorkInfo.State.SUCCEEDED -> BackUpNowStatus.WRITTEN
     WorkInfo.State.FAILED -> BackUpNowStatus.FAILED
     WorkInfo.State.CANCELLED -> null
 }
-
-private const val OUTPUT_WROTE = "wrote"
 
 /** The backup master key and its keyring; the run zeroes [mk]. */
 internal class BackupKeyMaterial(val mk: ByteArray, val keyringJson: String)
@@ -222,6 +226,8 @@ internal suspend fun runScheduledBackup(
     deviceId: String,
     model: String?,
     now: Instant,
+    // Back up now's is MANUAL: kept, and never deleted by retention or a Replace.
+    kind: ScheduledBackupKind = ScheduledBackupKind.AUTO,
     diagnosticsLogger: AppDiagnosticsLogger = AppDiagnosticsLogger(),
 ): ScheduledBackupOutcome = runMutex.withLock {
     val state = store.current()
@@ -245,7 +251,10 @@ internal suspend fun runScheduledBackup(
         val snapshot = buildSnapshot(now)
         val hash = scheduledBackupHash(snapshot, key.keyringJson)
         val listed = folder { storage.list() }
-        if (isUnchanged(hash, state.lastHash, state.lastFileId, listed.map { it.id }, state.deleteOldFiles)) {
+        // An automatic run with nothing new skips; Back up now always writes a kept copy.
+        if (kind == ScheduledBackupKind.AUTO &&
+            isUnchanged(hash, state.lastHash, state.lastFileId, listed.map { it.id }, state.deleteOldFiles)
+        ) {
             store.recordUnchanged(now)
             return@withLock ScheduledBackupOutcome.UNCHANGED
         }
@@ -257,7 +266,7 @@ internal suspend fun runScheduledBackup(
             return@withLock ScheduledBackupOutcome.RETRY
         }
         val stored = try {
-            folder { storage.put(scheduledBackupFileName(model, deviceId, now), payload) }
+            folder { storage.put(scheduledBackupFileName(model, deviceId, now, kind), payload) }
         } finally {
             payload.fill(0)
         }

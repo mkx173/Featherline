@@ -806,7 +806,6 @@
     <string name="settings_backup_auto_last">上次備份：%1$s</string>
     <string name="settings_backup_auto_now_running">備份緊……</string>
     <string name="settings_backup_auto_now_done">已備份</string>
-    <string name="settings_backup_auto_now_unchanged">冇需要備份嘅變更</string>
     <string name="settings_backup_auto_now_failed">未能備份</string>
     <string name="settings_backup_auto_just_now">啱啱</string>
     <string name="settings_backup_auto_list">備份</string>

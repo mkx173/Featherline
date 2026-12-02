@@ -98,7 +98,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -277,11 +276,14 @@ class BackupSettingsViewModel @Inject constructor(
 
     val autoBackup: StateFlow<AutoBackupUiState> = combine(
         scheduledBackupStore.state,
-        autoBackupFolder.onStart { emit(null) },
+        // No placeholder first: the page waits for the folder's first read, so the switch and
+        // the count never show a default that then flips.
+        autoBackupFolder,
         autoBackupMessage,
         isDeletingBackups,
     ) { state, folder, messageRes, isDeleting ->
         AutoBackupUiState(
+            isLoaded = true,
             isOn = state.isOn,
             folderName = folder?.name,
             lastSuccessAt = state.lastSuccessAt,
@@ -2416,6 +2418,8 @@ class BackupSettingsViewModel @Inject constructor(
 
 // Automatic backup's rows and the Backups page.
 data class AutoBackupUiState(
+    // The stored state and, when on, the folder have been read once: until then the page loads.
+    val isLoaded: Boolean = false,
     val isOn: Boolean = false,
     // The folder's name as Files shows it; null until read, or when it can't be.
     val folderName: String? = null,

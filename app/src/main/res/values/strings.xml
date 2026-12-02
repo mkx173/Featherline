@@ -833,7 +833,6 @@
     <string name="settings_backup_auto_last">Last backed up %1$s</string>
     <string name="settings_backup_auto_now_running">Backing up…</string>
     <string name="settings_backup_auto_now_done">Backed up</string>
-    <string name="settings_backup_auto_now_unchanged">No changes to back up</string>
     <string name="settings_backup_auto_now_failed">Unable to back up</string>
     <string name="settings_backup_auto_just_now">just now</string>
     <string name="settings_backup_auto_list">Backups</string>

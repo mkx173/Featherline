@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -64,7 +65,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -375,6 +375,7 @@ fun BackupSettingsScreen(
         passkeysTitleRes = backupPasskeysTitleRes(viewModel.addKeyChoice),
         isBlocked = isBackupActionBlocked,
         autoBackup = autoBackupRows(autoBackup, backUpNowStatus, isBatteryOptimizationExempt, timeSnapshot.instant()),
+        isLoading = backupKeyState == null || !autoBackup.isLoaded,
         onAutoBackupChange = { on ->
             if (isBackupActionBlocked) return@BackupSettingsScreenContent
             if (on) {
@@ -699,6 +700,7 @@ internal fun BackupSettingsScreenContent(
     onRecoveryKeyClick: () -> Unit = {},
     onSetUpClick: () -> Unit = {},
     autoBackup: AutoBackupRows = AutoBackupRows(),
+    isLoading: Boolean = keyRows == BackupKeyRows.LOADING,
     onAutoBackupChange: (Boolean) -> Unit = {},
     onBackUpNowClick: () -> Unit = {},
     onBackupsClick: () -> Unit = {},
@@ -730,6 +732,14 @@ internal fun BackupSettingsScreenContent(
         }
     ) { innerPadding ->
         AppContentContainer(modifier = Modifier.paddingBehindTopAppBar(innerPadding)) {
+            // As the calibration page: a spinner until the key and automatic backup have both
+            // been read, so no row shows a default that then flips.
+            if (rememberShownAtLeast(isLoading)) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    LoadingIndicator()
+                }
+                return@AppContentContainer
+            }
             Column(
                 modifier = Modifier
                     .verticalScroll(scrollState)
@@ -781,13 +791,8 @@ internal fun BackupSettingsScreenContent(
 
                     HrtSection(title = stringResource(R.string.settings_backup_encryption_key)) {
                         when (keyRows) {
-                            // Not read yet: placeholders, so the key's rows never flash.
-                            // As many as the key's rows (Recovery key, Passkeys), each with its line.
-                            BackupKeyRows.LOADING -> repeat(2) {
-                                item { BackupSkeletonRow(hasSubtitle = true) }
-                            }
-
-                            BackupKeyRows.NO_KEY -> Unit
+                            // Not read yet: the page shows its spinner instead (isLoading).
+                            BackupKeyRows.LOADING, BackupKeyRows.NO_KEY -> Unit
 
                             BackupKeyRows.KEY -> {
                                 item {
@@ -881,7 +886,6 @@ private fun autoBackupRows(
     val (line, isError) = when {
         isRunningShown -> stringResource(R.string.settings_backup_auto_now_running) to false
         backUpNow == BackUpNowStatus.WRITTEN -> stringResource(R.string.settings_backup_auto_now_done) to false
-        backUpNow == BackUpNowStatus.UNCHANGED -> stringResource(R.string.settings_backup_auto_now_unchanged) to false
         // The folder's or the key's error when one was recorded, else that it didn't go through.
         backUpNow == BackUpNowStatus.FAILED ->
             (status.line.takeIf { state.error != null } ?: stringResource(R.string.settings_backup_auto_now_failed)) to true
@@ -939,13 +943,11 @@ private fun AutoBackupSection(
             val isUnavailable = hasNoKey && !rows.isOn
             SettingsSegmentedListItem(
                 title = stringResource(R.string.settings_backup_auto),
-                supportingText = stringResource(
-                    when {
-                        hasNoKey && !rows.isOn -> R.string.settings_backup_set_up_first
-                        rows.isOn -> R.string.settings_backup_auto_summary_on
-                        else -> R.string.settings_backup_auto_summary_off
-                    }
-                ),
+                supportingText = when {
+                    hasNoKey && !rows.isOn -> stringResource(R.string.settings_backup_set_up_first)
+                    rows.isOn -> stringResource(R.string.settings_backup_auto_summary_on)
+                    else -> stringResource(R.string.settings_backup_auto_summary_off)
+                },
                 enabled = !isUnavailable,
                 onClick = { if (!isBlocked) onAutoBackupChange(!rows.isOn) },
                 modifier = Modifier.backupRowDimmed(isUnavailable),
@@ -1095,38 +1097,6 @@ private fun BackupActionRow(
         // A chevron like the rest of Settings.
         trailingContent = { SettingsChevronTrailingIcon() },
     )
-}
-
-@Composable
-private fun BackupSkeletonRow(hasSubtitle: Boolean) {
-    val placeholder = MaterialTheme.colorScheme.surfaceContainerHighest
-    EditorSegmentedListItem(modifier = Modifier.clearAndSetSemantics {}) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(placeholder),
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 140.dp, height = 12.dp)
-                        .clip(CircleShape)
-                        .background(placeholder),
-                )
-                if (hasSubtitle) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 96.dp, height = 10.dp)
-                            .clip(CircleShape)
-                            .background(placeholder),
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Preview(

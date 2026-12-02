@@ -1,5 +1,5 @@
 {
-  "about": "Scheduled backup rules as data, shared by the Android and iOS apps. fileName: model, deviceId and createdAt give name. parse: name gives parsed, or null for a file that isn't a scheduled backup. retention: of files (by name), the ones a run that just wrote newFile deletes. catchUp: whether opening the app runs a backup. stale: whether Settings says backups stopped running. labels: each automatic backup's label on the Backups page (thisDevice, or model with idPrefix).",
+  "about": "Scheduled backup rules as data, shared by the Android and iOS apps. fileName: kind (auto unless given), model, deviceId and createdAt give name. parse: name gives parsed, or null for a file that isn't a scheduled backup. retention: of files (by name), the ones a run that just wrote newFile deletes. catchUp: whether opening the app runs a backup. stale: whether Settings says backups stopped running. labels: each automatic backup's label on the Backups page (thisDevice, or model with idPrefix).",
   "fileName": [
     {
       "model": "SM-S948Q",
@@ -72,6 +72,13 @@
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-03-08T10:30:59.999Z",
       "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-03-08_10-30-59Z.hrtbackup"
+    },
+    {
+      "kind": "manual",
+      "model": "SM-S948Q",
+      "deviceId": "a3f9c2d1",
+      "createdAt": "2026-10-26T03:00:12Z",
+      "name": "featherline-manual-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
     }
   ],
   "parse": [
@@ -133,6 +140,19 @@
     },
     {
       "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup.tmp",
+      "parsed": null
+    },
+    {
+      "name": "featherline-manual-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup",
+      "parsed": {
+        "kind": "manual",
+        "model": "SM-S948Q",
+        "deviceId": "a3f9c2d1",
+        "createdAt": "2026-10-26T03:00:12Z"
+      }
+    },
+    {
+      "name": "featherline-other-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup",
       "parsed": null
     }
   ],
@@ -227,6 +247,26 @@
         "featherline-auto-SM-G981B-b4e5f6a7-2026-10-22_03-00-00Z.hrtbackup"
       ],
       "deleted": []
+    },
+    {
+      "about": "Back up now's copies are this phone's but never deleted, even after a Replace",
+      "deviceId": "a3f9c2d1",
+      "newFile": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+      "deleteAllOthers": true,
+      "files": [
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-23_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-24_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-25_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+        "featherline-manual-SM-S948Q-a3f9c2d1-2026-10-01_03-00-00Z.hrtbackup",
+        "featherline-manual-SM-S948Q-a3f9c2d1-2026-10-02_03-00-00Z.hrtbackup",
+        "featherline-manual-SM-S948Q-a3f9c2d1-2026-10-03_03-00-00Z.hrtbackup"
+      ],
+      "deleted": [
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-23_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-24_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-25_03-00-00Z.hrtbackup"
+      ]
     }
   ],
   "catchUp": [

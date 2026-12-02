@@ -14,23 +14,36 @@ import java.time.temporal.ChronoUnit
 // lists the same names. Their cases are data in
 // app/src/test/resources/backup/scheduled-backup-cases.json, for both apps.
 
-/** What a scheduled backup's file name says: the phone's model and id, and when it was made. */
+/**
+ * Which kind of backup a name in the folder is. [AUTO] is automatic backup's own,
+ * which retention and a Replace's cleanup delete; [MANUAL] is Back up now's, kept
+ * until the user deletes it, as a file saved by Backup to file is.
+ */
+internal enum class ScheduledBackupKind(val namePart: String) { AUTO("auto"), MANUAL("manual") }
+
+/** What a backup's file name says: its kind, the phone's model and id, and when it was made. */
 internal data class ScheduledBackupName(
     val model: String,
     val deviceId: String,
     val createdAt: Instant,
+    val kind: ScheduledBackupKind = ScheduledBackupKind.AUTO,
 )
 
 /**
- * `featherline-auto-<model>-<deviceId>-<UTC time>Z.hrtbackup`. The name carries
+ * `featherline-<auto|manual>-<model>-<deviceId>-<UTC time>Z.hrtbackup`. The name carries
  * what the Backups page shows, so listing reads no file. It is plaintext to the
  * storage provider, so it holds the model code ([fileNameModel]), never the name
  * the user gave the phone.
  */
-internal fun scheduledBackupFileName(model: String?, deviceId: String, createdAt: Instant): String {
+internal fun scheduledBackupFileName(
+    model: String?,
+    deviceId: String,
+    createdAt: Instant,
+    kind: ScheduledBackupKind = ScheduledBackupKind.AUTO,
+): String {
     require(DEVICE_ID.matches(deviceId)) { "Not a device id: $deviceId." }
     val time = TIMESTAMP.format(createdAt.truncatedTo(ChronoUnit.SECONDS).atOffset(ZoneOffset.UTC))
-    return "featherline-auto-${fileNameModel(model)}-$deviceId-${time}Z.hrtbackup"
+    return "featherline-${kind.namePart}-${fileNameModel(model)}-$deviceId-${time}Z.hrtbackup"
 }
 
 /**
@@ -39,13 +52,14 @@ internal fun scheduledBackupFileName(model: String?, deviceId: String, createdAt
  */
 internal fun parseScheduledBackupName(name: String): ScheduledBackupName? {
     val match = NAME.matchEntire(name) ?: return null
-    val (model, deviceId, time) = match.destructured
+    val (kindPart, model, deviceId, time) = match.destructured
     val createdAt = try {
         LocalDateTime.parse(time, TIMESTAMP).toInstant(ZoneOffset.UTC)
     } catch (_: DateTimeParseException) {
         return null
     }
-    return ScheduledBackupName(model, deviceId, createdAt)
+    val kind = ScheduledBackupKind.entries.first { it.namePart == kindPart }
+    return ScheduledBackupName(model, deviceId, createdAt, kind)
 }
 
 /**
@@ -63,9 +77,9 @@ internal fun fileNameModel(model: String?): String =
 
 /**
  * The files a run deletes once its new file [newFileId] is verified: this
- * phone's ([deviceId]) scheduled backups beyond the newest [keep], the new one
+ * phone's ([deviceId]) automatic backups beyond the newest [keep], the new one
  * counted; with [deleteAllOthers] (a Replace since the last write), every one but
- * the new. Never a manual export, never another phone's file.
+ * the new. Never a Back up now or Backup to file backup, never another phone's file.
  */
 internal fun scheduledBackupsToDelete(
     files: List<StoredBackup>,
@@ -75,7 +89,11 @@ internal fun scheduledBackupsToDelete(
     keep: Int = KEEP_SCHEDULED_BACKUPS,
 ): List<StoredBackup> {
     val olderOwn = files
-        .mapNotNull { file -> parseScheduledBackupName(file.name)?.takeIf { it.deviceId == deviceId }?.let { file to it } }
+        .mapNotNull { file ->
+            parseScheduledBackupName(file.name)
+                ?.takeIf { it.deviceId == deviceId && it.kind == ScheduledBackupKind.AUTO }
+                ?.let { file to it }
+        }
         .filter { (file, _) -> file.id != newFileId }
         .sortedWith(compareByDescending<Pair<StoredBackup, ScheduledBackupName>> { it.second.createdAt }.thenByDescending { it.first.name })
         .map { it.first }
@@ -158,7 +176,7 @@ private const val MAX_MODEL_LENGTH = 32
 private val OUTSIDE_FILE_NAME = Regex("[^A-Za-z0-9._+-]+")
 private val DEVICE_ID = Regex("[0-9a-f]{8}")
 private val NAME = Regex(
-    """^featherline-auto-(.+)-([0-9a-f]{8})-(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z(?: \(\d+\))?\.hrtbackup$""",
+    """^featherline-(auto|manual)-(.+)-([0-9a-f]{8})-(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z(?: \(\d+\))?\.hrtbackup$""",
 )
 
 // uuuu with STRICT, so a day like 02-30 doesn't parse; UTC, so name order is time order.

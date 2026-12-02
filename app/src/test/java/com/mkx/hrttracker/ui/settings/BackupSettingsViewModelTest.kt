@@ -1,7 +1,5 @@
 package com.mkx.hrttracker.ui.settings
 
-import java.time.LocalDateTime
-import com.mkx.hrttracker.util.FakeAppTimeSource
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
@@ -10,20 +8,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.BackupCrypto
-import com.mkx.hrttracker.data.backup.BackupDevice
-import com.mkx.hrttracker.data.backup.DamagedBackupFileException
-import com.mkx.hrttracker.data.backup.BackupDetails
 import com.mkx.hrttracker.data.backup.BackupDecryptionException
+import com.mkx.hrttracker.data.backup.BackupDetails
+import com.mkx.hrttracker.data.backup.BackupDevice
 import com.mkx.hrttracker.data.backup.BackupExportService
-import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.BackupExportedFile
-import com.mkx.hrttracker.data.backup.BackupKeyStore
+import com.mkx.hrttracker.data.backup.BackupFolders
 import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
+import com.mkx.hrttracker.data.backup.BackupKeyState
+import com.mkx.hrttracker.data.backup.BackupKeyStore
 import com.mkx.hrttracker.data.backup.BackupKeyUnreadableException
 import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
 import com.mkx.hrttracker.data.backup.BackupRestoreService
+import com.mkx.hrttracker.data.backup.BackupStorage
 import com.mkx.hrttracker.data.backup.CreatedPasskey
+import com.mkx.hrttracker.data.backup.DamagedBackupFileException
 import com.mkx.hrttracker.data.backup.IncompatibleBackupFileException
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
@@ -35,28 +37,22 @@ import com.mkx.hrttracker.data.backup.PasskeyNotFoundException
 import com.mkx.hrttracker.data.backup.PasskeyProviderUnavailableException
 import com.mkx.hrttracker.data.backup.recoveryKeyId
 import com.mkx.hrttracker.data.backup.PasskeySlots
-import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
-import java.util.UUID
-import com.mkx.hrttracker.data.backup.BackUpNowStatus
-import io.mockk.verify
-import kotlinx.coroutines.flow.flowOf
-import com.mkx.hrttracker.data.backup.StoredBackup
-import com.mkx.hrttracker.data.backup.ScheduledBackupStore
-import com.mkx.hrttracker.data.backup.ScheduledBackupState
+import com.mkx.hrttracker.data.backup.PreparedBackupExport
+import com.mkx.hrttracker.data.backup.RecoveryKey
+import com.mkx.hrttracker.data.backup.RecoveryKeyPasswordManager
+import com.mkx.hrttracker.data.backup.SavedKeyCancelledException
+import com.mkx.hrttracker.data.backup.SavedKeyUnavailableException
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
-import com.mkx.hrttracker.data.backup.BackupStorage
-import com.mkx.hrttracker.data.backup.BackupFolders
+import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
+import com.mkx.hrttracker.data.backup.ScheduledBackupState
+import com.mkx.hrttracker.data.backup.ScheduledBackupStore
 import com.mkx.hrttracker.data.backup.SecurityKeyNotLinkedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinBlockedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinNotSetException
 import com.mkx.hrttracker.data.backup.SecurityKeySlots
 import com.mkx.hrttracker.data.backup.SecurityKeyUnsupportedException
 import com.mkx.hrttracker.data.backup.SecurityKeyWrongPinException
-import com.mkx.hrttracker.data.backup.PreparedBackupExport
-import com.mkx.hrttracker.data.backup.RecoveryKey
-import com.mkx.hrttracker.data.backup.RecoveryKeyPasswordManager
-import com.mkx.hrttracker.data.backup.SavedKeyCancelledException
-import com.mkx.hrttracker.data.backup.SavedKeyUnavailableException
+import com.mkx.hrttracker.data.backup.StoredBackup
 import com.mkx.hrttracker.data.backup.TestBackupArgon2KeyDeriver
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportFatalException
@@ -66,6 +62,7 @@ import com.mkx.hrttracker.data.importer.ExternalImportService
 import com.mkx.hrttracker.data.importer.ExternalTrackerSourceApp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.util.AppLockSecurityManager
+import com.mkx.hrttracker.util.FakeAppTimeSource
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -73,6 +70,12 @@ import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.verify
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.time.LocalDateTime
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -81,10 +84,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -104,9 +109,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.ByteArrayInputStream
-import java.io.File
-import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackupSettingsViewModelTest {
@@ -219,9 +221,9 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         verify(exactly = 1) { scheduledBackupScheduler.backUpNow() }
 
-        run.value = BackUpNowStatus.UNCHANGED
+        run.value = BackUpNowStatus.WRITTEN
         advanceUntilIdle()
-        assertEquals(BackUpNowStatus.UNCHANGED, viewModel.backUpNowStatus.value)
+        assertEquals(BackUpNowStatus.WRITTEN, viewModel.backUpNowStatus.value)
 
         viewModel.clearBackUpNowStatus()
         advanceUntilIdle()

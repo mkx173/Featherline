@@ -3,6 +3,9 @@ package com.mkx.hrttracker.data.backup
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.work.WorkInfo
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import java.io.IOException
+import java.time.Duration
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,9 +23,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.IOException
-import java.time.Duration
-import java.time.Instant
 
 /** One scheduled backup run against an in-memory folder, a real store and real crypto. */
 class ScheduledBackupRunTest {
@@ -51,6 +51,7 @@ class ScheduledBackupRunTest {
     private suspend fun run(
         readKey: suspend () -> BackupKeyMaterial? = { BackupKeyMaterial(mk.copyOf(), keyringJson) },
         validate: (String) -> Unit = ::validate,
+        kind: ScheduledBackupKind = ScheduledBackupKind.AUTO,
     ): ScheduledBackupOutcome = runScheduledBackup(
         store = store,
         storageFor = { storage },
@@ -62,6 +63,7 @@ class ScheduledBackupRunTest {
         deviceId = DEVICE_ID,
         model = "SM-S948Q",
         now = now,
+        kind = kind,
     )
 
     private fun validate(json: String) {
@@ -266,6 +268,38 @@ class ScheduledBackupRunTest {
     }
 
     @Test
+    fun backUpNow_writesAKeptManualCopy_evenWithNothingNew() = runBlocking {
+        turnOn()
+        assertEquals(ScheduledBackupOutcome.WRITTEN, run())
+        now += Duration.ofMinutes(1)
+
+        assertEquals(ScheduledBackupOutcome.WRITTEN, run(kind = ScheduledBackupKind.MANUAL))
+
+        assertEquals(2, storage.files.size)
+        assertEquals(ScheduledBackupKind.MANUAL, parseScheduledBackupName(storage.names().last())?.kind)
+        // The daily run after it finds that copy and skips.
+        now += Duration.ofDays(1)
+        assertEquals(ScheduledBackupOutcome.UNCHANGED, run())
+    }
+
+    @Test
+    fun retentionAndAReplace_neverDeleteBackUpNowsCopies() = runBlocking {
+        turnOn()
+        (10..21).forEach { storage.seed(ownName(it)) }
+        val manualCopies = (1..3).map { "featherline-manual-SM-S948Q-$DEVICE_ID-2026-10-0${it}_03-00-00Z.hrtbackup" }
+        manualCopies.forEach(storage::seed)
+
+        run()
+        assertTrue(storage.names().containsAll(manualCopies))
+
+        store.setDeleteOldFiles(true)
+        now += Duration.ofHours(1)
+        run()
+        assertTrue(storage.names().containsAll(manualCopies))
+        assertEquals(1, storage.names().count { parseScheduledBackupName(it)?.kind == ScheduledBackupKind.AUTO })
+    }
+
+    @Test
     fun aReminderRearmThatFails_letsTheDailyRunGoOn() = runBlocking {
         var rearmed = false
 
@@ -279,15 +313,14 @@ class ScheduledBackupRunTest {
 
     @Test
     fun backUpNowsLine_followsItsRun() {
-        assertEquals(BackUpNowStatus.RUNNING, backUpNowStatusOf(WorkInfo.State.ENQUEUED, runAttemptCount = 0, wrote = false))
-        assertEquals(BackUpNowStatus.RUNNING, backUpNowStatusOf(WorkInfo.State.BLOCKED, 0, false))
-        assertEquals(BackUpNowStatus.RUNNING, backUpNowStatusOf(WorkInfo.State.RUNNING, 0, false))
+        assertEquals(BackUpNowStatus.RUNNING, backUpNowStatusOf(WorkInfo.State.ENQUEUED, runAttemptCount = 0))
+        assertEquals(BackUpNowStatus.RUNNING, backUpNowStatusOf(WorkInfo.State.BLOCKED, 0))
+        assertEquals(BackUpNowStatus.RUNNING, backUpNowStatusOf(WorkInfo.State.RUNNING, 0))
         // Queued again after an attempt: this one failed and will retry.
-        assertEquals(BackUpNowStatus.FAILED, backUpNowStatusOf(WorkInfo.State.ENQUEUED, runAttemptCount = 1, wrote = false))
-        assertEquals(BackUpNowStatus.WRITTEN, backUpNowStatusOf(WorkInfo.State.SUCCEEDED, 1, wrote = true))
-        assertEquals(BackUpNowStatus.UNCHANGED, backUpNowStatusOf(WorkInfo.State.SUCCEEDED, 1, wrote = false))
-        assertEquals(BackUpNowStatus.FAILED, backUpNowStatusOf(WorkInfo.State.FAILED, 1, false))
-        assertNull(backUpNowStatusOf(WorkInfo.State.CANCELLED, 0, false))
+        assertEquals(BackUpNowStatus.FAILED, backUpNowStatusOf(WorkInfo.State.ENQUEUED, runAttemptCount = 1))
+        assertEquals(BackUpNowStatus.WRITTEN, backUpNowStatusOf(WorkInfo.State.SUCCEEDED, 1))
+        assertEquals(BackUpNowStatus.FAILED, backUpNowStatusOf(WorkInfo.State.FAILED, 1))
+        assertNull(backUpNowStatusOf(WorkInfo.State.CANCELLED, 0))
     }
 
     // A folder in memory, files addressed by id as SAF does.

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.mkx.hrttracker.ui.settings
 
 import android.text.format.Formatter
@@ -8,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -49,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
+import com.mkx.hrttracker.data.backup.ScheduledBackupKind
 import com.mkx.hrttracker.data.backup.ScheduledBackupLabel
 import com.mkx.hrttracker.data.backup.StoredBackup
 import com.mkx.hrttracker.data.backup.internalDocumentsUri
@@ -62,6 +67,7 @@ import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
+import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.segmentedRowContainerColor
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.util.dateLabelFormatter
@@ -104,11 +110,18 @@ fun BackupFilesScreen(
 
     val files = autoBackup.files.orEmpty()
     val parsed = remember(files) { files.associateWith { parseScheduledBackupName(it.name) } }
+    // When a backup was made: from its name, else (one saved by Backup to file) the file's
+    // modified time. ponytail: a provider that reports no time shows the file's name.
+    fun madeAt(file: StoredBackup): Instant? =
+        parsed[file]?.createdAt ?: file.modifiedAtEpochMillis.takeIf { it > 0 }?.let(Instant::ofEpochMilli)
+    // Automatic backup's own files; Back up now's and Backup to file's are kept, and manual.
     val automatic = remember(parsed) {
-        files.filter { parsed[it] != null }.sortedByDescending { parsed.getValue(it)!!.createdAt }
+        files.filter { parsed[it]?.kind == ScheduledBackupKind.AUTO }.sortedByDescending { madeAt(it) }
     }
-    val manual = remember(parsed) { files.filter { parsed[it] == null }.sortedByDescending { it.modifiedAtEpochMillis } }
-    val automaticNames = remember(parsed) { parsed.values.filterNotNull() }
+    val manual = remember(parsed) {
+        files.filter { parsed[it]?.kind != ScheduledBackupKind.AUTO }.sortedByDescending { madeAt(it) }
+    }
+    val namedBackups = remember(parsed) { parsed.values.filterNotNull() }
 
     // Ids, as SAF addresses files; the ones gone from the folder drop out.
     var selectedIds by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -129,6 +142,22 @@ fun BackupFilesScreen(
         val local = at.atZone(ZoneId.systemDefault())
         // As the restore sheet writes it: "Dec 2, 18:07", "12月2日 18:07".
         return context.getString(R.string.settings_backup_restore_details_time, dateLabel(local.toLocalDate()), timeFormatter.format(local))
+    }
+
+    val rowTitle: @Composable (StoredBackup) -> String = { file -> madeAt(file)?.let(::whenLabel) ?: file.name }
+    // "This device" or the other phone's model, then the size; only the size for one
+    // saved by Backup to file, whose name says neither.
+    val rowDetail: @Composable (StoredBackup) -> String = { file ->
+        val size = Formatter.formatShortFileSize(context, file.sizeBytes)
+        val label = parsed[file]?.let { name ->
+            when (val label = scheduledBackupLabel(name, namedBackups, autoBackup.deviceId.orEmpty())) {
+                ScheduledBackupLabel.ThisDevice -> stringResource(R.string.settings_backup_files_this_device)
+                is ScheduledBackupLabel.OtherDevice -> label.idPrefix
+                    ?.let { stringResource(R.string.settings_backup_files_model_id, label.model, it) }
+                    ?: label.model
+            }
+        }
+        label?.let { "$it · $size" } ?: size
     }
 
     val scrollState = rememberScrollState()
@@ -195,6 +224,13 @@ fun BackupFilesScreen(
         },
     ) { innerPadding ->
         AppContentContainer(modifier = Modifier.paddingBehindTopAppBar(innerPadding)) {
+            // A spinner until the folder has been read, as the Backup page.
+            if (rememberShownAtLeast(!autoBackup.isLoaded)) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    LoadingIndicator()
+                }
+                return@AppContentContainer
+            }
             Column(
                 modifier = Modifier
                     .verticalScroll(scrollState)
@@ -241,16 +277,8 @@ fun BackupFilesScreen(
                         selectedIds = selectedIds,
                         isSelecting = isSelecting,
                         isBusy = isBusy,
-                        rowTitle = { file -> whenLabel(parsed.getValue(file)!!.createdAt) },
-                        detail = { file ->
-                            val label = when (val label = scheduledBackupLabel(parsed.getValue(file)!!, automaticNames, autoBackup.deviceId.orEmpty())) {
-                                ScheduledBackupLabel.ThisDevice -> stringResource(R.string.settings_backup_files_this_device)
-                                is ScheduledBackupLabel.OtherDevice -> label.idPrefix
-                                    ?.let { stringResource(R.string.settings_backup_files_model_id, label.model, it) }
-                                    ?: label.model
-                            }
-                            "$label · ${Formatter.formatShortFileSize(context, file.sizeBytes)}"
-                        },
+                        rowTitle = rowTitle,
+                        detail = rowDetail,
                         onToggle = ::toggle,
                         onOpen = viewModel::openStoredBackup,
                     )
@@ -263,11 +291,8 @@ fun BackupFilesScreen(
                         selectedIds = selectedIds,
                         isSelecting = isSelecting,
                         isBusy = isBusy,
-                        // ponytail: the modified time; a provider that reports none shows the name.
-                        rowTitle = { file ->
-                            if (file.modifiedAtEpochMillis > 0) whenLabel(Instant.ofEpochMilli(file.modifiedAtEpochMillis)) else file.name
-                        },
-                        detail = { file -> Formatter.formatShortFileSize(context, file.sizeBytes) },
+                        rowTitle = rowTitle,
+                        detail = rowDetail,
                         onToggle = ::toggle,
                         onOpen = viewModel::openStoredBackup,
                     )
