@@ -47,6 +47,38 @@ class ScheduledBackupRulesTest {
         }
     }
 
+    @Test
+    fun every_retention_case_deletes_its_files() {
+        assertEquals(4, list("retention").size)
+        for (case in list("retention")) {
+            @Suppress("UNCHECKED_CAST")
+            val files = (case["files"] as List<String>).map { StoredBackup(id = it, name = it, sizeBytes = 1, modifiedAtEpochMillis = 0) }
+            val deleted = scheduledBackupsToDelete(
+                files = files,
+                deviceId = case["deviceId"] as String,
+                newFileId = case["newFile"] as String,
+                deleteAllOthers = case["deleteAllOthers"] as Boolean,
+            )
+            assertEquals(case["about"] as String, (case["deleted"] as List<*>).toSet(), deleted.map { it.name }.toSet())
+        }
+    }
+
+    @Test
+    fun every_catch_up_case_is_due_or_not() {
+        assertEquals(6, list("catchUp").size)
+        for (case in list("catchUp")) {
+            assertEquals(
+                case["about"] as String,
+                case["due"],
+                isCatchUpDue(
+                    enabled = case["enabled"] as Boolean,
+                    lastSuccessAt = (case["lastSuccessAt"] as String?)?.let(Instant::parse),
+                    now = Instant.parse(case["now"] as String),
+                ),
+            )
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun a_device_id_that_is_not_8_hex_characters_is_refused() {
         scheduledBackupFileName("SM-S948Q", "A3F9C2D1", Instant.EPOCH)

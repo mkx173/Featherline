@@ -27,6 +27,7 @@ import com.mkx.hrttracker.data.backup.PasskeyPrfUnsupportedException
 import com.mkx.hrttracker.data.backup.PasskeyNotFoundException
 import com.mkx.hrttracker.data.backup.PasskeyProviderUnavailableException
 import com.mkx.hrttracker.data.backup.PasskeySlots
+import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
 import com.mkx.hrttracker.data.backup.SecurityKeyException
 import com.mkx.hrttracker.data.backup.SecurityKeyNotLinkedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinBlockedException
@@ -94,6 +95,7 @@ class BackupSettingsViewModel @Inject constructor(
     private val recoveryKeyPasswordManager: RecoveryKeyPasswordManager,
     private val appLockSecurityManager: AppLockSecurityManager,
     private val backupDevice: BackupDevice,
+    private val scheduledBackupScheduler: ScheduledBackupScheduler,
     // Where a read or write the user gave up on runs to its end ([abandonableIo]).
     @param:AppScope private val appScope: CoroutineScope,
 ) : ViewModel() {
@@ -712,6 +714,14 @@ class BackupSettingsViewModel @Inject constructor(
                                 hasPasswordManagerRow = isPasswordManagerOffered.value && choice != SetupChoice.PASSWORD_MANAGER,
                             ),
                         )
+                    }
+                    try {
+                        scheduledBackupScheduler.onKeyReplaced()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // The key is in. Unqueued, the backup runs at the next app start or daily
+                        // run, but the old files stay until another Replace.
                     }
                 } else {
                     encryptionKey.update {

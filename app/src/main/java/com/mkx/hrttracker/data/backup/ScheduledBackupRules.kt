@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.data.backup
 
+import java.security.MessageDigest
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -58,6 +60,64 @@ internal fun fileNameModel(model: String?): String =
         .take(MAX_MODEL_LENGTH)
         .trimEnd('_')
         .ifEmpty { "device" }
+
+/**
+ * The files a run deletes once its new file [newFileId] is verified: this
+ * phone's ([deviceId]) scheduled backups beyond the newest [keep], the new one
+ * counted; with [deleteAllOthers] (a Replace since the last write), every one but
+ * the new. Never a manual export, never another phone's file.
+ */
+internal fun scheduledBackupsToDelete(
+    files: List<StoredBackup>,
+    deviceId: String,
+    newFileId: String,
+    deleteAllOthers: Boolean,
+    keep: Int = KEEP_SCHEDULED_BACKUPS,
+): List<StoredBackup> {
+    val olderOwn = files
+        .mapNotNull { file -> parseScheduledBackupName(file.name)?.takeIf { it.deviceId == deviceId }?.let { file to it } }
+        .filter { (file, _) -> file.id != newFileId }
+        .sortedWith(compareByDescending<Pair<StoredBackup, ScheduledBackupName>> { it.second.createdAt }.thenByDescending { it.first.name })
+        .map { it.first }
+    return if (deleteAllOthers) olderOwn else olderOwn.drop(keep - 1)
+}
+
+/**
+ * The app was opened and the last backup is over a day old, or none has
+ * finished: a phone that stops background work still gets one. A last backup
+ * dated after [now] (the clock went back) counts as due too.
+ */
+internal fun isCatchUpDue(enabled: Boolean, lastSuccessAt: Instant?, now: Instant): Boolean =
+    enabled && (lastSuccessAt == null || lastSuccessAt.isAfter(now) ||
+            Duration.between(lastSuccessAt, now) > CATCH_UP_AFTER)
+
+/**
+ * What a scheduled backup would hold, as hex SHA-256: the snapshot without its
+ * export time, then the keyring JSON, so a slot change or a Replace writes a new
+ * file though the data hasn't changed.
+ */
+internal fun scheduledBackupHash(snapshot: BackupSnapshot, keyringJson: String): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    digest.update(BackupSnapshotJsonCodec.encode(snapshot.copy(exportedAtEpochMillis = 0)).toByteArray(Charsets.UTF_8))
+    digest.update(keyringJson.toByteArray(Charsets.UTF_8))
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Nothing to write: the same backup as the last one, whose file is still in
+ * [listedIds] (one the user deleted is written again), and no Replace's old
+ * files to delete.
+ */
+internal fun isUnchanged(
+    hash: String,
+    lastHash: String?,
+    lastFileId: String?,
+    listedIds: Collection<String>,
+    deleteOldFiles: Boolean,
+): Boolean = !deleteOldFiles && hash == lastHash && lastFileId != null && lastFileId in listedIds
+
+internal const val KEEP_SCHEDULED_BACKUPS = 10
+private val CATCH_UP_AFTER: Duration = Duration.ofHours(24)
 
 private const val MAX_MODEL_LENGTH = 32
 private val OUTSIDE_FILE_NAME = Regex("[^A-Za-z0-9._+-]+")

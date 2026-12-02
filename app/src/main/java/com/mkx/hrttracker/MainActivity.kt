@@ -41,7 +41,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
+import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
 import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.repository.HomeInputSource
 import com.mkx.hrttracker.data.repository.JournalRepository
@@ -87,6 +89,8 @@ import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.util.rememberAppLanguageContext
 import com.mkx.hrttracker.widget.EXTRA_OPEN_MILESTONES
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.util.UUID
 import javax.inject.Inject
@@ -176,6 +180,9 @@ class MainActivity : AppCompatActivity() {
     // Retained with the editors' ViewModels that report to it, across a recreation.
     @Inject
     lateinit var unsavedChanges: UnsavedChangesState
+
+    @Inject
+    lateinit var scheduledBackupScheduler: ScheduledBackupScheduler
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val startupTimingEnabled =
@@ -498,6 +505,16 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         diagnosticsLogger.info(TAG, "main_activity_on_start")
         appLockViewModel.onForegrounded()
+        // A phone that stops background work still gets its backup when the app is opened.
+        lifecycleScope.launch {
+            try {
+                scheduledBackupScheduler.onAppStart()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                diagnosticsLogger.warning(TAG, "scheduled_backup_catch_up_failed", error)
+            }
+        }
     }
 
     override fun onResume() {

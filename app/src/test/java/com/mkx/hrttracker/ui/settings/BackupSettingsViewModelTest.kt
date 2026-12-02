@@ -33,6 +33,7 @@ import com.mkx.hrttracker.data.backup.PasskeyNotFoundException
 import com.mkx.hrttracker.data.backup.PasskeyProviderUnavailableException
 import com.mkx.hrttracker.data.backup.recoveryKeyId
 import com.mkx.hrttracker.data.backup.PasskeySlots
+import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
 import com.mkx.hrttracker.data.backup.SecurityKeyNotLinkedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinBlockedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinNotSetException
@@ -109,6 +110,7 @@ class BackupSettingsViewModelTest {
     private val recoveryKeyPasswordManager: RecoveryKeyPasswordManager = mockk()
     private val appLockSecurityManager: AppLockSecurityManager = mockk()
     private val backupDevice: BackupDevice = mockk()
+    private val scheduledBackupScheduler: ScheduledBackupScheduler = mockk(relaxed = true)
     private val preparedBackupExport = PreparedBackupExport(
         displayName = "featherline-backup.hrtbackup",
         tempFilePath = "/cache/prepared-backup.tmp",
@@ -2011,6 +2013,8 @@ class BackupSettingsViewModelTest {
             backupKeyStore.install(any(), fileRecoveryKey, fileKeyringJson)
         }
         assertArrayEquals(fileMk, installedMk)
+        // An adopted key didn't leak: this phone's older scheduled backups age out instead.
+        coVerify(exactly = 0) { scheduledBackupScheduler.onKeyReplaced() }
         assertArrayEquals(ByteArray(32), heldMk)
         assertNull(viewModel.restoreMasterKey)
         assertNull(viewModel.restoredKey)
@@ -2550,6 +2554,11 @@ class BackupSettingsViewModelTest {
         assertNull(viewModel.uiState.value.encryptionKey.setupDone)
 
         coVerify(exactly = 1) { backupKeyStore.install(any(), setup.recoveryKey, any()) }
+        // Scheduled backups delete this phone's files under the old key after the next one.
+        coVerifyOrder {
+            backupKeyStore.install(any(), setup.recoveryKey, any())
+            scheduledBackupScheduler.onKeyReplaced()
+        }
         assertArrayEquals(mk, installedMk)
         val keyring = keyringCrypto.decode(installedKeyring)
         assertEquals(keyringCrypto.mkCheck(mk), keyring.mkCheck)
@@ -3699,6 +3708,7 @@ class BackupSettingsViewModelTest {
             recoveryKeyPasswordManager = recoveryKeyPasswordManager,
             appLockSecurityManager = appLockSecurityManager,
             backupDevice = backupDevice,
+            scheduledBackupScheduler = scheduledBackupScheduler,
             appScope = appScope,
         )
     }

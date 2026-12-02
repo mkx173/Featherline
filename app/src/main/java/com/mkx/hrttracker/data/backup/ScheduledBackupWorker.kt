@@ -1,0 +1,257 @@
+package com.mkx.hrttracker.data.backup
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.mkx.hrttracker.util.AppDiagnosticsLogger
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Daily and Back up now, through WorkManager. On iOS a BGTaskScheduler refresh task. */
+class ScheduledBackupWorker(
+    appContext: Context,
+    workerParams: WorkerParameters,
+) : CoroutineWorker(appContext, workerParams) {
+
+    override suspend fun doWork(): Result {
+        val entryPoint = EntryPointAccessors.fromApplication(applicationContext, ScheduledBackupEntryPoint::class.java)
+        val keyStore = entryPoint.backupKeyStore()
+        val restoreService = entryPoint.backupRestoreService()
+        val outcome = runScheduledBackup(
+            store = entryPoint.scheduledBackupStore(),
+            storageFor = { FolderBackupStorage(applicationContext, Uri.parse(it)) },
+            readKey = {
+                keyStore.masterKey()?.let { mk ->
+                    keyStore.keyringJson()?.let { BackupKeyMaterial(mk, it) } ?: run { mk.fill(0); null }
+                }
+            },
+            buildSnapshot = { entryPoint.backupExportService().buildSnapshot(it) },
+            validateSnapshotJson = { restoreService.validateSnapshotJson(it) },
+            backupCrypto = entryPoint.backupCrypto(),
+            keyringCrypto = entryPoint.keyringCrypto(),
+            deviceId = entryPoint.backupDevice().id(),
+            model = Build.MODEL,
+            now = Instant.now(),
+        )
+        return when (outcome) {
+            ScheduledBackupOutcome.SUCCESS -> Result.success()
+            ScheduledBackupOutcome.RETRY -> Result.retry()
+            ScheduledBackupOutcome.FAILURE -> Result.failure()
+        }
+    }
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface ScheduledBackupEntryPoint {
+    fun scheduledBackupStore(): ScheduledBackupStore
+    fun backupKeyStore(): BackupKeyStore
+    fun backupExportService(): BackupExportService
+    fun backupRestoreService(): BackupRestoreService
+    fun backupCrypto(): BackupCrypto
+    fun keyringCrypto(): KeyringCrypto
+    fun backupDevice(): BackupDevice
+}
+
+/** Queues scheduled backups. The rules for when are in ScheduledBackupRules.kt. */
+@Singleton
+class ScheduledBackupScheduler @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val store: ScheduledBackupStore,
+) {
+    private val workManager get() = WorkManager.getInstance(context)
+
+    /**
+     * On every app start: the daily work again (kept if queued), and a backup now
+     * when the last is over a day old, since some phone makers stop background
+     * work for apps the user hasn't exempted.
+     */
+    suspend fun onAppStart(now: Instant = Instant.now()) {
+        val state = store.current()
+        if (!state.isOn) return
+        queueDaily()
+        if (isCatchUpDue(state.isOn, state.lastSuccessAt, now)) queueNow(ExistingWorkPolicy.KEEP)
+    }
+
+    /** A Replace installed a new key: the first backup under it deletes this phone's older ones. */
+    suspend fun onKeyReplaced() {
+        if (!store.current().isOn) return
+        store.setDeleteOldFiles(true)
+        // REPLACE: a run still under the old key is cancelled.
+        queueNow(ExistingWorkPolicy.REPLACE)
+    }
+
+    fun queueDaily() {
+        val request = PeriodicWorkRequestBuilder<ScheduledBackupWorker>(24, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).setRequiresStorageNotLow(true).build())
+            .build()
+        workManager.enqueueUniquePeriodicWork(DAILY_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    fun queueNow(policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE) {
+        workManager.enqueueUniqueWork(NOW_WORK, policy, OneTimeWorkRequestBuilder<ScheduledBackupWorker>().build())
+    }
+
+    fun cancel() {
+        workManager.cancelUniqueWork(DAILY_WORK)
+        workManager.cancelUniqueWork(NOW_WORK)
+    }
+
+    private companion object {
+        const val DAILY_WORK = "scheduled-backup-daily"
+        const val NOW_WORK = "scheduled-backup-now"
+    }
+}
+
+internal enum class ScheduledBackupOutcome { SUCCESS, RETRY, FAILURE }
+
+/** The backup master key and its keyring; the run zeroes [mk]. */
+internal class BackupKeyMaterial(val mk: ByteArray, val keyringJson: String)
+
+// The two unique works can run at once; one run at a time in the process.
+private val runMutex = Mutex()
+
+/**
+ * One scheduled backup: build the snapshot, skip it when nothing changed since
+ * the last file, else write it, read it back, decrypt and validate it, record
+ * it, then delete this phone's files past the newest [KEEP_SCHEDULED_BACKUPS].
+ * No failure deletes a file that existed before the run; a new file that fails
+ * its check is deleted.
+ */
+internal suspend fun runScheduledBackup(
+    store: ScheduledBackupStore,
+    storageFor: (folderUri: String) -> BackupStorage,
+    readKey: suspend () -> BackupKeyMaterial?,
+    buildSnapshot: suspend (Instant) -> BackupSnapshot,
+    validateSnapshotJson: (String) -> Unit,
+    backupCrypto: BackupCrypto,
+    keyringCrypto: KeyringCrypto,
+    deviceId: String,
+    model: String?,
+    now: Instant,
+    diagnosticsLogger: AppDiagnosticsLogger = AppDiagnosticsLogger(),
+): ScheduledBackupOutcome = runMutex.withLock {
+    val state = store.current()
+    val folderUri = state.folderUri ?: return@withLock ScheduledBackupOutcome.SUCCESS
+    val key = try {
+        readKey()
+    } catch (error: BackupKeyUnreadableException) {
+        diagnosticsLogger.warning(TAG, "scheduled_backup_key_lost", error)
+        null
+    } catch (error: BackupKeyReadFailedException) {
+        // A Keystore that is down for now: the key isn't lost.
+        diagnosticsLogger.warning(TAG, "scheduled_backup_key_read_failed", error)
+        return@withLock ScheduledBackupOutcome.RETRY
+    }
+    if (key == null) {
+        store.setError(ScheduledBackupError.KEY)
+        return@withLock ScheduledBackupOutcome.FAILURE
+    }
+    try {
+        val storage = storageFor(folderUri)
+        val snapshot = buildSnapshot(now)
+        val hash = scheduledBackupHash(snapshot, key.keyringJson)
+        val listed = folder { storage.list() }
+        if (isUnchanged(hash, state.lastHash, state.lastFileId, listed.map { it.id }, state.deleteOldFiles)) {
+            store.recordUnchanged(now)
+            return@withLock ScheduledBackupOutcome.SUCCESS
+        }
+        val payload = try {
+            encryptBackupSnapshot(snapshot, key.mk, key.keyringJson, backupCrypto, keyringCrypto)
+        } catch (error: IllegalArgumentException) {
+            // A Replace came between the two key reads; the next run reads them again.
+            diagnosticsLogger.warning(TAG, "scheduled_backup_keyring_mismatch", error)
+            return@withLock ScheduledBackupOutcome.RETRY
+        }
+        val stored = try {
+            folder { storage.put(scheduledBackupFileName(model, deviceId, now), payload) }
+        } finally {
+            payload.fill(0)
+        }
+        // The snapshot is built from several reads, not one transaction: a write in
+        // between can make a file that decrypts but won't restore.
+        val verifyError = try {
+            val plaintext = backupCrypto.decryptWithKey(folder { storage.get(stored) }, key.mk)
+            try {
+                validateSnapshotJson(plaintext.toString(Charsets.UTF_8))
+            } finally {
+                plaintext.fill(0)
+            }
+            null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            error
+        }
+        if (verifyError != null) {
+            runCatching { storage.delete(stored) }
+            if (verifyError is FolderUnreachableException) throw verifyError
+            diagnosticsLogger.warning(TAG, "scheduled_backup_verify_failed", verifyError)
+            return@withLock ScheduledBackupOutcome.RETRY
+        }
+        store.recordBackup(hash, stored.id, now)
+        var prunedAll = true
+        for (file in scheduledBackupsToDelete(listed + stored, deviceId, stored.id, state.deleteOldFiles)) {
+            try {
+                folder { storage.delete(file) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // The new backup is saved; the next run tries again.
+                prunedAll = false
+                diagnosticsLogger.warning(TAG, "scheduled_backup_prune_failed", error)
+            }
+        }
+        // ponytail: a Replace during this run sets the flag again after this read; its
+        // own run (queued with REPLACE) deletes what this one left.
+        if (state.deleteOldFiles && prunedAll) store.setDeleteOldFiles(false)
+        diagnosticsLogger.info(TAG, "scheduled_backup_written bytes=${stored.sizeBytes}")
+        ScheduledBackupOutcome.SUCCESS
+    } catch (error: FolderUnreachableException) {
+        diagnosticsLogger.warning(TAG, "scheduled_backup_folder_unreachable", error.cause)
+        store.setError(ScheduledBackupError.FOLDER)
+        ScheduledBackupOutcome.FAILURE
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        diagnosticsLogger.warning(TAG, "scheduled_backup_failed", error)
+        ScheduledBackupOutcome.RETRY
+    } finally {
+        key.mk.fill(0)
+    }
+}
+
+private class FolderUnreachableException(cause: Exception) : IOException(cause)
+
+// What a revoked grant, a deleted folder or a removed card throws from SAF.
+private inline fun <T> folder(block: () -> T): T = try {
+    block()
+} catch (error: SecurityException) {
+    throw FolderUnreachableException(error)
+} catch (error: FileNotFoundException) {
+    throw FolderUnreachableException(error)
+} catch (error: IllegalArgumentException) {
+    throw FolderUnreachableException(error)
+}
+
+private const val TAG = "ScheduledBackup"

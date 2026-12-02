@@ -1,0 +1,119 @@
+package com.mkx.hrttracker.data.backup
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import java.time.Instant
+import javax.inject.Inject
+import javax.inject.Singleton
+
+// Kept out of Auto Backup and device transfer (backup_rules.xml,
+// data_extraction_rules.xml): another phone must not take this one's folder grant.
+private val Context.scheduledBackupDataStore by preferencesDataStore(
+    name = "scheduled_backup",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
+
+/** Why scheduled backups stopped, until one succeeds. */
+enum class ScheduledBackupError {
+    /** The folder can't be reached: grant revoked, folder deleted, card removed. */
+    FOLDER,
+
+    /** No backup key, or one lost for good: set up encrypted backups again. */
+    KEY,
+}
+
+data class ScheduledBackupState(
+    /** The picked folder's tree URI; null when scheduled backups are off. */
+    val folderUri: String? = null,
+    val lastHash: String? = null,
+    val lastFileId: String? = null,
+    val lastSuccessAt: Instant? = null,
+    val error: ScheduledBackupError? = null,
+    /** A Replace since the last write: the next verified write deletes this phone's older files. */
+    val deleteOldFiles: Boolean = false,
+) {
+    val isOn: Boolean get() = folderUri != null
+}
+
+@Singleton
+class ScheduledBackupStore internal constructor(
+    private val dataStore: DataStore<Preferences>,
+) {
+    @Inject
+    constructor(@ApplicationContext context: Context) : this(context.scheduledBackupDataStore)
+
+    val state: Flow<ScheduledBackupState> = dataStore.data.map { preferences ->
+        ScheduledBackupState(
+            folderUri = preferences[folderUriKey],
+            lastHash = preferences[lastHashKey],
+            lastFileId = preferences[lastFileIdKey],
+            lastSuccessAt = preferences[lastSuccessAtKey]?.let(Instant::ofEpochMilli),
+            error = preferences[errorKey]?.let { name -> ScheduledBackupError.entries.firstOrNull { it.name == name } },
+            deleteOldFiles = preferences[deleteOldFilesKey] == true,
+        )
+    }
+
+    suspend fun current(): ScheduledBackupState = state.first()
+
+    /**
+     * Turns scheduled backups on in [folderUri], or off with null. Either way the
+     * next backup is written in full, and an earlier error is cleared.
+     */
+    suspend fun setFolder(folderUri: String?) {
+        dataStore.edit { preferences ->
+            if (folderUri == null) preferences.remove(folderUriKey) else preferences[folderUriKey] = folderUri
+            preferences.remove(lastHashKey)
+            preferences.remove(lastFileIdKey)
+            preferences.remove(errorKey)
+        }
+    }
+
+    /** A verified write of [fileId], holding [hash]. */
+    suspend fun recordBackup(hash: String, fileId: String, at: Instant) {
+        dataStore.edit { preferences ->
+            preferences[lastHashKey] = hash
+            preferences[lastFileIdKey] = fileId
+            preferences.recordSuccess(at)
+        }
+    }
+
+    /** Nothing changed since the last file, which is still there. */
+    suspend fun recordUnchanged(at: Instant) {
+        dataStore.edit { it.recordSuccess(at) }
+    }
+
+    suspend fun setError(error: ScheduledBackupError) {
+        dataStore.edit { it[errorKey] = error.name }
+    }
+
+    suspend fun setDeleteOldFiles(deleteOldFiles: Boolean) {
+        dataStore.edit { it[deleteOldFilesKey] = deleteOldFiles }
+    }
+
+    private fun MutablePreferences.recordSuccess(at: Instant) {
+        this[lastSuccessAtKey] = at.toEpochMilli()
+        remove(errorKey)
+    }
+
+    private companion object {
+        val folderUriKey = stringPreferencesKey("folder_uri")
+        val lastHashKey = stringPreferencesKey("last_hash")
+        val lastFileIdKey = stringPreferencesKey("last_file_id")
+        val lastSuccessAtKey = longPreferencesKey("last_success_at")
+        val errorKey = stringPreferencesKey("error")
+        val deleteOldFilesKey = booleanPreferencesKey("delete_old_files")
+    }
+}

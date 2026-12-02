@@ -1,46 +1,276 @@
 {
-  "about": "Scheduled backup rules as data, shared by the Android and iOS apps. fileName: model, deviceId and createdAt give name. parse: name gives parsed, or null for a file that isn't a scheduled backup.",
+  "about": "Scheduled backup rules as data, shared by the Android and iOS apps. fileName: model, deviceId and createdAt give name. parse: name gives parsed, or null for a file that isn't a scheduled backup. retention: of files (by name), the ones a run that just wrote newFile deletes. catchUp: whether opening the app runs a backup.",
   "fileName": [
-    { "model": "SM-S948Q", "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup" },
-    { "model": "Pixel 9 Pro", "deviceId": "0000beef", "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-Pixel_9_Pro-0000beef-2026-10-26_03-00-12Z.hrtbackup" },
-    { "model": "Redmi Note 13 Pro+", "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-Redmi_Note_13_Pro+-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup" },
-    { "model": "A/B (5G)", "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-A_B_5G-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup" },
-    { "model": "Galaxy™ S24", "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-Galaxy_S24-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup" },
-    { "model": "26048RP6AC", "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-26048RP6AC-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup" },
-    { "model": "  ", "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-device-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup" },
-    { "model": null, "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-device-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup" },
-    { "model": "中文型号", "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-device-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup" },
-    { "model": "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup" },
-    { "model": "abcdefghijklmnopqrstuvwxyz01234 6789", "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-abcdefghijklmnopqrstuvwxyz01234-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup" },
-    { "model": "SM-S948Q", "deviceId": "a3f9c2d1", "createdAt": "2026-03-08T10:30:59.999Z",
-      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-03-08_10-30-59Z.hrtbackup" }
+    {
+      "model": "SM-S948Q",
+      "deviceId": "a3f9c2d1",
+      "createdAt": "2026-10-26T03:00:12Z",
+      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+    },
+    {
+      "model": "Pixel 9 Pro",
+      "deviceId": "0000beef",
+      "createdAt": "2026-10-26T03:00:12Z",
+      "name": "featherline-auto-Pixel_9_Pro-0000beef-2026-10-26_03-00-12Z.hrtbackup"
+    },
+    {
+      "model": "Redmi Note 13 Pro+",
+      "deviceId": "a3f9c2d1",
+      "createdAt": "2026-10-26T03:00:12Z",
+      "name": "featherline-auto-Redmi_Note_13_Pro+-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+    },
+    {
+      "model": "A/B (5G)",
+      "deviceId": "a3f9c2d1",
+      "createdAt": "2026-10-26T03:00:12Z",
+      "name": "featherline-auto-A_B_5G-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+    },
+    {
+      "model": "Galaxy™ S24",
+      "deviceId": "a3f9c2d1",
+      "createdAt": "2026-10-26T03:00:12Z",
+      "name": "featherline-auto-Galaxy_S24-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+    },
+    {
+      "model": "26048RP6AC",
+      "deviceId": "a3f9c2d1",
+      "createdAt": "2026-10-26T03:00:12Z",
+      "name": "featherline-auto-26048RP6AC-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+    },
+    {
+      "model": "  ",
+      "deviceId": "a3f9c2d1",
+      "createdAt": "2026-10-26T03:00:12Z",
+      "name": "featherline-auto-device-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+    },
+    {
+      "model": null,
+      "deviceId": "a3f9c2d1",
+      "createdAt": "2026-10-26T03:00:12Z",
+      "name": "featherline-auto-device-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+    },
+    {
+      "model": "中文型号",
+      "deviceId": "a3f9c2d1",
+      "createdAt": "2026-10-26T03:00:12Z",
+      "name": "featherline-auto-device-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+    },
+    {
+      "model": "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+      "deviceId": "a3f9c2d1",
+      "createdAt": "2026-10-26T03:00:12Z",
+      "name": "featherline-auto-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+    },
+    {
+      "model": "abcdefghijklmnopqrstuvwxyz01234 6789",
+      "deviceId": "a3f9c2d1",
+      "createdAt": "2026-10-26T03:00:12Z",
+      "name": "featherline-auto-abcdefghijklmnopqrstuvwxyz01234-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+    },
+    {
+      "model": "SM-S948Q",
+      "deviceId": "a3f9c2d1",
+      "createdAt": "2026-03-08T10:30:59.999Z",
+      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-03-08_10-30-59Z.hrtbackup"
+    }
   ],
   "parse": [
-    { "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup",
-      "parsed": { "model": "SM-S948Q", "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z" } },
-    { "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z (1).hrtbackup",
-      "parsed": { "model": "SM-S948Q", "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z" } },
-    { "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z (12).hrtbackup",
-      "parsed": { "model": "SM-S948Q", "deviceId": "a3f9c2d1", "createdAt": "2026-10-26T03:00:12Z" } },
-    { "name": "featherline-auto-SM-a3f9c2d1-b4e5f6a7-2026-10-26_03-00-12Z.hrtbackup",
-      "parsed": { "model": "SM-a3f9c2d1", "deviceId": "b4e5f6a7", "createdAt": "2026-10-26T03:00:12Z" } },
-    { "name": "featherline-backup-2026-04-26_12-04-05.hrtbackup", "parsed": null },
-    { "name": "featherline-auto-SM-S948Q-A3F9C2D1-2026-10-26_03-00-12Z.hrtbackup", "parsed": null },
-    { "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12.hrtbackup", "parsed": null },
-    { "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-02-30_03-00-12Z.hrtbackup", "parsed": null },
-    { "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_24-00-00Z.hrtbackup", "parsed": null },
-    { "name": "featherline-auto--a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup", "parsed": null },
-    { "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup.tmp", "parsed": null }
+    {
+      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup",
+      "parsed": {
+        "model": "SM-S948Q",
+        "deviceId": "a3f9c2d1",
+        "createdAt": "2026-10-26T03:00:12Z"
+      }
+    },
+    {
+      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z (1).hrtbackup",
+      "parsed": {
+        "model": "SM-S948Q",
+        "deviceId": "a3f9c2d1",
+        "createdAt": "2026-10-26T03:00:12Z"
+      }
+    },
+    {
+      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z (12).hrtbackup",
+      "parsed": {
+        "model": "SM-S948Q",
+        "deviceId": "a3f9c2d1",
+        "createdAt": "2026-10-26T03:00:12Z"
+      }
+    },
+    {
+      "name": "featherline-auto-SM-a3f9c2d1-b4e5f6a7-2026-10-26_03-00-12Z.hrtbackup",
+      "parsed": {
+        "model": "SM-a3f9c2d1",
+        "deviceId": "b4e5f6a7",
+        "createdAt": "2026-10-26T03:00:12Z"
+      }
+    },
+    {
+      "name": "featherline-backup-2026-04-26_12-04-05.hrtbackup",
+      "parsed": null
+    },
+    {
+      "name": "featherline-auto-SM-S948Q-A3F9C2D1-2026-10-26_03-00-12Z.hrtbackup",
+      "parsed": null
+    },
+    {
+      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12.hrtbackup",
+      "parsed": null
+    },
+    {
+      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-02-30_03-00-12Z.hrtbackup",
+      "parsed": null
+    },
+    {
+      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_24-00-00Z.hrtbackup",
+      "parsed": null
+    },
+    {
+      "name": "featherline-auto--a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup",
+      "parsed": null
+    },
+    {
+      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup.tmp",
+      "parsed": null
+    }
+  ],
+  "retention": [
+    {
+      "about": "12 of this phone's (the new one included), 3 of another phone's, 2 saved by hand: this phone keeps its newest 10",
+      "deviceId": "a3f9c2d1",
+      "newFile": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+      "deleteAllOthers": false,
+      "files": [
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-15_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-16_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-17_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-18_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-19_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-20_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-21_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-22_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-23_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-24_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-25_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-20_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-21_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-22_03-00-00Z.hrtbackup",
+        "featherline-backup-2026-10-01_09-15-00.hrtbackup",
+        "featherline-backup-2026-10-02_21-40-00.hrtbackup"
+      ],
+      "deleted": [
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-15_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-16_03-00-00Z.hrtbackup"
+      ]
+    },
+    {
+      "about": "after a Replace: every file of this phone but the new one; nothing else",
+      "deviceId": "a3f9c2d1",
+      "newFile": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+      "deleteAllOthers": true,
+      "files": [
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-23_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-24_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-25_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-20_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-21_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-22_03-00-00Z.hrtbackup",
+        "featherline-backup-2026-10-01_09-15-00.hrtbackup",
+        "featherline-backup-2026-10-02_21-40-00.hrtbackup"
+      ],
+      "deleted": [
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-23_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-24_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-25_03-00-00Z.hrtbackup"
+      ]
+    },
+    {
+      "about": "a provider's ' (1)' copy and another model name with this phone's id are this phone's too, and the oldest go first",
+      "deviceId": "a3f9c2d1",
+      "newFile": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+      "deleteAllOthers": false,
+      "files": [
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-18_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-19_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-20_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-21_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-22_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-23_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-24_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-25_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-14_03-00-00Z (1).hrtbackup",
+        "featherline-auto-Old_Model-a3f9c2d1-2026-10-13_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-20_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-21_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-22_03-00-00Z.hrtbackup"
+      ],
+      "deleted": [
+        "featherline-auto-Old_Model-a3f9c2d1-2026-10-13_03-00-00Z.hrtbackup"
+      ]
+    },
+    {
+      "about": "fewer than 10: nothing",
+      "deviceId": "a3f9c2d1",
+      "newFile": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+      "deleteAllOthers": false,
+      "files": [
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-24_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-25_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-20_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-21_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-22_03-00-00Z.hrtbackup"
+      ],
+      "deleted": []
+    }
+  ],
+  "catchUp": [
+    {
+      "about": "over a day",
+      "enabled": true,
+      "lastSuccessAt": "2026-10-26T03:00:00Z",
+      "now": "2026-10-27T04:00:00Z",
+      "due": true
+    },
+    {
+      "about": "under a day",
+      "enabled": true,
+      "lastSuccessAt": "2026-10-26T03:00:00Z",
+      "now": "2026-10-27T02:00:00Z",
+      "due": false
+    },
+    {
+      "about": "exactly a day",
+      "enabled": true,
+      "lastSuccessAt": "2026-10-26T03:00:00Z",
+      "now": "2026-10-27T03:00:00Z",
+      "due": false
+    },
+    {
+      "about": "never succeeded",
+      "enabled": true,
+      "lastSuccessAt": null,
+      "now": "2026-10-27T03:00:00Z",
+      "due": true
+    },
+    {
+      "about": "clock set back before the last backup",
+      "enabled": true,
+      "lastSuccessAt": "2026-10-26T03:00:00Z",
+      "now": "2026-10-25T03:00:00Z",
+      "due": true
+    },
+    {
+      "about": "scheduled backups off",
+      "enabled": false,
+      "lastSuccessAt": "2026-10-20T03:00:00Z",
+      "now": "2026-10-27T03:00:00Z",
+      "due": false
+    }
   ]
 }
