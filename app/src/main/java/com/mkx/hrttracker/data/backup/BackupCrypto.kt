@@ -739,3 +739,27 @@ private fun CharArray.toUtf8ByteArray(): ByteArray {
         }
     }
 }
+
+/**
+ * [snapshot] as a container v4 file under the backup master key [mk], with
+ * [keyringJson] embedded. The caller reads the key and the keyring apart, and a
+ * Replace may come between: a keyring that isn't [mk]'s is refused, since that
+ * file would open with nothing. Manual export and the scheduled backup share it.
+ */
+internal fun encryptBackupSnapshot(
+    snapshot: BackupSnapshot,
+    mk: ByteArray,
+    keyringJson: String,
+    backupCrypto: BackupCrypto,
+    keyringCrypto: KeyringCrypto,
+): ByteArray {
+    require(keyringCrypto.mkCheckMatches(mk, keyringCrypto.decode(keyringJson))) {
+        "The keyring does not belong to this master key."
+    }
+    val json = BackupSnapshotJsonCodec.encode(snapshot).toByteArray(Charsets.UTF_8)
+    return try {
+        backupCrypto.encryptWithKey(json, mk, keyringJson)
+    } finally {
+        json.fill(0)
+    }
+}

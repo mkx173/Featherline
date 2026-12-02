@@ -273,14 +273,20 @@ class BackupRestoreService @Inject constructor(
         )
     }
 
-    private suspend fun restoreSnapshotJson(json: String): BackupRestoreOutcome {
+    /**
+     * Decodes [json] and validates it as a restore would, writing nothing. Throws
+     * [NewerBackupVersionException], [IllegalArgumentException] for a snapshot this app
+     * refuses, or [IOException] for one it can't decode. Restore and the scheduled
+     * backup's verify step share it.
+     */
+    internal fun validateSnapshotJson(json: String): ValidatedBackupSnapshot {
         // The snapshot decode + structural validation below throws
         // IllegalArgumentException (via require) for anything it considers
         // malformed; the UI maps every such failure to the generic
         // "incompatible backup" toast, hiding which specific invariant
         // tripped. Log the exact reason so a successfully-exported file that
         // is still rejected can be traced to its failing require().
-        val validatedSnapshot = try {
+        return try {
             val snapshotVersion = BackupSnapshotJsonCodec.peekSnapshotVersion(json)
                 ?: throw IOException("Unable to decode the selected backup file.")
             diagnosticsLogger.info(
@@ -310,6 +316,10 @@ class BackupRestoreService @Inject constructor(
         } catch (error: OutOfMemoryError) {
             throw tooLargeForTheHeap("restore_backup_decode", error)
         }
+    }
+
+    private suspend fun restoreSnapshotJson(json: String): BackupRestoreOutcome {
+        val validatedSnapshot = validateSnapshotJson(json)
 
         // Reminders on screen stay for rescheduleAll below to reconcile with the
         // restored data: one still due stays, the rest go or are refreshed.
