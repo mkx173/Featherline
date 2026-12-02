@@ -21,6 +21,7 @@ import com.journeyapps.barcodescanner.CaptureActivity
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
 import com.journeyapps.barcodescanner.ViewfinderView
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.util.withAppLanguage
 import kotlin.math.roundToInt
 
 /**
@@ -31,6 +32,12 @@ import kotlin.math.roundToInt
  * denial return no result; a camera that won't open returns [EXTRA_CAMERA_FAILED].
  */
 class RecoveryKeyScanActivity : CaptureActivity() {
+    // zxing's activity isn't an AppCompat one, so below Android 13 the language
+    // chosen in the app doesn't reach it by itself.
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.withAppLanguage())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         // Holo's theme leaves the bars' backgrounds to the system, which paints the
