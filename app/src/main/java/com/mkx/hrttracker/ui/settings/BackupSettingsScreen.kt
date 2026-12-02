@@ -87,6 +87,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
+import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.internalDocumentsUri
 import com.mkx.hrttracker.data.backup.isScheduledBackupStale
 import com.mkx.hrttracker.ui.components.AppContentContainer
@@ -279,7 +280,7 @@ fun BackupSettingsScreen(
     val securityKeyStatus by viewModel.securityKeyStatus.collectAsStateWithLifecycle()
     val autoBackup by viewModel.autoBackup.collectAsStateWithLifecycle()
     val autoBackupFolderLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
+        contract = OpenBackupFolder()
     ) { folderUri ->
         // Cancelled: the switch stays off.
         viewModel.onAutoBackupFolderChosen(folderUri)

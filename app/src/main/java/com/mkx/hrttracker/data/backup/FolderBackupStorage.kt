@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import androidx.activity.result.contract.ActivityResultContracts
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,6 +34,21 @@ internal fun isInternalStorageTree(treeUri: String): Boolean {
 
 /** Where the folder picker opens: Documents on internal storage. */
 fun internalDocumentsUri(): Uri = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:Documents")
+
+/**
+ * The folder picker, showing internal storage. Android 8 and 9 hide it until
+ * "Show internal storage" is turned on in the picker's menu, and open on Recent
+ * whatever the initial folder; SHOW_ADVANCED, which the system's own apps pass,
+ * lists it.
+ */
+class OpenBackupFolder : ActivityResultContracts.OpenDocumentTree() {
+    override fun createIntent(context: Context, input: Uri?): Intent =
+        super.createIntent(context, input).putExtra(EXTRA_SHOW_ADVANCED, true)
+
+    private companion object {
+        const val EXTRA_SHOW_ADVANCED = "android.content.extra.SHOW_ADVANCED"
+    }
+}
 
 /**
  * The folder scheduled backups go to, as Android holds it: a tree URI with a

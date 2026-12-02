@@ -3,7 +3,6 @@ package com.mkx.hrttracker.ui.settings
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -51,6 +50,7 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.ScheduledBackupLabel
 import com.mkx.hrttracker.data.backup.StoredBackup
+import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.internalDocumentsUri
 import com.mkx.hrttracker.data.backup.parseScheduledBackupName
 import com.mkx.hrttracker.data.backup.scheduledBackupLabel
@@ -88,7 +88,7 @@ fun BackupFilesScreen(
     val autoBackup by viewModel.autoBackup.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val latestContext by rememberUpdatedState(context)
-    val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folderUri ->
+    val folderLauncher = rememberLauncherForActivityResult(OpenBackupFolder()) { folderUri ->
         viewModel.onAutoBackupFolderChosen(folderUri)
     }
     LifecycleResumeEffect(viewModel) {
