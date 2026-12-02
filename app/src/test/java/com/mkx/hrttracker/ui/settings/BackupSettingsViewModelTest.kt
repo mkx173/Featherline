@@ -36,6 +36,8 @@ import com.mkx.hrttracker.data.backup.PasskeyProviderUnavailableException
 import com.mkx.hrttracker.data.backup.recoveryKeyId
 import com.mkx.hrttracker.data.backup.PasskeySlots
 import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
+import java.util.UUID
+import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import io.mockk.verify
 import kotlinx.coroutines.flow.flowOf
 import com.mkx.hrttracker.data.backup.StoredBackup
@@ -161,7 +163,7 @@ class BackupSettingsViewModelTest {
         coEvery { scheduledBackupStore.setError(any()) } answers {
             scheduledBackupState.value = scheduledBackupState.value.copy(error = firstArg())
         }
-        every { scheduledBackupScheduler.isNowRunning } returns flowOf(false)
+        every { scheduledBackupScheduler.runStatus(any()) } returns flowOf(null)
         every { backupFolders.storage(any()) } returns folderStorage
         coEvery { backupFolders.displayName(any()) } returns "Featherline"
         coEvery { folderStorage.list() } returns emptyList()
@@ -197,6 +199,33 @@ class BackupSettingsViewModelTest {
         assertEquals("Featherline", state.folderName)
         assertEquals(emptyList<StoredBackup>(), state.files)
         assertEquals(THIS_DEVICE_ID, state.deviceId)
+    }
+
+    @Test
+    fun backUpNow_followsItsOwnRun_untilThePageIsLeft() = runTest {
+        val runId = UUID.randomUUID()
+        val run = MutableStateFlow<BackUpNowStatus?>(BackUpNowStatus.RUNNING)
+        every { scheduledBackupScheduler.backUpNow() } returns runId
+        every { scheduledBackupScheduler.runStatus(runId) } returns run
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        assertNull(viewModel.backUpNowStatus.value)
+
+        viewModel.backUpNow()
+        advanceUntilIdle()
+        assertEquals(BackUpNowStatus.RUNNING, viewModel.backUpNowStatus.value)
+        // A second tap while it runs starts nothing.
+        viewModel.backUpNow()
+        advanceUntilIdle()
+        verify(exactly = 1) { scheduledBackupScheduler.backUpNow() }
+
+        run.value = BackUpNowStatus.UNCHANGED
+        advanceUntilIdle()
+        assertEquals(BackUpNowStatus.UNCHANGED, viewModel.backUpNowStatus.value)
+
+        viewModel.clearBackUpNowStatus()
+        advanceUntilIdle()
+        assertNull(viewModel.backUpNowStatus.value)
     }
 
     @Test

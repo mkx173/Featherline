@@ -11,6 +11,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.BackupDecryptionException
 import com.mkx.hrttracker.data.backup.abandonableIo
 import com.mkx.hrttracker.data.backup.BackupDevice
@@ -76,6 +77,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.security.SecureRandom
 import java.time.Instant
+import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +94,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
@@ -274,10 +278,9 @@ class BackupSettingsViewModel @Inject constructor(
     val autoBackup: StateFlow<AutoBackupUiState> = combine(
         scheduledBackupStore.state,
         autoBackupFolder.onStart { emit(null) },
-        scheduledBackupScheduler.isNowRunning.onStart { emit(false) },
         autoBackupMessage,
         isDeletingBackups,
-    ) { state, folder, isRunning, messageRes, isDeleting ->
+    ) { state, folder, messageRes, isDeleting ->
         AutoBackupUiState(
             isOn = state.isOn,
             folderName = folder?.name,
@@ -285,7 +288,6 @@ class BackupSettingsViewModel @Inject constructor(
             onSince = state.onSince,
             // A folder the page can't list says so before a backup has tried it.
             error = state.error ?: ScheduledBackupError.FOLDER.takeIf { state.isOn && folder?.isUnreachable == true },
-            isRunning = isRunning,
             files = folder?.files,
             deviceId = folder?.deviceId,
             isDeleting = isDeleting,
@@ -341,7 +343,7 @@ class BackupSettingsViewModel @Inject constructor(
             scheduledBackupStore.setFolder(uri)
             if (oldUri != null && oldUri != uri) backupFolders.releaseGrant(oldUri)
             scheduledBackupScheduler.queueDaily()
-            scheduledBackupScheduler.queueNow()
+            backUpNowRunId.value = scheduledBackupScheduler.queueNow()
         }
     }
 
@@ -366,8 +368,23 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
+    // The run Back up now (or turning automatic backup on) started, which its line follows
+    // until the page is left. Never a daily or app-open run.
+    private val backUpNowRunId = MutableStateFlow<UUID?>(null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val backUpNowStatus: StateFlow<BackUpNowStatus?> = backUpNowRunId
+        .flatMapLatest { id -> id?.let(scheduledBackupScheduler::runStatus) ?: flowOf(null) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     fun backUpNow() {
-        scheduledBackupScheduler.backUpNow()
+        if (backUpNowStatus.value == BackUpNowStatus.RUNNING) return
+        backUpNowRunId.value = scheduledBackupScheduler.backUpNow()
+    }
+
+    /** The page was left: Back up now's line goes back to when the last backup was. */
+    fun clearBackUpNowStatus() {
+        backUpNowRunId.value = null
     }
 
     /** A row on the Backups page: its bytes, then the restore as for a picked file. */
@@ -2406,8 +2423,6 @@ data class AutoBackupUiState(
     // When automatic backup was turned on: with no backup yet, the stale warning counts from it.
     val onSince: Instant? = null,
     val error: ScheduledBackupError? = null,
-    // Back up now is queued or running.
-    val isRunning: Boolean = false,
     // Every *.hrtbackup in the folder; null until listed, or when it can't be.
     val files: List<StoredBackup>? = null,
     // This device's id, which its automatic backups carry; read with the list.

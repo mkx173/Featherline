@@ -19,17 +19,18 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.FileNotFoundException
-import java.io.IOException
-import java.time.Instant
-import java.util.concurrent.TimeUnit
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * The daily work and Back up now, through WorkManager. The daily run also re-arms
@@ -64,7 +65,8 @@ class ScheduledBackupWorker(
             now = Instant.now(),
         )
         return when (outcome) {
-            ScheduledBackupOutcome.SUCCESS -> Result.success()
+            ScheduledBackupOutcome.WRITTEN -> Result.success(workDataOf(OUTPUT_WROTE to true))
+            ScheduledBackupOutcome.UNCHANGED -> Result.success(workDataOf(OUTPUT_WROTE to false))
             ScheduledBackupOutcome.RETRY -> Result.retry()
             ScheduledBackupOutcome.FAILURE -> Result.failure()
         }
@@ -105,12 +107,6 @@ class ScheduledBackupScheduler @Inject constructor(
         if (isCatchUpDue(state.isOn, state.lastSuccessAt, now)) queueNow(ExistingWorkPolicy.KEEP)
     }
 
-    /** Back up now is queued or running: its row spins. */
-    val isNowRunning: Flow<Boolean>
-        get() = workManager.getWorkInfosForUniqueWorkFlow(NOW_WORK).map { infos ->
-            infos.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
-        }
-
     /** A first key, set up or kept from a restore, after a key error: back up now. */
     suspend fun onKeyInstalled() {
         if (store.current().isOn) queueNow(ExistingWorkPolicy.KEEP)
@@ -133,11 +129,21 @@ class ScheduledBackupScheduler @Inject constructor(
         workManager.enqueueUniquePeriodicWork(DAILY_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
-    /** The Back up now row: a run already queued or running is kept. */
-    fun backUpNow() = queueNow(ExistingWorkPolicy.KEEP)
+    /**
+     * The Back up now row: a run of its own, after one already running, so the row
+     * follows this run's [runStatus] and never an earlier or a daily one's.
+     */
+    fun backUpNow(): UUID = queueNow(ExistingWorkPolicy.APPEND_OR_REPLACE)
 
-    fun queueNow(policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE) {
-        workManager.enqueueUniqueWork(NOW_WORK, policy, OneTimeWorkRequestBuilder<ScheduledBackupWorker>().build())
+    fun queueNow(policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE): UUID {
+        val request = OneTimeWorkRequestBuilder<ScheduledBackupWorker>().build()
+        workManager.enqueueUniqueWork(NOW_WORK, policy, request)
+        return request.id
+    }
+
+    /** How the run [id] is going, for Back up now's line; null once it's gone or cancelled. */
+    fun runStatus(id: UUID): Flow<BackUpNowStatus?> = workManager.getWorkInfoByIdFlow(id).map { info ->
+        info?.let { backUpNowStatusOf(it.state, it.runAttemptCount, it.outputData.getBoolean(OUTPUT_WROTE, false)) }
     }
 
     /** Scheduled backups turned off. The daily work stays for the reminders; its backup finds no folder. */
@@ -172,7 +178,25 @@ internal suspend fun rearmReminders(
     }
 }
 
-internal enum class ScheduledBackupOutcome { SUCCESS, RETRY, FAILURE }
+internal enum class ScheduledBackupOutcome { WRITTEN, UNCHANGED, RETRY, FAILURE }
+
+/** Back up now's line: "Backing up…", then "Backed up", "No changes to back up" or why not. */
+enum class BackUpNowStatus { RUNNING, WRITTEN, UNCHANGED, FAILED }
+
+/**
+ * A run's WorkManager state as Back up now's line. A run that will retry
+ * (queued again after an attempt) failed this time; a cancelled one (turned off,
+ * or a Replace's run took its place) shows nothing.
+ */
+internal fun backUpNowStatusOf(state: WorkInfo.State, runAttemptCount: Int, wrote: Boolean): BackUpNowStatus? = when (state) {
+    WorkInfo.State.ENQUEUED -> if (runAttemptCount > 0) BackUpNowStatus.FAILED else BackUpNowStatus.RUNNING
+    WorkInfo.State.BLOCKED, WorkInfo.State.RUNNING -> BackUpNowStatus.RUNNING
+    WorkInfo.State.SUCCEEDED -> if (wrote) BackUpNowStatus.WRITTEN else BackUpNowStatus.UNCHANGED
+    WorkInfo.State.FAILED -> BackUpNowStatus.FAILED
+    WorkInfo.State.CANCELLED -> null
+}
+
+private const val OUTPUT_WROTE = "wrote"
 
 /** The backup master key and its keyring; the run zeroes [mk]. */
 internal class BackupKeyMaterial(val mk: ByteArray, val keyringJson: String)
@@ -201,7 +225,7 @@ internal suspend fun runScheduledBackup(
     diagnosticsLogger: AppDiagnosticsLogger = AppDiagnosticsLogger(),
 ): ScheduledBackupOutcome = runMutex.withLock {
     val state = store.current()
-    val folderUri = state.folderUri ?: return@withLock ScheduledBackupOutcome.SUCCESS
+    val folderUri = state.folderUri ?: return@withLock ScheduledBackupOutcome.UNCHANGED
     val key = try {
         readKey()
     } catch (error: BackupKeyUnreadableException) {
@@ -223,7 +247,7 @@ internal suspend fun runScheduledBackup(
         val listed = folder { storage.list() }
         if (isUnchanged(hash, state.lastHash, state.lastFileId, listed.map { it.id }, state.deleteOldFiles)) {
             store.recordUnchanged(now)
-            return@withLock ScheduledBackupOutcome.SUCCESS
+            return@withLock ScheduledBackupOutcome.UNCHANGED
         }
         val payload = try {
             encryptBackupSnapshot(snapshot, key.mk, key.keyringJson, backupCrypto, keyringCrypto)
@@ -275,7 +299,7 @@ internal suspend fun runScheduledBackup(
         // own run (queued with REPLACE) deletes what this one left.
         if (state.deleteOldFiles && prunedAll) store.setDeleteOldFiles(false)
         diagnosticsLogger.info(TAG, "scheduled_backup_written bytes=${stored.sizeBytes}")
-        ScheduledBackupOutcome.SUCCESS
+        ScheduledBackupOutcome.WRITTEN
     } catch (error: FolderUnreachableException) {
         diagnosticsLogger.warning(TAG, "scheduled_backup_folder_unreachable", error.cause)
         store.setError(ScheduledBackupError.FOLDER)

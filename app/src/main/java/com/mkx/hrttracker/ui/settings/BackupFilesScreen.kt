@@ -47,10 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.ScheduledBackupLabel
 import com.mkx.hrttracker.data.backup.StoredBackup
-import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.internalDocumentsUri
 import com.mkx.hrttracker.data.backup.parseScheduledBackupName
 import com.mkx.hrttracker.data.backup.scheduledBackupLabel
@@ -210,8 +210,9 @@ fun BackupFilesScreen(
                                 autoBackup.folderName
                             },
                             supportingTextColor = MaterialTheme.colorScheme.error.takeIf { folderUnreachable },
-                            enabled = !isSelecting && !isBusy,
+                            // Blocked while selecting or opening a backup: keeps its look, does nothing.
                             onClick = {
+                                if (isSelecting || isBusy) return@SettingsSegmentedListItem
                                 try {
                                     folderLauncher.launch(internalDocumentsUri())
                                 } catch (_: Exception) {
@@ -339,9 +340,9 @@ private fun BackupFilesSection(
                 PreferenceSegmentedListItem(
                     title = title,
                     supportingText = line,
-                    enabled = !isBusy,
-                    onClick = { if (isSelecting) onToggle(file) else onOpen(file) },
-                    onLongClick = { onToggle(file) },
+                    // Blocked while a backup opens: the rows keep their look, taps do nothing.
+                    onClick = { if (!isBusy) { if (isSelecting) onToggle(file) else onOpen(file) } },
+                    onLongClick = { if (!isBusy) onToggle(file) },
                     containerColor = if (isSelected) selectedContainer else segmentedRowContainerColor(),
                     // The icon's tap target is its 24dp slot; TalkBack selects through the action.
                     modifier = Modifier.semantics {
@@ -359,8 +360,7 @@ private fun BackupFilesSection(
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = ripple(bounded = false, radius = 20.dp),
-                                    enabled = !isBusy,
-                                    onClick = { onToggle(file) },
+                                    onClick = { if (!isBusy) onToggle(file) },
                                 )
                                 .semantics { contentDescription = if (isSelected) selectedLabel else selectLabel },
                             contentAlignment = Alignment.Center,

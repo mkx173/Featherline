@@ -12,6 +12,12 @@ import com.mkx.hrttracker.util.UPDATING_MIN_HOLD_MILLIS
 import kotlinx.coroutines.delay
 
 /**
+ * The shortest time a "…ing" status line shows ("Syncing…", "Backing up…"): one
+ * turn of Health Connect's sync icon. A bare spinner holds [UPDATING_MIN_HOLD_MILLIS].
+ */
+const val STATUS_LINE_MIN_MILLIS = 900L
+
+/**
  * [active], held on screen for at least [minimumMillis] once it turns true: work
  * often ends in a few ms, and a spinner or a "Syncing…" line that flashes for one
  * frame reads as a glitch. UI timing only; the work itself isn't held, so a caller

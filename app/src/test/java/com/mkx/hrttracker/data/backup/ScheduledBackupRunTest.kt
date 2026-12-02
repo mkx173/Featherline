@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.data.backup
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.work.WorkInfo
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,7 +74,7 @@ class ScheduledBackupRunTest {
 
     @Test
     fun off_writesNothing() = runBlocking {
-        assertEquals(ScheduledBackupOutcome.SUCCESS, run())
+        assertEquals(ScheduledBackupOutcome.UNCHANGED, run())
         assertTrue(storage.files.isEmpty())
     }
 
@@ -81,7 +82,7 @@ class ScheduledBackupRunTest {
     fun theFirstRun_writesOneFileThatRestores_andRecordsIt() = runBlocking {
         turnOn()
 
-        assertEquals(ScheduledBackupOutcome.SUCCESS, run())
+        assertEquals(ScheduledBackupOutcome.WRITTEN, run())
 
         val (file, bytes) = storage.files.values.single()
         assertEquals("featherline-auto-SM-S948Q-$DEVICE_ID-2026-10-26_03-00-00Z.hrtbackup", file.name)
@@ -101,7 +102,7 @@ class ScheduledBackupRunTest {
         run()
         now += Duration.ofDays(1)
 
-        assertEquals(ScheduledBackupOutcome.SUCCESS, run())
+        assertEquals(ScheduledBackupOutcome.UNCHANGED, run())
 
         assertEquals(1, storage.files.size)
         assertEquals(now, store.current().lastSuccessAt)
@@ -189,7 +190,7 @@ class ScheduledBackupRunTest {
         now += Duration.ofHours(1)
 
         // Written though nothing changed: the old files go only after a verified write.
-        assertEquals(ScheduledBackupOutcome.SUCCESS, run())
+        assertEquals(ScheduledBackupOutcome.WRITTEN, run())
 
         val own = storage.names().filter { parseScheduledBackupName(it)?.deviceId == DEVICE_ID }
         assertEquals(listOf(store.current().lastFileId), storage.files.values.filter { it.first.name in own }.map { it.first.id })
@@ -259,7 +260,8 @@ class ScheduledBackupRunTest {
         val first = async(Dispatchers.Default) { run() }
         val second = async(Dispatchers.Default) { run() }
 
-        assertEquals(listOf(ScheduledBackupOutcome.SUCCESS, ScheduledBackupOutcome.SUCCESS), listOf(first.await(), second.await()))
+        // One writes; the other, after it under the lock, finds nothing new.
+        assertEquals(setOf(ScheduledBackupOutcome.WRITTEN, ScheduledBackupOutcome.UNCHANGED), setOf(first.await(), second.await()))
         assertEquals(1, storage.files.size)
     }
 
@@ -273,6 +275,19 @@ class ScheduledBackupRunTest {
         })
 
         assertTrue(rearmed)
+    }
+
+    @Test
+    fun backUpNowsLine_followsItsRun() {
+        assertEquals(BackUpNowStatus.RUNNING, backUpNowStatusOf(WorkInfo.State.ENQUEUED, runAttemptCount = 0, wrote = false))
+        assertEquals(BackUpNowStatus.RUNNING, backUpNowStatusOf(WorkInfo.State.BLOCKED, 0, false))
+        assertEquals(BackUpNowStatus.RUNNING, backUpNowStatusOf(WorkInfo.State.RUNNING, 0, false))
+        // Queued again after an attempt: this one failed and will retry.
+        assertEquals(BackUpNowStatus.FAILED, backUpNowStatusOf(WorkInfo.State.ENQUEUED, runAttemptCount = 1, wrote = false))
+        assertEquals(BackUpNowStatus.WRITTEN, backUpNowStatusOf(WorkInfo.State.SUCCEEDED, 1, wrote = true))
+        assertEquals(BackUpNowStatus.UNCHANGED, backUpNowStatusOf(WorkInfo.State.SUCCEEDED, 1, wrote = false))
+        assertEquals(BackUpNowStatus.FAILED, backUpNowStatusOf(WorkInfo.State.FAILED, 1, false))
+        assertNull(backUpNowStatusOf(WorkInfo.State.CANCELLED, 0, false))
     }
 
     // A folder in memory, files addressed by id as SAF does.

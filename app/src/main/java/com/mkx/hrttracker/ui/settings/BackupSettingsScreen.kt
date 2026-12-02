@@ -85,6 +85,7 @@ import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
@@ -94,9 +95,11 @@ import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.STATUS_LINE_MIN_MILLIS
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
+import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
 import com.mkx.hrttracker.ui.security.AppLockViewModel
@@ -281,6 +284,11 @@ fun BackupSettingsScreen(
     val securityKeyStatus by viewModel.securityKeyStatus.collectAsStateWithLifecycle()
     val autoBackup by viewModel.autoBackup.collectAsStateWithLifecycle()
     val timeSnapshot by viewModel.timeSnapshot.collectAsStateWithLifecycle()
+    val backUpNowStatus by viewModel.backUpNowStatus.collectAsStateWithLifecycle()
+    // Leaving the page ends what Back up now's line says about its run.
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.clearBackUpNowStatus() }
+    }
     val autoBackupFolderLauncher = rememberLauncherForActivityResult(
         contract = OpenBackupFolder()
     ) { folderUri ->
@@ -366,7 +374,7 @@ fun BackupSettingsScreen(
         passkeysLabel = passkeysLabel,
         passkeysTitleRes = backupPasskeysTitleRes(viewModel.addKeyChoice),
         isBlocked = isBackupActionBlocked,
-        autoBackup = autoBackupRows(autoBackup, isBatteryOptimizationExempt, timeSnapshot.instant()),
+        autoBackup = autoBackupRows(autoBackup, backUpNowStatus, isBatteryOptimizationExempt, timeSnapshot.instant()),
         onAutoBackupChange = { on ->
             if (isBackupActionBlocked) return@BackupSettingsScreenContent
             if (on) {
@@ -831,6 +839,7 @@ internal data class AutoBackupRows(
     // An error, or backups that stopped running: the line in the error colour.
     val isStatusError: Boolean = false,
     val countLabel: String? = null,
+    // Back up now's own run is at work: the row spins.
     val isRunning: Boolean = false,
     val showBackgroundRow: Boolean = false,
 )
@@ -858,15 +867,32 @@ internal fun autoBackupStatus(
 }
 
 @Composable
-private fun autoBackupRows(state: AutoBackupUiState, isBatteryOptimizationExempt: Boolean, now: Instant): AutoBackupRows {
+private fun autoBackupRows(
+    state: AutoBackupUiState,
+    backUpNow: BackUpNowStatus?,
+    isBatteryOptimizationExempt: Boolean,
+    now: Instant,
+): AutoBackupRows {
     val status = autoBackupStatus(state.lastSuccessAt, state.onSince, state.error, now)
     val isStale = state.isOn && status.isStale
+    // Back up now's own run, as Health Connect's Sync now: "Backing up…" held as long as
+    // "Syncing…", then what it did, until the page is left.
+    val isRunningShown = rememberShownAtLeast(backUpNow == BackUpNowStatus.RUNNING, STATUS_LINE_MIN_MILLIS)
+    val (line, isError) = when {
+        isRunningShown -> stringResource(R.string.settings_backup_auto_now_running) to false
+        backUpNow == BackUpNowStatus.WRITTEN -> stringResource(R.string.settings_backup_auto_now_done) to false
+        backUpNow == BackUpNowStatus.UNCHANGED -> stringResource(R.string.settings_backup_auto_now_unchanged) to false
+        // The folder's or the key's error when one was recorded, else that it didn't go through.
+        backUpNow == BackUpNowStatus.FAILED ->
+            (status.line.takeIf { state.error != null } ?: stringResource(R.string.settings_backup_auto_now_failed)) to true
+        else -> status.line to status.isError
+    }
     return AutoBackupRows(
         isOn = state.isOn,
-        statusLine = status.line,
-        isStatusError = status.isError,
+        statusLine = line,
+        isStatusError = isError,
         countLabel = state.files?.size?.let { pluralStringResource(R.plurals.settings_backup_auto_count, it, it) },
-        isRunning = state.isRunning,
+        isRunning = isRunningShown,
         showBackgroundRow = isStale && !isBatteryOptimizationExempt,
     )
 }
@@ -908,7 +934,9 @@ private fun AutoBackupSection(
 ) {
     HrtSection(title = stringResource(R.string.settings_backup_auto_section), topPadding = false) {
         item {
-            val isWaiting = isBlocked || (hasNoKey && !rows.isOn)
+            // Before the first key it can't be turned on, and looks it; while something
+            // else runs it keeps its look and its taps do nothing.
+            val isUnavailable = hasNoKey && !rows.isOn
             SettingsSegmentedListItem(
                 title = stringResource(R.string.settings_backup_auto),
                 supportingText = stringResource(
@@ -918,9 +946,9 @@ private fun AutoBackupSection(
                         else -> R.string.settings_backup_auto_summary_off
                     }
                 ),
-                enabled = !isWaiting,
-                onClick = { onAutoBackupChange(!rows.isOn) },
-                modifier = Modifier.backupRowDimmed(isWaiting),
+                enabled = !isUnavailable,
+                onClick = { if (!isBlocked) onAutoBackupChange(!rows.isOn) },
+                modifier = Modifier.backupRowDimmed(isUnavailable),
                 leadingContent = {
                     SettingsLeadingIconSlot(
                         painter = painterResource(R.drawable.ic_autorenew),
@@ -928,7 +956,11 @@ private fun AutoBackupSection(
                     )
                 },
                 trailingContent = {
-                    Switch(checked = rows.isOn, onCheckedChange = onAutoBackupChange, enabled = !isWaiting)
+                    Switch(
+                        checked = rows.isOn,
+                        onCheckedChange = { if (!isBlocked) onAutoBackupChange(it) },
+                        enabled = !isUnavailable,
+                    )
                 },
             )
         }
@@ -940,7 +972,8 @@ private fun AutoBackupSection(
                     supportingTextColor = MaterialTheme.colorScheme.error.takeIf { rows.isStatusError },
                     painter = painterResource(R.drawable.ic_backup),
                     accent = !hasNoKey,
-                    isBlocked = isBlocked || hasNoKey,
+                    isBlocked = isBlocked,
+                    isUnavailable = hasNoKey,
                     onClick = onBackUpNowClick,
                 )
             }

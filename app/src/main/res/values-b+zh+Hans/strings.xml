@@ -804,6 +804,10 @@
     <string name="settings_backup_auto_summary_on">每天</string>
     <string name="settings_backup_auto_now">立即备份</string>
     <string name="settings_backup_auto_last">上次备份：%1$s</string>
+    <string name="settings_backup_auto_now_running">正在备份……</string>
+    <string name="settings_backup_auto_now_done">已备份</string>
+    <string name="settings_backup_auto_now_unchanged">没有需要备份的更改</string>
+    <string name="settings_backup_auto_now_failed">无法备份</string>
     <string name="settings_backup_auto_just_now">刚刚</string>
     <string name="settings_backup_auto_list">备份</string>
     <string name="settings_backup_auto_folder">文件夹</string>

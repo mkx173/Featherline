@@ -89,6 +89,7 @@ import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
+import com.mkx.hrttracker.ui.components.STATUS_LINE_MIN_MILLIS
 import com.mkx.hrttracker.ui.components.SupportMessageListItem
 import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.shortLabelRes
@@ -167,7 +168,7 @@ private fun rememberHealthConnectWeightSync(
 }
 
 /** One turn of the sync icon, and the shortest time the sheet shows "Syncing…". */
-private const val SYNC_TURN_MILLIS = 900L
+private const val SYNC_TURN_MILLIS = STATUS_LINE_MIN_MILLIS
 
 /** The body-weight sheet with the Health Connect card. */
 @OptIn(ExperimentalMaterial3Api::class)
