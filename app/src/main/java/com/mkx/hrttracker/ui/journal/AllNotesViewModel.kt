@@ -3,8 +3,12 @@ package com.mkx.hrttracker.ui.journal
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.repository.JournalRepository
+import com.mkx.hrttracker.model.journal.Note
 import com.mkx.hrttracker.util.AppTimeSource
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
+import java.time.YearMonth
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,9 +21,19 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
-import java.time.YearMonth
-import javax.inject.Inject
+
+private fun loadedAllNotesUiState(notes: List<Note>, today: LocalDate) = AllNotesUiState(
+    isLoading = false,
+    today = today,
+    monthGroups = notes
+        .sortedByDescending { it.date }
+        .groupBy { YearMonth.from(it.date) }
+        .entries
+        .sortedByDescending { it.key }
+        .map { (month, monthNotes) ->
+            MonthGroupUiState(month = month, notes = monthNotes)
+        },
+)
 
 @HiltViewModel
 class AllNotesViewModel @Inject constructor(
@@ -44,20 +58,7 @@ class AllNotesViewModel @Inject constructor(
         combine(
             journalRepository.observeNotesOnOrAfter(LocalDate.MIN),
             todayFlow,
-        ) { notes, today ->
-            AllNotesUiState(
-                isLoading = false,
-                today = today,
-                monthGroups = notes
-                    .sortedByDescending { it.date }
-                    .groupBy { YearMonth.from(it.date) }
-                    .entries
-                    .sortedByDescending { it.key }
-                    .map { (month, monthNotes) ->
-                        MonthGroupUiState(month = month, notes = monthNotes)
-                    },
-            )
-        },
+        ) { notes, today -> loadedAllNotesUiState(notes, today) },
         noteMutationError,
         combine(selectedDates, isDeletingSelected, deleteSelectedSuccessCount) { selected, deletingSelected, successCount ->
             NoteSelectionUiState(selected, deletingSelected, successCount)
@@ -80,7 +81,12 @@ class AllNotesViewModel @Inject constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = AllNotesUiState(today = appTimeSource.currentMinute.value.toLocalDate()),
+        // Seeded from the notes' hot cache (Eagerly-shared, loaded at app start), as Journal's:
+        // a bare loading default flashed the spinner on the first open.
+        initialValue = appTimeSource.currentMinute.value.toLocalDate().let { today ->
+            journalRepository.getCachedNotes()?.let { loadedAllNotesUiState(it, today) }
+                ?: AllNotesUiState(today = today)
+        },
     )
 
     // Returns the save's id in [noteSaves], as JournalViewModel.saveNote does.

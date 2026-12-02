@@ -24,6 +24,13 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.YearMonth
+import java.time.ZoneId
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -45,13 +52,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.YearMonth
-import java.time.ZoneId
-import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HistoryViewModelTest {
@@ -65,6 +65,9 @@ class HistoryViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
+        // A cold cache: the ViewModel starts loading, then each test's flows fill it.
+        every { medicationLogRepository.getCachedEntries() } returns null
+        every { medicationGroupRepository.getCachedGroups() } returns null
         every { settingsRepository.settingsState } returns MutableStateFlow(
             SettingsState(firstDayOfWeekOption = FirstDayOfWeekOption.MONDAY)
         )
@@ -73,6 +76,34 @@ class HistoryViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun withTheRecordsAlreadyRead_thePageOpensLoaded() = runTest {
+        val entry = testMedicationLogEntry(
+            medicine = testMedicine(key = MedicationKey.ESTRADIOL),
+            applicationType = MedicationApplicationType.ORAL,
+            doseInstruction = DoseInstruction.TabletFraction(1, 1),
+            sourceGroupUuid = null,
+            appliedAt = Instant.parse("2026-04-26T00:00:00Z"),
+        )
+        every { medicationLogRepository.getCachedEntries() } returns listOf(entry)
+        every { medicationGroupRepository.getCachedGroups() } returns emptyList()
+        every { medicationLogRepository.observeEntries() } returns flowOf(listOf(entry))
+        every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+
+        val viewModel = HistoryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            appTimeSource = appTimeSource,
+        )
+
+        // Its first value, before anything has run.
+        val first = viewModel.uiState.value
+        assertFalse(first.isLoading)
+        assertEquals(listOf(entry.uuid), first.entries.map { it.uuid })
     }
 
     @Test

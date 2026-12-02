@@ -11,11 +11,18 @@ import com.mkx.hrttracker.model.medication.dayBoundary
 import com.mkx.hrttracker.model.medication.isActive
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
+import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.util.AppTimeSource
 import com.mkx.hrttracker.util.systemLocale
 import com.mkx.hrttracker.util.tickWhileSubscribed
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
+import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,12 +31,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.YearMonth
-import java.util.UUID
-import javax.inject.Inject
 
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
@@ -46,8 +47,20 @@ class HistoryViewModel @Inject constructor(
     private val deleteSelectedEntriesResult =
         MutableStateFlow<HistoryDeleteSelectedEntriesResult?>(null)
     private val deleteAllEntriesResult = MutableStateFlow<HistoryDeleteAllEntriesResult?>(null)
+    // Seeded from the repositories' hot caches (Eagerly-shared, loaded at app start), as
+    // Plan's: a bare loading default flashed the spinner until the combine's first value.
     private val _uiState = MutableStateFlow(
-        initialHistoryUiState(now = appTimeSource.currentMinute.value)
+        appTimeSource.currentMinute.value.let { now ->
+            buildHistoryUiState(
+                entriesOrNull = medicationLogRepository.getCachedEntries(),
+                groupsOrNull = medicationGroupRepository.getCachedGroups(),
+                settingsState = settingsRepository.settingsState.value,
+                deletionUiState = HistoryDeletionUiState(),
+                month = YearMonth.from(now),
+                selectedDay = null,
+                now = now,
+            )
+        }
     )
     val uiState: StateFlow<HistoryUiState> = _uiState.asStateFlow()
 
@@ -105,77 +118,15 @@ class HistoryViewModel @Inject constructor(
                 deletionUiState,
                 displayState,
                 now ->
-                val entriesOrNull = entriesAndGroups.first
-                val groupsOrNull = entriesAndGroups.second
-                val settingsState = entriesAndGroups.third
                 val (month, selectedDay) = displayState
-                val isLoading = entriesOrNull == null || groupsOrNull == null
-                val allGroups = groupsOrNull.orEmpty()
-                val allEntries = entriesOrNull.orEmpty()
-                val entries = visibleMedicationEntries(
-                    entries = allEntries,
-                    groups = allGroups,
-                    showArchivedGroupRecords = settingsState.showArchivedGroupRecords,
-                )
-                val hiddenArchivedGroupRecordCount = allEntries.size - entries.size
-                val activeGroups = allGroups.filter(MedicationGroup::isActive)
-                val calendarGroups = if (settingsState.showArchivedGroupRecords) {
-                    allGroups
-                } else {
-                    activeGroups
-                }
-                // Today is the calendar date; each record sits on the day its own plan's ending gives it.
-                val today = now.toLocalDate()
-                val currentMonth = YearMonth.from(today)
-                val groupsByUuid = allGroups.associateBy(MedicationGroup::uuid)
-                val entryMonths = entries.map { entry ->
-                    YearMonth.from(entry.planCalendarDate(entry.dayBoundary(groupsByUuid)))
-                }
-                val earliestEntryMonth = entryMonths.minOrNull()
-                // `since` is already a medication day in the plan's own ending.
-                val earliestGroupMonth = calendarGroups.minOfOrNull { group -> YearMonth.from(group.schedule.since) }
-                val selectedMonth = selectedDay?.let(YearMonth::from)
-                val navigationStartMonth = listOfNotNull(earliestEntryMonth, earliestGroupMonth)
-                    .minOrNull()
-                    ?.coerceAtMost(currentMonth)
-                    ?: currentMonth
-                // A record logged in a zone ahead of the device can land in next month.
-                val navigationEndMonth = maxOf(currentMonth, entryMonths.maxOrNull() ?: currentMonth)
-                // The pager also keeps the displayed and selected months, so deleting the last record
-                // there doesn't pull the page away. The navigation buttons stop at months with data.
-                val calendarStartMonth = listOfNotNull(navigationStartMonth, month, selectedMonth).min()
-                val calendarEndMonth = listOfNotNull(navigationEndMonth, month, selectedMonth).max()
-                val visibleMonth = month.coerceIn(calendarStartMonth, calendarEndMonth)
-                val visibleSelection = reconcileHistoryEntrySelection(
-                    selectedEntryIds = deletionUiState.selectedEntryIds,
-                    entries = entries,
-                )
-                HistoryUiState(
-                    isLoading = isLoading,
+                buildHistoryUiState(
+                    entriesOrNull = entriesAndGroups.first,
+                    groupsOrNull = entriesAndGroups.second,
+                    settingsState = entriesAndGroups.third,
+                    deletionUiState = deletionUiState,
+                    month = month,
+                    selectedDay = selectedDay,
                     now = now,
-                    today = today,
-                    entries = entries,
-                    allEntryCount = allEntries.size,
-                    hiddenArchivedGroupRecordCount = hiddenArchivedGroupRecordCount,
-                    showArchivedGroupRecords = settingsState.showArchivedGroupRecords,
-                    medicationGroups = allGroups,
-                    groupsByUuid = groupsByUuid,
-                    activeMedicationGroups = activeGroups,
-                    calendarMedicationGroups = calendarGroups,
-                    calendarFirstDayOfWeek = settingsState.firstDayOfWeekOption.resolve(systemLocale()),
-                    calendarStartMonth = calendarStartMonth,
-                    calendarEndMonth = calendarEndMonth,
-                    calendarNavigationStartMonth = navigationStartMonth,
-                    calendarNavigationEndMonth = navigationEndMonth,
-                    displayedMonth = visibleMonth,
-                    selectedDate = selectedDay,
-                    selectedEntryIds = visibleSelection,
-                    isDeleteConfirmationVisible = deletionUiState.isDeleteConfirmationVisible &&
-                            visibleSelection.isNotEmpty(),
-                    isDeletingSelectedEntries = deletionUiState.isDeletingSelectedEntries,
-                    isDeletingAllEntries = deletionUiState.isDeletingAllEntries,
-                    deleteSelectedEntriesResult = deletionUiState.deleteSelectedEntriesResult,
-                    deleteAllEntriesResult = deletionUiState.deleteAllEntriesResult,
                 )
             }.collect { state ->
                 _uiState.value = state
@@ -361,14 +312,83 @@ class HistoryViewModel @Inject constructor(
     }
 }
 
-private fun initialHistoryUiState(now: LocalDateTime): HistoryUiState {
-    val currentMonth = YearMonth.from(now)
+/** History's state from its inputs; also its first value, from the repositories' caches. */
+private fun buildHistoryUiState(
+    entriesOrNull: List<MedicationLogEntry>?,
+    groupsOrNull: List<MedicationGroup>?,
+    settingsState: SettingsState,
+    deletionUiState: HistoryDeletionUiState,
+    month: YearMonth,
+    selectedDay: LocalDate?,
+    now: LocalDateTime,
+): HistoryUiState {
+    val isLoading = entriesOrNull == null || groupsOrNull == null
+    val allGroups = groupsOrNull.orEmpty()
+    val allEntries = entriesOrNull.orEmpty()
+    val entries = visibleMedicationEntries(
+        entries = allEntries,
+        groups = allGroups,
+        showArchivedGroupRecords = settingsState.showArchivedGroupRecords,
+    )
+    val hiddenArchivedGroupRecordCount = allEntries.size - entries.size
+    val activeGroups = allGroups.filter(MedicationGroup::isActive)
+    val calendarGroups = if (settingsState.showArchivedGroupRecords) {
+        allGroups
+    } else {
+        activeGroups
+    }
+    // Today is the calendar date; each record sits on the day its own plan's ending gives it.
+    val today = now.toLocalDate()
+    val currentMonth = YearMonth.from(today)
+    val groupsByUuid = allGroups.associateBy(MedicationGroup::uuid)
+    val entryMonths = entries.map { entry ->
+        YearMonth.from(entry.planCalendarDate(entry.dayBoundary(groupsByUuid)))
+    }
+    val earliestEntryMonth = entryMonths.minOrNull()
+    // `since` is already a medication day in the plan's own ending.
+    val earliestGroupMonth = calendarGroups.minOfOrNull { group -> YearMonth.from(group.schedule.since) }
+    val selectedMonth = selectedDay?.let(YearMonth::from)
+    val navigationStartMonth = listOfNotNull(earliestEntryMonth, earliestGroupMonth)
+        .minOrNull()
+        ?.coerceAtMost(currentMonth)
+        ?: currentMonth
+    // A record logged in a zone ahead of the device can land in next month.
+    val navigationEndMonth = maxOf(currentMonth, entryMonths.maxOrNull() ?: currentMonth)
+    // The pager also keeps the displayed and selected months, so deleting the last record
+    // there doesn't pull the page away. The navigation buttons stop at months with data.
+    val calendarStartMonth = listOfNotNull(navigationStartMonth, month, selectedMonth).min()
+    val calendarEndMonth = listOfNotNull(navigationEndMonth, month, selectedMonth).max()
+    val visibleMonth = month.coerceIn(calendarStartMonth, calendarEndMonth)
+    val visibleSelection = reconcileHistoryEntrySelection(
+        selectedEntryIds = deletionUiState.selectedEntryIds,
+        entries = entries,
+    )
     return HistoryUiState(
+        isLoading = isLoading,
         now = now,
-        today = now.toLocalDate(),
-        calendarStartMonth = currentMonth,
-        calendarEndMonth = currentMonth,
-        displayedMonth = currentMonth,
+        today = today,
+        entries = entries,
+        allEntryCount = allEntries.size,
+        hiddenArchivedGroupRecordCount = hiddenArchivedGroupRecordCount,
+        showArchivedGroupRecords = settingsState.showArchivedGroupRecords,
+        medicationGroups = allGroups,
+        groupsByUuid = groupsByUuid,
+        activeMedicationGroups = activeGroups,
+        calendarMedicationGroups = calendarGroups,
+        calendarFirstDayOfWeek = settingsState.firstDayOfWeekOption.resolve(systemLocale()),
+        calendarStartMonth = calendarStartMonth,
+        calendarEndMonth = calendarEndMonth,
+        calendarNavigationStartMonth = navigationStartMonth,
+        calendarNavigationEndMonth = navigationEndMonth,
+        displayedMonth = visibleMonth,
+        selectedDate = selectedDay,
+        selectedEntryIds = visibleSelection,
+        isDeleteConfirmationVisible = deletionUiState.isDeleteConfirmationVisible &&
+                visibleSelection.isNotEmpty(),
+        isDeletingSelectedEntries = deletionUiState.isDeletingSelectedEntries,
+        isDeletingAllEntries = deletionUiState.isDeletingAllEntries,
+        deleteSelectedEntriesResult = deletionUiState.deleteSelectedEntriesResult,
+        deleteAllEntriesResult = deletionUiState.deleteAllEntriesResult,
     )
 }
 
@@ -424,12 +444,12 @@ sealed interface HistoryDeleteSelectedEntriesResult {
 }
 
 private data class HistoryDeletionUiState(
-    val selectedEntryIds: Set<UUID>,
-    val isDeleteConfirmationVisible: Boolean,
-    val isDeletingSelectedEntries: Boolean,
-    val isDeletingAllEntries: Boolean,
-    val deleteSelectedEntriesResult: HistoryDeleteSelectedEntriesResult?,
-    val deleteAllEntriesResult: HistoryDeleteAllEntriesResult?,
+    val selectedEntryIds: Set<UUID> = emptySet(),
+    val isDeleteConfirmationVisible: Boolean = false,
+    val isDeletingSelectedEntries: Boolean = false,
+    val isDeletingAllEntries: Boolean = false,
+    val deleteSelectedEntriesResult: HistoryDeleteSelectedEntriesResult? = null,
+    val deleteAllEntriesResult: HistoryDeleteAllEntriesResult? = null,
 )
 
 private data class HistoryDeleteInteractionUiState(

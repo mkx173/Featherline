@@ -1,6 +1,5 @@
 package com.mkx.hrttracker.ui.plan
 
-import com.mkx.hrttracker.util.MedicationDayBoundary
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicationLogEntryInput
@@ -26,10 +25,18 @@ import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.PostLogStockWarning
 import com.mkx.hrttracker.util.FakeAppTimeSource
+import com.mkx.hrttracker.util.MedicationDayBoundary
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -48,13 +55,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.time.DayOfWeek
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneId
-import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlanBatchAddViewModelTest {
@@ -862,7 +862,10 @@ class PlanBatchAddViewModelTest {
             medications = listOf(testMedicationGroupMedication(medicine = medicine)),
         )
         val medicationGroupRepository = mockk<MedicationGroupRepository>()
+        // A cold cache: the ViewModel starts loading, then the flows below fill it.
+        every { medicationGroupRepository.getCachedGroups() } returns null
         val medicationLogRepository = mockk<MedicationLogRepository>()
+        every { medicationLogRepository.getCachedEntries() } returns null
         val settingsRepository = mockk<SettingsRepository>()
         val medicineStockRepository = mockk<MedicineStockRepository>()
 
@@ -957,7 +960,10 @@ class PlanBatchAddViewModelTest {
             medications = listOf(testMedicationGroupMedication(medicine = medicine)),
         )
         val medicationGroupRepository = mockk<MedicationGroupRepository>()
+        // A cold cache: the ViewModel starts loading, then the flows below fill it.
+        every { medicationGroupRepository.getCachedGroups() } returns null
         val medicationLogRepository = mockk<MedicationLogRepository>()
+        every { medicationLogRepository.getCachedEntries() } returns null
         val settingsRepository = mockk<SettingsRepository>()
         val medicineStockRepository = mockk<MedicineStockRepository>()
 
@@ -1017,7 +1023,10 @@ class PlanBatchAddViewModelTest {
             medications = listOf(testMedicationGroupMedication(medicine = medicine)),
         )
         val medicationGroupRepository = mockk<MedicationGroupRepository>()
+        // A cold cache: the ViewModel starts loading, then the flows below fill it.
+        every { medicationGroupRepository.getCachedGroups() } returns null
         val medicationLogRepository = mockk<MedicationLogRepository>()
+        every { medicationLogRepository.getCachedEntries() } returns null
         val settingsRepository = mockk<SettingsRepository>()
         val medicineStockRepository = mockk<MedicineStockRepository>()
 
@@ -1079,7 +1088,10 @@ class PlanBatchAddViewModelTest {
             medications = listOf(testMedicationGroupMedication(medicine = medicine)),
         )
         val medicationGroupRepository = mockk<MedicationGroupRepository>()
+        // A cold cache: the ViewModel starts loading, then the flows below fill it.
+        every { medicationGroupRepository.getCachedGroups() } returns null
         val medicationLogRepository = mockk<MedicationLogRepository>()
+        every { medicationLogRepository.getCachedEntries() } returns null
         val settingsRepository = mockk<SettingsRepository>()
         val medicineStockRepository = mockk<MedicineStockRepository>()
 
@@ -1455,6 +1467,8 @@ class PlanBatchAddViewModelTest {
         now: LocalDateTime = LocalDateTime.of(2026, 4, 10, 12, 0),
     ): PlanBatchAddViewModel {
         val medicationGroupRepository = mockk<MedicationGroupRepository>()
+        // A cold cache: the ViewModel starts loading, then the flows below fill it.
+        every { medicationGroupRepository.getCachedGroups() } returns null
         val medicationLogRepository = mockk<MedicationLogRepository>(relaxed = true)
         val settingsRepository = mockk<SettingsRepository>()
         val medicineStockRepository = mockk<MedicineStockRepository>(relaxed = true)
@@ -1493,7 +1507,10 @@ class PlanBatchAddViewModelTest {
             medications = listOf(testMedicationGroupMedication(medicine = estradiolMedicine())),
         )
         val medicationGroupRepository = mockk<MedicationGroupRepository>()
+        // A cold cache: the ViewModel starts loading, then the flows below fill it.
+        every { medicationGroupRepository.getCachedGroups() } returns null
         val medicationLogRepository = mockk<MedicationLogRepository>()
+        every { medicationLogRepository.getCachedEntries() } returns null
         val settingsRepository = mockk<SettingsRepository>()
         val medicineStockRepository = mockk<MedicineStockRepository>()
         every { medicationGroupRepository.observeGroups() } returns flowOf(listOf(group))
@@ -1563,6 +1580,37 @@ class PlanBatchAddViewModelTest {
 
         assertEquals(2, items.single().medicationCount)
         assertEquals(7.0, items.single().afterStock.unitsRemaining!!, 0.0)
+    }
+
+    @Test
+    fun withTheDataAlreadyRead_thePageOpensLoaded() = runTest {
+        val group = preStartBatchAddGroup()
+        val medicationGroupRepository = mockk<MedicationGroupRepository> {
+            every { getCachedGroups() } returns listOf(group)
+            every { observeGroups() } returns flowOf(listOf(group))
+        }
+        val medicationLogRepository = mockk<MedicationLogRepository> {
+            every { getCachedEntries() } returns emptyList()
+            every { observeEntries() } returns flowOf(emptyList())
+        }
+        val medicineStockRepository = mockk<MedicineStockRepository> {
+            every { getCachedProjections() } returns emptyList()
+            every { observeProjections() } returns flowOf(emptyList())
+        }
+
+        val viewModel = PlanBatchAddViewModel(
+            medicationGroupRepository = medicationGroupRepository,
+            medicationLogRepository = medicationLogRepository,
+            medicationReminderScheduler = mockk(relaxed = true),
+            settingsRepository = mockk { every { settingsState } returns MutableStateFlow(SettingsState()) },
+            medicineStockRepository = medicineStockRepository,
+            appTimeSource = FakeAppTimeSource(initialMinute = LocalDateTime.of(2026, 4, 10, 12, 0)),
+        )
+
+        // Its first value, before anything has run.
+        val first = viewModel.uiState.value
+        assertEquals(false, first.isLoading)
+        assertEquals(listOf(group.uuid), first.groups.map { it.uuid })
     }
 
     private fun medicationGroup(
@@ -1639,7 +1687,10 @@ class PlanBatchAddViewModelTest {
         entries: List<MedicationLogEntry> = emptyList(),
     ): PlanBatchAddViewModel {
         val medicationGroupRepository = mockk<MedicationGroupRepository>()
+        // A cold cache: the ViewModel starts loading, then the flows below fill it.
+        every { medicationGroupRepository.getCachedGroups() } returns null
         val medicationLogRepository = mockk<MedicationLogRepository>()
+        every { medicationLogRepository.getCachedEntries() } returns null
         val medicineStockRepository = mockk<MedicineStockRepository>(relaxed = true)
         val settingsRepository = mockk<SettingsRepository>()
 
