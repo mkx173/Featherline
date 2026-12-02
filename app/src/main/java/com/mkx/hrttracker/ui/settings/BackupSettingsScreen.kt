@@ -17,6 +17,12 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +62,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -836,6 +844,43 @@ internal fun BackupSettingsScreenContent(
     }
 }
 
+/**
+ * Back up now's icon: the upload cloud; while its run is at work, a sync badge spinning
+ * at its lower right (two layers, see ICONS.md); once it wrote its copy, a cloud with a check.
+ */
+@Composable
+private fun BackUpNowIcon(isRunning: Boolean, isDone: Boolean, tint: Color?) {
+    when {
+        isRunning -> Box(modifier = Modifier.size(24.dp)) {
+            val rotation by rememberInfiniteTransition(label = "backUpNow").animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    // One turn per shortest "Backing up…", as Health Connect's sync.
+                    animation = tween(durationMillis = STATUS_LINE_MIN_MILLIS.toInt(), easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "backUpNowRotation",
+            )
+            SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_backup_syncing), tint = tint)
+            SettingsLeadingIconSlot(
+                painter = painterResource(R.drawable.ic_backup_syncing_badge),
+                tint = tint,
+                // About the badge's center, (736, 736) of 960; counter-clockwise, like its arrows.
+                modifier = Modifier.graphicsLayer {
+                    transformOrigin = TransformOrigin(BADGE_CENTER, BADGE_CENTER)
+                    rotationZ = -rotation
+                },
+            )
+        }
+
+        isDone -> SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_cloud_done), tint = tint)
+        else -> SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_backup), tint = tint)
+    }
+}
+
+private const val BADGE_CENTER = 736f / 960f
+
 /** What the Automatic backup rows show, resolved for this screen. */
 internal data class AutoBackupRows(
     val isOn: Boolean = false,
@@ -844,8 +889,10 @@ internal data class AutoBackupRows(
     // An error, or backups that stopped running: the line in the error colour.
     val isStatusError: Boolean = false,
     val countLabel: String? = null,
-    // Back up now's own run is at work: the row spins.
+    // Back up now's own run is at work: its icon's sync badge spins.
     val isRunning: Boolean = false,
+    // Back up now's own run wrote its copy: its icon is a cloud with a check.
+    val isDone: Boolean = false,
     val showBackgroundRow: Boolean = false,
 )
 
@@ -897,6 +944,7 @@ private fun autoBackupRows(
         isStatusError = isError,
         countLabel = state.files?.size?.let { pluralStringResource(R.plurals.settings_backup_auto_count, it, it) },
         isRunning = isRunningShown,
+        isDone = !isRunningShown && backUpNow == BackUpNowStatus.WRITTEN,
         showBackgroundRow = isStale && !isBatteryOptimizationExempt,
     )
 }
@@ -972,11 +1020,11 @@ private fun AutoBackupSection(
                     title = stringResource(R.string.settings_backup_auto_now),
                     supportingText = rows.statusLine,
                     supportingTextColor = MaterialTheme.colorScheme.error.takeIf { rows.isStatusError },
-                    painter = painterResource(R.drawable.ic_backup),
                     accent = !hasNoKey,
                     isBlocked = isBlocked,
                     isUnavailable = hasNoKey,
                     onClick = onBackUpNowClick,
+                    leadingContent = { tint -> BackUpNowIcon(rows.isRunning, rows.isDone, tint) },
                 )
             }
             item {
@@ -1078,7 +1126,10 @@ private fun BackupActionRow(
     accent: Boolean = false,
     supportingTextColor: Color? = null,
     isUnavailable: Boolean = false,
+    // In place of [icon] or [painter], given the row's tint.
+    leadingContent: (@Composable (tint: Color?) -> Unit)? = null,
 ) {
+    val tint = if (accent) MaterialTheme.colorScheme.primary else null
     SettingsSegmentedListItem(
         title = title,
         supportingText = supportingText,
@@ -1087,12 +1138,11 @@ private fun BackupActionRow(
         onClick = { if (!isBlocked) onClick() },
         modifier = Modifier.backupRowDimmed(isUnavailable),
         leadingContent = {
-            SettingsLeadingIconSlot(
-                icon = icon,
-                painter = painter,
-                iconSize = iconSize,
-                tint = if (accent) MaterialTheme.colorScheme.primary else null,
-            )
+            if (leadingContent != null) {
+                leadingContent(tint)
+            } else {
+                SettingsLeadingIconSlot(icon = icon, painter = painter, iconSize = iconSize, tint = tint)
+            }
         },
         // A chevron like the rest of Settings.
         trailingContent = { SettingsChevronTrailingIcon() },
