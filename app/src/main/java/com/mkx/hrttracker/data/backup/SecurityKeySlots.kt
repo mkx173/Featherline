@@ -124,13 +124,13 @@ internal interface SecurityKeyAuthenticator {
     fun makeCredential(userId: ByteArray, pin: CharArray, hmacSalt: ByteArray?): Pair<ByteArray, ByteArray?>
 
     /**
-     * [SecurityKeySlots.requestOptions] on the key with [pin], for
+     * [SecurityKeySlots.requestOptions] on the key with [pin], under [rpId], for
      * [credentials] (each credential id with its own salt): the id of the one
      * this key holds and its 32-byte hmac-secret output for that salt (null
      * when the key returned none), or null when it holds none of them. One
      * touch either way. PIN errors as above.
      */
-    fun getAssertion(credentials: List<Pair<ByteArray, ByteArray>>, pin: CharArray): Pair<ByteArray, ByteArray?>?
+    fun getAssertion(rpId: String, credentials: List<Pair<ByteArray, ByteArray>>, pin: CharArray): Pair<ByteArray, ByteArray?>?
 }
 
 /**
@@ -192,7 +192,7 @@ class SecurityKeySlots @Inject constructor(
         // this salt. Without it, a second ceremony.
         val output = created ?: run {
             statusState.compareAndSet(SecurityKeyStatus.TOUCH, SecurityKeyStatus.TOUCH_AGAIN)
-            val (assertedId, asserted) = key.getAssertion(listOf(credentialId to hmacSalt), pin)
+            val (assertedId, asserted) = key.getAssertion(RP_ID, listOf(credentialId to hmacSalt), pin)
                 ?: throw SecurityKeyException("The security key doesn't hold the credential just made.")
             if (!MessageDigest.isEqual(assertedId, credentialId)) {
                 asserted?.fill(0)
@@ -217,25 +217,30 @@ class SecurityKeySlots @Inject constructor(
         val keySlots = slots.filter { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }
         require(keySlots.isNotEmpty()) { "No security-key slot." }
         requireUsable(key)
-        // One assertion for every slot, each credential with its own salt: an
-        // assertion per slot would ask for a touch per slot the key doesn't hold.
-        val credentials = keySlots.map {
-            decodeBase64Url(requireNotNull(it.credentialId)) to Base64.getDecoder().decode(requireNotNull(it.hmacSalt))
+        // One assertion per rpId for every slot under it, each credential with its
+        // own salt: an assertion per slot would ask for a touch per slot the key
+        // doesn't hold. A slot made before RP_ID was the domain keeps its own.
+        for ((rpId, rpSlots) in keySlots.groupBy { it.rpId ?: RP_ID }) {
+            val credentials = rpSlots.map {
+                decodeBase64Url(requireNotNull(it.credentialId)) to Base64.getDecoder().decode(requireNotNull(it.hmacSalt))
+            }
+            val (assertedId, output) = key.getAssertion(rpId, credentials, pin) ?: continue
+            val slot = rpSlots.getOrNull(credentials.indexOfFirst { MessageDigest.isEqual(it.first, assertedId) })
+            if (slot == null) {
+                output?.fill(0)
+                throw SecurityKeyException("The security key asserted a credential not in this keyring.")
+            }
+            return useOutput(output) { hmacOutput -> slot to unwrap(slot, hmacOutput) }
         }
-        val (assertedId, output) = key.getAssertion(credentials, pin) ?: throw SecurityKeyNotLinkedException()
-        val slot = keySlots.getOrNull(credentials.indexOfFirst { MessageDigest.isEqual(it.first, assertedId) })
-        if (slot == null) {
-            output?.fill(0)
-            throw SecurityKeyException("The security key asserted a credential not in this keyring.")
-        }
-        return useOutput(output) { hmacOutput -> slot to unwrap(slot, hmacOutput) }
+        throw SecurityKeyNotLinkedException()
     }
 
     internal fun rewrap(key: SecurityKeyAuthenticator, slot: KeyringSlot, newMk: ByteArray, pin: CharArray): KeyringSlot {
         val credentialId = requireNotNull(slot.credentialId)
         val hmacSalt = requireNotNull(slot.hmacSalt)
+        val rpId = slot.rpId ?: RP_ID
         requireUsable(key)
-        val (_, output) = key.getAssertion(listOf(decodeBase64Url(credentialId) to Base64.getDecoder().decode(hmacSalt)), pin)
+        val (_, output) = key.getAssertion(rpId, listOf(decodeBase64Url(credentialId) to Base64.getDecoder().decode(hmacSalt)), pin)
             ?: throw SecurityKeyNotLinkedException()
         return useOutput(output) { hmacOutput ->
             // Proves it's the same key before the new MK goes under it. The
@@ -249,7 +254,7 @@ class SecurityKeySlots @Inject constructor(
             keyringCrypto.wrapSecurityKeySlot(
                 mk = newMk,
                 hmacOutput = hmacOutput,
-                rpId = slot.rpId ?: RP_ID,
+                rpId = rpId,
                 credentialId = credentialId,
                 hmacSalt = hmacSalt,
                 now = System.currentTimeMillis(),
@@ -544,11 +549,12 @@ class SecurityKeySlots @Inject constructor(
         }
 
         override fun getAssertion(
+            rpId: String,
             credentials: List<Pair<ByteArray, ByteArray>>,
             pin: CharArray,
         ): Pair<ByteArray, ByteArray?>? = withClient { client ->
             val credential = try {
-                client.getAssertion(clientData(), requestOptions(credentials), RP_ID, pin, commandState)
+                client.getAssertion(clientData(), requestOptions(rpId, credentials), rpId, pin, commandState)
             } catch (error: ClientError) {
                 if (error.errorCode == ClientError.Code.DEVICE_INELIGIBLE) return@withClient null
                 throw pinError(error)
@@ -577,8 +583,10 @@ class SecurityKeySlots @Inject constructor(
     companion object {
         private const val TAG = "SecurityKeySlots"
 
-        // A fixed string: with direct CTAP nothing checks it against a domain.
-        const val RP_ID = "featherline-backup"
+        // The passkeys' domain. With direct CTAP nothing checks it, but an iPhone's
+        // security-key API takes only a domain the app is associated with. Slots
+        // made before keep "featherline-backup", their stored rpId.
+        const val RP_ID = "featherline.asterismlabs.io"
         private const val RP_NAME = "Featherline"
         private const val USER_NAME = "Featherline backup"
         private const val HMAC_SECRET = "hmac-secret"
@@ -618,10 +626,10 @@ class SecurityKeySlots @Inject constructor(
         // UV required as at creation: the output is CredRandomWithUV's every time.
         // evalByCredential: yubikit finds the credential the key holds without a
         // touch, then asserts once with that credential's salt.
-        internal fun requestOptions(credentials: List<Pair<ByteArray, ByteArray>>) = PublicKeyCredentialRequestOptions(
+        internal fun requestOptions(rpId: String, credentials: List<Pair<ByteArray, ByteArray>>) = PublicKeyCredentialRequestOptions(
             randomBytes(CHALLENGE_LENGTH_BYTES),
             null,
-            RP_ID,
+            rpId,
             credentials.map { (id, _) -> PublicKeyCredentialDescriptor("public-key", id) },
             UserVerificationRequirement.REQUIRED,
             Extensions.fromMap(

@@ -54,7 +54,8 @@ class SecurityKeySlotsTest {
         val slot = slots.add(key, mk, pin)
 
         assertEquals(KeyringCrypto.SLOT_TYPE_SECURITY_KEY, slot.type)
-        assertEquals(SecurityKeySlots.RP_ID, slot.rpId)
+        // The passkeys' domain, which an iPhone's security-key API accepts.
+        assertEquals("featherline.asterismlabs.io", slot.rpId)
         val credentialId = Base64.getUrlDecoder().decode(slot.credentialId)
         assertArrayEquals(key.credentials.single(), credentialId)
         val salt = Base64.getDecoder().decode(slot.hmacSalt)
@@ -92,9 +93,9 @@ class SecurityKeySlotsTest {
 
         // Each credential with its own salt, in one request.
         val ids = listOf(ByteArray(16) { 1 }, ByteArray(16) { 2 })
-        val request = SecurityKeySlots.requestOptions(listOf(ids[0] to salt, ids[1] to ByteArray(32) { 4 }))
+        val request = SecurityKeySlots.requestOptions("featherline-backup", listOf(ids[0] to salt, ids[1] to ByteArray(32) { 4 }))
         assertEquals(UserVerificationRequirement.REQUIRED, request.userVerification)
-        assertEquals(SecurityKeySlots.RP_ID, request.rpId)
+        assertEquals("featherline-backup", request.rpId)
         assertEquals(2, request.allowCredentials.size)
         val encoder = Base64.getUrlEncoder().withoutPadding()
         assertEquals(
@@ -184,6 +185,29 @@ class SecurityKeySlotsTest {
         assertEquals(null, slots.add(FakeKey(), mk, pin).meta)
     }
 
+    @Test
+    fun a_slot_made_under_the_old_rp_id_unlocks_and_rewraps_under_it() {
+        val key = FakeKey()
+        val salt = ByteArray(32) { 5 }
+        val credentialId = key.credentialUnder(OLD_RP_ID)
+        val old = keyringCrypto.wrapSecurityKeySlot(
+            mk, key.output(credentialId, salt), OLD_RP_ID,
+            Base64.getUrlEncoder().withoutPadding().encodeToString(credentialId),
+            Base64.getEncoder().encodeToString(salt), now = 1L,
+        )
+        val current = slots.add(FakeKey(), mk, pin)
+
+        // One assertion per rpId: the domain's slot (another key's) finds nothing, the old one opens.
+        val (slot, unlocked) = slots.unlock(key, listOf(current, old), pin)
+        assertSame(old, slot)
+        assertArrayEquals(mk, unlocked)
+        assertEquals(listOf(SecurityKeySlots.RP_ID, OLD_RP_ID), key.rpIdsSeen)
+
+        val relinked = slots.rewrap(key, old, ByteArray(32) { 4 }, pin)
+        assertEquals(OLD_RP_ID, relinked.rpId)
+        assertEquals(OLD_RP_ID, key.rpIdsSeen.last())
+    }
+
     private inline fun <reified T : Throwable> assertFails(block: () -> Unit): T {
         try {
             block()
@@ -216,18 +240,31 @@ class SecurityKeySlotsTest {
             if (String(pin) != "1234") throw SecurityKeyWrongPinException(7, Exception())
         }
 
+        val rpIdsSeen = mutableListOf<String>()
+        private val rpIdOf = mutableMapOf<String, String>()
+
+        // A credential made under [rpId] by an earlier build, without a call.
+        fun credentialUnder(rpId: String): ByteArray =
+            ByteArray(16).also(java.security.SecureRandom()::nextBytes).also {
+                credentials += it
+                rpIdOf[it.toList().toString()] = rpId
+            }
+
         override fun makeCredential(userId: ByteArray, pin: CharArray, hmacSalt: ByteArray?): Pair<ByteArray, ByteArray?> {
             checkPin("mc", pin)
             assertEquals(supportsHmacSecretMc, hmacSalt != null)
-            val id = ByteArray(16).also(java.security.SecureRandom()::nextBytes).also(credentials::add)
+            val id = credentialUnder(SecurityKeySlots.RP_ID)
             hmacSalt?.let { saltsSeen += it.copyOf() }
             return id to hmacSalt?.takeIf { returnsMcOutput }?.let { output(id, it) }
         }
 
-        override fun getAssertion(credentials: List<Pair<ByteArray, ByteArray>>, pin: CharArray): Pair<ByteArray, ByteArray?>? {
+        override fun getAssertion(rpId: String, credentials: List<Pair<ByteArray, ByteArray>>, pin: CharArray): Pair<ByteArray, ByteArray?>? {
             checkPin("ga", pin)
-            val (id, salt) = credentials.firstOrNull { (wanted, _) -> this.credentials.any { it.contentEquals(wanted) } }
-                ?: return null
+            rpIdsSeen += rpId
+            // A key holds a credential only under the rpId it was made for.
+            val (id, salt) = credentials.firstOrNull { (wanted, _) ->
+                this.credentials.any { it.contentEquals(wanted) } && rpIdOf[wanted.toList().toString()] == rpId
+            } ?: return null
             saltsSeen += salt.copyOf()
             return id to output(id, salt).takeIf { returnsOutput }
         }
@@ -239,6 +276,8 @@ class SecurityKeySlotsTest {
         }
     }
 }
+
+private const val OLD_RP_ID = "featherline-backup"
 
 private const val YUBIKEY_5_NFC = "2fc0579f-8113-47ea-b116-bb5a8db9202a"
 

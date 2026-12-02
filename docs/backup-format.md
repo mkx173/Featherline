@@ -125,7 +125,7 @@ one way of unlocking it. The phone keeps its copy in
       "wrapped": "<base64: AES-256-GCM(MK)>",
       "meta": "<base64: 12-byte nonce || AES-256-GCM ciphertext>" },
     { "type": "securityKey", "id": "<uuid>", "createdAt": 1760140000000,
-      "rpId": "featherline-backup", "credentialId": "<base64url>",
+      "rpId": "featherline.asterismlabs.io", "credentialId": "<base64url>",
       "hmacSalt": "<base64, 32 bytes>", "nonce": "<base64, 12 bytes>",
       "wrapped": "<base64: AES-256-GCM(MK)>",
       "meta": "<base64: 12-byte nonce || AES-256-GCM ciphertext>" }
@@ -151,7 +151,10 @@ one way of unlocking it. The phone keeps its copy in
   hmac-secret output, always with the key's PIN. `hmacSalt` is a
   WebAuthn PRF input, not the salt sent to the key: the key gets
   `SHA-256("WebAuthn PRF" || 0x00 || hmacSalt)`, so the same slot
-  opens through any WebAuthn PRF client.
+  opens through any WebAuthn PRF client. A slot is asserted under its
+  own `rpId`: new slots use the passkeys' domain, which a platform
+  security-key API (an iPhone's) accepts, and slots made by earlier
+  test builds keep `featherline-backup`.
 - `recoveryKeyWrapped` is the recovery key's 16 characters under
   AES-256-GCM, keyed by `HMAC-SHA256(MK, "featherline-recovery-wrap-v1")`
   with the UTF-8 bytes of `recoveryKeyWrapped` as AAD, so a phone that
