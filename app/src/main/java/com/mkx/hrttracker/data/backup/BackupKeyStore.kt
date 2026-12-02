@@ -142,6 +142,8 @@ class BackupKeyStore internal constructor(
      */
     suspend fun install(mk: ByteArray, recoveryKey: String?, keyringJson: String) {
         val keyring = keyringCrypto.decode(keyringJson)
+        // A key already zeroed by its holder: its check would match a keyring made from the same zeros.
+        require(mk.any { it != 0.toByte() }) { "The master key is empty." }
         require(keyringCrypto.mkCheckMatches(mk, keyring)) { "The keyring does not belong to this master key." }
 
         withContext(ioDispatcher) {

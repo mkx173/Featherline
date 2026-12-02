@@ -172,6 +172,19 @@ class BackupKeyStoreTest {
     }
 
     @Test
+    fun install_rejects_an_all_zero_mk_whose_keyring_matches_it() = runTest {
+        val store = newStore()
+        store.install(mk, RECOVERY_KEY, keyringJson)
+        val zeroMk = ByteArray(32)
+        val zeroKeyringJson = keyringCrypto.encode(keyringCrypto.newKeyring(zeroMk, RECOVERY_KEY, now = CREATED_AT))
+
+        val result = runCatching { store.install(zeroMk, RECOVERY_KEY, zeroKeyringJson) }
+
+        assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+        assertArrayEquals(mk, store.masterKey())
+    }
+
+    @Test
     fun lost_keystore_key_is_unreadable_not_no_key_and_clears_nothing() = runTest {
         val store = newStore()
         store.install(mk, RECOVERY_KEY, keyringJson)

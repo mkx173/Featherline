@@ -10,6 +10,7 @@ import android.nfc.NfcAdapter
 import android.nfc.tech.IsoDep
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleDestroyedException
 import androidx.lifecycle.withResumed
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.yubico.yubikit.android.YubiKitManager
@@ -51,7 +52,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -293,7 +296,15 @@ class SecurityKeySlots @Inject constructor(
         // Reader mode needs a resumed activity; the device-credential
         // prompt before Add may still be closing.
         suspend fun whenResumed(action: () -> Unit) {
-            (activity as? ComponentActivity)?.lifecycle?.withResumed(action) ?: withContext(Dispatchers.Main) { action() }
+            try {
+                (activity as? ComponentActivity)?.lifecycle?.withResumed(action) ?: withContext(Dispatchers.Main) { action() }
+            } catch (error: LifecycleDestroyedException) {
+                // The activity was recreated under the sheet (a font size change, say).
+                // That is a CancellationException, but nobody cancelled the caller: it
+                // fails, so whoever waits on it ends its work and says so.
+                currentCoroutineContext().ensureActive()
+                throw SecurityKeyException("The activity was destroyed.", error)
+            }
         }
         // Run again whenever NFC goes on or off: the stop ends a discovery
         // from before, and the start sets the status line either way.

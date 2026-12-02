@@ -430,7 +430,6 @@ fun BackupSettingsScreen(
     val useSavedKey: (() -> Unit)? = activity.takeIf { viewModel.isSavedKeyOffered }?.let { { viewModel.useSavedRecoveryKey(it) } }
 
     // The setup and E2 Replace, in one window from the intro to its last page.
-    val entryName = stringResource(R.string.settings_backup_recovery_key)
     BackupKeyFlow(
         keySetup = keySetup,
         isPasskeyInProgress = encryptionKey.isPasskeyInProgress,
@@ -452,7 +451,7 @@ fun BackupSettingsScreen(
         onChoose = { choice ->
             activity?.let {
                 when (choice) {
-                    SetupChoice.PASSWORD_MANAGER -> viewModel.chooseSetupPasswordManager(it, entryName)
+                    SetupChoice.PASSWORD_MANAGER -> viewModel.chooseSetupPasswordManager(it)
                     SetupChoice.PASSKEY -> viewModel.chooseSetupPasskey(it)
                     SetupChoice.SECURITY_KEY -> viewModel.chooseSetupSecurityKey()
                 }
@@ -466,7 +465,7 @@ fun BackupSettingsScreen(
         onKeep = { slot -> activity?.let { viewModel.keepSlot(it, slot) } },
         onLeaveNewKeyActive = viewModel::leaveNewKeyActive,
         onConfirmLeave = viewModel::confirmLeaveNewKeyActive,
-        onSaveNewKey = { activity?.let { viewModel.saveNewKeyToPasswordManager(it, entryName) } },
+        onSaveNewKey = { activity?.let { viewModel.saveNewKeyToPasswordManager(it) } },
         onChangePasswordManager = viewModel::onChangePasswordManager,
         onDismissLeave = viewModel::dismissLeaveNewKeyActive,
         overlay = { if (encryptionKey.newKeyActive != null || keySetup?.isChoosing == true) securityKeySheet() },
@@ -481,7 +480,7 @@ fun BackupSettingsScreen(
             isSaveToPasswordManagerEnabled = uiState.isPasswordManagerOffered,
             saveToPasswordManagerError = encryptionKey.shownRecoveryKeySaveErrorRes?.let { stringResource(it) },
             onSaveToPasswordManager = passwordManagerActivity?.let {
-                { viewModel.saveRecoveryKeyToPasswordManager(it, entryName) }
+                { viewModel.saveRecoveryKeyToPasswordManager(it) }
             },
             onReplace = viewModel::onReplaceKeyClick,
         )

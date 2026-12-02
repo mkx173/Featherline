@@ -61,11 +61,11 @@ class RecoveryKeyPasswordManager @Inject constructor(
         context.packageManager.getApplicationInfo(PLAY_SERVICES_PACKAGE, 0).enabled
     }.getOrDefault(false)
 
-    /** Saves [formattedKey] as the password of the entry [name]. */
-    suspend fun save(activity: Activity, name: String, formattedKey: String) {
+    /** Saves [formattedKey] as the password of the one entry, [ENTRY_NAME]. */
+    suspend fun save(activity: Activity, formattedKey: String) {
         try {
             CredentialManager.create(activity)
-                .createCredential(activity, CreatePasswordRequest(id = name, password = formattedKey))
+                .createCredential(activity, CreatePasswordRequest(id = ENTRY_NAME, password = formattedKey))
         } catch (error: CreateCredentialException) {
             diagnosticsLogger.warning(TAG, "saved_key_save_failed type=${error.type}")
             throw when (error) {
@@ -105,5 +105,9 @@ class RecoveryKeyPasswordManager @Inject constructor(
     private companion object {
         const val TAG = "RecoveryKeyPasswordManager"
         const val PLAY_SERVICES_PACKAGE = "com.google.android.gms"
+
+        // The app's name, never a translated string: a save under another name adds a
+        // second entry and leaves the first holding an old key.
+        val ENTRY_NAME = if (BuildConfig.DEBUG) "Featherline Debug" else "Featherline"
     }
 }

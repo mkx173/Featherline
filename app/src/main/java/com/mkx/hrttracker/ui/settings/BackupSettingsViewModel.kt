@@ -469,18 +469,18 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Choose, Save to password manager: the recovery key as the entry
-     * [entryName], then the install with the recovery slot only. A cancelled
+     * Choose, Save to password manager: the recovery key as the one
+     * entry, then the install with the recovery slot only. A cancelled
      * sheet stays on Choose, saying nothing; a failure says so under the rows;
      * no password manager dims the row and says so in its place.
      */
-    fun chooseSetupPasswordManager(activity: Activity, entryName: String) {
+    fun chooseSetupPasswordManager(activity: Activity) {
         if (isPasswordManagerInProgress) return
         val (setup, mk) = beginSetupChoice(SetupChoice.PASSWORD_MANAGER) ?: return
         isPasswordManagerInProgress = true
         viewModelScope.launch {
             try {
-                recoveryKeyPasswordManager.save(activity, entryName, RecoveryKey.format(setup.recoveryKey))
+                recoveryKeyPasswordManager.save(activity, RecoveryKey.format(setup.recoveryKey))
             } catch (error: CancellationException) {
                 endSetupChoice()
                 throw error
@@ -510,7 +510,23 @@ class BackupSettingsViewModel @Inject constructor(
         val (setup, mk) = beginSetupChoice(SetupChoice.PASSKEY) ?: return
         viewModelScope.launch {
             val slot = try {
-                val created = passkeySlots.create(activity)
+                // Replace: the old passkeys' PRF salt, so one kept afterwards and
+                // this one are offered in the same sheet at unlock. An old key
+                // lost for good has none to keep.
+                val oldKeyringJson = if (setup.isReplace) {
+                    try {
+                        backupKeyStore.keyringJson()
+                    } catch (_: BackupKeyUnreadableException) {
+                        null
+                    }
+                } else {
+                    null
+                }
+                val created = passkeySlots.create(
+                    activity,
+                    sharedPrfSalt = oldKeyringJson?.let(keyringCrypto::decode)
+                        ?.slots?.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }?.prfSalt,
+                )
                 if (created.prfOutput == null) {
                     pendingPasskey = created
                     encryptionKey.update { it.copy(passkeyVerify = PasskeyVerifyUiState(isSetup = true)) }
@@ -585,13 +601,17 @@ class BackupSettingsViewModel @Inject constructor(
      * the old ones back if a write throws, so the key goes in with its slot or
      * not at all, and Replace's old key stays until then. A failure stays on
      * the page with its message.
+     *
+     * Works on its own copy of [heldMk]: the install runs on after the
+     * ViewModel is cleared, and onCleared() zeroes the held key meanwhile.
      */
     private suspend fun installKeySetup(
         setup: BackupKeySetupUiState,
-        mk: ByteArray,
+        heldMk: ByteArray,
         slot: KeyringSlot?,
         choice: SetupChoice?,
     ) {
+        val mk = heldMk.copyOf()
         keySetup.update { it?.copy(isInstalling = true) }
         try {
             // The slot exists now (a passkey, a touched key): leaving the screen mustn't strand it.
@@ -668,6 +688,8 @@ class BackupSettingsViewModel @Inject constructor(
                     else -> state.copy(isInstalling = false, confirm = state.confirm?.copy(errorRes = messageRes))
                 }
             }
+        } finally {
+            mk.fill(0)
         }
     }
 
@@ -678,19 +700,19 @@ class BackupSettingsViewModel @Inject constructor(
 
     /**
      * Save to password manager, on the Recovery key page: the key on screen as
-     * the password of the entry [entryName]. There is one entry: a later save,
-     * after Replace say, updates it. A cancelled sheet says nothing; one that
+     * the password of the one entry; a later save, after Replace say, updates
+     * it. A cancelled sheet says nothing; one that
      * finds no password manager dims the button and says why under it; any
      * other failure says so there and leaves the button for another try.
      */
-    fun saveRecoveryKeyToPasswordManager(activity: Activity, entryName: String) {
+    fun saveRecoveryKeyToPasswordManager(activity: Activity) {
         val recoveryKey = encryptionKey.value.shownRecoveryKey ?: return
         if (!isPasswordManagerOffered.value || isPasswordManagerInProgress) return
         isPasswordManagerInProgress = true
         encryptionKey.update { it.copy(shownRecoveryKeySaveErrorRes = null) }
         viewModelScope.launch {
             try {
-                recoveryKeyPasswordManager.save(activity, entryName, RecoveryKey.format(recoveryKey))
+                recoveryKeyPasswordManager.save(activity, RecoveryKey.format(recoveryKey))
                 // Saved on the page that asked only: it may have closed under the sheet.
                 encryptionKey.update {
                     if (it.shownRecoveryKey == recoveryKey) it.copy(isShownRecoveryKeySaved = true) else it
@@ -1272,11 +1294,11 @@ class BackupSettingsViewModel @Inject constructor(
 
     /**
      * New key active's password manager row, Save: the new recovery key over
-     * the one "Recovery key" entry. The row shows its work like a Keep; a
+     * the one entry. The row shows its work like a Keep; a
      * failure says so in its place, a cancel says nothing, and so does no
      * password manager after all.
      */
-    fun saveNewKeyToPasswordManager(activity: Activity, entryName: String) {
+    fun saveNewKeyToPasswordManager(activity: Activity) {
         val state = encryptionKey.value.newKeyActive ?: return
         if (!state.hasPasswordManagerRow || state.isPasswordManagerSaved || state.keepingId != null) return
         if (isPasswordManagerInProgress) return
@@ -1288,7 +1310,7 @@ class BackupSettingsViewModel @Inject constructor(
             try {
                 // From the store: the new key is installed, and nothing else holds it now.
                 val recoveryKey = checkNotNull(backupKeyStore.recoveryKey()) { "No recovery key." }
-                recoveryKeyPasswordManager.save(activity, entryName, RecoveryKey.format(recoveryKey))
+                recoveryKeyPasswordManager.save(activity, RecoveryKey.format(recoveryKey))
                 updateNewKeyActive { it.copy(keepingId = null, isPasswordManagerSaved = true) }
             } catch (error: CancellationException) {
                 updateNewKeyActive { it.copy(keepingId = null) }
