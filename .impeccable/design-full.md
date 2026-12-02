@@ -1,0 +1,284 @@
+---
+name: Featherline
+description: A calm, on-device HRT tracker; one uniform experience on Android (M3 Expressive) and iOS (iOS 26).
+colors:
+  ink-blue: "#4C5E8B"
+  on-ink-blue: "#F9F8FF"
+  ink-blue-soft: "#4C5E8B1F"
+  slate: "#585F72"
+  rose: "#6B5780"
+  canvas: "#FAF8FE"
+  plate: "#EDEDF6"
+  plate-subtle: "#E1E2ED"
+  ink: "#30323A"
+  ink-secondary: "#5D5F68"
+  ink-tertiary: "#5D5F68A6"
+  hairline: "#B0B1BC"
+  ink-blue-dark: "#B3C6F9"
+  on-ink-blue-dark: "#2C3F6A"
+  rose-dark: "#F1DFFF"
+  canvas-dark: "#0D0E12"
+  plate-dark: "#18191F"
+  plate-subtle-dark: "#23262E"
+  ink-dark: "#E4E5F0"
+  ink-secondary-dark: "#A9AAB5"
+  hairline-dark: "#454850"
+  canvas-amoled: "#000000"
+  plate-amoled: "#0E0F15"
+  plate-subtle-amoled: "#181B23"
+  ios-canvas: "#F2F2F7"
+  ios-plate: "#FFFFFF"
+  ios-canvas-dark: "#000000"
+  ios-plate-dark: "#1C1C1E"
+typography:
+  hero:
+    fontFamily: "Google Sans Flex, Google Sans, sans-serif"
+    fontSize: "46sp"
+    fontWeight: 650
+    lineHeight: "52sp"
+    letterSpacing: "-0.04em"
+    fontFeature: "tnum"
+    fontVariation: "ROND 70, opsz 46"
+  display:
+    fontFamily: "Google Sans Flex, Google Sans, sans-serif"
+    fontSize: "32sp"
+    fontWeight: 700
+    lineHeight: "38sp"
+    letterSpacing: "-0.03em"
+    fontVariation: "ROND 25, opsz 32"
+  title:
+    fontFamily: "Google Sans Flex, Google Sans, sans-serif"
+    fontSize: "22sp"
+    fontWeight: 650
+    lineHeight: "28sp"
+    letterSpacing: "-0.02em"
+  body:
+    fontFamily: "Google Sans Flex, Google Sans, sans-serif"
+    fontSize: "16sp"
+    fontWeight: 500
+    lineHeight: "22sp"
+    letterSpacing: "-0.01em"
+  caption:
+    fontFamily: "Google Sans Flex, Google Sans, sans-serif"
+    fontSize: "13sp"
+    fontWeight: 600
+    lineHeight: "18sp"
+    fontFeature: "tnum"
+rounded:
+  extra-small: "4dp"
+  medium: "12dp"
+  large: "16dp"
+  extra-large: "24dp"
+  sheet: "28dp"
+  full: "9999dp"
+spacing:
+  segment-gap: "2dp"
+  row-gap: "12dp"
+  page-x: "16dp"
+  section-gap: "24dp"
+components:
+  button-primary:
+    backgroundColor: "{colors.ink-blue}"
+    textColor: "{colors.on-ink-blue}"
+    typography: "{typography.body}"
+    rounded: "{rounded.full}"
+    padding: "12dp 14dp"
+  button-tonal:
+    backgroundColor: "{colors.plate-subtle}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.full}"
+    padding: "12dp 14dp"
+  button-add:
+    backgroundColor: "{colors.ink-blue-soft}"
+    textColor: "{colors.ink-blue}"
+    typography: "{typography.body}"
+    rounded: "{rounded.full}"
+    height: "48dp"
+  hero-card:
+    backgroundColor: "{colors.plate}"
+    rounded: "{rounded.extra-large}"
+    padding: "16dp"
+  list-row:
+    backgroundColor: "{colors.plate}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.extra-small}"
+    padding: "12dp 14dp"
+  nav-pill:
+    rounded: "{rounded.full}"
+    height: "64dp"
+  icon-button:
+    backgroundColor: "{colors.plate}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.full}"
+    size: "38dp"
+---
+
+# Design System: Featherline
+
+Source of truth: the All-in-One redesign, https://claude.ai/artifact/1abFSFQTEfYfAKMMPHm9vJ. It binds every screen; screens it does not draw (Journal, Settings, editors, Backup) are built from the tokens and components below. Colors are the app's own default scheme (MaterialKolor, seed `#6476A5`, SPEC_2025, `DefaultSeedColor` in `app/src/main/java/com/mkx/hrttracker/ui/theme/AppColorScheme.kt`), not the artifact's hand-tuned approximations.
+
+## Overview
+
+**Creative North Star: "The Quiet Ledger"**
+
+A calm daily record: rows, times, ticks. Nothing on screen is louder than the next dose. The design was reached by subtraction, starting from shipped components and removing chips, counters, helper text and duplicate meta until each screen holds only what the user acts on. Home leads with one large estradiol number and its chart; everything below is lists of plain rows on tonal plates.
+
+Density is moderate and even. Pages sit on a quiet canvas, content sits on slightly darker plates, and nothing floats except the navigation pill, sheets and popovers. Hierarchy comes from five font sizes, weight and ink, never from extra colors, borders or shadows. Android and iOS get the same screens, order and copy; only native polarity, fonts and list grammar change per platform.
+
+**Key Characteristics:**
+- One accent (Ink Blue) for done, selected and the chart; one attention color (Rose) for due soon and low stock.
+- No red or green status colors anywhere.
+- Tonal plates on canvas; shadows only on things that float.
+- Five font sizes, tabular numerals for every time, date and amount.
+- Dynamic color on Android when the user has it on; this palette is the fallback and the iOS palette.
+
+## Colors
+
+A cool, low-chroma blue-gray world with one ink-blue accent and a soft rose for things that need attention soon.
+
+### Primary
+- **Ink Blue** (`ink-blue`, dark `ink-blue-dark`): logged ticks (✓ 08:05), the E2 chart line and its fill, selected day in the week strip, the active nav item, primary buttons, "+14 from 24h ago". On Ink Blue, text is `on-ink-blue`.
+- **Ink Blue Soft** (`ink-blue-soft`, Ink Blue at 12%): the Add button, the "Today" jump pill, days fully done in the week strip, the active rail item on tablets.
+
+### Secondary
+- **Slate** (`slate`): the manual-dose pip on week-strip days; otherwise rarely used.
+
+### Tertiary
+- **Rose** (`rose`, dark `rose-dark`): "due soon" status text, the low-stock eyebrow and its dot, partial-progress rings in the week strip.
+
+### Neutral
+- **Canvas** (`canvas`, dark `canvas-dark`, AMOLED `canvas-amoled`): the page background (M3 `surface`).
+- **Plate** (`plate`, dark `plate-dark`, AMOLED `plate-amoled`): every card and list row (M3 `surfaceContainer`).
+- **Plate Subtle** (`plate-subtle`, dark/AMOLED variants): pressed rows, tonal buttons, stepper buttons, segmented-control tracks, stock bar tracks (M3 `surfaceContainerHighest`).
+- **Ink** (`ink`, dark `ink-dark`; AMOLED pure white): titles, row titles, values. Also overdue and missed status, in bold.
+- **Ink Secondary** (`ink-secondary`, dark `ink-secondary-dark`): eyebrows, sub-lines, chart toggles.
+- **Ink Tertiary** (`ink-tertiary`, Ink Secondary at 65%): units, time-group heads, axis labels, future days, Tomorrow rows.
+- **Hairline** (`hairline`, dark `hairline-dark`): iOS row separators, the nav pill and popover edges, chart gridlines at 65%.
+- **iOS neutrals** (`ios-canvas`/`ios-plate` and dark variants): iOS keeps HIG polarity, a gray grouped canvas under white plates (black under `#1C1C1E` in dark). Accents are the same Ink Blue and Rose.
+
+Medication group accents (plum, indigo, violet and the rest) come from `MedicationGroupColorPalette.kt` and color only route icons and group bars. They are the user's labels, never status.
+
+### Named Rules
+**The No Traffic Lights Rule.** Status never uses red or green. Done is Ink Blue, due soon is Rose, overdue and missed are bold neutral Ink. No icon is added to tell them apart; weight and hue do it.
+
+**The Two Voices Rule.** Ink Blue means "done or chosen"; Rose means "soon". Nothing else on a screen gets an accent color.
+
+**The Red Means Loss Rule.** The theme's error color (Material's `error`, iOS's destructive red) is not an accent. It marks only an error message and a button that deletes something (Discard, Remove); one that only overwrites or stops (Restore, Stop) stays the normal fill. It never marks dose status.
+
+## Typography
+
+**Display Font:** Google Sans Flex (with Google Sans fallback) on Android; SF Pro with SF Pro Rounded for the hero number on iOS.
+**Body Font:** the same family; PingFang SC/TC/HK for Chinese on iOS.
+
+**Character:** One rounded, friendly sans at five sizes. Google Sans Flex's roundness axis is turned up on the hero number and slightly on page titles, so the big figures feel soft rather than technical.
+
+### Hierarchy
+- **Hero** (650, 46sp, 52sp line): the current estradiol value on Home only, followed by its unit in Body at Ink Tertiary.
+- **Display** (700, 32sp, 38sp line): the page title ("Friday, Nov 20"); it collapses into the top bar on scroll (left on Android, centered on iOS).
+- **Title** (650, 22sp, 28sp line): section heads (Today, Regimen), sheet titles, empty-state titles.
+- **Body** (500, 16sp, 22sp line): row titles, buttons, scheduled times, sheet fields.
+- **Caption** (550–600, 13sp, 18sp line): eyebrows, status text, sub-lines, time-group heads, day-of-week labels, nav labels.
+
+### Named Rules
+**The Five Sizes Rule.** Only 46, 32, 22, 16 and 13sp exist. A new level of hierarchy is made with weight or ink, not a sixth size.
+
+**The Tabular Rule.** Every time, date, count, dose and level uses tabular numerals, so columns of times line up and numbers do not jitter as they change.
+
+**The CJK Rule.** Chinese text gets zero letter-spacing at every size; the negative tracking is for Latin only.
+
+## Layout
+
+Single column on phones. Content is inset 16dp from the screen edges; sections are 24dp apart; a section head sits 8dp above its plate. Rows are 12dp tall-padding by 14dp side-padding, with a 22dp leading icon and 11–12dp between icon and text. Time groups in Today are 12dp apart, each headed by its time in Caption.
+
+The top bar is transparent at rest and gains a blurred canvas fade with the collapsed title once content scrolls under it. The phone scroll area leaves room for the floating nav pill at the bottom (about 116dp).
+
+On tablets and foldables, Home becomes two panes: estradiol and chart on the left (about 55%), the schedule on the right (45%), 24dp apart (16dp on a foldable), with the navigation pill turned vertical on the leading edge.
+
+## Elevation & Depth
+
+Depth is tonal. Canvas, plate and plate-subtle are three steps of the same blue-gray, and nothing that scrolls with the page casts a shadow. Only surfaces that float over content get one, and they also get a blur.
+
+### Shadow Vocabulary
+- **Floating pill** (`0 4px 24px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.05)`; dark `0 8px 28px rgba(0,0,0,0.45)`; AMOLED 0.65): the navigation pill, with a 24px backdrop blur and a hairline edge.
+- **Popover** (`0 10px 28px rgba(0,0,0,0.14)`): the in-range popover above the hero card, with a hairline edge on canvas.
+- **Sheet**: no shadow; a scrim (light `rgba(16,18,28,0.28)`, dark 0.55, AMOLED 0.68) and a 28px backdrop blur set it apart.
+
+### Named Rules
+**The Flat Page Rule.** If it scrolls, it is flat. Shadows belong only to the nav pill, popovers and sheets.
+
+## Shapes
+
+Soft, rounded, never sharp. Cards use 24dp corners, list plates 16dp, sheets 28dp at the top, and every button, toggle and nav element is a full pill.
+
+On Android, lists are M3 Expressive segmented lists: each row is its own plate, 2dp apart on canvas, with 16dp outer corners on the first and last row and 4dp inner corners, and no hairlines. On iOS, lists are inset grouped: one 16dp plate with hairline separators inset to the text (47dp).
+
+Corners are squircles: a custom `CornerBasedShape` built from `PolygonShape` corners with smoothing about 0.6, supporting lerp and copy so M3 shape morphs keep working. Where squircles cannot be drawn, plain round corners at the same radii are correct.
+
+Joined controls share the same grammar. Two or more top-bar actions side by side join with 2dp gaps, 4dp inner corners and fully round outer ends; a lone action stays a circle; More is always its own circle, set 6dp apart. The Android 7D/30D toggle is a connected button group (2dp gap, 5dp inner corners), and the selected segment morphs to a full pill.
+
+## Components
+
+Soft and quiet throughout: tonal fills, round shapes, no outlines or shadows on anything in the page; state is carried by weight and ink.
+
+### Buttons
+- **Shape:** full pill.
+- **Primary:** Ink Blue fill, `on-ink-blue` text, Body 600, 12dp × 14dp padding. One per view at most (Save, Add plan).
+- **Tonal:** Plate Subtle fill, Ink text; the partner of Primary (Skip, Add record, Cancel).
+- **Add:** full-width, at least 48dp tall, Ink Blue Soft fill, Ink Blue text with a leading plus; ends a list (Add medicine, Add plan).
+- **Icon button:** 38dp circle on Plate; presses scale to 0.92. Android uses the vertical three-dot More, iOS the horizontal one.
+- **Text toggles** (7D/30D on the chart, Day N, Low stock): no fill; Caption 600 with a trailing chevron or swap icon; at least 44dp hit target.
+
+### Cards / Containers
+- **Hero card:** Plate, 24dp corners, 16dp padding. Holds the eyebrow ("Estradiol · Calibrated"), the 7D/30D toggle, the hero value with unit and in-range icon, the change line, and the chart.
+- **List plate:** see Shapes for the per-platform list grammar.
+- **Empty state:** the normal screen with the data removed, never a call-to-action card. When there is no plan at all, one plate row sits between the estradiol card and Today: "No schedule yet" in Body with "Set reminders & daily checklist in Plan" below it, and "Set up ›" in Ink Blue Caption at the end; it opens Plan. It never shows when a plan exists. With no records, the hero shows "—" pg/mL, "No logged dose yet" in place of the change line, and an empty chart frame. With nothing due today (no plan, or an off day), Today holds one plain row, "Nothing scheduled today" in Ink Secondary; on an off day the next dose follows right under it, headed "Tomorrow · …" or its date.
+- **Shadow strategy:** none (see Elevation & Depth).
+
+### Inputs / Fields
+- **Sheet fields:** rows on Plate, label left in Body, value right in Body 600 Ink Blue (time, amount). Steppers use 36dp Plate Subtle circles around a tabular value.
+- **Error:** see Messages. **Disabled:** M3 defaults until designed.
+
+### Messages
+Set by the backup flow redesign (Dec 2026) for the whole app. Screens adopt them as each is redesigned.
+
+- **Error wording.** Validation says what to do ("Enter a valid weight"). A failure says what failed ("Unable to save record"), and adds a second sentence only when the cause or the fix is known. One phrase has no period; two sentences end with periods. Chinese follows AGENTS.md (no `。`).
+- **Error look.** A 16dp filled error icon and Caption-size text, both in the error color, announced politely to screen readers (`BackupErrorText`). Inside a text field it fills the supporting line. iOS: `exclamationmark.circle.fill` and footnote text, the same placement, in system red's accessible variants (#D70015 light, #FF6961 dark); plain system red is 3.6:1 on white, below 4.5:1.
+- **Errors never move anything.** On a page, an error either takes the place of a line that is already there (a field's helper, a row's detail, "or recovery key" under a passkey button), or comes last on the page, after the buttons of the group it belongs to. A sheet or dialog grows upward when it gains a line, so it holds the error's line open from the start (`BackupErrorSlot`). Nothing reserves space on a page.
+- **Confirmations are bottom sheets** with no header icon: a title that asks the question and names the action, at most one line on what happens, then two equal buttons: the dismiss (tonal) and the action (filled), never "OK". The dismiss is "Cancel" when it backs out of an action and "Go back" when it keeps unfinished work. While the action runs, its button spins and the sheet can't be closed. A button that deletes something (Discard, Remove) is filled in the error color on Android; on iOS it takes the destructive role, red text on a neutral fill (white on system red would be 3.6:1). Restore, Stop and other actions keep the normal fill. iOS: the same sheet with its buttons stacked, the action on top in the destructive role. Centered dialogs remain only for system date and time pickers; existing ones become sheets when their screen is redesigned.
+- **Toast, snackbar or inline.** A message about an open page or sheet is inline, as above. A message about the app with nothing open over it is the app snackbar. With no app screen in front (a notification action, the widget, work after the app closed) Android uses a Toast; iOS has none, so it updates the notification or shows the message when the app next opens.
+- **Snackbar.** One app-level host, the same component on iOS (drawn in-app). A leading icon: a check for something done, the error icon for a failure, none for information. At most two lines; an optional text action at the end (Undo, View), and the close X. It stays five seconds, or as long as the system's accessibility timeout asks (longer with a button, and with TalkBack or VoiceOver on). It sits where the navigation pill puts it on every page, sub pages included, so it doesn't jump when the pill comes back; above the keyboard when one is open.
+
+### Navigation
+- **Phone:** a floating glass pill, 20dp above the bottom edge, 344dp wide, four items at 56dp. Icon 21dp over a Caption label. The active item is Ink Blue on a subtle ink indicator (8% in light, 11–12% in dark).
+- **Tablet / foldable:** the same pill turned vertical on the leading edge; 52dp circular items; the active one on Ink Blue Soft.
+- **Sheets:** rise from the bottom, 28dp top corners, a 36 × 4dp handle, the sheet surface at 92% over a blur.
+
+### Dose row (signature)
+A row of a route icon tinted with the medication group's accent (outlined when pending, filled when logged), the medicine name in Body, and status text at the end in Caption: `✓ 08:05` in Ink Blue when logged, `in 20m` in Rose when due soon, `due 1h ago` in bold Ink when overdue, nothing when later. Tapping a row for today or earlier opens the log sheet (time and actual amount; Skip or Save, or Delete record or Save once logged). Tomorrow's rows are lighter: 10dp vertical padding, name in Ink Secondary, time in Ink Tertiary, no tap.
+
+### E2 chart (signature)
+Ink Blue line at 2.2px with a fill fading from 20% to 0 for the past; the projection ahead at 38% opacity; a dashed "now" line at 35% with a Plate-filled dot ringed in Ink Blue. The y axis starts at 0; x labels sit at each day's noon and move with the pan. Pinch, ctrl + wheel or double-tap zooms, drag pans; while zoomed, a 32dp round reset button appears at the end of the change line. No target band and no minimap. The in-range indicator is a neutral icon beside the value whose popover names the fixed WPATH SOC-8 range.
+
+### Week strip (signature)
+On Plan, a horizontally snapping strip of 56dp days: day of week in Caption over a 36dp ring showing that day's progress (Rose arc for partial, Ink Blue Soft fill when done, solid Ink Blue when selected). Today's label is Ink Blue; future days are Ink Tertiary. A centered date title, a small Ink Blue caret, and a "Today" pill that appears only when another day is selected.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** use the seeded scheme from `DefaultSeedColor` when dynamic color is off and on iOS, and the system's dynamic scheme on Android when it is on.
+- **Do** show done as Ink Blue `✓ HH:mm`, due soon as Rose, and overdue or missed as bold Ink.
+- **Do** keep lists as segmented plates on Android (2dp gaps, 16dp outer and 4dp inner corners) and inset grouped plates with inset hairlines on iOS.
+- **Do** use only the five type sizes, with tabular numerals for every number.
+- **Do** use Material Symbols Rounded, filled, weight 400, 24 for icons, and the M3 Expressive LoadingIndicator for progress.
+- **Do** show durations in one unit, rounded down ("2h ago", "in 20m"), and dates only when they are not today or tomorrow.
+- **Do** start a redesign of an undrawn screen from its shipped component and remove items before inventing a new layout.
+
+### Don't:
+- **Don't** use red, green or a warning icon for dose status.
+- **Don't** add helper text, counters, chips or status lines under section heads; low stock is Rose eyebrow text on Home, not a chip.
+- **Don't** put shadows or outlines on anything that scrolls with the page.
+- **Don't** draw a target band or minimap on the E2 chart.
+- **Don't** add a sixth font size or a third accent color.
+- **Don't** let the layout differ between Android and iOS beyond native polarity, fonts and list grammar.
