@@ -515,12 +515,6 @@ class BackupRestoreService @Inject constructor(
 
     private companion object {
         private const val TAG = "BackupRestoreService"
-
-        // The encrypted container is a gzip-compressed JSON snapshot whose
-        // uncompressed size BackupCrypto already caps at 128 MiB. This upper
-        // bound on the on-disk container leaves headroom while still rejecting
-        // an absurd selection before it is pulled into memory.
-        private const val MAX_ENCRYPTED_BACKUP_BYTES = 192L * 1024L * 1024L
     }
 
     private fun readEncryptedBackupBytes(
@@ -574,6 +568,12 @@ class BackupRestoreService @Inject constructor(
  * Throws [IncompatibleBackupFileException] for input that isn't a backup, and a
  * plain [IOException] for one over the cap, which the app can't restore.
  */
+// The encrypted container is a gzip-compressed JSON snapshot whose
+// uncompressed size BackupCrypto already caps at 128 MiB. This upper
+// bound on the on-disk container leaves headroom while still rejecting
+// an absurd file before it is pulled into memory.
+internal const val MAX_ENCRYPTED_BACKUP_BYTES = 192L * 1024L * 1024L
+
 internal fun readBoundedBytes(
     inputStream: InputStream,
     maxBytes: Long,

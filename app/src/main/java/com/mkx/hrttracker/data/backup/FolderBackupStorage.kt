@@ -1,0 +1,97 @@
+package com.mkx.hrttracker.data.backup
+
+import android.content.Context
+import android.database.Cursor
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.FileNotFoundException
+import java.io.IOException
+
+/**
+ * [BackupStorage] over a folder the user picked with OpenDocumentTree: device
+ * storage, an SD card, or any provider that offers folder trees (Nextcloud, a
+ * folder Syncthing syncs). The app holds a persisted grant on [treeUri]. A
+ * revoked grant, a deleted folder or a removed card throws
+ * SecurityException, FileNotFoundException or IllegalArgumentException, which
+ * the caller reads as "can't reach the folder". On iOS the same role falls to a
+ * security-scoped bookmark of a folder from UIDocumentPickerViewController.
+ */
+class FolderBackupStorage(
+    private val context: Context,
+    private val treeUri: Uri,
+) : BackupStorage {
+    private val resolver get() = context.contentResolver
+
+    private fun documentUri(documentId: String): Uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+
+    private val rootDocumentId: String get() = DocumentsContract.getTreeDocumentId(treeUri)
+
+    override suspend fun put(name: String, bytes: ByteArray): StoredBackup = withContext(Dispatchers.IO) {
+        val uri = DocumentsContract.createDocument(resolver, documentUri(rootDocumentId), MIME_TYPE, name)
+            ?: throw IOException("The backup folder refused a new file.")
+        try {
+            resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: throw IOException("Unable to open the new backup file for writing.")
+            // Read back what the provider made of it: the name may have gained " (1)".
+            query(uri).singleOrNull() ?: throw IOException("The new backup file isn't in the folder.")
+        } catch (error: Throwable) {
+            runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+            throw error
+        }
+    }
+
+    override suspend fun list(): List<StoredBackup> = withContext(Dispatchers.IO) {
+        query(DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocumentId))
+    }
+
+    override suspend fun get(file: StoredBackup): ByteArray = withContext(Dispatchers.IO) {
+        resolver.openInputStream(documentUri(file.id))?.use { readBoundedBytes(it, MAX_ENCRYPTED_BACKUP_BYTES) }
+            ?: throw IOException("Unable to open the backup file.")
+    }
+
+    override suspend fun delete(file: StoredBackup): Unit = withContext(Dispatchers.IO) {
+        try {
+            if (!DocumentsContract.deleteDocument(resolver, documentUri(file.id))) {
+                throw IOException("The backup folder didn't delete ${file.name}.")
+            }
+        } catch (_: FileNotFoundException) {
+            // Already gone.
+        }
+    }
+
+    // Files only, named *.hrtbackup.
+    private fun query(uri: Uri): List<StoredBackup> =
+        resolver.query(uri, COLUMNS, null, null, null)?.use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val name = cursor.getStringOrNull(1) ?: continue
+                    if (cursor.getStringOrNull(4) == Document.MIME_TYPE_DIR || !name.endsWith(EXTENSION)) continue
+                    add(
+                        StoredBackup(
+                            id = cursor.getStringOrNull(0) ?: continue,
+                            name = name,
+                            sizeBytes = if (cursor.isNull(2)) 0L else cursor.getLong(2),
+                            modifiedAtEpochMillis = if (cursor.isNull(3)) 0L else cursor.getLong(3),
+                        ),
+                    )
+                }
+            }
+        } ?: throw IOException("The backup folder can't be listed.")
+
+    private fun Cursor.getStringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)
+
+    private companion object {
+        const val MIME_TYPE = "application/octet-stream"
+        const val EXTENSION = ".hrtbackup"
+        val COLUMNS = arrayOf(
+            Document.COLUMN_DOCUMENT_ID,
+            Document.COLUMN_DISPLAY_NAME,
+            Document.COLUMN_SIZE,
+            Document.COLUMN_LAST_MODIFIED,
+            Document.COLUMN_MIME_TYPE,
+        )
+    }
+}
