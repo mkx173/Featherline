@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.settings
 
+import java.time.LocalDateTime
+import com.mkx.hrttracker.util.FakeAppTimeSource
 import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
@@ -563,6 +565,7 @@ class SettingsViewModelTest {
             weightSyncCoordinator = weightSyncCoordinator,
             healthConnectCapabilityReconciler = healthConnectCapabilityReconciler,
             scheduledBackupStore = mockk { every { state } returns flowOf(ScheduledBackupState()) },
+            appTimeSource = FakeAppTimeSource(LocalDateTime.of(2026, 12, 2, 12, 0)),
         )
     }
 

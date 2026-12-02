@@ -831,6 +831,7 @@
     <string name="settings_backup_auto_summary_on">Daily</string>
     <string name="settings_backup_auto_now">Back up now</string>
     <string name="settings_backup_auto_last">Last backed up %1$s</string>
+    <string name="settings_backup_auto_just_now">just now</string>
     <string name="settings_backup_auto_list">Backups</string>
     <string name="settings_backup_auto_folder">Folder</string>
     <string name="settings_backup_auto_error_folder">Unable to reach the backup folder. Choose it again.</string>

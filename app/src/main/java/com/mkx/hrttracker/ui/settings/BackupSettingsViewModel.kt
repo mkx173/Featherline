@@ -15,11 +15,16 @@ import com.mkx.hrttracker.data.backup.BackupDecryptionException
 import com.mkx.hrttracker.data.backup.abandonableIo
 import com.mkx.hrttracker.data.backup.BackupDevice
 import com.mkx.hrttracker.data.backup.BackupExportService
+import com.mkx.hrttracker.data.backup.BackupFolders
+import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.BackupKeyStore
-import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
 import com.mkx.hrttracker.data.backup.BackupKeyUnreadableException
+import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
+import com.mkx.hrttracker.data.backup.BackupRestoreService
 import com.mkx.hrttracker.data.backup.CreatedPasskey
+import com.mkx.hrttracker.data.backup.DamagedBackupFileException
+import com.mkx.hrttracker.data.backup.IncompatibleBackupFileException
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
 import com.mkx.hrttracker.data.backup.PasskeyCancelledException
@@ -27,12 +32,14 @@ import com.mkx.hrttracker.data.backup.PasskeyPrfUnsupportedException
 import com.mkx.hrttracker.data.backup.PasskeyNotFoundException
 import com.mkx.hrttracker.data.backup.PasskeyProviderUnavailableException
 import com.mkx.hrttracker.data.backup.PasskeySlots
-import com.mkx.hrttracker.data.backup.BackupFolders
+import com.mkx.hrttracker.data.backup.PreparedBackupExport
+import com.mkx.hrttracker.data.backup.RecoveryKey
+import com.mkx.hrttracker.data.backup.RecoveryKeyPasswordManager
+import com.mkx.hrttracker.data.backup.SavedKeyCancelledException
+import com.mkx.hrttracker.data.backup.SavedKeyUnavailableException
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
-import com.mkx.hrttracker.data.backup.ScheduledBackupStore
-import com.mkx.hrttracker.data.backup.StoredBackup
-import com.mkx.hrttracker.data.backup.isInternalStorageTree
 import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
+import com.mkx.hrttracker.data.backup.ScheduledBackupStore
 import com.mkx.hrttracker.data.backup.SecurityKeyException
 import com.mkx.hrttracker.data.backup.SecurityKeyNotLinkedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinBlockedException
@@ -42,11 +49,8 @@ import com.mkx.hrttracker.data.backup.SecurityKeyStatus
 import com.mkx.hrttracker.data.backup.SecurityKeyUnavailableException
 import com.mkx.hrttracker.data.backup.SecurityKeyUnsupportedException
 import com.mkx.hrttracker.data.backup.SecurityKeyWrongPinException
-import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
-import com.mkx.hrttracker.data.backup.BackupRestoreService
-import com.mkx.hrttracker.data.backup.DamagedBackupFileException
-import com.mkx.hrttracker.data.backup.IncompatibleBackupFileException
 import com.mkx.hrttracker.data.backup.NewerBackupVersionException
+import com.mkx.hrttracker.data.backup.StoredBackup
 import com.mkx.hrttracker.data.backup.WrongRecoveryKeyException
 import com.mkx.hrttracker.data.backup.PreparedBackupExport
 import com.mkx.hrttracker.data.backup.RecoveryKey
@@ -54,14 +58,25 @@ import com.mkx.hrttracker.data.backup.RecoveryKeyPasswordManager
 import com.mkx.hrttracker.data.backup.recoveryKeyId
 import com.mkx.hrttracker.data.backup.SavedKeyCancelledException
 import com.mkx.hrttracker.data.backup.SavedKeyUnavailableException
+import com.mkx.hrttracker.data.backup.isInternalStorageTree
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportService
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.util.AppLockSecurityManager
+import com.mkx.hrttracker.util.AppTimeSnapshot
+import com.mkx.hrttracker.util.AppTimeSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InputStream
+import java.security.SecureRandom
+import java.time.Instant
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,14 +99,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.FileNotFoundException
-import java.io.IOException
-import java.io.InputStream
-import java.security.SecureRandom
-import java.time.Instant
-import javax.inject.Inject
 
 @HiltViewModel
 class BackupSettingsViewModel @Inject constructor(
@@ -109,9 +116,13 @@ class BackupSettingsViewModel @Inject constructor(
     private val scheduledBackupScheduler: ScheduledBackupScheduler,
     private val scheduledBackupStore: ScheduledBackupStore,
     private val backupFolders: BackupFolders,
+    appTimeSource: AppTimeSource,
     // Where a read or write the user gave up on runs to its end ([abandonableIo]).
     @param:AppScope private val appScope: CoroutineScope,
 ) : ViewModel() {
+    // The app's clock: "Last backed up …" moves on with each minute while the page is open.
+    val timeSnapshot: StateFlow<AppTimeSnapshot> = appTimeSource.currentSnapshot
+
     private val pendingPreparedBackupExport = MutableStateFlow<PendingPreparedBackupExport?>(null)
     private val pendingRestoreRequest = MutableStateFlow<PendingBackupRestoreRequest?>(null)
     private val pendingExternalImportPreview = MutableStateFlow<ExternalImportPreview?>(null)

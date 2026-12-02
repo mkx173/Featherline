@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.settings
 
+import java.time.LocalDateTime
+import com.mkx.hrttracker.util.FakeAppTimeSource
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
@@ -3856,6 +3858,7 @@ class BackupSettingsViewModelTest {
             scheduledBackupScheduler = scheduledBackupScheduler,
             scheduledBackupStore = scheduledBackupStore,
             backupFolders = backupFolders,
+            appTimeSource = FakeAppTimeSource(LocalDateTime.of(2026, 12, 2, 12, 0)),
             appScope = appScope,
         )
     }

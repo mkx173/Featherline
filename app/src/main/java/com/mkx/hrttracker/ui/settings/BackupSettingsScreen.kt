@@ -86,8 +86,8 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.BackupKeyState
-import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.OpenBackupFolder
+import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.internalDocumentsUri
 import com.mkx.hrttracker.data.backup.isScheduledBackupStale
 import com.mkx.hrttracker.ui.components.AppContentContainer
@@ -102,6 +102,7 @@ import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
 import com.mkx.hrttracker.ui.security.AppLockViewModel
 import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
+import com.mkx.hrttracker.util.AppTimeSnapshot
 import com.mkx.hrttracker.util.dateLabelFormatter
 import com.mkx.hrttracker.util.rememberAppLocale
 import java.time.Duration
@@ -279,6 +280,7 @@ fun BackupSettingsScreen(
     ).joinToString(" · ").ifEmpty { stringResource(R.string.settings_backup_passkeys_none) }
     val securityKeyStatus by viewModel.securityKeyStatus.collectAsStateWithLifecycle()
     val autoBackup by viewModel.autoBackup.collectAsStateWithLifecycle()
+    val timeSnapshot by viewModel.timeSnapshot.collectAsStateWithLifecycle()
     val autoBackupFolderLauncher = rememberLauncherForActivityResult(
         contract = OpenBackupFolder()
     ) { folderUri ->
@@ -364,7 +366,7 @@ fun BackupSettingsScreen(
         passkeysLabel = passkeysLabel,
         passkeysTitleRes = backupPasskeysTitleRes(viewModel.addKeyChoice),
         isBlocked = isBackupActionBlocked,
-        autoBackup = autoBackupRows(autoBackup, isBatteryOptimizationExempt),
+        autoBackup = autoBackupRows(autoBackup, isBatteryOptimizationExempt, timeSnapshot.instant()),
         onAutoBackupChange = { on ->
             if (isBackupActionBlocked) return@BackupSettingsScreenContent
             if (on) {
@@ -842,7 +844,8 @@ internal fun autoBackupStatus(
     lastSuccessAt: Instant?,
     onSince: Instant?,
     error: ScheduledBackupError?,
-    now: Instant = Instant.now(),
+    // The app's clock (AppTimeSource), so the line moves on with each minute.
+    now: Instant,
 ): AutoBackupStatus {
     val isStale = isScheduledBackupStale(lastSuccessAt, onSince, error != null, now)
     val errorLine = when (error) {
@@ -855,8 +858,8 @@ internal fun autoBackupStatus(
 }
 
 @Composable
-private fun autoBackupRows(state: AutoBackupUiState, isBatteryOptimizationExempt: Boolean): AutoBackupRows {
-    val status = autoBackupStatus(state.lastSuccessAt, state.onSince, state.error)
+private fun autoBackupRows(state: AutoBackupUiState, isBatteryOptimizationExempt: Boolean, now: Instant): AutoBackupRows {
+    val status = autoBackupStatus(state.lastSuccessAt, state.onSince, state.error, now)
     val isStale = state.isOn && status.isStale
     return AutoBackupRows(
         isOn = state.isOn,
@@ -868,17 +871,22 @@ private fun autoBackupRows(state: AutoBackupUiState, isBatteryOptimizationExempt
     )
 }
 
-// "2 hours ago", in the app's language. A minute at least, so a backup just made isn't "now".
+// "just now", "2 hours ago", in the app's language. Under a minute, or after the clock
+// went back, is "just now" rather than "1 minute ago".
 @Composable
 private fun backupRelativeTime(at: Instant, now: Instant): String {
     val formatter = RelativeDateTimeFormatter.getInstance(ULocale.forLocale(rememberAppLocale()))
-    val minutes = Duration.between(at, now).toMinutes().coerceAtLeast(1)
+    val minutes = Duration.between(at, now).toMinutes()
     return when {
+        minutes < 1 -> stringResource(R.string.settings_backup_auto_just_now)
         minutes < 60 -> formatter.format(minutes.toDouble(), RelativeDateTimeFormatter.Direction.LAST, RelativeDateTimeFormatter.RelativeUnit.MINUTES)
         minutes < 24 * 60 -> formatter.format((minutes / 60).toDouble(), RelativeDateTimeFormatter.Direction.LAST, RelativeDateTimeFormatter.RelativeUnit.HOURS)
         else -> formatter.format((minutes / (24 * 60)).toDouble(), RelativeDateTimeFormatter.Direction.LAST, RelativeDateTimeFormatter.RelativeUnit.DAYS)
     }
 }
+
+/** The app clock's minute as an instant, for "how long ago". */
+internal fun AppTimeSnapshot.instant(): Instant = minute.atZone(zone).toInstant()
 
 private fun Context.isIgnoringBatteryOptimizations(): Boolean =
     getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) != false

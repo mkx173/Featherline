@@ -804,6 +804,7 @@
     <string name="settings_backup_auto_summary_on">每日</string>
     <string name="settings_backup_auto_now">即刻備份</string>
     <string name="settings_backup_auto_last">上次備份：%1$s</string>
+    <string name="settings_backup_auto_just_now">啱啱</string>
     <string name="settings_backup_auto_list">備份</string>
     <string name="settings_backup_auto_folder">資料夾</string>
     <string name="settings_backup_auto_error_folder">未能存取備份資料夾，請重新揀過</string>
