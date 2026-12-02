@@ -263,6 +263,18 @@ class ScheduledBackupRunTest {
         assertEquals(1, storage.files.size)
     }
 
+    @Test
+    fun aReminderRearmThatFails_letsTheDailyRunGoOn() = runBlocking {
+        var rearmed = false
+
+        rearmReminders({
+            rearmed = true
+            throw IllegalStateException("Room isn't open yet.")
+        })
+
+        assertTrue(rearmed)
+    }
+
     // A folder in memory, files addressed by id as SAF does.
     private class FakeStorage : BackupStorage {
         val files = linkedMapOf<String, Pair<StoredBackup, ByteArray>>()

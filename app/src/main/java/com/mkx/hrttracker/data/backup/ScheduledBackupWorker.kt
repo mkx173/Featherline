@@ -3,7 +3,6 @@ package com.mkx.hrttracker.data.backup
 import android.content.Context
 import android.net.Uri
 import android.os.Build
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -11,6 +10,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.mkx.hrttracker.reminder.ReminderCapabilityReconciler
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -27,7 +28,10 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Daily and Back up now, through WorkManager. On iOS a BGTaskScheduler refresh task. */
+/**
+ * The daily work and Back up now, through WorkManager. The daily run also re-arms
+ * every reminder. On iOS a BGTaskScheduler refresh task.
+ */
 class ScheduledBackupWorker(
     appContext: Context,
     workerParams: WorkerParameters,
@@ -37,6 +41,9 @@ class ScheduledBackupWorker(
         val entryPoint = EntryPointAccessors.fromApplication(applicationContext, ScheduledBackupEntryPoint::class.java)
         val keyStore = entryPoint.backupKeyStore()
         val restoreService = entryPoint.backupRestoreService()
+        if (inputData.getBoolean(REARM_REMINDERS, false)) {
+            rearmReminders(reconcile = { entryPoint.reminderCapabilityReconciler().reconcile("daily_work", forceReschedule = true) })
+        }
         val outcome = runScheduledBackup(
             store = entryPoint.scheduledBackupStore(),
             storageFor = { FolderBackupStorage(applicationContext, Uri.parse(it)) },
@@ -71,6 +78,7 @@ interface ScheduledBackupEntryPoint {
     fun backupCrypto(): BackupCrypto
     fun keyringCrypto(): KeyringCrypto
     fun backupDevice(): BackupDevice
+    fun reminderCapabilityReconciler(): ReminderCapabilityReconciler
 }
 
 /** Queues scheduled backups. The rules for when are in ScheduledBackupRules.kt. */
@@ -87,9 +95,10 @@ class ScheduledBackupScheduler @Inject constructor(
      * work for apps the user hasn't exempted.
      */
     suspend fun onAppStart(now: Instant = Instant.now()) {
-        val state = store.current()
-        if (!state.isOn) return
+        // ponytail: always queued, for its reminder re-arm too; with reminders and
+        // backups off a run is one pass that arms nothing. Gate it if that matters.
         queueDaily()
+        val state = store.current()
         if (isCatchUpDue(state.isOn, state.lastSuccessAt, now)) queueNow(ExistingWorkPolicy.KEEP)
     }
 
@@ -101,9 +110,11 @@ class ScheduledBackupScheduler @Inject constructor(
         queueNow(ExistingWorkPolicy.REPLACE)
     }
 
+    // No constraints: the reminder re-arm mustn't wait for a charge. A backup that
+    // finds no room fails and retries.
     fun queueDaily() {
         val request = PeriodicWorkRequestBuilder<ScheduledBackupWorker>(24, TimeUnit.HOURS)
-            .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).setRequiresStorageNotLow(true).build())
+            .setInputData(workDataOf(REARM_REMINDERS to true))
             .build()
         workManager.enqueueUniquePeriodicWork(DAILY_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
@@ -112,14 +123,35 @@ class ScheduledBackupScheduler @Inject constructor(
         workManager.enqueueUniqueWork(NOW_WORK, policy, OneTimeWorkRequestBuilder<ScheduledBackupWorker>().build())
     }
 
-    fun cancel() {
-        workManager.cancelUniqueWork(DAILY_WORK)
+    /** Scheduled backups turned off. The daily work stays for the reminders; its backup finds no folder. */
+    fun cancelNow() {
         workManager.cancelUniqueWork(NOW_WORK)
     }
 
     private companion object {
-        const val DAILY_WORK = "scheduled-backup-daily"
+        const val DAILY_WORK = "daily-work"
         const val NOW_WORK = "scheduled-backup-now"
+    }
+}
+
+private const val REARM_REMINDERS = "rearm_reminders"
+
+/**
+ * Re-arms every reminder through the forced capability reconcile (decision R5 in
+ * notes/2026-11-10-reminders-v2.md): Android drops exact alarms when their access
+ * is revoked, and a delivery whose own reschedule failed leaves its plan unarmed;
+ * neither tells the app. A failure is logged and the backup still runs.
+ */
+internal suspend fun rearmReminders(
+    reconcile: suspend () -> Unit,
+    diagnosticsLogger: AppDiagnosticsLogger = AppDiagnosticsLogger(),
+) {
+    try {
+        reconcile()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        diagnosticsLogger.warning(TAG, "daily_reminder_rearm_failed", error)
     }
 }
 
