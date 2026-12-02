@@ -735,8 +735,6 @@
     <string name="settings_backup_restore">Backup &amp; restore</string>
     <string name="settings_backup_restore_summary">Backup files, recovery key</string>
     <string name="settings_backup_backing_up">Backing up</string>
-    <string name="settings_backup_restoring">Restoring</string>
-    <string name="settings_backup_importing">Importing</string>
     <string name="settings_backup_saved">Backup saved</string>
     <string name="settings_backup_set_up_title">Set up encrypted backups</string>
     <string name="settings_backup_set_up_detail">Needed once before your first backup</string>
@@ -769,7 +767,6 @@
     <string name="settings_backup_verify_prompt_subtitle">Verify your identity</string>
     <string name="settings_backup_new_key_keep">Keep</string>
     <string name="settings_backup_new_key_kept">Kept</string>
-    <string name="settings_backup_new_key_keeping">Working</string>
     <string name="settings_backup_remove_keys_message">Backups made before now still open with them.</string>
     <string name="settings_backup_remove_key_message">Backups made before now still open with it.</string>
     <string name="settings_backup_choice_security_key_detail_with_pin">USB or NFC, with its PIN</string>

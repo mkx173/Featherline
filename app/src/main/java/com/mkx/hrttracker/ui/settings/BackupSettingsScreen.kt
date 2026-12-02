@@ -41,11 +41,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,7 +78,6 @@ import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
-import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
 import com.mkx.hrttracker.ui.security.AppLockViewModel
@@ -358,12 +355,6 @@ fun BackupSettingsScreen(
         keyCreatedLabel = keyCreatedLabel,
         passkeysLabel = passkeysLabel,
         passkeysTitleRes = backupPasskeysTitleRes(viewModel.addKeyChoice),
-        busyRow = when {
-            // Backup to file has no spinner: the folder picker opening is its answer.
-            isBackupRestoreInProgress -> BackupBusyRow.RESTORE
-            uiState.isExternalImportInProgress -> BackupBusyRow.IMPORT
-            else -> null
-        },
         isBlocked = isBackupActionBlocked,
         onPasskeysClick = {
             if (!isBackupActionBlocked) onPasskeysClick()
@@ -585,8 +576,6 @@ internal fun backupPasskeysTitleRes(addKeyChoice: AddKeyChoice): Int =
 /** What the Encryption key group shows: rows not read yet, before the first backup, or the key's. */
 internal enum class BackupKeyRows { LOADING, NO_KEY, KEY }
 
-/** The row whose work is running: it spins, the others wait. */
-internal enum class BackupBusyRow { RESTORE, IMPORT }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -601,9 +590,8 @@ internal fun BackupSettingsScreenContent(
     passkeysLabel: String? = null,
     // The Passkeys & security keys row: "Passkeys" where no security key can talk to this phone.
     @StringRes passkeysTitleRes: Int = R.string.settings_backup_passkeys,
-    busyRow: BackupBusyRow? = null,
-    // Something runs or a flow is open: every row but [busyRow] waits.
-    isBlocked: Boolean = busyRow != null,
+    // Something runs or a flow is open: every row waits, keeping its look.
+    isBlocked: Boolean = false,
     onPasskeysClick: () -> Unit = {},
     onRecoveryKeyClick: () -> Unit = {},
     onSetUpClick: () -> Unit = {},
@@ -661,8 +649,6 @@ internal fun BackupSettingsScreenContent(
                             title = stringResource(R.string.settings_restore_from_file),
                             painter = painterResource(R.drawable.ic_settings_backup_restore),
                             accent = true,
-                            busyLabel = stringResource(R.string.settings_backup_restoring)
-                                .takeIf { busyRow == BackupBusyRow.RESTORE },
                             isBlocked = isBlocked,
                             onClick = onRestoreFromFileClick,
                         )
@@ -715,8 +701,6 @@ internal fun BackupSettingsScreenContent(
                             title = stringResource(R.string.settings_import_external_tracker_json),
                             painter = painterResource(R.drawable.ic_file_download),
                             iconSize = 20.dp,
-                            busyLabel = stringResource(R.string.settings_backup_importing)
-                                .takeIf { busyRow == BackupBusyRow.IMPORT },
                             isBlocked = isBlocked,
                             onClick = onImportExternalTrackerClick,
                         )
@@ -785,9 +769,9 @@ private fun BackupSetUpCard(isBlocked: Boolean, onSetUp: () -> Unit) {
 }
 
 /**
- * A main-page row. [busyLabel] marks the row at work, with a spinner held for at
- * least a moment. While [isBlocked] (another row at work) it keeps its look and
- * does nothing; only [isUnavailable] (no key yet) looks disabled.
+ * A main-page row. While [isBlocked] (something at work) it keeps its look and does
+ * nothing; only [isUnavailable] (no key yet) looks disabled. No row spins: the work
+ * shows on its own page or sheet.
  */
 @Composable
 private fun BackupActionRow(
@@ -799,17 +783,13 @@ private fun BackupActionRow(
     painter: Painter? = null,
     iconSize: Dp? = null,
     accent: Boolean = false,
-    busyLabel: String? = null,
     isUnavailable: Boolean = false,
 ) {
-    val isBusyShown = rememberShownAtLeast(busyLabel != null)
-    var shownBusyLabel by remember { mutableStateOf(busyLabel) }
-    if (busyLabel != null) shownBusyLabel = busyLabel
     SettingsSegmentedListItem(
         title = title,
         supportingText = supportingText,
         enabled = !isUnavailable,
-        onClick = { if (!isBlocked && !isBusyShown) onClick() },
+        onClick = { if (!isBlocked) onClick() },
         modifier = Modifier.backupRowDimmed(isUnavailable),
         leadingContent = {
             SettingsLeadingIconSlot(
@@ -819,19 +799,8 @@ private fun BackupActionRow(
                 tint = if (accent) MaterialTheme.colorScheme.primary else null,
             )
         },
-        // A chevron like the rest of Settings, the spinner in its place while at work.
-        trailingContent = {
-            if (isBusyShown) {
-                val label = shownBusyLabel.orEmpty()
-                LoadingIndicator(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .semantics { contentDescription = label },
-                )
-            } else {
-                SettingsChevronTrailingIcon()
-            }
-        },
+        // A chevron like the rest of Settings.
+        trailingContent = { SettingsChevronTrailingIcon() },
     )
 }
 
@@ -937,7 +906,7 @@ private fun BackupSettingsScreenBusyPreview() {
         BackupSettingsScreenContent(
             keyCreatedLabel = stringResource(R.string.settings_backup_recovery_key_created, "12 Oct 2026"),
             passkeysLabel = pluralStringResource(R.plurals.settings_backup_passkeys_count, 2, 2),
-            busyRow = BackupBusyRow.RESTORE,
+            isBlocked = true,
             onNavigateBack = { },
             onBackupToFileClick = { },
             onRestoreFromFileClick = { },

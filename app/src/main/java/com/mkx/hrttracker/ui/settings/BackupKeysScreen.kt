@@ -183,7 +183,7 @@ private fun BackupKeysScreenContent(
                                 supportingText = backupSlotDetail(slot),
                                 leadingContent = {
                                     SettingsLeadingIconSlot(
-                                        icon = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_usb else R.drawable.ic_passkey)
+                                        icon = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_security_key else R.drawable.ic_passkey)
                                     )
                                 },
                                 trailingContent = {

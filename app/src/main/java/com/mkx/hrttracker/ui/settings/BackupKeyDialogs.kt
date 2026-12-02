@@ -440,7 +440,7 @@ internal fun BackupKeyFlow(
                                 null -> R.drawable.ic_key
                                 SetupChoice.PASSWORD_MANAGER -> R.drawable.ic_password
                                 SetupChoice.PASSKEY -> R.drawable.ic_passkey
-                                SetupChoice.SECURITY_KEY -> R.drawable.ic_usb
+                                SetupChoice.SECURITY_KEY -> R.drawable.ic_security_key
                             }
                         ),
                         buttonLabel = stringResource(R.string.settings_backup_key_done),
@@ -692,9 +692,6 @@ private fun BackupChooseBody(
         HrtSection(title = null, topPadding = false) {
             state.choices.forEach { choice ->
                 item {
-                    val isWorking = state.busyChoice == choice
-                    val isWorkingShown = rememberShownAtLeast(isWorking)
-                    val workingLabel = stringResource(R.string.settings_backup_new_key_keeping)
                     val unavailableRes = state.unavailable[choice]
                     // Title and icon at the disabled alpha; the reason stays readable.
                     val disabledColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -724,26 +721,18 @@ private fun BackupChooseBody(
                                     when (choice) {
                                         SetupChoice.PASSWORD_MANAGER -> R.drawable.ic_password
                                         SetupChoice.PASSKEY -> R.drawable.ic_passkey
-                                        SetupChoice.SECURITY_KEY -> R.drawable.ic_usb
+                                        SetupChoice.SECURITY_KEY -> R.drawable.ic_security_key
                                     }
                                 ),
                                 tint = if (unavailableRes != null) disabledColor else MaterialTheme.colorScheme.primary,
                             )
                         },
                         // A chevron as on the other rows that go somewhere; none on a disabled row.
-                        trailingContent = when {
-                            isWorkingShown -> {
-                                {
-                                    LoadingIndicator(
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .semantics { contentDescription = workingLabel },
-                                    )
-                                }
-                            }
-
-                            unavailableRes == null -> { { SettingsChevronTrailingIcon() } }
-                            else -> null
+                        // No spinner at work: the password manager's or the key's own sheet shows it.
+                        trailingContent = if (unavailableRes == null) {
+                            { SettingsChevronTrailingIcon() }
+                        } else {
+                            null
                         },
                     )
                 }
@@ -1002,7 +991,7 @@ private fun NewKeyActiveFigure(state: NewKeyActiveUiState) {
 
 @DrawableRes
 private fun figureSlotIcon(slot: KeyringSlot): Int =
-    if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) R.drawable.ic_usb else R.drawable.ic_passkey
+    if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) R.drawable.ic_security_key else R.drawable.ic_passkey
 
 @Composable
 private fun NewKeyActiveFigureSide(
@@ -1141,7 +1130,6 @@ private fun NewKeyActiveRow(
     errorRes: Int?,
     onAction: () -> Unit,
 ) {
-    val isWorkingShown = rememberShownAtLeast(isWorking)
     PreferenceSegmentedListItem(
         title = title,
         // A failure says why in the detail's place.
@@ -1157,17 +1145,8 @@ private fun NewKeyActiveRow(
                     modifier = Modifier.padding(end = 10.dp),
                 )
 
-                isWorkingShown -> {
-                    val workingLabel = stringResource(R.string.settings_backup_new_key_keeping)
-                    LoadingIndicator(
-                        modifier = Modifier
-                            .padding(end = 10.dp)
-                            .size(22.dp)
-                            .semantics { contentDescription = workingLabel },
-                    )
-                }
-
-                else -> BackupChipButton(text = actionLabel, onClick = onAction, blocked = !isEnabled)
+                // At work it stays, blocked: the passkey's or the key's own sheet shows progress.
+                else -> BackupChipButton(text = actionLabel, onClick = onAction, blocked = !isEnabled || isWorking)
             }
         },
     )
@@ -2650,7 +2629,7 @@ private fun BackupKeyAddedContent(slot: KeyringSlot, onDone: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_usb else R.drawable.ic_passkey),
+                imageVector = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_security_key else R.drawable.ic_passkey),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp),
@@ -2779,7 +2758,7 @@ internal fun BackupKeyChoiceSheet(
         )
         val choices = listOf(
             Triple(ImageVector.vectorResource(R.drawable.ic_passkey), R.string.settings_backup_passkey, stringResource(R.string.settings_backup_choice_passkey_detail)) to onPasskey,
-            Triple(ImageVector.vectorResource(R.drawable.ic_usb), R.string.settings_backup_security_key, securityKeyDetail) to onSecurityKey,
+            Triple(ImageVector.vectorResource(R.drawable.ic_security_key), R.string.settings_backup_security_key, securityKeyDetail) to onSecurityKey,
         )
         HrtSection(title = null, topPadding = false) {
             choices.forEach { (labels, onClick) ->
