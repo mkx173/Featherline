@@ -11,8 +11,28 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.net.URLDecoder
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+private const val TREE_PREFIX = "content://$EXTERNAL_STORAGE_AUTHORITY/tree/"
+
+/**
+ * A folder on the phone's internal storage: the external storage provider's tree
+ * whose id is on the `primary` volume (or `home`, its Documents). An SD card or USB drive (`1A2B-3C4D:…`) and
+ * any other app's provider (a cloud drive, a file manager's own) are not: phase 1
+ * backs up locally only. The picker can't be limited to it, so the pick is checked.
+ */
+internal fun isInternalStorageTree(treeUri: String): Boolean {
+    if (!treeUri.startsWith(TREE_PREFIX)) return false
+    val treeId = URLDecoder.decode(treeUri.removePrefix(TREE_PREFIX).substringBefore('/'), "UTF-8")
+    // "home:" is Documents on primary, as Android 8 to 10 name it.
+    return treeId.startsWith("primary:") || treeId.startsWith("home:")
+}
+
+/** Where the folder picker opens: Documents on internal storage. */
+fun internalDocumentsUri(): Uri = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:Documents")
 
 /**
  * The folder scheduled backups go to, as Android holds it: a tree URI with a
@@ -53,9 +73,8 @@ class BackupFolders @Inject constructor(
 }
 
 /**
- * [BackupStorage] over a folder the user picked with OpenDocumentTree: device
- * storage, an SD card, or any provider that offers folder trees (Nextcloud, a
- * folder Syncthing syncs). The app holds a persisted grant on [treeUri]. A
+ * [BackupStorage] over a folder the user picked with OpenDocumentTree, on the
+ * phone's internal storage ([isInternalStorageTree]). The app holds a persisted grant on [treeUri]. A
  * revoked grant, a deleted folder or a removed card throws
  * SecurityException, FileNotFoundException or IllegalArgumentException, which
  * the caller reads as "can't reach the folder". On iOS the same role falls to a

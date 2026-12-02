@@ -51,6 +51,7 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.ScheduledBackupLabel
 import com.mkx.hrttracker.data.backup.StoredBackup
+import com.mkx.hrttracker.data.backup.internalDocumentsUri
 import com.mkx.hrttracker.data.backup.parseScheduledBackupName
 import com.mkx.hrttracker.data.backup.scheduledBackupLabel
 import com.mkx.hrttracker.ui.components.AppContentContainer
@@ -212,7 +213,7 @@ fun BackupFilesScreen(
                             enabled = !isSelecting && !isBusy,
                             onClick = {
                                 try {
-                                    folderLauncher.launch(null)
+                                    folderLauncher.launch(internalDocumentsUri())
                                 } catch (_: Exception) {
                                     onErrorMessage(context.getString(R.string.settings_backup_auto_error_folder))
                                 }

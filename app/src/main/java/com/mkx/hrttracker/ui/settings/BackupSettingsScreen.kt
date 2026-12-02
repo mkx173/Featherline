@@ -87,6 +87,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
+import com.mkx.hrttracker.data.backup.internalDocumentsUri
 import com.mkx.hrttracker.data.backup.isScheduledBackupStale
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
@@ -367,7 +368,7 @@ fun BackupSettingsScreen(
             if (isBackupActionBlocked) return@BackupSettingsScreenContent
             if (on) {
                 try {
-                    autoBackupFolderLauncher.launch(null)
+                    autoBackupFolderLauncher.launch(internalDocumentsUri())
                 } catch (_: Exception) {
                     onErrorMessage(autoBackupFolderErrorMessage)
                 }

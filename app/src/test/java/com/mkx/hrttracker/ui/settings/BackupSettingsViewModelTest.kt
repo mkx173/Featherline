@@ -181,12 +181,12 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         coVerify(exactly = 0) { scheduledBackupStore.setFolder(any(), any()) }
 
-        viewModel.onAutoBackupFolderChosen(folderUri("content://tree/a"))
+        viewModel.onAutoBackupFolderChosen(folderUri("content://com.android.externalstorage.documents/tree/primary%3Aa"))
         advanceUntilIdle()
 
         coVerifyOrder {
-            backupFolders.takeGrant("content://tree/a")
-            scheduledBackupStore.setFolder("content://tree/a", any())
+            backupFolders.takeGrant("content://com.android.externalstorage.documents/tree/primary%3Aa")
+            scheduledBackupStore.setFolder("content://com.android.externalstorage.documents/tree/primary%3Aa", any())
             scheduledBackupScheduler.queueDaily()
             scheduledBackupScheduler.queueNow(any())
         }
@@ -198,25 +198,39 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun autoBackup_anotherFolder_releasesTheOldGrant_andAGrantRefused_saysSo() = runTest {
-        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://tree/a")
+    fun autoBackup_aFolderOffInternalStorage_isRefusedBeforeAnyGrant() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
 
-        viewModel.onAutoBackupFolderChosen(folderUri("content://tree/b"))
+        viewModel.onAutoBackupFolderChosen(folderUri("content://com.android.externalstorage.documents/tree/1A2B-3C4D%3ABackups"))
         advanceUntilIdle()
-        verify { backupFolders.releaseGrant("content://tree/a") }
 
-        every { backupFolders.takeGrant("content://tree/c") } throws SecurityException("No persistable grant")
-        viewModel.onAutoBackupFolderChosen(folderUri("content://tree/c"))
+        verify(exactly = 0) { backupFolders.takeGrant(any()) }
+        coVerify(exactly = 0) { scheduledBackupStore.setFolder(any(), any()) }
+        assertFalse(scheduledBackupState.value.isOn)
+        assertEquals(R.string.settings_backup_auto_error_internal_only, viewModel.autoBackup.value.messageRes)
+    }
+
+    @Test
+    fun autoBackup_anotherFolder_releasesTheOldGrant_andAGrantRefused_saysSo() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
+        val viewModel = createViewModel()
         advanceUntilIdle()
-        assertEquals("content://tree/b", scheduledBackupState.value.folderUri)
+
+        viewModel.onAutoBackupFolderChosen(folderUri("content://com.android.externalstorage.documents/tree/primary%3Ab"))
+        advanceUntilIdle()
+        verify { backupFolders.releaseGrant("content://com.android.externalstorage.documents/tree/primary%3Aa") }
+
+        every { backupFolders.takeGrant("content://com.android.externalstorage.documents/tree/primary%3Ac") } throws SecurityException("No persistable grant")
+        viewModel.onAutoBackupFolderChosen(folderUri("content://com.android.externalstorage.documents/tree/primary%3Ac"))
+        advanceUntilIdle()
+        assertEquals("content://com.android.externalstorage.documents/tree/primary%3Ab", scheduledBackupState.value.folderUri)
         assertEquals(R.string.settings_backup_auto_error_folder, viewModel.autoBackup.value.messageRes)
     }
 
     @Test
     fun autoBackup_turnedOff_forgetsTheFolder_cancelsBackUpNow_andReleasesTheGrant() = runTest {
-        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://tree/a")
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
         val viewModel = createViewModel()
         advanceUntilIdle()
 
@@ -225,13 +239,13 @@ class BackupSettingsViewModelTest {
 
         coVerify { scheduledBackupStore.setFolder(null, any()) }
         verify { scheduledBackupScheduler.cancelNow() }
-        verify { backupFolders.releaseGrant("content://tree/a") }
+        verify { backupFolders.releaseGrant("content://com.android.externalstorage.documents/tree/primary%3Aa") }
         assertFalse(viewModel.autoBackup.value.isOn)
     }
 
     @Test
     fun autoBackup_aFolderThatCantBeListed_showsTheFolderError_beforeABackupTriesIt() = runTest {
-        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://tree/a")
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
         coEvery { folderStorage.list() } throws SecurityException("Permission Denial")
         val viewModel = createViewModel()
         advanceUntilIdle()
@@ -244,7 +258,7 @@ class BackupSettingsViewModelTest {
 
     @Test
     fun backupsPage_aRow_opensTheRestoreWithItsBytes_andDeleteRemovesTheSelection() = runTest {
-        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://tree/a")
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
         val file = StoredBackup("doc-1", "featherline-backup-2026-10-01_09-15-00.hrtbackup", 3, 1)
         val other = StoredBackup("doc-2", "featherline-backup-2026-10-02_09-15-00.hrtbackup", 3, 2)
         coEvery { folderStorage.get(file) } returns byteArrayOf(1, 2, 3)

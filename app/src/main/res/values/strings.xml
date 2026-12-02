@@ -834,6 +834,7 @@
     <string name="settings_backup_auto_list">Backups</string>
     <string name="settings_backup_auto_folder">Folder</string>
     <string name="settings_backup_auto_error_folder">Unable to reach the backup folder. Choose it again.</string>
+    <string name="settings_backup_auto_error_internal_only">Choose a folder on this device’s internal storage</string>
     <string name="settings_backup_auto_error_key">Unable to read your recovery key. Set up encrypted backups again.</string>
     <string name="settings_backup_auto_background">Allow background activity</string>
     <string name="settings_backup_auto_background_detail">Your device may be stopping daily backups while the app is closed</string>

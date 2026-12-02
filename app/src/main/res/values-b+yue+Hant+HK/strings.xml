@@ -807,6 +807,7 @@
     <string name="settings_backup_auto_list">備份</string>
     <string name="settings_backup_auto_folder">資料夾</string>
     <string name="settings_backup_auto_error_folder">未能存取備份資料夾，請重新揀過</string>
+    <string name="settings_backup_auto_error_internal_only">請揀呢部裝置內部儲存空間入面嘅資料夾</string>
     <string name="settings_backup_auto_error_key">未能讀取復原密鑰，請重新設定加密備份</string>
     <string name="settings_backup_auto_background">允許背景活動</string>
     <string name="settings_backup_auto_background_detail">應用程式關閉咗嘅時候，你部裝置可能會停止每日備份</string>

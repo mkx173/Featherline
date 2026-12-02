@@ -31,6 +31,7 @@ import com.mkx.hrttracker.data.backup.BackupFolders
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.ScheduledBackupStore
 import com.mkx.hrttracker.data.backup.StoredBackup
+import com.mkx.hrttracker.data.backup.isInternalStorageTree
 import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
 import com.mkx.hrttracker.data.backup.SecurityKeyException
 import com.mkx.hrttracker.data.backup.SecurityKeyNotLinkedException
@@ -311,6 +312,11 @@ class BackupSettingsViewModel @Inject constructor(
      */
     fun onAutoBackupFolderChosen(folderUri: Uri?) {
         val uri = folderUri?.toString() ?: return
+        // Local only: an SD card or another app's folder is refused before any grant.
+        if (!isInternalStorageTree(uri)) {
+            autoBackupMessage.value = R.string.settings_backup_auto_error_internal_only
+            return
+        }
         viewModelScope.launch {
             try {
                 backupFolders.takeGrant(uri)

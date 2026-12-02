@@ -807,6 +807,7 @@
     <string name="settings_backup_auto_list">备份</string>
     <string name="settings_backup_auto_folder">文件夹</string>
     <string name="settings_backup_auto_error_folder">无法访问备份文件夹，请重新选择</string>
+    <string name="settings_backup_auto_error_internal_only">请选择此设备内部存储中的文件夹</string>
     <string name="settings_backup_auto_error_key">无法读取恢复密钥，请重新设置加密备份</string>
     <string name="settings_backup_auto_background">允许后台活动</string>
     <string name="settings_backup_auto_background_detail">应用关闭时，你的设备可能会停止每日备份</string>
