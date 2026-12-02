@@ -1,8 +1,5 @@
 package com.mkx.hrttracker.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -10,28 +7,44 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDefaults
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 
 private const val SNACKBAR_DURATION_MS = 5_000
-private val SnackbarProgressSize = 20.dp
-private val SnackbarProgressStroke = 2.dp
+
+/** A message for something done (Backup saved): a check leads it. */
+class DoneMessageVisuals(override val message: String) : SnackbarVisuals {
+    override val actionLabel: String? = null
+    override val withDismissAction: Boolean = false
+    override val duration: SnackbarDuration = SnackbarDuration.Indefinite
+}
+
+/** A message for something that failed (Unable to save backup): the error icon leads it. */
+class ErrorMessageVisuals(override val message: String) : SnackbarVisuals {
+    override val actionLabel: String? = null
+    override val withDismissAction: Boolean = false
+    override val duration: SnackbarDuration = SnackbarDuration.Indefinite
+}
+
+private val SnackbarIconSize = 20.dp
 
 @Composable
 internal fun HrtSnackbar(snackbarData: SnackbarData) {
@@ -39,15 +52,10 @@ internal fun HrtSnackbar(snackbarData: SnackbarData) {
     val message = visuals.message
     val actionLabel = visuals.actionLabel
 
-    val progress = remember(snackbarData) { Animatable(1f) }
+    // The host shows each one Indefinite; this is its one timer. No countdown is drawn: a ring
+    // read as something still at work.
     LaunchedEffect(snackbarData) {
-        progress.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(
-                durationMillis = SNACKBAR_DURATION_MS,
-                easing = LinearEasing,
-            ),
-        )
+        delay(SNACKBAR_DURATION_MS.toLong())
         snackbarData.dismiss()
     }
 
@@ -94,15 +102,24 @@ internal fun HrtSnackbar(snackbarData: SnackbarData) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            CircularProgressIndicator(
-                progress = { progress.value },
-                modifier = Modifier.size(SnackbarProgressSize),
-                color = MaterialTheme.colorScheme.inversePrimary,
-                trackColor = MaterialTheme.colorScheme.secondary,
-                strokeWidth = SnackbarProgressStroke,
-                strokeCap = StrokeCap.Round,
-                gapSize = 0.dp
-            )
+            // A check for done, the error icon for a failure, nothing for information. On the
+            // inverse surface the light-on-dark roles read: inversePrimary, and errorContainer
+            // standing in for an inverse error.
+            when (visuals) {
+                is DoneMessageVisuals -> Icon(
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_check_circle_filled),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.inversePrimary,
+                    modifier = Modifier.size(SnackbarIconSize),
+                )
+                is ErrorMessageVisuals -> Icon(
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_error),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.size(SnackbarIconSize),
+                )
+                else -> Unit
+            }
             Text(
                 text = message,
             )

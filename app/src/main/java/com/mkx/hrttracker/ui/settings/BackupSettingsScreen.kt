@@ -142,8 +142,10 @@ internal fun BackupKeyCredentialPromptEffect(
 fun BackupSettingsScreen(
     onNavigateBack: () -> Unit,
     onPasskeysClick: () -> Unit,
-    // Posts a message to the app's snackbar; it outlives this page.
-    onMessage: (String) -> Unit,
+    // Posts a failure to the app's snackbar, led by the error icon; it outlives this page.
+    onErrorMessage: (String) -> Unit,
+    // The same for something done, led by a check.
+    onDoneMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: BackupSettingsViewModel = hiltViewModel(),
 ) {
@@ -154,7 +156,8 @@ fun BackupSettingsScreen(
     // restart, so they read the latest localized context at emit time (see
     // SettingsScreen).
     val latestContext by rememberUpdatedState(context)
-    val latestOnMessage by rememberUpdatedState(onMessage)
+    val latestOnErrorMessage by rememberUpdatedState(onErrorMessage)
+    val latestOnDoneMessage by rememberUpdatedState(onDoneMessage)
     val activity = LocalActivity.current
     val appLockViewModel: AppLockViewModel = hiltViewModel(
         viewModelStoreOwner = activity as ComponentActivity,
@@ -182,7 +185,9 @@ fun BackupSettingsScreen(
     // shows the message.
     LaunchedEffect(viewModel) {
         viewModel.backupRestoreEvents.collect { event ->
-            latestOnMessage(latestContext.getString(event.messageRes()))
+            // A restore that went through leads with the check, as Backup saved does.
+            val post = if (event == BackupRestoreEvent.Success) latestOnDoneMessage else latestOnErrorMessage
+            post(latestContext.getString(event.messageRes()))
             viewModel.consumeBackupRestoreEvent()
         }
     }
@@ -192,7 +197,8 @@ fun BackupSettingsScreen(
                 is ExternalImportEvent.Success -> R.string.external_import_success
                 is ExternalImportEvent.Failure -> R.string.external_import_failed
             }
-            latestOnMessage(latestContext.getString(messageRes))
+            val post = if (event is ExternalImportEvent.Success) latestOnDoneMessage else latestOnErrorMessage
+            post(latestContext.getString(messageRes))
             viewModel.consumeExternalImportEvent()
         }
     }
@@ -200,7 +206,7 @@ fun BackupSettingsScreen(
     val keyMessageRes = encryptionKey.messageRes
     LaunchedEffect(keyMessageRes) {
         keyMessageRes ?: return@LaunchedEffect
-        latestOnMessage(latestContext.getString(keyMessageRes))
+        latestOnErrorMessage(latestContext.getString(keyMessageRes))
         viewModel.consumeEncryptionKeyMessage()
     }
     BackupKeyCredentialPromptEffect(
@@ -241,9 +247,12 @@ fun BackupSettingsScreen(
                     latestContext.getString(R.string.settings_backup_export_failed)
                 }
 
-                // The file name is the snackbar's second line.
+                // The file name is the snackbar's second line. A hyphen before a digit is no
+                // line break, so a name too long for the line broke inside ".hrtbackup"; a
+                // zero-width space lets it break before the extension instead.
                 is BackupExportEvent.Success ->
-                    latestContext.getString(R.string.settings_backup_saved) + "\n" + event.displayName
+                    latestContext.getString(R.string.settings_backup_saved) + "\n" +
+                        event.displayName.replace(Regex("""\.(?=[^.]*$)"""), "​.")
 
                 BackupExportEvent.Failure ->
                     latestContext.getString(R.string.settings_backup_export_failed)
@@ -251,7 +260,7 @@ fun BackupSettingsScreen(
                 BackupExportEvent.KeyReadFailed ->
                     latestContext.getString(R.string.settings_backup_key_unreadable)
             }
-            message?.let(latestOnMessage)
+            message?.let(if (event is BackupExportEvent.Success) latestOnDoneMessage else latestOnErrorMessage)
             viewModel.consumeBackupExportEvent()
         }
     }
@@ -293,20 +302,23 @@ fun BackupSettingsScreen(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                latestOnMessage(latestContext.getString(BackupRestoreEvent.Failure(error).messageRes()))
+                latestOnErrorMessage(latestContext.getString(BackupRestoreEvent.Failure(error).messageRes()))
             } finally {
                 viewModel.setBackupRestoreInProgress(false)
             }
         }
     }
-    // C1 Scan. The library asks for the camera; a denial or back returns no
-    // contents, which leaves C1 as it was.
+    // C1 Scan. The library asks for the camera; back returns no contents,
+    // which leaves C1 as it was.
     val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
-        // Camera denied: the scanner closes without its own dialog; say why here.
-        if (result.originalIntent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
-            Toast.makeText(latestContext, R.string.settings_backup_scan_no_camera, Toast.LENGTH_SHORT).show()
-        } else {
-            viewModel.onUnlockScanned(result.contents)
+        val intent = result.originalIntent
+        when {
+            // Camera denied, in its dialog or for good: the scanner closes without its own dialog; say why here.
+            intent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true ->
+                Toast.makeText(latestContext, R.string.settings_backup_scan_no_camera, Toast.LENGTH_SHORT).show()
+            intent?.getBooleanExtra(RecoveryKeyScanActivity.EXTRA_CAMERA_FAILED, false) == true ->
+                viewModel.onUnlockScanFailed()
+            else -> viewModel.onUnlockScanned(result.contents)
         }
     }
     val externalImportFileLauncher = rememberLauncherForActivityResult(
@@ -342,6 +354,7 @@ fun BackupSettingsScreen(
         },
         keyCreatedLabel = keyCreatedLabel,
         passkeysLabel = passkeysLabel,
+        passkeysTitleRes = backupPasskeysTitleRes(viewModel.addKeyChoice),
         busyRow = when {
             isBackupExportInProgress || uiState.pendingPreparedBackupExport != null -> BackupBusyRow.BACK_UP
             isBackupRestoreInProgress -> BackupBusyRow.RESTORE
@@ -354,9 +367,6 @@ fun BackupSettingsScreen(
         },
         onRecoveryKeyClick = {
             if (!isBackupActionBlocked) viewModel.onShowRecoveryKeyClick()
-        },
-        onReplaceKeyClick = {
-            if (!isBackupActionBlocked) viewModel.onReplaceKeyClick()
         },
         onNavigateBack = onNavigateBack,
         onBackupToFileClick = {
@@ -372,7 +382,7 @@ fun BackupSettingsScreen(
                 try {
                     restoreBackupFileLauncher.launch(arrayOf("*/*"))
                 } catch (_: Exception) {
-                    onMessage(backupRestoreUnableMessage)
+                    onErrorMessage(backupRestoreUnableMessage)
                 }
             }
         },
@@ -381,7 +391,7 @@ fun BackupSettingsScreen(
                 try {
                     externalImportFileLauncher.launch(EXTERNAL_IMPORT_MIME_TYPES)
                 } catch (_: Exception) {
-                    onMessage(externalImportFailedMessage)
+                    onErrorMessage(externalImportFailedMessage)
                 }
             }
         },
@@ -410,10 +420,14 @@ fun BackupSettingsScreen(
         }
     }
 
-    // Null where no password manager can answer: Save to password manager and
-    // Use saved key are not shown.
-    val passwordManagerActivity = activity.takeIf { uiState.isPasswordManagerOffered }
-    val useSavedKey: (() -> Unit)? = passwordManagerActivity?.let { { viewModel.useSavedRecoveryKey(it) } }
+    // Save to password manager: shown where one can be offered, and kept, dimmed, on the page
+    // whose save just found none, with the reason under it.
+    val isPasswordManagerMissingOnPage =
+        encryptionKey.shownRecoveryKeySaveErrorRes == R.string.settings_backup_password_manager_unavailable
+    val passwordManagerActivity = activity.takeIf { uiState.isPasswordManagerOffered || isPasswordManagerMissingOnPage }
+    // Null where Credential Manager can't reach one at all; otherwise it stays and
+    // answers No saved key found when there is none.
+    val useSavedKey: (() -> Unit)? = activity.takeIf { viewModel.isSavedKeyOffered }?.let { { viewModel.useSavedRecoveryKey(it) } }
 
     // The setup and E2 Replace, in one window from the intro to its last page.
     val entryName = stringResource(R.string.settings_backup_recovery_key)
@@ -432,6 +446,8 @@ fun BackupSettingsScreen(
         onConfirmInputChange = viewModel::onKeyConfirmInputChanged,
         onConfirm = viewModel::confirmKeySetup,
         onConfirmBack = viewModel::leaveKeyConfirm,
+        onNotNowRequest = viewModel::requestSkipSetupChoice,
+        onDismissNotNow = viewModel::dismissSkipSetupChoice,
         onNotNow = viewModel::skipSetupChoice,
         onChoose = { choice ->
             activity?.let {
@@ -451,6 +467,7 @@ fun BackupSettingsScreen(
         onLeaveNewKeyActive = viewModel::leaveNewKeyActive,
         onConfirmLeave = viewModel::confirmLeaveNewKeyActive,
         onSaveNewKey = { activity?.let { viewModel.saveNewKeyToPasswordManager(it, entryName) } },
+        onChangePasswordManager = viewModel::onChangePasswordManager,
         onDismissLeave = viewModel::dismissLeaveNewKeyActive,
         overlay = { if (encryptionKey.newKeyActive != null || keySetup?.isChoosing == true) securityKeySheet() },
     )
@@ -461,9 +478,20 @@ fun BackupSettingsScreen(
             createdLabel = keyCreatedLabel,
             onDone = viewModel::dismissShownRecoveryKey,
             isSavedToPasswordManager = encryptionKey.isShownRecoveryKeySaved,
+            isSaveToPasswordManagerEnabled = uiState.isPasswordManagerOffered,
+            saveToPasswordManagerError = encryptionKey.shownRecoveryKeySaveErrorRes?.let { stringResource(it) },
             onSaveToPasswordManager = passwordManagerActivity?.let {
                 { viewModel.saveRecoveryKeyToPasswordManager(it, entryName) }
             },
+            onReplace = viewModel::onReplaceKeyClick,
+        )
+    }
+
+    uiState.restored?.let { restored ->
+        BackupRestoredPage(
+            state = restored,
+            onAdoptChange = viewModel::onAdoptRestoreKeyChanged,
+            onDone = viewModel::finishRestored,
         )
     }
 
@@ -481,6 +509,7 @@ fun BackupSettingsScreen(
                 onRestore = viewModel::requestBackupRestore,
                 isWrongPassword = restoreRequest.isWrongPassword,
                 onPasswordEdited = viewModel::onRestorePasswordEdited,
+                deviceRecords = uiState.restoreDeviceRecords,
             )
             return@let
         }
@@ -490,9 +519,9 @@ fun BackupSettingsScreen(
                     displayName = restoreRequest.displayName,
                     state = restoreKey,
                     isInProgress = isBackupRestoreInProgress,
-                    onAdoptChange = viewModel::onAdoptRestoreKeyChanged,
                     onRestore = { viewModel.requestBackupRestore() },
                     onCancel = viewModel::dismissRestoreConfirm,
+                    deviceRecords = uiState.restoreDeviceRecords,
                 )
             }
         }
@@ -520,7 +549,8 @@ fun BackupSettingsScreen(
                             .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, false)
                     )
                 } catch (_: Exception) {
-                    // ponytail: no scanner activity; Paste and typing remain.
+                    // No scanner activity: said under the field; Paste and typing remain.
+                    viewModel.onUnlockScanFailed()
                 }
             },
             onCancel = viewModel::clearPendingRestoreRequest,
@@ -528,6 +558,7 @@ fun BackupSettingsScreen(
             onUseSecurityKey = viewModel::unlockBackupRestoreWithSecurityKey,
             onUseKeyChoice = viewModel::onUseKeyClick,
             onUseSavedKey = useSavedKey,
+            isPasswordManagerMissing = !uiState.isPasswordManagerOffered,
             overlay = {
                 if (encryptionKey.isKeyChoiceShown) {
                     BackupKeyChoiceSheet(
@@ -544,6 +575,11 @@ fun BackupSettingsScreen(
         )
     }
 }
+
+/** The Passkeys & security keys page's title and row: "Passkeys" where security keys can't be added. */
+@StringRes
+internal fun backupPasskeysTitleRes(addKeyChoice: AddKeyChoice): Int =
+    if (addKeyChoice == AddKeyChoice.PASSKEY) R.string.settings_backup_passkeys_only else R.string.settings_backup_passkeys
 
 /** What the Encryption key group shows: rows not read yet, before the first backup, or the key's. */
 internal enum class BackupKeyRows { LOADING, NO_KEY, KEY }
@@ -562,12 +598,13 @@ internal fun BackupSettingsScreenContent(
     keyRows: BackupKeyRows = BackupKeyRows.KEY,
     keyCreatedLabel: String? = null,
     passkeysLabel: String? = null,
+    // The Passkeys & security keys row: "Passkeys" where no security key can talk to this phone.
+    @StringRes passkeysTitleRes: Int = R.string.settings_backup_passkeys,
     busyRow: BackupBusyRow? = null,
     // Something runs or a flow is open: every row but [busyRow] waits.
     isBlocked: Boolean = busyRow != null,
     onPasskeysClick: () -> Unit = {},
     onRecoveryKeyClick: () -> Unit = {},
-    onReplaceKeyClick: () -> Unit = {},
     onSetUpClick: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
@@ -639,8 +676,9 @@ internal fun BackupSettingsScreenContent(
                     HrtSection(title = stringResource(R.string.settings_backup_encryption_key)) {
                         when (keyRows) {
                             // Not read yet: placeholders, so the key's rows never flash.
-                            BackupKeyRows.LOADING -> repeat(3) { index ->
-                                item { BackupSkeletonRow(hasSubtitle = index < 2) }
+                            // As many as the key's rows (Recovery key, Passkeys), each with its line.
+                            BackupKeyRows.LOADING -> repeat(2) {
+                                item { BackupSkeletonRow(hasSubtitle = true) }
                             }
 
                             BackupKeyRows.NO_KEY -> Unit
@@ -657,19 +695,11 @@ internal fun BackupSettingsScreenContent(
                                 }
                                 item {
                                     BackupActionRow(
-                                        title = stringResource(R.string.settings_backup_passkeys),
+                                        title = stringResource(passkeysTitleRes),
                                         supportingText = passkeysLabel,
                                         icon = ImageVector.vectorResource(R.drawable.ic_fingerprint),
                                         isBlocked = isBlocked,
                                         onClick = onPasskeysClick,
-                                    )
-                                }
-                                item {
-                                    BackupActionRow(
-                                        title = stringResource(R.string.settings_backup_replace_key),
-                                        icon = ImageVector.vectorResource(R.drawable.ic_autorenew),
-                                        isBlocked = isBlocked,
-                                        onClick = onReplaceKeyClick,
                                     )
                                 }
                             }

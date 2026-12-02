@@ -634,6 +634,18 @@ class BackupRestoreServiceTest {
         }
     }
 
+    @Test
+    fun aBackupWhoseHeaderDoesNotHoldTogetherIsDamaged_aFileThatIsNoBackupIsIncompatible() = runTest {
+        val truncated = emptySnapshotBytes().copyOf(BackupCrypto.MAGIC_BYTES.size + 4)
+
+        val damaged = runCatching { service.validateBackupBytes(truncated) }
+        val other = runCatching { service.validateBackupBytes("not a backup at all".encodeToByteArray()) }
+
+        assertTrue(damaged.exceptionOrNull() is DamagedBackupFileException)
+        assertEquals(R.string.settings_backup_restore_damaged, messageFor(damaged))
+        assertTrue(other.exceptionOrNull() is IncompatibleBackupFileException)
+    }
+
     private fun messageFor(result: Result<*>): Int =
         BackupRestoreEvent.Failure(checkNotNull(result.exceptionOrNull())).messageRes()
 

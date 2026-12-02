@@ -45,8 +45,8 @@ import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 @Composable
 fun BackupKeysScreen(
     onNavigateBack: () -> Unit,
-    // Posts a message to the app's snackbar.
-    onMessage: (String) -> Unit,
+    // Posts a failure to the app's snackbar, led by the error icon.
+    onErrorMessage: (String) -> Unit,
     viewModel: BackupSettingsViewModel,
     modifier: Modifier = Modifier,
 ) {
@@ -63,7 +63,7 @@ fun BackupKeysScreen(
     val messageRes = encryptionKey.messageRes
     LaunchedEffect(messageRes) {
         messageRes ?: return@LaunchedEffect
-        onMessage(latestContext.getString(messageRes))
+        onErrorMessage(latestContext.getString(messageRes))
         viewModel.consumeEncryptionKeyMessage()
     }
     BackupKeyCredentialPromptEffect(
@@ -155,7 +155,7 @@ private fun BackupKeysScreenContent(
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
-                title = { Text(text = stringResource(R.string.settings_backup_passkeys)) },
+                title = { Text(text = stringResource(backupPasskeysTitleRes(addKeyChoice))) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
@@ -211,6 +211,8 @@ private fun BackupKeysScreenContent(
                                     AddKeyChoice.PASSKEY -> R.string.settings_backup_add_passkey
                                 }
                             ),
+                            // With none added yet, the row says what one is for here.
+                            supportingText = stringResource(R.string.settings_backup_add_key_detail).takeIf { slots.isEmpty() },
                             enabled = !isInProgress,
                             onClick = onAddClick,
                             titleColor = MaterialTheme.colorScheme.primary,

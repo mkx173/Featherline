@@ -114,6 +114,8 @@ import com.mkx.hrttracker.ui.components.LocalModalHostIsCurrentDestination
 import com.mkx.hrttracker.ui.components.LocalNavigationLock
 import com.mkx.hrttracker.ui.components.LocalUnsavedChanges
 import com.mkx.hrttracker.ui.components.PagerSwipeExemption
+import com.mkx.hrttracker.ui.components.DoneMessageVisuals
+import com.mkx.hrttracker.ui.components.ErrorMessageVisuals
 import com.mkx.hrttracker.ui.components.StockNudgeVisuals
 import com.mkx.hrttracker.ui.components.UnsavedChangesDialog
 import com.mkx.hrttracker.ui.components.UnsavedChangesState
@@ -808,12 +810,15 @@ fun HrtTrackerNavHost(
         }
     }
 
-    // The smallest way for a page to post to this host: the message, resolved by the page in the
-    // current language, shown for HrtSnackbar's countdown. In this scope, so it outlives the page.
-    val showAppMessage: (String) -> Unit = { message ->
-        snackbarScope.launch {
-            snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Indefinite)
-        }
+    // How a page posts to this host: the message, resolved by the page in the current language,
+    // shown for HrtSnackbar's five seconds. In this scope, so it outlives the page. Led by a
+    // check for something done.
+    val showDoneMessage: (String) -> Unit = { message ->
+        snackbarScope.launch { snackbarHostState.showSnackbar(DoneMessageVisuals(message)) }
+    }
+    // The same, led by the error icon for something that failed.
+    val showErrorMessage: (String) -> Unit = { message ->
+        snackbarScope.launch { snackbarHostState.showSnackbar(ErrorMessageVisuals(message)) }
     }
     // Such a message ends when a sheet, page or mutation starts over it: under that window's
     // scrim it can't be read, and it would come back after. The stock snackbars, with their
@@ -1512,7 +1517,8 @@ fun HrtTrackerNavHost(
                                     Screen.SettingsBackupKeys.createRoute(Screen.Settings.route)
                                 )
                             },
-                            onMessage = showAppMessage,
+                            onErrorMessage = showErrorMessage,
+                            onDoneMessage = showDoneMessage,
                             viewModel = hiltViewModel(settingsEntry),
                         )
                     }
@@ -1535,7 +1541,7 @@ fun HrtTrackerNavHost(
                         BackupKeysScreen(
                             modifier = modifier,
                             onNavigateBack = { navController.popBackStackSafely() },
-                            onMessage = showAppMessage,
+                            onErrorMessage = showErrorMessage,
                             viewModel = hiltViewModel(settingsEntry),
                         )
                     }
@@ -1845,13 +1851,11 @@ fun HrtTrackerNavHost(
                     }
                 }
             }
-            // Top-level pages draw the bottom bar over their content, so lift the snackbar above
-            // it there; elsewhere clear the scaffold-provided gesture inset.
-            val snackbarBottomTarget = if (
-                navigationSuiteType.isBottomBar &&
-                Screen.topLevelScreenForRoute(currentRoute) != null
-            ) {
-                topLevelBottomBarHeight
+            // With the bottom bar, the snackbar sits where the pill puts it on every page, sub pages
+            // too, so one shown on a sub page doesn't jump up when Back brings the pill back. Before
+            // the pill has been measured (a deep link straight to a sub page), the gesture inset.
+            val snackbarBottomTarget = if (navigationSuiteType.isBottomBar) {
+                maxOf(topLevelBottomBarHeight, LocalAppContentBottomInset.current)
             } else {
                 LocalAppContentBottomInset.current
             }

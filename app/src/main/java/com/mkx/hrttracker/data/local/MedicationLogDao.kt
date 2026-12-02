@@ -124,6 +124,14 @@ interface MedicationLogDao {
 
     @Query(
         """
+        SELECT COUNT(*) AS count, MAX(appliedAtEpochMillis) AS newestAtEpochMillis
+        FROM medication_log_entries
+        """
+    )
+    suspend fun getEntrySummary(): MedicationLogSummary
+
+    @Query(
+        """
         SELECT * FROM medication_log_entries
         WHERE sourceGroupUuid = :groupUuid
         """
@@ -246,3 +254,9 @@ interface MedicationLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEntries(entries: List<MedicationLogEntryEntity>)
 }
+
+/** How many records there are, and the newest one's time (null with none). */
+data class MedicationLogSummary(
+    val count: Int,
+    val newestAtEpochMillis: Long?,
+)

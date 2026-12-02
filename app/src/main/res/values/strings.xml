@@ -151,7 +151,7 @@
     <string name="plan_batch_add_confirm_button">Add records</string>
     <string name="plan_batch_add_confirm_title">Add records?</string>
     <string name="plan_batch_add_manual_before_start_note">Records before the plan start date will be saved as manual records.</string>
-    <string name="plan_batch_add_failure">Unable to add records.</string>
+    <string name="plan_batch_add_failure">Unable to add records</string>
     <string name="plan_previous_week">Previous week</string>
     <string name="plan_next_week">Next week</string>
     <string name="plan_week_previous">Last week</string>
@@ -189,8 +189,8 @@
         <item quantity="other">Delete %1$d selected records?</item>
     </plurals>
     <string name="delete_entries_confirm">Delete</string>
-    <string name="save_entry_failure">Unable to save record.</string>
-    <string name="delete_entry_failure">Unable to delete record.</string>
+    <string name="save_entry_failure">Unable to save record</string>
+    <string name="delete_entry_failure">Unable to delete record</string>
     <string name="cross_timezone_saved_toast">Saved in %1$s</string>
     <string name="timezone_change_notice">Time zone changed from %1$s to %2$s. Plan times follow your local time.</string>
     <string name="timezone_change_notice_dismiss">Dismiss timezone change notice</string>
@@ -199,7 +199,7 @@
     <string name="history_delete_all_entries">Delete all records</string>
     <string name="history_delete_all_entries_title">Delete all records</string>
     <string name="history_delete_all_entries_success">Deleted all records.</string>
-    <string name="history_delete_all_entries_failure">Unable to delete records.</string>
+    <string name="history_delete_all_entries_failure">Unable to delete records</string>
     <plurals name="history_delete_selected_entries_success">
         <item quantity="one">Deleted %1$d record.</item>
         <item quantity="other">Deleted %1$d records.</item>
@@ -227,8 +227,8 @@
     <string name="journal_timeline_section">All dates</string>
     <string name="journal_all_notes">All notes</string>
     <string name="journal_filter_by_month">Filter by month</string>
-    <string name="journal_note_save_failed">Unable to save note.</string>
-    <string name="journal_note_delete_failed">Unable to delete note.</string>
+    <string name="journal_note_save_failed">Unable to save note</string>
+    <string name="journal_note_delete_failed">Unable to delete note</string>
     <plurals name="journal_selected_notes_title">
         <item quantity="one">%1$d selected</item>
         <item quantity="other">%1$d selected</item>
@@ -247,8 +247,8 @@
     <string name="journal_delete_selected_notes_fab">Delete selected notes</string>
     <string name="journal_select_note">Select note</string>
     <string name="journal_note_selected">Note selected</string>
-    <string name="journal_date_save_failed">Unable to save changes.</string>
-    <string name="journal_date_delete_failed">Unable to delete date.</string>
+    <string name="journal_date_save_failed">Unable to save changes</string>
+    <string name="journal_date_delete_failed">Unable to delete date</string>
     <string name="journal_clear_month_filter">Show all notes</string>
     <string name="journal_edit">Edit</string>
     <string name="journal_done">Done</string>
@@ -334,7 +334,7 @@
         <item quantity="one">in %1$d day</item>
         <item quantity="other">in %1$d days</item>
     </plurals>
-    <string name="history_delete_selected_entries_failure">Unable to delete selected records.</string>
+    <string name="history_delete_selected_entries_failure">Unable to delete selected records</string>
     <plurals name="history_delete_all_entries_confirmation">
         <item quantity="one">Delete all %1$d record?</item>
         <item quantity="other">Delete all %1$d records?</item>
@@ -405,14 +405,14 @@
     <string name="group_past_schedule_mark_missed">Mark as missed</string>
     <string name="group_past_schedule_hide">Hide</string>
     <string name="group_schedule_backfill_records_empty">No records added.</string>
-    <string name="group_schedule_backfill_records_failure">Group saved, but unable to add records.</string>
+    <string name="group_schedule_backfill_records_failure">Group saved, but unable to add records</string>
     <string name="group_schedule_days_of_week">Days of week</string>
     <string name="group_schedule_time">Time</string>
     <string name="group_schedule_times_with_count">Times of day · %d</string>
     <string name="group_schedule_preview">Preview</string>
-    <string name="group_schedule_duplicate_time">That time is already in the schedule.</string>
+    <string name="group_schedule_duplicate_time">That time is already in the schedule</string>
     <string name="group_schedule_time_moves_logged_dose_before_start">This time would put a logged dose before the group’s start, so it can’t be used.</string>
-    <string name="group_medication_duplicate_exists">This medication is already in the group.</string>
+    <string name="group_medication_duplicate_exists">This medication is already in the group</string>
     <string name="group_schedule_since_summary">Since %1$s</string>
     <string name="field_date_of_application">Date of application</string>
     <string name="field_time_of_application">Time of application</string>
@@ -423,16 +423,16 @@
         <item quantity="one">Delete this medication group? You can keep its %1$d related history record and convert it to a manual record, or delete it too.</item>
         <item quantity="other">Delete this medication group? You can keep its %1$d related history records and convert them to manual records, or delete them too.</item>
     </plurals>
-    <string name="load_medication_group_failure">Unable to load group.</string>
+    <string name="load_medication_group_failure">Unable to load group</string>
     <string name="load_medication_group_retry">Try again</string>
-    <string name="save_medication_group_failure">Unable to save group.</string>
-    <string name="delete_medication_group_failure">Unable to delete group.</string>
+    <string name="save_medication_group_failure">Unable to save group</string>
+    <string name="delete_medication_group_failure">Unable to delete group</string>
     <string name="delete_group_related_records">Delete records</string>
     <string name="delete_group_also_related_records">Also delete related records</string>
     <string name="delete_group_related_records_disabled">No related records yet.</string>
     <string name="delete_group_related_records_title">Delete related records</string>
     <string name="delete_group_related_records_success">Deleted related records.</string>
-    <string name="delete_group_related_records_failure">Unable to delete related records.</string>
+    <string name="delete_group_related_records_failure">Unable to delete related records</string>
     <plurals name="delete_group_related_records_confirmation">
         <item quantity="one">Delete all %1$d record related to this group? The group will not be deleted.</item>
         <item quantity="other">Delete all %1$d records related to this group? The group will not be deleted.</item>
@@ -446,11 +446,11 @@
     <string name="archive_medication_group_end_date">Plan ended on</string>
     <string name="archive_medication_group_end_date_now">Now</string>
     <string name="archive_medication_group_reset_to_now">Reset</string>
-    <string name="archive_medication_group_failure">Unable to archive group.</string>
-    <string name="archive_medication_group_blocked_by_planned_slots">Resolve current or upcoming planned slots that already have records before archiving.</string>
+    <string name="archive_medication_group_failure">Unable to archive group</string>
+    <string name="archive_medication_group_blocked_by_planned_slots">Resolve current or upcoming planned slots that already have records before archiving</string>
     <plurals name="archive_medication_group_current_or_future_planned_slots_block">
-        <item quantity="one">Archive is blocked because 1 current or upcoming planned slot already has a record.</item>
-        <item quantity="other">Archive is blocked because %1$d current or upcoming planned slots already have records.</item>
+        <item quantity="one">Archive is blocked because 1 current or upcoming planned slot already has a record</item>
+        <item quantity="other">Archive is blocked because %1$d current or upcoming planned slots already have records</item>
     </plurals>
     <string name="medication_archived_indicator_cd">Archived medicine</string>
     <plurals name="duplicate_group_archived_medicines_skipped">
@@ -498,38 +498,38 @@
     <string name="medicine_archive_action">Archive</string>
     <string name="medicine_archive_confirm_title">Archive medicine</string>
     <string name="medicine_archive_confirm_message">Archive this medicine? Logged history will be kept.</string>
-    <string name="medicine_archive_blocked_by_groups">Remove this medicine from active groups before archiving.</string>
+    <string name="medicine_archive_blocked_by_groups">Remove this medicine from active groups before archiving</string>
     <plurals name="medicine_archive_blocked_count">
-        <item quantity="one">%1$d active group is using this medicine.</item>
-        <item quantity="other">%1$d active groups are using this medicine.</item>
+        <item quantity="one">%1$d active group is using this medicine</item>
+        <item quantity="other">%1$d active groups are using this medicine</item>
     </plurals>
-    <string name="medicine_archive_failure">Unable to archive this medicine.</string>
-    <string name="medicine_stock_update_failure">Unable to update stock.</string>
+    <string name="medicine_archive_failure">Unable to archive this medicine</string>
+    <string name="medicine_stock_update_failure">Unable to update stock</string>
     <string name="medicine_patch_off_name">Remove patch</string>
     <string name="medicine_patch_off_detail_summary">Logging this entry removes any currently applied estradiol patch.</string>
-    <string name="medicine_save_failure">Unable to save this medicine.</string>
+    <string name="medicine_save_failure">Unable to save this medicine</string>
     <string name="medicine_open_container_exceeds_size">The current vial or container holds more than the new size. Edit its remaining amount first.</string>
-    <string name="medicine_already_exists">Medicine already exists.</string>
+    <string name="medicine_already_exists">Medicine already exists</string>
     <string name="database_key_unavailable">Database is corrupted. Please clear the app’s data.</string>
     <string name="medication_editor_patch_off_hint">Not required for patch removal</string>
-    <string name="validation_name_required">Enter a medication name.</string>
-    <string name="validation_medication_selection_required">Select a medication.</string>
-    <string name="validation_patch_release_rate_required">Enter a valid release rate.</string>
-    <string name="validation_count_required">Enter a valid count.</string>
-    <string name="validation_preparation_type_required">Select a preparation type.</string>
-    <string name="validation_pill_strength_required">Enter a valid tablet strength.</string>
-    <string name="validation_capsule_strength_required">Enter a valid capsule strength.</string>
-    <string name="validation_vial_strength_required">Enter a valid vial strength.</string>
-    <string name="validation_depot_strength_required">Enter a valid strength per injection.</string>
-    <string name="validation_concentration_required">Enter a valid concentration.</string>
-    <string name="validation_vial_volume_required">Enter a valid vial volume.</string>
-    <string name="validation_gel_concentration_required">Enter a valid gel concentration.</string>
-    <string name="validation_sachet_weight_required">Enter a valid amount per sachet.</string>
-    <string name="validation_container_weight_required">Enter a valid total gel amount.</string>
-    <string name="validation_patch_total_required">Enter a valid total patch amount.</string>
-    <string name="validation_dose_volume_required">Enter a valid volume.</string>
-    <string name="validation_dose_weight_required">Enter a valid weight.</string>
-    <string name="validation_dose_tablet_fraction_required">Enter a valid tablet amount.</string>
+    <string name="validation_name_required">Enter a medication name</string>
+    <string name="validation_medication_selection_required">Select a medication</string>
+    <string name="validation_patch_release_rate_required">Enter a valid release rate</string>
+    <string name="validation_count_required">Enter a valid count</string>
+    <string name="validation_preparation_type_required">Select a preparation type</string>
+    <string name="validation_pill_strength_required">Enter a valid tablet strength</string>
+    <string name="validation_capsule_strength_required">Enter a valid capsule strength</string>
+    <string name="validation_vial_strength_required">Enter a valid vial strength</string>
+    <string name="validation_depot_strength_required">Enter a valid strength per injection</string>
+    <string name="validation_concentration_required">Enter a valid concentration</string>
+    <string name="validation_vial_volume_required">Enter a valid vial volume</string>
+    <string name="validation_gel_concentration_required">Enter a valid gel concentration</string>
+    <string name="validation_sachet_weight_required">Enter a valid amount per sachet</string>
+    <string name="validation_container_weight_required">Enter a valid total gel amount</string>
+    <string name="validation_patch_total_required">Enter a valid total patch amount</string>
+    <string name="validation_dose_volume_required">Enter a valid volume</string>
+    <string name="validation_dose_weight_required">Enter a valid weight</string>
+    <string name="validation_dose_tablet_fraction_required">Enter a valid tablet amount</string>
     <string name="field_preparation_form">Preparation form</string>
     <string name="field_preparation_type">Preparation type</string>
     <string name="field_pill_strength_mg">Tablet strength</string>
@@ -687,7 +687,7 @@
     <string name="settings_calibration_collection_time">Collection time</string>
     <string name="settings_calibration_add_analyte">Add result</string>
     <string name="settings_calibration_value_label">Value</string>
-    <string name="settings_calibration_error_invalid_number">Enter a valid value.</string>
+    <string name="settings_calibration_error_invalid_number">Enter a valid value</string>
     <string name="settings_calibration_target_range">Target %1$s–%2$s %3$s</string>
     <string name="settings_calibration_target_upper">Target &lt;%1$s %2$s</string>
     <string name="settings_calibration_target_range_value">%1$s–%2$s %3$s</string>
@@ -706,12 +706,12 @@
     <string name="settings_calibration_custom_analyte_edit_title">Edit custom analyte</string>
     <string name="settings_calibration_custom_analyte_name_label">Name</string>
     <string name="settings_calibration_custom_analyte_abbreviation_label">Abbreviation</string>
-    <string name="settings_calibration_custom_analyte_error_required_abbreviation">Enter an abbreviation.</string>
-    <string name="settings_calibration_custom_analyte_error_required_name">Enter a name.</string>
-    <string name="settings_calibration_custom_analyte_error_required_unit">Enter a unit.</string>
-    <string name="settings_calibration_custom_analyte_error_duplicate">That name and unit already exist.</string>
-    <string name="settings_calibration_custom_analyte_error_save">Unable to save this custom analyte.</string>
-    <string name="settings_calibration_custom_analyte_error_archive">Unable to archive this custom analyte.</string>
+    <string name="settings_calibration_custom_analyte_error_required_abbreviation">Enter an abbreviation</string>
+    <string name="settings_calibration_custom_analyte_error_required_name">Enter a name</string>
+    <string name="settings_calibration_custom_analyte_error_required_unit">Enter a unit</string>
+    <string name="settings_calibration_custom_analyte_error_duplicate">That name and unit already exist</string>
+    <string name="settings_calibration_custom_analyte_error_save">Unable to save this custom analyte</string>
+    <string name="settings_calibration_custom_analyte_error_archive">Unable to archive this custom analyte</string>
     <string name="settings_calibration_custom_analyte_archive_success">Archived custom analyte.</string>
     <string name="settings_calibration_custom_analyte_archive_title">Archive custom analyte</string>
     <string name="settings_calibration_custom_analyte_archive_message">Archive %1$s? Existing test results will be kept.</string>
@@ -719,9 +719,9 @@
     <string name="settings_calibration_delete_all_entries">Delete all calibration records</string>
     <string name="settings_calibration_delete_all_entries_title">Delete all calibration records</string>
     <string name="settings_calibration_delete_all_entries_success">Deleted all calibration records.</string>
-    <string name="settings_calibration_delete_all_entries_failure">Unable to delete calibration records.</string>
-    <string name="settings_calibration_save_entry_failure">Unable to save calibration record.</string>
-    <string name="settings_calibration_delete_entry_failure">Unable to delete calibration record.</string>
+    <string name="settings_calibration_delete_all_entries_failure">Unable to delete calibration records</string>
+    <string name="settings_calibration_save_entry_failure">Unable to save calibration record</string>
+    <string name="settings_calibration_delete_entry_failure">Unable to delete calibration record</string>
     <plurals name="settings_calibration_delete_all_entries_message">
         <item quantity="one">Delete all %1$d calibration record? Custom analytes and default units will be kept.</item>
         <item quantity="other">Delete all %1$d calibration records? Custom analytes and default units will be kept.</item>
@@ -733,7 +733,7 @@
     <string name="settings_calibration_target_ranges_title">Target range</string>
     <string name="settings_calibration_target_range_line">%1$s: %2$s</string>
     <string name="settings_backup_restore">Backup &amp; restore</string>
-    <string name="settings_backup_restore_summary">Backup files, encryption key</string>
+    <string name="settings_backup_restore_summary">Backup files, recovery key</string>
     <string name="settings_backup_backing_up">Backing up</string>
     <string name="settings_backup_restoring">Restoring</string>
     <string name="settings_backup_importing">Importing</string>
@@ -742,13 +742,17 @@
     <string name="settings_backup_set_up_detail">Needed once before your first backup</string>
     <string name="settings_backup_set_up">Set up</string>
     <string name="settings_backup_set_up_first">Set up encrypted backups first</string>
-    <string name="settings_backup_key_see_again">See key again</string>
+    <string name="settings_backup_key_confirm_back">Back</string>
     <string name="settings_backup_choose_not_now">Not now</string>
+    <string name="settings_backup_choose_not_now_title">Use only your recovery key?</string>
+    <string name="settings_backup_choose_not_now_message">Only the key you copied can open your backups.</string>
+    <string name="settings_backup_choose_go_back">Go back</string>
+    <string name="settings_backup_choose_not_now_confirm">Use only the key</string>
     <string name="settings_backup_choose_title">Choose how to unlock</string>
     <string name="settings_backup_choose_message">You can add more later.</string>
-    <string name="settings_backup_choose_password_manager_detail">Easiest. Anyone who can sign in to it can open your backups</string>
-    <string name="settings_backup_choose_passkey_detail">Unlock with your fingerprint. Also kept by your password manager</string>
-    <string name="settings_backup_choose_security_key_detail">A physical key with its PIN. No account involved</string>
+    <string name="settings_backup_choose_password_manager_detail">Saves your recovery key there</string>
+    <string name="settings_backup_choose_passkey_detail">Unlock with your fingerprint or screen lock</string>
+    <string name="settings_backup_choose_security_key_detail">A USB or NFC key, with its PIN</string>
     <string name="settings_backup_setup_done_title">Backups are set up</string>
     <string name="settings_backup_setup_done_kept">Kept by you</string>
     <string name="settings_backup_setup_failed">Unable to set up encrypted backups</string>
@@ -762,6 +766,7 @@
     <string name="settings_backup_password_hide">Hide password</string>
     <string name="settings_backup_key_scan_hint">On that device: Backup &amp; restore → Recovery key</string>
     <string name="settings_backup_scan_no_camera">Allow camera access to scan the key</string>
+    <string name="settings_backup_scan_failed">Unable to open the scanner</string>
     <string name="settings_backup_verify_prompt_subtitle">Verify your identity</string>
     <string name="settings_backup_new_key_keep">Keep</string>
     <string name="settings_backup_new_key_kept">Kept</string>
@@ -788,6 +793,7 @@
     <string name="settings_backup_key_save_to_password_manager">Save to password manager</string>
     <string name="settings_backup_key_saved_to_password_manager">Saved to password manager</string>
     <string name="settings_backup_key_save_failed">Unable to save to password manager</string>
+    <string name="settings_backup_password_manager_unavailable">No password manager on this device</string>
     <string name="settings_backup_key_confirm_title">Confirm your recovery key</string>
     <string name="settings_backup_key_confirm">Confirm</string>
     <string name="settings_backup_key_confirm_wrong">That isn’t the key you were shown</string>
@@ -810,15 +816,20 @@
     <string name="settings_backup_unlock_title">Unlock backup</string>
     <string name="settings_backup_unlock">Unlock</string>
     <string name="settings_backup_unlock_wrong_key">That key doesn’t open this backup</string>
+    <string name="settings_backup_unlock_key_created">Opens with the recovery key created %1$s</string>
     <string name="settings_backup_restore_key_message">Replaces the data on this device.</string>
+    <plurals name="settings_backup_restore_records_message">
+        <item quantity="one">Replaces 1 record on this device, from %2$s.</item>
+        <item quantity="other">Replaces %1$d records on this device, newest %2$s.</item>
+    </plurals>
     <string name="settings_backup_restore_adopt_key">Use the same recovery key on this device</string>
     <string name="settings_backup_restore_adopt_key_on">Backups from both devices open with one key</string>
     <string name="settings_backup_restore_adopt_key_off">This device gets its own key at your next backup</string>
     <string name="settings_backup_restore_damaged">This backup is corrupted</string>
-    <string name="settings_backup_encryption_key">Encryption key</string>
+    <string name="settings_backup_encryption_key">Unlocking</string>
     <string name="settings_backup_section_backups">Backups</string>
     <string name="settings_backup_section_import">Import</string>
-    <string name="settings_backup_intro_title">Your backups are encrypted</string>
+    <string name="settings_backup_intro_title">Encrypted backups</string>
     <string name="settings_backup_intro_key_title">A recovery key opens them</string>
     <string name="settings_backup_intro_key_detail">On a new device, or if this one is lost</string>
     <string name="settings_backup_intro_private_title">Keep it private</string>
@@ -829,8 +840,8 @@
     <string name="settings_backup_intro_passkey_detail">So can anyone who signs in to your password manager</string>
     <string name="settings_backup_replace_intro_key_title">You get a new recovery key</string>
     <string name="settings_backup_replace_intro_key_detail">It opens the backups you make from now on</string>
-    <string name="settings_backup_replace_intro_old_title">Older backups keep the old key</string>
-    <string name="settings_backup_replace_intro_old_detail">Delete them if the old key leaked</string>
+    <string name="settings_backup_replace_intro_old_title">Older backups still need the old key</string>
+    <string name="settings_backup_replace_intro_old_detail">Keep it to open them, or delete them if it leaked</string>
     <string name="settings_backup_new_key_old">Old key</string>
     <string name="settings_backup_new_key_new">New key</string>
     <string name="settings_backup_new_key_figure_description">Kept passkeys and security keys move to the new key</string>
@@ -841,20 +852,25 @@
     <string name="settings_backup_remove_keys_passkeys_message">Backups made before now still open with them. Passkeys aren’t deleted from your password manager.</string>
     <string name="settings_backup_recovery_key">Recovery key</string>
     <string name="settings_backup_recovery_key_created">Created %1$s</string>
-    <string name="settings_backup_replace_key">Replace encryption key</string>
+    <string name="settings_backup_replace_key">Replace recovery key</string>
+    <string name="settings_backup_replace_key_detail">If someone else saw this key</string>
     <string name="settings_backup_show_key_prompt_title">Show recovery key</string>
     <string name="settings_backup_key_read_failed">Unable to read the recovery key</string>
-    <string name="settings_backup_key_unreadable">Unable to read the encryption key. Try again or restart your device.</string>
+    <string name="settings_backup_key_unreadable">Unable to read your recovery key. Try again or restart your device.</string>
     <string name="settings_backup_key_show_hint">On the new device: Restore → Scan</string>
     <string name="settings_backup_key_qr_description">QR code of the recovery key</string>
     <string name="settings_backup_key_done">Done</string>
     <string name="settings_backup_key_replace_reveal_title">Your new recovery key</string>
-    <string name="settings_backup_replace_key_failed">Unable to replace the encryption key</string>
+    <string name="settings_backup_replace_key_failed">Unable to replace the recovery key</string>
     <string name="settings_backup_new_key_active_title">New key active</string>
     <string name="settings_backup_key_not_a_key">That code isn’t a recovery key</string>
+    <string name="settings_backup_key_clipboard_empty">No recovery key on the clipboard</string>
     <string name="settings_backup_key_scan">Scan</string>
     <string name="settings_backup_key_scan_prompt">Scan the recovery key on your other device</string>
     <string name="settings_backup_passkeys">Passkeys &amp; security keys</string>
+    <!-- The Passkeys & security keys page and its row, on a phone that can't use security keys. -->
+    <string name="settings_backup_passkeys_only">Passkeys</string>
+    <string name="settings_backup_add_key_detail">Opens your backups without typing the recovery key</string>
     <string name="settings_backup_passkeys_none">None</string>
     <plurals name="settings_backup_passkeys_count">
         <item quantity="one">%1$d passkey</item>
@@ -869,7 +885,7 @@
     <string name="settings_backup_add_passkey">Add passkey</string>
     <string name="settings_backup_passkey_add_success">Passkey added</string>
     <string name="settings_backup_remove_passkey">Remove passkey</string>
-    <string name="settings_backup_add_passkey_notice">Anyone who can sign in to the account that stores it can open your backups</string>
+    <string name="settings_backup_add_passkey_notice">Anyone who can sign in to the account that stores it can open your backups.</string>
     <string name="settings_backup_add_passkey_continue">Continue</string>
     <string name="settings_backup_remove_passkey_title">Remove passkey?</string>
     <string name="settings_backup_passkey_no_provider">No passkey provider on this device</string>
@@ -937,7 +953,7 @@
         <item quantity="one">Skipped %1$d record</item>
         <item quantity="other">Skipped %1$d records</item>
     </plurals>
-    <string name="settings_update_failed">Unable to update setting.</string>
+    <string name="settings_update_failed">Unable to update setting</string>
     <string name="settings_diagnostics">Diagnostics</string>
     <string name="settings_diagnostics_export_logs">Export diagnostic logs</string>
     <string name="settings_diagnostics_export_success">Diagnostic logs exported</string>
@@ -953,7 +969,7 @@
     <string name="settings_about_feedback_subject">%1$s feedback</string>
     <string name="settings_about_feedback_body">Describe your feedback or suggestion here.\n\n\n---\nVersion name: %1$s\nVersion code: %2$s</string>
     <string name="settings_about_feedback_chooser_title">Send feedback</string>
-    <string name="settings_about_feedback_no_email_app">No email app is available.</string>
+    <string name="settings_about_feedback_no_email_app">No email app is available</string>
     <string name="settings_about_open_link_title">Open external link</string>
     <string name="settings_about_open_link_message">This link will open outside the app. Continue?</string>
     <string name="settings_about_open_link_confirm">Open</string>
@@ -974,8 +990,8 @@
     <string name="personalization_weight_dialog_value_label">Weight</string>
     <string name="personalization_weight_dialog_save">Save</string>
     <string name="personalization_weight_dialog_clear">Clear</string>
-    <string name="personalization_weight_validation_invalid">Enter a valid weight.</string>
-    <string name="personalization_weight_update_failed">Unable to update body weight.</string>
+    <string name="personalization_weight_validation_invalid">Enter a valid weight</string>
+    <string name="personalization_weight_update_failed">Unable to update body weight</string>
     <string name="personalization_weight_unit_a11y">Unit: %1$s. Switch to %2$s</string>
     <string name="personalization_weight_display_health_connect">%1$s · Health Connect</string>
     <string name="health_connect_title" translatable="false">Health Connect</string>
@@ -991,7 +1007,7 @@
     <string name="health_connect_switch_a11y">Sync with Health Connect</string>
     <string name="personalization_weight_clear_title">Clear body weight</string>
     <string name="personalization_weight_clear_confirmation">Clear your body weight? Estimates will stop using it.</string>
-    <string name="onboarding_update_failed">Unable to update onboarding.</string>
+    <string name="onboarding_update_failed">Unable to update onboarding</string>
     <string name="app_language_english">English</string>
     <string name="app_language_simplified_chinese">简体中文</string>
     <string name="app_language_traditional_chinese">繁體中文</string>
@@ -1018,13 +1034,13 @@
     <string name="app_lock_title">App locked</string>
     <string name="app_lock_body">Unlock the app to access your medication history.</string>
     <string name="app_lock_unlock">Unlock</string>
-    <string name="screen_lock_auth_unavailable_no_hardware">This device does not support secure biometric or screen lock authentication.</string>
-    <string name="screen_lock_auth_unavailable_hw">Secure authentication is temporarily unavailable.</string>
-    <string name="screen_lock_auth_unavailable_none_enrolled">Set up biometrics or a screen lock in system settings first.</string>
-    <string name="screen_lock_auth_unavailable_security_update">A security update is required before secure authentication can be used.</string>
-    <string name="screen_lock_auth_unavailable_generic">Secure authentication is not available on this device.</string>
+    <string name="screen_lock_auth_unavailable_no_hardware">This device does not support secure biometric or screen lock authentication</string>
+    <string name="screen_lock_auth_unavailable_hw">Secure authentication is temporarily unavailable</string>
+    <string name="screen_lock_auth_unavailable_none_enrolled">Set up biometrics or a screen lock in system settings first</string>
+    <string name="screen_lock_auth_unavailable_security_update">A security update is required before secure authentication can be used</string>
+    <string name="screen_lock_auth_unavailable_generic">Secure authentication is not available on this device</string>
     <string name="screen_lock_auth_locked_out">Too many failed attempts. Try again later.</string>
-    <string name="screen_lock_auth_failed">Authentication failed.</string>
+    <string name="screen_lock_auth_failed">Authentication failed</string>
     <string name="onboarding_start_tagline">Log HRT doses, view plasma levels, and stay on top of your routine.</string>
     <string name="onboarding_start_cta">Get started</string>
     <string name="onboarding_disclaimer_title">Important information</string>
@@ -1075,7 +1091,7 @@
     </plurals>
     <string name="reminder_notification_nothing_to_add">Already logged.</string>
     <string name="reminder_notification_no_longer_scheduled">This dose is no longer in the plan.</string>
-    <string name="widget_quick_log_failed">Unable to quick-log dose.</string>
+    <string name="widget_quick_log_failed">Unable to quick-log dose</string>
     <plurals name="plan_regimen_group_count">
         <item quantity="one">%1$d group</item>
         <item quantity="other">%1$d groups</item>
@@ -1136,7 +1152,7 @@
     <string name="widget_medium_description">Dose summary</string>
     <string name="widget_large_description">Dose list</string>
     <string name="widget_anchor_description">Timeline</string>
-    <string name="anchor_widget_empty">Please select a date.</string>
+    <string name="anchor_widget_empty">Please select a date</string>
     <string name="anchor_widget_planned_for">Planned for %1$s</string>
     <!-- Widget-picker preview sample data. The literals mirror what providePreview
          computes from the fixed sample anchor (Jan 1 2026, 67 days in) for the
@@ -1278,7 +1294,7 @@
     <string name="stock_current_edit_dialog_title_vial">Set current vial</string>
     <string name="stock_current_edit_dialog_title_container">Set current container</string>
     <string name="stock_current_edit_dialog_field">Remaining</string>
-    <string name="stock_current_edit_dialog_invalid">Enter a valid number.</string>
+    <string name="stock_current_edit_dialog_invalid">Enter a valid number</string>
 
     <!-- Low stock reminder -->
     <string name="stock_warnat_row_title">Low stock reminders</string>
@@ -1368,7 +1384,7 @@
     <string name="calibration_pk_lab_excluded_note">Excluded from calibration.</string>
     <string name="calibration_pk_lab_dismissed_note">Not used: the value isn’t above zero.</string>
     <string name="calibration_pk_lab_reinclude">Include again</string>
-    <string name="calibration_pk_review_action_rejected">Unable to save this change.</string>
+    <string name="calibration_pk_review_action_rejected">Unable to save this change</string>
     <string name="medical_disclaimer_lab_adjustment">Calibrated values are still model estimates, not measurements or dosing advice. They don’t replace lab tests or your clinician’s guidance.</string>
 
     <!-- Route-isolated E2 calibration (PK) — home chart -->

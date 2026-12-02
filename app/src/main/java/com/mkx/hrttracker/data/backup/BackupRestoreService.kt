@@ -12,6 +12,7 @@ import com.mkx.hrttracker.data.local.MedicationGroupItemEntity
 import com.mkx.hrttracker.data.local.MedicationGroupScheduleTimeEntity
 import com.mkx.hrttracker.data.local.MedicationGroupWeeklyDayEntity
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
+import com.mkx.hrttracker.data.local.MedicationLogSummary
 import com.mkx.hrttracker.data.local.MedicineEntity
 import com.mkx.hrttracker.data.local.NoteEntity
 import com.mkx.hrttracker.data.local.TrackedDateEntity
@@ -147,6 +148,10 @@ class BackupRestoreService @Inject constructor(
                         "header=${encryptedBytes.headerPreviewHex()} reason=${error.message}",
                 error,
             )
+            // It says it is a backup, but its header doesn't hold together: damaged, not another file.
+            val hasMagic = encryptedBytes.size >= BackupCrypto.MAGIC_BYTES.size &&
+                    encryptedBytes.copyOf(BackupCrypto.MAGIC_BYTES.size).contentEquals(BackupCrypto.MAGIC_BYTES)
+            if (hasMagic) throw DamagedBackupFileException(error)
             throw IncompatibleBackupFileException(
                 message = error.message ?: "Selected file is not a compatible backup.",
                 cause = error,
@@ -253,6 +258,10 @@ class BackupRestoreService @Inject constructor(
             plaintext.fill(0)
         }
     }
+
+    /** This device's records, which a restore replaces, for its confirm; null with none. Writes nothing. */
+    suspend fun deviceRecords(): MedicationLogSummary? =
+        databaseHolder.awaitOpen().medicationLogDao().getEntrySummary().takeIf { it.count > 0 }
 
     private fun logRestoreStart(encryptedBytes: ByteArray) {
         diagnosticsLogger.info(

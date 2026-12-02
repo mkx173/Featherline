@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.settings
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -15,6 +16,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
+import com.journeyapps.barcodescanner.CameraPreview
 import com.journeyapps.barcodescanner.CaptureActivity
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
 import com.journeyapps.barcodescanner.ViewfinderView
@@ -26,7 +28,7 @@ import kotlin.math.roundToInt
  * in this app's own layout: the camera full screen, four white corners for the
  * frame, the title below it, and a round X. Kept out of screenshots and
  * recordings whatever Hide screen content says. Back, the X and a camera
- * denial return no result.
+ * denial return no result; a camera that won't open returns [EXTRA_CAMERA_FAILED].
  */
 class RecoveryKeyScanActivity : CaptureActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,10 +61,28 @@ class RecoveryKeyScanActivity : CaptureActivity() {
 
     override fun initializeContent(): DecoratedBarcodeView {
         setContentView(R.layout.recovery_key_scan)
-        return findViewById(R.id.recovery_key_scanner)
+        val scanner = findViewById<DecoratedBarcodeView>(R.id.recovery_key_scanner)
+        // Added before CaptureManager's own listener, so it runs first: no camera, or one
+        // busy or failing, returns to Unlock, which says so, in place of zxing's English dialog
+        // (which skips itself once the activity is finishing).
+        scanner.barcodeView.addStateListener(object : CameraPreview.StateListener {
+            override fun previewSized() = Unit
+            override fun previewStarted() = Unit
+            override fun previewStopped() = Unit
+            override fun cameraClosed() = Unit
+            override fun cameraError(error: Exception) {
+                setResult(RESULT_CANCELED, Intent().putExtra(EXTRA_CAMERA_FAILED, true))
+                finish()
+            }
+        })
+        return scanner
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
+
+    companion object {
+        const val EXTRA_CAMERA_FAILED = "com.mkx.hrttracker.extra.SCAN_CAMERA_FAILED"
+    }
 }
 
 /**

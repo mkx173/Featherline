@@ -299,6 +299,36 @@ class KeyringCrypto @Inject constructor(
         return cipher.doFinal(input)
     }
 
+    /**
+     * Throws [IllegalArgumentException] (or [IOException] from the recovery
+     * slot's header) where a field this build reads before any key is tried
+     * isn't what it writes: a damaged file, which Unlock would only call a
+     * wrong key. Slot types this build doesn't know are left alone. Damage
+     * inside a slot's ciphertext still reads as a wrong key: its tag can't tell.
+     */
+    fun requireIntact(keyring: Keyring) {
+        val decoder = Base64.getDecoder()
+        require(decoder.decode(keyring.mkCheck).size == MK_CHECK_LENGTH_BYTES) { "mkCheck is malformed." }
+        keyring.recoveryKeyWrapped?.let {
+            require(decoder.decode(it).size > GCM_NONCE_LENGTH_BYTES) { "recoveryKeyWrapped is malformed." }
+        }
+        require(keyring.slots.any { it.type == SLOT_TYPE_RECOVERY }) { "Keyring has no recovery slot." }
+        for (slot in keyring.slots) {
+            slot.meta?.let { require(decoder.decode(it).size > GCM_NONCE_LENGTH_BYTES) { "Slot meta is malformed." } }
+            when (slot.type) {
+                SLOT_TYPE_RECOVERY -> backupCrypto.validateEncryptedBackupContainer(decoder.decode(slot.wrapped))
+                SLOT_TYPE_PASSKEY, SLOT_TYPE_SECURITY_KEY -> {
+                    requireNotNull(slot.credentialId) { "Slot has no credential id." }
+                    decoder.decode(requireNotNull(if (slot.type == SLOT_TYPE_PASSKEY) slot.prfSalt else slot.hmacSalt))
+                    require(decoder.decode(requireNotNull(slot.nonce)).size == GCM_NONCE_LENGTH_BYTES) { "Slot nonce is malformed." }
+                    require(decoder.decode(slot.wrapped).size == MK_LENGTH_BYTES + GCM_TAG_LENGTH_BITS / Byte.SIZE_BITS) {
+                        "Slot ${slot.type} is malformed."
+                    }
+                }
+            }
+        }
+    }
+
     fun encode(keyring: Keyring): String = adapter.toJson(keyring)
 
     // Input is untrusted (read from a backup header before any tag check), so it
@@ -324,7 +354,7 @@ class KeyringCrypto @Inject constructor(
 
     companion object {
         private const val KEYRING_VERSION = 1
-        private const val SLOT_TYPE_RECOVERY = "recovery"
+        const val SLOT_TYPE_RECOVERY = "recovery"
         const val SLOT_TYPE_PASSKEY = "passkey"
         const val SLOT_TYPE_SECURITY_KEY = "securityKey"
         private const val SLOT_SECRET_LENGTH_BYTES = 32

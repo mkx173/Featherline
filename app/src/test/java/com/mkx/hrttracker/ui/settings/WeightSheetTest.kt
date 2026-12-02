@@ -416,7 +416,7 @@ class WeightSheetTest {
 
         assertEquals(true, cleared)
         assertEquals(false, saved)
-        composeRule.onNodeWithText("Enter a valid weight.").assertDoesNotExist()
+        composeRule.onNodeWithText("Enter a valid weight").assertDoesNotExist()
     }
 
     @Test

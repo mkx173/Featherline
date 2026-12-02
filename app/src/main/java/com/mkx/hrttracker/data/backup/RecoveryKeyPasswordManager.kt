@@ -44,15 +44,16 @@ class RecoveryKeyPasswordManager @Inject constructor(
     @Volatile
     private var unavailable = false
 
+    /** Whether Save to password manager is offered: supported, and no call has found none. */
+    fun canOffer(): Boolean = !unavailable && isSupported()
+
     /**
-     * Whether Save to password manager and Use saved key are shown: Android 14
-     * has Credential Manager built in; below it only through the Play Services
-     * bridge, which only the play flavor carries.
+     * Whether Credential Manager can reach a password manager at all: Android 14
+     * has it built in; below it only through the Play Services bridge, which
+     * only the play flavor carries.
      */
-    fun canOffer(): Boolean = !unavailable && (
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+    fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             (BuildConfig.FLAVOR == "play" && hasPlayServices())
-        )
 
     // ponytail: installed and enabled is all this asks. The bridge's own
     // check (version, signature) fails the call, which then hides the buttons.

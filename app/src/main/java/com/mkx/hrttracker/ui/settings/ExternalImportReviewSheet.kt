@@ -52,13 +52,8 @@ fun ExternalImportReviewSheet(
         onDismiss = onDismissRequest,
     ) {
         ExternalImportReviewSheetContent(preview = preview)
-        if (isFailed) {
-            Text(
-                text = stringResource(R.string.external_import_failed),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
+        // Held open, with the backup pages' error look, so a failure doesn't grow the sheet.
+        BackupErrorSlot(stringResource(R.string.external_import_failed).takeIf { isFailed })
     }
 }
 
