@@ -48,23 +48,29 @@ class ScheduledBackupWorker(
         if (inputData.getBoolean(REARM_REMINDERS, false)) {
             rearmReminders(reconcile = { entryPoint.reminderCapabilityReconciler().reconcile("daily_work", forceReschedule = true) })
         }
-        val outcome = runScheduledBackup(
-            store = entryPoint.scheduledBackupStore(),
-            storageFor = { FolderBackupStorage(applicationContext, Uri.parse(it)) },
-            readKey = {
-                keyStore.masterKey()?.let { mk ->
-                    keyStore.keyringJson()?.let { BackupKeyMaterial(mk, it) } ?: run { mk.fill(0); null }
-                }
-            },
-            buildSnapshot = { entryPoint.backupExportService().buildSnapshot(it) },
-            validateSnapshotJson = { restoreService.validateSnapshotJson(it) },
-            backupCrypto = entryPoint.backupCrypto(),
-            keyringCrypto = entryPoint.keyringCrypto(),
-            deviceId = entryPoint.backupDevice().id(),
-            model = Build.MODEL,
-            now = Instant.now(),
-            kind = if (inputData.getBoolean(BACK_UP_NOW, false)) ScheduledBackupKind.MANUAL else ScheduledBackupKind.AUTO,
-        )
+        val outcome = try {
+            runScheduledBackup(
+                store = entryPoint.scheduledBackupStore(),
+                storageFor = { FolderBackupStorage(applicationContext, Uri.parse(it)) },
+                readKey = {
+                    keyStore.masterKey()?.let { mk ->
+                        keyStore.keyringJson()?.let { BackupKeyMaterial(mk, it) } ?: run { mk.fill(0); null }
+                    }
+                },
+                buildSnapshot = { entryPoint.backupExportService().buildSnapshot(it) },
+                validateSnapshotJson = { restoreService.validateSnapshotJson(it) },
+                backupCrypto = entryPoint.backupCrypto(),
+                keyringCrypto = entryPoint.keyringCrypto(),
+                deviceId = entryPoint.backupDevice().id(),
+                model = Build.MODEL,
+                now = Instant.now(),
+                kind = if (inputData.getBoolean(BACK_UP_NOW, false)) ScheduledBackupKind.MANUAL else ScheduledBackupKind.AUTO,
+            )
+        } finally {
+            // The run records the backup before it deletes the old files, and that record is
+            // what lists the folder again: listed once more now, after the deletes.
+            entryPoint.autoBackupRepository().refresh()
+        }
         return when (outcome) {
             ScheduledBackupOutcome.WRITTEN, ScheduledBackupOutcome.UNCHANGED -> Result.success()
             ScheduledBackupOutcome.RETRY -> Result.retry()
@@ -83,6 +89,7 @@ interface ScheduledBackupEntryPoint {
     fun backupCrypto(): BackupCrypto
     fun keyringCrypto(): KeyringCrypto
     fun backupDevice(): BackupDevice
+    fun autoBackupRepository(): AutoBackupRepository
     fun reminderCapabilityReconciler(): ReminderCapabilityReconciler
 }
 

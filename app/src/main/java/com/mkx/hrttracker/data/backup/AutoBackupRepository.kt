@@ -69,8 +69,16 @@ class AutoBackupRepository @Inject constructor(
         throw error
     } catch (error: Exception) {
         val isUnreachable = error is SecurityException || error is FileNotFoundException || error is IllegalArgumentException
-        // Recorded, so the Settings row says it too until a backup gets through.
-        if (isUnreachable) store.setError(ScheduledBackupError.FOLDER)
+        // Recorded, so the Settings row says it too until a backup gets through. Best effort:
+        // a write that fails too must not leave this app-scoped flow, where it would end the app.
+        if (isUnreachable) {
+            try {
+                store.setError(ScheduledBackupError.FOLDER)
+            } catch (writeError: CancellationException) {
+                throw writeError
+            } catch (_: Exception) {
+            }
+        }
         AutoBackupFolder(name = null, files = null, isUnreachable = isUnreachable)
     }
 }

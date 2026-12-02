@@ -313,6 +313,18 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun autoBackup_aFolderErrorThatCantBeStored_stillShowsOnThePage() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
+        coEvery { folderStorage.list() } throws SecurityException("Permission Denial")
+        coEvery { scheduledBackupStore.setError(any()) } throws IOException("disk full")
+        val viewModel = createViewModel()
+        // An exception left in the repository's scope would fail the test here.
+        advanceUntilIdle()
+
+        assertEquals(ScheduledBackupError.FOLDER, viewModel.autoBackup.value.error)
+    }
+
+    @Test
     fun backupsPage_aRow_opensTheRestoreWithItsBytes_andDeleteRemovesTheSelection() = runTest {
         scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
         val file = StoredBackup("doc-1", "featherline-backup-2026-10-01_09-15-00.hrtbackup", 3, 1)
