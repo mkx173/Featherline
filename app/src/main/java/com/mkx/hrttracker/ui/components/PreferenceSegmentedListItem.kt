@@ -25,6 +25,7 @@ fun PreferenceSegmentedListItem(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
     containerColor: Color = segmentedRowContainerColor(),
     disabledContainerColor: Color = containerColor,
     supportingText: String? = null,
@@ -48,6 +49,7 @@ fun PreferenceSegmentedListItem(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
         enabled = enabled,
+        onLongClick = onLongClick,
         containerColor = containerColor,
         disabledContainerColor = disabledContainerColor,
     ) {

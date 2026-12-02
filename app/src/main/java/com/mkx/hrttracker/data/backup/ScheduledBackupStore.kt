@@ -44,6 +44,8 @@ data class ScheduledBackupState(
     val error: ScheduledBackupError? = null,
     /** A Replace since the last write: the next verified write deletes this phone's older files. */
     val deleteOldFiles: Boolean = false,
+    /** When it was turned on, so a first backup that never comes is noticed too. */
+    val onSince: Instant? = null,
 ) {
     val isOn: Boolean get() = folderUri != null
 }
@@ -63,6 +65,7 @@ class ScheduledBackupStore internal constructor(
             lastSuccessAt = preferences[lastSuccessAtKey]?.let(Instant::ofEpochMilli),
             error = preferences[errorKey]?.let { name -> ScheduledBackupError.entries.firstOrNull { it.name == name } },
             deleteOldFiles = preferences[deleteOldFilesKey] == true,
+            onSince = preferences[onSinceKey]?.let(Instant::ofEpochMilli),
         )
     }
 
@@ -70,11 +73,21 @@ class ScheduledBackupStore internal constructor(
 
     /**
      * Turns scheduled backups on in [folderUri], or off with null. Either way the
-     * next backup is written in full, and an earlier error is cleared.
+     * next backup is written in full, and an earlier error is cleared. A move to
+     * another folder keeps when it was turned on.
      */
-    suspend fun setFolder(folderUri: String?) {
+    suspend fun setFolder(folderUri: String?, now: Instant = Instant.now()) {
         dataStore.edit { preferences ->
-            if (folderUri == null) preferences.remove(folderUriKey) else preferences[folderUriKey] = folderUri
+            when {
+                folderUri == null -> {
+                    preferences.remove(folderUriKey)
+                    preferences.remove(onSinceKey)
+                }
+                else -> {
+                    if (preferences[folderUriKey] == null) preferences[onSinceKey] = now.toEpochMilli()
+                    preferences[folderUriKey] = folderUri
+                }
+            }
             preferences.remove(lastHashKey)
             preferences.remove(lastFileIdKey)
             preferences.remove(errorKey)
@@ -115,5 +128,6 @@ class ScheduledBackupStore internal constructor(
         val lastSuccessAtKey = longPreferencesKey("last_success_at")
         val errorKey = stringPreferencesKey("error")
         val deleteOldFilesKey = booleanPreferencesKey("delete_old_files")
+        val onSinceKey = longPreferencesKey("on_since")
     }
 }

@@ -798,6 +798,36 @@
     <string name="settings_backup_encryption_key">解鎖方法</string>
     <string name="settings_backup_section_backups">備份</string>
     <string name="settings_backup_section_import">匯入</string>
+    <string name="settings_backup_auto_section">自動備份</string>
+    <string name="settings_backup_auto">自動備份</string>
+    <string name="settings_backup_auto_summary_off">每日備份去你揀嘅資料夾</string>
+    <string name="settings_backup_auto_summary_on">每日</string>
+    <string name="settings_backup_auto_now">即刻備份</string>
+    <string name="settings_backup_auto_last">上次備份：%1$s</string>
+    <string name="settings_backup_auto_list">備份</string>
+    <string name="settings_backup_auto_folder">資料夾</string>
+    <string name="settings_backup_auto_error_folder">未能存取備份資料夾，請重新揀過</string>
+    <string name="settings_backup_auto_error_key">未能讀取復原密鑰，請重新設定加密備份</string>
+    <string name="settings_backup_auto_background">允許背景活動</string>
+    <string name="settings_backup_auto_background_detail">應用程式關閉咗嘅時候，你部裝置可能會停止每日備份</string>
+    <string name="settings_backup_auto_turned_off">你啲備份仍然會留喺資料夾度</string>
+    <string name="settings_backup_files_auto_section">自動備份</string>
+    <string name="settings_backup_files_manual">手動儲存</string>
+    <string name="settings_backup_files_auto_empty">仲未有自動備份</string>
+    <string name="settings_backup_files_manual_empty">冇手動儲存嘅備份</string>
+    <string name="settings_backup_files_this_device">呢部裝置</string>
+    <string name="settings_backup_files_select">選擇備份</string>
+    <string name="settings_backup_files_selected">已選擇備份</string>
+    <string name="settings_backup_files_delete_fab">刪除所選備份</string>
+    <string name="settings_backup_files_delete_message">呢個操作冇得撤銷</string>
+    <string name="settings_backup_files_delete_failed">未能刪除備份</string>
+    <string name="settings_backup_replace_auto_note">呢部裝置用舊密鑰整嘅自動備份會喺下次自動備份之後刪除</string>
+    <plurals name="settings_backup_auto_count">
+        <item quantity="other">%1$d 個備份</item>
+    </plurals>
+    <plurals name="settings_backup_files_delete_title">
+        <item quantity="other">刪除 %1$d 個備份？</item>
+    </plurals>
     <string name="settings_backup_intro_title">加密備份</string>
     <string name="settings_backup_intro_key_title">復原密鑰可以開啟備份</string>
     <string name="settings_backup_intro_key_detail">喺新裝置，或者呢部裝置唔見咗嗰陣</string>

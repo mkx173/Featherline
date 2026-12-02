@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.reminder
 
+import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -153,6 +154,7 @@ class GrantVsStaleReconcileTest {
             e2EstimateRepository = e2EstimateRepository,
             weightSyncCoordinator = mockk(relaxed = true),
             healthConnectCapabilityReconciler = mockk(relaxed = true),
+            scheduledBackupStore = mockk { every { state } returns flowOf(ScheduledBackupState()) },
         )
     }
 

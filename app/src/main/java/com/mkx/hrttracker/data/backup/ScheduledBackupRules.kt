@@ -116,8 +116,43 @@ internal fun isUnchanged(
     deleteOldFiles: Boolean,
 ): Boolean = !deleteOldFiles && hash == lastHash && lastFileId != null && lastFileId in listedIds
 
+/** Whose an automatic backup is, on the Backups page. */
+internal sealed interface ScheduledBackupLabel {
+    data object ThisDevice : ScheduledBackupLabel
+
+    /** Another phone, by its model code; with [idPrefix] when two other phones share it. */
+    data class OtherDevice(val model: String, val idPrefix: String?) : ScheduledBackupLabel
+}
+
+/**
+ * [name]'s label among [all] the automatic backups listed: "This device" for
+ * [deviceId]'s, else the model code from the file name, with the first 4
+ * characters of its id when another phone (not this one) has the same model.
+ */
+internal fun scheduledBackupLabel(
+    name: ScheduledBackupName,
+    all: List<ScheduledBackupName>,
+    deviceId: String,
+): ScheduledBackupLabel {
+    if (name.deviceId == deviceId) return ScheduledBackupLabel.ThisDevice
+    val sharesModel = all.any { it.model == name.model && it.deviceId != name.deviceId && it.deviceId != deviceId }
+    return ScheduledBackupLabel.OtherDevice(name.model, name.deviceId.take(4).takeIf { sharesModel })
+}
+
+/**
+ * Backups stopped running without an error: the last one is over 3 days old, or,
+ * with none yet, automatic backup has been on ([onSince]) that long. A backup that
+ * never starts, or that retries without an error, sets none, so this is how
+ * Settings finds out.
+ */
+internal fun isScheduledBackupStale(lastSuccessAt: Instant?, onSince: Instant?, hasError: Boolean, now: Instant): Boolean {
+    val since = lastSuccessAt ?: onSince ?: return false
+    return !hasError && Duration.between(since, now) > STALE_AFTER
+}
+
 internal const val KEEP_SCHEDULED_BACKUPS = 10
 private val CATCH_UP_AFTER: Duration = Duration.ofHours(24)
+private val STALE_AFTER: Duration = Duration.ofDays(3)
 
 private const val MAX_MODEL_LENGTH = 32
 private val OUTSIDE_FILE_NAME = Regex("[^A-Za-z0-9._+-]+")

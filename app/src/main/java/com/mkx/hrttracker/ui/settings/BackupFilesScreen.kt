@@ -1,0 +1,378 @@
+package com.mkx.hrttracker.ui.settings
+
+import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.ScheduledBackupError
+import com.mkx.hrttracker.data.backup.ScheduledBackupLabel
+import com.mkx.hrttracker.data.backup.StoredBackup
+import com.mkx.hrttracker.data.backup.parseScheduledBackupName
+import com.mkx.hrttracker.data.backup.scheduledBackupLabel
+import com.mkx.hrttracker.ui.components.AppContentContainer
+import com.mkx.hrttracker.ui.components.HazeTopAppBar
+import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
+import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
+import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
+import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
+import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
+import com.mkx.hrttracker.ui.components.segmentedRowContainerColor
+import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
+import com.mkx.hrttracker.util.dateLabelFormatter
+import com.mkx.hrttracker.util.rememberAppLocale
+import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * The Backups page: the folder automatic backup writes to, then its automatic
+ * backups and the ones saved there by hand. Tap a backup to restore it; select
+ * some, as on History, to delete them. Shares the Backup page's ViewModel.
+ */
+@Composable
+fun BackupFilesScreen(
+    onNavigateBack: () -> Unit,
+    onErrorMessage: (String) -> Unit,
+    onDoneMessage: (String) -> Unit,
+    viewModel: BackupSettingsViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val autoBackup by viewModel.autoBackup.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val latestContext by rememberUpdatedState(context)
+    val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folderUri ->
+        viewModel.onAutoBackupFolderChosen(folderUri)
+    }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.refreshAutoBackup()
+        onPauseOrDispose {}
+    }
+    val messageRes = autoBackup.messageRes
+    LaunchedEffect(messageRes) {
+        messageRes ?: return@LaunchedEffect
+        onErrorMessage(latestContext.getString(messageRes))
+        viewModel.consumeAutoBackupMessage()
+    }
+
+    val files = autoBackup.files.orEmpty()
+    val parsed = remember(files) { files.associateWith { parseScheduledBackupName(it.name) } }
+    val automatic = remember(parsed) {
+        files.filter { parsed[it] != null }.sortedByDescending { parsed.getValue(it)!!.createdAt }
+    }
+    val manual = remember(parsed) { files.filter { parsed[it] == null }.sortedByDescending { it.modifiedAtEpochMillis } }
+    val automaticNames = remember(parsed) { parsed.values.filterNotNull() }
+
+    // Ids, as SAF addresses files; the ones gone from the folder drop out.
+    var selectedIds by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val selected = files.filter { it.id in selectedIds }
+    val isSelecting = selected.isNotEmpty()
+    var isDeleteAsked by rememberSaveable { mutableStateOf(false) }
+    fun toggle(file: StoredBackup) {
+        selectedIds = if (file.id in selectedIds) selectedIds - file.id else selectedIds + file.id
+    }
+    BackHandler(enabled = isSelecting) { selectedIds = emptyList() }
+
+    val isBusy = uiState.isBackupRestoreInProgress || uiState.pendingRestoreRequest != null
+    val folderUnreachable = autoBackup.error == ScheduledBackupError.FOLDER
+    val locale = rememberAppLocale()
+    val timeFormatter = rememberLocalizedShortTimeFormatter(locale)
+    val dateLabel = remember(locale) { dateLabelFormatter(locale, LocalDate.now()) }
+    fun whenLabel(at: Instant): String {
+        val local = at.atZone(ZoneId.systemDefault())
+        // As the restore sheet writes it: "Dec 2, 18:07", "12月2日 18:07".
+        return context.getString(R.string.settings_backup_restore_details_time, dateLabel(local.toLocalDate()), timeFormatter.format(local))
+    }
+
+    val scrollState = rememberScrollState()
+    val scrollBehavior = pinnedTopAppBarScrollBehavior(scrollState = scrollState, state = rememberTopAppBarState())
+    Scaffold(
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            HazeTopAppBar(
+                modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
+                title = {
+                    Text(
+                        text = if (isSelecting) {
+                            pluralStringResource(R.plurals.history_selected_entries_title, selected.size, selected.size)
+                        } else {
+                            stringResource(R.string.settings_backup_auto_list)
+                        }
+                    )
+                },
+                navigationIcon = {
+                    if (isSelecting) {
+                        IconButton(onClick = { selectedIds = emptyList() }) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_close),
+                                contentDescription = stringResource(R.string.history_cancel_selection),
+                            )
+                        }
+                    } else {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.navigate_back),
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    if (isSelecting) {
+                        IconButton(
+                            onClick = { selectedIds = files.map { it.id } },
+                            enabled = selected.size < files.size,
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_select_all),
+                                contentDescription = stringResource(R.string.history_select_all),
+                            )
+                        }
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+            )
+        },
+        floatingActionButton = {
+            if (isSelecting) {
+                FloatingActionButton(
+                    onClick = { isDeleteAsked = true },
+                    modifier = Modifier.padding(bottom = LocalAppContentBottomInset.current),
+                ) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_delete),
+                        contentDescription = stringResource(R.string.settings_backup_files_delete_fab),
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        AppContentContainer(modifier = Modifier.paddingBehindTopAppBar(innerPadding)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(scrollState)
+                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
+            ) {
+                HrtSection(title = null, topPadding = false) {
+                    item {
+                        SettingsSegmentedListItem(
+                            title = stringResource(R.string.settings_backup_auto_folder),
+                            supportingText = if (folderUnreachable) {
+                                stringResource(R.string.settings_backup_auto_error_folder)
+                            } else {
+                                autoBackup.folderName
+                            },
+                            supportingTextColor = MaterialTheme.colorScheme.error.takeIf { folderUnreachable },
+                            enabled = !isSelecting && !isBusy,
+                            onClick = {
+                                try {
+                                    folderLauncher.launch(null)
+                                } catch (_: Exception) {
+                                    onErrorMessage(context.getString(R.string.settings_backup_auto_error_folder))
+                                }
+                            },
+                            leadingContent = {
+                                SettingsLeadingIconSlot(
+                                    painter = painterResource(R.drawable.ic_folder_open),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                            trailingContent = { SettingsChevronTrailingIcon() },
+                        )
+                    }
+                }
+
+                // A folder that can't be reached lists nothing; one not listed yet waits.
+                if (!folderUnreachable && autoBackup.files != null) {
+                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                    BackupFilesSection(
+                        sectionTitle = stringResource(R.string.settings_backup_files_auto_section),
+                        emptyText = stringResource(R.string.settings_backup_files_auto_empty),
+                        files = automatic,
+                        isAutomatic = true,
+                        selectedIds = selectedIds,
+                        isSelecting = isSelecting,
+                        isBusy = isBusy,
+                        rowTitle = { file -> whenLabel(parsed.getValue(file)!!.createdAt) },
+                        detail = { file ->
+                            val label = when (val label = scheduledBackupLabel(parsed.getValue(file)!!, automaticNames, autoBackup.deviceId.orEmpty())) {
+                                ScheduledBackupLabel.ThisDevice -> stringResource(R.string.settings_backup_files_this_device)
+                                is ScheduledBackupLabel.OtherDevice -> label.idPrefix
+                                    ?.let { stringResource(R.string.settings_backup_files_model_id, label.model, it) }
+                                    ?: label.model
+                            }
+                            "$label · ${Formatter.formatShortFileSize(context, file.sizeBytes)}"
+                        },
+                        onToggle = ::toggle,
+                        onOpen = viewModel::openStoredBackup,
+                    )
+                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                    BackupFilesSection(
+                        sectionTitle = stringResource(R.string.settings_backup_files_manual),
+                        emptyText = stringResource(R.string.settings_backup_files_manual_empty),
+                        files = manual,
+                        isAutomatic = false,
+                        selectedIds = selectedIds,
+                        isSelecting = isSelecting,
+                        isBusy = isBusy,
+                        // ponytail: the modified time; a provider that reports none shows the name.
+                        rowTitle = { file ->
+                            if (file.modifiedAtEpochMillis > 0) whenLabel(Instant.ofEpochMilli(file.modifiedAtEpochMillis)) else file.name
+                        },
+                        detail = { file -> Formatter.formatShortFileSize(context, file.sizeBytes) },
+                        onToggle = ::toggle,
+                        onOpen = viewModel::openStoredBackup,
+                    )
+                }
+            }
+        }
+    }
+
+    if (isDeleteAsked && isSelecting) {
+        BackupConfirmSheet(
+            title = pluralStringResource(R.plurals.settings_backup_files_delete_title, selected.size, selected.size),
+            confirmLabel = stringResource(R.string.delete_entries_confirm),
+            isDestructive = true,
+            isInProgress = autoBackup.isDeleting,
+            onConfirm = {
+                viewModel.deleteStoredBackups(selected) {
+                    selectedIds = emptyList()
+                    isDeleteAsked = false
+                }
+            },
+            onDismiss = { isDeleteAsked = false },
+        ) {
+            BackupSheetLine(stringResource(R.string.settings_backup_files_delete_message))
+        }
+    }
+
+    BackupRestorePages(
+        viewModel = viewModel,
+        onErrorMessage = onErrorMessage,
+        onDoneMessage = onDoneMessage,
+    )
+}
+
+/**
+ * One of the page's two sections. A tap restores, or, while selecting, toggles;
+ * a long press or a tap on the icon starts selecting.
+ */
+@Composable
+private fun BackupFilesSection(
+    sectionTitle: String,
+    emptyText: String,
+    files: List<StoredBackup>,
+    isAutomatic: Boolean,
+    selectedIds: List<String>,
+    isSelecting: Boolean,
+    isBusy: Boolean,
+    rowTitle: @Composable (StoredBackup) -> String,
+    detail: @Composable (StoredBackup) -> String,
+    onToggle: (StoredBackup) -> Unit,
+    onOpen: (StoredBackup) -> Unit,
+) {
+    // Resolved here, in composition: the section's items are added outside it.
+    val rows = files.map { file -> Triple(file, rowTitle(file), detail(file)) }
+    val selectLabel = stringResource(R.string.settings_backup_files_select)
+    val selectedLabel = stringResource(R.string.settings_backup_files_selected)
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val selectedContainer = MaterialTheme.colorScheme.secondaryContainer
+    val fileIcon = ImageVector.vectorResource(if (isAutomatic) R.drawable.ic_smartphone else R.drawable.ic_description)
+    val checkIcon = ImageVector.vectorResource(R.drawable.ic_check_circle_filled)
+    HrtSection(title = sectionTitle) {
+        if (rows.isEmpty()) {
+            item {
+                PreferenceSegmentedListItem(title = emptyText, titleColor = onSurfaceVariant)
+            }
+        }
+        rows.forEach { (file, title, line) ->
+            val isSelected = file.id in selectedIds
+            item {
+                PreferenceSegmentedListItem(
+                    title = title,
+                    supportingText = line,
+                    enabled = !isBusy,
+                    onClick = { if (isSelecting) onToggle(file) else onOpen(file) },
+                    onLongClick = { onToggle(file) },
+                    containerColor = if (isSelected) selectedContainer else segmentedRowContainerColor(),
+                    // The icon's tap target is its 24dp slot; TalkBack selects through the action.
+                    modifier = Modifier.semantics {
+                        customActions = listOf(
+                            CustomAccessibilityAction(if (isSelected) selectedLabel else selectLabel) {
+                                onToggle(file)
+                                true
+                            },
+                        )
+                    },
+                    leadingContent = {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = ripple(bounded = false, radius = 20.dp),
+                                    enabled = !isBusy,
+                                    onClick = { onToggle(file) },
+                                )
+                                .semantics { contentDescription = if (isSelected) selectedLabel else selectLabel },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) checkIcon else fileIcon,
+                                contentDescription = null,
+                                tint = if (isSelected) primary else onSurfaceVariant,
+                            )
+                        }
+                    },
+                )
+            }
+        }
+    }
+}

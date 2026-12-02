@@ -8,6 +8,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -19,6 +20,8 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.FileNotFoundException
@@ -102,6 +105,17 @@ class ScheduledBackupScheduler @Inject constructor(
         if (isCatchUpDue(state.isOn, state.lastSuccessAt, now)) queueNow(ExistingWorkPolicy.KEEP)
     }
 
+    /** Back up now is queued or running: its row spins. */
+    val isNowRunning: Flow<Boolean>
+        get() = workManager.getWorkInfosForUniqueWorkFlow(NOW_WORK).map { infos ->
+            infos.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
+        }
+
+    /** A first key, set up or kept from a restore, after a key error: back up now. */
+    suspend fun onKeyInstalled() {
+        if (store.current().isOn) queueNow(ExistingWorkPolicy.KEEP)
+    }
+
     /** A Replace installed a new key: the first backup under it deletes this phone's older ones. */
     suspend fun onKeyReplaced() {
         if (!store.current().isOn) return
@@ -118,6 +132,9 @@ class ScheduledBackupScheduler @Inject constructor(
             .build()
         workManager.enqueueUniquePeriodicWork(DAILY_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
+
+    /** The Back up now row: a run already queued or running is kept. */
+    fun backUpNow() = queueNow(ExistingWorkPolicy.KEEP)
 
     fun queueNow(policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE) {
         workManager.enqueueUniqueWork(NOW_WORK, policy, OneTimeWorkRequestBuilder<ScheduledBackupWorker>().build())

@@ -27,6 +27,10 @@ import com.mkx.hrttracker.data.backup.PasskeyPrfUnsupportedException
 import com.mkx.hrttracker.data.backup.PasskeyNotFoundException
 import com.mkx.hrttracker.data.backup.PasskeyProviderUnavailableException
 import com.mkx.hrttracker.data.backup.PasskeySlots
+import com.mkx.hrttracker.data.backup.BackupFolders
+import com.mkx.hrttracker.data.backup.ScheduledBackupError
+import com.mkx.hrttracker.data.backup.ScheduledBackupStore
+import com.mkx.hrttracker.data.backup.StoredBackup
 import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
 import com.mkx.hrttracker.data.backup.SecurityKeyException
 import com.mkx.hrttracker.data.backup.SecurityKeyNotLinkedException
@@ -71,15 +75,21 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.security.SecureRandom
+import java.time.Instant
 import javax.inject.Inject
 
 @HiltViewModel
@@ -96,6 +106,8 @@ class BackupSettingsViewModel @Inject constructor(
     private val appLockSecurityManager: AppLockSecurityManager,
     private val backupDevice: BackupDevice,
     private val scheduledBackupScheduler: ScheduledBackupScheduler,
+    private val scheduledBackupStore: ScheduledBackupStore,
+    private val backupFolders: BackupFolders,
     // Where a read or write the user gave up on runs to its end ([abandonableIo]).
     @param:AppScope private val appScope: CoroutineScope,
 ) : ViewModel() {
@@ -232,6 +244,170 @@ class BackupSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { backupExportService.discardAbandonedPreparedBackups() }
         }
+    }
+
+    // Automatic backup: its rows, and the Backups page's list. The folder is listed again
+    // on each backup, on a folder change and when the page asks (it resumed).
+    private val autoBackupRefresh = MutableStateFlow(0)
+    private val autoBackupMessage = MutableStateFlow<Int?>(null)
+    private val isDeletingBackups = MutableStateFlow(false)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val autoBackupFolder = combine(
+        scheduledBackupStore.state.map { it.folderUri to it.lastSuccessAt }.distinctUntilChanged(),
+        autoBackupRefresh,
+    ) { (folderUri, _), _ -> folderUri }
+        .mapLatest { folderUri -> folderUri?.let { readAutoBackupFolder(it) } }
+
+    val autoBackup: StateFlow<AutoBackupUiState> = combine(
+        scheduledBackupStore.state,
+        autoBackupFolder.onStart { emit(null) },
+        scheduledBackupScheduler.isNowRunning.onStart { emit(false) },
+        autoBackupMessage,
+        isDeletingBackups,
+    ) { state, folder, isRunning, messageRes, isDeleting ->
+        AutoBackupUiState(
+            isOn = state.isOn,
+            folderName = folder?.name,
+            lastSuccessAt = state.lastSuccessAt,
+            onSince = state.onSince,
+            // A folder the page can't list says so before a backup has tried it.
+            error = state.error ?: ScheduledBackupError.FOLDER.takeIf { state.isOn && folder?.isUnreachable == true },
+            isRunning = isRunning,
+            files = folder?.files,
+            deviceId = folder?.deviceId,
+            isDeleting = isDeleting,
+            messageRes = messageRes,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = AutoBackupUiState(),
+    )
+
+    private suspend fun readAutoBackupFolder(folderUri: String): AutoBackupFolder = try {
+        AutoBackupFolder(
+            name = backupFolders.displayName(folderUri),
+            files = backupFolders.storage(folderUri).list(),
+            deviceId = backupDevice.id(),
+        )
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        val isUnreachable = error is SecurityException || error is FileNotFoundException || error is IllegalArgumentException
+        // Recorded, so the Settings row says it too until a backup gets through.
+        if (isUnreachable) scheduledBackupStore.setError(ScheduledBackupError.FOLDER)
+        AutoBackupFolder(name = null, files = null, isUnreachable = isUnreachable)
+    }
+
+    fun refreshAutoBackup() {
+        autoBackupRefresh.update { it + 1 }
+    }
+
+    /**
+     * The folder picker's answer, turning automatic backup on or moving it: the new
+     * folder's grant, the old one's released, and a backup now. Null (cancelled)
+     * changes nothing.
+     */
+    fun onAutoBackupFolderChosen(folderUri: Uri?) {
+        val uri = folderUri?.toString() ?: return
+        viewModelScope.launch {
+            try {
+                backupFolders.takeGrant(uri)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                autoBackupMessage.value = R.string.settings_backup_auto_error_folder
+                return@launch
+            }
+            val oldUri = scheduledBackupStore.current().folderUri
+            scheduledBackupStore.setFolder(uri)
+            if (oldUri != null && oldUri != uri) backupFolders.releaseGrant(oldUri)
+            scheduledBackupScheduler.queueDaily()
+            scheduledBackupScheduler.queueNow()
+        }
+    }
+
+    /** The files stay in the folder; the daily work stays for the reminders. */
+    fun turnOffAutoBackup() {
+        viewModelScope.launch {
+            val oldUri = scheduledBackupStore.current().folderUri ?: return@launch
+            scheduledBackupStore.setFolder(null)
+            scheduledBackupScheduler.cancelNow()
+            backupFolders.releaseGrant(oldUri)
+        }
+    }
+
+    // Automatic backup stopped at a key error runs again under the new key. Best effort: the
+    // daily work or the next app start catches it up.
+    private suspend fun notifyKeyInstalled() {
+        try {
+            scheduledBackupScheduler.onKeyInstalled()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+        }
+    }
+
+    fun backUpNow() {
+        scheduledBackupScheduler.backUpNow()
+    }
+
+    /** A row on the Backups page: its bytes, then the restore as for a picked file. */
+    fun openStoredBackup(file: StoredBackup) {
+        if (isBackupRestoreInProgress.value || pendingRestoreRequest.value != null) return
+        setBackupRestoreInProgress(true)
+        viewModelScope.launch {
+            try {
+                val folderUri = scheduledBackupStore.current().folderUri ?: return@launch
+                val encryptedBytes = backupFolders.storage(folderUri).get(file)
+                var transferred = false
+                try {
+                    backupRestoreService.validateBackupBytes(encryptedBytes)
+                    setPendingRestoreRequest(backupFolders.documentUri(folderUri, file), file.name, encryptedBytes)
+                    transferred = true
+                } finally {
+                    if (!transferred) encryptedBytes.fill(0)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
+            } finally {
+                setBackupRestoreInProgress(false)
+            }
+        }
+    }
+
+    /** Delete on the Backups page. The list is read again after, whatever was deleted. */
+    fun deleteStoredBackups(files: List<StoredBackup>, onDone: () -> Unit) {
+        if (isDeletingBackups.value) return
+        isDeletingBackups.value = true
+        viewModelScope.launch {
+            try {
+                val folderUri = scheduledBackupStore.current().folderUri ?: return@launch
+                val storage = backupFolders.storage(folderUri)
+                var failed = 0
+                for (file in files) {
+                    try {
+                        storage.delete(file)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        failed++
+                    }
+                }
+                if (failed > 0) autoBackupMessage.value = R.string.settings_backup_files_delete_failed
+            } finally {
+                isDeletingBackups.value = false
+                refreshAutoBackup()
+                onDone()
+            }
+        }
+    }
+
+    fun consumeAutoBackupMessage() {
+        autoBackupMessage.value = null
     }
 
     // Null until the store's first read; the footer treats that as unknown.
@@ -724,6 +900,7 @@ class BackupSettingsViewModel @Inject constructor(
                         // run, but the old files stay until another Replace.
                     }
                 } else {
+                    notifyKeyInstalled()
                     encryptionKey.update {
                         it.copy(setupDone = SetupDoneUiState(
                                 choice = choice,
@@ -2122,6 +2299,7 @@ class BackupSettingsViewModel @Inject constructor(
                 // one-off Keystore failure reads as No key, and install would overwrite a real one.
                 if (state.adopt && !hasOwnKey()) {
                     backupKeyStore.install(key.mk, key.recoveryKey, key.keyringJson)
+                    notifyKeyInstalled()
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -2201,6 +2379,33 @@ class BackupSettingsViewModel @Inject constructor(
             ?: throw IOException("Unable to open the selected external import file.")
     }
 }
+
+// Automatic backup's rows and the Backups page.
+data class AutoBackupUiState(
+    val isOn: Boolean = false,
+    // The folder's name as Files shows it; null until read, or when it can't be.
+    val folderName: String? = null,
+    val lastSuccessAt: Instant? = null,
+    // When automatic backup was turned on: with no backup yet, the stale warning counts from it.
+    val onSince: Instant? = null,
+    val error: ScheduledBackupError? = null,
+    // Back up now is queued or running.
+    val isRunning: Boolean = false,
+    // Every *.hrtbackup in the folder; null until listed, or when it can't be.
+    val files: List<StoredBackup>? = null,
+    // This device's id, which its automatic backups carry; read with the list.
+    val deviceId: String? = null,
+    val isDeleting: Boolean = false,
+    // A message for the snackbar, then consumed.
+    @param:StringRes val messageRes: Int? = null,
+)
+
+private class AutoBackupFolder(
+    val name: String?,
+    val files: List<StoredBackup>?,
+    val deviceId: String? = null,
+    val isUnreachable: Boolean = false,
+)
 
 data class BackupSettingsUiState(
     val pendingPreparedBackupExport: PendingPreparedBackupExport? = null,

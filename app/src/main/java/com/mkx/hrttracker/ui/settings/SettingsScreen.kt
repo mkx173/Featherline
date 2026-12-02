@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.settings
 
+import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
@@ -143,6 +144,7 @@ fun SettingsScreen(
     ),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val scheduledBackup by viewModel.scheduledBackup.collectAsStateWithLifecycle()
     val settingsState = uiState.settingsState
     val widgetAppearance by viewModel.widgetAppearance.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -377,6 +379,7 @@ fun SettingsScreen(
         onHideMedicationDetailsChange = viewModel::setHideMedicationDetails,
         onWidgetAppearanceChange = viewModel::setWidgetAppearance,
         onBackupRestoreClick = onBackupRestoreClick,
+        scheduledBackup = scheduledBackup,
         showDiagnosticsExport = BuildConfig.DEBUG,
         onExportDiagnosticLogsClick = {
             if (!isDiagnosticsExportInProgress && BuildConfig.DEBUG) {
@@ -677,6 +680,8 @@ internal fun SettingsScreenContent(
     onHideMedicationDetailsChange: (Boolean) -> Unit,
     onWidgetAppearanceChange: (WidgetAppearance) -> Unit,
     onBackupRestoreClick: () -> Unit,
+    // Automatic backup's state, for the Backup & restore row's line.
+    scheduledBackup: ScheduledBackupState = ScheduledBackupState(),
     showDiagnosticsExport: Boolean,
     onExportDiagnosticLogsClick: () -> Unit,
     onCalibrationClick: () -> Unit,
@@ -1298,9 +1303,16 @@ internal fun SettingsScreenContent(
 
                 HrtSection(title = stringResource(R.string.settings_data)) {
                     item {
+                        // While automatic backup is on: when the last one was, or why none comes.
+                        val backupStatus = autoBackupStatus(scheduledBackup.lastSuccessAt, scheduledBackup.onSince, scheduledBackup.error)
+                            .takeIf { scheduledBackup.isOn }
                         SettingsSegmentedListItem(
                             title = stringResource(R.string.settings_backup_restore),
-                            supportingText = stringResource(R.string.settings_backup_restore_summary),
+                            supportingText = when {
+                                backupStatus == null -> stringResource(R.string.settings_backup_restore_summary)
+                                else -> backupStatus.line ?: stringResource(R.string.settings_backup_auto_summary_on)
+                            },
+                            supportingTextColor = MaterialTheme.colorScheme.error.takeIf { backupStatus?.isError == true },
                             onClick = onBackupRestoreClick,
                             leadingContent = {
                                 SettingsLeadingIconSlot(

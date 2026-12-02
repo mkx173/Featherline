@@ -798,6 +798,36 @@
     <string name="settings_backup_encryption_key">解锁方式</string>
     <string name="settings_backup_section_backups">备份</string>
     <string name="settings_backup_section_import">导入</string>
+    <string name="settings_backup_auto_section">自动备份</string>
+    <string name="settings_backup_auto">自动备份</string>
+    <string name="settings_backup_auto_summary_off">每天备份到你选择的文件夹</string>
+    <string name="settings_backup_auto_summary_on">每天</string>
+    <string name="settings_backup_auto_now">立即备份</string>
+    <string name="settings_backup_auto_last">上次备份：%1$s</string>
+    <string name="settings_backup_auto_list">备份</string>
+    <string name="settings_backup_auto_folder">文件夹</string>
+    <string name="settings_backup_auto_error_folder">无法访问备份文件夹，请重新选择</string>
+    <string name="settings_backup_auto_error_key">无法读取恢复密钥，请重新设置加密备份</string>
+    <string name="settings_backup_auto_background">允许后台活动</string>
+    <string name="settings_backup_auto_background_detail">应用关闭时，你的设备可能会停止每日备份</string>
+    <string name="settings_backup_auto_turned_off">你的备份仍保留在文件夹中</string>
+    <string name="settings_backup_files_auto_section">自动备份</string>
+    <string name="settings_backup_files_manual">手动保存</string>
+    <string name="settings_backup_files_auto_empty">还没有自动备份</string>
+    <string name="settings_backup_files_manual_empty">没有手动保存的备份</string>
+    <string name="settings_backup_files_this_device">此设备</string>
+    <string name="settings_backup_files_select">选择备份</string>
+    <string name="settings_backup_files_selected">已选择备份</string>
+    <string name="settings_backup_files_delete_fab">删除所选备份</string>
+    <string name="settings_backup_files_delete_message">此操作无法撤销</string>
+    <string name="settings_backup_files_delete_failed">无法删除备份</string>
+    <string name="settings_backup_replace_auto_note">此设备用旧密钥制作的自动备份会在下次自动备份后删除</string>
+    <plurals name="settings_backup_auto_count">
+        <item quantity="other">%1$d 个备份</item>
+    </plurals>
+    <plurals name="settings_backup_files_delete_title">
+        <item quantity="other">删除 %1$d 个备份？</item>
+    </plurals>
     <string name="settings_backup_intro_title">加密备份</string>
     <string name="settings_backup_intro_key_title">恢复密钥可以打开备份</string>
     <string name="settings_backup_intro_key_detail">在新设备上，或此设备丢失时</string>

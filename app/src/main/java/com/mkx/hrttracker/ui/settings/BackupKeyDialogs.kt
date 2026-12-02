@@ -267,6 +267,8 @@ internal fun BackupKeyFlow(
     onSaveNewKey: () -> Unit = {},
     // Choose's Change password manager, under a passkey row no PRF disabled.
     onChangePasswordManager: () -> Unit = {},
+    // Replace's intro, under its points: what happens to automatic backups, while they're on.
+    replaceNote: String? = null,
     overlay: @Composable () -> Unit = {},
 ) {
     val setupVerify = passkeyVerify?.takeIf { it.isSetup }
@@ -384,6 +386,7 @@ internal fun BackupKeyFlow(
                         } else {
                             FirstBackupIntroPoints.take(if (shown.setup.canUse(SetupChoice.PASSKEY)) 4 else 3)
                         },
+                        note = replaceNote.takeIf { shown.setup.isReplace },
                         onContinue = onIntroContinue,
                         modifier = pageModifier,
                     )
@@ -494,6 +497,7 @@ private fun BackupIntroBody(
     points: List<BackupIntroPoint>,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
+    note: String? = null,
 ) {
     BackupPageBody(
         modifier = modifier,
@@ -542,6 +546,13 @@ private fun BackupIntroBody(
                         )
                     }
                 }
+            }
+            note?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

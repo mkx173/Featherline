@@ -1,14 +1,56 @@
 package com.mkx.hrttracker.data.backup
 
 import android.content.Context
+import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
 import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * The folder scheduled backups go to, as Android holds it: a tree URI with a
+ * persisted grant. Settings uses this, the worker [FolderBackupStorage] directly.
+ */
+@Singleton
+class BackupFolders @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+) {
+    fun storage(folderUri: String): BackupStorage = FolderBackupStorage(context, Uri.parse(folderUri))
+
+    fun documentUri(folderUri: String, file: StoredBackup): Uri =
+        DocumentsContract.buildDocumentUriUsingTree(Uri.parse(folderUri), file.id)
+
+    /** Kept across restarts; read and write, as the worker lists, reads, writes and deletes. */
+    fun takeGrant(folderUri: String) {
+        context.contentResolver.takePersistableUriPermission(Uri.parse(folderUri), GRANT_FLAGS)
+    }
+
+    fun releaseGrant(folderUri: String) {
+        runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(folderUri), GRANT_FLAGS) }
+    }
+
+    /** The folder's name, as Files shows it; null when it can't be read. */
+    suspend fun displayName(folderUri: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val treeUri = Uri.parse(folderUri)
+            val rootUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))
+            context.contentResolver.query(rootUri, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null
+            }
+        }.getOrNull()
+    }
+
+    private companion object {
+        const val GRANT_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    }
+}
 
 /**
  * [BackupStorage] over a folder the user picked with OpenDocumentTree: device
@@ -79,7 +121,9 @@ class FolderBackupStorage(
                     )
                 }
             }
-        } ?: throw IOException("The backup folder can't be listed.")
+        // A provider answers a deleted folder (or one it can no longer reach) with no
+        // cursor, having logged its FileNotFoundException itself: that is unreachable too.
+        } ?: throw FileNotFoundException("The backup folder can't be listed.")
 
     private fun Cursor.getStringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)
 

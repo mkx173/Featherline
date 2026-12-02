@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.settings
 
+import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.repository.BloodTestRepository
@@ -561,6 +562,7 @@ class SettingsViewModelTest {
             e2EstimateRepository = e2EstimateRepository,
             weightSyncCoordinator = weightSyncCoordinator,
             healthConnectCapabilityReconciler = healthConnectCapabilityReconciler,
+            scheduledBackupStore = mockk { every { state } returns flowOf(ScheduledBackupState()) },
         )
     }
 

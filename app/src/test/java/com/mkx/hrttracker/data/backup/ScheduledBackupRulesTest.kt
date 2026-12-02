@@ -79,6 +79,38 @@ class ScheduledBackupRulesTest {
         }
     }
 
+    @Test
+    fun every_stale_case_is_stale_or_not() {
+        assertEquals(7, list("stale").size)
+        for (case in list("stale")) {
+            assertEquals(
+                case["about"] as String,
+                case["stale"],
+                isScheduledBackupStale(
+                    lastSuccessAt = (case["lastSuccessAt"] as String?)?.let(Instant::parse),
+                    onSince = (case["onSince"] as String?)?.let(Instant::parse),
+                    hasError = case["hasError"] as Boolean,
+                    now = Instant.parse(case["now"] as String),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun every_label_case_gives_its_labels() {
+        assertEquals(2, list("labels").size)
+        for (case in list("labels")) {
+            @Suppress("UNCHECKED_CAST")
+            val names = (case["files"] as List<String>).map { requireNotNull(parseScheduledBackupName(it)) }
+            @Suppress("UNCHECKED_CAST")
+            val expected = (case["labels"] as List<Map<String, Any?>>).map {
+                if (it["thisDevice"] == true) ScheduledBackupLabel.ThisDevice
+                else ScheduledBackupLabel.OtherDevice(it["model"] as String, it["idPrefix"] as String?)
+            }
+            assertEquals(case["about"] as String, expected, names.map { scheduledBackupLabel(it, names, case["deviceId"] as String) })
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun a_device_id_that_is_not_8_hex_characters_is_refused() {
         scheduledBackupFileName("SM-S948Q", "A3F9C2D1", Instant.EPOCH)

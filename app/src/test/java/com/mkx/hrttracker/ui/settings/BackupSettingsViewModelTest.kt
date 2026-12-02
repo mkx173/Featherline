@@ -34,6 +34,14 @@ import com.mkx.hrttracker.data.backup.PasskeyProviderUnavailableException
 import com.mkx.hrttracker.data.backup.recoveryKeyId
 import com.mkx.hrttracker.data.backup.PasskeySlots
 import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
+import io.mockk.verify
+import kotlinx.coroutines.flow.flowOf
+import com.mkx.hrttracker.data.backup.StoredBackup
+import com.mkx.hrttracker.data.backup.ScheduledBackupStore
+import com.mkx.hrttracker.data.backup.ScheduledBackupState
+import com.mkx.hrttracker.data.backup.ScheduledBackupError
+import com.mkx.hrttracker.data.backup.BackupStorage
+import com.mkx.hrttracker.data.backup.BackupFolders
 import com.mkx.hrttracker.data.backup.SecurityKeyNotLinkedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinBlockedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinNotSetException
@@ -111,6 +119,11 @@ class BackupSettingsViewModelTest {
     private val appLockSecurityManager: AppLockSecurityManager = mockk()
     private val backupDevice: BackupDevice = mockk()
     private val scheduledBackupScheduler: ScheduledBackupScheduler = mockk(relaxed = true)
+    // Automatic backup's store, as a state the stubs below change.
+    private val scheduledBackupState = MutableStateFlow(ScheduledBackupState())
+    private val scheduledBackupStore: ScheduledBackupStore = mockk()
+    private val backupFolders: BackupFolders = mockk(relaxed = true)
+    private val folderStorage: BackupStorage = mockk()
     private val preparedBackupExport = PreparedBackupExport(
         displayName = "featherline-backup.hrtbackup",
         tempFilePath = "/cache/prepared-backup.tmp",
@@ -138,11 +151,126 @@ class BackupSettingsViewModelTest {
         every { securityKeySlots.status } returns MutableStateFlow(null)
         every { securityKeySlots.isAvailable() } returns false
         every { recoveryKeyPasswordManager.canOffer() } returns true
+        every { scheduledBackupStore.state } returns scheduledBackupState
+        coEvery { scheduledBackupStore.current() } answers { scheduledBackupState.value }
+        coEvery { scheduledBackupStore.setFolder(any(), any()) } answers {
+            scheduledBackupState.value = ScheduledBackupState(folderUri = firstArg())
+        }
+        coEvery { scheduledBackupStore.setError(any()) } answers {
+            scheduledBackupState.value = scheduledBackupState.value.copy(error = firstArg())
+        }
+        every { scheduledBackupScheduler.isNowRunning } returns flowOf(false)
+        every { backupFolders.storage(any()) } returns folderStorage
+        coEvery { backupFolders.displayName(any()) } returns "Featherline"
+        coEvery { folderStorage.list() } returns emptyList()
     }
 
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    private fun folderUri(value: String): Uri = mockk { every { this@mockk.toString() } returns value }
+
+    @Test
+    fun autoBackup_aChosenFolder_isGrantedStoredAndBackedUpNow_aCancelledPickerChangesNothing() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onAutoBackupFolderChosen(null)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { scheduledBackupStore.setFolder(any(), any()) }
+
+        viewModel.onAutoBackupFolderChosen(folderUri("content://tree/a"))
+        advanceUntilIdle()
+
+        coVerifyOrder {
+            backupFolders.takeGrant("content://tree/a")
+            scheduledBackupStore.setFolder("content://tree/a", any())
+            scheduledBackupScheduler.queueDaily()
+            scheduledBackupScheduler.queueNow(any())
+        }
+        val state = viewModel.autoBackup.first { it.folderName != null }
+        assertTrue(state.isOn)
+        assertEquals("Featherline", state.folderName)
+        assertEquals(emptyList<StoredBackup>(), state.files)
+        assertEquals(THIS_DEVICE_ID, state.deviceId)
+    }
+
+    @Test
+    fun autoBackup_anotherFolder_releasesTheOldGrant_andAGrantRefused_saysSo() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://tree/a")
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onAutoBackupFolderChosen(folderUri("content://tree/b"))
+        advanceUntilIdle()
+        verify { backupFolders.releaseGrant("content://tree/a") }
+
+        every { backupFolders.takeGrant("content://tree/c") } throws SecurityException("No persistable grant")
+        viewModel.onAutoBackupFolderChosen(folderUri("content://tree/c"))
+        advanceUntilIdle()
+        assertEquals("content://tree/b", scheduledBackupState.value.folderUri)
+        assertEquals(R.string.settings_backup_auto_error_folder, viewModel.autoBackup.value.messageRes)
+    }
+
+    @Test
+    fun autoBackup_turnedOff_forgetsTheFolder_cancelsBackUpNow_andReleasesTheGrant() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://tree/a")
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.turnOffAutoBackup()
+        advanceUntilIdle()
+
+        coVerify { scheduledBackupStore.setFolder(null, any()) }
+        verify { scheduledBackupScheduler.cancelNow() }
+        verify { backupFolders.releaseGrant("content://tree/a") }
+        assertFalse(viewModel.autoBackup.value.isOn)
+    }
+
+    @Test
+    fun autoBackup_aFolderThatCantBeListed_showsTheFolderError_beforeABackupTriesIt() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://tree/a")
+        coEvery { folderStorage.list() } throws SecurityException("Permission Denial")
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(ScheduledBackupError.FOLDER, viewModel.autoBackup.value.error)
+        assertNull(viewModel.autoBackup.value.files)
+        // Stored, for the Settings row.
+        assertEquals(ScheduledBackupError.FOLDER, scheduledBackupState.value.error)
+    }
+
+    @Test
+    fun backupsPage_aRow_opensTheRestoreWithItsBytes_andDeleteRemovesTheSelection() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://tree/a")
+        val file = StoredBackup("doc-1", "featherline-backup-2026-10-01_09-15-00.hrtbackup", 3, 1)
+        val other = StoredBackup("doc-2", "featherline-backup-2026-10-02_09-15-00.hrtbackup", 3, 2)
+        coEvery { folderStorage.get(file) } returns byteArrayOf(1, 2, 3)
+        coEvery { backupRestoreService.validateBackupBytes(any()) } just Runs
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.openStoredBackup(file)
+        advanceUntilIdle()
+
+        val request = checkNotNull(viewModel.uiState.value.pendingRestoreRequest)
+        assertEquals(file.name, request.displayName)
+        assertArrayEquals(byteArrayOf(1, 2, 3), request.encryptedBytes)
+        assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
+        viewModel.clearPendingRestoreRequest()
+
+        coEvery { folderStorage.delete(file) } just Runs
+        coEvery { folderStorage.delete(other) } throws IOException("Provider refused")
+        var done = false
+        viewModel.deleteStoredBackups(listOf(file, other)) { done = true }
+        advanceUntilIdle()
+
+        coVerify { folderStorage.delete(file) }
+        assertTrue(done)
+        assertFalse(viewModel.autoBackup.value.isDeleting)
+        assertEquals(R.string.settings_backup_files_delete_failed, viewModel.autoBackup.value.messageRes)
     }
 
     @Test
@@ -725,6 +853,9 @@ class BackupSettingsViewModelTest {
         // The key as the page showed it, under the one entry.
         coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, RecoveryKey.format(setup.recoveryKey), any()) }
         val (installedMk, recoveryKey, keyringJson) = installs.single()
+        // Automatic backup stopped at a key error runs again; a first key deletes nothing.
+        coVerify(exactly = 1) { scheduledBackupScheduler.onKeyInstalled() }
+        coVerify(exactly = 0) { scheduledBackupScheduler.onKeyReplaced() }
         assertArrayEquals(mk, installedMk)
         assertEquals(setup.recoveryKey, recoveryKey)
         val keyring = keyringCrypto.decode(keyringJson)
@@ -3709,6 +3840,8 @@ class BackupSettingsViewModelTest {
             appLockSecurityManager = appLockSecurityManager,
             backupDevice = backupDevice,
             scheduledBackupScheduler = scheduledBackupScheduler,
+            scheduledBackupStore = scheduledBackupStore,
+            backupFolders = backupFolders,
             appScope = appScope,
         )
     }

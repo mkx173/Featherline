@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.settings
 
+import com.mkx.hrttracker.data.backup.ScheduledBackupStore
+import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -59,7 +61,15 @@ class SettingsViewModel @Inject constructor(
     e2EstimateRepository: E2EstimateRepository,
     private val weightSyncCoordinator: WeightSyncCoordinator,
     private val healthConnectCapabilityReconciler: HealthConnectCapabilityReconciler,
+    scheduledBackupStore: ScheduledBackupStore,
 ) : ViewModel() {
+    // The Backup & restore row says how automatic backup is doing.
+    val scheduledBackup: StateFlow<ScheduledBackupState> = scheduledBackupStore.state.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ScheduledBackupState(),
+    )
+
     private val pendingPrompt = MutableStateFlow<AuthenticationPromptRequest?>(null)
 
     // Tracks the intent of pendingPrompt so the success handler knows whether the

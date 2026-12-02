@@ -1,5 +1,5 @@
 {
-  "about": "Scheduled backup rules as data, shared by the Android and iOS apps. fileName: model, deviceId and createdAt give name. parse: name gives parsed, or null for a file that isn't a scheduled backup. retention: of files (by name), the ones a run that just wrote newFile deletes. catchUp: whether opening the app runs a backup.",
+  "about": "Scheduled backup rules as data, shared by the Android and iOS apps. fileName: model, deviceId and createdAt give name. parse: name gives parsed, or null for a file that isn't a scheduled backup. retention: of files (by name), the ones a run that just wrote newFile deletes. catchUp: whether opening the app runs a backup. stale: whether Settings says backups stopped running. labels: each automatic backup's label on the Backups page (thisDevice, or model with idPrefix).",
   "fileName": [
     {
       "model": "SM-S948Q",
@@ -271,6 +271,110 @@
       "lastSuccessAt": "2026-10-20T03:00:00Z",
       "now": "2026-10-27T03:00:00Z",
       "due": false
+    }
+  ],
+  "stale": [
+    {
+      "about": "over 3 days, no error",
+      "lastSuccessAt": "2026-10-22T03:00:00Z",
+      "hasError": false,
+      "now": "2026-10-26T03:00:00Z",
+      "stale": true,
+      "onSince": "2026-10-01T03:00:00Z"
+    },
+    {
+      "about": "exactly 3 days",
+      "lastSuccessAt": "2026-10-23T03:00:00Z",
+      "hasError": false,
+      "now": "2026-10-26T03:00:00Z",
+      "stale": false,
+      "onSince": "2026-10-01T03:00:00Z"
+    },
+    {
+      "about": "2 days",
+      "lastSuccessAt": "2026-10-24T03:00:00Z",
+      "hasError": false,
+      "now": "2026-10-26T03:00:00Z",
+      "stale": false,
+      "onSince": "2026-10-01T03:00:00Z"
+    },
+    {
+      "about": "an error says it instead",
+      "lastSuccessAt": "2026-10-01T03:00:00Z",
+      "hasError": true,
+      "now": "2026-10-26T03:00:00Z",
+      "stale": false,
+      "onSince": "2026-10-01T03:00:00Z"
+    },
+    {
+      "about": "none yet, on for 4 days",
+      "lastSuccessAt": null,
+      "onSince": "2026-10-22T03:00:00Z",
+      "hasError": false,
+      "now": "2026-10-26T03:00:00Z",
+      "stale": true
+    },
+    {
+      "about": "none yet, just turned on",
+      "lastSuccessAt": null,
+      "onSince": "2026-10-25T03:00:00Z",
+      "hasError": false,
+      "now": "2026-10-26T03:00:00Z",
+      "stale": false
+    },
+    {
+      "about": "off",
+      "lastSuccessAt": null,
+      "onSince": null,
+      "hasError": false,
+      "now": "2026-10-26T03:00:00Z",
+      "stale": false
+    }
+  ],
+  "labels": [
+    {
+      "about": "this phone's, another phone's, and two other phones of one model",
+      "deviceId": "a3f9c2d1",
+      "files": [
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-G981B-b4e5f6a7-2026-10-25_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-A546E-a3f90001-2026-10-24_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-A546E-7c1e0002-2026-10-23_03-00-00Z.hrtbackup"
+      ],
+      "labels": [
+        {
+          "thisDevice": true
+        },
+        {
+          "model": "SM-G981B",
+          "idPrefix": null
+        },
+        {
+          "model": "SM-A546E",
+          "idPrefix": "a3f9"
+        },
+        {
+          "model": "SM-A546E",
+          "idPrefix": "7c1e"
+        }
+      ]
+    },
+    {
+      "about": "another phone of this phone's model needs no id: this phone says This device",
+      "deviceId": "a3f9c2d1",
+      "files": [
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-b4e5f6a7-2026-10-25_03-00-00Z.hrtbackup"
+      ],
+      "labels": [
+        {
+          "thisDevice": true
+        },
+        {
+          "model": "SM-S948Q",
+          "idPrefix": null
+        }
+      ]
     }
   ]
 }
