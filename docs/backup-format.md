@@ -122,11 +122,13 @@ one way of unlocking it. The phone keeps its copy in
     { "type": "passkey", "id": "<uuid>", "createdAt": 1760140000000,
       "rpId": "featherline.asterismlabs.io", "credentialId": "<base64url>",
       "prfSalt": "<base64, 32 bytes>", "nonce": "<base64, 12 bytes>",
-      "wrapped": "<base64: AES-256-GCM(MK)>" },
+      "wrapped": "<base64: AES-256-GCM(MK)>",
+      "meta": "<base64: 12-byte nonce || AES-256-GCM ciphertext>" },
     { "type": "securityKey", "id": "<uuid>", "createdAt": 1760140000000,
       "rpId": "featherline-backup", "credentialId": "<base64url>",
       "hmacSalt": "<base64, 32 bytes>", "nonce": "<base64, 12 bytes>",
-      "wrapped": "<base64: AES-256-GCM(MK)>" }
+      "wrapped": "<base64: AES-256-GCM(MK)>",
+      "meta": "<base64: 12-byte nonce || AES-256-GCM ciphertext>" }
   ]
 }
 ```
@@ -154,6 +156,13 @@ one way of unlocking it. The phone keeps its copy in
   AES-256-GCM, keyed by `HMAC-SHA256(MK, "featherline-recovery-wrap-v1")`
   with the UTF-8 bytes of `recoveryKeyWrapped` as AAD, so a phone that
   unlocked with a passkey or security key can still show it.
+- `meta`, on passkey and security-key slots, is the JSON
+  `{"aaguid": "<uuid>"}` (the authenticator's model id) under
+  AES-256-GCM, keyed by `HMAC-SHA256(MK, "featherline-slot-meta-v1")`
+  with the slot id's UTF-8 bytes as AAD. The app names the password
+  manager or key from it; the header, readable without a key, names
+  none. Absent in older slots and where the AAGUID is unknown or all
+  zeros.
 
 Slots are picked by `type` and unknown fields are skipped, so a
 keyring from a newer build still opens with the methods this build
@@ -231,7 +240,13 @@ snapshot class to its entity. Nested-in-line snapshots are children
 flattened into the parent's JSON.
 
 - `BackupSnapshot` — top-level: `snapshotVersion`,
-  `exportedAtEpochMillis`, plus the sub-snapshots below. The
+  `exportedAtEpochMillis`, plus the sub-snapshots below. Three
+  nullable fields say which device made the backup, for the restore
+  sheet only (nothing restores from them, so they came without a
+  version bump): `deviceName` (the name set in the phone's settings,
+  else its model, at most 64 code points), `deviceId` (8 random hex
+  characters per install) and `appVersion` (`versionName
+  (versionCode)`). The
   `medicines` list is positioned ahead of `medicationGroups` and
   `medicationLogs` so the importer can build its valid-medicine FK set
   before walking any item or log that references one. The
