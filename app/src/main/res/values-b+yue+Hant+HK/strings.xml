@@ -716,7 +716,6 @@
     <string name="settings_backup_set_up_detail">第一次備份之前要設定一次</string>
     <string name="settings_backup_set_up">開始設定</string>
     <string name="settings_backup_set_up_first">請先設定加密備份</string>
-    <string name="settings_backup_key_confirm_back">返回</string>
     <string name="settings_backup_choose_not_now">暫時唔使</string>
     <string name="settings_backup_choose_not_now_title">淨係用復原密鑰？</string>
     <string name="settings_backup_choose_not_now_message">只有你複製咗嗰條密鑰先可以開啟你嘅備份</string>

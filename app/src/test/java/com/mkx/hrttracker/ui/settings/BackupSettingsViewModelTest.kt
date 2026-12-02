@@ -617,7 +617,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun setup_cannotFinishWithoutAChoice_xOnChooseDiscardsAndInstallsNothing() = runTest {
+    fun setup_cannotFinishWithoutAChoice_backFromChooseStepsToTheIntro_whereDiscardInstallsNothing() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         stubInstall()
@@ -633,14 +633,32 @@ class BackupSettingsViewModelTest {
         assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isChoosing)
         assertNull(viewModel.uiState.value.encryptionKey.setupDone)
 
-        // X asks first; Cancel stays.
-        viewModel.requestDiscardKeySetup()
+        // Back, a step at a time: Confirm with the key still entered, the key, the intro.
+        val key = checkNotNull(viewModel.uiState.value.keySetup).recoveryKey
+        viewModel.backKeySetup()
+        runCurrent()
+        var back = checkNotNull(viewModel.uiState.value.keySetup)
+        assertFalse(back.isChoosing)
+        assertEquals(key, back.confirm?.input?.let(RecoveryKey::parse))
+        viewModel.backKeySetup()
+        runCurrent()
+        back = checkNotNull(viewModel.uiState.value.keySetup)
+        assertNull(back.confirm)
+        assertFalse(back.isIntroShown)
+        viewModel.backKeySetup()
+        runCurrent()
+        back = checkNotNull(viewModel.uiState.value.keySetup)
+        assertTrue(back.isIntroShown)
+        assertFalse(back.isDiscardShown)
+        assertEquals(key, back.recoveryKey)
+        // Back on the intro asks first, the key having been shown; Go back stays.
+        viewModel.backKeySetup()
         runCurrent()
         assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isDiscardShown)
         viewModel.dismissDiscardKeySetup()
         runCurrent()
-        assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isChoosing)
-        viewModel.requestDiscardKeySetup()
+        assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isIntroShown)
+        viewModel.backKeySetup()
         viewModel.cancelKeySetup()
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.keySetup)
@@ -909,9 +927,8 @@ class BackupSettingsViewModelTest {
         viewModel.chooseSetupPasswordManager(activity)
         runCurrent()
         assertEquals(SetupChoice.PASSWORD_MANAGER, viewModel.uiState.value.keySetup?.busyChoice)
-        viewModel.requestDiscardKeySetup()
+        viewModel.backKeySetup()
         viewModel.cancelKeySetup()
-        viewModel.leaveKeyConfirm()
         viewModel.chooseSetupPasswordManager(activity)
         runCurrent()
         val busy = checkNotNull(viewModel.uiState.value.keySetup)
@@ -1076,8 +1093,8 @@ class BackupSettingsViewModelTest {
         runCurrent()
         assertEquals(BackupKeyConfirmUiState(input = typed), viewModel.uiState.value.keySetup?.confirm)
 
-        // See key again: the key page, the same key; I saved it opens Confirm afresh.
-        viewModel.leaveKeyConfirm()
+        // Back: the key page, the same key; I saved it opens Confirm afresh.
+        viewModel.backKeySetup()
         runCurrent()
         val back = checkNotNull(viewModel.uiState.value.keySetup)
         assertNull(back.confirm)
@@ -1254,27 +1271,54 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun keySetup_closeAsksToDiscard_cancelKeepsTheKey_discardWritesNothing() = runTest {
+    fun keySetup_backOnTheIntroBeforeTheKeyIsShown_leavesWithoutAsking() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        coEvery { backupKeyStore.masterKey() } returns null
+        viewModel.onSetUpClick()
+        advanceUntilIdle()
+        val mk = checkNotNull(viewModel.keySetupMasterKey)
+
+        viewModel.backKeySetup()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.keySetup)
+        assertArrayEquals(ByteArray(32), mk)
+    }
+
+    @Test
+    fun keySetup_backFromTheKeyIsTheIntro_leavingThereAsksToDiscard_goBackKeepsTheKey_discardWritesNothing() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         val setup = startKeySetup(viewModel)
         val mk = checkNotNull(viewModel.keySetupMasterKey)
 
-        viewModel.requestDiscardKeySetup()
+        // Back on the key: the intro, nothing asked yet.
+        viewModel.backKeySetup()
+        runCurrent()
+        val intro = checkNotNull(viewModel.uiState.value.keySetup)
+        assertTrue(intro.isIntroShown)
+        assertFalse(intro.isDiscardShown)
+        // Back there leaves the flow: the key was shown, so it asks.
+        viewModel.backKeySetup()
         runCurrent()
         assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isDiscardShown)
-        // Cancel: the same key, still held.
+        // Go back: the same key, still held; Continue shows it again.
         viewModel.dismissDiscardKeySetup()
+        viewModel.continueKeySetupIntro()
         runCurrent()
         val kept = checkNotNull(viewModel.uiState.value.keySetup)
         assertFalse(kept.isDiscardShown)
+        assertFalse(kept.isIntroShown)
         assertEquals(setup.recoveryKey, kept.recoveryKey)
         assertSame(mk, viewModel.keySetupMasterKey)
         assertNotEquals(ByteArray(32).toList(), mk.toList())
 
         // Discard: nothing written, the MK zeroed.
-        viewModel.requestDiscardKeySetup()
+        viewModel.backKeySetup()
+        viewModel.backKeySetup()
         runCurrent()
+        assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isDiscardShown)
         viewModel.cancelKeySetup()
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.keySetup)
@@ -1304,7 +1348,7 @@ class BackupSettingsViewModelTest {
 
         // Back: the key page, the same key, still held; what was typed is gone.
         viewModel.onKeyConfirmInputChanged("K7QM")
-        viewModel.leaveKeyConfirm()
+        viewModel.backKeySetup()
         advanceUntilIdle()
         val back = checkNotNull(viewModel.uiState.value.keySetup)
         assertNull(back.confirm)
@@ -1332,6 +1376,8 @@ class BackupSettingsViewModelTest {
 
         viewModel.onReplaceKeyClick()
         advanceUntilIdle()
+        viewModel.continueKeySetupIntro()
+        runCurrent()
         val setup = checkNotNull(viewModel.uiState.value.keySetup)
         // I saved it alone installs nothing.
         viewModel.onKeySavedClick()
@@ -1348,7 +1394,7 @@ class BackupSettingsViewModelTest {
         assertNull(viewModel.uiState.value.encryptionKey.newKeyActive)
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
         // Back and again: the same new key.
-        viewModel.leaveKeyConfirm()
+        viewModel.backKeySetup()
         advanceUntilIdle()
         assertEquals(setup, viewModel.uiState.value.keySetup)
 

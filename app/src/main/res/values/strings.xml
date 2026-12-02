@@ -742,7 +742,6 @@
     <string name="settings_backup_set_up_detail">Needed once before your first backup</string>
     <string name="settings_backup_set_up">Set up</string>
     <string name="settings_backup_set_up_first">Set up encrypted backups first</string>
-    <string name="settings_backup_key_confirm_back">Back</string>
     <string name="settings_backup_choose_not_now">Not now</string>
     <string name="settings_backup_choose_not_now_title">Use only your recovery key?</string>
     <string name="settings_backup_choose_not_now_message">Only the key you copied can open your backups.</string>

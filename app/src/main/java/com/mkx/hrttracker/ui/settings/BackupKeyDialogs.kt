@@ -227,9 +227,9 @@ private sealed interface BackupFlowPage {
 
 /**
  * The setup (intro, key, confirm, Choose, Setup done) and Replace key (E2:
- * intro, new key, confirm, Choose, New key active) in one window: the X and
- * the step bar stay, the page slides as in onboarding. Shown while one of the
- * states is set. [overlay] carries sheets of the caller's (E4 for Choose and Keep).
+ * intro, new key, confirm, Choose, New key active) in one window: the Back
+ * arrow (an X on the result pages) and the step bar stay, the page slides as
+ * in onboarding. Shown while one of the states is set. [overlay] carries sheets of the caller's (E4 for Choose and Keep).
  */
 @Composable
 internal fun BackupKeyFlow(
@@ -241,13 +241,14 @@ internal fun BackupKeyFlow(
     passkeyVerify: PasskeyVerifyUiState?,
     keyCreatedLabel: String?,
     onIntroContinue: () -> Unit,
+    // The arrow and system Back until the key is installed: one step back; the intro leaves the flow.
+    onBack: () -> Unit,
+    // "Discard this key?"'s Discard.
     onCancelSetup: () -> Unit,
-    onDiscardRequest: () -> Unit,
     onKeepKey: () -> Unit,
     onSaved: () -> Unit,
     onConfirmInputChange: (String) -> Unit,
     onConfirm: () -> Unit,
-    onConfirmBack: () -> Unit,
     onChoose: (SetupChoice) -> Unit,
     // Choose's Not now: "Use only your recovery key?" first.
     onNotNowRequest: () -> Unit,
@@ -284,13 +285,13 @@ internal fun BackupKeyFlow(
         else -> return
     }
     val isSetupBusy = keySetup != null && (keySetup.isInstalling || keySetup.busyChoice != null)
-    // The X, and Back: cancels before the key is shown, asks before it is lost,
-    // and is Done after the install. On Confirm, Back steps back to the key instead.
+    // The top button, and system Back: one step back until the key is installed,
+    // Done (an X) after it. Nothing is left behind by a step back, so only the
+    // first page asks before the key is lost.
+    val isResult = page is BackupFlowPage.SetupDone || page is BackupFlowPage.NewKeyActive
     val onClose: () -> Unit = when (page) {
-        is BackupFlowPage.Intro -> onCancelSetup
-        is BackupFlowPage.Key -> onDiscardRequest
-        is BackupFlowPage.Confirm -> { { if (!isSetupBusy) onDiscardRequest() } }
-        is BackupFlowPage.Choose -> { { if (!isSetupBusy) onDiscardRequest() } }
+        is BackupFlowPage.Intro, is BackupFlowPage.Key -> onBack
+        is BackupFlowPage.Confirm, is BackupFlowPage.Choose -> { { if (!isSetupBusy) onBack() } }
         is BackupFlowPage.PasskeyVerify -> { { if (!page.isInProgress) onLeavePasskeyVerify() } }
         is BackupFlowPage.SetupDone -> onSetupDone
         is BackupFlowPage.NewKeyActive -> onLeaveNewKeyActive
@@ -318,16 +319,15 @@ internal fun BackupKeyFlow(
     }
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val onBack: () -> Unit = if (page is BackupFlowPage.Confirm) { { if (!isSetupBusy) onConfirmBack() } } else onClose
     BackupSecureWindow(
-        onBack = onBack,
+        onBack = onClose,
         overlay = {
             if (keySetup?.isDiscardShown == true) {
                 BackupConfirmSheet(
                     title = stringResource(R.string.settings_backup_key_discard_title),
                     confirmLabel = stringResource(R.string.unsaved_changes_discard),
                     isDestructive = true,
-                    // "Go back", as on the flow's other sheets: the X is already "Cancel".
+                    // "Go back", as on the flow's other sheets.
                     dismissLabel = stringResource(R.string.settings_backup_choose_go_back),
                     onConfirm = onCancelSetup,
                     onDismiss = onKeepKey,
@@ -357,14 +357,8 @@ internal fun BackupKeyFlow(
     ) { modifier ->
         BackupPageFrame(
             onClose = onClose,
-            closeLabel = stringResource(
-                if (page is BackupFlowPage.SetupDone || page is BackupFlowPage.NewKeyActive) {
-                    R.string.settings_backup_key_done
-                } else {
-                    R.string.cancel
-                }
-            ),
-            closeIcon = ImageVector.vectorResource(R.drawable.ic_close),
+            closeLabel = stringResource(if (isResult) R.string.settings_backup_key_done else R.string.navigate_back),
+            closeIcon = ImageVector.vectorResource(if (isResult) R.drawable.ic_close else R.drawable.ic_arrow_back),
             closeEnabled = closeEnabled,
             progress = current to total,
             modifier = modifier,
@@ -407,7 +401,6 @@ internal fun BackupKeyFlow(
                         isInProgress = shown.setup.isInstalling,
                         onInputChange = onConfirmInputChange,
                         onConfirm = onConfirm,
-                        onBack = onConfirmBack,
                         modifier = pageModifier,
                     )
 
@@ -603,7 +596,6 @@ private fun BackupKeyConfirmBody(
     isInProgress: Boolean,
     onInputChange: (String) -> Unit,
     onConfirm: () -> Unit,
-    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -616,13 +608,6 @@ private fun BackupKeyConfirmBody(
     BackupPageBody(
         modifier = modifier,
         bottomBar = {
-            BackupButton(
-                text = stringResource(R.string.settings_backup_key_confirm_back),
-                onClick = onBack,
-                enabled = !isInProgress,
-                tonal = true,
-                modifier = Modifier.weight(1f),
-            )
             BackupButton(
                 text = stringResource(R.string.settings_backup_key_confirm),
                 onClick = onConfirm,
@@ -3093,13 +3078,12 @@ private fun BackupKeyFlowPreviewContent(
             passkeyVerify = passkeyVerify,
             keyCreatedLabel = stringResource(R.string.settings_backup_recovery_key_created, PREVIEW_DATE_LABEL),
             onIntroContinue = {},
+            onBack = {},
             onCancelSetup = {},
-            onDiscardRequest = {},
             onKeepKey = {},
             onSaved = {},
             onConfirmInputChange = {},
             onConfirm = {},
-            onConfirmBack = {},
             onChoose = {},
             onNotNowRequest = {},
             onDismissNotNow = {},

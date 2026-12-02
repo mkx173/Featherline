@@ -18,18 +18,18 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
-/** Confirm's X asks to discard the key; its Back and system Back step back to the key page. */
+/** Until the key is installed the flow's top button is a Back arrow, which does what system Back does; Confirm has no second Back. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h900dp")
-class BackupKeyConfirmCloseTest {
+class BackupKeyFlowBackTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun confirm_xAsksToDiscard_backAndSystemBackGoToTheKey() {
+    fun confirm_theArrowAndSystemBackStepBack_andNoOtherBackIsShown() {
         val calls = mutableListOf<String>()
         composeRule.setContent {
             HrtTrackerTheme(dynamicColor = false) {
@@ -45,13 +45,12 @@ class BackupKeyConfirmCloseTest {
                     passkeyVerify = null,
                     keyCreatedLabel = null,
                     onIntroContinue = {},
+                    onBack = { calls += "back" },
                     onCancelSetup = { calls += "cancel" },
-                    onDiscardRequest = { calls += "discard" },
                     onKeepKey = {},
                     onSaved = {},
                     onConfirmInputChange = {},
                     onConfirm = {},
-                    onConfirmBack = { calls += "back" },
                     onChoose = {},
                     onNotNowRequest = {},
                     onDismissNotNow = {},
@@ -69,12 +68,13 @@ class BackupKeyConfirmCloseTest {
             }
         }
 
-        composeRule.onNodeWithContentDescription(context.getString(R.string.cancel)).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.settings_backup_key_confirm_back)).performClick()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.navigate_back)).performClick()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.cancel)).assertDoesNotExist()
+        composeRule.onNodeWithText("Back").assertDoesNotExist()
         // System Back, in the page's own window.
         composeRule.runOnIdle { ShadowDialog.getLatestDialog().onBackPressed() }
         composeRule.waitForIdle()
 
-        assertEquals(listOf("discard", "back", "back"), calls)
+        assertEquals(listOf("back", "back"), calls)
     }
 }

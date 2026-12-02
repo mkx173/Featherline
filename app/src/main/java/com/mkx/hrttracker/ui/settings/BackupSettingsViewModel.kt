@@ -307,19 +307,27 @@ class BackupSettingsViewModel @Inject constructor(
 
     /** The intro's Continue: the recovery key. */
     fun continueKeySetupIntro() {
-        keySetup.update { it?.copy(isIntroShown = false) }
+        keySetup.update { it?.copy(isIntroShown = false, isKeyShown = true) }
     }
 
     // A way to unlock or the install is running: the flow holds still.
     private fun isKeySetupBusy(): Boolean = keySetup.value?.let { it.isInstalling || it.busyChoice != null } == true
 
     /**
-     * X or Back on the recovery key, and X or Back on Choose: asks "Discard
-     * this key?" first. Not while a way to unlock or the install runs.
+     * Back, the arrow or the system's: one step back, to Confirm from Choose,
+     * to the key from Confirm (what was typed is gone), to the intro from the
+     * key. On the intro it leaves the flow, asking "Discard this key?" first
+     * once the key was shown. Not while a way to unlock or the install runs.
      */
-    fun requestDiscardKeySetup() {
+    fun backKeySetup() {
         if (isKeySetupBusy()) return
-        keySetup.update { it?.copy(isDiscardShown = true) }
+        val setup = keySetup.value ?: return
+        when {
+            setup.isIntroShown -> if (setup.isKeyShown) keySetup.value = setup.copy(isDiscardShown = true) else cancelKeySetup()
+            setup.isChoosing -> keySetup.value = setup.copy(isChoosing = false, isNotNowShown = false, chooseMessageRes = null)
+            setup.confirm != null -> keySetup.value = setup.copy(confirm = null)
+            else -> keySetup.value = setup.copy(isIntroShown = true)
+        }
     }
 
     /** The discard sheet's Cancel: back to the page, unchanged. */
@@ -341,12 +349,6 @@ class BackupSettingsViewModel @Inject constructor(
     fun onKeySavedClick() {
         if (isKeySetupBusy()) return
         keySetup.update { it?.copy(isDiscardShown = false, confirm = it.confirm ?: BackupKeyConfirmUiState()) }
-    }
-
-    /** Confirm's Back, and system Back there: the key page again, with the same key. Not while the install runs. */
-    fun leaveKeyConfirm() {
-        if (isKeySetupBusy()) return
-        keySetup.update { it?.copy(confirm = null) }
     }
 
     /** Confirm's field, typed or pasted. */
@@ -2250,8 +2252,10 @@ data class BackupKeySetupUiState(
     val recoveryKey: String,
     // E2 Replace rather than the first setup: New key active follows.
     val isReplace: Boolean = false,
-    // The flow's intro, before the key is shown.
+    // The flow's intro: before the key is shown, and again after Back from it.
     val isIntroShown: Boolean = true,
+    // The key page was reached: leaving the flow now asks first.
+    val isKeyShown: Boolean = false,
     // The rows Choose shows. Empty where this phone can use none of them: no
     // Choose, Confirm installs the key with its recovery slot only.
     val choices: List<SetupChoice> = emptyList(),
@@ -2260,7 +2264,7 @@ data class BackupKeySetupUiState(
     val unavailable: Map<SetupChoice, Int> = emptyMap(),
     // The flow has its 4th step: Choose, or Replace's keeping old keys.
     val hasLastStep: Boolean = false,
-    // X or Back on the key or Choose: "Discard this key?".
+    // Back on the intro once the key was shown: "Discard this key?".
     val isDiscardShown: Boolean = false,
     // After I saved it: "Confirm your recovery key". Null on the key page.
     val confirm: BackupKeyConfirmUiState? = null,
