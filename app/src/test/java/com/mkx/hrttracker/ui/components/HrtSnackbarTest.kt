@@ -1,0 +1,73 @@
+package com.mkx.hrttracker.ui.components
+
+import androidx.compose.material3.SnackbarData
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarVisuals
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.AccessibilityManager
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class HrtSnackbarTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private class Visuals(override val actionLabel: String?) : SnackbarVisuals {
+        override val message = "Stock is low"
+        override val withDismissAction = false
+        override val duration = SnackbarDuration.Indefinite
+    }
+
+    private class Data(override val visuals: SnackbarVisuals) : SnackbarData {
+        var dismissed = 0
+        override fun performAction() = Unit
+        override fun dismiss() {
+            dismissed++
+        }
+    }
+
+    // As Android does when "Time to take action" is set or TalkBack is on: longer with a button.
+    private val slowerWithControls = object : AccessibilityManager {
+        override fun calculateRecommendedTimeoutMillis(
+            originalTimeoutMillis: Long,
+            containsIcons: Boolean,
+            containsText: Boolean,
+            containsControls: Boolean,
+        ): Long = if (containsControls) 20_000 else originalTimeoutMillis
+    }
+
+    private fun show(data: Data) {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAccessibilityManager provides slowerWithControls) {
+                HrtSnackbar(data)
+            }
+        }
+    }
+
+    @Test
+    fun withAnAction_staysAsLongAsTheSystemAsks() {
+        val data = Data(Visuals(actionLabel = "View"))
+        show(data)
+        composeRule.mainClock.advanceTimeBy(6_000)
+        assertEquals(0, data.dismissed)
+        composeRule.mainClock.advanceTimeBy(15_000)
+        assertEquals(1, data.dismissed)
+    }
+
+    @Test
+    fun withoutControls_closesAfterFiveSeconds() {
+        val data = Data(Visuals(actionLabel = null))
+        show(data)
+        composeRule.mainClock.advanceTimeBy(5_500)
+        assertEquals(1, data.dismissed)
+    }
+}

@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -54,8 +55,18 @@ internal fun HrtSnackbar(snackbarData: SnackbarData) {
 
     // The host shows each one Indefinite; this is its one timer. No countdown is drawn: a ring
     // read as something still at work.
+    // Five seconds, or what the system's "Time to take action" setting and TalkBack ask for:
+    // longer for a snackbar with a button or the X, so its action stays reachable.
+    val accessibilityManager = LocalAccessibilityManager.current
+    val hasControls = actionLabel != null || visuals.withDismissAction
     LaunchedEffect(snackbarData) {
-        delay(SNACKBAR_DURATION_MS.toLong())
+        val timeout = accessibilityManager?.calculateRecommendedTimeoutMillis(
+            originalTimeoutMillis = SNACKBAR_DURATION_MS.toLong(),
+            containsIcons = visuals is DoneMessageVisuals || visuals is ErrorMessageVisuals,
+            containsText = true,
+            containsControls = hasControls,
+        ) ?: SNACKBAR_DURATION_MS.toLong()
+        delay(timeout)
         snackbarData.dismiss()
     }
 
