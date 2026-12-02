@@ -2311,7 +2311,7 @@ private fun BackupButton(
     isInProgress: Boolean = false,
     tonal: Boolean = false,
     icon: ImageVector? = null,
-    // An action that deletes something: Material's error colour, as iOS's destructive role.
+    // An action that deletes something: Material's error container, as iOS's destructive role.
     destructive: Boolean = false,
 ) {
     val guardedClick = { if (!isInProgress) onClick() }
@@ -2338,8 +2338,8 @@ private fun BackupButton(
             modifier = modifier,
             colors = if (destructive) {
                 ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 )
             } else {
                 ButtonDefaults.buttonColors()
@@ -2958,7 +2958,7 @@ internal fun BackupConfirmSheet(
     subtitle: String? = null,
     dismissLabel: String = stringResource(R.string.cancel),
     isInProgress: Boolean = false,
-    // The confirm deletes something: it is drawn in the error colour.
+    // The confirm deletes something: it is drawn in the error container.
     isDestructive: Boolean = false,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {

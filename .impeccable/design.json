@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-02T04:36:50.487008+00:00",
+  "generatedAt": "2026-12-02T05:30:45.371377+00:00",
   "title": "Design System: Featherline",
   "extensions": {
     "colorMeta": {
@@ -185,9 +185,9 @@
       "name": "Confirm sheet",
       "kind": "card",
       "refersTo": null,
-      "description": "Every confirmation: a bottom sheet, no header icon, a question title, one line on what happens, then Go back or Cancel (tonal) beside the action (filled; error color only when it deletes).",
+      "description": "Every confirmation: a bottom sheet, no header icon, a question title, one line on what happens, then Go back or Cancel (tonal) beside the action (filled; the error container when it deletes).",
       "html": "<div class=\"ds-sheet\"><span class=\"ds-sheet-handle\"></span><h3>Discard this key?</h3><p>You’ll get a different one next time.</p><div class=\"ds-sheet-btns\"><button class=\"ds-sheet-dismiss\">Go back</button><button class=\"ds-sheet-delete\">Discard</button></div></div>",
-      "css": ".ds-sheet{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;width:360px;background:#F4F3FA;border-radius:28px 28px 0 0;padding:10px 20px 24px;display:flex;flex-direction:column;gap:14px;color:#30323A}.ds-sheet-handle{align-self:center;width:36px;height:4px;border-radius:99px;background:#B0B1BC}.ds-sheet h3{margin:0;font-size:22px;font-weight:600}.ds-sheet p{margin:0;font-size:16px;color:#5D5F68}.ds-sheet-btns{display:flex;gap:10px}.ds-sheet-btns button{flex:1;border:none;border-radius:999px;padding:12px 14px;font:inherit;font-size:16px;font-weight:600;cursor:pointer}.ds-sheet-dismiss{background:#E1E2ED;color:#30323A}.ds-sheet-delete{background:#BA1A1A;color:#FFFFFF}.ds-sheet-btns button:focus-visible{outline:2px solid #4C5E8B;outline-offset:2px}.ds-sheet-btns button:active{transform:scale(.97)}"
+      "css": ".ds-sheet{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;width:360px;background:#F4F3FA;border-radius:28px 28px 0 0;padding:10px 20px 24px;display:flex;flex-direction:column;gap:14px;color:#30323A}.ds-sheet-handle{align-self:center;width:36px;height:4px;border-radius:99px;background:#B0B1BC}.ds-sheet h3{margin:0;font-size:22px;font-weight:600}.ds-sheet p{margin:0;font-size:16px;color:#5D5F68}.ds-sheet-btns{display:flex;gap:10px}.ds-sheet-btns button{flex:1;border:none;border-radius:999px;padding:12px 14px;font:inherit;font-size:16px;font-weight:600;cursor:pointer}.ds-sheet-dismiss{background:#E1E2ED;color:#30323A}.ds-sheet-delete{background:#FFDAD6;color:#93000A}.ds-sheet-btns button:focus-visible{outline:2px solid #4C5E8B;outline-offset:2px}.ds-sheet-btns button:active{transform:scale(.97)}"
     },
     {
       "name": "Snackbar",
