@@ -11,6 +11,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 
+/**
+ * A segmented row's default container: surfaceContainerLow on a page, one step
+ * up on a bottom sheet, whose own background is already surfaceContainerLow and
+ * would swallow the row. Rows of an [HrtSection] on a sheet need nothing passed.
+ */
+@Composable
+fun segmentedRowContainerColor(): Color = if (LocalHazeBottomSheet.current) {
+    MaterialTheme.colorScheme.surfaceContainer
+} else {
+    MaterialTheme.colorScheme.surfaceContainerLow
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EditorSegmentedListItem(
@@ -24,7 +36,7 @@ fun EditorSegmentedListItem(
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    containerColor: Color = segmentedRowContainerColor(),
     disabledContainerColor: Color = containerColor,
     cornerShape: CornerBasedShape = MaterialTheme.shapes.large,
     pressedShape: Shape? = null,

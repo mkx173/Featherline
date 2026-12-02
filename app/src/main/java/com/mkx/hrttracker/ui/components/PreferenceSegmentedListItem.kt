@@ -25,7 +25,7 @@ fun PreferenceSegmentedListItem(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    containerColor: Color = segmentedRowContainerColor(),
     disabledContainerColor: Color = containerColor,
     supportingText: String? = null,
     leadingContent: (@Composable () -> Unit)? = null,
