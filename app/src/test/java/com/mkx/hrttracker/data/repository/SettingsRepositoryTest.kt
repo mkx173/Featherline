@@ -514,7 +514,6 @@ class SettingsRepositoryTest {
             remindersEnabled = true,
             showArchivedGroupRecords = true,
             hideReferenceRanges = false,
-            onboardingCompleted = true,
             appLanguageOption = AppLanguageOption.ENGLISH,
             calibrationDefaultUnits = emptySet(),
             homeE2DisplayUnit = AllowedAnalyteUnit.of(
@@ -829,7 +828,6 @@ class SettingsRepositoryTest {
                 remindersEnabled = true,
                 showArchivedGroupRecords = true,
                 hideReferenceRanges = false,
-                onboardingCompleted = true,
                 appLanguageOption = null,
                 calibrationDefaultUnits = emptySet(),
                 homeE2DisplayUnit = AllowedAnalyteUnit.of(
@@ -1058,7 +1056,6 @@ class SettingsRepositoryTest {
             remindersEnabled = true,
             showArchivedGroupRecords = true,
             hideReferenceRanges = false,
-            onboardingCompleted = true,
             appLanguageOption = AppLanguageOption.ENGLISH,
             calibrationDefaultUnits = emptySet(),
             homeE2DisplayUnit = AllowedAnalyteUnit.of(
@@ -1081,7 +1078,6 @@ class SettingsRepositoryTest {
             remindersEnabled = true,
             showArchivedGroupRecords = true,
             hideReferenceRanges = false,
-            onboardingCompleted = true,
             appLanguageOption = AppLanguageOption.ENGLISH,
             calibrationDefaultUnits = emptySet(),
             homeE2DisplayUnit = AllowedAnalyteUnit.of(
@@ -1103,7 +1099,6 @@ class SettingsRepositoryTest {
             remindersEnabled = true,
             showArchivedGroupRecords = true,
             hideReferenceRanges = false,
-            onboardingCompleted = true,
             appLanguageOption = AppLanguageOption.ENGLISH,
             calibrationDefaultUnits = emptySet(),
             homeE2DisplayUnit = AllowedAnalyteUnit.of(
@@ -1122,7 +1117,6 @@ class SettingsRepositoryTest {
             remindersEnabled = true,
             showArchivedGroupRecords = true,
             hideReferenceRanges = false,
-            onboardingCompleted = true,
             appLanguageOption = AppLanguageOption.ENGLISH,
             calibrationDefaultUnits = emptySet(),
             homeE2DisplayUnit = AllowedAnalyteUnit.of(

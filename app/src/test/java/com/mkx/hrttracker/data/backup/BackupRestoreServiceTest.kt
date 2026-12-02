@@ -6,10 +6,10 @@ import android.net.Uri
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
+import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.local.BloodTestDao
 import com.mkx.hrttracker.data.local.BloodTestPanelEntity
 import com.mkx.hrttracker.data.local.BloodTestResultEntity
-import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.local.DatabaseKeyUnavailableException
 import com.mkx.hrttracker.data.local.E2CalibrationMetadataEntity
@@ -19,9 +19,9 @@ import com.mkx.hrttracker.data.local.MedicationGroupDao
 import com.mkx.hrttracker.data.local.MedicationLogDao
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.data.local.MedicineDao
-import com.mkx.hrttracker.data.local.PkCalibrationDao
 import com.mkx.hrttracker.data.local.MedicineEntity
 import com.mkx.hrttracker.data.local.NoteEntity
+import com.mkx.hrttracker.data.local.PkCalibrationDao
 import com.mkx.hrttracker.data.local.TrackedDateEntity
 import com.mkx.hrttracker.data.local.UserProfileDao
 import com.mkx.hrttracker.data.repository.BloodTestRepository
@@ -76,6 +76,13 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.SequenceInputStream
+import java.time.Instant
+import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -96,13 +103,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.ByteArrayInputStream
-import java.io.IOException
-import java.io.InputStream
-import java.io.SequenceInputStream
-import java.time.Instant
-import java.util.Locale
-import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackupRestoreServiceTest {
@@ -442,7 +442,8 @@ class BackupRestoreServiceTest {
                 setFirstDayOfWeekOption(FirstDayOfWeekOption.SUNDAY)
                 setHideMedicationDetails(true)
                 consumeNextGroupNameIndex()
-                setOnboardingCompleted(true)
+                // Made before onboarding finished.
+                setOnboardingCompleted(false)
                 setPkCalibrationIntroSeen(true)
                 acknowledgeTimeZone("Asia/Tokyo")
                 setStockNudgeEnabled(true)
@@ -456,6 +457,7 @@ class BackupRestoreServiceTest {
                 setAppLockGracePeriodOption(AppLockGracePeriodOption.THIRTY_MINUTES)
             }
             val device = deviceSettingsRepository("device").apply {
+                setOnboardingCompleted(true)
                 setScreenLockProtectionEnabled(true)
                 setHideScreenContentEnabled(true)
                 setAppLockGracePeriodOption(AppLockGracePeriodOption.IMMEDIATELY)
@@ -472,7 +474,7 @@ class BackupRestoreServiceTest {
             restoreServiceFor(device).restoreBackupBytes(encryptedBytes, password = "password")
 
             assertEquals(
-                "The restore should bring every setting but the lock's three, which stay the device's",
+                "The restore should bring every setting but the lock's three and onboarding, which stay the device's",
                 source.getCurrentSettings().copy(
                     screenLockProtectionEnabled = true,
                     hideScreenContentEnabled = true,
@@ -480,7 +482,7 @@ class BackupRestoreServiceTest {
                 ),
                 device.getCurrentSettings(),
             )
-            assertEquals(true, device.onboardingCompleted.first())
+            assertEquals("Onboarding isn't shown again by a backup made before it finished", true, device.onboardingCompleted.first())
             assertEquals(true, device.pkCalibrationIntroSeen.first())
             assertEquals(false, device.stockNudgeEnabledFlow.first())
             assertEquals(true, device.stockNudgeUserEnabledFlow.first())
@@ -1963,7 +1965,6 @@ class BackupRestoreServiceTest {
                 remindersEnabled = any(),
                 showArchivedGroupRecords = any(),
                 hideReferenceRanges = any(),
-                onboardingCompleted = any(),
                 appLanguageOption = any(),
                 calibrationDefaultUnits = any(),
                 homeE2DisplayUnit = any(),
@@ -2003,7 +2004,6 @@ class BackupRestoreServiceTest {
                 remindersEnabled = any(),
                 showArchivedGroupRecords = any(),
                 hideReferenceRanges = any(),
-                onboardingCompleted = any(),
                 appLanguageOption = any(),
                 calibrationDefaultUnits = any(),
                 homeE2DisplayUnit = any(),
@@ -2043,7 +2043,6 @@ class BackupRestoreServiceTest {
                 remindersEnabled = any(),
                 showArchivedGroupRecords = any(),
                 hideReferenceRanges = any(),
-                onboardingCompleted = any(),
                 appLanguageOption = any(),
                 calibrationDefaultUnits = any(),
                 homeE2DisplayUnit = any(),
@@ -2085,7 +2084,6 @@ class BackupRestoreServiceTest {
                 remindersEnabled = any(),
                 showArchivedGroupRecords = any(),
                 hideReferenceRanges = any(),
-                onboardingCompleted = any(),
                 appLanguageOption = any(),
                 calibrationDefaultUnits = any(),
                 homeE2DisplayUnit = any(),
@@ -2124,7 +2122,6 @@ class BackupRestoreServiceTest {
                 remindersEnabled = any(),
                 showArchivedGroupRecords = any(),
                 hideReferenceRanges = any(),
-                onboardingCompleted = any(),
                 appLanguageOption = any(),
                 calibrationDefaultUnits = any(),
                 homeE2DisplayUnit = any(),
@@ -2211,7 +2208,7 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(),
-                any(), any(), any(),
+                any(), any(),
                 capture(layoutSlot),
             )
         }
@@ -2244,7 +2241,7 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(),
-                any(), any(), any(),
+                any(), any(),
                 capture(layoutSlot),
             )
         }
@@ -2273,7 +2270,7 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(),
-                any(), any(), any(),
+                any(), any(),
                 capture(layoutSlot),
             )
         }

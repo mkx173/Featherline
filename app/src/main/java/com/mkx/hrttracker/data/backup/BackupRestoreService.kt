@@ -45,13 +45,13 @@ import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.isCompatibleWith
 import com.mkx.hrttracker.model.medication.normalizeCustomMedicationName
 import com.mkx.hrttracker.model.personalization.WeightUnit
-import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.E2CalibrationDisposition
+import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
-import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.model.settings.ReminderRepeats
+import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.ReminderCapabilityReconciler
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.widget.WidgetAppearance
@@ -59,10 +59,6 @@ import com.mkx.hrttracker.widget.WidgetAppearanceCodec
 import com.mkx.hrttracker.widget.WidgetAppearanceRepository
 import com.mkx.hrttracker.widget.legacyWidgetAppearance
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -76,6 +72,10 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 class IncompatibleBackupFileException(
     message: String,
@@ -404,7 +404,6 @@ class BackupRestoreService @Inject constructor(
                             validatedSnapshot.settings.healthConnectWeightSyncEnabled,
                         showArchivedGroupRecords = validatedSnapshot.settings.showArchivedGroupRecords,
                         hideReferenceRanges = validatedSnapshot.settings.hideReferenceRanges,
-                        onboardingCompleted = validatedSnapshot.settings.onboardingCompleted,
                         pkCalibrationIntroSeen = validatedSnapshot.settings.pkCalibrationIntroSeen,
                         appLanguageOption = validatedSnapshot.settings.appLanguageOption,
                         calibrationDefaultUnits = validatedSnapshot.settings.calibrationDefaultUnits,

@@ -268,7 +268,9 @@ flattened into the parent's JSON.
   `classicNavigationBarEnabled`, reminders,
   archived-record visibility,
   reference-range visibility, app-lock grace period, hide-screen-content,
-  onboarding, `pkCalibrationIntroSeen` (the calibration screen's one-time
+  `onboardingCompleted` (exported but not restored: the device keeps its
+  own, so a backup made before onboarding finished doesn't show it again),
+  `pkCalibrationIntroSeen` (the calibration screen's one-time
   intro sheet), language, `firstDayOfWeekOption`, home E2 display unit,
   home E2 chart window, per-analyte calibration default units,
   last-seen time-zone, `hideMedicationDetails`, `widgetAppearance` (the
