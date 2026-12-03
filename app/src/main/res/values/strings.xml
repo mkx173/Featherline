@@ -736,6 +736,13 @@
     <string name="settings_backup_restore_summary">Backup files, recovery key</string>
     <string name="settings_backup_saved">Backup saved</string>
     <string name="settings_backup_saved_to">Saved to %1$s</string>
+    <string name="settings_backup_export_json">Export as JSON</string>
+    <string name="settings_backup_exporting">Exporting</string>
+    <string name="settings_backup_export_json_confirm_title">Export without encryption?</string>
+    <string name="settings_backup_export_json_confirm_message">Anyone with the file can read all your data.</string>
+    <string name="settings_backup_export_json_confirm">Export</string>
+    <string name="settings_backup_export_json_done">Data exported</string>
+    <string name="settings_backup_export_json_failed">Unable to export data</string>
     <string name="settings_backup_set_up_title">Set up encrypted backups</string>
     <string name="settings_backup_set_up_detail">Needed once before your first backup</string>
     <string name="settings_backup_set_up">Set up</string>
@@ -824,7 +831,7 @@
     <string name="settings_backup_restore_damaged">This backup is corrupted</string>
     <string name="settings_backup_encryption_key">Unlocking</string>
     <string name="settings_backup_section_backups">Manual backup</string>
-    <string name="settings_backup_section_import">Import</string>
+    <string name="settings_backup_section_export_import">Export &amp; import</string>
     <string name="settings_backup_auto_section">Automatic backup</string>
     <string name="settings_backup_auto">Back up automatically</string>
     <string name="settings_backup_auto_summary_off">Daily, to a folder you choose</string>

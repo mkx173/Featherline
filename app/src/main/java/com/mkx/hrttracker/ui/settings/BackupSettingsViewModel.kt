@@ -58,6 +58,7 @@ import com.mkx.hrttracker.data.backup.StoredBackup
 import com.mkx.hrttracker.data.backup.WrongRecoveryKeyException
 import com.mkx.hrttracker.data.backup.isInternalStorageTree
 import com.mkx.hrttracker.data.backup.recoveryKeyId
+import com.mkx.hrttracker.data.backup.plainExportFileName
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportService
@@ -137,6 +138,8 @@ class BackupSettingsViewModel @Inject constructor(
     private val isExternalImportInProgress = MutableStateFlow(false)
     // The review sheet's Import failed: said on the sheet, which stays open.
     private val isExternalImportFailed = MutableStateFlow(false)
+    // Export as JSON's sheet, or its write; null while the prompt or the save dialog is up.
+    private val jsonExport = MutableStateFlow<JsonExportStep?>(null)
     private val keySetup = MutableStateFlow<BackupKeySetupUiState?>(null)
     private val restoreKey = MutableStateFlow<BackupRestoreKeyUiState?>(null)
     private val encryptionKey = MutableStateFlow(BackupEncryptionKeyUiState())
@@ -230,6 +233,7 @@ class BackupSettingsViewModel @Inject constructor(
         isExternalImportFailed,
         isPasswordManagerOffered,
         restored,
+        jsonExport,
         slowIo,
     ) { values ->
         BackupSettingsUiState(
@@ -245,7 +249,8 @@ class BackupSettingsViewModel @Inject constructor(
             isExternalImportFailed = values[9] as Boolean,
             isPasswordManagerOffered = values[10] as Boolean,
             restored = values[11] as RestoredUiState?,
-            slowIo = values[12] as BackupSlowIo?,
+            jsonExport = values[12] as JsonExportStep?,
+            slowIo = values[13] as BackupSlowIo?,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1126,6 +1131,7 @@ class BackupSettingsViewModel @Inject constructor(
                             R.string.settings_backup_remove_passkey
                         }
                         KeyAction.ADD_SECURITY_KEY -> R.string.settings_backup_add_security_key
+                        KeyAction.EXPORT_JSON -> R.string.settings_backup_export_json
                     },
                     subtitleRes = R.string.settings_backup_verify_prompt_subtitle,
                 ),
@@ -1190,6 +1196,44 @@ class BackupSettingsViewModel @Inject constructor(
             }
 
             KeyAction.ADD_SECURITY_KEY -> showSecurityKeyPin(SecurityKeyUse.ADD)
+
+            // The save dialog next; the snapshot is read when the file is written.
+            KeyAction.EXPORT_JSON ->
+                exportEvents.tryEmit(BackupExportEvent.ChooseJsonFile(plainExportFileName(Instant.now())))
+        }
+    }
+
+    /** Export as JSON: its sheet first, saying the file isn't encrypted. Needs no backup key. */
+    fun onExportJsonClick() {
+        if (jsonExport.value == null) jsonExport.value = JsonExportStep.CONFIRM
+    }
+
+    fun dismissExportJson() {
+        if (jsonExport.value == JsonExportStep.CONFIRM) jsonExport.value = null
+    }
+
+    /** The sheet's Export: the screen lock, as for the recovery key, then the save dialog. */
+    fun confirmExportJson() {
+        if (jsonExport.value != JsonExportStep.CONFIRM) return
+        jsonExport.value = null
+        requestKeyCredential(KeyAction.EXPORT_JSON)
+    }
+
+    /** The save dialog's document, written now; null (cancelled) says nothing. */
+    fun onExportJsonFileChosen(fileUri: Uri?) {
+        if (fileUri == null || jsonExport.value == JsonExportStep.WRITING) return
+        jsonExport.value = JsonExportStep.WRITING
+        viewModelScope.launch {
+            val event = try {
+                BackupExportEvent.JsonSaved(backupExportService.writePlainExport(fileUri))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                BackupExportEvent.JsonFailure
+            } finally {
+                jsonExport.value = null
+            }
+            exportEvents.tryEmit(event)
         }
     }
 
@@ -1744,7 +1788,7 @@ class BackupSettingsViewModel @Inject constructor(
         encryptionKey.update { it.copy(toastRes = null) }
     }
 
-    private enum class KeyAction { SHOW, REPLACE, REMOVE_SLOT, ADD_SECURITY_KEY }
+    private enum class KeyAction { SHOW, REPLACE, REMOVE_SLOT, ADD_SECURITY_KEY, EXPORT_JSON }
 
     private suspend fun prepareBackupExport(
         mk: ByteArray,
@@ -2525,9 +2569,13 @@ data class BackupSettingsUiState(
     val isPasswordManagerOffered: Boolean = false,
     // "Backup restored", after a restore that can keep the file's recovery key.
     val restored: RestoredUiState? = null,
+    val jsonExport: JsonExportStep? = null,
     // A picked folder or file being read or written: its sheet, once slow, has Cancel.
     val slowIo: BackupSlowIo? = null,
 )
+
+/** Export as JSON: its sheet is open, or the chosen file is being written. */
+enum class JsonExportStep { CONFIRM, WRITING }
 
 // What the slow read or write's sheet says it is doing.
 enum class BackupSlowIo { SAVING_BACKUP, OPENING_BACKUP, READING_IMPORT }
@@ -2778,6 +2826,11 @@ sealed interface BackupExportEvent {
 
     /** The Keystore failed to read this phone's key; nothing was replaced. */
     data object KeyReadFailed : BackupExportEvent
+
+    /** Export as JSON was verified: the save dialog, offering [fileName]. */
+    data class ChooseJsonFile(val fileName: String) : BackupExportEvent
+    data class JsonSaved(val folderName: String?) : BackupExportEvent
+    data object JsonFailure : BackupExportEvent
 }
 
 sealed interface ExternalImportEvent {

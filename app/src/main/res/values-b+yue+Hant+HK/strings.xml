@@ -710,6 +710,13 @@
     <string name="settings_backup_restore_summary">備份檔案、復原密鑰</string>
     <string name="settings_backup_saved">備份已儲存</string>
     <string name="settings_backup_saved_to">已經儲存到 %1$s</string>
+    <string name="settings_backup_export_json">匯出做 JSON</string>
+    <string name="settings_backup_exporting">匯出緊</string>
+    <string name="settings_backup_export_json_confirm_title">匯出未加密嘅檔案？</string>
+    <string name="settings_backup_export_json_confirm_message">任何人攞到個檔案都可以睇到你全部資料</string>
+    <string name="settings_backup_export_json_confirm">匯出</string>
+    <string name="settings_backup_export_json_done">已匯出資料</string>
+    <string name="settings_backup_export_json_failed">未能匯出資料</string>
     <string name="settings_backup_set_up_title">設定加密備份</string>
     <string name="settings_backup_set_up_detail">第一次備份之前要設定一次</string>
     <string name="settings_backup_set_up">開始設定</string>
@@ -797,7 +804,7 @@
     <string name="settings_backup_restore_damaged">呢個備份檔案已經損壞</string>
     <string name="settings_backup_encryption_key">解鎖方法</string>
     <string name="settings_backup_section_backups">手動備份</string>
-    <string name="settings_backup_section_import">匯入</string>
+    <string name="settings_backup_section_export_import">匯出同匯入</string>
     <string name="settings_backup_auto_section">自動備份</string>
     <string name="settings_backup_auto">自動備份</string>
     <string name="settings_backup_auto_summary_off">每日備份去你揀嘅資料夾</string>

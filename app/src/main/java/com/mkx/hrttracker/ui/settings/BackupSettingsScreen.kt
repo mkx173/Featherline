@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -128,6 +129,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -213,8 +216,12 @@ fun BackupSettingsScreen(
     val isBackupFlowPending = uiState.pendingPreparedBackupExport != null || keySetup != null ||
             encryptionKey.setupDone != null || encryptionKey.newKeyActive != null ||
             encryptionKey.passkeyVerify?.isSetup == true
+    // Export as JSON's row spins while its file is written, held a moment past quick work.
+    val isExportingJson = rememberShownAtLeast(uiState.jsonExport == JsonExportStep.WRITING)
+    val latestIsExportingJson by rememberUpdatedState(isExportingJson)
     val isBackupActionBlocked = isBackupExportInProgress || isBackupRestoreInProgress ||
-            isBackupFlowPending || uiState.isExternalImportInProgress
+            isBackupFlowPending || uiState.isExternalImportInProgress ||
+            uiState.jsonExport != null || isExportingJson
     // A picked folder or file still being read or written after a second gets its sheet, with
     // Cancel; it stays at least a moment, and the last one's words stay with it meanwhile.
     val slowIo = uiState.slowIo
@@ -233,14 +240,14 @@ fun BackupSettingsScreen(
     val isSlowIoSheetShown = !isSlowIoSheetClosed && (
         isSlowIoSheetClosing || rememberShownAtLeast(rememberShownAfter(slowIo != null, SLOW_IO_SHEET_DELAY_MILLIS))
     )
-    // Work that runs with no window over the page: a backup being prepared or written, a picked
-    // file being read, a restore under its confirm sheet, the key kept after one. Back, the top
+    // Work that runs with no window over the page: a backup or JSON export being prepared or
+    // written, a picked file being read, a restore under its confirm sheet, the key kept after one. Back, the top
     // bar's arrow and deep links wait for it, as they do under the flow's full-screen pages,
     // until the slow sheet is up: closing that cancels. Only flags a finally block clears: the
     // open folder picker and the device credential prompt end on a system callback.
     NavigationLockEffect(
-        active = (isBackupExportInProgress || isBackupRestoreInProgress || uiState.isExternalImportInProgress) &&
-                !isSlowIoSheetShown,
+        active = (isBackupExportInProgress || isBackupRestoreInProgress || uiState.isExternalImportInProgress ||
+                uiState.jsonExport == JsonExportStep.WRITING) && !isSlowIoSheetShown,
     )
     if (isSlowIoSheetShown) {
         shownSlowIo?.let { shown ->
@@ -347,6 +354,12 @@ fun BackupSettingsScreen(
     ) { directoryUri ->
         viewModel.onBackupDirectoryChosen(directoryUri)
     }
+    val exportJsonFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(PLAIN_EXPORT_MIME_TYPE)
+    ) { fileUri ->
+        // Cancelled: nothing is said.
+        viewModel.onExportJsonFileChosen(fileUri)
+    }
     // The export runs in the ViewModel, so it survives a recreation; its replayed
     // events reach whichever composition is current.
     LaunchedEffect(viewModel) {
@@ -370,8 +383,28 @@ fun BackupSettingsScreen(
 
                 BackupExportEvent.KeyReadFailed ->
                     latestContext.getString(R.string.settings_backup_key_unreadable)
+
+                is BackupExportEvent.ChooseJsonFile -> try {
+                    exportJsonFileLauncher.launch(event.fileName)
+                    null
+                } catch (_: Exception) {
+                    latestContext.getString(R.string.settings_backup_export_json_failed)
+                }
+
+                // As Back up: the folder, never the file.
+                is BackupExportEvent.JsonSaved ->
+                    event.folderName?.let { latestContext.getString(R.string.settings_backup_saved_to, it) }
+                        ?: latestContext.getString(R.string.settings_backup_export_json_done)
+
+                BackupExportEvent.JsonFailure ->
+                    latestContext.getString(R.string.settings_backup_export_json_failed)
             }
-            message?.let(if (event is BackupExportEvent.Success) latestOnDoneMessage else latestOnErrorMessage)
+            // The row's spinner first, then what it did.
+            if (event is BackupExportEvent.JsonSaved || event is BackupExportEvent.JsonFailure) {
+                snapshotFlow { latestIsExportingJson }.first { !it }
+            }
+            val isDone = event is BackupExportEvent.Success || event is BackupExportEvent.JsonSaved
+            message?.let(if (isDone) latestOnDoneMessage else latestOnErrorMessage)
             viewModel.consumeBackupExportEvent()
         }
     }
@@ -458,6 +491,8 @@ fun BackupSettingsScreen(
                 }
             }
         },
+        onExportJsonClick = { if (!isBackupActionBlocked) viewModel.onExportJsonClick() },
+        isExportingJson = isExportingJson,
         onImportExternalTrackerClick = {
             if (!isBackupActionBlocked && !uiState.isExternalImportInProgress) {
                 try {
@@ -469,6 +504,13 @@ fun BackupSettingsScreen(
         },
         modifier = modifier,
     )
+
+    if (uiState.jsonExport == JsonExportStep.CONFIRM) {
+        ExportJsonConfirmSheet(
+            onExport = viewModel::confirmExportJson,
+            onCancel = viewModel::dismissExportJson,
+        )
+    }
 
     uiState.pendingExternalImportPreview?.let { preview ->
         ExternalImportReviewSheet(
@@ -739,6 +781,9 @@ internal fun BackupSettingsScreenContent(
     isBlocked: Boolean = false,
     onPasskeysClick: () -> Unit = {},
     onRecoveryKeyClick: () -> Unit = {},
+    onExportJsonClick: () -> Unit = {},
+    // Export as JSON writes its file: its row spins.
+    isExportingJson: Boolean = false,
     onSetUpClick: () -> Unit = {},
     autoBackup: AutoBackupRows = AutoBackupRows(),
     isLoading: Boolean = keyRows == BackupKeyRows.LOADING,
@@ -863,7 +908,18 @@ internal fun BackupSettingsScreenContent(
 
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
 
-                HrtSection(title = stringResource(R.string.settings_backup_section_import)) {
+                HrtSection(title = stringResource(R.string.settings_backup_section_export_import)) {
+                    // Needs no backup key: it works before setup.
+                    item {
+                        BackupActionRow(
+                            title = stringResource(R.string.settings_backup_export_json),
+                            painter = painterResource(R.drawable.ic_upload),
+                            isBlocked = isBlocked,
+                            isBusy = isExportingJson,
+                            busyLabel = stringResource(R.string.settings_backup_exporting),
+                            onClick = onExportJsonClick,
+                        )
+                    }
                     item {
                         BackupActionRow(
                             title = stringResource(R.string.settings_import_external_tracker_json),
@@ -1187,8 +1243,9 @@ private fun BackupSetUpCard(isBlocked: Boolean, onSetUp: () -> Unit) {
 
 /**
  * A main-page row. While [isBlocked] (something at work) it keeps its look and does
- * nothing; only [isUnavailable] (no key yet) looks disabled. No row spins: the work
- * shows on its own page or sheet.
+ * nothing; only [isUnavailable] (no key yet) looks disabled. Most rows' work shows on its
+ * own page or sheet; one whose work has none ([isBusy], Export as JSON) spins in place
+ * of its chevron.
  */
 @Composable
 private fun BackupActionRow(
@@ -1204,6 +1261,8 @@ private fun BackupActionRow(
     isUnavailable: Boolean = false,
     // In place of [icon] or [painter], given the row's tint.
     leadingContent: (@Composable (tint: Color?) -> Unit)? = null,
+    isBusy: Boolean = false,
+    busyLabel: String? = null,
 ) {
     val tint = if (accent) MaterialTheme.colorScheme.primary else null
     SettingsSegmentedListItem(
@@ -1221,7 +1280,17 @@ private fun BackupActionRow(
             }
         },
         // A chevron like the rest of Settings.
-        trailingContent = { SettingsChevronTrailingIcon() },
+        trailingContent = {
+            if (isBusy) {
+                LoadingIndicator(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .semantics { busyLabel?.let { contentDescription = it } },
+                )
+            } else {
+                SettingsChevronTrailingIcon()
+            }
+        },
     )
 }
 
@@ -1312,6 +1381,7 @@ internal fun backupKeyDateLabel(createdAt: Long): String {
 }
 
 private const val MINIMUM_BACKUP_PASSWORD_LENGTH = 6
+private const val PLAIN_EXPORT_MIME_TYPE = "application/json"
 private val EXTERNAL_IMPORT_MIME_TYPES = arrayOf(
     "application/json",
     "text/json",

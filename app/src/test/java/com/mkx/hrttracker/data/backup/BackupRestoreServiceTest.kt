@@ -2397,6 +2397,94 @@ class BackupRestoreServiceTest {
         )
     }
 
+    // Export as JSON, then the Featherline import's validate: the same data as the backup's,
+    // without which device made it or the lock's settings.
+    @Test
+    fun plainExport_validatesToTheSameDataAsTheBackup_withoutDeviceOrLockFields() = runTest {
+        val medicine = testCustomMedicine(
+            uuid = UUID.fromString("00000000-0000-0000-0000-000000000920"),
+            medicationName = "Exported injectable",
+            category = MedicationCategory.CUSTOM,
+            preparation = MedicinePreparation.InjectionMultiUseVial(concentrationMgPerMl = 40.0, vialVolumeMl = 1.0),
+        )
+        val exportService = backupExportServiceFor(
+            medicines = listOf(medicine),
+            medicationLogs = listOf(
+                MedicationLogEntry(
+                    uuid = UUID.fromString("00000000-0000-0000-0000-000000000921"),
+                    medicine = medicine,
+                    category = MedicationCategory.CUSTOM,
+                    applicationType = MedicationApplicationType.INJECTION,
+                    doseInstruction = DoseInstruction.VolumeMl(0.05),
+                    equivalentE2Mg = null,
+                    sourceGroupUuid = null,
+                    appliedAt = Instant.parse("2026-04-26T01:00:00Z"),
+                    appliedAtTimeZoneId = "Asia/Tokyo",
+                ),
+            ),
+        )
+        val exportedAt = Instant.parse("2026-04-26T03:04:05Z")
+        val fileUri: Uri = mockk()
+        val written = java.io.ByteArrayOutputStream()
+        every { contentResolver.openOutputStream(fileUri, "wt") } returns written
+
+        exportService.writePlainExport(fileUri, exportedAt)
+
+        val json = written.toString(Charsets.UTF_8.name())
+        val plain = checkNotNull(BackupSnapshotJsonCodec.decode(json))
+        assertNull(plain.deviceId)
+        assertNull(plain.deviceName)
+        assertNull(plain.settings.appLockGracePeriodOption)
+        assertNull(plain.settings.hideScreenContentEnabled)
+        assertEquals(
+            service.validateSnapshotJson(exportService.buildBackupSnapshotJson(exportedAt)),
+            service.validateSnapshotJson(json),
+        )
+    }
+
+    @Test
+    fun plainExport_aFailedWriteThrows() = runTest {
+        val exportService = backupExportServiceFor(medicines = emptyList(), medicationLogs = emptyList())
+        val fileUri: Uri = mockk()
+        every { contentResolver.openOutputStream(fileUri, "wt") } returns null
+
+        try {
+            exportService.writePlainExport(fileUri)
+            fail("A write with no stream passed.")
+        } catch (_: IOException) {
+        }
+    }
+
+    // Restore and the import accept a snapshot without the device and lock fields at all.
+    @Test
+    fun validateSnapshotJson_acceptsASnapshotWithoutDeviceOrLockFields() {
+        val json = BackupSnapshotJsonCodec.encode(emptySnapshot())
+        val stripped = listOf(
+            ""","deviceName":null""",
+            ""","deviceId":null""",
+            ""","appLockGracePeriodOption":"ONE_MINUTE"""",
+            ""","hideScreenContentEnabled":false""",
+        ).fold(json) { text, field ->
+            assertTrue(field, field in text)
+            text.replace(field, "")
+        }
+
+        service.validateSnapshotJson(stripped)
+        assertNull(BackupSnapshotJsonCodec.peekDetails(stripped)?.deviceId)
+    }
+
+    // The format is frozen by this file: a plain export as 1.8 writes it.
+    @Test
+    fun validateSnapshotJson_readsThePlainExportFixture() {
+        val validated = service.validateSnapshotJson(
+            requireNotNull(javaClass.getResource("/import/featherline-export-v8.json")).readText(),
+        )
+
+        assertEquals(1, validated.medicines.size)
+        assertEquals(1, validated.medicationLogs.size)
+        assertEquals("00000000-0000-0000-0000-000000000921", validated.medicationLogs.single().uuid)
+    }
+
     // databaseHolder is a strict mock, so either test would fail on any database call.
     @Test
     fun validateSnapshotJson_passesARestorableSnapshot_withoutTouchingTheDatabase() {

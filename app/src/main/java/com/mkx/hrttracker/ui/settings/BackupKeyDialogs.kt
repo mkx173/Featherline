@@ -2790,6 +2790,19 @@ internal fun BackupRestoreConfirmSheet(
     }
 }
 
+/** Export as JSON's question: the file isn't encrypted. Export in the normal fill: nothing is lost. */
+@Composable
+internal fun ExportJsonConfirmSheet(onExport: () -> Unit, onCancel: () -> Unit) {
+    BackupConfirmSheet(
+        title = stringResource(R.string.settings_backup_export_json_confirm_title),
+        confirmLabel = stringResource(R.string.settings_backup_export_json_confirm),
+        onConfirm = onExport,
+        onDismiss = onCancel,
+    ) {
+        BackupSheetLine(stringResource(R.string.settings_backup_export_json_confirm_message))
+    }
+}
+
 /**
  * After a restore on a No-key device ([BackupRestoreKeyUiState.canAdopt]):
  * keep the file's recovery key here too? Done, the X and Back all apply the

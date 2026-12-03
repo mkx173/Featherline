@@ -70,6 +70,49 @@ class BackupExportService @Inject constructor(
         BackupSnapshotJsonCodec.encode(buildSnapshot(exportedAt))
     }
 
+    /**
+     * Export as JSON: the snapshot, unencrypted, written to [fileUri], the document the save
+     * dialog made. Built in memory and written straight there, never through cacheDir. A
+     * failed write deletes the document. Returns the folder it went into, or null where
+     * that can't be named.
+     */
+    suspend fun writePlainExport(
+        fileUri: Uri,
+        exportedAt: Instant = Instant.now(),
+    ): String? {
+        val json = BackupSnapshotJsonCodec.encode(buildSnapshot(exportedAt).forPlainExport())
+        return withContext(Dispatchers.IO) {
+            try {
+                // "wt": a document chosen again is written over, not appended to.
+                context.contentResolver.openOutputStream(fileUri, "wt")?.use { outputStream ->
+                    outputStream.write(json.toByteArray(Charsets.UTF_8))
+                } ?: throw IOException("Unable to open the chosen export file.")
+            } catch (error: Exception) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, fileUri) }
+                throw error
+            }
+            exportFolderName(fileUri)
+        }
+    }
+
+    // Where the save dialog put it: the path in the document id, or the Downloads root's title.
+    private fun exportFolderName(fileUri: Uri): String? = runCatching {
+        val documentId = DocumentsContract.getDocumentId(fileUri)
+        exportFolderName(fileUri.authority, documentId)
+            ?: if (fileUri.authority == DOWNLOADS_AUTHORITY) downloadsRootTitle() else null
+    }.getOrNull()
+
+    // ponytail: the roots query needs MANAGE_DOCUMENTS on most builds, so this is usually
+    // null and the message says "Data exported"; MediaStore's RELATIVE_PATH if that matters.
+    private fun downloadsRootTitle(): String? =
+        context.contentResolver.query(
+            DocumentsContract.buildRootsUri(DOWNLOADS_AUTHORITY),
+            arrayOf(DocumentsContract.Root.COLUMN_TITLE),
+            null,
+            null,
+            null,
+        )?.use { if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null }?.takeIf { it.isNotBlank() }
+
     /** Encrypts with the backup master key [mk] (container v4) and embeds [keyringJson]. */
     suspend fun prepareBackupExport(
         mk: ByteArray,

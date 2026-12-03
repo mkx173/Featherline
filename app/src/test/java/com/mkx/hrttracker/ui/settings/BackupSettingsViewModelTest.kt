@@ -809,6 +809,121 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun exportJson_theSheetThenTheScreenLock_thenTheSaveDialog_withoutABackupKey() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onExportJsonClick()
+        runCurrent()
+        assertEquals(JsonExportStep.CONFIRM, viewModel.uiState.value.jsonExport)
+        viewModel.confirmExportJson()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.jsonExport)
+        assertEquals(R.string.settings_backup_export_json, viewModel.uiState.value.encryptionKey.pendingPrompt?.titleRes)
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
+        viewModel.onKeyCredentialAuthenticated()
+        advanceUntilIdle()
+
+        val event = viewModel.backupExportEvents.replayCache.single() as BackupExportEvent.ChooseJsonFile
+        assertTrue(event.fileName, event.fileName.matches(Regex("""featherline-export-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.json""")))
+        // It needs no key: before setup it works the same.
+        coVerify(exactly = 0) { backupKeyStore.masterKey() }
+    }
+
+    @Test
+    fun exportJson_withNoScreenLock_goesStraightToTheSaveDialog() = runTest {
+        every { appLockSecurityManager.isScreenLockMissing() } returns true
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onExportJsonClick()
+        viewModel.confirmExportJson()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.encryptionKey.pendingPrompt)
+        assertTrue(viewModel.backupExportEvents.replayCache.single() is BackupExportEvent.ChooseJsonFile)
+    }
+
+    @Test
+    fun exportJson_aCancelledPromptSaysNothing_anotherErrorSaysWhy() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        every { appLockSecurityManager.promptErrorMessageRes(any()) } returns null
+        viewModel.onExportJsonClick()
+        viewModel.confirmExportJson()
+        viewModel.onKeyCredentialError(10)
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.encryptionKey.messageRes)
+        // A late success after the cancel does nothing.
+        viewModel.onKeyCredentialAuthenticated()
+        advanceUntilIdle()
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
+
+        every { appLockSecurityManager.promptErrorMessageRes(any()) } returns R.string.screen_lock_auth_failed
+        viewModel.onExportJsonClick()
+        viewModel.confirmExportJson()
+        viewModel.onKeyCredentialError(7)
+        advanceUntilIdle()
+        assertEquals(R.string.screen_lock_auth_failed, viewModel.uiState.value.encryptionKey.messageRes)
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
+
+        // No secure lock this phone can use: said before any prompt.
+        every { appLockSecurityManager.availabilityErrorMessageRes() } returns R.string.screen_lock_auth_failed
+        viewModel.consumeEncryptionKeyMessage()
+        viewModel.onExportJsonClick()
+        viewModel.confirmExportJson()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.encryptionKey.pendingPrompt)
+        assertEquals(R.string.screen_lock_auth_failed, viewModel.uiState.value.encryptionKey.messageRes)
+    }
+
+    @Test
+    fun exportJson_theSheetsCancelEndsIt() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onExportJsonClick()
+        viewModel.dismissExportJson()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.jsonExport)
+        assertNull(viewModel.uiState.value.encryptionKey.pendingPrompt)
+    }
+
+    @Test
+    fun exportJson_theChosenFileIsWritten_aCancelledDialogWritesNothing_aFailureSaysSo() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val fileUri: Uri = mockk()
+
+        viewModel.onExportJsonFileChosen(null)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { backupExportService.writePlainExport(any(), any()) }
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
+
+        val write = CompletableDeferred<String?>()
+        coEvery { backupExportService.writePlainExport(fileUri, any()) } coAnswers { write.await() }
+        viewModel.onExportJsonFileChosen(fileUri)
+        runCurrent()
+        assertEquals(JsonExportStep.WRITING, viewModel.uiState.value.jsonExport)
+        // A second answer while it writes starts nothing.
+        viewModel.onExportJsonFileChosen(fileUri)
+        write.complete("Documents")
+        advanceUntilIdle()
+        coVerify(exactly = 1) { backupExportService.writePlainExport(fileUri, any()) }
+        assertNull(viewModel.uiState.value.jsonExport)
+        assertEquals(listOf(BackupExportEvent.JsonSaved("Documents")), viewModel.backupExportEvents.replayCache)
+
+        coEvery { backupExportService.writePlainExport(fileUri, any()) } throws IOException("disk full")
+        viewModel.onExportJsonFileChosen(fileUri)
+        advanceUntilIdle()
+        assertEquals(listOf(BackupExportEvent.JsonFailure), viewModel.backupExportEvents.replayCache)
+        assertNull(viewModel.uiState.value.jsonExport)
+    }
+
+    @Test
     fun onBackupDirectoryChosen_writesThePreparedBackupAndReportsItsName() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()

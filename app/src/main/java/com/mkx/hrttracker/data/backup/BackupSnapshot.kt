@@ -49,8 +49,10 @@ data class BackupSettingsSnapshot(
     val healthConnectWeightSyncEnabled: Boolean? = null,
     val showArchivedGroupRecords: Boolean = true,
     val hideReferenceRanges: Boolean = false,
-    val appLockGracePeriodOption: String,
-    val hideScreenContentEnabled: Boolean,
+    // Local only: restore never reads them. Written for older versions, which need them to
+    // read a backup; null in a plain JSON export, which leaves them out.
+    val appLockGracePeriodOption: String? = null,
+    val hideScreenContentEnabled: Boolean? = null,
     val onboardingCompleted: Boolean,
     val pkCalibrationIntroSeen: Boolean = false,
     // An AppLanguageOption name, or FOLLOW_SYSTEM_APP_LANGUAGE.

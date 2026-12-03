@@ -16,7 +16,6 @@ import java.net.URLDecoder
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 private const val TREE_PREFIX = "content://$EXTERNAL_STORAGE_AUTHORITY/tree/"
 
 /**
