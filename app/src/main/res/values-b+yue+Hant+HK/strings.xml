@@ -708,7 +708,6 @@
     <string name="settings_calibration_target_range_line">%1$s：%2$s</string>
     <string name="settings_backup_restore">備份同還原</string>
     <string name="settings_backup_restore_summary">備份檔案、復原密鑰</string>
-    <string name="settings_backup_backing_up">備份緊</string>
     <string name="settings_backup_saved">備份已儲存</string>
     <string name="settings_backup_saved_to">已經儲存到 %1$s</string>
     <string name="settings_backup_set_up_title">設定加密備份</string>
@@ -759,7 +758,6 @@
     <string name="settings_backup_key_screenshots_off">螢幕截圖已關閉</string>
     <string name="settings_backup_key_copy">複製</string>
     <string name="settings_backup_key_copied">已複製復原密鑰</string>
-    <string name="settings_backup_key_saved">我已經儲存咗</string>
     <string name="settings_backup_key_save_to_password_manager">儲存到密碼管理工具</string>
     <string name="settings_backup_key_saved_to_password_manager">已經儲存到密碼管理工具</string>
     <string name="settings_backup_key_save_failed">未能儲存到密碼管理工具</string>
@@ -788,13 +786,11 @@
     <string name="settings_backup_unlock">解鎖</string>
     <string name="settings_backup_unlock_wrong_key">呢條密鑰開唔到呢份備份</string>
     <string name="settings_backup_unlock_key_created">要用喺 %1$s 建立嘅復原密鑰開啟</string>
-    <string name="settings_backup_restore_key_message">呢個操作會取代呢部裝置嘅資料</string>
-    <plurals name="settings_backup_restore_records_message">
-        <item quantity="other">呢個操作會取代呢部裝置嘅 %1$d 條記錄，最新一條喺 %2$s 記低</item>
-    </plurals>
+    <string name="settings_backup_restore_key_message">呢個操作會取代呢部裝置嘅所有資料</string>
     <string name="settings_backup_restore_adopt_key">喺呢部裝置用同一條復原密鑰</string>
     <string name="settings_backup_restore_adopt_key_on">兩部裝置嘅備份都可以用同一條密鑰開啟</string>
     <string name="settings_backup_restore_adopt_key_off">呢部裝置會喺下次備份時建立自己嘅密鑰</string>
+    <string name="settings_backup_restore_adopt_key_failed">未能喺呢部裝置用同一條復原密鑰</string>
     <string name="settings_backup_restore_damaged">呢個備份檔案已經損壞</string>
     <string name="settings_backup_encryption_key">解鎖方法</string>
     <string name="settings_backup_section_backups">備份</string>
@@ -822,6 +818,7 @@
     <string name="settings_backup_remove_keys_passkeys_message">之前建立嘅備份仍然可以用佢哋開啟，通行密鑰唔會喺你嘅密碼管理工具度刪除</string>
     <string name="settings_backup_recovery_key">復原密鑰</string>
     <string name="settings_backup_recovery_key_created">喺 %1$s 建立</string>
+    <string name="settings_backup_recovery_key_id">密鑰 ID %1$s</string>
     <string name="settings_backup_replace_key">更換復原密鑰</string>
     <string name="settings_backup_replace_key_detail">如果有人睇過呢條密鑰</string>
     <string name="settings_backup_show_key_prompt_title">查看復原密鑰</string>
@@ -858,6 +855,7 @@
     <string name="settings_backup_add_passkey_continue">繼續</string>
     <string name="settings_backup_remove_passkey_title">移除通行密鑰？</string>
     <string name="settings_backup_passkey_no_provider">呢部裝置冇可用嘅通行密鑰提供者</string>
+    <string name="settings_backup_passkey_not_found">冇可用嘅通行密鑰</string>
     <string name="settings_backup_passkey_no_prf">呢個密碼管理工具解鎖唔到備份，請刪除佢啱啱儲存嘅通行密鑰</string>
     <string name="settings_backup_passkey_provider_failed">你嘅密碼管理工具上次解鎖唔到備份，請轉用另一個再試</string>
     <string name="settings_backup_change_password_manager">更換密碼管理工具</string>

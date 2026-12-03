@@ -40,7 +40,7 @@ class RecoveryKeyPasswordManager @Inject constructor(
     private val diagnosticsLogger: AppDiagnosticsLogger = AppDiagnosticsLogger(),
 ) {
     // Android has no way to ask whether a password manager is set up, so a
-    // call that finds none says so for the rest of the process.
+    // call that finds none says so until [retry].
     @Volatile
     private var unavailable = false
 
@@ -61,11 +61,16 @@ class RecoveryKeyPasswordManager @Inject constructor(
         context.packageManager.getApplicationInfo(PLAY_SERVICES_PACKAGE, 0).enabled
     }.getOrDefault(false)
 
-    /** Saves [formattedKey] as the password of the one entry, [ENTRY_NAME]. */
-    suspend fun save(activity: Activity, formattedKey: String) {
+    /** A password manager set up since a call found none is tried again. */
+    fun retry() {
+        unavailable = false
+    }
+
+    /** Saves [formattedKey] as the password of its key's own entry, named with [keyId] ([RecoveryKey.entryName]). */
+    suspend fun save(activity: Activity, formattedKey: String, keyId: String?) {
         try {
             CredentialManager.create(activity)
-                .createCredential(activity, CreatePasswordRequest(id = ENTRY_NAME, password = formattedKey))
+                .createCredential(activity, CreatePasswordRequest(id = RecoveryKey.entryName(APP_NAME, keyId), password = formattedKey))
         } catch (error: CreateCredentialException) {
             diagnosticsLogger.warning(TAG, "saved_key_save_failed type=${error.type}")
             throw when (error) {
@@ -106,8 +111,8 @@ class RecoveryKeyPasswordManager @Inject constructor(
         const val TAG = "RecoveryKeyPasswordManager"
         const val PLAY_SERVICES_PACKAGE = "com.google.android.gms"
 
-        // The app's name, never a translated string: a save under another name adds a
-        // second entry and leaves the first holding an old key.
-        val ENTRY_NAME = if (BuildConfig.DEBUG) "Featherline Debug" else "Featherline"
+        // The entry's name starts with the app's, never a translated string: the same key
+        // saved after a language change must land on the same entry.
+        val APP_NAME = if (BuildConfig.DEBUG) "Featherline Debug" else "Featherline"
     }
 }

@@ -708,7 +708,6 @@
     <string name="settings_calibration_target_range_line">%1$s：%2$s</string>
     <string name="settings_backup_restore">备份与恢复</string>
     <string name="settings_backup_restore_summary">备份文件、恢复密钥</string>
-    <string name="settings_backup_backing_up">正在备份</string>
     <string name="settings_backup_saved">备份已保存</string>
     <string name="settings_backup_saved_to">已保存到 %1$s</string>
     <string name="settings_backup_set_up_title">设置加密备份</string>
@@ -759,7 +758,6 @@
     <string name="settings_backup_key_screenshots_off">截屏已关闭</string>
     <string name="settings_backup_key_copy">复制</string>
     <string name="settings_backup_key_copied">已复制恢复密钥</string>
-    <string name="settings_backup_key_saved">我已保存</string>
     <string name="settings_backup_key_save_to_password_manager">保存到密码管理器</string>
     <string name="settings_backup_key_saved_to_password_manager">已保存到密码管理器</string>
     <string name="settings_backup_key_save_failed">无法保存到密码管理器</string>
@@ -788,13 +786,11 @@
     <string name="settings_backup_unlock">解锁</string>
     <string name="settings_backup_unlock_wrong_key">这个密钥无法打开此备份</string>
     <string name="settings_backup_unlock_key_created">需用创建于 %1$s的恢复密钥打开</string>
-    <string name="settings_backup_restore_key_message">这会替换此设备上的数据</string>
-    <plurals name="settings_backup_restore_records_message">
-        <item quantity="other">这会替换此设备上的 %1$d 条记录，最新一条记于 %2$s</item>
-    </plurals>
+    <string name="settings_backup_restore_key_message">这会替换此设备上的所有数据</string>
     <string name="settings_backup_restore_adopt_key">在此设备上使用同一个恢复密钥</string>
     <string name="settings_backup_restore_adopt_key_on">两台设备的备份都能用同一个密钥打开</string>
     <string name="settings_backup_restore_adopt_key_off">此设备会在下次备份时创建自己的密钥</string>
+    <string name="settings_backup_restore_adopt_key_failed">无法在此设备上使用同一个恢复密钥</string>
     <string name="settings_backup_restore_damaged">此备份文件已损坏</string>
     <string name="settings_backup_encryption_key">解锁方式</string>
     <string name="settings_backup_section_backups">备份</string>
@@ -822,6 +818,7 @@
     <string name="settings_backup_remove_keys_passkeys_message">之前创建的备份仍能用它们打开，通行密钥不会从你的密码管理器中删除</string>
     <string name="settings_backup_recovery_key">恢复密钥</string>
     <string name="settings_backup_recovery_key_created">创建于 %1$s</string>
+    <string name="settings_backup_recovery_key_id">密钥 ID %1$s</string>
     <string name="settings_backup_replace_key">更换恢复密钥</string>
     <string name="settings_backup_replace_key_detail">如果有人看到过这个密钥</string>
     <string name="settings_backup_show_key_prompt_title">查看恢复密钥</string>
@@ -858,6 +855,7 @@
     <string name="settings_backup_add_passkey_continue">继续</string>
     <string name="settings_backup_remove_passkey_title">移除通行密钥？</string>
     <string name="settings_backup_passkey_no_provider">此设备上没有可用的通行密钥提供方</string>
+    <string name="settings_backup_passkey_not_found">没有可用的通行密钥</string>
     <string name="settings_backup_passkey_no_prf">此密码管理器无法解锁备份，请删除它刚保存的通行密钥</string>
     <string name="settings_backup_passkey_provider_failed">你的密码管理器上次无法解锁备份，请更换后再试</string>
     <string name="settings_backup_change_password_manager">更换密码管理器</string>

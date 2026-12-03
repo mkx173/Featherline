@@ -734,7 +734,6 @@
     <string name="settings_calibration_target_range_line">%1$s: %2$s</string>
     <string name="settings_backup_restore">Backup &amp; restore</string>
     <string name="settings_backup_restore_summary">Backup files, recovery key</string>
-    <string name="settings_backup_backing_up">Backing up</string>
     <string name="settings_backup_saved">Backup saved</string>
     <string name="settings_backup_saved_to">Saved to %1$s</string>
     <string name="settings_backup_set_up_title">Set up encrypted backups</string>
@@ -786,7 +785,6 @@
     <string name="settings_backup_key_screenshots_off">Screenshots off</string>
     <string name="settings_backup_key_copy">Copy</string>
     <string name="settings_backup_key_copied">Recovery key copied</string>
-    <string name="settings_backup_key_saved">I saved it</string>
     <string name="settings_backup_key_save_to_password_manager">Save to password manager</string>
     <string name="settings_backup_key_saved_to_password_manager">Saved to password manager</string>
     <string name="settings_backup_key_save_failed">Unable to save to password manager</string>
@@ -815,14 +813,11 @@
     <string name="settings_backup_unlock">Unlock</string>
     <string name="settings_backup_unlock_wrong_key">That key doesn’t open this backup</string>
     <string name="settings_backup_unlock_key_created">Opens with the recovery key created %1$s</string>
-    <string name="settings_backup_restore_key_message">Replaces the data on this device.</string>
-    <plurals name="settings_backup_restore_records_message">
-        <item quantity="one">Replaces 1 record on this device, from %2$s.</item>
-        <item quantity="other">Replaces %1$d records on this device, newest %2$s.</item>
-    </plurals>
+    <string name="settings_backup_restore_key_message">Replaces all data on this device.</string>
     <string name="settings_backup_restore_adopt_key">Use the same recovery key on this device</string>
     <string name="settings_backup_restore_adopt_key_on">Backups from both devices open with one key</string>
     <string name="settings_backup_restore_adopt_key_off">This device gets its own key at your next backup</string>
+    <string name="settings_backup_restore_adopt_key_failed">Unable to use the same recovery key on this device</string>
     <string name="settings_backup_restore_damaged">This backup is corrupted</string>
     <string name="settings_backup_encryption_key">Unlocking</string>
     <string name="settings_backup_section_backups">Backups</string>
@@ -850,6 +845,7 @@
     <string name="settings_backup_remove_keys_passkeys_message">Backups made before now still open with them. Passkeys aren’t deleted from your password manager.</string>
     <string name="settings_backup_recovery_key">Recovery key</string>
     <string name="settings_backup_recovery_key_created">Created %1$s</string>
+    <string name="settings_backup_recovery_key_id">Key ID %1$s</string>
     <string name="settings_backup_replace_key">Replace recovery key</string>
     <string name="settings_backup_replace_key_detail">If someone else saw this key</string>
     <string name="settings_backup_show_key_prompt_title">Show recovery key</string>
@@ -887,6 +883,7 @@
     <string name="settings_backup_add_passkey_continue">Continue</string>
     <string name="settings_backup_remove_passkey_title">Remove passkey?</string>
     <string name="settings_backup_passkey_no_provider">No passkey provider on this device</string>
+    <string name="settings_backup_passkey_not_found">No matching passkey on this device</string>
     <string name="settings_backup_passkey_no_prf">This password manager can’t unlock backups. Delete the passkey it just saved.</string>
     <string name="settings_backup_passkey_provider_failed">Your password manager couldn’t unlock backups last time. Change it, then try again.</string>
     <string name="settings_backup_change_password_manager">Change password manager</string>

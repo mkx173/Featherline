@@ -193,6 +193,13 @@ one way of unlocking it. The phone keeps its copy in
   manager or key from it; the header, readable without a key, names
   none. Absent in older slots and where the AAGUID is unknown or all
   zeros.
+- The recovery key's ID is the first 6 ASCII letters and digits of its
+  `recovery` slot's `id`, lower-cased: the slot `3f9a1c2b-…` gives
+  `3f9a1c`. It is not derived from the key, so the header gives nothing
+  away with it. The app shows it on the Recovery key page and on Unlock,
+  and saves the key to a password manager under the entry
+  `Featherline (<ID>)`: each key has its own entry, and the same key saved
+  from a second device lands on the same one.
 
 **Forward compatibility. These rules are permanent: every reader and
 writer, on every platform, keeps them.**

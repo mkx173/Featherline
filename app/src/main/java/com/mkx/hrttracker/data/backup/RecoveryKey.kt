@@ -12,6 +12,21 @@ object RecoveryKey {
     private const val SYMBOL_COUNT = 16
     private const val GROUP_LENGTH = 4
     private const val MAX_FIELD_INPUT_LENGTH = 64
+    private const val ID_LENGTH = 6
+
+    // The key's public name: the first 6 letters and digits of its keyring slot's id,
+    // lower-case. It is not derived from the key, and every backup file's header carries
+    // the slot id, so Unlock can show it before the file opens. Null for a slot id too
+    // short to give one.
+    fun id(recoverySlotId: String): String? = recoverySlotId
+        .filter { it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' }
+        .take(ID_LENGTH)
+        .lowercase()
+        .takeIf { it.length == ID_LENGTH }
+
+    // The password manager entry a key is saved under: one per key, so a second device's
+    // key or a replaced one never overwrites the entry of a key that still opens backups.
+    fun entryName(appName: String, id: String?): String = if (id == null) appName else "$appName ($id)"
 
     fun generate(secureRandom: SecureRandom = SecureRandom()): String {
         val bytes = ByteArray(KEY_LENGTH_BYTES)

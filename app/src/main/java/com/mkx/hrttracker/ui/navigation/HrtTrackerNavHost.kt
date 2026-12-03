@@ -1531,7 +1531,8 @@ fun HrtTrackerNavHost(
                     RoutedTopChromeHazeProvider(navController, backStackEntry) {
                         BackupSettingsScreen(
                             modifier = modifier,
-                            onNavigateBack = { navController.popBackStackSafely() },
+                            // The arrow waits as system Back does while the page holds the lock.
+                            onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
                             onPasskeysClick = {
                                 navController.navigate(
                                     Screen.SettingsBackupKeys.createRoute(Screen.Settings.route)
@@ -1560,7 +1561,7 @@ fun HrtTrackerNavHost(
                     RoutedTopChromeHazeProvider(navController, backStackEntry) {
                         BackupKeysScreen(
                             modifier = modifier,
-                            onNavigateBack = { navController.popBackStackSafely() },
+                            onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
                             onErrorMessage = showErrorMessage,
                             viewModel = hiltViewModel(settingsEntry),
                         )

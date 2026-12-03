@@ -33,6 +33,24 @@ class RecoveryKeyTest {
     }
 
     @Test
+    fun id_is_the_first_six_letters_and_digits_of_the_slot_id_in_lower_case() {
+        assertEquals("3f9a1c", RecoveryKey.id("3f9a1c2b-7d4e-4a10-9c55-0123456789ab"))
+        assertEquals("3f9a1c", RecoveryKey.id("3F9A1C2B-7D4E-4A10-9C55-0123456789AB"))
+        // Another writer's id: separators and other characters don't count.
+        assertEquals("ab12cd", RecoveryKey.id("ab-1_2:cd.ef"))
+        assertEquals("slot00", RecoveryKey.id("slot é 00"))
+        // Too short to name a key.
+        assertNull(RecoveryKey.id("ab-12"))
+        assertNull(RecoveryKey.id(""))
+    }
+
+    @Test
+    fun entry_name_is_the_app_name_with_the_key_id() {
+        assertEquals("Featherline (3f9a1c)", RecoveryKey.entryName("Featherline", "3f9a1c"))
+        assertEquals("Featherline", RecoveryKey.entryName("Featherline", null))
+    }
+
+    @Test
     fun format_groups_symbols_in_fours() {
         assertEquals("K7QM-3XRT-9F2B-HW4D", RecoveryKey.format("K7QM3XRT9F2BHW4D"))
     }

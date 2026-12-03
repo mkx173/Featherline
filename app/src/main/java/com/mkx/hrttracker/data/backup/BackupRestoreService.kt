@@ -12,7 +12,6 @@ import com.mkx.hrttracker.data.local.MedicationGroupItemEntity
 import com.mkx.hrttracker.data.local.MedicationGroupScheduleTimeEntity
 import com.mkx.hrttracker.data.local.MedicationGroupWeeklyDayEntity
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
-import com.mkx.hrttracker.data.local.MedicationLogSummary
 import com.mkx.hrttracker.data.local.MedicineEntity
 import com.mkx.hrttracker.data.local.NoteEntity
 import com.mkx.hrttracker.data.local.TrackedDateEntity
@@ -256,10 +255,6 @@ class BackupRestoreService @Inject constructor(
             plaintext.fill(0)
         }
     }
-
-    /** This device's records, which a restore replaces, for its confirm; null with none. Writes nothing. */
-    suspend fun deviceRecords(): MedicationLogSummary? =
-        databaseHolder.awaitOpen().medicationLogDao().getEntrySummary().takeIf { it.count > 0 }
 
     private fun logRestoreStart(encryptedBytes: ByteArray) {
         diagnosticsLogger.info(

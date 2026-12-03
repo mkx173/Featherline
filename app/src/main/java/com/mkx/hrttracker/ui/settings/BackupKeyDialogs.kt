@@ -165,7 +165,6 @@ import com.mkx.hrttracker.data.backup.KeyringSlot
 import com.mkx.hrttracker.data.backup.PasskeySlots
 import com.mkx.hrttracker.data.backup.RecoveryKey
 import com.mkx.hrttracker.data.backup.SecurityKeyStatus
-import com.mkx.hrttracker.data.local.MedicationLogSummary
 import com.mkx.hrttracker.ui.components.BackupPasswordValidationError
 import com.mkx.hrttracker.ui.components.HazeModalBottomSheet
 import com.mkx.hrttracker.ui.components.HrtSection
@@ -1324,7 +1323,11 @@ internal fun BackupUnlockPage(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 BackupPageTitle(stringResource(R.string.settings_backup_unlock_title))
                 Text(
-                    text = stringResource(R.string.settings_backup_unlock_key_created, keyCreated),
+                    // With the key's id: which entry to pick when the password manager holds several.
+                    text = listOfNotNull(
+                        stringResource(R.string.settings_backup_unlock_key_created, keyCreated),
+                        state.recoveryKeyId?.let { stringResource(R.string.settings_backup_recovery_key_id, it) },
+                    ).joinToString(" · "),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1458,7 +1461,6 @@ internal fun BackupRestorePasswordPage(
     onCancel: () -> Unit,
     isWrongPassword: Boolean = false,
     onPasswordEdited: () -> Unit = {},
-    deviceRecords: MedicationLogSummary? = null,
 ) {
     // Not saveable: a password never goes into the saved-state bundle.
     var password by remember { mutableStateOf("") }
@@ -1487,7 +1489,7 @@ internal fun BackupRestorePasswordPage(
         BackupPageTitle(stringResource(R.string.settings_backup_restore_password_title))
         displayName?.let { BackupFileName(it) }
         Text(
-            text = restoreReplacesMessage(deviceRecords),
+            text = stringResource(R.string.settings_backup_restore_key_message),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -2409,7 +2411,7 @@ internal val RecoveryKeyOutputTransformation = OutputTransformation {
     }
 }
 
-private const val RECOVERY_KEY_CLIP_LABEL = "featherline-recovery-key"
+internal const val RECOVERY_KEY_CLIP_LABEL = "featherline-recovery-key"
 
 // The sensitive extra keeps clipboard previews and keyboard clipboard history
 // from showing the key. Below API 33 the constant doesn't exist; the literal
@@ -2654,7 +2656,7 @@ private fun BackupKeyAddedContent(slot: KeyringSlot, onDone: () -> Unit) {
 }
 
 /**
- * Flow C2: the v4 confirm, saying what the restore replaces ([deviceRecords]).
+ * Flow C2: the v4 confirm, saying that the restore replaces this device's data.
  * Locked while restoring: closing would wipe the bytes and MK the restore is
  * still reading.
  */
@@ -2665,7 +2667,6 @@ internal fun BackupRestoreConfirmSheet(
     isInProgress: Boolean,
     onRestore: () -> Unit,
     onCancel: () -> Unit,
-    deviceRecords: MedicationLogSummary? = null,
 ) {
     BackupConfirmSheet(
         title = stringResource(R.string.settings_backup_restore_confirm_title),
@@ -2684,20 +2685,8 @@ internal fun BackupRestoreConfirmSheet(
         } else {
             displayName?.let { BackupFileName(it) }
         }
-        BackupSheetLine(restoreReplacesMessage(deviceRecords))
+        BackupSheetLine(stringResource(R.string.settings_backup_restore_key_message))
     }
-}
-
-/** What a restore replaces: this device's records and the newest one's date, when it has any. */
-@Composable
-internal fun restoreReplacesMessage(records: MedicationLogSummary?): String {
-    val newest = records?.newestAtEpochMillis ?: return stringResource(R.string.settings_backup_restore_key_message)
-    return pluralStringResource(
-        R.plurals.settings_backup_restore_records_message,
-        records.count,
-        records.count,
-        backupKeyDateLabel(newest),
-    )
 }
 
 /**
@@ -2792,7 +2781,13 @@ internal fun BackupSecurityKeySheet(
     onCancel: () -> Unit,
     added: KeyringSlot? = null,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // The check is a result already in hand, held for a moment: closing the sheet under it
+    // would cancel the unlock or Keep it reports. The live status only, not the kept one below.
+    val locked by rememberUpdatedState(status == SecurityKeyStatus.DONE && added == null)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden || !locked },
+    )
     // The status is cleared a moment before the sheet closes (discovery stops,
     // the keyring is written): the last one stays meanwhile, so the check mark
     // doesn't fall back to "Waiting for your key…". Each PIN step starts over.
@@ -2800,7 +2795,7 @@ internal fun BackupSecurityKeySheet(
     if (status != null) lastStatus[0] = status
     @Suppress("NAME_SHADOWING")
     val status = status ?: lastStatus[0]
-    BackupSheet(sheetState = sheetState, onDismiss = onCancel) {
+    BackupSheet(sheetState = sheetState, onDismiss = { if (!locked) onCancel() }) {
         // Not saveable: a PIN never goes into the saved-state bundle.
         // Cleared each time the PIN step comes back (a wrong PIN).
         var pin by remember(prompt.needsPin) { mutableStateOf("") }
@@ -3303,21 +3298,6 @@ private fun BackupRestorePasswordPagePreview() {
             minimumPasswordLength = 6,
             onRestore = {},
             onCancel = {},
-        )
-    }
-}
-
-@Preview(name = "Restore confirm (C2) · records", showBackground = true, widthDp = 390)
-@Composable
-private fun BackupRestoreConfirmSheetRecordsPreview() {
-    HrtTrackerTheme(dynamicColor = false) {
-        BackupRestoreConfirmSheet(
-            displayName = PREVIEW_FILE_NAME,
-            state = BackupRestoreKeyUiState(isUnlocked = true, canAdopt = true),
-            isInProgress = false,
-            onRestore = {},
-            onCancel = {},
-            deviceRecords = MedicationLogSummary(count = 214, newestAtEpochMillis = 0L),
         )
     }
 }

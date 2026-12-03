@@ -53,7 +53,8 @@ class BackupKeyStoreTest {
         val keyState = store.keyState
         assertNull(keyState.value)
         testScheduler.runCurrent()
-        assertEquals(BackupKeyState.Key(recoveryCreatedAt = CREATED_AT), keyState.value)
+        val keyId = checkNotNull(keyringCrypto.decode(keyringJson).recoveryKeyId)
+        assertEquals(BackupKeyState.Key(recoveryCreatedAt = CREATED_AT, recoveryKeyId = keyId), keyState.value)
         assertArrayEquals(mk, store.masterKey())
         assertEquals(RECOVERY_KEY, store.recoveryKey())
         assertEquals(keyringJson, store.keyringJson())

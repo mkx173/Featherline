@@ -35,6 +35,9 @@ import javax.inject.Singleton
 class PasskeyProviderUnavailableException(cause: Throwable?) :
     IOException("No passkey provider is available.", cause)
 
+/** A sign-in found none of the passkeys asked for on this phone, whether or not it has a provider. */
+class PasskeyNotFoundException(cause: Throwable) : IOException("No passkey here matches.", cause)
+
 /** The user closed the Credential Manager sheet. */
 class PasskeyCancelledException(cause: Throwable) : IOException("Passkey request cancelled.", cause)
 
@@ -193,8 +196,11 @@ class PasskeySlots @Inject constructor(
         for ((salt, group) in passkeySlots.groupBy { requireNotNull(it.prfSalt) }) {
             val (credentialId, prfOutput) = try {
                 assert(activity, group.map { requireNotNull(it.credentialId) }, Base64.getDecoder().decode(salt))
-            } catch (error: PasskeyProviderUnavailableException) {
+            } catch (error: PasskeyNotFoundException) {
                 // None of this group's passkeys is on the phone; try the next salt.
+                lastError = error
+                continue
+            } catch (error: PasskeyProviderUnavailableException) {
                 lastError = error
                 continue
             }
@@ -293,7 +299,7 @@ class PasskeySlots @Inject constructor(
             )
             throw when (error) {
                 is GetCredentialCancellationException -> PasskeyCancelledException(error)
-                is NoCredentialException,
+                is NoCredentialException -> PasskeyNotFoundException(error)
                 is GetCredentialProviderConfigurationException -> PasskeyProviderUnavailableException(error)
                 else -> IOException("Passkey assertion failed.", error)
             }

@@ -48,6 +48,14 @@ class CryptoVectorsV4Test {
     }
 
     @Test
+    fun the_recovery_key_is_named_by_its_slot_id() {
+        val keyring = keyringCrypto.decode(keyringJson)
+
+        assertEquals(string("recoveryKeyId"), keyring.recoveryKeyId)
+        assertEquals(string("passwordManagerEntry"), RecoveryKey.entryName("Featherline", keyring.recoveryKeyId))
+    }
+
+    @Test
     fun the_passkey_slot_opens_with_its_prf_output() {
         val passkey = section("passkey")
         val slot = keyringCrypto.decode(keyringJson).slots.single { it.id == passkey["slotId"] }

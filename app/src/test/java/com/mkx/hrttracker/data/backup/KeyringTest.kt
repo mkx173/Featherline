@@ -26,6 +26,16 @@ class KeyringTest {
     }
 
     @Test
+    fun new_keyring_gives_the_recovery_slot_the_id_the_setup_chose() {
+        val slotId = keyringCrypto.freshSlotId()
+
+        val keyring = keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 0L, recoverySlotId = slotId)
+
+        assertEquals(slotId, keyring.slots.single().id)
+        assertEquals(RecoveryKey.id(slotId), keyring.recoveryKeyId)
+    }
+
+    @Test
     fun recovery_slot_is_a_v3_password_container() {
         val keyring = keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 0L)
         val wrapped = Base64.getDecoder().decode(keyring.slots.single().wrapped)
@@ -134,6 +144,8 @@ class KeyringTest {
             passkeyJson.replace("\"wrapped\":\"${passkey.wrapped}\"", "\"wrapped\":{\"v\":2}"),
             // One that parses but can't unwrap MK.
             passkeyJson.replace("\"nonce\":\"${passkey.nonce}\"", "\"nonce\":\"AAAA\""),
+            // A credential id that isn't base64url: unlock decodes every id in its group.
+            passkeyJson.replace("\"credentialId\":\"Y3JlZA\"", "\"credentialId\":\"Y3+/ZA\""),
         ).forEach { slot ->
             val json = good.dropLast(2) + ",$slot]}"
 

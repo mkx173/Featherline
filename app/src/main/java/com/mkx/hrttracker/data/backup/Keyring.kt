@@ -58,6 +58,10 @@ data class KeyringSlot(
 @JsonClass(generateAdapter = true)
 internal data class KeyringSlotMeta(val aaguid: String? = null)
 
+/** [RecoveryKey.id] of the keyring's recovery key: from the first recovery slot, the one that key opens. */
+val Keyring.recoveryKeyId: String?
+    get() = slots.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_RECOVERY }?.let { RecoveryKey.id(it.id) }
+
 // The recovery slot's GCM tag failed: the key was typed wrong, not a corrupt file.
 class WrongRecoveryKeyException(cause: Throwable) :
     IOException("The recovery key does not unlock this keyring.", cause)
@@ -91,11 +95,15 @@ class KeyringCrypto internal constructor(
         keyring.mkCheck.toByteArray(Charsets.UTF_8),
     )
 
+    /** An id for a slot not made yet: the setup names its recovery key ([RecoveryKey.id]) before the keyring exists. */
+    fun freshSlotId(): String = newSlotId()
+
     // [recoveryKey] is the canonical form from [RecoveryKey.parse] or [RecoveryKey.generate].
     fun newKeyring(
         mk: ByteArray,
         recoveryKey: String,
         now: Long,
+        recoverySlotId: String = newSlotId(),
     ): Keyring {
         val recoveryKeyChars = recoveryKey.toCharArray()
         val wrapped = try {
@@ -111,7 +119,7 @@ class KeyringCrypto internal constructor(
             slots = listOf(
                 KeyringSlot(
                     type = SLOT_TYPE_RECOVERY,
-                    id = newSlotId(),
+                    id = recoverySlotId,
                     createdAt = now,
                     wrapped = Base64.getEncoder().encodeToString(wrapped),
                 )
@@ -377,7 +385,8 @@ class KeyringCrypto internal constructor(
 
     // Readers skip slots they can't use and writers keep them (docs/backup-format.md):
     // null for a slot without an id, createdAt or string wrapped, or a passkey or
-    // security-key slot whose fields can't unwrap MK. Unknown types pass: every
+    // security-key slot whose fields can't unwrap MK (a credential id that isn't
+    // base64url among them: unlock decodes every id in the slot's group). Unknown types pass: every
     // reader picks slots by type, so they are never tried.
     private fun readableSlot(json: String): KeyringSlot? {
         val slot = runCatching { slotAdapter.fromJson(json) }.getOrNull() ?: return null
@@ -385,7 +394,7 @@ class KeyringCrypto internal constructor(
         return slot.takeIf {
             runCatching {
                 val decoder = Base64.getDecoder()
-                requireNotNull(slot.credentialId)
+                Base64.getUrlDecoder().decode(requireNotNull(slot.credentialId).trimEnd('='))
                 decoder.decode(requireNotNull(if (slot.type == SLOT_TYPE_PASSKEY) slot.prfSalt else slot.hmacSalt))
                 require(decoder.decode(requireNotNull(slot.nonce)).size == GCM_NONCE_LENGTH_BYTES)
                 require(decoder.decode(slot.wrapped).size == MK_LENGTH_BYTES + GCM_TAG_LENGTH_BITS / Byte.SIZE_BITS)

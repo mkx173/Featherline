@@ -64,8 +64,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -176,6 +178,15 @@ fun BackupSettingsScreen(
             encryptionKey.passkeyVerify?.isSetup == true
     val isBackupActionBlocked = isBackupExportInProgress || isBackupRestoreInProgress ||
             isBackupFlowPending || uiState.isExternalImportInProgress
+    // Work that runs with no window over the page: a backup being prepared or written, a picked
+    // file being read, a restore under its confirm sheet, the key kept after one. Back, the top
+    // bar's arrow and deep links wait for it, as they do under the flow's full-screen pages.
+    // Only flags a finally block clears: the open folder picker and the device credential
+    // prompt end on a system callback, and a lock one of those never released would shut
+    // Back for good.
+    NavigationLockEffect(
+        active = isBackupExportInProgress || isBackupRestoreInProgress || uiState.isExternalImportInProgress,
+    )
     val backupRestoreUnableMessage = stringResource(R.string.settings_backup_restore_unable)
     val externalImportFailedMessage = stringResource(R.string.external_import_failed)
 
@@ -202,6 +213,10 @@ fun BackupSettingsScreen(
             viewModel.consumeExternalImportEvent()
         }
     }
+    LifecycleStartEffect(viewModel) {
+        viewModel.onPageStart()
+        onStopOrDispose { }
+    }
     BackupKeyToastEffect(encryptionKey.toastRes, viewModel::consumeEncryptionKeyToast)
     val keyMessageRes = encryptionKey.messageRes
     LaunchedEffect(keyMessageRes) {
@@ -218,6 +233,13 @@ fun BackupSettingsScreen(
     val keyCreatedLabel = (backupKeyState as? BackupKeyState.Key)?.recoveryCreatedAt?.let { createdAt ->
         stringResource(R.string.settings_backup_recovery_key_created, backupKeyDateLabel(createdAt))
     }
+    // The Recovery key page adds the key's id: the name its password manager entry carries.
+    val keyPageLabel = listOfNotNull(
+        keyCreatedLabel,
+        (backupKeyState as? BackupKeyState.Key)?.recoveryKeyId?.let {
+            stringResource(R.string.settings_backup_recovery_key_id, it)
+        },
+    ).joinToString(" · ").ifEmpty { null }
     val passkeyCount = (backupKeyState as? BackupKeyState.Key)?.passkeySlots?.size ?: 0
     val securityKeyCount = (backupKeyState as? BackupKeyState.Key)?.securityKeySlots?.size ?: 0
     val passkeysLabel = listOfNotNull(
@@ -465,7 +487,7 @@ fun BackupSettingsScreen(
     encryptionKey.shownRecoveryKey?.let { recoveryKey ->
         BackupRecoveryKeyPage(
             recoveryKey = recoveryKey,
-            createdLabel = keyCreatedLabel,
+            createdLabel = keyPageLabel,
             onDone = viewModel::dismissShownRecoveryKey,
             isSavedToPasswordManager = encryptionKey.isShownRecoveryKeySaved,
             isSaveToPasswordManagerEnabled = uiState.isPasswordManagerOffered,
@@ -499,7 +521,6 @@ fun BackupSettingsScreen(
                 onRestore = viewModel::requestBackupRestore,
                 isWrongPassword = restoreRequest.isWrongPassword,
                 onPasswordEdited = viewModel::onRestorePasswordEdited,
-                deviceRecords = uiState.restoreDeviceRecords,
             )
             return@let
         }
@@ -511,7 +532,6 @@ fun BackupSettingsScreen(
                     isInProgress = isBackupRestoreInProgress,
                     onRestore = { viewModel.requestBackupRestore() },
                     onCancel = viewModel::dismissRestoreConfirm,
-                    deviceRecords = uiState.restoreDeviceRecords,
                 )
             }
         }

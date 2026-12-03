@@ -33,6 +33,7 @@ import com.mkx.hrttracker.data.backup.KeyringSlot
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
@@ -60,6 +61,9 @@ fun BackupKeysScreen(
     val encryptionKey = uiState.encryptionKey
     val securityKeyStatus by viewModel.securityKeyStatus.collectAsStateWithLifecycle()
 
+    // A passkey being added or a slot being removed has no window over the page: Back, the
+    // arrow and deep links wait for it.
+    NavigationLockEffect(active = encryptionKey.isPasskeyInProgress)
     val messageRes = encryptionKey.messageRes
     LaunchedEffect(messageRes) {
         messageRes ?: return@LaunchedEffect
