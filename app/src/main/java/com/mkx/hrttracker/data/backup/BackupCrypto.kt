@@ -308,7 +308,7 @@ class BackupCrypto internal constructor(
         uncompressedLengthBytes: Long,
     ): ByteArray {
         return ByteBuffer.allocate(FIXED_HEADER_LENGTH_V3 + salt.size + nonce.size)
-            .put(MAGIC_BYTES)
+            .put(LEGACY_MAGIC_BYTES)
             .put(CURRENT_BACKUP_CONTAINER_VERSION.toByte())
             .put(KDF_ARGON2_ID.toByte())
             .put(CIPHER_AES_256_GCM.toByte())
@@ -353,12 +353,10 @@ class BackupCrypto internal constructor(
             "Backup file is too small to be valid."
         }
 
-        val buffer = ByteBuffer.wrap(encryptedBytes)
-        val actualMagic = ByteArray(MAGIC_BYTES.size)
-        buffer.get(actualMagic)
-        require(actualMagic.contentEquals(MAGIC_BYTES)) {
+        require(hasMagic(encryptedBytes)) {
             "Backup file does not have a supported header."
         }
+        val buffer = ByteBuffer.wrap(encryptedBytes, MAGIC_BYTES.size, encryptedBytes.size - MAGIC_BYTES.size)
 
         val backupVersion = buffer.get().toInt() and BYTE_MASK
         val fixedHeaderLength = when (backupVersion) {
@@ -616,7 +614,18 @@ class BackupCrypto internal constructor(
             parallelism = 1,
             hashLengthBytes = AES_KEY_LENGTH_BYTES,
         )
-        internal val MAGIC_BYTES: ByteArray = "HRTBKP1".encodeToByteArray()
+        // What a v4 file starts with. A synced folder shows file names on any
+        // computer it reaches, so neither the magic nor the extension says HRT.
+        internal val MAGIC_BYTES: ByteArray = "FLNBKP4".encodeToByteArray()
+        // v1.4.2's v2/v3 files, and v4 files from builds before FLNBKP4: still
+        // read. Still written for the v3 envelope a recovery slot wraps MK in,
+        // which is never a file of its own.
+        internal val LEGACY_MAGIC_BYTES: ByteArray = "HRTBKP1".encodeToByteArray()
+
+        /** Whether [bytes] start with either magic; both are 7 bytes, so the layout after them is one. */
+        internal fun hasMagic(bytes: ByteArray): Boolean = listOf(MAGIC_BYTES, LEGACY_MAGIC_BYTES).any { magic ->
+            bytes.size >= magic.size && bytes.copyOf(magic.size).contentEquals(magic)
+        }
 
         private const val LEGACY_UNCOMPRESSED_BACKUP_CONTAINER_VERSION = 2
         private const val KDF_NONE = 0

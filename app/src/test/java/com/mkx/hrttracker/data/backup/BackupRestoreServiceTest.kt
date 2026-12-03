@@ -94,6 +94,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -506,6 +507,18 @@ class BackupRestoreServiceTest {
             "rejected as incompatible, not ${result.exceptionOrNull()}",
             result.exceptionOrNull() is IncompatibleBackupFileException,
         )
+    }
+
+    @Test
+    fun loadEncryptedBackupBytes_takesEitherMagic() = runTest {
+        // FLNBKP4 from this version, HRTBKP1 from v1.4.2 and earlier v4 builds; the name isn't read.
+        listOf("FLNBKP4", "HRTBKP1").forEach { magic ->
+            val fileUri: Uri = mockk(relaxed = true)
+            val bytes = magic.toByteArray() + byteArrayOf(4, 0, 1)
+            every { contentResolver.openInputStream(fileUri) } returns ByteArrayInputStream(bytes)
+
+            assertArrayEquals(bytes, service.loadEncryptedBackupBytes(fileUri))
+        }
     }
 
     @Test

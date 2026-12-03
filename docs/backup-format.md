@@ -31,6 +31,25 @@ The envelope reader still accepts v3 files, and a legacy v2 envelope:
 v3's framing without the compression byte or uncompressed-length
 field, payload stored as-is. Exports only emit version `4`.
 
+## Magic and file name
+
+Every envelope starts with a 7-byte ASCII magic. A v4 file is written
+with `FLNBKP4` and named `featherline-backup-<yyyy-MM-dd_HH-mm-ss>.flbackup`
+([`MAGIC_BYTES`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt),
+[`BACKUP_FILE_EXTENSION`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupExportService.kt)).
+v1.4.2 named its files `.hrtbackup` and started them with `HRTBKP1`,
+as did the first v4 builds (`LEGACY_MAGIC_BYTES`,
+`LEGACY_BACKUP_FILE_EXTENSION`). Readers accept both magics with any
+envelope version, and both names: restore never looks at the name or
+type at all (the picker offers every file) and goes by the magic. Both
+magics are 7 bytes, so everything after them is at the same offset.
+A synced folder shows file names on every computer it reaches, so new
+files name neither the app's old name nor what it tracks.
+
+The v3 envelope keeps `HRTBKP1` when written: it is v1.4.2's format,
+and the one a keyring's recovery slot wraps MK in, which is never a
+file of its own.
+
 ## v3 envelope structure
 
 One contiguous byte sequence: a 65-byte header followed by AES-GCM
@@ -79,7 +98,7 @@ and parsed by
 ```text
 offset  size  field
 ------  ----  -----------------------------------------------
-   0      7   magic               "HRTBKP1" (ASCII)
+   0      7   magic               "FLNBKP4" (ASCII); "HRTBKP1" read too
    7      1   envelope version    4
    8      1   kdf identifier      0  (none)
    9      1   cipher identifier   1  (AES-256-GCM)

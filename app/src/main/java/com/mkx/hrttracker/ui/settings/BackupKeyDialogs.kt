@@ -3041,7 +3041,7 @@ internal fun Modifier.backupRowDimmed(dimmed: Boolean): Modifier = if (dimmed) a
 // ---------------------------------------------------------------------------
 
 private const val PREVIEW_RECOVERY_KEY = "K7QM3XRT9F2BHW4D"
-private const val PREVIEW_FILE_NAME = "featherline-backup-2026-10-12_23-31-04.hrtbackup"
+private const val PREVIEW_FILE_NAME = "featherline-backup-2026-10-12_23-31-04.flbackup"
 private const val PREVIEW_DATE_LABEL = "12 Oct 2026"
 
 internal fun previewKeyringSlot(type: String, id: String = type): KeyringSlot = KeyringSlot(

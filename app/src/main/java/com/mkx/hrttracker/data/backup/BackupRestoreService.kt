@@ -149,9 +149,7 @@ class BackupRestoreService @Inject constructor(
                 error,
             )
             // It says it is a backup, but its header doesn't hold together: damaged, not another file.
-            val hasMagic = encryptedBytes.size >= BackupCrypto.MAGIC_BYTES.size &&
-                    encryptedBytes.copyOf(BackupCrypto.MAGIC_BYTES.size).contentEquals(BackupCrypto.MAGIC_BYTES)
-            if (hasMagic) throw DamagedBackupFileException(error)
+            if (BackupCrypto.hasMagic(encryptedBytes)) throw DamagedBackupFileException(error)
             throw IncompatibleBackupFileException(
                 message = error.message ?: "Selected file is not a compatible backup.",
                 cause = error,
@@ -528,7 +526,8 @@ class BackupRestoreService @Inject constructor(
                     readBoundedBytes(
                         inputStream = inputStream,
                         maxBytes = MAX_ENCRYPTED_BACKUP_BYTES,
-                        requiredPrefix = BackupCrypto.MAGIC_BYTES,
+                        acceptsPrefix = BackupCrypto::hasMagic,
+                        prefixLength = BackupCrypto.MAGIC_BYTES.size,
                     )
                 }
                 ?: throw IOException("Unable to open the selected backup file.")
@@ -554,8 +553,8 @@ class BackupRestoreService @Inject constructor(
 /**
  * Reads [inputStream] fully but rejects input larger than [maxBytes] without
  * first buffering the whole stream, so an oversized selection cannot exhaust
- * memory before the size limit applies. Input that doesn't start with
- * [requiredPrefix] is rejected after reading only that many bytes, so a file of
+ * memory before the size limit applies. Input whose first [prefixLength] bytes
+ * [acceptsPrefix] refuses is rejected after reading only those, so a file of
  * another kind isn't buffered at all.
  *
  * Throws [IncompatibleBackupFileException] for input that isn't a backup, and a
@@ -564,16 +563,17 @@ class BackupRestoreService @Inject constructor(
 internal fun readBoundedBytes(
     inputStream: InputStream,
     maxBytes: Long,
-    requiredPrefix: ByteArray = ByteArray(0),
+    acceptsPrefix: (ByteArray) -> Boolean = { true },
+    prefixLength: Int = 0,
 ): ByteArray {
-    val prefix = ByteArray(requiredPrefix.size)
-    var prefixLength = 0
-    while (prefixLength < prefix.size) {
-        val bytesRead = inputStream.read(prefix, prefixLength, prefix.size - prefixLength)
+    val prefix = ByteArray(prefixLength)
+    var prefixRead = 0
+    while (prefixRead < prefix.size) {
+        val bytesRead = inputStream.read(prefix, prefixRead, prefix.size - prefixRead)
         if (bytesRead == -1) break
-        prefixLength += bytesRead
+        prefixRead += bytesRead
     }
-    if (!prefix.contentEquals(requiredPrefix)) {
+    if (!acceptsPrefix(prefix.copyOf(prefixRead))) {
         throw IncompatibleBackupFileException("Selected file is not a backup.")
     }
     val buffer = ByteArrayOutputStream()

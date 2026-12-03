@@ -634,9 +634,14 @@ class BackupExportService @Inject constructor(
             zoneId: ZoneId = ZoneId.systemDefault(),
         ): String {
             val timestamp = backupFileNameTimestampFormatter().format(exportedAt.atZone(zoneId))
-            return "featherline-backup-$timestamp.hrtbackup"
+            return "featherline-backup-$timestamp$BACKUP_FILE_EXTENSION"
         }
 
+        // What new files are named with. Restore checks neither name nor type (the
+        // picker offers */* and the magic decides), so v1.4.2's ".hrtbackup"
+        // files open as they always did.
+        internal const val BACKUP_FILE_EXTENSION = ".flbackup"
+        internal const val LEGACY_BACKUP_FILE_EXTENSION = ".hrtbackup"
         private const val BACKUP_MIME_TYPE = "application/octet-stream"
         private const val PREPARED_BACKUP_FILE_PREFIX = "prepared-backup-"
         private const val PREPARED_BACKUP_FILE_SUFFIX = ".tmp"
