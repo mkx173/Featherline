@@ -95,6 +95,13 @@ class BackupExportService @Inject constructor(
         }
     }
 
+    /** Deletes an export whose save was cancelled while it was still being written. */
+    suspend fun deletePlainExport(fileUri: Uri) {
+        withContext(Dispatchers.IO + NonCancellable) {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, fileUri) }
+        }
+    }
+
     // Where the save dialog put it: the path in the document id, or the Downloads root's title.
     private fun exportFolderName(fileUri: Uri): String? = runCatching {
         val documentId = DocumentsContract.getDocumentId(fileUri)

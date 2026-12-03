@@ -58,8 +58,8 @@ import com.mkx.hrttracker.data.backup.StoredBackup
 import com.mkx.hrttracker.data.backup.ValidatedBackupSnapshot
 import com.mkx.hrttracker.data.backup.WrongRecoveryKeyException
 import com.mkx.hrttracker.data.backup.isInternalStorageTree
-import com.mkx.hrttracker.data.backup.recoveryKeyId
 import com.mkx.hrttracker.data.backup.plainExportFileName
+import com.mkx.hrttracker.data.backup.recoveryKeyId
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportService
@@ -1229,14 +1229,21 @@ class BackupSettingsViewModel @Inject constructor(
     fun onExportJsonFileChosen(fileUri: Uri?) {
         if (fileUri == null || jsonExport.value == JsonExportStep.WRITING) return
         jsonExport.value = JsonExportStep.WRITING
-        viewModelScope.launch {
+        slowIoJob = viewModelScope.launch {
             val event = try {
-                BackupExportEvent.JsonSaved(backupExportService.writePlainExport(fileUri))
+                slowIo.value = BackupSlowIo.EXPORTING_DATA
+                // Given up: the write ends on its own time, and its file goes then.
+                BackupExportEvent.JsonSaved(
+                    abandonableIo(appScope, onAbandoned = { backupExportService.deletePlainExport(fileUri) }) {
+                        backupExportService.writePlainExport(fileUri)
+                    }
+                )
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 BackupExportEvent.JsonFailure
             } finally {
+                slowIo.value = null
                 jsonExport.value = null
             }
             exportEvents.tryEmit(event)
@@ -2099,7 +2106,9 @@ class BackupSettingsViewModel @Inject constructor(
         // ponytail: the file is read once to tell which it is and again by the import; it is
         // capped at 32 MiB and read straight after the picker. Pass the text on if that shows.
         val isFeatherline = try {
-            withContext(Dispatchers.IO) { isFeatherlineSnapshot(readExternalImportText(fileUri)) }
+            abandonableIo(appScope) {
+                withContext(Dispatchers.IO) { isFeatherlineSnapshot(readExternalImportText(fileUri)) }
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -2147,9 +2156,11 @@ class BackupSettingsViewModel @Inject constructor(
      */
     suspend fun loadFeatherlineImport(fileUri: Uri, displayName: String?) {
         try {
-            val snapshot = withContext(Dispatchers.IO) {
-                val json = readExternalImportText(fileUri)
-                backupRestoreService.validateSnapshotJson(json)
+            val snapshot = abandonableIo(appScope) {
+                withContext(Dispatchers.IO) {
+                    val json = readExternalImportText(fileUri)
+                    backupRestoreService.validateSnapshotJson(json)
+                }
             }
             pendingFeatherlineImport.value = PendingFeatherlineImport(displayName, snapshot)
         } catch (error: CancellationException) {
@@ -2677,7 +2688,7 @@ class PendingFeatherlineImport internal constructor(
 enum class JsonExportStep { CONFIRM, WRITING }
 
 // What the slow read or write's sheet says it is doing.
-enum class BackupSlowIo { SAVING_BACKUP, OPENING_BACKUP, READING_IMPORT }
+enum class BackupSlowIo { SAVING_BACKUP, OPENING_BACKUP, READING_IMPORT, EXPORTING_DATA }
 
 // "Backup restored"'s switch: Use the same recovery key on this device.
 data class RestoredUiState(val adopt: Boolean = true)

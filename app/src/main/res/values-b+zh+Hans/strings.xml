@@ -716,6 +716,7 @@
     <string name="settings_backup_export_json_confirm">导出</string>
     <string name="settings_backup_export_json_done">已导出数据</string>
     <string name="settings_backup_export_json_failed">无法导出数据</string>
+    <string name="settings_backup_export_json_saving">正在导出数据……</string>
     <string name="settings_backup_set_up_title">设置加密备份</string>
     <string name="settings_backup_set_up_detail">首次备份前需要设置一次</string>
     <string name="settings_backup_set_up">开始设置</string>

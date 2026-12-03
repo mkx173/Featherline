@@ -3040,6 +3040,7 @@ internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit, onClo
         BackupSlowIo.SAVING_BACKUP -> R.drawable.ic_file_export to R.string.settings_backup_saving
         BackupSlowIo.OPENING_BACKUP -> R.drawable.ic_settings_backup_restore to R.string.settings_backup_opening
         BackupSlowIo.READING_IMPORT -> R.drawable.ic_file_download to R.string.external_import_reading
+        BackupSlowIo.EXPORTING_DATA -> R.drawable.ic_data_object to R.string.settings_backup_export_json_saving
     }
     // ponytail: Back, a tap outside and a drag still give the work up once the sheet has
     // slid away. confirmValueChange would come sooner, but a drag calls it halfway down too,

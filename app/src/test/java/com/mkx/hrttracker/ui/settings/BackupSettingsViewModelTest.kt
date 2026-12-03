@@ -438,123 +438,6 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun backupToFile_aSlowSaveCancelled_freesThePageAtOnce_andItsFileGoesWhenItLands() = runTest {
-        val viewModel = createViewModel()
-        advanceUntilIdle()
-        val directoryUri: Uri = mockk()
-        val written = CompletableDeferred<Unit>()
-        val exported = BackupExportedFile(displayName = preparedBackupExport.displayName, uri = mockk(), folderName = "Drive")
-        stubStoredKey()
-        stubPrepare()
-        coEvery { backupExportService.exportPreparedBackup(directoryUri, preparedBackupExport) } coAnswers {
-            written.await()
-            exported
-        }
-        coEvery { backupExportService.deleteExportedBackup(exported) } just Runs
-        viewModel.onBackupToFileClick()
-        advanceUntilIdle()
-        viewModel.consumeBackupExportEvent()
-
-        viewModel.onBackupDirectoryChosen(directoryUri)
-        advanceUntilIdle()
-        // The write is stuck in its folder: the page says what it is doing.
-        assertEquals(BackupSlowIo.SAVING_BACKUP, viewModel.uiState.value.slowIo)
-        assertTrue(viewModel.uiState.value.isBackupExportInProgress)
-
-        viewModel.cancelSlowIo()
-        advanceUntilIdle()
-        assertNull(viewModel.uiState.value.slowIo)
-        assertFalse(viewModel.uiState.value.isBackupExportInProgress)
-        assertNull(viewModel.uiState.value.pendingPreparedBackupExport)
-        coVerify(exactly = 0) { backupExportService.deleteExportedBackup(any()) }
-
-        // The write ends on its own time: its file is deleted and nothing is said.
-        written.complete(Unit)
-        advanceUntilIdle()
-        coVerify(exactly = 1) { backupExportService.deleteExportedBackup(exported) }
-        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
-    }
-
-    @Test
-    fun restoreFile_readAndChecked_opensItsDialog_andAFailedReadSaysSo() = runTest {
-        val viewModel = createViewModel()
-        advanceUntilIdle()
-        val uri: Uri = mockk()
-        val bytes = byteArrayOf(1, 2, 3)
-        coEvery { backupRestoreService.documentDisplayName(uri) } returns "old.hrtbackup"
-        coEvery { backupRestoreService.loadEncryptedBackupBytes(uri) } returns bytes
-        coEvery { backupRestoreService.validateBackupBytes(bytes) } just Runs
-
-        viewModel.openRestoreFile(uri)
-        advanceUntilIdle()
-
-        val pending = checkNotNull(viewModel.uiState.value.pendingRestoreRequest)
-        assertEquals("old.hrtbackup", pending.displayName)
-        assertSame(bytes, pending.encryptedBytes)
-        assertNull(viewModel.uiState.value.slowIo)
-        assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
-        viewModel.clearPendingRestoreRequest()
-
-        val failure = IncompatibleBackupFileException("not a backup")
-        coEvery { backupRestoreService.loadEncryptedBackupBytes(uri) } throws failure
-        viewModel.openRestoreFile(uri)
-        advanceUntilIdle()
-
-        assertNull(viewModel.uiState.value.pendingRestoreRequest)
-        assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
-        assertEquals(listOf(BackupRestoreEvent.Failure(failure)), viewModel.backupRestoreEvents.replayCache)
-    }
-
-    @Test
-    fun restoreFile_aSlowReadCancelled_opensNothing_andItsBytesAreZeroedWhenTheyArrive() = runTest {
-        val viewModel = createViewModel()
-        advanceUntilIdle()
-        val uri: Uri = mockk()
-        val bytes = byteArrayOf(1, 2, 3)
-        val read = CompletableDeferred<Unit>()
-        coEvery { backupRestoreService.documentDisplayName(uri) } returns "old.hrtbackup"
-        coEvery { backupRestoreService.loadEncryptedBackupBytes(uri) } coAnswers {
-            read.await()
-            bytes
-        }
-        coEvery { backupRestoreService.validateBackupBytes(bytes) } just Runs
-
-        viewModel.openRestoreFile(uri)
-        advanceUntilIdle()
-        assertEquals(BackupSlowIo.OPENING_BACKUP, viewModel.uiState.value.slowIo)
-        assertTrue(viewModel.uiState.value.isBackupRestoreInProgress)
-
-        viewModel.cancelSlowIo()
-        advanceUntilIdle()
-        assertNull(viewModel.uiState.value.slowIo)
-        assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
-
-        read.complete(Unit)
-        advanceUntilIdle()
-        assertNull(viewModel.uiState.value.pendingRestoreRequest)
-        assertArrayEquals(ByteArray(3), bytes)
-        assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
-    }
-
-    @Test
-    fun importFile_read_opensItsReviewAndFreesThePage() = runTest {
-        val viewModel = createViewModel()
-        advanceUntilIdle()
-        val uri: Uri = mockk()
-        val json = """{"events":[]}"""
-        val preview = sampleExternalImportPreview()
-        every { contentResolver.openInputStream(uri) } returns ByteArrayInputStream(json.toByteArray())
-        coEvery { externalImportService.buildPreview(json, any()) } returns preview
-
-        viewModel.openExternalImportFile(uri)
-        // The read runs on Dispatchers.IO: wait for what it leaves.
-        val state = viewModel.uiState.first { it.pendingExternalImportPreview != null && !it.isExternalImportInProgress }
-
-        assertSame(preview, state.pendingExternalImportPreview)
-        assertNull(state.slowIo)
-    }
-
-    @Test
     fun featherlineImport_aCheckedFileWaitsForItsConfirm_thenReplacesAsARestore() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
@@ -680,6 +563,124 @@ class BackupSettingsViewModelTest {
         assertEquals(ImportFailure.NEWER_VERSION, importFailureOf(failure.error))
         assertNull(viewModel.uiState.value.pendingFeatherlineImport)
         coVerify(exactly = 0) { externalImportService.buildPreview(any(), any()) }
+    }
+
+    @Test
+    fun backupToFile_aSlowSaveCancelled_freesThePageAtOnce_andItsFileGoesWhenItLands() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val directoryUri: Uri = mockk()
+        val written = CompletableDeferred<Unit>()
+        val exported = BackupExportedFile(displayName = preparedBackupExport.displayName, uri = mockk(), folderName = "Drive")
+        stubStoredKey()
+        stubPrepare()
+        coEvery { backupExportService.exportPreparedBackup(directoryUri, preparedBackupExport) } coAnswers {
+            written.await()
+            exported
+        }
+        coEvery { backupExportService.deleteExportedBackup(exported) } just Runs
+        viewModel.onBackupToFileClick()
+        advanceUntilIdle()
+        viewModel.consumeBackupExportEvent()
+
+        viewModel.onBackupDirectoryChosen(directoryUri)
+        advanceUntilIdle()
+        // The write is stuck in its folder: the page says what it is doing.
+        assertEquals(BackupSlowIo.SAVING_BACKUP, viewModel.uiState.value.slowIo)
+        assertTrue(viewModel.uiState.value.isBackupExportInProgress)
+
+        viewModel.cancelSlowIo()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.slowIo)
+        assertFalse(viewModel.uiState.value.isBackupExportInProgress)
+        assertNull(viewModel.uiState.value.pendingPreparedBackupExport)
+        coVerify(exactly = 0) { backupExportService.deleteExportedBackup(any()) }
+
+        // The write ends on its own time: its file is deleted and nothing is said.
+        written.complete(Unit)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { backupExportService.deleteExportedBackup(exported) }
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
+    }
+
+    @Test
+    fun restoreFile_readAndChecked_opensItsDialog_andAFailedReadSaysSo() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val bytes = byteArrayOf(1, 2, 3)
+        coEvery { backupRestoreService.documentDisplayName(uri) } returns "old.hrtbackup"
+        coEvery { backupRestoreService.loadEncryptedBackupBytes(uri) } returns bytes
+        coEvery { backupRestoreService.validateBackupBytes(bytes) } just Runs
+
+        viewModel.openRestoreFile(uri)
+        advanceUntilIdle()
+
+        val pending = checkNotNull(viewModel.uiState.value.pendingRestoreRequest)
+        assertEquals("old.hrtbackup", pending.displayName)
+        assertSame(bytes, pending.encryptedBytes)
+        assertNull(viewModel.uiState.value.slowIo)
+        assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
+        viewModel.clearPendingRestoreRequest()
+
+        val failure = IncompatibleBackupFileException("not a backup")
+        coEvery { backupRestoreService.loadEncryptedBackupBytes(uri) } throws failure
+        viewModel.openRestoreFile(uri)
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.pendingRestoreRequest)
+        assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
+        assertEquals(listOf(BackupRestoreEvent.Failure(failure)), viewModel.backupRestoreEvents.replayCache)
+    }
+
+    @Test
+    fun restoreFile_aSlowReadCancelled_opensNothing_andItsBytesAreZeroedWhenTheyArrive() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val bytes = byteArrayOf(1, 2, 3)
+        val read = CompletableDeferred<Unit>()
+        coEvery { backupRestoreService.documentDisplayName(uri) } returns "old.hrtbackup"
+        coEvery { backupRestoreService.loadEncryptedBackupBytes(uri) } coAnswers {
+            read.await()
+            bytes
+        }
+        coEvery { backupRestoreService.validateBackupBytes(bytes) } just Runs
+
+        viewModel.openRestoreFile(uri)
+        advanceUntilIdle()
+        assertEquals(BackupSlowIo.OPENING_BACKUP, viewModel.uiState.value.slowIo)
+        assertTrue(viewModel.uiState.value.isBackupRestoreInProgress)
+
+        viewModel.cancelSlowIo()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.slowIo)
+        assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
+
+        read.complete(Unit)
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.pendingRestoreRequest)
+        assertArrayEquals(ByteArray(3), bytes)
+        assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
+    }
+
+    @Test
+    fun importFile_read_opensItsReviewAndFreesThePage() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val json = """{"events":[]}"""
+        val preview = sampleExternalImportPreview()
+        every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(json.toByteArray()) }
+        coEvery { externalImportService.buildPreview(json, any()) } returns preview
+        coEvery { backupRestoreService.documentDisplayName(uri) } returns "export.json"
+
+        viewModel.openExternalImportFile(uri)
+        // The read runs on Dispatchers.IO: wait for what it leaves.
+        val state = viewModel.uiState.first { it.pendingExternalImportPreview != null && !it.isExternalImportInProgress }
+
+        assertSame(preview, state.pendingExternalImportPreview)
+        assertNull(state.slowIo)
     }
 
     @Test
@@ -1021,6 +1022,31 @@ class BackupSettingsViewModelTest {
 
         assertNull(viewModel.uiState.value.jsonExport)
         assertNull(viewModel.uiState.value.encryptionKey.pendingPrompt)
+    }
+
+    @Test
+    fun exportJson_aSlowWriteCancelled_freesThePageAtOnce_andItsFileGoesWhenItLands() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val fileUri: Uri = mockk()
+        val write = CompletableDeferred<String?>()
+        coEvery { backupExportService.writePlainExport(fileUri, any()) } coAnswers { write.await() }
+        coEvery { backupExportService.deletePlainExport(fileUri) } just Runs
+
+        viewModel.onExportJsonFileChosen(fileUri)
+        advanceUntilIdle()
+        assertEquals(BackupSlowIo.EXPORTING_DATA, viewModel.uiState.value.slowIo)
+
+        viewModel.cancelSlowIo()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.slowIo)
+        assertNull(viewModel.uiState.value.jsonExport)
+        coVerify(exactly = 0) { backupExportService.deletePlainExport(any()) }
+
+        write.complete("Drive")
+        advanceUntilIdle()
+        coVerify(exactly = 1) { backupExportService.deletePlainExport(fileUri) }
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
     }
 
     @Test
