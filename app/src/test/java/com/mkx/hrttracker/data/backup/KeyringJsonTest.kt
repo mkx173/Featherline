@@ -19,7 +19,7 @@ class KeyringJsonTest {
         keyringCrypto.encode(keyring.copy(slots = keyring.slots + passkey))
             .replace("\"slots\":[", "\"sync\":{\"epoch\":1.50,\"peers\":[-0,1e3,12345678901234567890]},\"slots\":[")
             .replace("\"type\":\"passkey\",", "\"type\":\"passkey\",\"transports\":[\"hybrid\"],\"weight\":2.0,")
-            .dropLast(2) + ",{\"type\":\"futureKey\",\"id\":\"f1\",\"createdAt\":5,\"wrapped\":\"\",\"payload\":{\"a\":\"\\u00e9\"}}]}"
+            .dropLast(2) + ",{\"type\":\"futureKey\",\"id\":\"f1\",\"payload\":{\"a\":\"\\u00e9\"}}]}"
     }
 
     @Test
@@ -67,7 +67,7 @@ class KeyringJsonTest {
 
         assertEquals(newer.replace(",$passkeyJson", ""), removed)
         // A slot the read model can't hold can still be removed by its id.
-        assertEquals(newer.replace(",{\"type\":\"futureKey\",\"id\":\"f1\",\"createdAt\":5,\"wrapped\":\"\",\"payload\":{\"a\":\"\\u00e9\"}}", ""), keyringCrypto.removeSlot(newer, "f1"))
+        assertEquals(newer.replace(",{\"type\":\"futureKey\",\"id\":\"f1\",\"payload\":{\"a\":\"\\u00e9\"}}", ""), keyringCrypto.removeSlot(newer, "f1"))
         // An id that isn't there changes nothing.
         assertEquals(newer, keyringCrypto.removeSlot(newer, "missing"))
     }

@@ -29,9 +29,10 @@ data class Keyring(
 
 // The read model: one flat shape for every slot type. Fields this build does
 // not know are skipped by Moshi, and slots are picked by [type], so a keyring
-// from a newer build still opens with the recovery key. Slot writes edit the
-// stored JSON through [KeyringJson] instead, so nothing here needs modelling
-// for a newer build's fields to survive them.
+// from a newer build still opens with the recovery key. A slot that doesn't fit
+// this shape is left out of the read model, not the keyring ([KeyringCrypto.decode]).
+// Slot writes edit the stored JSON through [KeyringJson] instead, so nothing
+// here needs modelling for a newer build's fields to survive them.
 @JsonClass(generateAdapter = true)
 data class KeyringSlot(
     val type: String,
@@ -302,10 +303,11 @@ class KeyringCrypto @Inject constructor(
 
     /**
      * Throws [IllegalArgumentException] (or [IOException] from the recovery
-     * slot's header) where a field this build reads before any key is tried
-     * isn't what it writes: a damaged file, which Unlock would only call a
-     * wrong key. Slot types this build doesn't know are left alone. Damage
-     * inside a slot's ciphertext still reads as a wrong key: its tag can't tell.
+     * slot's header) where a field the recovery key needs isn't what this
+     * build writes: a damaged file, which Unlock would only call a wrong key.
+     * Other slots don't count: [decode] already left out the ones this build
+     * can't use. Damage inside a slot's ciphertext still reads as a wrong key:
+     * its tag can't tell.
      */
     fun requireIntact(keyring: Keyring) {
         val decoder = Base64.getDecoder()
@@ -313,21 +315,15 @@ class KeyringCrypto @Inject constructor(
         keyring.recoveryKeyWrapped?.let {
             require(decoder.decode(it).size > GCM_NONCE_LENGTH_BYTES) { "recoveryKeyWrapped is malformed." }
         }
-        require(keyring.slots.any { it.type == SLOT_TYPE_RECOVERY }) { "Keyring has no recovery slot." }
-        for (slot in keyring.slots) {
-            slot.meta?.let { require(decoder.decode(it).size > GCM_NONCE_LENGTH_BYTES) { "Slot meta is malformed." } }
-            when (slot.type) {
-                SLOT_TYPE_RECOVERY -> backupCrypto.validateEncryptedBackupContainer(decoder.decode(slot.wrapped))
-                SLOT_TYPE_PASSKEY, SLOT_TYPE_SECURITY_KEY -> {
-                    requireNotNull(slot.credentialId) { "Slot has no credential id." }
-                    decoder.decode(requireNotNull(if (slot.type == SLOT_TYPE_PASSKEY) slot.prfSalt else slot.hmacSalt))
-                    require(decoder.decode(requireNotNull(slot.nonce)).size == GCM_NONCE_LENGTH_BYTES) { "Slot nonce is malformed." }
-                    require(decoder.decode(slot.wrapped).size == MK_LENGTH_BYTES + GCM_TAG_LENGTH_BITS / Byte.SIZE_BITS) {
-                        "Slot ${slot.type} is malformed."
-                    }
-                }
-            }
+        val recovery = requireNotNull(keyring.slots.firstOrNull { it.type == SLOT_TYPE_RECOVERY }) {
+            "Keyring has no readable recovery slot."
         }
+        val wrapped = try {
+            decoder.decode(recovery.wrapped)
+        } catch (error: IllegalArgumentException) {
+            throw IllegalArgumentException("Keyring recovery slot is malformed.", error)
+        }
+        backupCrypto.validateEncryptedBackupContainer(wrapped)
     }
 
     fun encode(keyring: Keyring): String = adapter.toJson(keyring)
@@ -346,6 +342,8 @@ class KeyringCrypto @Inject constructor(
 
     // Input is untrusted (read from a backup header before any tag check), so it
     // is size-capped first and every malformed shape becomes IllegalArgumentException.
+    // A newer keyring version is NewerBackupVersionException, checked before
+    // anything else: that version may have changed any other member.
     fun decode(json: String): Keyring {
         require(
             json.length <= BackupCrypto.MAX_KEYRING_JSON_BYTES &&
@@ -353,16 +351,38 @@ class KeyringCrypto @Inject constructor(
         ) {
             "Keyring exceeds the maximum supported size."
         }
+        val stored = KeyringJson.parse(json)
+        val version = stored.member("version")?.let { runCatching { versionAdapter.fromJson(it) }.getOrNull() }
+        requireNotNull(version) { "Keyring has no version." }
+        if (version > KEYRING_VERSION) throw NewerBackupVersionException("Keyring version $version is newer.")
+        require(version == KEYRING_VERSION) { "Unsupported keyring version: $version." }
+        // The members with no slots, then each slot on its own: one this build
+        // can't read is left out, not the whole keyring.
         val keyring = try {
-            adapter.fromJson(json)
+            adapter.fromJson(stored.withSlots(emptyList()))
         } catch (error: Exception) {
             throw IllegalArgumentException("Keyring is malformed.", error)
         }
         requireNotNull(keyring) { "Keyring is empty." }
-        require(keyring.version == KEYRING_VERSION) {
-            "Unsupported keyring version: ${keyring.version}."
+        return keyring.copy(slots = stored.slots.mapNotNull(::readableSlot))
+    }
+
+    // Readers skip slots they can't use and writers keep them (docs/backup-format.md):
+    // null for a slot without an id, createdAt or string wrapped, or a passkey or
+    // security-key slot whose fields can't unwrap MK. Unknown types pass: every
+    // reader picks slots by type, so they are never tried.
+    private fun readableSlot(json: String): KeyringSlot? {
+        val slot = runCatching { slotAdapter.fromJson(json) }.getOrNull() ?: return null
+        if (slot.type != SLOT_TYPE_PASSKEY && slot.type != SLOT_TYPE_SECURITY_KEY) return slot
+        return slot.takeIf {
+            runCatching {
+                val decoder = Base64.getDecoder()
+                requireNotNull(slot.credentialId)
+                decoder.decode(requireNotNull(if (slot.type == SLOT_TYPE_PASSKEY) slot.prfSalt else slot.hmacSalt))
+                require(decoder.decode(requireNotNull(slot.nonce)).size == GCM_NONCE_LENGTH_BYTES)
+                require(decoder.decode(slot.wrapped).size == MK_LENGTH_BYTES + GCM_TAG_LENGTH_BITS / Byte.SIZE_BITS)
+            }.isSuccess
         }
-        return keyring
     }
 
     companion object {
@@ -384,6 +404,7 @@ class KeyringCrypto @Inject constructor(
         private const val HMAC_ALGORITHM = "HmacSHA256"
         private val moshi = Moshi.Builder().build()
         private val adapter: JsonAdapter<Keyring> = moshi.adapter(Keyring::class.java)
+        private val versionAdapter: JsonAdapter<Int> = moshi.adapter(Int::class.java)
         private val slotAdapter: JsonAdapter<KeyringSlot> = moshi.adapter(KeyringSlot::class.java)
         private val metaAdapter: JsonAdapter<KeyringSlotMeta> = moshi.adapter(KeyringSlotMeta::class.java)
     }

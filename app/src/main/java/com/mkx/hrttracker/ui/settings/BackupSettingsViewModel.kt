@@ -38,6 +38,7 @@ import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
 import com.mkx.hrttracker.data.backup.BackupRestoreService
 import com.mkx.hrttracker.data.backup.DamagedBackupFileException
 import com.mkx.hrttracker.data.backup.IncompatibleBackupFileException
+import com.mkx.hrttracker.data.backup.NewerBackupVersionException
 import com.mkx.hrttracker.data.backup.WrongRecoveryKeyException
 import com.mkx.hrttracker.data.backup.PreparedBackupExport
 import com.mkx.hrttracker.data.backup.RecoveryKey
@@ -1725,10 +1726,12 @@ class BackupSettingsViewModel @Inject constructor(
         var restoreKeyState: BackupRestoreKeyUiState? = null
         if (keyringJson != null) {
             // The file's header is a v4 backup's, so a keyring that doesn't read is damage:
-            // said now, not as a wrong key after Unlock. ponytail: a keyring version
-            // other than this build's reads as damaged too; none exists yet.
+            // said now, not as a wrong key after Unlock. A newer keyring version says
+            // what a newer file version does.
             val keyring = try {
                 keyringCrypto.decode(keyringJson).also(keyringCrypto::requireIntact)
+            } catch (error: NewerBackupVersionException) {
+                throw error
             } catch (error: IllegalArgumentException) {
                 throw DamagedBackupFileException(error)
             } catch (error: IOException) {
@@ -2324,6 +2327,8 @@ fun BackupRestoreEvent.messageRes(): Int = when (this) {
         is IllegalArgumentException -> R.string.settings_backup_restore_incompatible_file
 
         is BackupKeyReadFailedException -> R.string.settings_backup_key_unreadable
+        // A newer file or keyring version: rare, so it only says it failed.
+        is NewerBackupVersionException -> R.string.settings_backup_restore_unable
 
         else -> R.string.settings_backup_restore_unable
     }

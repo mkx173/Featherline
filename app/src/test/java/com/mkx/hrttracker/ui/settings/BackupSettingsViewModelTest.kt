@@ -24,6 +24,8 @@ import com.mkx.hrttracker.data.backup.BackupRestoreService
 import com.mkx.hrttracker.data.backup.CreatedPasskey
 import com.mkx.hrttracker.data.backup.IncompatibleBackupFileException
 import com.mkx.hrttracker.data.backup.KeyringCrypto
+import com.mkx.hrttracker.data.backup.KeyringSlot
+import com.mkx.hrttracker.data.backup.NewerBackupVersionException
 import com.mkx.hrttracker.data.backup.KeyringJson
 import com.mkx.hrttracker.data.backup.PasskeyCancelledException
 import com.mkx.hrttracker.data.backup.PasskeyPrfUnsupportedException
@@ -1690,8 +1692,6 @@ class BackupSettingsViewModelTest {
             keyringCrypto.encode(keyring.copy(slots = listOf(recovery.copy(wrapped = "#" + recovery.wrapped.drop(1))))),
             // No recovery slot.
             keyringCrypto.encode(keyring.copy(slots = listOf(passkey))),
-            // A passkey slot shorter than the MK it wraps.
-            keyringCrypto.encode(keyring.copy(slots = listOf(recovery, passkey.copy(wrapped = passkey.wrapped.take(8))))),
         ).forEach { damaged ->
             coEvery { backupRestoreService.peekRestoreKeyring(any()) } returns damaged
 
@@ -1706,13 +1706,44 @@ class BackupSettingsViewModelTest {
             assertNull(viewModel.uiState.value.pendingRestoreRequest)
             assertNull(viewModel.uiState.value.restoreKey)
         }
-        // A slot type from a newer build is left alone.
-        coEvery { backupRestoreService.peekRestoreKeyring(any()) } returns keyringCrypto.encode(
-            keyring.copy(slots = keyring.slots + recovery.copy(type = "futureKey", wrapped = "?"))
-        )
-        viewModel.setPendingRestoreRequest(mockk(), "backup.hrtbackup", byteArrayOf(4))
+        // A slot type from a newer build, or a passkey slot this build can't use,
+        // is skipped: the recovery key still opens the file, and no passkey is offered.
+        listOf(
+            keyringCrypto.encode(keyring.copy(slots = keyring.slots + recovery.copy(type = "futureKey", wrapped = "?"))),
+            keyringCrypto.encode(keyring.copy(slots = listOf(recovery, passkey.copy(wrapped = passkey.wrapped.take(8))))),
+            keyringCrypto.encode(keyring).dropLast(2) + ",{\"type\":\"passkey\",\"wrapped\":7}]}",
+        ).forEach { keyringJson ->
+            coEvery { backupRestoreService.peekRestoreKeyring(any()) } returns keyringJson
+            viewModel.setPendingRestoreRequest(mockk(), "backup.hrtbackup", byteArrayOf(4))
+            advanceUntilIdle()
+            assertNotNull(keyringJson, viewModel.uiState.value.restoreKey)
+            assertEquals(keyringJson, emptyList<KeyringSlot>(), viewModel.uiState.value.restoreKey?.passkeySlots)
+            viewModel.clearPendingRestoreRequest()
+        }
+    }
+
+    @Test
+    fun openingAFileWithANewerKeyringVersion_saysWhatANewerFileVersionSays() = runTest {
+        val viewModel = createViewModel()
         advanceUntilIdle()
-        assertNotNull(viewModel.uiState.value.restoreKey)
+        coEvery { backupKeyStore.masterKey() } returns null
+        coEvery { backupRestoreService.peekRestoreKeyring(any()) } returns
+                keyringCrypto.encode(keyringCrypto.newKeyring(fileMk, fileRecoveryKey, now = 1L))
+                    .replace("\"version\":1", "\"version\":2")
+
+        val error = runCatching {
+            viewModel.setPendingRestoreRequest(mockk(), "backup.flbackup", byteArrayOf(4))
+        }.exceptionOrNull()
+        advanceUntilIdle()
+
+        assertTrue(error is NewerBackupVersionException)
+        assertEquals(
+            BackupRestoreEvent.Failure(NewerBackupVersionException("Backup file version 5 is newer.")).messageRes(),
+            BackupRestoreEvent.Failure(checkNotNull(error)).messageRes(),
+        )
+        assertEquals(R.string.settings_backup_restore_unable, BackupRestoreEvent.Failure(error).messageRes())
+        assertNull(viewModel.uiState.value.pendingRestoreRequest)
+        assertNull(viewModel.uiState.value.restoreKey)
     }
 
     @Test

@@ -114,8 +114,80 @@ class KeyringTest {
 
         val decoded = keyringCrypto.decode(json)
 
-        assertEquals(listOf("passkey", "recovery"), decoded.slots.map { it.type })
+        // The passkey slot's nonce and wrapped can't unwrap MK: skipped, not fatal.
+        assertEquals(listOf("recovery"), decoded.slots.map { it.type })
         assertArrayEquals(mk, keyringCrypto.unwrapRecovery(decoded, RECOVERY_KEY))
+    }
+
+    @Test
+    fun a_future_slot_type_and_malformed_passkey_slots_still_open_with_the_recovery_key() {
+        val keyring = keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 42L)
+        val passkey = keyringCrypto.wrapPasskeySlot(mk, prfOutput, "example.com", "Y3JlZA", "c2FsdA==", now = 43L)
+        val good = keyringCrypto.encode(keyring.copy(slots = keyring.slots + passkey))
+        val passkeyJson = KeyringJson.parse(good).slots.last()
+        listOf(
+            // A slot type from a newer build, with none of this build's fields.
+            """{"type":"futureKey","secret":{"kind":2}}""",
+            // Passkey slots missing what every slot has, or with it in another shape.
+            passkeyJson.replace("\"id\":\"${passkey.id}\",", ""),
+            passkeyJson.replace("\"createdAt\":43,", ""),
+            passkeyJson.replace("\"wrapped\":\"${passkey.wrapped}\"", "\"wrapped\":{\"v\":2}"),
+            // One that parses but can't unwrap MK.
+            passkeyJson.replace("\"nonce\":\"${passkey.nonce}\"", "\"nonce\":\"AAAA\""),
+        ).forEach { slot ->
+            val json = good.dropLast(2) + ",$slot]}"
+
+            val decoded = keyringCrypto.decode(json)
+            keyringCrypto.requireIntact(decoded)
+
+            assertEquals(slot, listOf("recovery", "passkey"), decoded.slots.map { it.type }.filter { it != "futureKey" })
+            assertArrayEquals(mk, keyringCrypto.unwrapRecovery(decoded, RECOVERY_KEY))
+            // Kept, as written, by the next write.
+            assertEquals(slot, KeyringJson.parse(keyringCrypto.removeSlot(json, keyring.slots.single().id)).slots.last())
+        }
+    }
+
+    @Test
+    fun an_unreadable_recovery_slot_is_its_own_error_not_the_other_slots() {
+        val keyring = keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 42L)
+        val recovery = keyring.slots.single()
+        listOf(
+            keyring.copy(slots = listOf(recovery.copy(wrapped = "#" + recovery.wrapped.drop(1)))) to
+                    "Keyring recovery slot is malformed.",
+            keyring.copy(slots = listOf(recovery.copy(type = "futureKey"))) to "Keyring has no readable recovery slot.",
+        ).forEach { (damaged, message) ->
+            try {
+                keyringCrypto.requireIntact(keyringCrypto.decode(keyringCrypto.encode(damaged)))
+                fail("Expected $message")
+            } catch (error: IllegalArgumentException) {
+                assertEquals(message, error.message)
+            }
+        }
+        // A recovery slot without an id is left out of the read model: no readable recovery slot.
+        val noId = keyringCrypto.encode(keyring).replace("\"id\":\"${recovery.id}\",", "")
+        try {
+            keyringCrypto.requireIntact(keyringCrypto.decode(noId))
+            fail("Expected a recovery slot without an id to be unreadable.")
+        } catch (error: IllegalArgumentException) {
+            assertEquals("Keyring has no readable recovery slot.", error.message)
+        }
+    }
+
+    @Test
+    fun a_newer_keyring_version_is_a_newer_backup_whatever_else_it_changed() {
+        val valid = keyringCrypto.encode(keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 0L))
+
+        listOf(
+            valid.replace("\"version\":1", "\"version\":2"),
+            """{"version":2,"slots":[]}""",
+        ).forEach { json ->
+            try {
+                keyringCrypto.decode(json)
+                fail("Expected a newer keyring version: $json")
+            } catch (_: NewerBackupVersionException) {
+                // Expected.
+            }
+        }
     }
 
     @Test
@@ -143,7 +215,9 @@ class KeyringTest {
             "not json",
             "null",
             """{"version":1}""",
-            valid.replace("\"version\":1", "\"version\":2"),
+            """{"slots":[]}""",
+            valid.replace("\"version\":1", "\"version\":0"),
+            valid.replace("\"createdAt\":0,\"mkCheck\"", "\"createdAt\":\"x\",\"mkCheck\""),
         ).forEach { json ->
             try {
                 keyringCrypto.decode(json)
