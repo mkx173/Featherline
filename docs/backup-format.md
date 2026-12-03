@@ -549,6 +549,57 @@ between them. The first backup on a phone has no key yet: Settings
 makes MK and a recovery key, shows the recovery key, and installs both
 with a one-slot keyring before step 1.
 
+## Scheduled backup file names
+
+Automatic backup and Back up now write into the backup folder under names that say what the Backups page shows, so listing the folder
+reads no file. The rules are in
+[`ScheduledBackupRules.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/ScheduledBackupRules.kt),
+free of Android code. The file inside is an ordinary v4 envelope.
+
+```text
+featherline-<kind>-<model>-<deviceId>-<yyyy-MM-dd_HH-mm-ss>Z[ (n)].flbackup
+```
+
+- `kind`: `auto` for automatic backup, `manual` for Back up now.
+- `model`: the phone's model code (Android's `Build.MODEL`) as a file
+  name allows it. Each run of characters outside `[A-Za-z0-9._-]`
+  becomes one `_`, then `_` is trimmed from both ends, the result is cut
+  to 32 characters and trimmed of a trailing `_` again, and `device`
+  stands in when nothing is left. `Pixel 9 Pro` becomes `Pixel_9_Pro`,
+  `Redmi Note 13 Pro+` becomes `Redmi_Note_13_Pro`. There is never a
+  `+`: S3 signing and WebDAV paths commonly turn it into a space. The
+  model may contain `-`, so a reader parses the name from the right.
+- `deviceId`: 8 lowercase hex characters, random per install and kept
+  (`BackupDevice.id`), the same id the snapshot's `deviceId` carries.
+- The time is when the backup was made, in UTC, to the second, followed
+  by a literal `Z`. UTC makes name order time order.
+- ` (n)`: a space and a number in parentheses that a storage provider
+  may add before the extension when the name already exists. Readers
+  accept it; writers never add it.
+- The extension is `.flbackup`. Names from earlier builds ending in
+  `.hrtbackup` still parse, and keep their label and their place in
+  retention.
+
+A name that doesn't match this pattern exactly, or whose time isn't a
+real date and time, is not a scheduled backup: a Backup to file export,
+for one. Retention runs once a new file is written and verified, and
+deletes only this device's (same `deviceId`) `auto` files beyond the
+newest 10, the new one counted; after a Replace key, every one of this
+device's other `auto` files. It never deletes a `manual` file, a Backup
+to file export, or another device's file.
+
+The names are plaintext to the storage provider and on every computer
+the folder syncs to, so they hold the model code, never the name the
+user gave the phone (that is only inside the encrypted snapshot, as
+`deviceName`).
+
+[`app/src/test/resources/backup/scheduled-backup-cases.json`](https://github.com/mkx173/Featherline/blob/main/app/src/test/resources/backup/scheduled-backup-cases.json)
+holds these rules as cases (file names, parsing, retention, catch-up,
+staleness and the Backups page labels). It is normative for both apps:
+`ScheduledBackupRulesTest` and the iOS app's tests run the same file,
+and where this section and the file differ, the file wins. The names
+are a contract once released.
+
 ## Restore flow
 
 [`BackupRestoreService.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupRestoreService.kt)
