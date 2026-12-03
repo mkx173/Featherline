@@ -2804,6 +2804,29 @@ internal fun ExportJsonConfirmSheet(onExport: () -> Unit, onCancel: () -> Unit) 
 }
 
 /**
+ * A Featherline JSON file, checked: it replaces the data, as Restore from backup does. Its
+ * file name, then what it replaces. Locked while it imports.
+ */
+@Composable
+internal fun FeatherlineImportConfirmSheet(
+    displayName: String?,
+    isInProgress: Boolean,
+    onImport: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    BackupConfirmSheet(
+        title = stringResource(R.string.external_import_featherline_confirm_title),
+        confirmLabel = stringResource(R.string.external_import_confirm),
+        isInProgress = isInProgress,
+        onConfirm = onImport,
+        onDismiss = onCancel,
+    ) {
+        displayName?.let { BackupFileName(it) }
+        BackupSheetLine(stringResource(R.string.settings_backup_restore_key_message))
+    }
+}
+
+/**
  * After a restore on a No-key device ([BackupRestoreKeyUiState.canAdopt]):
  * keep the file's recovery key here too? Done, the X and Back all apply the
  * switch as set.

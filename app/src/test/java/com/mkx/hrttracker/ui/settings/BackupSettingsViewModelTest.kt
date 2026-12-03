@@ -56,6 +56,9 @@ import com.mkx.hrttracker.data.backup.SecurityKeyUnsupportedException
 import com.mkx.hrttracker.data.backup.SecurityKeyWrongPinException
 import com.mkx.hrttracker.data.backup.StoredBackup
 import com.mkx.hrttracker.data.backup.TestBackupArgon2KeyDeriver
+import com.mkx.hrttracker.data.backup.ValidatedBackupSnapshot
+import com.mkx.hrttracker.data.importer.ImportFailure
+import com.mkx.hrttracker.data.importer.importFailureOf
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportFatalException
 import com.mkx.hrttracker.data.importer.ExternalImportParseResult
@@ -549,6 +552,79 @@ class BackupSettingsViewModelTest {
 
         assertSame(preview, state.pendingExternalImportPreview)
         assertNull(state.slowIo)
+    }
+
+    @Test
+    fun featherlineImport_aCheckedFileWaitsForItsConfirm_thenReplacesAsARestore() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val json = importFixtureText()
+        val validated: ValidatedBackupSnapshot = mockk()
+        every { contentResolver.openInputStream(uri) } returns ByteArrayInputStream(json.toByteArray())
+        every { backupRestoreService.validateSnapshotJson(json) } returns validated
+        coEvery { backupRestoreService.restoreValidatedSnapshot(validated) } returns BackupRestoreOutcome.RESTORED
+
+        viewModel.loadFeatherlineImport(uri, "featherline-export.json")
+        advanceUntilIdle()
+
+        val pending = checkNotNull(viewModel.uiState.value.pendingFeatherlineImport)
+        assertEquals("featherline-export.json", pending.displayName)
+        coVerify(exactly = 0) { backupRestoreService.restoreValidatedSnapshot(any()) }
+
+        viewModel.requestFeatherlineImport()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { backupRestoreService.restoreValidatedSnapshot(validated) }
+        assertEquals(
+            ExternalImportEvent.FeatherlineImported(BackupRestoreOutcome.RESTORED),
+            viewModel.externalImportEvents.replayCache.single(),
+        )
+        assertNull(viewModel.uiState.value.pendingFeatherlineImport)
+        assertFalse(viewModel.uiState.value.isExternalImportInProgress)
+    }
+
+    @Test
+    fun featherlineImport_cancelDropsTheFile_aFailedCommitSaysSo() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val json = importFixtureText()
+        val validated: ValidatedBackupSnapshot = mockk()
+        every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(json.toByteArray()) }
+        every { backupRestoreService.validateSnapshotJson(json) } returns validated
+
+        viewModel.loadFeatherlineImport(uri, null)
+        advanceUntilIdle()
+        viewModel.dismissFeatherlineImport()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.pendingFeatherlineImport)
+        coVerify(exactly = 0) { backupRestoreService.restoreValidatedSnapshot(any()) }
+
+        coEvery { backupRestoreService.restoreValidatedSnapshot(validated) } throws IllegalStateException("disk full")
+        viewModel.loadFeatherlineImport(uri, null)
+        advanceUntilIdle()
+        viewModel.requestFeatherlineImport()
+        advanceUntilIdle()
+        val failure = viewModel.externalImportEvents.replayCache.single() as ExternalImportEvent.Failure
+        assertEquals(ImportFailure.FAILED, importFailureOf(failure.error))
+        assertNull(viewModel.uiState.value.pendingFeatherlineImport)
+    }
+
+    @Test
+    fun featherlineImport_aNewerOneSaysWhy_andWaitsForNothing() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+
+        val newer = importFixtureText().replace("\"snapshotVersion\": 8", "\"snapshotVersion\": 99")
+        every { contentResolver.openInputStream(uri) } returns ByteArrayInputStream(newer.toByteArray())
+        every { backupRestoreService.validateSnapshotJson(newer) } throws NewerBackupVersionException("newer")
+        viewModel.loadFeatherlineImport(uri, null)
+        advanceUntilIdle()
+        val newerFailure = viewModel.externalImportEvents.replayCache.single() as ExternalImportEvent.Failure
+        assertEquals(ImportFailure.NEWER_VERSION, importFailureOf(newerFailure.error))
+        assertNull(viewModel.uiState.value.pendingFeatherlineImport)
     }
 
     @Test
@@ -4259,6 +4335,9 @@ class BackupSettingsViewModelTest {
         viewModel.onKeySavedClick()
         viewModel.onKeyConfirmInputChanged(checkNotNull(viewModel.uiState.value.keySetup).recoveryKey)
     }
+
+    private fun importFixtureText(): String =
+        requireNotNull(javaClass.getResource("/import/featherline-export-v8.json")).readText()
 
     private fun sampleExternalImportPreview(): ExternalImportPreview {
         val parseResult = ExternalImportParseResult(

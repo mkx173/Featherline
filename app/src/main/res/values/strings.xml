@@ -779,6 +779,8 @@
     <string name="settings_backup_choice_security_key_detail_with_pin">USB or NFC, with its PIN</string>
     <string name="settings_backup_security_key_nfc_off_message">Turn it on, or plug in your key.</string>
     <string name="external_import_source">From %1$s</string>
+    <string name="external_import_featherline_confirm_title">Import this file?</string>
+    <string name="external_import_newer_version">Made by a newer version of Featherline. Update the app first.</string>
     <plurals name="settings_backup_remove_keys_title">
         <item quantity="one">Remove %1$d key?</item>
         <item quantity="other">Remove %1$d keys?</item>

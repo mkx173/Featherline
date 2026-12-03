@@ -101,6 +101,9 @@ import com.journeyapps.barcodescanner.ScanOptions
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.BackupKeyState
+import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
+import com.mkx.hrttracker.data.importer.ImportFailure
+import com.mkx.hrttracker.data.importer.importFailureOf
 import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.internalStorageRootUri
@@ -272,12 +275,18 @@ fun BackupSettingsScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.externalImportEvents.collect { event ->
-            val messageRes = when (event) {
-                is ExternalImportEvent.Success -> R.string.external_import_success
-                is ExternalImportEvent.Failure -> R.string.external_import_failed
+            val context = latestContext
+            val (message, isDone) = when (event) {
+                is ExternalImportEvent.Success -> context.getString(R.string.external_import_success) to true
+                // A Featherline import is a restore: its follow-ups can fail as a restore's do.
+                is ExternalImportEvent.FeatherlineImported -> when (event.outcome) {
+                    BackupRestoreOutcome.RESTORED -> context.getString(R.string.external_import_success) to true
+                    BackupRestoreOutcome.FOLLOW_UP_FAILED ->
+                        context.getString(BackupRestoreEvent.FollowUpFailed.messageRes()) to false
+                }
+                is ExternalImportEvent.Failure -> externalImportFailureMessage(context, event) to false
             }
-            val post = if (event is ExternalImportEvent.Success) latestOnDoneMessage else latestOnErrorMessage
-            post(latestContext.getString(messageRes))
+            (if (isDone) latestOnDoneMessage else latestOnErrorMessage)(message)
             viewModel.consumeExternalImportEvent()
         }
     }
@@ -509,6 +518,15 @@ fun BackupSettingsScreen(
         ExportJsonConfirmSheet(
             onExport = viewModel::confirmExportJson,
             onCancel = viewModel::dismissExportJson,
+        )
+    }
+
+    uiState.pendingFeatherlineImport?.let { pending ->
+        FeatherlineImportConfirmSheet(
+            displayName = pending.displayName,
+            isInProgress = uiState.isExternalImportInProgress,
+            onImport = viewModel::requestFeatherlineImport,
+            onCancel = viewModel::dismissFeatherlineImport,
         )
     }
 
@@ -1381,6 +1399,13 @@ internal fun backupKeyDateLabel(createdAt: Long): String {
 }
 
 private const val MINIMUM_BACKUP_PASSWORD_LENGTH = 6
+
+// After the file is picked: why it didn't import.
+private fun externalImportFailureMessage(context: Context, event: ExternalImportEvent.Failure): String =
+    when (importFailureOf(event.error)) {
+        ImportFailure.NEWER_VERSION -> context.getString(R.string.external_import_newer_version)
+        ImportFailure.FAILED -> context.getString(R.string.external_import_failed)
+    }
 private const val PLAIN_EXPORT_MIME_TYPE = "application/json"
 private val EXTERNAL_IMPORT_MIME_TYPES = arrayOf(
     "application/json",

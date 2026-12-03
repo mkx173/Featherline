@@ -205,7 +205,7 @@ class BackupRestoreService @Inject constructor(
         } finally {
             passwordChars.fill(' ')
         }
-        restoreSnapshotJson(json)
+        restoreSnapshot(validateSnapshotJson(json))
     }
 
     /** Container v4, under the backup master key [mk]; the caller zeroes it. */
@@ -228,7 +228,7 @@ class BackupRestoreService @Inject constructor(
         } catch (error: IOException) {
             throw DamagedBackupFileException(error)
         }
-        restoreSnapshotJson(json)
+        restoreSnapshot(validateSnapshotJson(json))
     }
 
     /**
@@ -323,8 +323,18 @@ class BackupRestoreService @Inject constructor(
         }
     }
 
-    private suspend fun restoreSnapshotJson(json: String): BackupRestoreOutcome {
-        val validatedSnapshot = validateSnapshotJson(json)
+    /**
+     * Featherline JSON import: a plain export that [validateSnapshotJson] passed replaces the
+     * data as a backup's restore does, with the same commit and follow-ups.
+     */
+    internal suspend fun restoreValidatedSnapshot(
+        validatedSnapshot: ValidatedBackupSnapshot,
+    ): BackupRestoreOutcome = withContext(Dispatchers.IO) {
+        restoreSnapshot(validatedSnapshot)
+    }
+
+    // Restore's commit and its follow-ups, shared by a backup and a Featherline JSON import.
+    private suspend fun restoreSnapshot(validatedSnapshot: ValidatedBackupSnapshot): BackupRestoreOutcome {
 
         // Reminders on screen stay for rescheduleAll below to reconcile with the
         // restored data: one still due stays, the rest go or are refreshed.

@@ -696,6 +696,38 @@ class BackupRestoreServiceTest {
         verify(exactly = 1) { healthConnectCapabilityReconciler.requestReconcile("backup_restore", sync = true) }
     }
 
+    // A Featherline JSON import: the plain export validated, then the restore's own commit and
+    // follow-ups, in the restore's order.
+    @Test
+    fun restoreValidatedSnapshot_runsTheRestoresCommitAndFollowUps() = runTest {
+        val plain = BackupSnapshotJsonCodec.encode(emptySnapshot().forPlainExport())
+
+        val outcome = service.restoreValidatedSnapshot(service.validateSnapshotJson(plain))
+
+        assertEquals(BackupRestoreOutcome.RESTORED, outcome)
+        coVerifyOrder {
+            medicationReminderScheduler.markReconcilePending()
+            databaseHolder.runTransaction(any())
+            reconcileMark.committed()
+            widgetAppearanceRepository.setDefault(any())
+            medicationReminderScheduler.clearSkips()
+            reminderCapabilityReconciler.reconcile("backup_restore", forceReschedule = true, repostShown = true)
+        }
+        coVerify(exactly = 1) { medicationLogDao.deleteAllEntries() }
+        verify(exactly = 1) { healthConnectCapabilityReconciler.requestReconcile("backup_restore", sync = true) }
+    }
+
+    @Test
+    fun validateSnapshotJson_refusesAPlainExportFromANewerVersion() {
+        val newer = BackupSnapshotJsonCodec.encode(
+            emptySnapshot().forPlainExport().copy(snapshotVersion = CURRENT_BACKUP_SNAPSHOT_VERSION + 1),
+        )
+
+        val result = runCatching { service.validateSnapshotJson(newer) }
+
+        assertTrue(result.exceptionOrNull() is NewerBackupVersionException)
+    }
+
     @Test
     fun restoreBackupBytes_leavesShownRemindersToTheReconcileAfterTheCommit() = runTest {
         val outcome = service.restoreBackupBytes(emptySnapshotBytes(), password = "password")

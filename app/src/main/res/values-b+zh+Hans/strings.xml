@@ -753,6 +753,8 @@
     <string name="settings_backup_choice_security_key_detail_with_pin">USB 或 NFC，配合 PIN 使用</string>
     <string name="settings_backup_security_key_nfc_off_message">请打开 NFC，或插入你的密钥</string>
     <string name="external_import_source">来自 %1$s</string>
+    <string name="external_import_featherline_confirm_title">导入此文件？</string>
+    <string name="external_import_newer_version">此文件由更新版本的 Featherline 创建，请先更新应用</string>
     <plurals name="settings_backup_remove_keys_title">
         <item quantity="other">移除 %1$d 个密钥？</item>
     </plurals>

@@ -55,6 +55,7 @@ import com.mkx.hrttracker.data.backup.SecurityKeyUnsupportedException
 import com.mkx.hrttracker.data.backup.SecurityKeyWrongPinException
 import com.mkx.hrttracker.data.backup.NewerBackupVersionException
 import com.mkx.hrttracker.data.backup.StoredBackup
+import com.mkx.hrttracker.data.backup.ValidatedBackupSnapshot
 import com.mkx.hrttracker.data.backup.WrongRecoveryKeyException
 import com.mkx.hrttracker.data.backup.isInternalStorageTree
 import com.mkx.hrttracker.data.backup.recoveryKeyId
@@ -140,6 +141,8 @@ class BackupSettingsViewModel @Inject constructor(
     private val isExternalImportFailed = MutableStateFlow(false)
     // Export as JSON's sheet, or its write; null while the prompt or the save dialog is up.
     private val jsonExport = MutableStateFlow<JsonExportStep?>(null)
+    // A Featherline JSON file, validated, waiting for its confirm's Import.
+    private val pendingFeatherlineImport = MutableStateFlow<PendingFeatherlineImport?>(null)
     private val keySetup = MutableStateFlow<BackupKeySetupUiState?>(null)
     private val restoreKey = MutableStateFlow<BackupRestoreKeyUiState?>(null)
     private val encryptionKey = MutableStateFlow(BackupEncryptionKeyUiState())
@@ -234,6 +237,7 @@ class BackupSettingsViewModel @Inject constructor(
         isPasswordManagerOffered,
         restored,
         jsonExport,
+        pendingFeatherlineImport,
         slowIo,
     ) { values ->
         BackupSettingsUiState(
@@ -250,7 +254,8 @@ class BackupSettingsViewModel @Inject constructor(
             isPasswordManagerOffered = values[10] as Boolean,
             restored = values[11] as RestoredUiState?,
             jsonExport = values[12] as JsonExportStep?,
-            slowIo = values[13] as BackupSlowIo?,
+            pendingFeatherlineImport = values[13] as PendingFeatherlineImport?,
+            slowIo = values[14] as BackupSlowIo?,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -2102,6 +2107,60 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Featherline JSON: the file read and checked as a restore checks a backup, writing
+     * nothing; then its confirm, which says what it replaces. One from a newer version
+     * says so instead.
+     */
+    suspend fun loadFeatherlineImport(fileUri: Uri, displayName: String?) {
+        try {
+            val snapshot = withContext(Dispatchers.IO) {
+                val json = readExternalImportText(fileUri)
+                backupRestoreService.validateSnapshotJson(json)
+            }
+            pendingFeatherlineImport.value = PendingFeatherlineImport(displayName, snapshot)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            pendingFeatherlineImport.value = null
+            externalImportEventsInternal.tryEmit(ExternalImportEvent.Failure(error))
+        }
+    }
+
+    /**
+     * The confirm's Import: replaces the data as Restore from backup does, through the
+     * restore's own commit and follow-ups, and says how it went.
+     */
+    fun requestFeatherlineImport() {
+        if (isExternalImportInProgress.value) return
+        val pending = pendingFeatherlineImport.value ?: return
+        setExternalImportInProgress(true)
+        viewModelScope.launch {
+            try {
+                val outcome = backupRestoreService.restoreValidatedSnapshot(pending.snapshot)
+                externalImportEventsInternal.tryEmit(ExternalImportEvent.FeatherlineImported(outcome))
+            } catch (error: CancellationException) {
+                // Still active, it was a step's own failure, not a cancel: report it, as restore does.
+                ensureActive()
+                externalImportEventsInternal.tryEmit(ExternalImportEvent.Failure(error))
+            } catch (error: Exception) {
+                externalImportEventsInternal.tryEmit(ExternalImportEvent.Failure(error))
+            } finally {
+                setExternalImportInProgress(false)
+                clearFeatherlineImport()
+            }
+        }
+    }
+
+    /** The confirm's Cancel or Back; not while it imports. */
+    fun dismissFeatherlineImport() {
+        if (!isExternalImportInProgress.value) clearFeatherlineImport()
+    }
+
+    private fun clearFeatherlineImport() {
+        pendingFeatherlineImport.value = null
+    }
+
     fun requestExternalImport() {
         if (isExternalImportInProgress.value) return
         val preview = pendingExternalImportPreview.value ?: return
@@ -2570,8 +2629,15 @@ data class BackupSettingsUiState(
     // "Backup restored", after a restore that can keep the file's recovery key.
     val restored: RestoredUiState? = null,
     val jsonExport: JsonExportStep? = null,
+    val pendingFeatherlineImport: PendingFeatherlineImport? = null,
     // A picked folder or file being read or written: its sheet, once slow, has Cancel.
     val slowIo: BackupSlowIo? = null,
+)
+
+/** A Featherline JSON file, checked as a restore checks a backup, for its confirm. */
+class PendingFeatherlineImport internal constructor(
+    val displayName: String?,
+    internal val snapshot: ValidatedBackupSnapshot,
 )
 
 /** Export as JSON: its sheet is open, or the chosen file is being written. */
@@ -2835,6 +2901,10 @@ sealed interface BackupExportEvent {
 
 sealed interface ExternalImportEvent {
     data class Success(val result: ExternalImportCommitResult) : ExternalImportEvent
+
+    /** A Featherline JSON import replaced the data; [outcome] says whether its follow-ups did. */
+    data class FeatherlineImported(val outcome: BackupRestoreOutcome) : ExternalImportEvent
+
     data class Failure(val error: Throwable) : ExternalImportEvent
 }
 
