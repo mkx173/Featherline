@@ -501,7 +501,6 @@ fun BackupSettingsScreen(
             }
         },
         onExportJsonClick = { if (!isBackupActionBlocked) viewModel.onExportJsonClick() },
-        isExportingJson = isExportingJson,
         onImportExternalTrackerClick = {
             if (!isBackupActionBlocked && !uiState.isExternalImportInProgress) {
                 try {
@@ -800,8 +799,6 @@ internal fun BackupSettingsScreenContent(
     onPasskeysClick: () -> Unit = {},
     onRecoveryKeyClick: () -> Unit = {},
     onExportJsonClick: () -> Unit = {},
-    // Export as JSON writes its file: its row spins.
-    isExportingJson: Boolean = false,
     onSetUpClick: () -> Unit = {},
     autoBackup: AutoBackupRows = AutoBackupRows(),
     isLoading: Boolean = keyRows == BackupKeyRows.LOADING,
@@ -931,10 +928,9 @@ internal fun BackupSettingsScreenContent(
                     item {
                         BackupActionRow(
                             title = stringResource(R.string.settings_backup_export_json),
-                            painter = painterResource(R.drawable.ic_upload),
+                            painter = painterResource(R.drawable.ic_data_object),
+                            // No spinner while it writes: a slow save shows its sheet.
                             isBlocked = isBlocked,
-                            isBusy = isExportingJson,
-                            busyLabel = stringResource(R.string.settings_backup_exporting),
                             onClick = onExportJsonClick,
                         )
                     }
@@ -1261,9 +1257,8 @@ private fun BackupSetUpCard(isBlocked: Boolean, onSetUp: () -> Unit) {
 
 /**
  * A main-page row. While [isBlocked] (something at work) it keeps its look and does
- * nothing; only [isUnavailable] (no key yet) looks disabled. Most rows' work shows on its
- * own page or sheet; one whose work has none ([isBusy], Export as JSON) spins in place
- * of its chevron.
+ * nothing; only [isUnavailable] (no key yet) looks disabled. A row's work shows on its
+ * own page or sheet, never in the row.
  */
 @Composable
 private fun BackupActionRow(
@@ -1279,8 +1274,6 @@ private fun BackupActionRow(
     isUnavailable: Boolean = false,
     // In place of [icon] or [painter], given the row's tint.
     leadingContent: (@Composable (tint: Color?) -> Unit)? = null,
-    isBusy: Boolean = false,
-    busyLabel: String? = null,
 ) {
     val tint = if (accent) MaterialTheme.colorScheme.primary else null
     SettingsSegmentedListItem(
@@ -1298,17 +1291,7 @@ private fun BackupActionRow(
             }
         },
         // A chevron like the rest of Settings.
-        trailingContent = {
-            if (isBusy) {
-                LoadingIndicator(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .semantics { busyLabel?.let { contentDescription = it } },
-                )
-            } else {
-                SettingsChevronTrailingIcon()
-            }
-        },
+        trailingContent = { SettingsChevronTrailingIcon() },
     )
 }
 

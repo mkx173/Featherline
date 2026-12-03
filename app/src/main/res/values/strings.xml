@@ -737,7 +737,6 @@
     <string name="settings_backup_saved">Backup saved</string>
     <string name="settings_backup_saved_to">Saved to %1$s</string>
     <string name="settings_backup_export_json">Export as JSON</string>
-    <string name="settings_backup_exporting">Exporting</string>
     <string name="settings_backup_export_json_confirm_title">Export without encryption?</string>
     <string name="settings_backup_export_json_confirm_message">Anyone with the file can read all your data.</string>
     <string name="settings_backup_export_json_confirm">Export</string>

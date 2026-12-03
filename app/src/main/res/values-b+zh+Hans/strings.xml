@@ -711,7 +711,6 @@
     <string name="settings_backup_saved">备份已保存</string>
     <string name="settings_backup_saved_to">已保存到 %1$s</string>
     <string name="settings_backup_export_json">导出为 JSON</string>
-    <string name="settings_backup_exporting">正在导出</string>
     <string name="settings_backup_export_json_confirm_title">导出未加密的文件？</string>
     <string name="settings_backup_export_json_confirm_message">任何拿到文件的人都能查看你的全部数据</string>
     <string name="settings_backup_export_json_confirm">导出</string>
