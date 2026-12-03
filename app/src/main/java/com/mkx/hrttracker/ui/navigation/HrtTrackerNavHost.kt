@@ -6,6 +6,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.InteractionSource
@@ -1851,10 +1852,13 @@ fun HrtTrackerNavHost(
                     }
                 }
             }
-            // With the bottom bar, the snackbar sits where the pill puts it on every page, sub pages
-            // too, so one shown on a sub page doesn't jump up when Back brings the pill back. Before
-            // the pill has been measured (a deep link straight to a sub page), the gesture inset.
-            val snackbarBottomTarget = if (navigationSuiteType.isBottomBar) {
+            // Above the pill on the top-level pages, which draw it over their content; on a sub
+            // page, with no pill, at the bottom, clear of the gesture inset. One still showing when
+            // Back brings the pill back rises with it (NavHostSnackbarHost).
+            val snackbarBottomTarget = if (
+                navigationSuiteType.isBottomBar &&
+                Screen.topLevelScreenForRoute(currentRoute) != null
+            ) {
                 maxOf(topLevelBottomBarHeight, LocalAppContentBottomInset.current)
             } else {
                 LocalAppContentBottomInset.current
@@ -1934,7 +1938,11 @@ private fun BoxScope.NavHostSnackbarHost(snackbarHostState: SnackbarHostState, b
             snackbarHostState.currentSnackbarData != null &&
             bottomTarget > snackbarBottom.value
         ) {
-            snackbarBottom.animateTo(bottomTarget)
+            // With the pill as it comes back: the pop transition's length and easing.
+            snackbarBottom.animateTo(
+                bottomTarget,
+                tween(durationMillis = sharedAxisXTransitionDurationMillis, easing = sharedAxisXSlideEasing),
+            )
         }
     }
     SnackbarHost(
