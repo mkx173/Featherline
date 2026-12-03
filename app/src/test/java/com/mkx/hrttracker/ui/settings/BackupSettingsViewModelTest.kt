@@ -24,6 +24,7 @@ import com.mkx.hrttracker.data.backup.BackupRestoreService
 import com.mkx.hrttracker.data.backup.CreatedPasskey
 import com.mkx.hrttracker.data.backup.IncompatibleBackupFileException
 import com.mkx.hrttracker.data.backup.KeyringCrypto
+import com.mkx.hrttracker.data.backup.KeyringJson
 import com.mkx.hrttracker.data.backup.PasskeyCancelledException
 import com.mkx.hrttracker.data.backup.PasskeyPrfUnsupportedException
 import com.mkx.hrttracker.data.backup.PasskeyProviderUnavailableException
@@ -2771,8 +2772,10 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         val phoneKeyring = keyringCrypto.newKeyring(fileMk, fileRecoveryKey, now = 1L)
         val slot = passkeySlot(fileMk)
-        coEvery { backupKeyStore.keyringJson() } returns
-                keyringCrypto.encode(phoneKeyring.copy(slots = phoneKeyring.slots + slot))
+        // A newer build's member and slot, which this build doesn't model.
+        val stored = keyringCrypto.encode(phoneKeyring.copy(slots = phoneKeyring.slots + slot))
+            .replace("\"slots\":[", "\"sync\":{\"epoch\":1.50},\"slots\":[{\"type\":\"futureKey\",\"id\":\"f\",\"createdAt\":1,\"wrapped\":\"\",\"x\":[1e3]},")
+        coEvery { backupKeyStore.keyringJson() } returns stored
         val written = stubReplaceKeyring()
 
         viewModel.onRemoveSlotClick(slot)
@@ -2785,7 +2788,9 @@ class BackupSettingsViewModelTest {
         viewModel.confirmRemoveSlot()
         advanceUntilIdle()
 
-        assertEquals(phoneKeyring.slots, keyringCrypto.decode(written.single()).slots)
+        assertEquals(phoneKeyring.slots, keyringCrypto.decode(written.single()).slots.filter { it.type != "futureKey" })
+        // Everything but the slot, as stored.
+        assertEquals(stored.replace("," + KeyringJson.parse(stored).slots.last(), ""), written.single())
         assertNull(viewModel.uiState.value.encryptionKey.removeSlot?.id)
     }
 

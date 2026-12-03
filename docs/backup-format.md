@@ -170,8 +170,14 @@ one way of unlocking it. The phone keeps its copy in
 Slots are picked by `type` and unknown fields are skipped, so a
 keyring from a newer build still opens with the methods this build
 knows. A keyring taken from a restored file is stored verbatim. Adding,
-removing or re-linking a slot re-encodes the keyring from this build's
-model, which drops fields it doesn't know.
+removing or re-linking a slot edits the stored JSON
+([`KeyringJson`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/KeyringJson.kt)),
+not the model: each top-level member and each slot is kept as the raw
+JSON it was written as, only the slot list changes, and everything else
+is written back as it came, so a phone never strips what a newer build
+added. Compact JSON comes back byte for byte; whitespace between
+members or between slots does not. Setup and Replace key write a new
+keyring for a new MK, and carry nothing over from the old one.
 
 ## Encryption
 

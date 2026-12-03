@@ -27,10 +27,11 @@ data class Keyring(
     val slots: List<KeyringSlot>,
 )
 
-// One flat shape for every slot type. Fields this build does not know are
-// skipped by Moshi, and slots are picked by [type], so a keyring from a newer
-// build still opens with the recovery key. Every field a slot type writes must
-// be modelled here: slot writes re-encode the keyring and would drop it.
+// The read model: one flat shape for every slot type. Fields this build does
+// not know are skipped by Moshi, and slots are picked by [type], so a keyring
+// from a newer build still opens with the recovery key. Slot writes edit the
+// stored JSON through [KeyringJson] instead, so nothing here needs modelling
+// for a newer build's fields to survive them.
 @JsonClass(generateAdapter = true)
 data class KeyringSlot(
     val type: String,
@@ -331,6 +332,18 @@ class KeyringCrypto @Inject constructor(
 
     fun encode(keyring: Keyring): String = adapter.toJson(keyring)
 
+    /** [keyringJson] with [slot] appended; every other byte as stored. */
+    fun addSlot(keyringJson: String, slot: KeyringSlot): String {
+        val stored = KeyringJson.parse(keyringJson)
+        return stored.withSlots(stored.slots + slotAdapter.toJson(slot))
+    }
+
+    /** [keyringJson] without the slot whose id is [slotId]; every other byte as stored. */
+    fun removeSlot(keyringJson: String, slotId: String): String {
+        val stored = KeyringJson.parse(keyringJson)
+        return stored.withSlots(stored.slots.filterNot { KeyringJson.stringField(it, "id") == slotId })
+    }
+
     // Input is untrusted (read from a backup header before any tag check), so it
     // is size-capped first and every malformed shape becomes IllegalArgumentException.
     fun decode(json: String): Keyring {
@@ -371,6 +384,7 @@ class KeyringCrypto @Inject constructor(
         private const val HMAC_ALGORITHM = "HmacSHA256"
         private val moshi = Moshi.Builder().build()
         private val adapter: JsonAdapter<Keyring> = moshi.adapter(Keyring::class.java)
+        private val slotAdapter: JsonAdapter<KeyringSlot> = moshi.adapter(KeyringSlot::class.java)
         private val metaAdapter: JsonAdapter<KeyringSlotMeta> = moshi.adapter(KeyringSlotMeta::class.java)
     }
 }

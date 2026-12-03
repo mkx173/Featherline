@@ -647,6 +647,10 @@ class BackupSettingsViewModel @Inject constructor(
                 val keyring = withContext(Dispatchers.Default) {
                     keyringCrypto.newKeyring(mk, setup.recoveryKey, now = System.currentTimeMillis())
                 }
+                // A new keyring for a new MK, so the model's encode loses nothing.
+                // Replace carries no part of the old one: its slots and anything a
+                // newer build put there are under the old MK. Keep re-links a slot
+                // into this one with addSlot.
                 backupKeyStore.install(
                     mk,
                     setup.recoveryKey,
@@ -993,11 +997,11 @@ class BackupSettingsViewModel @Inject constructor(
             var mk: ByteArray? = null
             try {
                 mk = checkNotNull(backupKeyStore.masterKey()) { "No backup key." }
-                val keyring = keyringCrypto.decode(checkNotNull(backupKeyStore.keyringJson()))
+                val keyringJson = checkNotNull(backupKeyStore.keyringJson())
                 val slot = securityKeySlots.add(activity, mk, pin)
                 // A Cancel now is too late: the user already touched the key for it.
                 withContext(NonCancellable) {
-                    backupKeyStore.replaceKeyring(keyringCrypto.encode(keyring.copy(slots = keyring.slots + slot)))
+                    backupKeyStore.replaceKeyring(keyringCrypto.addSlot(keyringJson, slot))
                 }
                 securityKeyJob = null
                 encryptionKey.update { it.copy(isPasskeyInProgress = false, addedSlot = slot) }
@@ -1155,7 +1159,8 @@ class BackupSettingsViewModel @Inject constructor(
         var mk: ByteArray? = null
         try {
             mk = checkNotNull(backupKeyStore.masterKey()) { "No backup key." }
-            val keyring = keyringCrypto.decode(checkNotNull(backupKeyStore.keyringJson()))
+            val keyringJson = checkNotNull(backupKeyStore.keyringJson())
+            val keyring = keyringCrypto.decode(keyringJson)
             // The keyring's passkeys share one PRF salt, so unlock asks for
             // all of them in one sheet.
             val passkey = created ?: passkeySlots.create(
@@ -1170,7 +1175,7 @@ class BackupSettingsViewModel @Inject constructor(
             // The passkey exists now: leaving the screen (the offer runs in its
             // scope) must not strand it in the password manager without a slot.
             withContext(NonCancellable) {
-                backupKeyStore.replaceKeyring(keyringCrypto.encode(keyring.copy(slots = keyring.slots + slot)))
+                backupKeyStore.replaceKeyring(keyringCrypto.addSlot(keyringJson, slot))
                 passkeySlots.failedProviderAaguid = null
             }
             return slot
@@ -1210,9 +1215,8 @@ class BackupSettingsViewModel @Inject constructor(
         encryptionKey.update { it.copy(removeSlot = null, isPasskeyInProgress = true) }
         viewModelScope.launch {
             try {
-                val keyring = keyringCrypto.decode(checkNotNull(backupKeyStore.keyringJson()))
                 backupKeyStore.replaceKeyring(
-                    keyringCrypto.encode(keyring.copy(slots = keyring.slots.filterNot { it.id == slotId }))
+                    keyringCrypto.removeSlot(checkNotNull(backupKeyStore.keyringJson()), slotId)
                 )
                 endPasskeyAction(null)
             } catch (error: CancellationException) {
@@ -1267,8 +1271,7 @@ class BackupSettingsViewModel @Inject constructor(
                 val newSlot = rewrap(mk)
                 // The key was touched or the passkey used: the slot goes in whatever happens to the screen.
                 withContext(NonCancellable) {
-                    val keyring = keyringCrypto.decode(checkNotNull(backupKeyStore.keyringJson()))
-                    backupKeyStore.replaceKeyring(keyringCrypto.encode(keyring.copy(slots = keyring.slots + newSlot)))
+                    backupKeyStore.replaceKeyring(keyringCrypto.addSlot(checkNotNull(backupKeyStore.keyringJson()), newSlot))
                 }
                 updateNewKeyActive { it.copy(keepingId = null, keptIds = it.keptIds + slot.id) }
             } catch (error: CancellationException) {
