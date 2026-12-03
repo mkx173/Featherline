@@ -628,6 +628,61 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun loadImport_aFeatherlineFileGoesToItsConfirm_notTheSiteImport() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val json = importFixtureText()
+        val validated: ValidatedBackupSnapshot = mockk()
+        every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(json.toByteArray()) }
+        every { backupRestoreService.validateSnapshotJson(json) } returns validated
+
+        viewModel.loadImport(uri, "featherline-export.json")
+        advanceUntilIdle()
+
+        assertEquals("featherline-export.json", viewModel.uiState.value.pendingFeatherlineImport?.displayName)
+        assertNull(viewModel.uiState.value.pendingExternalImportPreview)
+        coVerify(exactly = 0) { externalImportService.buildPreview(any(), any()) }
+        assertTrue(viewModel.externalImportEvents.replayCache.isEmpty())
+    }
+
+    @Test
+    fun loadImport_aSiteExportStillGoesToTheReviewSheet() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val json = """{"meta":{"version":1},"events":[]}"""
+        val preview = sampleExternalImportPreview()
+        every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(json.toByteArray()) }
+        coEvery { externalImportService.buildPreview(json, any()) } returns preview
+
+        viewModel.loadImport(uri, "export.json")
+        advanceUntilIdle()
+
+        assertSame(preview, viewModel.uiState.value.pendingExternalImportPreview)
+        assertNull(viewModel.uiState.value.pendingFeatherlineImport)
+        verify(exactly = 0) { backupRestoreService.validateSnapshotJson(any()) }
+    }
+
+    @Test
+    fun loadImport_aNewerFeatherlineFileIsRefused_andNeverReachesTheSiteImport() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val newer = importFixtureText().replace("\"snapshotVersion\": 8", "\"snapshotVersion\": 99")
+        every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(newer.toByteArray()) }
+        every { backupRestoreService.validateSnapshotJson(newer) } throws NewerBackupVersionException("newer")
+
+        viewModel.loadImport(uri, null)
+        advanceUntilIdle()
+
+        val failure = viewModel.externalImportEvents.replayCache.single() as ExternalImportEvent.Failure
+        assertEquals(ImportFailure.NEWER_VERSION, importFailureOf(failure.error))
+        assertNull(viewModel.uiState.value.pendingFeatherlineImport)
+        coVerify(exactly = 0) { externalImportService.buildPreview(any(), any()) }
+    }
+
+    @Test
     fun loadExternalImportPreview_storesPreviewAndPerformsNoWrites() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()

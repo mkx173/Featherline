@@ -63,6 +63,7 @@ import com.mkx.hrttracker.data.backup.plainExportFileName
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportService
+import com.mkx.hrttracker.data.importer.isFeatherlineSnapshot
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.util.AppLockSecurityManager
@@ -2044,19 +2045,23 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** Import external data's picked file: read and checked into its review, as [openRestoreFile] reads a backup. */
+    /** Import external data's picked file: read and checked into its confirm or review, as [openRestoreFile] reads a backup. */
     fun openExternalImportFile(fileUri: Uri) {
         if (isExternalImportInProgress.value) return
         setExternalImportInProgress(true)
         slowIoJob = viewModelScope.launch {
             try {
                 slowIo.value = BackupSlowIo.READING_IMPORT
-                loadExternalImportPreview(fileUri)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // loadExternalImportPreview emitted the failure event, which keeps every
-                // import message in one replaying flow.
+                // A Featherline JSON file's confirm names the file; no name is no failure.
+                val displayName = try {
+                    abandonableIo(appScope) { backupRestoreService.documentDisplayName(fileUri) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                }
+                // Its failures come back as events, one replaying flow.
+                loadImport(fileUri, displayName)
             } finally {
                 slowIo.value = null
                 setExternalImportInProgress(false)
@@ -2083,6 +2088,34 @@ class BackupSettingsViewModel @Inject constructor(
             if (!keepBytes) {
                 encryptedBytes.fill(0)
             }
+        }
+    }
+
+    /**
+     * The file picked from Import external data: a Featherline JSON export goes to its
+     * confirm, anything else to the site import's review, as before.
+     */
+    suspend fun loadImport(fileUri: Uri, displayName: String?) {
+        // ponytail: the file is read once to tell which it is and again by the import; it is
+        // capped at 32 MiB and read straight after the picker. Pass the text on if that shows.
+        val isFeatherline = try {
+            withContext(Dispatchers.IO) { isFeatherlineSnapshot(readExternalImportText(fileUri)) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Unreadable: the site import reads it again and says so, as before.
+            false
+        }
+        if (isFeatherline) {
+            loadFeatherlineImport(fileUri, displayName)
+            return
+        }
+        try {
+            loadExternalImportPreview(fileUri)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Said through the event loadExternalImportPreview emitted.
         }
     }
 
