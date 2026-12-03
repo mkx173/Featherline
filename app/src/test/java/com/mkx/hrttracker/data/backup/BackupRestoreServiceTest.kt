@@ -511,8 +511,8 @@ class BackupRestoreServiceTest {
 
     @Test
     fun loadEncryptedBackupBytes_takesEitherMagic() = runTest {
-        // FLNBKP4 from this version, HRTBKP1 from v1.4.2 and earlier v4 builds; the name isn't read.
-        listOf("FLNBKP4", "HRTBKP1").forEach { magic ->
+        // FLNBKUP from this version, HRTBKP1 from v1.4.2 and earlier v4 builds; the name isn't read.
+        listOf("FLNBKUP", "HRTBKP1").forEach { magic ->
             val fileUri: Uri = mockk(relaxed = true)
             val bytes = magic.toByteArray() + byteArrayOf(4, 0, 1)
             every { contentResolver.openInputStream(fileUri) } returns ByteArrayInputStream(bytes)

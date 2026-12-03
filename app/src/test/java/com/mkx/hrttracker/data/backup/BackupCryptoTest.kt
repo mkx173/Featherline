@@ -252,7 +252,7 @@ class BackupCryptoTest {
         val keyringJson = """{"version":1,"slots":[]}"""
         val encryptedBytes = backupCrypto.encryptWithKey(plaintext, MASTER_KEY, keyringJson)
 
-        assertEquals("FLNBKP4", encryptedBytes.copyOf(7).toString(Charsets.US_ASCII))
+        assertEquals("FLNBKUP", encryptedBytes.copyOf(7).toString(Charsets.US_ASCII))
         assertEquals(4.toByte(), encryptedBytes[BackupCrypto.MAGIC_BYTES.size])
         assertEquals(0.toByte(), encryptedBytes[V4_KDF_OFFSET])
         assertEquals(keyringJson.length, ByteBuffer.wrap(encryptedBytes, V4_KEYRING_LENGTH_OFFSET, 4).int)
@@ -267,7 +267,7 @@ class BackupCryptoTest {
         val keyringJson = """{"version":1,"slots":[]}"""
         val current = backupCrypto.encryptWithKey(plaintext, MASTER_KEY, keyringJson)
         val headerLength = V4_KEYRING_LENGTH_OFFSET + 4 + keyringJson.length
-        // What builds before FLNBKP4 wrote: the same header after the magic, all of it the AAD.
+        // What builds before FLNBKUP wrote: the same header after the magic, all of it the AAD.
         val header = BackupCrypto.LEGACY_MAGIC_BYTES + current.copyOfRange(7, headerLength)
         val payloadKey = Mac.getInstance("HmacSHA256").run {
             init(SecretKeySpec(MASTER_KEY, "HmacSHA256"))

@@ -618,8 +618,10 @@ class BackupCrypto internal constructor(
         )
         // What a v4 file starts with. A synced folder shows file names on any
         // computer it reaches, so neither the magic nor the extension says HRT.
-        internal val MAGIC_BYTES: ByteArray = "FLNBKP4".encodeToByteArray()
-        // v1.4.2's v2/v3 files, and v4 files from builds before FLNBKP4: still
+        // Fixed for every later envelope version too: the version byte after it
+        // is what changes, so the magic carries no version.
+        internal val MAGIC_BYTES: ByteArray = "FLNBKUP".encodeToByteArray()
+        // v1.4.2's v2/v3 files, and v4 files from builds before FLNBKUP: still
         // read. Still written for the v3 envelope a recovery slot wraps MK in,
         // which is never a file of its own.
         internal val LEGACY_MAGIC_BYTES: ByteArray = "HRTBKP1".encodeToByteArray()

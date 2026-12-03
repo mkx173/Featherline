@@ -86,7 +86,7 @@ class CryptoVectorsV4Test {
     fun the_whole_file_decrypts_to_the_payload() {
         val file = bytes("file")
 
-        assertEquals("FLNBKP4", file.copyOf(7).toString(Charsets.US_ASCII))
+        assertEquals("FLNBKUP", file.copyOf(7).toString(Charsets.US_ASCII))
         backupCrypto.validateEncryptedBackupContainer(file)
         assertEquals(keyringJson, backupCrypto.peekKeyring(file))
         assertEquals(string("payloadJson"), backupCrypto.decryptWithKey(file, mk).toString(Charsets.UTF_8))
