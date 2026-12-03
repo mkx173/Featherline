@@ -1,4 +1,4 @@
-// LoadingIndicator, the spinner of every row and button at work.
+// LoadingIndicator, the spinner beside a sheet's status line.
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 
 package com.mkx.hrttracker.ui.settings
@@ -64,7 +64,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -763,8 +762,7 @@ private fun BackupPasskeyVerifyBody(
             BackupButton(
                 text = stringResource(R.string.settings_backup_use_passkey),
                 onClick = onUsePasskey,
-                // The password manager's own sheet shows the progress.
-                blocked = isInProgress,
+                isInProgress = isInProgress,
                 modifier = Modifier.weight(1f),
             )
         },
@@ -1799,11 +1797,14 @@ private fun RecoveryKeyCard(recoveryKey: String) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(RECOVERY_KEY_CARD_PADDING),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RecoveryKeyQrCode(recoveryKey = recoveryKey, modifier = Modifier.size(112.dp))
+            RecoveryKeyQrCode(
+                recoveryKey = recoveryKey,
+                modifier = Modifier.size(RECOVERY_KEY_CARD_HEIGHT - RECOVERY_KEY_CARD_PADDING * 2),
+            )
             // The key takes the rest, no larger than lets two groups fit a line.
             BoxWithConstraints(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text(
@@ -1831,7 +1832,10 @@ private fun RecoveryKeyPlate(
         modifier = modifier.fillMaxWidth(),
     ) {
         BoxWithConstraints(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 32.dp),
+            // As tall as the key card it follows, so the page doesn't jump between the two.
+            modifier = Modifier
+                .heightIn(min = RECOVERY_KEY_CARD_HEIGHT)
+                .padding(20.dp),
             contentAlignment = Alignment.Center,
         ) {
             val width = maxWidth
@@ -2280,8 +2284,8 @@ private fun BackupChipButton(
 }
 
 /**
- * A page's or sheet's action button. At work it shows a spinner and its tap
- * does nothing, so a second tap can't start the work again.
+ * A page's or sheet's action button. While its own work runs ([isInProgress]) it looks
+ * disabled and keeps its label, so a second tap can't start the work again: no spinner.
  */
 @Composable
 private fun BackupButton(
@@ -2297,32 +2301,23 @@ private fun BackupButton(
     // Another action is at work: the button keeps its look and its tap does nothing.
     blocked: Boolean = false,
 ) {
-    // For long work (a key derived, the database written): the spinner from the start, and
-    // held a moment, so that on a fast phone it doesn't flash. Quick work passes [blocked]
-    // and shows nothing. Taps do nothing while it shows.
-    val showsSpinner = rememberShownAtLeast(isInProgress)
-    val guardedClick = { if (!isInProgress && !showsSpinner && !blocked) onClick() }
+    // Its own work: the disabled look until it ends, held a moment so that quick work
+    // doesn't make it flicker.
+    val isWorking = rememberShownAtLeast(isInProgress)
+    val guardedClick = { if (!isWorking && !blocked) onClick() }
     val label: @Composable RowScope.() -> Unit = {
-        if (showsSpinner) {
-            LoadingIndicator(
-                // 24dp: the smallest the indicator is drawn for; below it the shape is a blur.
-                modifier = Modifier.size(SPINNER_SIZE),
-                color = LocalContentColor.current,
-            )
-        } else {
-            icon?.let {
-                Icon(imageVector = it, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-            Text(text = text)
+        icon?.let {
+            Icon(imageVector = it, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
         }
+        Text(text = text)
     }
     if (tonal) {
-        FilledTonalButton(onClick = guardedClick, enabled = enabled, modifier = modifier, content = label)
+        FilledTonalButton(onClick = guardedClick, enabled = enabled && !isWorking, modifier = modifier, content = label)
     } else {
         Button(
             onClick = guardedClick,
-            enabled = enabled,
+            enabled = enabled && !isWorking,
             modifier = modifier,
             colors = if (destructive) {
                 ButtonDefaults.buttonColors(
@@ -2426,6 +2421,10 @@ internal const val RECOVERY_KEY_CLIP_LABEL = "featherline-recovery-key"
 
 // Material's loading indicator is drawn for 24dp and up.
 private val SPINNER_SIZE = 24.dp
+
+// The key card: a 112dp QR inside 12dp of padding. Confirm's plate is as tall.
+private val RECOVERY_KEY_CARD_PADDING = 12.dp
+private val RECOVERY_KEY_CARD_HEIGHT = 136.dp
 
 // The sensitive extra keeps clipboard previews and keyboard clipboard history
 // from showing the key. Below API 33 the constant doesn't exist; the literal
@@ -2543,7 +2542,7 @@ internal fun BackupPasskeyVerifySheet(
                 BackupButton(
                     text = stringResource(R.string.settings_backup_use_passkey),
                     onClick = onUsePasskey,
-                    blocked = isInProgress,
+                    isInProgress = isInProgress,
                     modifier = Modifier.weight(1f),
                 )
             }
