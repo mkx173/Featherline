@@ -207,15 +207,23 @@ writer, on every platform, keeps them.**
   unlock and never makes the file read as damaged.
 - Writers keep them: a slot edit copies every slot, member and field it
   doesn't change through as written (below).
-- The recovery key needs the first `recovery` slot. One that is missing,
-  skipped by the rule above, or whose `wrapped` isn't a v3 envelope is
-  an error of its own ("Keyring has no readable recovery slot." /
-  "Keyring recovery slot is malformed."), shown as a damaged file.
-- `version` is read before anything else. A version above this build's
-  (`1`) is `NewerBackupVersionException`, shown as a newer file
-  version is: "Unable to restore, please try again". A missing or lower
-  version is malformed. A change old readers can live with (a new member,
-  slot type or slot field) doesn't bump it.
+- The recovery key uses the first readable `recovery` slot: the first
+  `recovery` slot in the list that the rule above doesn't skip. A
+  `recovery` slot that rule skips is passed over like any other slot, and
+  the next one is used. No readable `recovery` slot, or a first readable
+  one whose `wrapped` isn't a v3 envelope, is an error of its own
+  ("Keyring has no readable recovery slot." / "Keyring recovery slot is
+  malformed."), shown as a damaged file; a later `recovery` slot isn't
+  tried then.
+- `version` is read before anything else, the slots included: a reader
+  checks only that the keyring is one JSON object, then reads `version`
+  from its top-level members, and only then checks `slots`. A version
+  above this build's (`1`) is `NewerBackupVersionException`, whatever
+  else that version changed (no `slots`, `slots` of another shape, slots
+  without a `type`), shown as a newer file version is: "Made by a
+  newer version of Featherline. Update the app first." A missing or
+  lower version is malformed. A change old readers can live with (a new
+  member, slot type or slot field) doesn't bump it.
 
 Slots are picked by `type` and unknown fields are skipped, so a
 keyring from a newer build still opens with the methods this build
@@ -554,12 +562,13 @@ incompatible files are rejected at the cheapest detection point.
    `IncompatibleBackupFileException` so the UI can distinguish "not a
    backup" from "wrong password". A container version above this
    app's throws `NewerBackupVersionException`, which Settings shows as
-   "Unable to restore, please try again", as other rare failures. Runs
+   "Made by a newer version of Featherline. Update the app first." Runs
    before any dialog opens.
 3. **Unlock (v4 only).** `peekRestoreKeyring` reads the keyring from
-   the header; one that doesn't decode, or whose recovery slot can't be
-   read, is a `DamagedBackupFileException`, and a newer keyring version
-   a `NewerBackupVersionException`. If this phone's MK matches its
+   the header; one that doesn't decode, has no readable recovery slot,
+   or whose first readable recovery slot isn't a v3 envelope, is a
+   `DamagedBackupFileException`, and a newer keyring version a
+   `NewerBackupVersionException`. If this phone's MK matches its
    `mkCheck`, there is nothing to unlock. Otherwise the user enters or
    scans the recovery key, or uses a passkey or security key from the
    keyring, and the slot yields MK. A phone with no key of its own can
@@ -781,9 +790,11 @@ or primitives change. KDF and cipher are recorded as identifier bytes
 [`CIPHER_AES_256_GCM = 1`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)),
 so additions can extend the readable set without bumping. An older
 reader takes a KDF, cipher or compression id above its known ones for
-`NewerBackupVersionException` ("Unable to restore, please try again"). A bump is
-reserved for changes that break parser invariants — different field
-ordering, a different fixed-header length, a different AAD contract.
+`NewerBackupVersionException` ("Made by a newer version of
+Featherline. Update the app first."). A bump is reserved for changes
+that break parser invariants — different field ordering, a different
+fixed-header length, a different AAD contract. The magic stays
+`FLNBKUP` across a bump; only the version byte changes.
 The medicine-identity refactor did *not* touch the envelope; only the
 inner snapshot version moved.
 
@@ -800,12 +811,12 @@ inner snapshot version moved.
 | v3 | v5 with additive same-version fields, such as `trackedDates` / `notes` | Same-version pre-field v5 reader | May restore after the version gate; Moshi ignores unknown keys, so the additive data is not imported. |
 | v4 | v2 through v8 | This version | Restores as the same snapshot would from v3, once the recovery key, a passkey or a security key (or this phone's own key) has unlocked it. |
 | v4 | any | v1.4.2 or older | Rejected at `parseContainer`, which there knows no envelope above v3: "Selected file is not a compatible backup". |
-| v4, keyring version 2 or later | any | This version | Rejected when the file is opened with `NewerBackupVersionException`: "Unable to restore, please try again". |
+| v4, keyring version 2 or later | any | This version | Rejected when the file is opened with `NewerBackupVersionException`: "Made by a newer version of Featherline. Update the app first." |
 | v4, keyring with slots this version can't use | any | This version | Restores; those slots are not offered at unlock. |
 | v4, no keyring | any | This version | Rejected before any dialog: "Selected file is not a compatible backup". |
 | Any | v1 | This version | Rejected by `toValidatedSnapshot`'s floor check — `MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION = 2`. No migration path: the medicine-identity refactor removed the denormalized fields v1 carried. |
-| Future | any | This version | Rejected at `parseContainer` with `NewerBackupVersionException`: "Unable to restore, please try again". |
-| v3 | Future snapshot version | This version | Rejected right after decryption with `NewerBackupVersionException`: "Unable to restore, please try again". |
+| Future | any | This version | Rejected at `parseContainer` with `NewerBackupVersionException`: "Made by a newer version of Featherline. Update the app first." |
+| v3 or v4 | Future snapshot version | This version | Rejected right after decryption with `NewerBackupVersionException`: "Made by a newer version of Featherline. Update the app first." |
 
 Writers only emit current envelope + current snapshot version. The
 asymmetry is intentional: older-into-newer restores are supported down

@@ -134,7 +134,8 @@ class BackupCrypto internal constructor(
 
     // Reads the embedded keyring before any tag check, so the result is
     // untrusted until the keyring decoder has bounded and parsed it. Null for
-    // v2/v3 files and for v4 files without a keyring (cloud snapshots).
+    // v2/v3 files and for a v4 file whose keyring length is 0, which no build
+    // writes (the restore refuses it as incompatible).
     fun peekKeyring(
         encryptedBytes: ByteArray,
     ): String? {

@@ -182,7 +182,7 @@ class BackupRestoreService @Inject constructor(
         if (backupCrypto.peekContainerVersion(encryptedBytes) != BackupCrypto.KEY_BACKUP_CONTAINER_VERSION) {
             return@withContext null
         }
-        // A v4 file without a keyring is a cloud snapshot (phase 2).
+        // Every exported v4 file has a keyring; one without is reserved for a later format.
         backupCrypto.peekKeyring(encryptedBytes)
             ?: throw IncompatibleBackupFileException("Backup file has no keyring.")
     }

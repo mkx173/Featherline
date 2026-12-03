@@ -2313,8 +2313,8 @@ sealed class BackupRestoreEvent {
 
 /**
  * Only a failed decryption blames the password, and a v4 payload failing under the right key
- * says the file is damaged; anything else unexplained says to try again, a backup from a newer
- * version included (rare, so it only says it failed).
+ * says the file is damaged; a newer file, keyring or snapshot version says to update the app
+ * first; anything else unexplained says to try again.
  */
 fun BackupRestoreEvent.messageRes(): Int = when (this) {
     BackupRestoreEvent.Success -> R.string.settings_backup_restore_success
