@@ -174,7 +174,9 @@ import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.SegmentedProgress
 import com.mkx.hrttracker.ui.components.hiddenUnderAppLock
 import com.mkx.hrttracker.ui.components.rememberModalWindowAllowed
+import com.mkx.hrttracker.util.SLOW_SPINNER_DELAY_MILLIS
 import com.mkx.hrttracker.ui.components.rememberShownAtLeast
+import com.mkx.hrttracker.ui.components.rememberShownAfter
 import com.mkx.hrttracker.ui.components.validateBackupPasswordInput
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterTransition
@@ -763,7 +765,8 @@ private fun BackupPasskeyVerifyBody(
             BackupButton(
                 text = stringResource(R.string.settings_backup_use_passkey),
                 onClick = onUsePasskey,
-                isInProgress = isInProgress,
+                // The password manager's own sheet shows the progress.
+                blocked = isInProgress,
                 modifier = Modifier.weight(1f),
             )
         },
@@ -1235,7 +1238,7 @@ internal fun BackupRecoveryKeyPage(
                 )
             }
         }
-        RecoveryKeyCard(recoveryKey = recoveryKey, showQr = true)
+        RecoveryKeyCard(recoveryKey = recoveryKey)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RecoveryKeyCopyButton(recoveryKey = recoveryKey)
@@ -1786,24 +1789,32 @@ private fun BackupFileCard(@DrawableRes icon: Int, content: @Composable () -> Un
 }
 
 /**
- * The plate with the key alone, its groups two by two: large on the setup's
- * key page, smaller under its QR on Show. Nothing else goes on the plate.
+ * The key with its QR, on every page that shows a key: the code alone on its plate at
+ * the start, the key beside it, outside the plate, its groups two by two.
  */
 @Composable
-private fun RecoveryKeyCard(recoveryKey: String, showQr: Boolean = false) {
+private fun RecoveryKeyCard(recoveryKey: String) {
     val formattedKey = RecoveryKey.format(recoveryKey)
-    RecoveryKeyPlate(isHero = !showQr) { width ->
-        if (showQr) {
-            RecoveryKeyQrCode(recoveryKey = recoveryKey)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The smaller share: the key needs the width of two groups.
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.weight(0.4f),
+        ) {
+            RecoveryKeyQrCode(recoveryKey = recoveryKey, modifier = Modifier.padding(12.dp))
         }
-        Text(
-            text = recoveryKeyGrid(recoveryKey),
-            style = recoveryKeyGridStyle(
-                if (showQr) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineLarge,
-                width,
-            ),
-            modifier = Modifier.clearAndSetSemantics { contentDescription = formattedKey },
-        )
+        BoxWithConstraints(modifier = Modifier.weight(0.6f), contentAlignment = Alignment.Center) {
+            Text(
+                text = recoveryKeyGrid(recoveryKey),
+                style = recoveryKeyGridStyle(MaterialTheme.typography.headlineSmall, maxWidth),
+                modifier = Modifier.clearAndSetSemantics { contentDescription = formattedKey },
+            )
+        }
     }
 }
 
@@ -1813,7 +1824,6 @@ private fun RecoveryKeyCard(recoveryKey: String, showQr: Boolean = false) {
  */
 @Composable
 private fun RecoveryKeyPlate(
-    isHero: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.(width: Dp) -> Unit,
 ) {
@@ -1823,7 +1833,7 @@ private fun RecoveryKeyPlate(
         modifier = modifier.fillMaxWidth(),
     ) {
         BoxWithConstraints(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = if (isHero) 32.dp else 20.dp),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 32.dp),
             contentAlignment = Alignment.Center,
         ) {
             val width = maxWidth
@@ -1970,7 +1980,7 @@ private fun RecoveryKeyPlateField(
                 TransformedText(grid, RecoveryKeyGridOffsets(text.length, grid.length))
             },
             decorationBox = { innerTextField ->
-                RecoveryKeyPlate(isHero = true) {
+                RecoveryKeyPlate {
                     Box {
                         // The dots under the text, in the slots it leaves blank.
                         Text(
@@ -2289,13 +2299,16 @@ private fun BackupButton(
     // Another action is at work: the button keeps its look and its tap does nothing.
     blocked: Boolean = false,
 ) {
-    // The spinner holds a moment past quick work; taps do nothing while it shows.
-    val showsSpinner = rememberShownAtLeast(isInProgress)
+    // Only once the work has run for a second: a fast phone derives a key or writes the
+    // database inside it and goes straight on, a slow one says it is working. Once shown
+    // the spinner holds a moment, so it never flashes; taps do nothing from the first tap.
+    val showsSpinner = rememberShownAtLeast(rememberShownAfter(isInProgress, SLOW_SPINNER_DELAY_MILLIS))
     val guardedClick = { if (!isInProgress && !showsSpinner && !blocked) onClick() }
     val label: @Composable RowScope.() -> Unit = {
         if (showsSpinner) {
             LoadingIndicator(
-                modifier = Modifier.size(18.dp),
+                // 24dp: the smallest the indicator is drawn for; below it the shape is a blur.
+                modifier = Modifier.size(SPINNER_SIZE),
                 color = LocalContentColor.current,
             )
         } else {
@@ -2413,6 +2426,9 @@ internal val RecoveryKeyOutputTransformation = OutputTransformation {
 
 internal const val RECOVERY_KEY_CLIP_LABEL = "featherline-recovery-key"
 
+// Material's loading indicator is drawn for 24dp and up.
+private val SPINNER_SIZE = 24.dp
+
 // The sensitive extra keeps clipboard previews and keyboard clipboard history
 // from showing the key. Below API 33 the constant doesn't exist; the literal
 // is what it resolves to and what keyboards check.
@@ -2529,7 +2545,7 @@ internal fun BackupPasskeyVerifySheet(
                 BackupButton(
                     text = stringResource(R.string.settings_backup_use_passkey),
                     onClick = onUsePasskey,
-                    isInProgress = isInProgress,
+                    blocked = isInProgress,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -2931,7 +2947,7 @@ private fun BackupSheetState(icon: ImageVector, line: String, detail: String? = 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (hasSpinner) {
-                LoadingIndicator(modifier = Modifier.size(20.dp))
+                LoadingIndicator(modifier = Modifier.size(SPINNER_SIZE))
             }
             Text(text = line, style = MaterialTheme.typography.titleMedium)
         }

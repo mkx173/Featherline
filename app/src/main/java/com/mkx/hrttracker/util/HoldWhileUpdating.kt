@@ -22,6 +22,9 @@ const val UPDATING_MIN_HOLD_MILLIS = 400L
 // its sheet, with Cancel: local storage answers well inside it, a cloud provider may not.
 const val SLOW_IO_SHEET_DELAY_MILLIS = 1_000L
 
+// A button's spinner shows only once its work has run this long: the same second.
+const val SLOW_SPINNER_DELAY_MILLIS = SLOW_IO_SHEET_DELAY_MILLIS
+
 /**
  * Keeps the last settled value on screen while [isUpdating] says a newer one
  * is being worked out, then releases the newest value once it settles, no
