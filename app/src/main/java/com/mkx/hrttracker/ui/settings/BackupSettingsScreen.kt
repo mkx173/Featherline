@@ -247,12 +247,10 @@ fun BackupSettingsScreen(
                     latestContext.getString(R.string.settings_backup_export_failed)
                 }
 
-                // The file name is the snackbar's second line. A hyphen before a digit is no
-                // line break, so a name too long for the line broke inside ".hrtbackup"; a
-                // zero-width space lets it break before the extension instead.
+                // Where it went, never the file name: "Saved to Documents".
                 is BackupExportEvent.Success ->
-                    latestContext.getString(R.string.settings_backup_saved) + "\n" +
-                        event.displayName.replace(Regex("""\.(?=[^.]*$)"""), "​.")
+                    event.folderName?.let { latestContext.getString(R.string.settings_backup_saved_to, it) }
+                        ?: latestContext.getString(R.string.settings_backup_saved)
 
                 BackupExportEvent.Failure ->
                     latestContext.getString(R.string.settings_backup_export_failed)

@@ -151,6 +151,7 @@ class BackupExportService @Inject constructor(
             BackupExportedFile(
                 displayName = preparedBackupExport.displayName,
                 uri = documentUri,
+                folderName = folderDisplayName(directoryUri),
             )
         } catch (error: Exception) {
             documentUri?.let { createdDocumentUri ->
@@ -597,6 +598,16 @@ class BackupExportService @Inject constructor(
         }
     }
 
+    // The picked folder's name, for "Saved to Documents". Null where the provider gives none.
+    private fun folderDisplayName(directoryUri: Uri): String? = runCatching {
+        val folderUri = DocumentsContract.buildDocumentUriUsingTree(
+            directoryUri,
+            DocumentsContract.getTreeDocumentId(directoryUri),
+        )
+        context.contentResolver.query(folderUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null }
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
     private fun createBackupDocument(
         directoryUri: Uri,
         displayName: String,
@@ -635,6 +646,8 @@ class BackupExportService @Inject constructor(
 data class BackupExportedFile(
     val displayName: String,
     val uri: Uri,
+    // Where it went, for the done message; the file name is never shown.
+    val folderName: String? = null,
 )
 
 data class PreparedBackupExport(

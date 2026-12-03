@@ -1492,7 +1492,7 @@ class BackupSettingsViewModel @Inject constructor(
                         directoryUri = directoryUri,
                         preparedBackupExport = prepared,
                     )
-                    exportEvents.tryEmit(BackupExportEvent.Success(exported.displayName))
+                    exportEvents.tryEmit(BackupExportEvent.Success(exported.folderName))
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -2329,7 +2329,8 @@ fun BackupRestoreEvent.messageRes(): Int = when (this) {
 sealed interface BackupExportEvent {
     /** The backup is prepared: pick the folder it goes in. */
     data object ChooseDirectory : BackupExportEvent
-    data class Success(val displayName: String) : BackupExportEvent
+    // The picked folder's name, or null where the provider gives none.
+    data class Success(val folderName: String?) : BackupExportEvent
     data object Failure : BackupExportEvent
 
     /** The Keystore failed to read this phone's key; nothing was replaced. */

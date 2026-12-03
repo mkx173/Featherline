@@ -450,7 +450,7 @@ class BackupSettingsViewModelTest {
         stubPrepare()
         coEvery {
             backupExportService.exportPreparedBackup(directoryUri, preparedBackupExport)
-        } returns BackupExportedFile(displayName = preparedBackupExport.displayName, uri = mockk())
+        } returns BackupExportedFile(displayName = preparedBackupExport.displayName, uri = mockk(), folderName = "Documents")
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
         viewModel.consumeBackupExportEvent()
@@ -459,7 +459,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            listOf(BackupExportEvent.Success(preparedBackupExport.displayName)),
+            listOf(BackupExportEvent.Success("Documents")),
             viewModel.backupExportEvents.replayCache,
         )
         assertNull(viewModel.uiState.value.pendingPreparedBackupExport)

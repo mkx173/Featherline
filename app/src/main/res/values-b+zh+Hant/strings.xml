@@ -710,6 +710,7 @@
     <string name="settings_backup_restore_summary">備份檔案、復原金鑰</string>
     <string name="settings_backup_backing_up">正在備份</string>
     <string name="settings_backup_saved">備份已儲存</string>
+    <string name="settings_backup_saved_to">已儲存到 %1$s</string>
     <string name="settings_backup_set_up_title">設定加密備份</string>
     <string name="settings_backup_set_up_detail">首次備份前需要設定一次</string>
     <string name="settings_backup_set_up">開始設定</string>
