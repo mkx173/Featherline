@@ -61,7 +61,6 @@ import com.mkx.hrttracker.data.importer.ExternalImportParseResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportService
 import com.mkx.hrttracker.data.importer.ExternalTrackerSourceApp
-import com.mkx.hrttracker.R
 import com.mkx.hrttracker.util.AppLockSecurityManager
 import com.mkx.hrttracker.util.FakeAppTimeSource
 import io.mockk.Runs
