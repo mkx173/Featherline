@@ -174,9 +174,7 @@ import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.SegmentedProgress
 import com.mkx.hrttracker.ui.components.hiddenUnderAppLock
 import com.mkx.hrttracker.ui.components.rememberModalWindowAllowed
-import com.mkx.hrttracker.util.SLOW_SPINNER_DELAY_MILLIS
 import com.mkx.hrttracker.ui.components.rememberShownAtLeast
-import com.mkx.hrttracker.ui.components.rememberShownAfter
 import com.mkx.hrttracker.ui.components.validateBackupPasswordInput
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterTransition
@@ -1789,31 +1787,31 @@ private fun BackupFileCard(@DrawableRes icon: Int, content: @Composable () -> Un
 }
 
 /**
- * The key with its QR, on every page that shows a key: the code alone on its plate at
- * the start, the key beside it, outside the plate, its groups two by two.
+ * The key with its QR, on every page that shows a key: one plate, the code at the
+ * start, the key beside it, its groups two by two.
  */
 @Composable
 private fun RecoveryKeyCard(recoveryKey: String) {
     val formattedKey = RecoveryKey.format(recoveryKey)
-    Row(
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The smaller share: the key needs the width of two groups.
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.weight(0.4f),
+        Row(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            RecoveryKeyQrCode(recoveryKey = recoveryKey, modifier = Modifier.padding(12.dp))
-        }
-        BoxWithConstraints(modifier = Modifier.weight(0.6f), contentAlignment = Alignment.Center) {
-            Text(
-                text = recoveryKeyGrid(recoveryKey),
-                style = recoveryKeyGridStyle(MaterialTheme.typography.headlineSmall, maxWidth),
-                modifier = Modifier.clearAndSetSemantics { contentDescription = formattedKey },
-            )
+            RecoveryKeyQrCode(recoveryKey = recoveryKey, modifier = Modifier.size(112.dp))
+            // The key takes the rest, no larger than lets two groups fit a line.
+            BoxWithConstraints(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Text(
+                    text = recoveryKeyGrid(recoveryKey),
+                    style = recoveryKeyGridStyle(MaterialTheme.typography.headlineSmall, maxWidth),
+                    modifier = Modifier.clearAndSetSemantics { contentDescription = formattedKey },
+                )
+            }
         }
     }
 }
@@ -2299,10 +2297,10 @@ private fun BackupButton(
     // Another action is at work: the button keeps its look and its tap does nothing.
     blocked: Boolean = false,
 ) {
-    // Only once the work has run for a second: a fast phone derives a key or writes the
-    // database inside it and goes straight on, a slow one says it is working. Once shown
-    // the spinner holds a moment, so it never flashes; taps do nothing from the first tap.
-    val showsSpinner = rememberShownAtLeast(rememberShownAfter(isInProgress, SLOW_SPINNER_DELAY_MILLIS))
+    // For long work (a key derived, the database written): the spinner from the start, and
+    // held a moment, so that on a fast phone it doesn't flash. Quick work passes [blocked]
+    // and shows nothing. Taps do nothing while it shows.
+    val showsSpinner = rememberShownAtLeast(isInProgress)
     val guardedClick = { if (!isInProgress && !showsSpinner && !blocked) onClick() }
     val label: @Composable RowScope.() -> Unit = {
         if (showsSpinner) {
