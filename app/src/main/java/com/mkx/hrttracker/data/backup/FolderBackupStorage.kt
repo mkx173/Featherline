@@ -139,13 +139,13 @@ class FolderBackupStorage(
         }
     }
 
-    // Files only, named *.hrtbackup.
+    // Files only, named *.flbackup, or *.hrtbackup as v1.4.2 and earlier builds wrote them.
     private fun query(uri: Uri): List<StoredBackup> =
         resolver.query(uri, COLUMNS, null, null, null)?.use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
                     val name = cursor.getStringOrNull(1) ?: continue
-                    if (cursor.getStringOrNull(4) == Document.MIME_TYPE_DIR || !name.endsWith(EXTENSION)) continue
+                    if (cursor.getStringOrNull(4) == Document.MIME_TYPE_DIR || !name.isBackupFileName()) continue
                     add(
                         StoredBackup(
                             id = cursor.getStringOrNull(0) ?: continue,
@@ -160,11 +160,13 @@ class FolderBackupStorage(
         // cursor, having logged its FileNotFoundException itself: that is unreachable too.
         } ?: throw FileNotFoundException("The backup folder can't be listed.")
 
+    private fun String.isBackupFileName(): Boolean =
+        endsWith(SCHEDULED_BACKUP_EXTENSION) || endsWith(LEGACY_SCHEDULED_BACKUP_EXTENSION)
+
     private fun Cursor.getStringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)
 
     private companion object {
         const val MIME_TYPE = "application/octet-stream"
-        const val EXTENSION = ".hrtbackup"
         val COLUMNS = arrayOf(
             Document.COLUMN_DOCUMENT_ID,
             Document.COLUMN_DISPLAY_NAME,

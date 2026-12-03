@@ -2420,7 +2420,7 @@ data class AutoBackupUiState(
     // When automatic backup was turned on: with no backup yet, the stale warning counts from it.
     val onSince: Instant? = null,
     val error: ScheduledBackupError? = null,
-    // Every *.hrtbackup in the folder; null until listed, or when it can't be.
+    // Every backup file in the folder (.flbackup or an older .hrtbackup); null until listed, or when it can't be.
     val files: List<StoredBackup>? = null,
     // This device's id, which its automatic backups carry; read with the list.
     val deviceId: String? = null,

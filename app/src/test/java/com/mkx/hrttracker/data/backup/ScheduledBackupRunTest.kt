@@ -87,7 +87,7 @@ class ScheduledBackupRunTest {
         assertEquals(ScheduledBackupOutcome.WRITTEN, run())
 
         val (file, bytes) = storage.files.values.single()
-        assertEquals("featherline-auto-SM-S948Q-$DEVICE_ID-2026-10-26_03-00-00Z.hrtbackup", file.name)
+        assertEquals("featherline-auto-SM-S948Q-$DEVICE_ID-2026-10-26_03-00-00Z.flbackup", file.name)
         // The same file Backup to file writes: its keyring inside, opened with the key.
         assertEquals(keyringJson, backupCrypto.peekKeyring(bytes))
         validate(backupCrypto.decryptWithKey(bytes, mk).toString(Charsets.UTF_8))

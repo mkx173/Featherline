@@ -20,7 +20,7 @@ data class StoredBackup(
 interface BackupStorage {
     suspend fun put(name: String, bytes: ByteArray): StoredBackup
 
-    /** Every `*.hrtbackup` file, in no set order. */
+    /** Every backup file (`*.flbackup`, or an older `*.hrtbackup`), in no set order. */
     suspend fun list(): List<StoredBackup>
 
     suspend fun get(file: StoredBackup): ByteArray

@@ -1,87 +1,95 @@
 {
-  "about": "Scheduled backup rules as data, shared by the Android and iOS apps. fileName: kind (auto unless given), model, deviceId and createdAt give name. parse: name gives parsed, or null for a file that isn't a scheduled backup. retention: of files (by name), the ones a run that just wrote newFile deletes. catchUp: whether opening the app runs a backup. stale: whether Settings says backups stopped running. labels: each automatic backup's label on the Backups page (thisDevice, or model with idPrefix).",
+  "about": "Scheduled backup rules as data (names are written .flbackup; .hrtbackup names from earlier builds still parse), shared by the Android and iOS apps. fileName: kind (auto unless given), model, deviceId and createdAt give name. parse: name gives parsed, or null for a file that isn't a scheduled backup. retention: of files (by name), the ones a run that just wrote newFile deletes. catchUp: whether opening the app runs a backup. stale: whether Settings says backups stopped running. labels: each automatic backup's label on the Backups page (thisDevice, or model with idPrefix).",
   "fileName": [
     {
       "model": "SM-S948Q",
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.flbackup"
     },
     {
       "model": "Pixel 9 Pro",
       "deviceId": "0000beef",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-Pixel_9_Pro-0000beef-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-auto-Pixel_9_Pro-0000beef-2026-10-26_03-00-12Z.flbackup"
     },
     {
       "model": "Redmi Note 13 Pro+",
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-Redmi_Note_13_Pro-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-auto-Redmi_Note_13_Pro-a3f9c2d1-2026-10-26_03-00-12Z.flbackup"
     },
     {
       "model": "A/B (5G)",
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-A_B_5G-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-auto-A_B_5G-a3f9c2d1-2026-10-26_03-00-12Z.flbackup"
     },
     {
       "model": "Galaxy™ S24",
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-Galaxy_S24-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-auto-Galaxy_S24-a3f9c2d1-2026-10-26_03-00-12Z.flbackup"
     },
     {
       "model": "26048RP6AC",
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-26048RP6AC-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-auto-26048RP6AC-a3f9c2d1-2026-10-26_03-00-12Z.flbackup"
     },
     {
       "model": "  ",
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-device-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-auto-device-a3f9c2d1-2026-10-26_03-00-12Z.flbackup"
     },
     {
       "model": null,
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-device-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-auto-device-a3f9c2d1-2026-10-26_03-00-12Z.flbackup"
     },
     {
       "model": "中文型号",
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-device-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-auto-device-a3f9c2d1-2026-10-26_03-00-12Z.flbackup"
     },
     {
       "model": "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-auto-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345-a3f9c2d1-2026-10-26_03-00-12Z.flbackup"
     },
     {
       "model": "abcdefghijklmnopqrstuvwxyz01234 6789",
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-abcdefghijklmnopqrstuvwxyz01234-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-auto-abcdefghijklmnopqrstuvwxyz01234-a3f9c2d1-2026-10-26_03-00-12Z.flbackup"
     },
     {
       "model": "SM-S948Q",
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-03-08T10:30:59.999Z",
-      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-03-08_10-30-59Z.hrtbackup"
+      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-03-08_10-30-59Z.flbackup"
     },
     {
       "kind": "manual",
       "model": "SM-S948Q",
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-manual-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-manual-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.flbackup"
     }
   ],
   "parse": [
+    {
+      "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-12-03_03-00-12Z.flbackup",
+      "parsed": {
+        "model": "SM-S948Q",
+        "deviceId": "a3f9c2d1",
+        "createdAt": "2026-12-03T03:00:12Z"
+      }
+    },
     {
       "name": "featherline-auto-Redmi_Note_13_Pro+-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup",
       "parsed": {

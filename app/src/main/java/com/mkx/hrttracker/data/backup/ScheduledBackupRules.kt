@@ -30,7 +30,7 @@ internal data class ScheduledBackupName(
 )
 
 /**
- * `featherline-<auto|manual>-<model>-<deviceId>-<UTC time>Z.hrtbackup`. The name carries
+ * `featherline-<auto|manual>-<model>-<deviceId>-<UTC time>Z.flbackup`. The name carries
  * what the Backups page shows, so listing reads no file. It is plaintext to the
  * storage provider, so it holds the model code ([fileNameModel]), never the name
  * the user gave the phone.
@@ -43,7 +43,7 @@ internal fun scheduledBackupFileName(
 ): String {
     require(DEVICE_ID.matches(deviceId)) { "Not a device id: $deviceId." }
     val time = TIMESTAMP.format(createdAt.truncatedTo(ChronoUnit.SECONDS).atOffset(ZoneOffset.UTC))
-    return "featherline-${kind.namePart}-${fileNameModel(model)}-$deviceId-${time}Z.hrtbackup"
+    return "featherline-${kind.namePart}-${fileNameModel(model)}-$deviceId-${time}Z$SCHEDULED_BACKUP_EXTENSION"
 }
 
 /**
@@ -170,6 +170,12 @@ internal fun isScheduledBackupStale(lastSuccessAt: Instant?, onSince: Instant?, 
 }
 
 internal const val KEEP_SCHEDULED_BACKUPS = 10
+
+// As BackupExportService's BACKUP_FILE_EXTENSION and LEGACY_BACKUP_FILE_EXTENSION, kept here so
+// these rules stay free of Android code for the iOS port. Names written before .flbackup
+// still parse, so they keep their labels and their place in retention.
+internal const val SCHEDULED_BACKUP_EXTENSION = ".flbackup"
+internal const val LEGACY_SCHEDULED_BACKUP_EXTENSION = ".hrtbackup"
 private val CATCH_UP_AFTER: Duration = Duration.ofHours(24)
 private val STALE_AFTER: Duration = Duration.ofDays(3)
 
@@ -177,7 +183,7 @@ private const val MAX_MODEL_LENGTH = 32
 private val OUTSIDE_FILE_NAME = Regex("[^A-Za-z0-9._-]+")
 private val DEVICE_ID = Regex("[0-9a-f]{8}")
 private val NAME = Regex(
-    """^featherline-(auto|manual)-(.+)-([0-9a-f]{8})-(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z(?: \(\d+\))?\.hrtbackup$""",
+    """^featherline-(auto|manual)-(.+)-([0-9a-f]{8})-(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z(?: \(\d+\))?\.(?:flbackup|hrtbackup)$""",
 )
 
 // uuuu with STRICT, so a day like 02-30 doesn't parse; UTC, so name order is time order.
