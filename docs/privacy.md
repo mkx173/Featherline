@@ -88,6 +88,12 @@ Inside the encrypted part, each backup also says which device made it, so the re
 
 Automatic backup, off until the user turns it on, writes the same encrypted files once a day to a folder the user picks on the phone's internal storage, and Back up now writes one there at once. The names of these files are not encrypted. Each holds `auto` or `manual`, the phone's model code, the install's `backup_device_id` and the time the backup was made, as [backup-format.md](backup-format.md#scheduled-backup-file-names) describes; the name the user gave the phone is never in a file name. Any app or person who can list that folder, and any service the folder syncs to, can read the names.
 
+### Export as JSON
+
+User-initiated exports are not only encrypted files. Export as JSON, in Backup & restore's Export & import section, writes the backup's snapshot as plain, unencrypted JSON ([backup-format.md](backup-format.md#plain-json-export)) to one file the user names and places through the system's save dialog. It holds the same health data as a backup: medicines, plans, every dose record, blood tests with their calibration choices, tracked dates, notes, the weight and the app's settings. Anyone who gets the file can read all of it, and the sheet before the export says so.
+
+It is gated by the screen lock: the export asks for the device credential (biometric or PIN, pattern or password), as viewing the recovery key does. On a phone with no screen lock set it goes straight on. It leaves out the device's name, the install's `backup_device_id` and the app lock's settings, and holds no key: the keyring is never in a snapshot. The file is built in memory and written straight to the chosen document; no copy is kept in the app's cache. It needs no backup key, so it works before encrypted backups are set up.
+
 ## Permissions
 
 Six permissions are declared in [`AndroidManifest.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/AndroidManifest.xml):

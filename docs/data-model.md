@@ -5,7 +5,8 @@ each entity stores, the cross-cutting patterns (UUIDs, soft-delete,
 column conventions), the DAOs, and the migration discipline. The
 schema is encrypted at rest with SQLCipher; nothing in this page
 describes data that ever leaves the device. For the export/import
-format used for manual backups, see [backup-format.md](backup-format.md).
+format used for manual backups, and the plain JSON export, see
+[backup-format.md](backup-format.md).
 
 ## Database setup
 
