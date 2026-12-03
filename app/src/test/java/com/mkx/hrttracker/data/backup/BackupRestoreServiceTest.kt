@@ -522,6 +522,16 @@ class BackupRestoreServiceTest {
     }
 
     @Test
+    fun documentDisplayName_isNullWhenTheProviderFailsToGiveOne() = runTest {
+        // A provider that serves the file but not this query: the restore goes on without a name.
+        val fileUri: Uri = mockk(relaxed = true)
+        every { contentResolver.query(fileUri, any(), any(), any(), any()) } throws
+            UnsupportedOperationException("query")
+
+        assertNull(service.documentDisplayName(fileUri))
+    }
+
+    @Test
     fun loadEncryptedBackupBytes_reportsAFileTooLargeForTheHeapInsteadOfCrashing() = runTest {
         val fileUri: Uri = mockk(relaxed = true)
         // A backup header, then more than the heap holds.

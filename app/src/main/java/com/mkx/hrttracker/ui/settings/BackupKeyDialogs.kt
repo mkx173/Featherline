@@ -2819,7 +2819,12 @@ internal fun BackupSecurityKeySheet(
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (pin.isNotEmpty()) onSubmitPin(pin) }),
-                modifier = Modifier.fillMaxWidth(),
+                // As the recovery key fields: a password field is autofillable unless it says
+                // otherwise, and the password manager would offer the saved recovery key here
+                // and offer to save the security key's PIN.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDataType = ContentDataType.None },
             )
             BackupSheetButtons {
                 BackupButton(
