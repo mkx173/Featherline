@@ -17,7 +17,7 @@
       "model": "Redmi Note 13 Pro+",
       "deviceId": "a3f9c2d1",
       "createdAt": "2026-10-26T03:00:12Z",
-      "name": "featherline-auto-Redmi_Note_13_Pro+-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
+      "name": "featherline-auto-Redmi_Note_13_Pro-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup"
     },
     {
       "model": "A/B (5G)",
@@ -82,6 +82,14 @@
     }
   ],
   "parse": [
+    {
+      "name": "featherline-auto-Redmi_Note_13_Pro+-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup",
+      "parsed": {
+        "model": "Redmi_Note_13_Pro+",
+        "deviceId": "a3f9c2d1",
+        "createdAt": "2026-10-26T03:00:12Z"
+      }
+    },
     {
       "name": "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-26_03-00-12Z.hrtbackup",
       "parsed": {

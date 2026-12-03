@@ -38,7 +38,7 @@ class ScheduledBackupRulesTest {
 
     @Test
     fun every_parse_case_gives_its_fields_or_null() {
-        assertEquals(13, list("parse").size)
+        assertEquals(14, list("parse").size)
         for (case in list("parse")) {
             @Suppress("UNCHECKED_CAST")
             val expected = (case["parsed"] as Map<String, Any?>?)?.let {

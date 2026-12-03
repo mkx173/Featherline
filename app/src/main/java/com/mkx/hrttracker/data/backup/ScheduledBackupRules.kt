@@ -64,8 +64,9 @@ internal fun parseScheduledBackupName(name: String): ScheduledBackupName? {
 
 /**
  * The model as a file name allows it: each run of characters outside
- * `[A-Za-z0-9._+-]` becomes `_`, then trimmed of `_`, at most 32 characters,
- * `device` when nothing is left.
+ * `[A-Za-z0-9._-]` becomes `_`, then trimmed of `_`, at most 32 characters,
+ * `device` when nothing is left. No `+`: S3 signing and WebDAV paths commonly turn
+ * it into a space, and the names are a contract once released.
  */
 internal fun fileNameModel(model: String?): String =
     model.orEmpty()
@@ -173,7 +174,7 @@ private val CATCH_UP_AFTER: Duration = Duration.ofHours(24)
 private val STALE_AFTER: Duration = Duration.ofDays(3)
 
 private const val MAX_MODEL_LENGTH = 32
-private val OUTSIDE_FILE_NAME = Regex("[^A-Za-z0-9._+-]+")
+private val OUTSIDE_FILE_NAME = Regex("[^A-Za-z0-9._-]+")
 private val DEVICE_ID = Regex("[0-9a-f]{8}")
 private val NAME = Regex(
     """^featherline-(auto|manual)-(.+)-([0-9a-f]{8})-(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z(?: \(\d+\))?\.hrtbackup$""",
