@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.BackupDecryptionException
+import com.mkx.hrttracker.data.backup.abandonableIo
 import com.mkx.hrttracker.data.backup.BackupDevice
 import com.mkx.hrttracker.data.backup.BackupExportService
 import com.mkx.hrttracker.data.backup.BackupKeyState
@@ -50,11 +51,13 @@ import com.mkx.hrttracker.data.backup.SavedKeyUnavailableException
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportService
+import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.util.AppLockSecurityManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -91,11 +94,18 @@ class BackupSettingsViewModel @Inject constructor(
     private val recoveryKeyPasswordManager: RecoveryKeyPasswordManager,
     private val appLockSecurityManager: AppLockSecurityManager,
     private val backupDevice: BackupDevice,
+    // Where a read or write the user gave up on runs to its end ([abandonableIo]).
+    @param:AppScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     private val pendingPreparedBackupExport = MutableStateFlow<PendingPreparedBackupExport?>(null)
     private val pendingRestoreRequest = MutableStateFlow<PendingBackupRestoreRequest?>(null)
     private val pendingExternalImportPreview = MutableStateFlow<ExternalImportPreview?>(null)
     private val isBackupExportInProgress = MutableStateFlow(false)
+
+    // The read or write of a picked folder or file now running, which Cancel on its sheet
+    // gives up: the page shows that sheet once it has run for a second.
+    private val slowIo = MutableStateFlow<BackupSlowIo?>(null)
+    private var slowIoJob: Job? = null
     private val isBackupRestoreInProgress = MutableStateFlow(false)
     private val isExternalImportInProgress = MutableStateFlow(false)
     // The review sheet's Import failed: said on the sheet, which stays open.
@@ -193,6 +203,7 @@ class BackupSettingsViewModel @Inject constructor(
         isExternalImportFailed,
         isPasswordManagerOffered,
         restored,
+        slowIo,
     ) { values ->
         BackupSettingsUiState(
             pendingPreparedBackupExport = values[0] as PendingPreparedBackupExport?,
@@ -207,6 +218,7 @@ class BackupSettingsViewModel @Inject constructor(
             isExternalImportFailed = values[9] as Boolean,
             isPasswordManagerOffered = values[10] as Boolean,
             restored = values[11] as RestoredUiState?,
+            slowIo = values[12] as BackupSlowIo?,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1520,15 +1532,19 @@ class BackupSettingsViewModel @Inject constructor(
             tempFilePath = pending.tempFilePath,
         )
         setBackupExportInProgress(true)
-        viewModelScope.launch {
+        slowIoJob = viewModelScope.launch {
             try {
                 if (directoryUri == null) {
                     backupExportService.discardPreparedBackup(prepared)
                 } else {
-                    val exported = backupExportService.exportPreparedBackup(
-                        directoryUri = directoryUri,
-                        preparedBackupExport = prepared,
-                    )
+                    slowIo.value = BackupSlowIo.SAVING_BACKUP
+                    // Given up: the write ends on its own time, and its file goes then.
+                    val exported = abandonableIo(appScope, onAbandoned = backupExportService::deleteExportedBackup) {
+                        backupExportService.exportPreparedBackup(
+                            directoryUri = directoryUri,
+                            preparedBackupExport = prepared,
+                        )
+                    }
                     exportEvents.tryEmit(BackupExportEvent.Success(exported.folderName))
                 }
             } catch (error: CancellationException) {
@@ -1536,10 +1552,19 @@ class BackupSettingsViewModel @Inject constructor(
             } catch (_: Exception) {
                 exportEvents.tryEmit(BackupExportEvent.Failure)
             } finally {
+                slowIo.value = null
                 setBackupExportInProgress(false)
                 clearPendingPreparedBackupExport()
             }
         }
+    }
+
+    /**
+     * Cancel, Back or a tap outside the slow read or write's sheet: the page is free at
+     * once and says nothing. Only while one runs: the local work after a read isn't given up.
+     */
+    fun cancelSlowIo() {
+        if (slowIo.value != null) slowIoJob?.cancel()
     }
 
     val backupExportEvents: SharedFlow<BackupExportEvent> = exportEvents.asSharedFlow()
@@ -1666,6 +1691,59 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
+     * Restore from backup's picked file: read once, while the picker's grant is fresh, and
+     * checked, then its dialog ([setPendingRestoreRequest]); the password step decrypts from
+     * memory. The read runs here so that it outlives a recreation and can be given up
+     * ([cancelSlowIo]). A failure is a restore failure, said as one.
+     */
+    fun openRestoreFile(fileUri: Uri) {
+        if (isBackupExportInProgress.value || isBackupRestoreInProgress.value) return
+        setBackupRestoreInProgress(true)
+        slowIoJob = viewModelScope.launch {
+            var readBytes: ByteArray? = null
+            try {
+                slowIo.value = BackupSlowIo.OPENING_BACKUP
+                // The name before the bytes: a failed lookup then strands none.
+                val (displayName, encryptedBytes) = abandonableIo(appScope, onAbandoned = { it.second.fill(0) }) {
+                    backupRestoreService.documentDisplayName(fileUri) to loadAndValidateBackupBytes(fileUri)
+                }
+                readBytes = encryptedBytes
+                slowIo.value = null
+                setPendingRestoreRequest(fileUri = fileUri, displayName = displayName, encryptedBytes = encryptedBytes)
+                readBytes = null
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
+            } finally {
+                readBytes?.fill(0)
+                slowIo.value = null
+                setBackupRestoreInProgress(false)
+            }
+        }
+    }
+
+    /** Import external data's picked file: read and checked into its review, as [openRestoreFile] reads a backup. */
+    fun openExternalImportFile(fileUri: Uri) {
+        if (isExternalImportInProgress.value) return
+        setExternalImportInProgress(true)
+        slowIoJob = viewModelScope.launch {
+            try {
+                slowIo.value = BackupSlowIo.READING_IMPORT
+                loadExternalImportPreview(fileUri)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // loadExternalImportPreview emitted the failure event, which keeps every
+                // import message in one replaying flow.
+            } finally {
+                slowIo.value = null
+                setExternalImportInProgress(false)
+            }
+        }
+    }
+
+    /**
      * Reads the backup file once and validates its header. Returning the
      * loaded bytes lets the caller decrypt later (after the password
      * dialog) without re-opening the URI, which can fail when the SAF
@@ -1691,9 +1769,11 @@ class BackupSettingsViewModel @Inject constructor(
         fileUri: Uri,
     ): ExternalImportPreview {
         return try {
-            val preview = withContext(Dispatchers.IO) {
-                val json = readExternalImportText(fileUri)
-                externalImportService.buildPreview(json)
+            val preview = abandonableIo(appScope) {
+                withContext(Dispatchers.IO) {
+                    val json = readExternalImportText(fileUri)
+                    externalImportService.buildPreview(json)
+                }
             }
             pendingExternalImportPreview.value = preview
             preview
@@ -2128,7 +2208,12 @@ data class BackupSettingsUiState(
     val isPasswordManagerOffered: Boolean = false,
     // "Backup restored", after a restore that can keep the file's recovery key.
     val restored: RestoredUiState? = null,
+    // A picked folder or file being read or written: its sheet, once slow, has Cancel.
+    val slowIo: BackupSlowIo? = null,
 )
+
+// What the slow read or write's sheet says it is doing.
+enum class BackupSlowIo { SAVING_BACKUP, OPENING_BACKUP, READING_IMPORT }
 
 // "Backup restored"'s switch: Use the same recovery key on this device.
 data class RestoredUiState(val adopt: Boolean = true)

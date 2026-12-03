@@ -37,3 +37,21 @@ fun rememberShownAtLeast(active: Boolean, minimumMillis: Long = UPDATING_MIN_HOL
     }
     return shown
 }
+
+/**
+ * [active] once it has stayed true for [delayMillis], false again as soon as it ends: for
+ * something worth showing only when the work turns out slow. Pair it with
+ * [rememberShownAtLeast] so that what shows late doesn't flash either.
+ */
+@Composable
+fun rememberShownAfter(active: Boolean, delayMillis: Long): Boolean {
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        waited = false
+        if (active) {
+            delay(delayMillis)
+            waited = true
+        }
+    }
+    return active && waited
+}

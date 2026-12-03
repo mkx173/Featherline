@@ -2,6 +2,7 @@ package com.mkx.hrttracker.data.backup
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import com.mkx.hrttracker.data.local.BloodTestPanelEntity
 import com.mkx.hrttracker.data.local.BloodTestResultEntity
 import com.mkx.hrttracker.data.local.CustomBloodAnalyteEntity
@@ -253,6 +254,14 @@ class BackupRestoreService @Inject constructor(
                 ?.takeIf { it.deviceName != null || it.deviceId != null }
         } finally {
             plaintext.fill(0)
+        }
+    }
+
+    /** The picked file's name as its provider gives it; null where it gives none. */
+    suspend fun documentDisplayName(fileUri: Uri): String? = withContext(Dispatchers.IO) {
+        context.contentResolver.query(fileUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            val nameColumnIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (nameColumnIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameColumnIndex) else null
         }
     }
 

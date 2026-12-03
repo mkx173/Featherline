@@ -781,6 +781,9 @@
     <string name="settings_restore_from_file">Restore from backup</string>
     <string name="settings_import_external_tracker_json">Import external data</string>
     <string name="settings_backup_export_failed">Unable to save backup</string>
+    <string name="settings_backup_saving">Saving backup…</string>
+    <string name="settings_backup_opening">Opening backup…</string>
+    <string name="external_import_reading">Reading file…</string>
     <string name="settings_backup_key_reveal_title">Your recovery key</string>
     <string name="settings_backup_key_screenshots_off">Screenshots off</string>
     <string name="settings_backup_key_copy">Copy</string>

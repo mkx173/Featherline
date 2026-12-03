@@ -165,6 +165,13 @@ class BackupExportService @Inject constructor(
         }
     }
 
+    /** Deletes a backup whose save was cancelled while it was still being written. */
+    suspend fun deleteExportedBackup(exported: BackupExportedFile) {
+        withContext(Dispatchers.IO + NonCancellable) {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, exported.uri) }
+        }
+    }
+
     // NonCancellable: a cancelled caller's finally, such as exportPreparedBackup's, still deletes.
     suspend fun discardPreparedBackup(
         preparedBackupExport: PreparedBackupExport,

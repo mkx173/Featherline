@@ -3,9 +3,7 @@
 
 package com.mkx.hrttracker.ui.settings
 
-import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
@@ -42,7 +40,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,8 +63,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import com.mkx.hrttracker.util.SLOW_IO_SHEET_DELAY_MILLIS
+import com.mkx.hrttracker.ui.components.rememberShownAtLeast
+import com.mkx.hrttracker.ui.components.rememberShownAfter
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -90,7 +91,6 @@ import com.mkx.hrttracker.util.rememberAppLocale
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -164,10 +164,6 @@ fun BackupSettingsScreen(
     val appLockViewModel: AppLockViewModel = hiltViewModel(
         viewModelStoreOwner = activity as ComponentActivity,
     )
-    val coroutineScope = rememberCoroutineScope()
-    val pickerResultScope = remember(activity, coroutineScope) {
-        (activity as? ComponentActivity)?.lifecycleScope ?: coroutineScope
-    }
     val isBackupExportInProgress = uiState.isBackupExportInProgress
     val isBackupRestoreInProgress = uiState.isBackupRestoreInProgress
     val pendingRestoreRequest = uiState.pendingRestoreRequest
@@ -178,15 +174,38 @@ fun BackupSettingsScreen(
             encryptionKey.passkeyVerify?.isSetup == true
     val isBackupActionBlocked = isBackupExportInProgress || isBackupRestoreInProgress ||
             isBackupFlowPending || uiState.isExternalImportInProgress
+    // A picked folder or file still being read or written after a second gets its sheet, with
+    // Cancel; it stays at least a moment, and the last one's words stay with it meanwhile.
+    val slowIo = uiState.slowIo
+    var shownSlowIo by remember { mutableStateOf(slowIo) }
+    if (slowIo != null) shownSlowIo = slowIo
+    // Closed by the user: gone at once, not held for its moment.
+    var isSlowIoSheetClosed by remember { mutableStateOf(false) }
+    LaunchedEffect(slowIo != null) {
+        if (slowIo != null) isSlowIoSheetClosed = false
+    }
+    val isSlowIoSheetShown = !isSlowIoSheetClosed &&
+            rememberShownAtLeast(rememberShownAfter(slowIo != null, SLOW_IO_SHEET_DELAY_MILLIS))
     // Work that runs with no window over the page: a backup being prepared or written, a picked
     // file being read, a restore under its confirm sheet, the key kept after one. Back, the top
-    // bar's arrow and deep links wait for it, as they do under the flow's full-screen pages.
-    // Only flags a finally block clears: the open folder picker and the device credential
-    // prompt end on a system callback, and a lock one of those never released would shut
-    // Back for good.
+    // bar's arrow and deep links wait for it, as they do under the flow's full-screen pages,
+    // until the slow sheet is up: closing that cancels. Only flags a finally block clears: the
+    // open folder picker and the device credential prompt end on a system callback.
     NavigationLockEffect(
-        active = isBackupExportInProgress || isBackupRestoreInProgress || uiState.isExternalImportInProgress,
+        active = (isBackupExportInProgress || isBackupRestoreInProgress || uiState.isExternalImportInProgress) &&
+                !isSlowIoSheetShown,
     )
+    if (isSlowIoSheetShown) {
+        shownSlowIo?.let { shown ->
+            BackupSlowIoSheet(
+                slowIo = shown,
+                onCancel = {
+                    isSlowIoSheetClosed = true
+                    viewModel.cancelSlowIo()
+                },
+            )
+        }
+    }
     val backupRestoreUnableMessage = stringResource(R.string.settings_backup_restore_unable)
     val externalImportFailedMessage = stringResource(R.string.external_import_failed)
 
@@ -290,43 +309,7 @@ fun BackupSettingsScreen(
         if (fileUri == null || isBackupExportInProgress || isBackupRestoreInProgress) {
             return@rememberLauncherForActivityResult
         }
-        pickerResultScope.launch {
-            viewModel.setBackupRestoreInProgress(true)
-            try {
-                // Load the file bytes once here (while the picker's read
-                // grant is still fresh) and stash them in the pending
-                // request. The password step can then decrypt from
-                // memory without re-opening the URI — that re-open used
-                // to fail intermittently on the first attempt after a
-                // fresh install because the temporary SAF grant could
-                // lapse before the user finished typing.
-                //
-                // Resolve the display name before we load the bytes so a
-                // failure in that lookup can't strand the encrypted bytes
-                // outside the ViewModel's ownership.
-                val displayName = resolveDocumentDisplayName(context, fileUri)
-                val encryptedBytes = viewModel.loadAndValidateBackupBytes(fileUri)
-                var transferredOwnership = false
-                try {
-                    viewModel.setPendingRestoreRequest(
-                        fileUri = fileUri,
-                        displayName = displayName,
-                        encryptedBytes = encryptedBytes,
-                    )
-                    transferredOwnership = true
-                } finally {
-                    if (!transferredOwnership) {
-                        encryptedBytes.fill(0)
-                    }
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                latestOnErrorMessage(latestContext.getString(BackupRestoreEvent.Failure(error).messageRes()))
-            } finally {
-                viewModel.setBackupRestoreInProgress(false)
-            }
-        }
+        viewModel.openRestoreFile(fileUri)
     }
     // C1 Scan. The library asks for the camera; back returns no contents,
     // which leaves C1 as it was.
@@ -351,19 +334,7 @@ fun BackupSettingsScreen(
         ) {
             return@rememberLauncherForActivityResult
         }
-        pickerResultScope.launch {
-            viewModel.setExternalImportInProgress(true)
-            try {
-                viewModel.loadExternalImportPreview(fileUri)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // loadExternalImportPreview emits the failure event consumed above,
-                // keeping all external-import result messages in one replaying flow.
-            } finally {
-                viewModel.setExternalImportInProgress(false)
-            }
-        }
+        viewModel.openExternalImportFile(fileUri)
     }
 
     BackupSettingsScreenContent(
@@ -947,23 +918,3 @@ private val EXTERNAL_IMPORT_MIME_TYPES = arrayOf(
     "text/plain",
     "*/*",
 )
-
-private fun resolveDocumentDisplayName(
-    context: Context,
-    uri: Uri,
-): String? {
-    return context.contentResolver.query(
-        uri,
-        arrayOf(OpenableColumns.DISPLAY_NAME),
-        null,
-        null,
-        null,
-    )?.use { cursor ->
-        val nameColumnIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        if (nameColumnIndex >= 0 && cursor.moveToFirst()) {
-            cursor.getString(nameColumnIndex)
-        } else {
-            null
-        }
-    }
-}

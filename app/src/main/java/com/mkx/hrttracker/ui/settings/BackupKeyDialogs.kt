@@ -2881,6 +2881,39 @@ private fun SecurityKeyStatusBlock(status: SecurityKeyStatus?) {
     )
 }
 
+/**
+ * A picked folder or file that is slow to read or write, as one on a cloud provider can
+ * be: what the app is doing, and Cancel. Back, a tap outside and a drag cancel too. The
+ * page shows it only once the work has run for [SLOW_IO_SHEET_DELAY_MILLIS].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val (iconRes, lineRes) = when (slowIo) {
+        BackupSlowIo.SAVING_BACKUP -> R.drawable.ic_file_export to R.string.settings_backup_saving
+        BackupSlowIo.OPENING_BACKUP -> R.drawable.ic_settings_backup_restore to R.string.settings_backup_opening
+        BackupSlowIo.READING_IMPORT -> R.drawable.ic_file_download to R.string.external_import_reading
+    }
+    BackupSheet(sheetState = sheetState, onDismiss = onCancel) {
+        BackupSheetState(
+            icon = ImageVector.vectorResource(iconRes),
+            line = stringResource(lineRes),
+            hasSpinner = true,
+        )
+        BackupSheetButtons {
+            BackupButton(
+                text = stringResource(R.string.cancel),
+                // Slides away as Back and a scrim tap do, then cancels.
+                onClick = { hideBottomSheet(scope, sheetState, onCancel) },
+                tonal = true,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
 // A sheet's centered state: the icon in its circle, a line, a detail under it.
 @Composable
 private fun BackupSheetState(icon: ImageVector, line: String, detail: String? = null, hasSpinner: Boolean = false) {

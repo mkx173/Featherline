@@ -134,6 +134,7 @@ Rules:
 - The Flat Page Rule. If it scrolls, it is flat.
 - The Blocked Isn't Disabled Rule. A control blocked only because something else is running keeps its look and ignores taps; only a control that can't be used at all looks disabled.
 - The No Flash Rule. A spinner or "…ing" line stays at least 400 ms, then says the result in its place.
+- The Slow Folder Rule. Reading or writing a file the user picked may hang on a cloud provider: after 1 s it shows a sheet that says what it is doing, with Cancel.
 Elevation:
 - Floating pill: 0 4px 24px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.05)
 - Popover: 0 10px 28px rgba(0,0,0,0.14)
