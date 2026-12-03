@@ -4,9 +4,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.InteractionSource
@@ -45,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +56,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +69,9 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
@@ -1156,6 +1162,9 @@ fun HrtTrackerNavHost(
     // For the snackbar, which rides above the bar on the top-level pages; their own content gets
     // it in the frame the bar is measured.
     var topLevelBottomBarHeight by remember { mutableStateOf(0.dp) }
+    // How far the pill has faded in: 1 on the top-level pages, 0 on a sub page, and in between
+    // as the page transition runs, a predictive back's gesture included. The snackbar follows it.
+    var topLevelPillShown by remember { mutableFloatStateOf(0f) }
     // Side navigation beside every page, its destinations picked from it on sub pages too. On a
     // sub page it shows the tab the page was opened from.
     val sideNavigation = !navigationSuiteType.isBottomBar
@@ -1202,6 +1211,16 @@ fun HrtTrackerNavHost(
                 popExitTransition = { hrtNavHostPopExitTransition(density, layoutDirection) },
             ) {
                 composable(Screen.Main.route) { backStackEntry ->
+                    // The pages' own enter and exit, which a predictive back seeks with the gesture;
+                    // mapped as the page's fade-in, so the snackbar rises as the pill appears.
+                    val pageShown = transition.animateFloat(
+                        transitionSpec = { tween(sharedAxisXTransitionDurationMillis, easing = LinearEasing) },
+                        label = "topLevelPillShown",
+                    ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+                    LaunchedEffect(pageShown) {
+                        snapshotFlow { navigationFadeThroughAppearingAlphaProgress(pageShown.value) }
+                            .collect { shown -> topLevelPillShown = shown }
+                    }
                     // Passed beside side navigation too, empty, so a switch between the two keeps
                     // the pages where they are in the composition and with them their state.
                     val isBottomBar = latestNavigationSuiteType.isBottomBar
@@ -1853,17 +1872,15 @@ fun HrtTrackerNavHost(
                 }
             }
             // Above the pill on the top-level pages, which draw it over their content; on a sub
-            // page, with no pill, at the bottom, clear of the gesture inset. One still showing when
-            // Back brings the pill back rises with it (NavHostSnackbarHost).
-            val snackbarBottomTarget = if (
-                navigationSuiteType.isBottomBar &&
-                Screen.topLevelScreenForRoute(currentRoute) != null
-            ) {
-                maxOf(topLevelBottomBarHeight, LocalAppContentBottomInset.current)
-            } else {
-                LocalAppContentBottomInset.current
-            }
-            NavHostSnackbarHost(snackbarHostState, bottomTarget = snackbarBottomTarget)
+            // page, with no pill, at the bottom, clear of the gesture inset; in between with the
+            // pill as Back brings it back (NavHostSnackbarHost).
+            val snackbarRestBottom = LocalAppContentBottomInset.current
+            NavHostSnackbarHost(
+                snackbarHostState = snackbarHostState,
+                restBottom = snackbarRestBottom,
+                pillBottom = maxOf(topLevelBottomBarHeight, snackbarRestBottom).takeIf { navigationSuiteType.isBottomBar },
+                pillShown = { topLevelPillShown },
+            )
             UnsavedChangesDialog(hazeState = navigationChromeHazeState, state = unsavedChanges)
             optInTarget?.let { projection ->
                 CompositionLocalProvider(
@@ -1920,41 +1937,35 @@ fun HrtTrackerNavHost(
     }
 }
 
-// Its own recomposition scope: the snackbar's rise, read every frame, and each one shown recompose
-// only it, not the NavHost and sheets beside it.
+// Its own recomposition scope, and the height is read in layout, so the snackbar following the
+// pill each frame neither recomposes the NavHost nor itself.
 @Composable
-private fun BoxScope.NavHostSnackbarHost(snackbarHostState: SnackbarHostState, bottomTarget: Dp) {
-    // Each snackbar starts where the page puts it and from there only rises: opening a
-    // sub page from under it leaves it in place rather than dropping it to the gesture
-    // inset, and the one leaving keeps its place as it fades.
-    val snackbarBottom = remember { Animatable(bottomTarget, Dp.VectorConverter) }
-    val shownSnackbar = snackbarHostState.currentSnackbarData
-    val latestSnackbarBottomTarget by rememberUpdatedState(bottomTarget)
-    LaunchedEffect(shownSnackbar) {
-        if (shownSnackbar != null) snackbarBottom.snapTo(latestSnackbarBottomTarget)
+private fun BoxScope.NavHostSnackbarHost(
+    snackbarHostState: SnackbarHostState,
+    restBottom: Dp,
+    // Null without the pill (side navigation).
+    pillBottom: Dp?,
+    pillShown: () -> Float,
+) {
+    val latestTarget by rememberUpdatedState {
+        if (pillBottom == null) restBottom else lerp(restBottom, pillBottom, pillShown())
     }
-    LaunchedEffect(bottomTarget) {
-        if (
-            snackbarHostState.currentSnackbarData != null &&
-            bottomTarget > snackbarBottom.value
-        ) {
-            // With the pill as it comes back: the pop transition's length and easing.
-            snackbarBottom.animateTo(
-                bottomTarget,
-                tween(durationMillis = sharedAxisXTransitionDurationMillis, easing = sharedAxisXSlideEasing),
-            )
-        }
+    // Each snackbar starts where the page puts it and never drops below that: opening a sub page
+    // from under it leaves it in place, and the one leaving keeps its place as it fades. Above
+    // that it follows the pill up, and back down when a predictive back is cancelled.
+    var shownFrom by remember { mutableStateOf(latestTarget()) }
+    val shownSnackbar = snackbarHostState.currentSnackbarData
+    LaunchedEffect(shownSnackbar) {
+        if (shownSnackbar != null) shownFrom = latestTarget()
     }
     SnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .imePadding()
-            .padding(
-                // Centred on the body beside the pill; the rail sits beside this already.
-                start = LocalAppContentStartInset.current,
-                bottom = snackbarBottom.value,
-            ),
+            // Centred on the body beside the pill; the rail sits beside this already.
+            .padding(start = LocalAppContentStartInset.current)
+            .offset { IntOffset(0, -maxOf(shownFrom, latestTarget()).roundToPx()) },
         snackbar = { snackbarData -> HrtSnackbar(snackbarData) },
     )
 }
