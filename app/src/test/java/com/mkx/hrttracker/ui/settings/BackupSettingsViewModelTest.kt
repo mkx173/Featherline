@@ -1741,7 +1741,7 @@ class BackupSettingsViewModelTest {
             BackupRestoreEvent.Failure(NewerBackupVersionException("Backup file version 5 is newer.")).messageRes(),
             BackupRestoreEvent.Failure(checkNotNull(error)).messageRes(),
         )
-        assertEquals(R.string.settings_backup_restore_unable, BackupRestoreEvent.Failure(error).messageRes())
+        assertEquals(R.string.settings_backup_restore_newer_version, BackupRestoreEvent.Failure(error).messageRes())
         assertNull(viewModel.uiState.value.pendingRestoreRequest)
         assertNull(viewModel.uiState.value.restoreKey)
     }

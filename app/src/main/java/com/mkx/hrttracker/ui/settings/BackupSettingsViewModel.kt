@@ -2327,8 +2327,9 @@ fun BackupRestoreEvent.messageRes(): Int = when (this) {
         is IllegalArgumentException -> R.string.settings_backup_restore_incompatible_file
 
         is BackupKeyReadFailedException -> R.string.settings_backup_key_unreadable
-        // A newer file or keyring version: rare, so it only says it failed.
-        is NewerBackupVersionException -> R.string.settings_backup_restore_unable
+        // A newer file or keyring version: the file is fine, this app is behind. Said so, or
+        // someone told it failed may think the file is broken and delete it.
+        is NewerBackupVersionException -> R.string.settings_backup_restore_newer_version
 
         else -> R.string.settings_backup_restore_unable
     }

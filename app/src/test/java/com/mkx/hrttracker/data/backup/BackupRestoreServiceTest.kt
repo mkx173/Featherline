@@ -611,7 +611,7 @@ class BackupRestoreServiceTest {
 
     // B7: a newer snapshot inside a known container, and a newer container at the picker.
     @Test
-    fun aBackupFromANewerVersionIsRefused_andSaysUnableToRestore() = runTest {
+    fun aBackupFromANewerVersionIsRefused_andSaysToUpdateTheApp() = runTest {
         val newerSnapshot = backupCrypto.encryptSnapshotJson(
             json = BackupSnapshotJsonCodec.encode(
                 emptySnapshot().copy(snapshotVersion = CURRENT_BACKUP_SNAPSHOT_VERSION + 1),
@@ -629,8 +629,8 @@ class BackupRestoreServiceTest {
         // said plainly: unable to restore.
         assertTrue(restored.exceptionOrNull() is NewerBackupVersionException)
         assertTrue(picked.exceptionOrNull() is NewerBackupVersionException)
-        assertEquals(R.string.settings_backup_restore_unable, messageFor(restored))
-        assertEquals(R.string.settings_backup_restore_unable, messageFor(picked))
+        assertEquals(R.string.settings_backup_restore_newer_version, messageFor(restored))
+        assertEquals(R.string.settings_backup_restore_newer_version, messageFor(picked))
         coVerify(exactly = 0) { databaseHolder.runTransaction(any()) }
     }
 
@@ -645,7 +645,7 @@ class BackupRestoreServiceTest {
             val picked = runCatching { service.validateBackupBytes(bytes) }
 
             assertTrue("id at +$offset", picked.exceptionOrNull() is NewerBackupVersionException)
-            assertEquals("id at +$offset", R.string.settings_backup_restore_unable, messageFor(picked))
+            assertEquals("id at +$offset", R.string.settings_backup_restore_newer_version, messageFor(picked))
         }
     }
 

@@ -778,6 +778,7 @@
     <string name="settings_backup_restore_success">備份已還原</string>
     <string name="settings_backup_restore_failed">密碼錯誤或備份檔案已損壞</string>
     <string name="settings_backup_restore_unable">未能還原，請再試一次</string>
+    <string name="settings_backup_restore_newer_version">呢個檔案由較新版本嘅 Featherline 建立，請先更新應用程式</string>
     <string name="settings_backup_restore_incompatible_file">備份檔案唔相容</string>
     <string name="settings_backup_restore_confirm_title">還原備份？</string>
     <string name="settings_backup_restore_this_device">呢部裝置</string>

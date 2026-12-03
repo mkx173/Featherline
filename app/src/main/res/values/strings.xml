@@ -805,6 +805,7 @@
     <string name="settings_backup_restore_success">Backup restored</string>
     <string name="settings_backup_restore_failed">Wrong password or corrupted backup</string>
     <string name="settings_backup_restore_unable">Unable to restore, please try again</string>
+    <string name="settings_backup_restore_newer_version">Made by a newer version of Featherline. Update the app first.</string>
     <string name="settings_backup_restore_incompatible_file">Not a compatible backup</string>
     <string name="settings_backup_restore_confirm_title">Restore backup?</string>
     <string name="settings_backup_restore_this_device">This device</string>
