@@ -334,12 +334,10 @@ fun BackupFilesScreen(
             title = pluralStringResource(R.plurals.settings_backup_files_delete_title, selected.size, selected.size),
             confirmLabel = stringResource(R.string.delete_entries_confirm),
             isDestructive = true,
-            isInProgress = autoBackup.isDeleting,
+            // Quick work: the sheet closes at once, with no spinner, and the rows go when deleted.
             onConfirm = {
-                viewModel.deleteStoredBackups(selected) {
-                    selectedIds = emptyList()
-                    isDeleteAsked = false
-                }
+                isDeleteAsked = false
+                viewModel.deleteStoredBackups(selected) { selectedIds = emptyList() }
             },
             onDismiss = { isDeleteAsked = false },
         ) {
