@@ -177,9 +177,14 @@ class KeyringTest {
     fun a_newer_keyring_version_is_a_newer_backup_whatever_else_it_changed() {
         val valid = keyringCrypto.encode(keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 0L))
 
+        val newer = valid.replace("\"version\":1", "\"version\":2")
         listOf(
-            valid.replace("\"version\":1", "\"version\":2"),
+            newer,
             """{"version":2,"slots":[]}""",
+            // The version is read before the slots, so a bump that also changed them still says so.
+            """{"version":2}""",
+            """{"version":2,"slots":{}}""",
+            newer.replace("\"type\":\"recovery\",", ""),
         ).forEach { json ->
             try {
                 keyringCrypto.decode(json)

@@ -17,9 +17,21 @@ import okio.Buffer
  */
 internal class KeyringJson private constructor(
     private val members: List<Pair<String, String>>,
-    /** Each slot's raw JSON object, in order. */
-    val slots: List<String>,
 ) {
+    /**
+     * Each slot's raw JSON object, in order. Throws [IllegalArgumentException]
+     * unless `slots` is an array whose every entry is an object with a string
+     * `type`: the one slot field every build must write (docs/backup-format.md).
+     * Checked here, not in [parseMembers], so a reader can check `version` first.
+     */
+    val slots: List<String> by lazy {
+        malformedAsIllegalArgument {
+            val slots = rawElements(requireNotNull(member(SLOTS)) { "Keyring has no slots." })
+            slots.forEach { require(stringField(it, "type") != null) { "Keyring slot has no type." } }
+            slots
+        }
+    }
+
     /** A member's raw JSON value; null when absent. */
     fun member(name: String): String? = members.firstOrNull { it.first == name }?.second
 
@@ -46,12 +58,14 @@ internal class KeyringJson private constructor(
     companion object {
         private const val SLOTS = "slots"
 
+        /** [parseMembers], then [slots] checked too: what a write needs. */
+        fun parse(json: String): KeyringJson = parseMembers(json).also { it.slots }
+
         /**
-         * Throws [IllegalArgumentException] unless [json] is one object with a
-         * `slots` array whose every entry is an object with a string `type`:
-         * the one slot field every build must write (docs/backup-format.md).
+         * Throws [IllegalArgumentException] unless [json] is one object. Its
+         * slots aren't checked until [slots] is read.
          */
-        fun parse(json: String): KeyringJson = try {
+        fun parseMembers(json: String): KeyringJson = malformedAsIllegalArgument {
             val reader = JsonReader.of(Buffer().writeUtf8(json))
             val members = mutableListOf<Pair<String, String>>()
             reader.beginObject()
@@ -60,10 +74,11 @@ internal class KeyringJson private constructor(
             }
             reader.endObject()
             require(reader.peek() == JsonReader.Token.END_DOCUMENT) { "Keyring has trailing content." }
-            val slots = requireNotNull(members.firstOrNull { it.first == SLOTS }) { "Keyring has no slots." }
-                .second.let(::rawElements)
-            slots.forEach { require(stringField(it, "type") != null) { "Keyring slot has no type." } }
-            KeyringJson(members, slots)
+            KeyringJson(members)
+        }
+
+        private inline fun <T> malformedAsIllegalArgument(block: () -> T): T = try {
+            block()
         } catch (error: IllegalArgumentException) {
             throw error
         } catch (error: Exception) {

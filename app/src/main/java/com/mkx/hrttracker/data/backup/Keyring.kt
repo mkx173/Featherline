@@ -357,11 +357,13 @@ class KeyringCrypto internal constructor(
         ) {
             "Keyring exceeds the maximum supported size."
         }
-        val stored = KeyringJson.parse(json)
+        // Only the top-level object first: a newer version may have changed the slot list too.
+        val stored = KeyringJson.parseMembers(json)
         val version = stored.member("version")?.let { runCatching { versionAdapter.fromJson(it) }.getOrNull() }
         requireNotNull(version) { "Keyring has no version." }
         if (version > KEYRING_VERSION) throw NewerBackupVersionException("Keyring version $version is newer.")
         require(version == KEYRING_VERSION) { "Unsupported keyring version: $version." }
+        val slots = stored.slots
         // The members with no slots, then each slot on its own: one this build
         // can't read is left out, not the whole keyring.
         val keyring = try {
@@ -370,7 +372,7 @@ class KeyringCrypto internal constructor(
             throw IllegalArgumentException("Keyring is malformed.", error)
         }
         requireNotNull(keyring) { "Keyring is empty." }
-        return keyring.copy(slots = stored.slots.mapNotNull(::readableSlot))
+        return keyring.copy(slots = slots.mapNotNull(::readableSlot))
     }
 
     // Readers skip slots they can't use and writers keep them (docs/backup-format.md):

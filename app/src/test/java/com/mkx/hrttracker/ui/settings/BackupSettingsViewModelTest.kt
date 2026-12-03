@@ -1727,23 +1727,31 @@ class BackupSettingsViewModelTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         coEvery { backupKeyStore.masterKey() } returns null
-        coEvery { backupRestoreService.peekRestoreKeyring(any()) } returns
-                keyringCrypto.encode(keyringCrypto.newKeyring(fileMk, fileRecoveryKey, now = 1L))
-                    .replace("\"version\":1", "\"version\":2")
+        val newer = keyringCrypto.encode(keyringCrypto.newKeyring(fileMk, fileRecoveryKey, now = 1L))
+            .replace("\"version\":1", "\"version\":2")
+        // A newer version that also changed the slot list says the same.
+        listOf(
+            newer,
+            """{"version":2}""",
+            """{"version":2,"slots":{}}""",
+            newer.replace("\"type\":\"recovery\",", ""),
+        ).forEach { keyringJson ->
+            coEvery { backupRestoreService.peekRestoreKeyring(any()) } returns keyringJson
 
-        val error = runCatching {
-            viewModel.setPendingRestoreRequest(mockk(), "backup.flbackup", byteArrayOf(4))
-        }.exceptionOrNull()
-        advanceUntilIdle()
+            val error = runCatching {
+                viewModel.setPendingRestoreRequest(mockk(), "backup.flbackup", byteArrayOf(4))
+            }.exceptionOrNull()
+            advanceUntilIdle()
 
-        assertTrue(error is NewerBackupVersionException)
-        assertEquals(
-            BackupRestoreEvent.Failure(NewerBackupVersionException("Backup file version 5 is newer.")).messageRes(),
-            BackupRestoreEvent.Failure(checkNotNull(error)).messageRes(),
-        )
-        assertEquals(R.string.settings_backup_restore_newer_version, BackupRestoreEvent.Failure(error).messageRes())
-        assertNull(viewModel.uiState.value.pendingRestoreRequest)
-        assertNull(viewModel.uiState.value.restoreKey)
+            assertTrue(keyringJson, error is NewerBackupVersionException)
+            assertEquals(
+                BackupRestoreEvent.Failure(NewerBackupVersionException("Backup file version 5 is newer.")).messageRes(),
+                BackupRestoreEvent.Failure(checkNotNull(error)).messageRes(),
+            )
+            assertEquals(R.string.settings_backup_restore_newer_version, BackupRestoreEvent.Failure(error).messageRes())
+            assertNull(viewModel.uiState.value.pendingRestoreRequest)
+            assertNull(viewModel.uiState.value.restoreKey)
+        }
     }
 
     @Test
