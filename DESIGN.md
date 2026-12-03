@@ -134,7 +134,7 @@ Rules:
 - The Flat Page Rule. If it scrolls, it is flat.
 - The Blocked Isn't Disabled Rule. A control blocked only because something else is running keeps its look and ignores taps; only a control that can't be used at all looks disabled.
 - The No Flash Rule. A spinner or "…ing" line stays at least 400 ms, then says the result in its place.
-- The Working Button Rule. A button whose own work is running looks disabled and keeps its label until the work ends: no spinner in a button or at a row's end. A spinner belongs to a status line or a page that is loading, never under 24dp.
+- The Working Button Rule. A button whose own work is running looks disabled and keeps its label until the work ends: no spinner in a button or at a row's end. A spinner belongs to a sheet that waits, in its state circle at 48dp, or to a page that is loading; never beside a line, never under 24dp.
 - The Slow Folder Rule. Reading or writing a file the user picked may hang on a cloud provider: after 1 s it shows a sheet that says what it is doing, with Cancel.
 Elevation:
 - Floating pill: 0 4px 24px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.05)

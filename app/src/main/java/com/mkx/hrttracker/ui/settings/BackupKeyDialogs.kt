@@ -1,4 +1,4 @@
-// LoadingIndicator, the spinner beside a sheet's status line.
+// LoadingIndicator, in the state circle of a sheet that waits.
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 
 package com.mkx.hrttracker.ui.settings
@@ -1696,7 +1696,7 @@ private fun BackupPageTitle(text: String) {
 }
 
 @Composable
-private fun BackupStateIcon(icon: ImageVector) {
+private fun BackupStateIcon(icon: ImageVector, isWaiting: Boolean = false) {
     Box(
         modifier = Modifier
             .size(64.dp)
@@ -1704,12 +1704,17 @@ private fun BackupStateIcon(icon: ImageVector) {
             .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.size(32.dp),
-        )
+        if (isWaiting) {
+            // At its own size, 48dp, in the icon's place: the circle is the indicator's container.
+            LoadingIndicator()
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(32.dp),
+            )
+        }
     }
 }
 
@@ -2419,9 +2424,6 @@ internal val RecoveryKeyOutputTransformation = OutputTransformation {
 
 internal const val RECOVERY_KEY_CLIP_LABEL = "featherline-recovery-key"
 
-// Material's loading indicator is drawn for 24dp and up.
-private val SPINNER_SIZE = 24.dp
-
 // The key card: a 112dp QR inside 12dp of padding. Confirm's plate is as tall.
 private val RECOVERY_KEY_CARD_PADDING = 12.dp
 private val RECOVERY_KEY_CARD_HEIGHT = 136.dp
@@ -2927,7 +2929,8 @@ internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit) {
     }
 }
 
-// A sheet's centered state: the icon in its circle, a line, a detail under it.
+// A sheet's centered state: the icon in its circle, a line, a detail under it. A state that
+// waits ([hasSpinner]) shows the loading indicator in the circle; the line stays plain text.
 @Composable
 private fun BackupSheetState(icon: ImageVector, line: String, detail: String? = null, hasSpinner: Boolean = false) {
     Column(
@@ -2938,16 +2941,8 @@ private fun BackupSheetState(icon: ImageVector, line: String, detail: String? = 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        BackupStateIcon(icon)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (hasSpinner) {
-                LoadingIndicator(modifier = Modifier.size(SPINNER_SIZE))
-            }
-            Text(text = line, style = MaterialTheme.typography.titleMedium)
-        }
+        BackupStateIcon(icon, isWaiting = hasSpinner)
+        Text(text = line, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         detail?.let {
             Text(
                 text = it,
