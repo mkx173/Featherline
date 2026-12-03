@@ -63,9 +63,15 @@ class WrongRecoveryKeyException(cause: Throwable) :
     IOException("The recovery key does not unlock this keyring.", cause)
 
 @Singleton
-class KeyringCrypto @Inject constructor(
+class KeyringCrypto internal constructor(
     private val backupCrypto: BackupCrypto,
+    // Fixed only to generate the frozen vectors (crypto-vectors-v4.json).
+    private val newRandom: () -> SecureRandom,
+    private val newSlotId: () -> String,
 ) {
+    @Inject
+    constructor(backupCrypto: BackupCrypto) : this(backupCrypto, ::SecureRandom, { UUID.randomUUID().toString() })
+
     // Lets a device holding MK recognise its own keyring without unwrapping a
     // slot. Truncated HMAC under a random 256-bit key, so it reveals nothing.
     fun mkCheck(mk: ByteArray): String {
@@ -93,7 +99,7 @@ class KeyringCrypto @Inject constructor(
     ): Keyring {
         val recoveryKeyChars = recoveryKey.toCharArray()
         val wrapped = try {
-            backupCrypto.encrypt(plaintext = mk, password = recoveryKeyChars)
+            backupCrypto.encrypt(plaintext = mk, password = recoveryKeyChars, secureRandom = newRandom())
         } finally {
             recoveryKeyChars.fill(' ')
         }
@@ -105,7 +111,7 @@ class KeyringCrypto @Inject constructor(
             slots = listOf(
                 KeyringSlot(
                     type = SLOT_TYPE_RECOVERY,
-                    id = UUID.randomUUID().toString(),
+                    id = newSlotId(),
                     createdAt = now,
                     wrapped = Base64.getEncoder().encodeToString(wrapped),
                 )
@@ -230,7 +236,7 @@ class KeyringCrypto @Inject constructor(
     private fun KeyringSlot.withMeta(mk: ByteArray, aaguid: String?): KeyringSlot {
         val known = aaguid?.lowercase()?.takeIf { it != ZERO_AAGUID } ?: return this
         val key = metaKey(mk)
-        val nonce = ByteArray(GCM_NONCE_LENGTH_BYTES).also(SecureRandom()::nextBytes)
+        val nonce = ByteArray(GCM_NONCE_LENGTH_BYTES).also(newRandom()::nextBytes)
         val plaintext = metaAdapter.toJson(KeyringSlotMeta(known)).toByteArray(Charsets.UTF_8)
         val sealed = try {
             gcm(Cipher.ENCRYPT_MODE, key, nonce, id.toByteArray(Charsets.UTF_8), plaintext)
@@ -249,8 +255,8 @@ class KeyringCrypto @Inject constructor(
     // AES-256-GCM under a 32-byte PRF or hmac-secret output, aad = the new slot id.
     private fun wrapSlot(type: String, mk: ByteArray, secret: ByteArray, now: Long): KeyringSlot {
         require(secret.size == SLOT_SECRET_LENGTH_BYTES) { "Slot secret must be 32 bytes." }
-        val id = UUID.randomUUID().toString()
-        val nonce = ByteArray(GCM_NONCE_LENGTH_BYTES).also(SecureRandom()::nextBytes)
+        val id = newSlotId()
+        val nonce = ByteArray(GCM_NONCE_LENGTH_BYTES).also(newRandom()::nextBytes)
         val wrapped = gcm(Cipher.ENCRYPT_MODE, secret, nonce, id.toByteArray(Charsets.UTF_8), mk)
         val encoder = Base64.getEncoder()
         return KeyringSlot(
@@ -278,7 +284,7 @@ class KeyringCrypto @Inject constructor(
 
     private fun wrapRecoveryKey(mk: ByteArray, recoveryKey: String): String {
         val key = recoveryWrapKey(mk)
-        val nonce = ByteArray(GCM_NONCE_LENGTH_BYTES).also(SecureRandom()::nextBytes)
+        val nonce = ByteArray(GCM_NONCE_LENGTH_BYTES).also(newRandom()::nextBytes)
         val plaintext = recoveryKey.toByteArray(Charsets.UTF_8)
         return try {
             Base64.getEncoder().encodeToString(nonce + gcm(Cipher.ENCRYPT_MODE, key, nonce, RECOVERY_WRAP_AAD, plaintext))

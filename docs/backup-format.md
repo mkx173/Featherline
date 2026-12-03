@@ -281,6 +281,21 @@ gunzip refuses payloads that don't match or that exceed the
 cap (decompression-bomb defence). An export refuses a snapshot above
 the same cap, so it never writes a file no restore would take.
 
+### Frozen test vectors
+
+[`app/src/test/resources/backup/crypto-vectors-v4.json`](https://github.com/mkx173/Featherline/blob/main/app/src/test/resources/backup/crypto-vectors-v4.json)
+holds one complete v4 file and everything needed to open it, generated
+once from fixed inputs: MK, the recovery key, `mkCheck`, the payload key,
+a keyring with a recovery, a passkey and a security-key slot, each
+slot's PRF or hmac-secret output, the salt a security key is sent
+(`SHA-256("WebAuthn PRF" || 0x00 || hmacSalt)`), the payload JSON, and
+the same file with the old `HRTBKP1` magic. `CryptoVectorsV4Test` only
+reads it and checks it against the code (real Argon2id, through Bouncy
+Castle); it never encrypts. The iOS app runs the same file. It is
+frozen: a change that fails it would stop shipped files opening, so the
+code is what gets fixed, never the file. A new format version gets a
+file of its own.
+
 ## Snapshot tree
 
 Sixteen `@JsonClass` data classes in

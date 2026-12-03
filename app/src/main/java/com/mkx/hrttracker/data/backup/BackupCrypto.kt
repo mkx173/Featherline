@@ -54,6 +54,7 @@ class BackupCrypto internal constructor(
         plaintext: ByteArray,
         key: ByteArray,
         keyringJson: String?,
+        secureRandom: SecureRandom = SecureRandom(),
     ): ByteArray {
         require(key.size == AES_KEY_LENGTH_BYTES) {
             "Backup key is ${key.size} bytes, expected $AES_KEY_LENGTH_BYTES."
@@ -65,7 +66,7 @@ class BackupCrypto internal constructor(
         // The reader's own limit: a file it would refuse is never written.
         requireSupportedUncompressedLength(plaintext.size.toLong())
         val nonce = ByteArray(NONCE_LENGTH_BYTES)
-        SecureRandom().nextBytes(nonce)
+        secureRandom.nextBytes(nonce)
 
         val compressedPlaintext = gzip(plaintext)
         return try {
@@ -92,7 +93,8 @@ class BackupCrypto internal constructor(
 
     // MK is only ever an HMAC key (here, the keyring's mkCheck and its
     // recovery-key wrap), never the AES key itself: each use has its own label.
-    private fun payloadKey(mk: ByteArray): SecretKeySpec {
+    // Internal for the frozen vectors' check.
+    internal fun payloadKey(mk: ByteArray): SecretKeySpec {
         val mac = Mac.getInstance(HMAC_ALGORITHM)
         mac.init(SecretKeySpec(mk, HMAC_ALGORITHM))
         val rawKey = mac.doFinal(PAYLOAD_KEY_LABEL.toByteArray(Charsets.UTF_8))

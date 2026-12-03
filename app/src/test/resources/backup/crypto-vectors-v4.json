@@ -1,0 +1,39 @@
+{
+  "about": [
+    "Frozen test vectors for the Featherline v4 backup format; docs/backup-format.md describes every field.",
+    "FROZEN: generated once from fixed inputs and never regenerated. A change that makes these fail would stop every shipped file opening; fix the code, not this file.",
+    "Read by the Android test CryptoVectorsV4Test and by the iOS app's tests: the same file, unchanged.",
+    "Bytes are standard base64 with padding; strings are UTF-8. Argon2id is version 0x13 with the parameters in each v3 header (here t=3, m=65536 KiB, p=1, 32 bytes)."
+  ],
+  "masterKey": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8=",
+  "recoveryKey": "VECT0RS4FN2BK7QM",
+  "mkCheck": "2I8Zir6LlGam7/wk16r/Sw==",
+  "payloadKey": "Micl1NuRCUpUTTM2tvW+rSaEyGIpuJ2uAoFI+biJ+5M=",
+  "recoverySlot": {
+    "about": "The recovery slot's wrapped is a v3 envelope (magic HRTBKP1) of the master key under Argon2id(recoveryKey, salt).",
+    "slotId": "00000000-0000-4000-8000-000000000001",
+    "argon2Salt": "oKGio6SlpqeoqaqrrK2urw==",
+    "nonce": "sLGys7S1tre4ubq7"
+  },
+  "passkey": {
+    "about": "AES-256-GCM(key = prfOutput, nonce, aad = UTF-8 slotId) of the master key; meta seals the AAGUID under HMAC-SHA256(MK, \"featherline-slot-meta-v1\").",
+    "slotId": "00000000-0000-4000-8000-000000000002",
+    "prfSalt": "MDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk8=",
+    "prfOutput": "UFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm8=",
+    "nonce": "yMnKy8zNzs/Q0dLT",
+    "aaguid": "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
+  },
+  "securityKey": {
+    "about": "As a passkey slot, under the key's hmac-secret output. saltSentToKey = SHA-256(\"WebAuthn PRF\" || 0x00 || hmacSalt), the salt the authenticator gets.",
+    "slotId": "00000000-0000-4000-8000-000000000003",
+    "hmacSalt": "cHFyc3R1dnd4eXp7fH1+f4CBgoOEhYaHiImKi4yNjo8=",
+    "saltSentToKey": "anuiCso5KwROTZPrxufUTxWcMKyqxWndeQ14q95elZ4=",
+    "hmacOutput": "kJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq8=",
+    "nonce": "4OHi4+Tl5ufo6err"
+  },
+  "keyringJson": "{\"version\":1,\"createdAt\":1764720000000,\"mkCheck\":\"2I8Zir6LlGam7/wk16r/Sw==\",\"recoveryKeyWrapped\":\"vL2+v8DBwsPExcbHppcOEfpQeAmS78Ft5gReYQkt2TCCCYR5NCBjKsOqlsI=\",\"slots\":[{\"type\":\"recovery\",\"id\":\"00000000-0000-4000-8000-000000000001\",\"createdAt\":1764720000000,\"wrapped\":\"SFJUQktQMQMCAQEAAAAAAAAAIAAAAAMAAQAAAAAAAQAAACAQDKChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5urs12OWp+LS2+v8zasAnBrvl4L+3UMKFmS+9BGbbpNlWnXh1mdPL4r9WCfXCPa5rbjX5hUU0lrg6d/+q8fhbyGv32JHhow==\"},{\"type\":\"passkey\",\"id\":\"00000000-0000-4000-8000-000000000002\",\"createdAt\":1764720000001,\"wrapped\":\"VUHhDG2g59+c++MNAqDjR/ryLebOTLW4sAd5XZM1attIxaBdzjmICSMDrYKCQf7T\",\"rpId\":\"featherline.asterismlabs.io\",\"credentialId\":\"cGFzc2tleS1jcmVkZW50aWFs\",\"prfSalt\":\"MDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk8=\",\"nonce\":\"yMnKy8zNzs/Q0dLT\",\"meta\":\"1NXW19jZ2tvc3d7fb9kD7eQaWy3xOUl4dMsRE2Vn9j2JUVHr+U4ii2l7+1AiaIg/WyZf+xQQb5WGDecUVeYavIPHtjaXoakSzHVvhu0=\"},{\"type\":\"securityKey\",\"id\":\"00000000-0000-4000-8000-000000000003\",\"createdAt\":1764720000002,\"wrapped\":\"nPbx1F5+31tYJcYtZH6YYITZl9Fg48j37jPrBIQXgCVBIYSejB8NzcM53YLSsRNv\",\"rpId\":\"featherline.asterismlabs.io\",\"credentialId\":\"c2VjdXJpdHkta2V5LWNyZWQ\",\"nonce\":\"4OHi4+Tl5ufo6err\",\"hmacSalt\":\"cHFyc3R1dnd4eXp7fH1+f4CBgoOEhYaHiImKi4yNjo8=\"}]}",
+  "payloadJson": "{\"snapshotVersion\":8,\"packageName\":\"com.mkx.hrttracker\",\"exportedAt\":\"2025-12-03T00:00:00Z\",\"note\":\"Frozen vector payload: é ✓\"}",
+  "fileNonce": "7O3u7/Dx8vP09fb3",
+  "file": "RkxOQktQNAQAAQEAAAAAAAAAgwAAAAAAAAAAAAAAAAAAAAAADOzt7u/w8fLz9PX29wAABM17InZlcnNpb24iOjEsImNyZWF0ZWRBdCI6MTc2NDcyMDAwMDAwMCwibWtDaGVjayI6IjJJOFppcjZMbEdhbTcvd2sxNnIvU3c9PSIsInJlY292ZXJ5S2V5V3JhcHBlZCI6InZMMit2OERCd3NQRXhjYkhwcGNPRWZwUWVBbVM3OEZ0NWdSZVlRa3QyVENDQ1lSNU5DQmpLc09xbHNJPSIsInNsb3RzIjpbeyJ0eXBlIjoicmVjb3ZlcnkiLCJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImNyZWF0ZWRBdCI6MTc2NDcyMDAwMDAwMCwid3JhcHBlZCI6IlNGSlVRa3RRTVFNQ0FRRUFBQUFBQUFBQUlBQUFBQU1BQVFBQUFBQUFBUUFBQUNBUURLQ2hvcU9rcGFhbnFLbXFxNnl0cnErd3NiS3p0TFcydDdpNXVyczEyT1dwK0xTMit2OHphc0FuQnJ2bDRMKzNVTUtGbVMrOUJHYmJwTmxXblhoMW1kUEw0cjlXQ2ZYQ1BhNXJialg1aFVVMGxyZzZkLytxOGZoYnlHdjMySkhob3c9PSJ9LHsidHlwZSI6InBhc3NrZXkiLCJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsImNyZWF0ZWRBdCI6MTc2NDcyMDAwMDAwMSwid3JhcHBlZCI6IlZVSGhERzJnNTkrYysrTU5BcURqUi9yeUxlYk9UTFc0c0FkNVhaTTFhdHRJeGFCZHpqbUlDU01EcllLQ1FmN1QiLCJycElkIjoiZmVhdGhlcmxpbmUuYXN0ZXJpc21sYWJzLmlvIiwiY3JlZGVudGlhbElkIjoiY0dGemMydGxlUzFqY21Wa1pXNTBhV0ZzIiwicHJmU2FsdCI6Ik1ERXlNelExTmpjNE9UbzdQRDArUDBCQlFrTkVSVVpIU0VsS1MweE5Uazg9Iiwibm9uY2UiOiJ5TW5LeTh6TnpzL1EwZExUIiwibWV0YSI6IjFOWFcxOWpaMnR2YzNkN2ZiOWtEN2VRYVd5M3hPVWw0ZE1zUkUyVm45ajJKVVZIcitVNGlpMmw3KzFBaWFJZy9XeVpmK3hRUWI1V0dEZWNVVmVZYXZJUEh0amFYb2FrU3pIVnZodTA9In0seyJ0eXBlIjoic2VjdXJpdHlLZXkiLCJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMyIsImNyZWF0ZWRBdCI6MTc2NDcyMDAwMDAwMiwid3JhcHBlZCI6Im5QYngxRjUrMzF0WUpjWXRaSDZZWUlUWmw5Rmc0OGozN2pQckJJUVhnQ1ZCSVlTZWpCOE56Y001M1lMU3NSTnYiLCJycElkIjoiZmVhdGhlcmxpbmUuYXN0ZXJpc21sYWJzLmlvIiwiY3JlZGVudGlhbElkIjoiYzJWamRYSnBkSGt0YTJWNUxXTnlaV1EiLCJub25jZSI6IjRPSGk0K1RsNXVmbzZlcnIiLCJobWFjU2FsdCI6ImNIRnljM1IxZG5kNGVYcDdmSDErZjRDQmdvT0VoWWFIaUltS2k0eU5qbzg9In1dfZIcJ5Ui9l8G51lqeHPShr+3RCL9bQUANf54uUYtWqQiKQclcI3OGvOgB+hGLxj+INM+RDnHmkkwbMMoOuvYaFG0FyiFm7dovjoY9nNJBdfOWobYiQ96nahKCAE3wOjyCAn0untXx1h6tTAsdURiBH60RaeBDENLpvX/eb8nWv7/bqwVG1Yo2yHSH2F53vqPHpza3OjXZEKLipH7u3u7sQ==",
+  "fileLegacyMagic": "SFJUQktQMQQAAQEAAAAAAAAAgwAAAAAAAAAAAAAAAAAAAAAADOzt7u/w8fLz9PX29wAABM17InZlcnNpb24iOjEsImNyZWF0ZWRBdCI6MTc2NDcyMDAwMDAwMCwibWtDaGVjayI6IjJJOFppcjZMbEdhbTcvd2sxNnIvU3c9PSIsInJlY292ZXJ5S2V5V3JhcHBlZCI6InZMMit2OERCd3NQRXhjYkhwcGNPRWZwUWVBbVM3OEZ0NWdSZVlRa3QyVENDQ1lSNU5DQmpLc09xbHNJPSIsInNsb3RzIjpbeyJ0eXBlIjoicmVjb3ZlcnkiLCJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImNyZWF0ZWRBdCI6MTc2NDcyMDAwMDAwMCwid3JhcHBlZCI6IlNGSlVRa3RRTVFNQ0FRRUFBQUFBQUFBQUlBQUFBQU1BQVFBQUFBQUFBUUFBQUNBUURLQ2hvcU9rcGFhbnFLbXFxNnl0cnErd3NiS3p0TFcydDdpNXVyczEyT1dwK0xTMit2OHphc0FuQnJ2bDRMKzNVTUtGbVMrOUJHYmJwTmxXblhoMW1kUEw0cjlXQ2ZYQ1BhNXJialg1aFVVMGxyZzZkLytxOGZoYnlHdjMySkhob3c9PSJ9LHsidHlwZSI6InBhc3NrZXkiLCJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsImNyZWF0ZWRBdCI6MTc2NDcyMDAwMDAwMSwid3JhcHBlZCI6IlZVSGhERzJnNTkrYysrTU5BcURqUi9yeUxlYk9UTFc0c0FkNVhaTTFhdHRJeGFCZHpqbUlDU01EcllLQ1FmN1QiLCJycElkIjoiZmVhdGhlcmxpbmUuYXN0ZXJpc21sYWJzLmlvIiwiY3JlZGVudGlhbElkIjoiY0dGemMydGxlUzFqY21Wa1pXNTBhV0ZzIiwicHJmU2FsdCI6Ik1ERXlNelExTmpjNE9UbzdQRDArUDBCQlFrTkVSVVpIU0VsS1MweE5Uazg9Iiwibm9uY2UiOiJ5TW5LeTh6TnpzL1EwZExUIiwibWV0YSI6IjFOWFcxOWpaMnR2YzNkN2ZiOWtEN2VRYVd5M3hPVWw0ZE1zUkUyVm45ajJKVVZIcitVNGlpMmw3KzFBaWFJZy9XeVpmK3hRUWI1V0dEZWNVVmVZYXZJUEh0amFYb2FrU3pIVnZodTA9In0seyJ0eXBlIjoic2VjdXJpdHlLZXkiLCJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMyIsImNyZWF0ZWRBdCI6MTc2NDcyMDAwMDAwMiwid3JhcHBlZCI6Im5QYngxRjUrMzF0WUpjWXRaSDZZWUlUWmw5Rmc0OGozN2pQckJJUVhnQ1ZCSVlTZWpCOE56Y001M1lMU3NSTnYiLCJycElkIjoiZmVhdGhlcmxpbmUuYXN0ZXJpc21sYWJzLmlvIiwiY3JlZGVudGlhbElkIjoiYzJWamRYSnBkSGt0YTJWNUxXTnlaV1EiLCJub25jZSI6IjRPSGk0K1RsNXVmbzZlcnIiLCJobWFjU2FsdCI6ImNIRnljM1IxZG5kNGVYcDdmSDErZjRDQmdvT0VoWWFIaUltS2k0eU5qbzg9In1dfZIcJ5Ui9l8G51lqeHPShr+3RCL9bQUANf54uUYtWqQiKQclcI3OGvOgB+hGLxj+INM+RDnHmkkwbMMoOuvYaFG0FyiFm7dovjoY9nNJBdfOWobYiQ96nahKCAE3wOjyCAn0untXx1h6tTAsdURiBH60RaeBDENLpvX/eb8nWv7/bqwVG1Yo2yHSH2F53vqPg/z3U/nRWN8kIISu/VJtlA=="
+}
