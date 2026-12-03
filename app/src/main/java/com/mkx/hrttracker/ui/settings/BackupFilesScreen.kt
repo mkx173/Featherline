@@ -28,6 +28,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -59,6 +60,7 @@ import com.mkx.hrttracker.data.backup.StoredBackup
 import com.mkx.hrttracker.data.backup.internalDocumentsUri
 import com.mkx.hrttracker.data.backup.parseScheduledBackupName
 import com.mkx.hrttracker.data.backup.scheduledBackupLabel
+import com.mkx.hrttracker.ui.components.FlipSlot
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtSection
@@ -132,6 +134,15 @@ fun BackupFilesScreen(
         selectedIds = if (file.id in selectedIds) selectedIds - file.id else selectedIds + file.id
     }
     BackHandler(enabled = isSelecting) { selectedIds = emptyList() }
+    // The top bar flips between its two faces, as History's does. The selection face goes on
+    // drawing for the first half of the flip out: it keeps the last count and Select all's
+    // state, so a cleared selection can't blink "0 selected" on the way.
+    var shownSelectedCount by remember { mutableIntStateOf(selected.size) }
+    var shownCanSelectAll by remember { mutableStateOf(selected.size < files.size) }
+    if (isSelecting) {
+        shownSelectedCount = selected.size
+        shownCanSelectAll = selected.size < files.size
+    }
 
     val isBusy = uiState.isBackupRestoreInProgress || uiState.pendingRestoreRequest != null
     val folderUnreachable = autoBackup.error == ScheduledBackupError.FOLDER
@@ -168,43 +179,60 @@ fun BackupFilesScreen(
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
                 title = {
-                    Text(
-                        text = if (isSelecting) {
-                            pluralStringResource(R.plurals.history_selected_entries_title, selected.size, selected.size)
-                        } else {
-                            stringResource(R.string.settings_backup_auto_list)
-                        }
+                    FlipSlot(
+                        flipped = isSelecting,
+                        contentAlignment = Alignment.CenterStart,
+                        front = { Text(text = stringResource(R.string.settings_backup_auto_list)) },
+                        back = {
+                            Text(
+                                text = pluralStringResource(
+                                    R.plurals.history_selected_entries_title,
+                                    shownSelectedCount,
+                                    shownSelectedCount,
+                                )
+                            )
+                        },
                     )
                 },
                 navigationIcon = {
-                    if (isSelecting) {
-                        IconButton(onClick = { selectedIds = emptyList() }) {
-                            Icon(
-                                imageVector = ImageVector.vectorResource(R.drawable.ic_close),
-                                contentDescription = stringResource(R.string.history_cancel_selection),
-                            )
-                        }
-                    } else {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(
-                                imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
-                                contentDescription = stringResource(R.string.navigate_back),
-                            )
-                        }
-                    }
+                    FlipSlot(
+                        flipped = isSelecting,
+                        front = {
+                            IconButton(onClick = onNavigateBack) {
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
+                                    contentDescription = stringResource(R.string.navigate_back),
+                                )
+                            }
+                        },
+                        back = {
+                            IconButton(onClick = { selectedIds = emptyList() }) {
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_close),
+                                    contentDescription = stringResource(R.string.history_cancel_selection),
+                                )
+                            }
+                        },
+                    )
                 },
                 actions = {
-                    if (isSelecting) {
-                        IconButton(
-                            onClick = { selectedIds = files.map { it.id } },
-                            enabled = selected.size < files.size,
-                        ) {
-                            Icon(
-                                imageVector = ImageVector.vectorResource(R.drawable.ic_select_all),
-                                contentDescription = stringResource(R.string.history_select_all),
-                            )
-                        }
-                    }
+                    FlipSlot(
+                        flipped = isSelecting,
+                        contentAlignment = Alignment.CenterEnd,
+                        // Nothing on the page's own face: Select all flips in from blank.
+                        front = {},
+                        back = {
+                            IconButton(
+                                onClick = { selectedIds = files.map { it.id } },
+                                enabled = shownCanSelectAll,
+                            ) {
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_select_all),
+                                    contentDescription = stringResource(R.string.history_select_all),
+                                )
+                            }
+                        },
+                    )
                 },
                 scrollBehavior = scrollBehavior,
             )
@@ -390,10 +418,11 @@ private fun BackupFilesSection(
                                 .semantics { contentDescription = if (isSelected) selectedLabel else selectLabel },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = if (isSelected) checkIcon else fileIcon,
-                                contentDescription = null,
-                                tint = if (isSelected) primary else onSurfaceVariant,
+                            // Flips over to its check, as a History row's icon does.
+                            FlipSlot(
+                                flipped = isSelected,
+                                front = { Icon(imageVector = fileIcon, contentDescription = null, tint = onSurfaceVariant) },
+                                back = { Icon(imageVector = checkIcon, contentDescription = null, tint = primary) },
                             )
                         }
                     },
