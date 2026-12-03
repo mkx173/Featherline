@@ -224,11 +224,12 @@ Soft and quiet throughout: tonal fills, round shapes, no outlines or shadows on 
 
 ### Buttons
 - **Shape:** full pill.
+- **Icon and label (The Labeled Icon Rule):** always `HrtButton` (Primary), `HrtFilledTonalButton` (Tonal) or `HrtPill` (small chips such as `AddChip`). Each leaves less padding on the icon's side so the pair reads as centered, in proportion to the icon (a Material Symbol carries about 2dp of empty space at 24dp): the two buttons put each icon in a 24dp box and take 2dp off that side, leading or trailing; a pill draws its icon at its size token (12 or 14dp) and gives the label 1dp end padding. A pill built from `HrtPill { … }` with its own icon adds that 1dp itself. A raw Material `Button`, `FilledTonalButton`, `TextButton` or a hand-built `Surface` or `clickable` row never carries an icon with a label. Icon-only buttons and text toggles are outside the rule.
 - **Primary:** Ink Blue fill, `on-ink-blue` text, Body 600, 12dp × 14dp padding. One per view at most (Save, Add plan).
 - **Tonal:** Plate Subtle fill, Ink text; the partner of Primary (Skip, Add record, Cancel).
 - **Add:** full-width, at least 48dp tall, Ink Blue Soft fill, Ink Blue text with a leading plus; ends a list (Add medicine, Add plan).
 - **Icon button:** 38dp circle on Plate; presses scale to 0.92. Android uses the vertical three-dot More, iOS the horizontal one.
-- **Text toggles** (7D/30D on the chart, Day N, Low stock): no fill; Caption 600 with a trailing chevron or swap icon; at least 44dp hit target.
+- **Text toggles** (7D/30D on the chart, Day N, Low stock): no pill and no fill, so outside The Labeled Icon Rule; Caption 600 with a trailing chevron or swap icon; at least 44dp hit target.
 
 ### Cards / Containers
 - **Hero card:** Plate, 24dp corners, 16dp padding. Holds the eyebrow ("Estradiol · Calibrated"), the 7D/30D toggle, the hero value with unit and in-range icon, the change line, and the chart.

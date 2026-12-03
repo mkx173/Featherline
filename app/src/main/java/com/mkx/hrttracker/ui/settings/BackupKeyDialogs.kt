@@ -14,7 +14,6 @@ import android.view.Window
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
@@ -158,6 +157,7 @@ import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.data.backup.AuthenticatorNames
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
@@ -2047,9 +2047,14 @@ private fun RecoveryKeyCopyButton(recoveryKey: String) {
 @Composable
 private fun SaveToPasswordManagerButton(isSaved: Boolean, isEnabled: Boolean, onClick: () -> Unit) {
     val colors = ButtonDefaults.filledTonalButtonColors()
-    FilledTonalButton(
+    HrtFilledTonalButton(
+        text = stringResource(
+            if (isSaved) R.string.settings_backup_key_saved_to_password_manager else R.string.settings_backup_key_save_to_password_manager
+        ),
         onClick = onClick,
         enabled = !isSaved && isEnabled,
+        icon = ImageVector.vectorResource(if (isSaved) R.drawable.ic_check else R.drawable.ic_password),
+        iconModifier = Modifier.size(18.dp),
         // Saved reads as done, in primary; no password manager reads as disabled.
         colors = if (isSaved) {
             colors.copy(
@@ -2059,23 +2064,7 @@ private fun SaveToPasswordManagerButton(isSaved: Boolean, isEnabled: Boolean, on
         } else {
             colors
         },
-    ) {
-        Crossfade(targetState = isSaved, label = "saved-to-password-manager") { saved ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = ImageVector.vectorResource(if (saved) R.drawable.ic_check else R.drawable.ic_password),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(
-                        if (saved) R.string.settings_backup_key_saved_to_password_manager else R.string.settings_backup_key_save_to_password_manager
-                    ),
-                )
-            }
-        }
-    }
+    )
 }
 
 /**
@@ -2259,31 +2248,28 @@ private fun BackupChipButton(
     // Another action is at work: the chip keeps its look and its tap does nothing.
     blocked: Boolean = false,
 ) {
-    FilledTonalButton(onClick = { if (!blocked) onClick() }, modifier = modifier, enabled = enabled) {
-        val checkAlpha by animateFloatAsState(if (checked) 1f else 0f, label = "chip-check")
-        Box(contentAlignment = Alignment.Center) {
-            Row(
-                modifier = Modifier.alpha(1f - checkAlpha),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val iconModifier = Modifier.size(18.dp)
-                when {
-                    icon != null -> Icon(imageVector = icon, contentDescription = null, modifier = iconModifier)
-                    iconPainter != null -> Icon(painter = iconPainter, contentDescription = null, modifier = iconModifier)
-                }
-                if (icon != null || iconPainter != null) Spacer(modifier = Modifier.width(8.dp))
-                Text(text = text)
-            }
-            if (checkAlpha > 0f) {
-                Icon(
-                    imageVector = ImageVector.vectorResource(R.drawable.ic_check),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .alpha(checkAlpha),
-                )
-            }
+    val checkAlpha by animateFloatAsState(if (checked) 1f else 0f, label = "chip-check")
+    val colors = ButtonDefaults.filledTonalButtonColors()
+    // Checked: the icon and label fade out and a check fades in over the same container.
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        HrtFilledTonalButton(
+            text = text,
+            onClick = { if (!blocked) onClick() },
+            enabled = enabled,
+            icon = icon,
+            iconPainter = iconPainter,
+            iconModifier = Modifier.size(18.dp),
+            colors = colors.copy(contentColor = colors.contentColor.copy(alpha = 1f - checkAlpha)),
+        )
+        if (checkAlpha > 0f) {
+            Icon(
+                imageVector = ImageVector.vectorResource(R.drawable.ic_check),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .size(20.dp)
+                    .alpha(checkAlpha),
+            )
         }
     }
 }
@@ -2300,7 +2286,6 @@ private fun BackupButton(
     enabled: Boolean = true,
     isInProgress: Boolean = false,
     tonal: Boolean = false,
-    icon: ImageVector? = null,
     // An action that deletes something: Material's error container, as iOS's destructive role.
     destructive: Boolean = false,
     // Another action is at work: the button keeps its look and its tap does nothing.
@@ -2310,13 +2295,7 @@ private fun BackupButton(
     // doesn't make it flicker.
     val isWorking = rememberShownAtLeast(isInProgress)
     val guardedClick = { if (!isWorking && !blocked) onClick() }
-    val label: @Composable RowScope.() -> Unit = {
-        icon?.let {
-            Icon(imageVector = it, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-        Text(text = text)
-    }
+    val label: @Composable RowScope.() -> Unit = { Text(text = text) }
     if (tonal) {
         FilledTonalButton(onClick = guardedClick, enabled = enabled && !isWorking, modifier = modifier, content = label)
     } else {

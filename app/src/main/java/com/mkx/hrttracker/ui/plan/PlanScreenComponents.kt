@@ -1011,7 +1011,7 @@ private fun RegimenMedicationChip(
             style = MaterialTheme.typography.labelMedium,
             color = groupColorScheme.onPrimaryFixed,
             modifier = Modifier
-                .padding(end = 2.dp)
+                .padding(end = 1.dp)
         )
     }
 }

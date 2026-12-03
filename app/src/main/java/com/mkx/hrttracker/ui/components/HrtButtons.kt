@@ -1,6 +1,5 @@
 package com.mkx.hrttracker.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -13,7 +12,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,10 +19,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/**
+ * The app's buttons with an icon and a label (DESIGN.md, The Labeled Icon Rule). Each icon sits
+ * in a 24dp box and the padding on its side is 2dp short of the other, so the icon and label
+ * read as centered.
+ */
 @Composable
 fun HrtButton(
     text: String,
@@ -32,40 +36,29 @@ fun HrtButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    iconPainter: Painter? = null,
     iconModifier: Modifier = Modifier,
     iconSpacing: Dp = 8.dp,
     iconContentDescription: String? = null,
+    trailingIcon: ImageVector? = null,
+    trailingIconContentDescription: String? = null,
     colors: ButtonColors = ButtonDefaults.buttonColors(),
     compact: Boolean = false,
     contentPadding: PaddingValues? = null,
 ) {
-    val resolvedContentPadding = contentPadding
-        ?: ButtonDefaults.contentPaddingFor(
-            buttonHeight = ButtonDefaults.MinHeight,
-        ).minus(PaddingValues(start = if (icon != null) 2.dp else 0.dp))
-
+    val leading = iconPainter ?: icon?.let { rememberVectorPainter(it) }
     ButtonContainer(compact = compact) {
         Button(
             onClick = onClick,
             modifier = modifier,
             enabled = enabled,
             colors = colors,
-            contentPadding = resolvedContentPadding,
+            contentPadding = contentPadding ?: opticalContentPadding(leading != null, trailingIcon != null),
         ) {
-            if (icon != null) {
-                Box(
-                    modifier = Modifier.size(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = iconContentDescription,
-                        modifier = iconModifier,
-                    )
-                }
-                Spacer(modifier = Modifier.size(iconSpacing))
-            }
-            LocalizedButtonLabelText(text = text)
+            ButtonIconLabel(
+                text, leading, iconModifier, iconSpacing, iconContentDescription,
+                trailingIcon, trailingIconContentDescription,
+            )
         }
     }
 }
@@ -87,95 +80,56 @@ fun HrtFilledTonalButton(
     compact: Boolean = false,
     contentPadding: PaddingValues? = null,
 ) {
-    val resolvedContentPadding = contentPadding
-        ?: ButtonDefaults.contentPaddingFor(
-            buttonHeight = ButtonDefaults.MinHeight,
-            hasStartIcon = icon != null || iconPainter != null,
-        )
-
+    val leading = iconPainter ?: icon?.let { rememberVectorPainter(it) }
     ButtonContainer(compact = compact) {
         FilledTonalButton(
             onClick = onClick,
             modifier = modifier,
             enabled = enabled,
             colors = colors,
-            contentPadding = resolvedContentPadding,
+            contentPadding = contentPadding ?: opticalContentPadding(leading != null, trailingIcon != null),
         ) {
-            if (iconPainter != null) {
-                Icon(
-                    painter = iconPainter,
-                    contentDescription = iconContentDescription,
-                    modifier = iconModifier,
-                )
-                Spacer(modifier = Modifier.size(iconSpacing))
-            } else if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = iconContentDescription,
-                    modifier = iconModifier,
-                )
-                Spacer(modifier = Modifier.size(iconSpacing))
-            }
-            LocalizedButtonLabelText(text = text)
-            if (trailingIcon != null) {
-                Spacer(modifier = Modifier.size(iconSpacing))
-                Icon(
-                    imageVector = trailingIcon,
-                    contentDescription = trailingIconContentDescription,
-                )
-            }
+            ButtonIconLabel(
+                text, leading, iconModifier, iconSpacing, iconContentDescription,
+                trailingIcon, trailingIconContentDescription,
+            )
         }
     }
 }
 
-@Composable
-fun HrtOutlinedButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: ImageVector? = null,
-    iconModifier: Modifier = Modifier,
-    iconSpacing: Dp = 8.dp,
-    iconContentDescription: String? = null,
-    trailingIcon: ImageVector? = null,
-    trailingIconContentDescription: String? = null,
-    colors: ButtonColors = ButtonDefaults.outlinedButtonColors(),
-    border: BorderStroke? = ButtonDefaults.outlinedButtonBorder(enabled = enabled),
-    compact: Boolean = false,
-    contentPadding: PaddingValues? = null,
-) {
-    val resolvedContentPadding = contentPadding
-        ?: ButtonDefaults.contentPaddingFor(
-            buttonHeight = ButtonDefaults.MinHeight,
-            hasStartIcon = icon != null,
+private fun opticalContentPadding(hasLeadingIcon: Boolean, hasTrailingIcon: Boolean): PaddingValues =
+    ButtonDefaults.contentPaddingFor(buttonHeight = ButtonDefaults.MinHeight).minus(
+        PaddingValues(
+            start = if (hasLeadingIcon) 2.dp else 0.dp,
+            end = if (hasTrailingIcon) 2.dp else 0.dp,
         )
+    )
 
-    ButtonContainer(compact = compact) {
-        OutlinedButton(
-            onClick = onClick,
-            modifier = modifier,
-            enabled = enabled,
-            colors = colors,
-            border = border,
-            contentPadding = resolvedContentPadding,
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = iconContentDescription,
-                    modifier = iconModifier,
-                )
-                Spacer(modifier = Modifier.size(iconSpacing))
-            }
-            LocalizedButtonLabelText(text = text)
-            if (trailingIcon != null) {
-                Spacer(modifier = Modifier.size(iconSpacing))
-                Icon(
-                    imageVector = trailingIcon,
-                    contentDescription = trailingIconContentDescription,
-                )
-            }
+@Composable
+private fun ButtonIconLabel(
+    text: String,
+    leading: Painter?,
+    iconModifier: Modifier,
+    iconSpacing: Dp,
+    iconContentDescription: String?,
+    trailingIcon: ImageVector?,
+    trailingIconContentDescription: String?,
+) {
+    if (leading != null) {
+        Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            Icon(painter = leading, contentDescription = iconContentDescription, modifier = iconModifier)
+        }
+        Spacer(modifier = Modifier.size(iconSpacing))
+    }
+    LocalizedButtonLabelText(text = text)
+    if (trailingIcon != null) {
+        Spacer(modifier = Modifier.size(iconSpacing))
+        Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = trailingIconContentDescription,
+                modifier = iconModifier,
+            )
         }
     }
 }

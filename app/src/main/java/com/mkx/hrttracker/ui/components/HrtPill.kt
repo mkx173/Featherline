@@ -99,6 +99,7 @@ fun HrtPill(
     shape: Shape = CircleShape,
     contentPadding: PaddingValues? = null,
     onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
     val tokens = hrtPillTokens(size)
@@ -113,6 +114,7 @@ fun HrtPill(
     if (onClick != null) {
         Surface(
             onClick = onClick,
+            enabled = enabled,
             modifier = modifier,
             shape = shape,
             color = containerColor,
@@ -132,7 +134,7 @@ fun HrtPill(
 
 /**
  * Convenience pill for the dominant case: an optional leading [icon] followed by a
- * single [label]. Bakes in the shared label treatment (the trailing `2.dp` pad, single
+ * single [label]. Bakes in the shared label treatment (the trailing `1.dp` pad, single
  * line) so it lives in exactly one place.
  *
  * The [icon] slot runs in an [HrtPillScope]; apply its `iconModifier` to size the
@@ -151,6 +153,7 @@ fun HrtPill(
     fontWeight: FontWeight? = null,
     icon: (@Composable HrtPillScope.() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     val tokens = hrtPillTokens(size)
     HrtPill(
@@ -159,6 +162,7 @@ fun HrtPill(
         contentColor = contentColor,
         size = size,
         onClick = onClick,
+        enabled = enabled,
     ) {
         if (icon != null) {
             HrtPillScopeImpl(Modifier.size(tokens.iconSize)).icon()
@@ -172,7 +176,7 @@ fun HrtPill(
             // The trailing pad only balances a leading icon's optical weight; a
             // text-only pill stays centered without it.
             modifier = Modifier
-                .then(if (icon != null) Modifier.padding(end = 2.dp) else Modifier),
+                .then(if (icon != null) Modifier.padding(end = 1.dp) else Modifier),
         )
     }
 }

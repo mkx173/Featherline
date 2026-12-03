@@ -135,6 +135,7 @@ Rules:
 - The Blocked Isn't Disabled Rule. A control blocked only because something else is running keeps its look and ignores taps; only a control that can't be used at all looks disabled.
 - The No Flash Rule. A spinner or "…ing" line stays at least 400 ms, then says the result in its place.
 - The Working Button Rule. A button whose own work is running looks disabled and keeps its label until the work ends: no spinner in a button or at a row's end. A spinner belongs to a sheet that waits, in its state circle at 48dp, or to a page that is loading; never beside a line, never under 24dp.
+- The Labeled Icon Rule. A button with both an icon and a label is `HrtButton`, `HrtFilledTonalButton` or `HrtPill`, never a raw Material button or a hand-built `Surface` or `clickable` row; these hold the optical centering, less padding on the icon's side: 2dp in a button, which also puts the icon in a 24dp box, and 1dp in a pill, whose icon is half the size. A button with only an icon is outside it, and so is a text toggle (7D/30D, Day N), which has no pill.
 - The Slow Folder Rule. Reading or writing a file the user picked may hang on a cloud provider: after 1 s it shows a sheet that says what it is doing, with Cancel.
 Elevation:
 - Floating pill: 0 4px 24px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.05)
