@@ -16,7 +16,8 @@ import java.time.Instant
 
 /**
  * A folder out of reach is the Folder row's error: Backups is unavailable with no count,
- * and Back up now keeps when the last backup was, unless its own run failed on the folder.
+ * and Back up now keeps when the last backup was; a run of its own that fails says only
+ * "Unable to back up".
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -53,7 +54,7 @@ class AutoBackupRowsFolderTest {
         assertFalse(rows.isStatusError)
         assertFalse(rows.showBackgroundRow)
 
-        assertEquals("Unable to reach the backup folder. Choose it again.", failed.statusLine)
+        assertEquals("Unable to back up", failed.statusLine)
         assertTrue(failed.isStatusError)
 
         assertFalse(keyError.isFolderUnreachable)

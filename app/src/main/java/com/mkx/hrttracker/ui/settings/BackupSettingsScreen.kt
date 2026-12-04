@@ -1006,12 +1006,11 @@ internal fun autoBackupRows(
     val (line, isError) = when {
         isRunningShown -> stringResource(R.string.settings_backup_auto_now_running) to false
         backUpNow == BackUpNowStatus.WRITTEN -> stringResource(R.string.settings_backup_auto_now_done) to false
-        // The folder's or the key's error when one was recorded, else that it didn't go through.
-        backUpNow == BackUpNowStatus.FAILED -> when (state.error) {
-            ScheduledBackupError.FOLDER -> stringResource(R.string.settings_backup_auto_error_folder)
-            ScheduledBackupError.KEY -> status.line
-            null -> stringResource(R.string.settings_backup_auto_now_failed)
-        } to true
+        // The key's error when one was recorded, else that it didn't go through: the
+        // Folder row says when the folder is why.
+        backUpNow == BackUpNowStatus.FAILED ->
+            (status.line.takeIf { state.error == ScheduledBackupError.KEY }
+                ?: stringResource(R.string.settings_backup_auto_now_failed)) to true
         else -> status.line to status.isError
     }
     return AutoBackupRows(
