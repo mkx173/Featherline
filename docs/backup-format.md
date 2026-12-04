@@ -709,7 +709,7 @@ incompatible files are rejected at the cheapest detection point.
    and Settings shows "Unable to restore, please try again", the same
    as any failure that is neither the password's nor the file's (a file
    that isn't a backup, or fails a later validation pass, shows
-   "Selected file is not a compatible backup"; one whose header doesn't
+   "Not a compatible backup"; one whose header doesn't
    hold together, "This backup is corrupted"). A reschedule that didn't
    run is left to the next app launch.
 
@@ -824,7 +824,7 @@ inner snapshot version moved.
 | v4 | any | v1.4.2 or older | Rejected at `parseContainer`, which there knows no envelope above v3: "Selected file is not a compatible backup". |
 | v4, keyring version 2 or later | any | This version | Rejected when the file is opened with `NewerBackupVersionException`: "Made by a newer version of Featherline. Update the app first." |
 | v4, keyring with slots this version can't use | any | This version | Restores; those slots are not offered at unlock. |
-| v4, no keyring | any | This version | Rejected before any dialog: "Selected file is not a compatible backup". |
+| v4, no keyring | any | This version | Rejected before any dialog: "Not a compatible backup". |
 | Any | v1 | This version | Rejected by `toValidatedSnapshot`'s floor check — `MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION = 2`. No migration path: the medicine-identity refactor removed the denormalized fields v1 carried. |
 | Future | any | This version | Rejected at `parseContainer` with `NewerBackupVersionException`: "Made by a newer version of Featherline. Update the app first." |
 | v3 or v4 | Future snapshot version | This version | Rejected right after decryption with `NewerBackupVersionException`: "Made by a newer version of Featherline. Update the app first." |
