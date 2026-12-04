@@ -562,7 +562,9 @@ class BackupSettingsViewModel @Inject constructor(
      * step" first. A cancel stays on Choose; a failure says why there.
      */
     fun chooseSetupPasskey(activity: Activity) {
-        val (setup, mk) = beginSetupChoice(SetupChoice.PASSKEY) ?: return
+        val (setup, heldMk) = beginSetupChoice(SetupChoice.PASSKEY) ?: return
+        // A copy for the passkey's work: Back or onCleared() zeroes the held one meanwhile.
+        val mk = heldMk.copyOf()
         viewModelScope.launch {
             val slot = try {
                 // Replace: the old passkeys' PRF salt, so one kept afterwards and
@@ -598,7 +600,7 @@ class BackupSettingsViewModel @Inject constructor(
             }
             passkeySlots.failedProviderAaguid = null
             installKeySetup(setup, mk, slot, SetupChoice.PASSKEY)
-        }
+        }.invokeOnCompletion { mk.fill(0) }
     }
 
     // A passkey's failure on Choose. No PRF names the password manager that
@@ -1165,10 +1167,12 @@ class BackupSettingsViewModel @Inject constructor(
         val created = pendingPasskey ?: return
         if (verify.isLeaveShown || encryptionKey.value.isPasskeyInProgress) return
         encryptionKey.update { it.copy(isPasskeyInProgress = true, passkeyVerify = verify.copy(messageRes = null)) }
+        // The setup's: a copy for the passkey's work, as at Choose.
+        val mk = keySetupMasterKey?.takeIf { verify.isSetup }?.copyOf()
         viewModelScope.launch {
             val slot = try {
                 if (verify.isSetup) {
-                    passkeySlots.finish(activity, created, checkNotNull(keySetupMasterKey))
+                    passkeySlots.finish(activity, created, checkNotNull(mk))
                 } else {
                     checkNotNull(addPasskeySlot(activity, created))
                 }
@@ -1207,7 +1211,7 @@ class BackupSettingsViewModel @Inject constructor(
             } else {
                 encryptionKey.update { it.copy(passkeyVerify = null, isPasskeyInProgress = false, addedSlot = slot) }
             }
-        }
+        }.invokeOnCompletion { mk?.fill(0) }
     }
 
     /** "One more step"'s X, Back or Cancel: "Stop adding the passkey?" first. */
