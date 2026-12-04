@@ -2510,6 +2510,9 @@ class BackupSettingsViewModelTest {
         assertArrayEquals(ByteArray(32), heldMk)
         assertArrayEquals(mk, installedMk)
         assertArrayEquals(mk, keyringCrypto.unwrapRecovery(keyringCrypto.decode(installedKeyring), setup.recoveryKey))
+        // New key active's copy isn't made on a cleared ViewModel: nothing would zero it.
+        advanceUntilIdle()
+        assertNull(viewModel.relinkMasterKey)
     }
 
     @Test

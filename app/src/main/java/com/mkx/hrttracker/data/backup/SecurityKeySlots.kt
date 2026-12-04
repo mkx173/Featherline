@@ -164,8 +164,17 @@ class SecurityKeySlots @Inject constructor(
         withKey(activity, showDone = false) { add(it, mk, pin) }
 
     /** MK from whichever of [slots] the key holds. The caller zeroes it. */
-    suspend fun unlock(activity: Activity, slots: List<KeyringSlot>, pin: CharArray): Pair<KeyringSlot, ByteArray> =
-        withKey(activity) { unlock(it, slots, pin) }
+    suspend fun unlock(activity: Activity, slots: List<KeyringSlot>, pin: CharArray): Pair<KeyringSlot, ByteArray> {
+        // Read off the key, then dropped by a cancel (during the check's moment, or as the
+        // key's work hands it back): no caller gets it, so it is zeroed here.
+        var unlocked: ByteArray? = null
+        try {
+            return withKey(activity) { key -> unlock(key, slots, pin).also { unlocked = it.second } }
+                .also { unlocked = null }
+        } finally {
+            unlocked?.fill(0)
+        }
+    }
 
     /** E2 re-link: the same credential and salt, wrapping [newMk] in a new slot. */
     suspend fun rewrap(activity: Activity, slot: KeyringSlot, newMk: ByteArray, pin: CharArray): KeyringSlot =

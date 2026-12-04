@@ -63,6 +63,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -616,8 +617,10 @@ class BackupSettingsViewModel @Inject constructor(
 
     private fun setupSecurityKey(activity: Activity, pin: CharArray) {
         val setup = keySetup.value?.takeIf { it.busyChoice == SetupChoice.SECURITY_KEY }
-        val mk = keySetupMasterKey
+        // A copy for the key's thread: Back or onCleared() zeroes the held one meanwhile.
+        val mk = keySetupMasterKey?.copyOf()
         if (setup == null || mk == null) {
+            mk?.fill(0)
             pin.fill(' ')
             encryptionKey.update { it.copy(securityKeyPrompt = null) }
             return
@@ -644,7 +647,7 @@ class BackupSettingsViewModel @Inject constructor(
             securityKeyJob = null
             installKeySetup(setup, mk, slot, SetupChoice.SECURITY_KEY)
             encryptionKey.update { it.copy(securityKeyPrompt = null) }
-        }
+        }.apply { invokeOnCompletion { mk.fill(0) } }
     }
 
     /**
@@ -718,7 +721,8 @@ class BackupSettingsViewModel @Inject constructor(
                 // The result page first, so the flow's window never finds nothing to show.
                 if (setup.isReplace) {
                     endRelink()
-                    relinkMasterKey = mk.copyOf()
+                    // Not onto a cleared ViewModel: its onCleared() has run, and nothing would zero it.
+                    if (viewModelScope.isActive) relinkMasterKey = mk.copyOf()
                     encryptionKey.update {
                         it.copy(
                             newKeyActive = NewKeyActiveUiState(
@@ -1329,7 +1333,8 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     private fun relink(slot: KeyringSlot, rewrap: suspend (ByteArray) -> KeyringSlot): Job? {
-        val mk = relinkMasterKey ?: return null
+        // A copy for the key's or passkey's work: leaving New key active zeroes the held one.
+        val mk = relinkMasterKey?.copyOf() ?: return null
         return viewModelScope.launch {
             try {
                 val newSlot = rewrap(mk)
@@ -1356,6 +1361,7 @@ class BackupSettingsViewModel @Inject constructor(
                     )
                 }
             } finally {
+                mk.fill(0)
                 if (encryptionKey.value.newKeyActive?.keepingId == null) keepingSlot = null
             }
         }
