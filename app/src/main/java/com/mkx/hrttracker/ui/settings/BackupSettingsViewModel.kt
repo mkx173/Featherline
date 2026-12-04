@@ -261,11 +261,15 @@ class BackupSettingsViewModel @Inject constructor(
     // E4's status line, while the sheet is open.
     val securityKeyStatus: StateFlow<SecurityKeyStatus?> = securityKeySlots.status
 
-    /** E3 Add: the two-choice sheet when both can work, else the one that can. */
-    val addKeyChoice: AddKeyChoice by lazy {
+    /**
+     * E3 Add: the two-choice sheet when both can work, else the one that can. Null where
+     * neither can: no Add, and no Passkeys row on the Backup page for a key without any.
+     */
+    val addKeyChoice: AddKeyChoice? by lazy {
+        val canPasskey = passkeySlots.canOffer()
         when {
-            !securityKeySlots.isAvailable() -> AddKeyChoice.PASSKEY
-            passkeySlots.canOffer() -> AddKeyChoice.BOTH
+            !securityKeySlots.isAvailable() -> AddKeyChoice.PASSKEY.takeIf { canPasskey }
+            canPasskey -> AddKeyChoice.BOTH
             else -> AddKeyChoice.SECURITY_KEY
         }
     }
@@ -961,6 +965,7 @@ class BackupSettingsViewModel @Inject constructor(
             AddKeyChoice.BOTH -> encryptionKey.update { it.copy(isKeyChoiceShown = true) }
             AddKeyChoice.SECURITY_KEY -> onAddSecurityKeyClick()
             AddKeyChoice.PASSKEY -> onAddPasskeyClick()
+            null -> Unit
         }
     }
 
@@ -2177,7 +2182,8 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     // The Keystore failure reads as No key here too: install overwrites both
-    // halves. Any other failure counts as a key, so nothing is overwritten.
+    // halves. Any other failure throws, so nothing is overwritten and the caller
+    // says the key wasn't kept.
     private suspend fun hasOwnKey(): Boolean = try {
         backupKeyStore.masterKey()?.let { mk ->
             mk.fill(0)
@@ -2185,10 +2191,6 @@ class BackupSettingsViewModel @Inject constructor(
         } ?: false
     } catch (_: BackupKeyUnreadableException) {
         false
-    } catch (error: CancellationException) {
-        throw error
-    } catch (_: Exception) {
-        true
     }
 
     fun setPendingPreparedBackupExport(

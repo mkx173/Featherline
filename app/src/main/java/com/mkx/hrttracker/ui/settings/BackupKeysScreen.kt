@@ -142,7 +142,8 @@ fun BackupKeysScreen(
 @Composable
 private fun BackupKeysScreenContent(
     slots: List<KeyringSlot>,
-    addKeyChoice: AddKeyChoice,
+    // Null: neither kind can be added on this phone, so no Add row.
+    addKeyChoice: AddKeyChoice?,
     isInProgress: Boolean,
     onNavigateBack: () -> Unit,
     onAddClick: () -> Unit,
@@ -206,7 +207,7 @@ private fun BackupKeysScreenContent(
                             )
                         }
                     }
-                    item {
+                    if (addKeyChoice != null) item {
                         SettingsSegmentedListItem(
                             title = stringResource(
                                 when (addKeyChoice) {

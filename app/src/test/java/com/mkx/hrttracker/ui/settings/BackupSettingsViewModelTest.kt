@@ -2055,7 +2055,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun restoreV4_whenTheKeyCheckBeforeAdoptFails_restoresWithoutInstalling() = runTest {
+    fun restoreV4_whenTheKeyCheckBeforeAdoptFails_restoresWithoutInstallingAndSaysSo() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         stubKeyRestore()
@@ -2064,7 +2064,8 @@ class BackupSettingsViewModelTest {
         viewModel.setPendingRestoreRequest(mockk(), "backup.hrtbackup", byteArrayOf(4))
         advanceUntilIdle()
         unlock(viewModel, fileRecoveryKey)
-        // A file error at the re-check: the phone may hold a key, so no install.
+        // A file error at the re-check: the phone may hold a key, so no install, and the
+        // key not kept is said, not dropped silently.
         coEvery { backupKeyStore.masterKey() } throws IOException("keyring.json")
 
         viewModel.requestBackupRestore()
@@ -2074,6 +2075,10 @@ class BackupSettingsViewModelTest {
 
         coVerify(exactly = 1) { backupRestoreService.restoreBackupBytes(any(), any<ByteArray>()) }
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
+        assertEquals(
+            R.string.settings_backup_restore_adopt_key_failed,
+            viewModel.uiState.value.encryptionKey.messageRes,
+        )
     }
 
     @Test
@@ -2649,6 +2654,7 @@ class BackupSettingsViewModelTest {
 
     @Test
     fun replaceKey_newKeyActivesPasswordManagerRow_onlyWhenItWasntTheChoice_aFailureSaysSoInTheRow() = runTest {
+        every { passkeySlots.canOffer() } returns true
         val viewModel = createViewModel()
         advanceUntilIdle()
         every { appLockSecurityManager.isScreenLockMissing() } returns true
@@ -2662,7 +2668,7 @@ class BackupSettingsViewModelTest {
         var page = checkNotNull(viewModel.uiState.first { it.encryptionKey.newKeyActive != null }.encryptionKey.newKeyActive)
         assertFalse(page.hasPasswordManagerRow)
         assertFalse(page.hasRows)
-        // No security keys on this phone: the slots' heading is the Keys page's "Passkeys".
+        // Passkeys but no security keys on this phone: the slots' heading is the Keys page's "Passkeys".
         assertEquals(R.string.settings_backup_passkeys_only, page.slotsTitleRes)
         viewModel.leaveNewKeyActive()
         advanceUntilIdle()
@@ -3425,6 +3431,17 @@ class BackupSettingsViewModelTest {
         assertFalse(passkeyOnly.uiState.value.encryptionKey.isKeyChoiceShown)
         assertTrue(passkeyOnly.uiState.value.encryptionKey.isAddPasskeyNoticeShown)
         assertNull(passkeyOnly.uiState.value.encryptionKey.pendingPrompt)
+
+        // Neither kind works here: nothing to add, and Add does nothing.
+        every { passkeySlots.canOffer() } returns false
+        val neither = createViewModel()
+        advanceUntilIdle()
+        assertNull(neither.addKeyChoice)
+        neither.onAddKeyClick()
+        advanceUntilIdle()
+        assertFalse(neither.uiState.value.encryptionKey.isKeyChoiceShown)
+        assertFalse(neither.uiState.value.encryptionKey.isAddPasskeyNoticeShown)
+        assertNull(neither.uiState.value.encryptionKey.pendingPrompt)
     }
 
     @Test

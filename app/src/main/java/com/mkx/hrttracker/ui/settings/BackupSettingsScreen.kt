@@ -344,6 +344,8 @@ fun BackupSettingsScreen(
         keyCreatedLabel = keyCreatedLabel,
         passkeysLabel = passkeysLabel,
         passkeysTitleRes = backupPasskeysTitleRes(viewModel.addKeyChoice),
+        // Where neither kind works on this phone, only for keys kept from another one.
+        isPasskeysRowShown = viewModel.addKeyChoice != null || passkeyCount + securityKeyCount > 0,
         isBlocked = isBackupActionBlocked,
         onPasskeysClick = {
             if (!isBackupActionBlocked) onPasskeysClick()
@@ -559,7 +561,7 @@ fun BackupSettingsScreen(
 
 /** The Passkeys & security keys page's title and row: "Passkeys" where security keys can't be added. */
 @StringRes
-internal fun backupPasskeysTitleRes(addKeyChoice: AddKeyChoice): Int =
+internal fun backupPasskeysTitleRes(addKeyChoice: AddKeyChoice?): Int =
     if (addKeyChoice == AddKeyChoice.PASSKEY) R.string.settings_backup_passkeys_only else R.string.settings_backup_passkeys
 
 /** What the Encryption key group shows: rows not read yet, before the first backup, or the key's. */
@@ -579,6 +581,7 @@ internal fun BackupSettingsScreenContent(
     passkeysLabel: String? = null,
     // The Passkeys & security keys row: "Passkeys" where no security key can talk to this phone.
     @StringRes passkeysTitleRes: Int = R.string.settings_backup_passkeys,
+    isPasskeysRowShown: Boolean = true,
     // Something runs or a flow is open: every row waits, keeping its look.
     isBlocked: Boolean = false,
     onPasskeysClick: () -> Unit = {},
@@ -668,14 +671,16 @@ internal fun BackupSettingsScreenContent(
                                         onClick = onRecoveryKeyClick,
                                     )
                                 }
-                                item {
-                                    BackupActionRow(
-                                        title = stringResource(passkeysTitleRes),
-                                        supportingText = passkeysLabel,
-                                        icon = ImageVector.vectorResource(R.drawable.ic_fingerprint),
-                                        isBlocked = isBlocked,
-                                        onClick = onPasskeysClick,
-                                    )
+                                if (isPasskeysRowShown) {
+                                    item {
+                                        BackupActionRow(
+                                            title = stringResource(passkeysTitleRes),
+                                            supportingText = passkeysLabel,
+                                            icon = ImageVector.vectorResource(R.drawable.ic_fingerprint),
+                                            isBlocked = isBlocked,
+                                            onClick = onPasskeysClick,
+                                        )
+                                    }
                                 }
                             }
                         }
