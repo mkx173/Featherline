@@ -322,7 +322,7 @@ fun BackupSettingsScreen(
     val autoBackupFolderLauncher = rememberLauncherForActivityResult(
         contract = OpenBackupFolder()
     ) { folderUri ->
-        // Cancelled: the switch stays off.
+        // Cancelled: the switch stays off, or the Folder row's folder stays.
         viewModel.onAutoBackupFolderChosen(folderUri)
     }
     // Read again on each return: the folder may have changed in Files, the exemption in Settings.
@@ -424,6 +424,14 @@ fun BackupSettingsScreen(
             }
         },
         onBackUpNowClick = { if (!isBackupActionBlocked) viewModel.backUpNow() },
+        onFolderClick = {
+            if (isBackupActionBlocked) return@BackupSettingsScreenContent
+            try {
+                autoBackupFolderLauncher.launch(internalDocumentsUri())
+            } catch (_: Exception) {
+                onErrorMessage(autoBackupFolderErrorMessage)
+            }
+        },
         onBackupsClick = { if (!isBackupActionBlocked) onBackupsClick() },
         onBackgroundActivityClick = {
             try {
@@ -742,6 +750,7 @@ internal fun BackupSettingsScreenContent(
     isLoading: Boolean = keyRows == BackupKeyRows.LOADING,
     onAutoBackupChange: (Boolean) -> Unit = {},
     onBackUpNowClick: () -> Unit = {},
+    onFolderClick: () -> Unit = {},
     onBackupsClick: () -> Unit = {},
     onBackgroundActivityClick: () -> Unit = {},
 ) {
@@ -795,6 +804,7 @@ internal fun BackupSettingsScreenContent(
                     isBlocked = isBlocked,
                     onAutoBackupChange = onAutoBackupChange,
                     onBackUpNowClick = onBackUpNowClick,
+                    onFolderClick = onFolderClick,
                     onBackupsClick = onBackupsClick,
                     onBackgroundActivityClick = onBackgroundActivityClick,
                 )
@@ -941,7 +951,7 @@ private const val SYNC_GLYPH_CENTER_Y = 512f / 960f
 /** What the Automatic backup rows show, resolved for this screen. */
 internal data class AutoBackupRows(
     val isOn: Boolean = false,
-    // Back up now's line: an error, or when the last backup was.
+    // Back up now's line: the key's error, or when the last backup was.
     val statusLine: String? = null,
     // An error, or backups that stopped running: the line in the error colour.
     val isStatusError: Boolean = false,
@@ -951,6 +961,9 @@ internal data class AutoBackupRows(
     // Back up now's own run wrote its copy: its icon is a cloud with a check.
     val isDone: Boolean = false,
     val showBackgroundRow: Boolean = false,
+    val folderName: String? = null,
+    // The folder can't be reached: the Folder row says so and Backups is unavailable.
+    val isFolderUnreachable: Boolean = false,
 )
 
 /** Automatic backup's line while on: an error, or when the last backup was, and whether it is in the error colour. */
@@ -964,10 +977,12 @@ internal fun autoBackupStatus(
     error: ScheduledBackupError?,
     // The app's clock (AppTimeSource), so the line moves on with each minute.
     now: Instant,
+    // Back up now leaves the folder's error to the Folder row, and shows when the last backup was.
+    withFolderError: Boolean = true,
 ): AutoBackupStatus {
     val isStale = isScheduledBackupStale(lastSuccessAt, onSince, error != null, now)
     val errorLine = when (error) {
-        ScheduledBackupError.FOLDER -> stringResource(R.string.settings_backup_auto_error_folder)
+        ScheduledBackupError.FOLDER -> stringResource(R.string.settings_backup_auto_error_folder).takeIf { withFolderError }
         ScheduledBackupError.KEY -> stringResource(R.string.settings_backup_auto_error_key)
         null -> null
     }
@@ -976,13 +991,14 @@ internal fun autoBackupStatus(
 }
 
 @Composable
-private fun autoBackupRows(
+internal fun autoBackupRows(
     state: AutoBackupUiState,
     backUpNow: BackUpNowStatus?,
     isBatteryOptimizationExempt: Boolean,
     now: Instant,
 ): AutoBackupRows {
-    val status = autoBackupStatus(state.lastSuccessAt, state.onSince, state.error, now)
+    val status = autoBackupStatus(state.lastSuccessAt, state.onSince, state.error, now, withFolderError = false)
+    val isFolderUnreachable = state.error == ScheduledBackupError.FOLDER
     val isStale = state.isOn && status.isStale
     // Back up now's own run, as Health Connect's Sync now: "Backing up…" held as long as
     // "Syncing…", then what it did, until the page is left.
@@ -991,18 +1007,24 @@ private fun autoBackupRows(
         isRunningShown -> stringResource(R.string.settings_backup_auto_now_running) to false
         backUpNow == BackUpNowStatus.WRITTEN -> stringResource(R.string.settings_backup_auto_now_done) to false
         // The folder's or the key's error when one was recorded, else that it didn't go through.
-        backUpNow == BackUpNowStatus.FAILED ->
-            (status.line.takeIf { state.error != null } ?: stringResource(R.string.settings_backup_auto_now_failed)) to true
+        backUpNow == BackUpNowStatus.FAILED -> when (state.error) {
+            ScheduledBackupError.FOLDER -> stringResource(R.string.settings_backup_auto_error_folder)
+            ScheduledBackupError.KEY -> status.line
+            null -> stringResource(R.string.settings_backup_auto_now_failed)
+        } to true
         else -> status.line to status.isError
     }
     return AutoBackupRows(
         isOn = state.isOn,
         statusLine = line,
         isStatusError = isError,
-        countLabel = state.files?.size?.let { pluralStringResource(R.plurals.settings_backup_auto_count, it, it) },
+        countLabel = state.files?.size?.takeIf { !isFolderUnreachable }
+            ?.let { pluralStringResource(R.plurals.settings_backup_auto_count, it, it) },
         isRunning = isRunningShown,
         isDone = !isRunningShown && backUpNow == BackUpNowStatus.WRITTEN,
         showBackgroundRow = isStale && !isBatteryOptimizationExempt,
+        folderName = state.folderName,
+        isFolderUnreachable = isFolderUnreachable,
     )
 }
 
@@ -1027,8 +1049,8 @@ private fun Context.isIgnoringBatteryOptimizations(): Boolean =
     getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) != false
 
 /**
- * Automatic backup, above Backups: the switch; once on, Back up now with its line
- * and the Backups page; Allow background activity while backups have stopped.
+ * Automatic backup, above Backups: the switch; once on, Back up now with its line,
+ * the folder it writes to and the Backups page; Allow background activity while backups have stopped.
  * Before the first key it waits like Back up, but a switch left on can be turned off.
  */
 @Composable
@@ -1038,6 +1060,7 @@ private fun AutoBackupSection(
     isBlocked: Boolean,
     onAutoBackupChange: (Boolean) -> Unit,
     onBackUpNowClick: () -> Unit,
+    onFolderClick: () -> Unit,
     onBackupsClick: () -> Unit,
     onBackgroundActivityClick: () -> Unit,
 ) {
@@ -1087,11 +1110,29 @@ private fun AutoBackupSection(
         }
         animatedItem(visible = rows.isOn) {
             BackupActionRow(
+                title = stringResource(R.string.settings_backup_auto_folder),
+                supportingText = if (rows.isFolderUnreachable) {
+                    stringResource(R.string.settings_backup_auto_error_folder)
+                } else {
+                    rows.folderName
+                },
+                supportingTextColor = MaterialTheme.colorScheme.error.takeIf { rows.isFolderUnreachable },
+                painter = painterResource(R.drawable.ic_folder_open),
+                accent = !hasNoKey,
+                isBlocked = isBlocked,
+                isUnavailable = hasNoKey,
+                onClick = onFolderClick,
+            )
+        }
+        animatedItem(visible = rows.isOn) {
+            // Nothing to list until the folder is chosen again.
+            BackupActionRow(
                 title = stringResource(R.string.settings_backup_auto_list),
                 supportingText = rows.countLabel,
                 painter = painterResource(R.drawable.ic_history),
-                accent = true,
+                accent = !rows.isFolderUnreachable,
                 isBlocked = isBlocked,
+                isUnavailable = rows.isFolderUnreachable,
                 onClick = onBackupsClick,
             )
         }
