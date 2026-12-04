@@ -14,7 +14,13 @@ import android.view.Window
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -42,6 +48,9 @@ import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -65,6 +74,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
@@ -144,6 +154,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.window.Dialog
@@ -157,7 +168,6 @@ import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.mkx.hrttracker.R
-import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.data.backup.AuthenticatorNames
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
@@ -166,6 +176,7 @@ import com.mkx.hrttracker.data.backup.RecoveryKey
 import com.mkx.hrttracker.data.backup.SecurityKeyStatus
 import com.mkx.hrttracker.ui.components.BackupPasswordValidationError
 import com.mkx.hrttracker.ui.components.HazeModalBottomSheet
+import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.HrtSectionHeader
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
@@ -957,8 +968,8 @@ private fun BackupNewKeyActiveBody(
 @Composable
 private fun NewKeyActiveFigure(state: NewKeyActiveUiState) {
     val description = stringResource(R.string.settings_backup_new_key_figure_description)
-    val oldIcons = state.unkept.map(::figureSlotIcon)
-    val newIcons = state.slots.filter { it.id in state.keptIds }.map(::figureSlotIcon)
+    val oldSlots = state.unkept
+    val newSlots = state.slots.filter { it.id in state.keptIds }
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -973,7 +984,7 @@ private fun NewKeyActiveFigure(state: NewKeyActiveUiState) {
         ) {
             NewKeyActiveFigureSide(
                 label = stringResource(R.string.settings_backup_new_key_old),
-                icons = oldIcons,
+                slots = oldSlots,
                 isNew = false,
                 hasEmptyPlace = false,
                 modifier = Modifier.weight(1f),
@@ -989,9 +1000,9 @@ private fun NewKeyActiveFigure(state: NewKeyActiveUiState) {
             )
             NewKeyActiveFigureSide(
                 label = stringResource(R.string.settings_backup_new_key_new),
-                icons = newIcons,
+                slots = newSlots,
                 isNew = true,
-                hasEmptyPlace = oldIcons.isNotEmpty(),
+                hasEmptyPlace = oldSlots.isNotEmpty(),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -1005,7 +1016,7 @@ private fun figureSlotIcon(slot: KeyringSlot): Int =
 @Composable
 private fun NewKeyActiveFigureSide(
     label: String,
-    @DrawableRes icons: List<Int>,
+    slots: List<KeyringSlot>,
     isNew: Boolean,
     hasEmptyPlace: Boolean,
     modifier: Modifier = Modifier,
@@ -1043,27 +1054,32 @@ private fun NewKeyActiveFigureSide(
             textAlign = TextAlign.Center,
         )
         BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            // As many per row as fit, two rows at most; past that the last place says +N.
-            val perRow = ((maxWidth + FigureSlotGap) / (FigureSlotSize + FigureSlotGap)).toInt().coerceAtLeast(1)
-            val places = perRow * FIGURE_SLOT_ROWS - if (hasEmptyPlace) 1 else 0
-            val shown = if (icons.size <= places) icons else icons.take(places - 1)
-            val more = icons.size - shown.size
-            FlowRow(
-                modifier = Modifier.heightIn(min = FigureSlotSize),
+            // One line, so keeping a key never changes the card's height: as many as fit,
+            // and past that the last place says +N.
+            val perLine = ((maxWidth + FigureSlotGap) / (FigureSlotSize + FigureSlotGap)).toInt()
+            val places = (perLine - if (hasEmptyPlace) 1 else 0).coerceAtLeast(1)
+            val shown = if (slots.size <= places) slots else slots.take(places - 1)
+            val more = slots.size - shown.size
+            // A kept key fades out under Old key, the others closing up, and fades in under New
+            // key. Lazy only for animateItem: the line never scrolls.
+            val motion = MaterialTheme.motionScheme
+            val fadeInSpec = motion.defaultEffectsSpec<Float>()
+            val placementSpec = motion.defaultSpatialSpec<IntOffset>()
+            val fadeOutSpec = motion.fastEffectsSpec<Float>()
+            val itemModifier: LazyItemScope.() -> Modifier = {
+                Modifier.animateItem(fadeInSpec = fadeInSpec, placementSpec = placementSpec, fadeOutSpec = fadeOutSpec)
+            }
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(FigureSlotSize),
                 horizontalArrangement = Arrangement.spacedBy(FigureSlotGap, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(FigureSlotGap),
-                maxItemsInEachRow = perRow,
+                userScrollEnabled = false,
             ) {
-                shown.forEach { icon ->
-                    Box(
-                        modifier = Modifier
-                            .size(FigureSlotSize)
-                            .clip(CircleShape)
-                            .background(circle),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                items(shown, key = { "slot:${it.id}" }) { slot ->
+                    FigureSlotCircle(color = circle, modifier = itemModifier()) {
                         Icon(
-                            imageVector = ImageVector.vectorResource(icon),
+                            imageVector = ImageVector.vectorResource(figureSlotIcon(slot)),
                             contentDescription = null,
                             tint = tint,
                             modifier = Modifier.size(18.dp),
@@ -1071,26 +1087,24 @@ private fun NewKeyActiveFigureSide(
                     }
                 }
                 if (more > 0) {
-                    Box(
-                        modifier = Modifier
-                            .size(FigureSlotSize)
-                            .clip(CircleShape)
-                            .background(circle),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(text = "+$more", style = MaterialTheme.typography.labelMedium, color = tint)
+                    item(key = "more") {
+                        FigureSlotCircle(color = circle, modifier = itemModifier()) {
+                            Text(text = "+$more", style = MaterialTheme.typography.labelMedium, color = tint)
+                        }
                     }
                 }
                 if (hasEmptyPlace) {
-                    val outline = colors.outline
-                    Canvas(modifier = Modifier.size(FigureSlotSize)) {
-                        val stroke = 1.5.dp.toPx()
-                        drawCircle(
-                            color = outline,
-                            radius = (size.minDimension - stroke) / 2f,
-                            alpha = 0.6f,
-                            style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
-                        )
+                    item(key = "empty") {
+                        val outline = colors.outline
+                        Canvas(modifier = itemModifier().size(FigureSlotSize)) {
+                            val stroke = 1.5.dp.toPx()
+                            drawCircle(
+                                color = outline,
+                                radius = (size.minDimension - stroke) / 2f,
+                                alpha = 0.6f,
+                                style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                            )
+                        }
                     }
                 }
             }
@@ -1098,9 +1112,21 @@ private fun NewKeyActiveFigureSide(
     }
 }
 
+@Composable
+private fun FigureSlotCircle(color: Color, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(
+        modifier = modifier
+            .size(FigureSlotSize)
+            .clip(CircleShape)
+            .background(color),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
 private val FigureSlotSize = 34.dp
 private val FigureSlotGap = 6.dp
-private const val FIGURE_SLOT_ROWS = 2
 
 @Composable
 private fun NewKeyActiveSlotRow(
@@ -1146,16 +1172,25 @@ private fun NewKeyActiveRow(
         supportingTextColor = if (errorRes != null) MaterialTheme.colorScheme.error else null,
         leadingContent = { SettingsLeadingIconSlot(icon = ImageVector.vectorResource(icon)) },
         trailingContent = {
-            when {
-                isDone -> Icon(
-                    imageVector = ImageVector.vectorResource(R.drawable.ic_check),
-                    contentDescription = doneLabel,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(end = 10.dp),
-                )
-
-                // At work it stays, blocked: the passkey's or the key's own sheet shows progress.
-                else -> BackupChipButton(text = actionLabel, onClick = onAction, blocked = !isEnabled || isWorking)
+            // Done: the chip gives way to the check, and the row's end narrows with it.
+            val motion = MaterialTheme.motionScheme
+            AnimatedContent(
+                targetState = isDone,
+                transitionSpec = { checkInTransition(motion) },
+                contentAlignment = Alignment.CenterEnd,
+                label = "new-key-row-action",
+            ) { shownDone ->
+                if (shownDone) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_check),
+                        contentDescription = doneLabel,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(end = 10.dp),
+                    )
+                } else {
+                    // At work it stays, blocked: the passkey's or the key's own sheet shows progress.
+                    BackupChipButton(text = actionLabel, onClick = onAction, blocked = !isEnabled || isWorking)
+                }
             }
         },
     )
@@ -1715,19 +1750,38 @@ private fun BackupStateIcon(icon: ImageVector, isWaiting: Boolean = false) {
             .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        if (isWaiting) {
-            // At its own size, 48dp, in the icon's place: the circle is the indicator's container.
-            LoadingIndicator()
-        } else {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(32.dp),
-            )
+        // A new face, the check above all, fades in and grows from 80% while the old one fades
+        // out; the circle stays still.
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = icon to isWaiting,
+            transitionSpec = { checkInTransition(motion) },
+            // While it waits, a change of icon behind the indicator doesn't restart it.
+            contentKey = { (shownIcon, shownWaiting) -> if (shownWaiting) null else shownIcon },
+            contentAlignment = Alignment.Center,
+            label = "backup-state-icon",
+        ) { (shownIcon, shownWaiting) ->
+            if (shownWaiting) {
+                // At its own size, 48dp, in the icon's place: the circle is the indicator's container.
+                LoadingIndicator()
+            } else {
+                Icon(
+                    imageVector = shownIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
         }
     }
 }
+
+// The new content fades in and grows from 80% while the old fades out; a change of size eases
+// rather than jumps. The state circle's icon and a New key active row's end share it.
+private fun AnimatedContentTransitionScope<*>.checkInTransition(motion: MotionScheme): ContentTransform =
+    (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.8f)) togetherWith
+        fadeOut(motion.fastEffectsSpec()) using
+        SizeTransform(clip = false) { _, _ -> motion.fastSpatialSpec() }
 
 // One line: the name shortens in its middle, the extension stays whole.
 @Composable
