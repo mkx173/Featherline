@@ -427,6 +427,7 @@ fun BackupSettingsScreen(
         onSaved = viewModel::onKeySavedClick,
         onConfirmInputChange = viewModel::onKeyConfirmInputChanged,
         onConfirm = viewModel::confirmKeySetup,
+        onConfirmPasteEmpty = viewModel::onKeyConfirmPasteEmpty,
         onNotNowRequest = viewModel::requestSkipSetupChoice,
         onDismissNotNow = viewModel::dismissSkipSetupChoice,
         onNotNow = viewModel::skipSetupChoice,
@@ -538,6 +539,7 @@ fun BackupSettingsScreen(
             onUseKeyChoice = viewModel::onUseKeyClick,
             onUseSavedKey = useSavedKey,
             isPasswordManagerMissing = !uiState.isPasswordManagerOffered,
+            onPasteEmpty = viewModel::onUnlockPasteEmpty,
             overlay = {
                 if (encryptionKey.isKeyChoiceShown) {
                     BackupKeyChoiceSheet(

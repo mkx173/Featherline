@@ -392,6 +392,19 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
+    /** Confirm's Paste found no key on the clipboard: said under the plate, in place of an older error. */
+    fun onKeyConfirmPasteEmpty() {
+        if (isKeySetupBusy()) return
+        keySetup.update { setup ->
+            val confirm = setup?.confirm
+            if (confirm == null || setup.isChoosing) {
+                setup
+            } else {
+                setup.copy(confirm = confirm.copy(errorRes = R.string.settings_backup_key_clipboard_empty))
+            }
+        }
+    }
+
     // The setup whose key the Confirm page's field holds, dashes, case and
     // look-alikes aside. Anything else says so under the field.
     private fun confirmedKeySetup(): BackupKeySetupUiState? {
@@ -828,6 +841,7 @@ class BackupSettingsViewModel @Inject constructor(
                 isNotAKey = false,
                 isNoSavedKey = input == null,
                 isScanFailed = false,
+                isPasteEmpty = false,
             )
         }
     }
@@ -1934,15 +1948,34 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     fun onUnlockInputChanged(input: String) {
-        restoreKey.update { it?.copy(input = input, isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false) }
+        restoreKey.update {
+            it?.copy(input = input, isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = false)
+        }
     }
 
     /**
      * C1 Scan's scanner couldn't open (no camera, the camera busy or failing, no
-     * scanner activity): said under the key field. Not while it unlocks.
+     * scanner activity): said under the key field, in place of an older error. Not while it unlocks.
      */
     fun onUnlockScanFailed() {
-        restoreKey.update { if (it == null || it.isUnlocked || it.isUnlocking) it else it.copy(isScanFailed = true) }
+        restoreKey.update {
+            if (it == null || it.isUnlocked || it.isUnlocking) {
+                it
+            } else {
+                it.copy(isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = true, isPasteEmpty = false)
+            }
+        }
+    }
+
+    /** C1 Paste found no key on the clipboard: said under the field, in place of an older error. */
+    fun onUnlockPasteEmpty() {
+        restoreKey.update {
+            if (it == null || it.isUnlocked || it.isUnlocking) {
+                it
+            } else {
+                it.copy(isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = true)
+            }
+        }
     }
 
     /** C1 Scan: a recovery key unlocks at once. Null (cancelled, camera denied) does nothing. */
@@ -1951,10 +1984,14 @@ class BackupSettingsViewModel @Inject constructor(
         if (restoreKey.value?.let { it.isUnlocked || it.isUnlocking } != false) return
         val recoveryKey = RecoveryKey.parse(contents)
         if (recoveryKey == null) {
-            restoreKey.update { it?.copy(isWrongKey = false, isNotAKey = true, isNoSavedKey = false, isScanFailed = false) }
+            restoreKey.update {
+                it?.copy(isWrongKey = false, isNotAKey = true, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = false)
+            }
             return
         }
-        restoreKey.update { it?.copy(input = recoveryKey, isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false) }
+        restoreKey.update {
+            it?.copy(input = recoveryKey, isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = false)
+        }
         unlockBackupRestore()
     }
 
@@ -1971,6 +2008,7 @@ class BackupSettingsViewModel @Inject constructor(
             isNotAKey = false,
             isNoSavedKey = false,
             isScanFailed = false,
+            isPasteEmpty = false,
             keyErrorRes = null,
         )
         viewModelScope.launch {
@@ -2053,6 +2091,7 @@ class BackupSettingsViewModel @Inject constructor(
             isNotAKey = false,
             isNoSavedKey = false,
             isScanFailed = false,
+            isPasteEmpty = false,
             keyErrorRes = null,
         )
         return viewModelScope.launch {
@@ -2343,6 +2382,9 @@ data class BackupRestoreKeyUiState(
     val isNoSavedKey: Boolean = false,
     // Scan's scanner couldn't open; cleared like [isWrongKey].
     val isScanFailed: Boolean = false,
+    // Paste found no key on the clipboard; cleared like [isWrongKey]. One of these five at a
+    // time, the latest: each that is set clears the others.
+    val isPasteEmpty: Boolean = false,
     val isUnlocking: Boolean = false,
     // Use passkey or security key failed: said on C1, under that button.
     @param:StringRes val keyErrorRes: Int? = null,
@@ -2408,7 +2450,7 @@ data class BackupKeySetupUiState(
 // saved-instance state.
 data class BackupKeyConfirmUiState(
     val input: String = "",
-    // Not the key shown, or the install failed.
+    // Not the key shown, the install failed, or Paste found no key: the latest of them.
     @param:StringRes val errorRes: Int? = null,
 )
 

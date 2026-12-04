@@ -2754,6 +2754,58 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun unlockErrors_theLatestIsTheOneSet() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openV4Restore(viewModel, phoneMk = null)
+        fun errors(): List<Boolean> {
+            runCurrent()
+            return checkNotNull(viewModel.uiState.value.restoreKey).let {
+                listOf(it.isNotAKey, it.isWrongKey, it.isNoSavedKey, it.isPasteEmpty, it.isScanFailed)
+            }
+        }
+
+        coEvery { recoveryKeyPasswordManager.read(activity) } returns null
+        viewModel.useSavedRecoveryKey(activity)
+        advanceUntilIdle()
+        assertEquals(listOf(false, false, true, false, false), errors())
+        // Paste with no key on the clipboard, then a scanner that won't open: each takes over.
+        viewModel.onUnlockPasteEmpty()
+        assertEquals(listOf(false, false, false, true, false), errors())
+        viewModel.onUnlockScanFailed()
+        assertEquals(listOf(false, false, false, false, true), errors())
+        viewModel.onUnlockPasteEmpty()
+        assertEquals(listOf(false, false, false, true, false), errors())
+        viewModel.onUnlockScanned("https://example.com")
+        assertEquals(listOf(true, false, false, false, false), errors())
+        viewModel.onUnlockInputChanged("A")
+        assertEquals(listOf(false, false, false, false, false), errors())
+    }
+
+    @Test
+    fun confirmPasteEmpty_takesOverAnOlderError_typingClearsIt() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val setup = startKeySetup(viewModel)
+        viewModel.onKeySavedClick()
+        viewModel.onKeyConfirmInputChanged(RecoveryKey.fieldSymbols(setup.recoveryKey).dropLast(1))
+        viewModel.confirmKeySetup()
+        runCurrent()
+        assertEquals(R.string.settings_backup_key_confirm_wrong, viewModel.uiState.value.keySetup?.confirm?.errorRes)
+
+        viewModel.onKeyConfirmPasteEmpty()
+        runCurrent()
+        assertEquals(R.string.settings_backup_key_clipboard_empty, viewModel.uiState.value.keySetup?.confirm?.errorRes)
+        viewModel.confirmKeySetup()
+        runCurrent()
+        assertEquals(R.string.settings_backup_key_confirm_wrong, viewModel.uiState.value.keySetup?.confirm?.errorRes)
+        viewModel.onKeyConfirmPasteEmpty()
+        viewModel.onKeyConfirmInputChanged("A")
+        runCurrent()
+        assertNull(viewModel.uiState.value.keySetup?.confirm?.errorRes)
+    }
+
+    @Test
     fun scanAtUnlock_aRecoveryKeyUnlocksAtOnce_anythingElseIsNotAKey() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()

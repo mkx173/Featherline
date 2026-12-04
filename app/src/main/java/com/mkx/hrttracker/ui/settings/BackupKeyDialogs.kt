@@ -272,6 +272,8 @@ internal fun BackupKeyFlow(
     onSaveNewKey: () -> Unit = {},
     // Choose's Change password manager, under a passkey row no PRF disabled.
     onChangePasswordManager: () -> Unit = {},
+    // Confirm's Paste found no key on the clipboard.
+    onConfirmPasteEmpty: () -> Unit = {},
     overlay: @Composable () -> Unit = {},
 ) {
     val setupVerify = passkeyVerify?.takeIf { it.isSetup }
@@ -405,6 +407,7 @@ internal fun BackupKeyFlow(
                         isInProgress = shown.setup.isInstalling,
                         onInputChange = onConfirmInputChange,
                         onConfirm = onConfirm,
+                        onPasteEmpty = onConfirmPasteEmpty,
                         modifier = pageModifier,
                     )
 
@@ -600,15 +603,13 @@ private fun BackupKeyConfirmBody(
     isInProgress: Boolean,
     onInputChange: (String) -> Unit,
     onConfirm: () -> Unit,
+    // Paste found no key on the clipboard: said under the plate until the plate changes.
+    onPasteEmpty: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val canConfirm = RecoveryKey.parse(state.input) != null && !isInProgress
-    // Paste found no key on the clipboard: said under the plate until the plate changes.
-    var isPasteEmpty by remember { mutableStateOf(false) }
-    LaunchedEffect(state.input) { isPasteEmpty = false }
     val errorMessage = state.errorRes?.let { stringResource(it) }
-        ?: stringResource(R.string.settings_backup_key_clipboard_empty).takeIf { isPasteEmpty }
     BackupPageBody(
         modifier = modifier,
         bottomBar = {
@@ -651,7 +652,11 @@ private fun BackupKeyConfirmBody(
             text = stringResource(R.string.settings_backup_key_paste),
             icon = ImageVector.vectorResource(R.drawable.ic_content_paste),
             blocked = isInProgress,
-            onClick = { clipboardRecoveryKey(context)?.let(onInputChange) ?: run { isPasteEmpty = true } },
+            onClick = { clipboardRecoveryKey(context)?.let(onInputChange) ?: onPasteEmpty() },
+        )
+        BackupKeyNote(
+            painter = painterResource(R.drawable.ic_visibility_off),
+            text = stringResource(R.string.settings_backup_key_screenshots_off),
         )
     }
 }
@@ -1297,12 +1302,11 @@ internal fun BackupUnlockPage(
     onUseSavedKey: (() -> Unit)? = null,
     // A call this session found no password manager: Use saved key's miss says that, as Choose does.
     isPasswordManagerMissing: Boolean = false,
+    // Paste found no key on the clipboard: said under the field until the field changes.
+    onPasteEmpty: () -> Unit = {},
     overlay: @Composable () -> Unit = {},
 ) {
     val isBusy = state.isUnlocking || isRestoring
-    // Paste found no key on the clipboard: said under the field until the field changes.
-    var isPasteEmpty by remember { mutableStateOf(false) }
-    LaunchedEffect(state.input) { isPasteEmpty = false }
     val canUnlock = RecoveryKey.parse(state.input) != null && !isBusy
     val cancel = { if (!isBusy) onCancel() }
     BackupFullScreenPage(
@@ -1390,6 +1394,7 @@ internal fun BackupUnlockPage(
             onValueChange = onInputChange,
             // Under "or recovery key" the field needs no label of its own; its helper stays.
             showLabel = !hasKeys,
+            // At most one is set, the latest.
             errorMessage = when {
                 state.isNotAKey -> stringResource(R.string.settings_backup_key_not_a_key)
                 // Not "the key created <date>": after a same-day Replace that date names this phone's key too.
@@ -1397,7 +1402,7 @@ internal fun BackupUnlockPage(
                 state.isNoSavedKey -> stringResource(
                     if (isPasswordManagerMissing) R.string.settings_backup_password_manager_unavailable else R.string.settings_backup_key_no_saved
                 )
-                isPasteEmpty -> stringResource(R.string.settings_backup_key_clipboard_empty)
+                state.isPasteEmpty -> stringResource(R.string.settings_backup_key_clipboard_empty)
                 state.isScanFailed -> stringResource(R.string.settings_backup_scan_failed)
                 else -> null
             },
@@ -1406,9 +1411,13 @@ internal fun BackupUnlockPage(
         RecoveryKeyFieldChips(
             blocked = isBusy,
             onInputChange = onInputChange,
-            onPasteEmpty = { isPasteEmpty = true },
+            onPasteEmpty = onPasteEmpty,
             onUseSavedKey = onUseSavedKey,
             onScan = onScan,
+        )
+        BackupKeyNote(
+            painter = painterResource(R.drawable.ic_visibility_off),
+            text = stringResource(R.string.settings_backup_key_screenshots_off),
         )
     }
 }
