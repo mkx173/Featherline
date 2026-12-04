@@ -768,7 +768,7 @@
     <string name="settings_backup_new_key_keep">Keep</string>
     <string name="settings_backup_new_key_kept">Kept</string>
     <string name="settings_backup_remove_keys_message">Backups made before now still open with them.</string>
-    <string name="settings_backup_remove_key_message">Backups made before now still open with it.</string>
+    <string name="settings_backup_remove_key_message">Backups made before now still open with it. If it was lost or someone else has it, replace the recovery key instead.</string>
     <string name="settings_backup_choice_security_key_detail_with_pin">USB or NFC, with its PIN</string>
     <string name="settings_backup_security_key_nfc_off_message">Turn it on, or plug in your key.</string>
     <string name="external_import_source">From %1$s</string>
@@ -843,8 +843,8 @@
     <string name="settings_backup_new_key_figure_description">Kept passkeys and security keys move to the new key</string>
     <string name="settings_backup_new_key_keep_message">Keep a passkey or security key to use it with the new key.</string>
     <string name="settings_backup_passkey_added_detail">Saved to your password manager</string>
-    <string name="settings_backup_remove_passkey_message">Backups made before now still open with it. It isn’t deleted from your password manager.</string>
-    <string name="settings_backup_remove_passkey_message_named">Backups made before now still open with it. It isn’t deleted from %1$s.</string>
+    <string name="settings_backup_remove_passkey_message">Backups made before now still open with it. It isn’t deleted from your password manager. If it was lost or someone else has it, replace the recovery key instead.</string>
+    <string name="settings_backup_remove_passkey_message_named">Backups made before now still open with it. It isn’t deleted from %1$s. If it was lost or someone else has it, replace the recovery key instead.</string>
     <string name="settings_backup_remove_keys_passkeys_message">Backups made before now still open with them. Passkeys aren’t deleted from your password manager.</string>
     <string name="settings_backup_recovery_key">Recovery key</string>
     <string name="settings_backup_recovery_key_created">Created %1$s</string>
