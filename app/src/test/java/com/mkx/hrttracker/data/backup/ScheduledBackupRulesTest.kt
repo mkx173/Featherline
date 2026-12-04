@@ -50,7 +50,7 @@ class ScheduledBackupRulesTest {
 
     @Test
     fun every_retention_case_deletes_its_files() {
-        assertEquals(5, list("retention").size)
+        assertEquals(6, list("retention").size)
         for (case in list("retention")) {
             @Suppress("UNCHECKED_CAST")
             val files = (case["files"] as List<String>).map { StoredBackup(id = it, name = it, sizeBytes = 1, modifiedAtEpochMillis = 0) }

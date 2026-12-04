@@ -12,9 +12,12 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
+import java.io.IOException
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -57,7 +60,13 @@ class ScheduledBackupStore internal constructor(
     @Inject
     constructor(@ApplicationContext context: Context) : this(context.scheduledBackupDataStore)
 
-    val state: Flow<ScheduledBackupState> = dataStore.data.map { preferences ->
+    // A failed read (an IOException) is retried, as SettingsRepository's: uncaught, it would
+    // end the app from the app scope that collects this.
+    val state: Flow<ScheduledBackupState> = dataStore.data.retryWhen { cause, _ ->
+        if (cause !is IOException) return@retryWhen false
+        delay(READ_RETRY_DELAY_MILLIS)
+        true
+    }.map { preferences ->
         ScheduledBackupState(
             folderUri = preferences[folderUriKey],
             lastHash = preferences[lastHashKey],
@@ -82,6 +91,8 @@ class ScheduledBackupStore internal constructor(
                 folderUri == null -> {
                     preferences.remove(folderUriKey)
                     preferences.remove(onSinceKey)
+                    // Turned on again later, it isn't stale from before it was off.
+                    preferences.remove(lastSuccessAtKey)
                 }
                 else -> {
                     if (preferences[folderUriKey] == null) preferences[onSinceKey] = now.toEpochMilli()
@@ -122,6 +133,7 @@ class ScheduledBackupStore internal constructor(
     }
 
     private companion object {
+        const val READ_RETRY_DELAY_MILLIS = 1_000L
         val folderUriKey = stringPreferencesKey("folder_uri")
         val lastHashKey = stringPreferencesKey("last_hash")
         val lastFileIdKey = stringPreferencesKey("last_file_id")

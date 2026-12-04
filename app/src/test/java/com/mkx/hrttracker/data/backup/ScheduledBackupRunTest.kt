@@ -243,6 +243,17 @@ class ScheduledBackupRunTest {
     }
 
     @Test
+    fun turnedOff_forgetsTheLastBackupsTime_soTurnedOnAgainIsntStale() = runBlocking {
+        turnOn()
+        assertEquals(ScheduledBackupOutcome.WRITTEN, run())
+        assertNotNull(store.current().lastSuccessAt)
+
+        store.setFolder(null)
+        store.setFolder("content://folder")
+        assertNull(store.current().lastSuccessAt)
+    }
+
+    @Test
     fun aKeyringThatIsntTheKeys_retries_writingNothing() = runBlocking {
         turnOn()
         val usedMk = ByteArray(32) { 8 }

@@ -849,11 +849,11 @@ fun HrtTrackerNavHost(
     }
     // Such a message ends when a sheet, page or mutation starts over it: under that window's
     // scrim it can't be read, and it would come back after. The stock snackbars, with their
-    // action or dismiss button, are left as they were.
+    // action or counted dismiss, are left as they were.
     LaunchedEffect(navigationLock.isLocked) {
         if (!navigationLock.isLocked) return@LaunchedEffect
         snackbarHostState.currentSnackbarData
-            ?.takeIf { it.visuals.actionLabel == null && !it.visuals.withDismissAction }
+            ?.takeIf { it.visuals.actionLabel == null && it.visuals !is StockNudgeVisuals }
             ?.dismiss()
     }
 
@@ -1588,7 +1588,7 @@ fun HrtTrackerNavHost(
                     RoutedTopChromeHazeProvider(navController, backStackEntry) {
                         BackupFilesScreen(
                             modifier = modifier,
-                            onNavigateBack = { navController.popBackStackSafely() },
+                            onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
                             onErrorMessage = showErrorMessage,
                             onDoneMessage = showDoneMessage,
                             viewModel = hiltViewModel(settingsEntry),

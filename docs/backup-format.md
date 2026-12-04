@@ -585,7 +585,8 @@ A name that doesn't match this pattern exactly, or whose time isn't a
 real date and time, is not a scheduled backup: a Backup to file export,
 for one. Retention runs once a new file is written and verified, and
 deletes only this device's (same `deviceId`) `auto` files beyond the
-newest 10, the new one counted; after a Replace key, every one of this
+newest 10, the new one counted when it is one of them (a `manual` one
+takes none of the 10 places); after a Replace key, every one of this
 device's other `auto` files. It never deletes a `manual` file, a Backup
 to file export, or another device's file.
 

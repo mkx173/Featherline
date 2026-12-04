@@ -193,6 +193,7 @@ fun BackupSettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val backupKeyState by viewModel.backupKeyState.collectAsStateWithLifecycle()
+    val backupKeyReadFailed by viewModel.backupKeyReadFailed.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // The long-lived LaunchedEffect(viewModel) collectors below never
     // restart, so they read the latest localized context at emit time (see
@@ -409,7 +410,8 @@ fun BackupSettingsScreen(
         isPasskeysRowShown = viewModel.addKeyChoice != null || passkeyCount + securityKeyCount > 0,
         isBlocked = isBackupActionBlocked,
         autoBackup = autoBackupRows(autoBackup, backUpNowStatus, isBatteryOptimizationExempt, timeSnapshot.instant()),
-        isLoading = backupKeyState == null || !autoBackup.isLoaded,
+        // A key read that failed isn't waited for: Restore from file needs no key on this device.
+        isLoading = (backupKeyState == null && !backupKeyReadFailed) || !autoBackup.isLoaded,
         onAutoBackupChange = { on ->
             if (isBackupActionBlocked) return@BackupSettingsScreenContent
             if (on) {
@@ -824,8 +826,8 @@ internal fun BackupSettingsScreenContent(
                     }
                 }
 
-                // Before the first backup there is no key, and no group for it.
-                if (keyRows != BackupKeyRows.NO_KEY) {
+                // Before the first backup there is no key, and no group for it; nor when its read failed.
+                if (keyRows == BackupKeyRows.KEY) {
                     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
 
                     HrtSection(title = stringResource(R.string.settings_backup_encryption_key)) {

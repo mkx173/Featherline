@@ -327,7 +327,9 @@ class BackupSettingsViewModel @Inject constructor(
                 return@launch
             }
             val oldUri = scheduledBackupStore.current().folderUri
-            scheduledBackupStore.setFolder(uri)
+            // ponytail: after a failed write (disk full) the grant just taken stays; picking the
+            // folder again uses it.
+            if (!saveAutoBackupFolder(uri)) return@launch
             if (oldUri != null && oldUri != uri) backupFolders.releaseGrant(oldUri)
             scheduledBackupScheduler.queueDaily()
             backUpNowRunId.value = scheduledBackupScheduler.queueNow()
@@ -338,10 +340,19 @@ class BackupSettingsViewModel @Inject constructor(
     fun turnOffAutoBackup() {
         viewModelScope.launch {
             val oldUri = scheduledBackupStore.current().folderUri ?: return@launch
-            scheduledBackupStore.setFolder(null)
+            if (!saveAutoBackupFolder(null)) return@launch
             scheduledBackupScheduler.cancelNow()
             backupFolders.releaseGrant(oldUri)
         }
+    }
+
+    // False when the write failed: said so, and automatic backup stays as it was.
+    private suspend fun saveAutoBackupFolder(folderUri: String?): Boolean = try {
+        scheduledBackupStore.setFolder(folderUri)
+        true
+    } catch (_: IOException) {
+        autoBackupMessage.value = R.string.settings_update_failed
+        false
     }
 
     // Automatic backup stopped at a key error runs again under the new key. Best effort: the
@@ -366,7 +377,7 @@ class BackupSettingsViewModel @Inject constructor(
 
     fun backUpNow() {
         if (backUpNowStatus.value == BackUpNowStatus.RUNNING) return
-        backUpNowRunId.value = scheduledBackupScheduler.backUpNow()
+        viewModelScope.launch { backUpNowRunId.value = scheduledBackupScheduler.backUpNow() }
     }
 
     /** The page was left: Back up now's line goes back to when the last backup was. */
@@ -393,6 +404,8 @@ class BackupSettingsViewModel @Inject constructor(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                // A file that is gone leaves the list too.
+                refreshAutoBackup()
                 restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
             } finally {
                 setBackupRestoreInProgress(false)
@@ -433,6 +446,9 @@ class BackupSettingsViewModel @Inject constructor(
 
     // Null until the store's first read; the footer treats that as unknown.
     val backupKeyState: StateFlow<BackupKeyState?> = backupKeyStore.keyState
+
+    /** That read failed: the page shows without the key's rows, in place of its spinner. */
+    val backupKeyReadFailed: StateFlow<Boolean> = backupKeyStore.keyReadFailed
 
     /** The page came back: a first read that failed (it is read ahead, at launch) is tried again. */
     fun retryBackupKeyRead() {

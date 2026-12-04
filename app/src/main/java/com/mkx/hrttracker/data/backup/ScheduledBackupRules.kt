@@ -89,16 +89,18 @@ internal fun scheduledBackupsToDelete(
     deleteAllOthers: Boolean,
     keep: Int = KEEP_SCHEDULED_BACKUPS,
 ): List<StoredBackup> {
-    val olderOwn = files
-        .mapNotNull { file ->
-            parseScheduledBackupName(file.name)
-                ?.takeIf { it.deviceId == deviceId && it.kind == ScheduledBackupKind.AUTO }
-                ?.let { file to it }
-        }
+    val own = files.mapNotNull { file ->
+        parseScheduledBackupName(file.name)
+            ?.takeIf { it.deviceId == deviceId && it.kind == ScheduledBackupKind.AUTO }
+            ?.let { file to it }
+    }
+    // Back up now's new file is a manual one: it takes none of the automatic places.
+    val newIsOwn = own.any { (file, _) -> file.id == newFileId }
+    val olderOwn = own
         .filter { (file, _) -> file.id != newFileId }
         .sortedWith(compareByDescending<Pair<StoredBackup, ScheduledBackupName>> { it.second.createdAt }.thenByDescending { it.first.name })
         .map { it.first }
-    return if (deleteAllOthers) olderOwn else olderOwn.drop(keep - 1)
+    return if (deleteAllOthers) olderOwn else olderOwn.drop(if (newIsOwn) keep - 1 else keep)
 }
 
 /**

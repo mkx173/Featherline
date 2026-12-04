@@ -283,6 +283,29 @@
         "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-24_03-00-00Z.hrtbackup",
         "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-25_03-00-00Z.hrtbackup"
       ]
+    },
+    {
+      "about": "Back up now's new file takes none of the 10 places: 11 automatic ones keep their newest 10",
+      "deviceId": "a3f9c2d1",
+      "newFile": "featherline-manual-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup",
+      "deleteAllOthers": false,
+      "files": [
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-15_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-16_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-17_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-18_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-19_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-20_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-21_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-22_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-23_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-24_03-00-00Z.hrtbackup",
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-25_03-00-00Z.hrtbackup",
+        "featherline-manual-SM-S948Q-a3f9c2d1-2026-10-26_03-00-00Z.hrtbackup"
+      ],
+      "deleted": [
+        "featherline-auto-SM-S948Q-a3f9c2d1-2026-10-15_03-00-00Z.hrtbackup"
+      ]
     }
   ],
   "catchUp": [

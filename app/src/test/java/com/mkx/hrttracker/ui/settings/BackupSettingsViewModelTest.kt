@@ -148,6 +148,7 @@ class BackupSettingsViewModelTest {
         Dispatchers.setMain(dispatcher)
         every { applicationContext.contentResolver } returns contentResolver
         every { backupKeyStore.keyState } returns MutableStateFlow(null)
+        every { backupKeyStore.keyReadFailed } returns MutableStateFlow(false)
         coEvery { backupExportService.discardAbandonedPreparedBackups() } just Runs
         coEvery { backupRestoreService.peekRestoreKeyring(any()) } returns null
         coEvery { backupRestoreService.peekBackupDetails(any(), any()) } returns null
@@ -211,7 +212,7 @@ class BackupSettingsViewModelTest {
     fun backUpNow_followsItsOwnRun_untilThePageIsLeft() = runTest {
         val runId = UUID.randomUUID()
         val run = MutableStateFlow<BackUpNowStatus?>(BackUpNowStatus.RUNNING)
-        every { scheduledBackupScheduler.backUpNow() } returns runId
+        coEvery { scheduledBackupScheduler.backUpNow() } returns runId
         every { scheduledBackupScheduler.runStatus(runId) } returns run
         val viewModel = createViewModel()
         advanceUntilIdle()
@@ -223,7 +224,7 @@ class BackupSettingsViewModelTest {
         // A second tap while it runs starts nothing.
         viewModel.backUpNow()
         advanceUntilIdle()
-        verify(exactly = 1) { scheduledBackupScheduler.backUpNow() }
+        coVerify(exactly = 1) { scheduledBackupScheduler.backUpNow() }
 
         run.value = BackUpNowStatus.WRITTEN
         advanceUntilIdle()
@@ -278,6 +279,22 @@ class BackupSettingsViewModelTest {
         verify { scheduledBackupScheduler.cancelNow() }
         verify { backupFolders.releaseGrant("content://com.android.externalstorage.documents/tree/primary%3Aa") }
         assertFalse(viewModel.autoBackup.value.isOn)
+    }
+
+    @Test
+    fun autoBackup_turnedOff_whenTheWriteFails_saysSo_andStaysOn() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
+        coEvery { scheduledBackupStore.setFolder(any(), any()) } throws IOException("disk full")
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.turnOffAutoBackup()
+        advanceUntilIdle()
+
+        verify(exactly = 0) { scheduledBackupScheduler.cancelNow() }
+        verify(exactly = 0) { backupFolders.releaseGrant(any()) }
+        assertTrue(viewModel.autoBackup.value.isOn)
+        assertEquals(R.string.settings_update_failed, viewModel.autoBackup.value.messageRes)
     }
 
     @Test

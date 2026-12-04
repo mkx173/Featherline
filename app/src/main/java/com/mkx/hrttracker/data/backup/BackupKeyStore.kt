@@ -123,11 +123,19 @@ class BackupKeyStore internal constructor(
         if (state.value == null) readKeyState()
     }
 
+    private val readFailed = MutableStateFlow(false)
+
+    /**
+     * The read behind a null [keyState] failed (a Keystore that isn't answering), not
+     * one still running: the Backup page stops waiting for it and shows what needs no key.
+     */
+    val keyReadFailed: StateFlow<Boolean> = readFailed.asStateFlow()
+
     private fun readKeyState() {
         appScope.launch {
             // ponytail: a Keystore failure that may pass leaves the state null; the next
             // call or retryKeyState reads again. A key lost for good reads as Lost.
-            runCatching { withStored { } }
+            readFailed.value = runCatching { withStored { } }.isFailure
         }
     }
 

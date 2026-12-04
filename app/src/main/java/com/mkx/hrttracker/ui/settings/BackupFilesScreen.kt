@@ -50,6 +50,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
@@ -66,6 +68,7 @@ import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
+import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
@@ -104,6 +107,17 @@ fun BackupFilesScreen(
         viewModel.refreshAutoBackup()
         onPauseOrDispose {}
     }
+    // As on the Backup page, for a restore opened from a row here: Back and deep links wait
+    // while the backup is read or restored, a security key's wait ends when the app leaves
+    // the screen, and the key's message (the restored key couldn't be kept) is said here.
+    NavigationLockEffect(active = uiState.isBackupRestoreInProgress)
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onSecurityKeyWaitStopped() }
+    val keyMessageRes = uiState.encryptionKey.messageRes
+    LaunchedEffect(keyMessageRes) {
+        keyMessageRes ?: return@LaunchedEffect
+        onErrorMessage(latestContext.getString(keyMessageRes))
+        viewModel.consumeEncryptionKeyMessage()
+    }
     val messageRes = autoBackup.messageRes
     LaunchedEffect(messageRes) {
         messageRes ?: return@LaunchedEffect
@@ -135,6 +149,8 @@ fun BackupFilesScreen(
         selectedIds = if (file.id in selectedIds) selectedIds - file.id else selectedIds + file.id
     }
     BackHandler(enabled = isSelecting) { selectedIds = emptyList() }
+    // The selected files left the folder under the delete sheet: it doesn't come back with the next selection.
+    LaunchedEffect(isSelecting) { if (!isSelecting) isDeleteAsked = false }
     // The top bar flips between its two faces, as History's does. The selection face goes on
     // drawing for the first half of the flip out: it keeps the last count and Select all's
     // state, so a cleared selection can't blink "0 selected" on the way.

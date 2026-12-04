@@ -28,6 +28,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,7 +55,14 @@ class ScheduledBackupWorker(
                 storageFor = { FolderBackupStorage(applicationContext, Uri.parse(it)) },
                 readKey = {
                     keyStore.masterKey()?.let { mk ->
-                        keyStore.keyringJson()?.let { BackupKeyMaterial(mk, it) } ?: run { mk.fill(0); null }
+                        // The run zeroes the key it is handed; here, when the second read throws or finds none.
+                        val keyringJson = try {
+                            keyStore.keyringJson()
+                        } catch (error: Throwable) {
+                            mk.fill(0)
+                            throw error
+                        }
+                        keyringJson?.let { BackupKeyMaterial(mk, it) } ?: run { mk.fill(0); null }
                     }
                 },
                 buildSnapshot = { entryPoint.backupExportService().buildSnapshot(it) },
@@ -138,10 +146,16 @@ class ScheduledBackupScheduler @Inject constructor(
     }
 
     /**
-     * The Back up now row: a run of its own, after one already running, so the row
-     * follows this run's [runStatus] and never an earlier or a daily one's.
+     * The Back up now row: a run of its own, so the row follows this run's [runStatus]
+     * and never an earlier or a daily one's. It goes after a run at work, and in place
+     * of one that only waits (queued, or to retry): behind that one it would be held
+     * back, showing "Backing up…", for the whole backoff.
      */
-    fun backUpNow(): UUID = queueNow(ExistingWorkPolicy.APPEND_OR_REPLACE, manual = true)
+    suspend fun backUpNow(): UUID {
+        val isRunning = workManager.getWorkInfosForUniqueWorkFlow(NOW_WORK).first()
+            .any { it.state == WorkInfo.State.RUNNING }
+        return queueNow(if (isRunning) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE, manual = true)
+    }
 
     /** [manual]: Back up now's, a backup the user keeps; otherwise automatic backup's own. */
     fun queueNow(policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE, manual: Boolean = false): UUID {

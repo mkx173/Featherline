@@ -141,7 +141,15 @@ class FolderBackupStorage(
     }
 
     override suspend fun get(file: StoredBackup): ByteArray = withContext(Dispatchers.IO) {
-        resolver.openInputStream(documentUri(file.id))?.use { readBoundedBytes(it, MAX_ENCRYPTED_BACKUP_BYTES) }
+        val stream = try {
+            resolver.openInputStream(documentUri(file.id))
+        } catch (error: IllegalArgumentException) {
+            // The external storage provider's answer for a file that is gone: its check that
+            // the file is in the folder fails first. A restore reads this exception as an
+            // incompatible file, so it leaves here as what it is.
+            throw FileNotFoundException(error.message)
+        }
+        stream?.use { readBoundedBytes(it, MAX_ENCRYPTED_BACKUP_BYTES) }
             ?: throw IOException("Unable to open the backup file.")
     }
 
@@ -152,6 +160,9 @@ class FolderBackupStorage(
             }
         } catch (_: FileNotFoundException) {
             // Already gone.
+        } catch (error: IllegalArgumentException) {
+            // The same answer as in get: already gone, unless the folder still lists it.
+            if (list().any { it.id == file.id }) throw error
         }
     }
 
