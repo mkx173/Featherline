@@ -2619,11 +2619,14 @@ internal fun BackupRemoveSlotSheet(
         // A passkey also stays in the password manager, named when known.
         val name = AuthenticatorNames.of(slot.aaguid)
         BackupSheetLine(
-            when {
-                slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY -> stringResource(R.string.settings_backup_remove_key_message)
-                name != null -> stringResource(R.string.settings_backup_remove_passkey_message_named, name)
-                else -> stringResource(R.string.settings_backup_remove_passkey_message)
-            }
+            stringResource(
+                R.string.settings_backup_remove_slot_message_lost,
+                when {
+                    slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY -> stringResource(R.string.settings_backup_remove_key_message)
+                    name != null -> stringResource(R.string.settings_backup_remove_passkey_message_named, name)
+                    else -> stringResource(R.string.settings_backup_remove_passkey_message)
+                },
+            )
         )
     }
 }
