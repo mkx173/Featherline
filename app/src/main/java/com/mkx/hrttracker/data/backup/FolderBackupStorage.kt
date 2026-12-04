@@ -32,8 +32,11 @@ internal fun isInternalStorageTree(treeUri: String): Boolean {
     return treeId.startsWith("primary:") || treeId.startsWith("home:")
 }
 
-/** Where the folder picker opens: Documents on internal storage. */
-fun internalDocumentsUri(): Uri = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:Documents")
+/**
+ * Where the folder picker opens: the root of internal storage (/sdcard). Android 11
+ * and later won't take the root itself, only a folder inside it.
+ */
+fun internalStorageRootUri(): Uri = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:")
 
 /**
  * The folder picker, showing internal storage. Android 8 and 9 hide it until
