@@ -859,12 +859,13 @@ class BackupSettingsViewModel @Inject constructor(
 
     /**
      * E2, from the Recovery key page: the intro and the new key. That page opened
-     * behind the device credential a moment ago, so it doesn't ask again.
+     * behind the device credential a moment ago, so it doesn't ask again. It stays
+     * under the flow's window until that is on screen, which then closes it
+     * ([dismissShownRecoveryKey]): closed first, the Backup page would show between them.
      */
     fun onReplaceKeyClick() {
         if (isBackupExportInProgress.value || keySetup.value != null) return
         if (encryptionKey.value.shownRecoveryKey != null) {
-            dismissShownRecoveryKey()
             runKeyAction(KeyAction.REPLACE)
             return
         }

@@ -433,6 +433,8 @@ fun BackupSettingsScreen(
         onConfirmInputChange = viewModel::onKeyConfirmInputChanged,
         onConfirm = viewModel::confirmKeySetup,
         onConfirmPasteEmpty = viewModel::onKeyConfirmPasteEmpty,
+        // Replace from the Recovery key page: that page's window closes once this one is up.
+        onShown = viewModel::dismissShownRecoveryKey,
         onNotNowRequest = viewModel::requestSkipSetupChoice,
         onDismissNotNow = viewModel::dismissSkipSetupChoice,
         onNotNow = viewModel::skipSetupChoice,
