@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - App language has a Follow system option, first in the list, which shows the app in your phone's language when the app has it, and in English otherwise. A new install follows the system, and a language you chose before is kept. On Android 13 and later it is the same setting as Android's per-app language page, so a change in either shows in the other, and a change made there while the app is open switches the app and the reminders on screen right away. Backups keep Follow system.
 - Čeština (Czech) is in the language list, and a phone set to Czech shows the app in Czech under Follow system, with dates such as 18. 11. The Czech translation is kept up by the community and offered as it is, so some newer text still shows in English.
 - The plan editor and the calibration editor ask before you leave them with unsaved changes, by Back, a tab or a reminder or widget opening Home. In Journal, Today and All Notes ask the same before a changed note is discarded, and saving a note with all its text cleared offers to delete it.
+- Backups are encrypted with a key kept on your phone, so making one no longer asks for a password. Before your first backup, Set up encrypted backups shows a 16-character recovery key, with a QR code, and asks you to enter it back before anything is saved. The recovery key opens your backups on a new phone, or if this one is lost, and no one can reset it. The pages that show it are kept out of screenshots and recordings.
+- After the recovery key is confirmed, Choose how to unlock offers a passkey, a security key, saving the recovery key to your password manager, or Not now, which keeps only the recovery key. You can add more later.
+- A passkey can open your backups with your fingerprint or screen lock, on Android 9 and later. Anyone who can sign in to the account that stores the passkey can open your backups too, and the app says so before one is added. If your password manager's passkeys can't unlock backups, the app says so and asks you to delete the passkey it just saved.
+- A FIDO2 security key can open your backups over NFC or USB, with its PIN and a touch. The key needs a PIN set and support for hmac-secret.
+- Backup & restore has a Recovery key page, which shows the key and its QR code again after you verify your identity, and can save it to your password manager. Replace recovery key, for when someone else saw it, makes a new key for the backups you make from then on. Older backups still need the old key, and passkeys and security keys can be kept for the new one.
+- Saving a backup to a folder, or opening a backup or import file, that is slow to answer (a cloud folder, say) shows what the app is doing after a second, with Cancel.
+- Each recovery key has a short key ID, shown on the Recovery key page and on Unlock backup. A key saved to your password manager is named by it, so a second phone's key or a replaced one gets its own entry and the older one stays.
+- Restoring a backup opens with Unlock backup, which takes the recovery key typed, pasted, scanned from the QR code on your other phone, or filled by Use saved key from your password manager, or a passkey or security key. Once unlocked, it shows which device made the backup and when, before anything is replaced. On a phone with no key of its own you can keep the backup's recovery key, so backups from both phones open with one key.
 
 ### Fixed
 
@@ -84,6 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A home-screen widget that follows the system theme now changes all of its colors when the phone switches between light and dark, instead of leaving dark text on light cards.
 - On today's day in the Plan week strip and the History calendar, the dash for a day without doses is now visible.
 - In the plan editor, the number of days between doses is centered in its stepper.
+- A message at the bottom of the screen stays as long as Android's "Time to take action" setting or TalkBack asks, instead of always closing after 5 seconds, so its button stays reachable.
 
 ### Changed
 
@@ -114,6 +123,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rounded corners inside cards, such as Home's chart, its low-stock and antiandrogen rows and the onboarding progress bar, now follow the corner around them.
 - The plan editor's upcoming doses are now their own Preview section below Schedule, in one row that scrolls sideways.
 - Backups now include each plan's Night owl mode. Version 1.4.2 and earlier can't restore backups made with this version.
+- Backup, restore and import moved from Settings to their own Backup & restore page, redesigned as pages and sheets.
+- New backups have no password. Password-protected backups from earlier versions still restore with their password. Version 1.4.2 and earlier can't restore backups made with this version.
 
 ## [1.4.2] - 2026-10-14
 

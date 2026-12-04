@@ -196,6 +196,7 @@ class BackupClockStepBackRestoreTest {
             },
             journalRepository = journal,
             backupCrypto = BackupCrypto(TestBackupArgon2KeyDeriver()),
+            keyringCrypto = KeyringCrypto(BackupCrypto(TestBackupArgon2KeyDeriver())),
         )
     }
 

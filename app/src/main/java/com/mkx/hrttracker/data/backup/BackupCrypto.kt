@@ -13,6 +13,7 @@ import java.security.SecureRandom
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import javax.crypto.Cipher
+import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
@@ -24,21 +25,6 @@ class BackupCrypto internal constructor(
 ) {
     @Inject
     constructor() : this(Argon2KtBackupArgon2KeyDeriver())
-
-    fun encryptSnapshotJson(
-        json: String,
-        password: CharArray,
-    ): ByteArray {
-        val plaintextBytes = json.toByteArray(Charsets.UTF_8)
-        return try {
-            encrypt(
-                plaintext = plaintextBytes,
-                password = password,
-            )
-        } finally {
-            plaintextBytes.fill(0)
-        }
-    }
 
     fun decryptSnapshotJson(
         encryptedBytes: ByteArray,
@@ -58,11 +44,117 @@ class BackupCrypto internal constructor(
     fun validateEncryptedBackupContainer(
         encryptedBytes: ByteArray,
     ) {
+        parseContainer(encryptedBytes).wipe()
+    }
+
+    // Container v4: the key is the backup master key, whose [payloadKey]
+    // encrypts, and the optional keyring rides in the header so the AES-GCM
+    // tag covers it.
+    fun encryptWithKey(
+        plaintext: ByteArray,
+        key: ByteArray,
+        keyringJson: String?,
+        secureRandom: SecureRandom = SecureRandom(),
+    ): ByteArray {
+        require(key.size == AES_KEY_LENGTH_BYTES) {
+            "Backup key is ${key.size} bytes, expected $AES_KEY_LENGTH_BYTES."
+        }
+        val keyringBytes = keyringJson?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
+        require(keyringBytes.size <= MAX_KEYRING_JSON_BYTES) {
+            "Keyring exceeds the maximum supported size."
+        }
+        // The reader's own limit: a file it would refuse is never written.
+        requireSupportedUncompressedLength(plaintext.size.toLong())
+        val nonce = ByteArray(NONCE_LENGTH_BYTES)
+        secureRandom.nextBytes(nonce)
+
+        val compressedPlaintext = gzip(plaintext)
+        return try {
+            val header = buildKeyHeader(
+                nonce = nonce,
+                keyringBytes = keyringBytes,
+                uncompressedLengthBytes = plaintext.size.toLong(),
+            )
+            try {
+                encryptWithAesGcm(
+                    plaintext = compressedPlaintext,
+                    nonce = nonce,
+                    header = header,
+                    key = payloadKey(key),
+                )
+            } finally {
+                header.fill(0)
+            }
+        } finally {
+            compressedPlaintext.fill(0)
+            nonce.fill(0)
+        }
+    }
+
+    // MK is only ever an HMAC key (here, the keyring's mkCheck and its
+    // recovery-key wrap), never the AES key itself: each use has its own label.
+    // Internal for the frozen vectors' check.
+    internal fun payloadKey(mk: ByteArray): SecretKeySpec {
+        val mac = Mac.getInstance(HMAC_ALGORITHM)
+        mac.init(SecretKeySpec(mk, HMAC_ALGORITHM))
+        val rawKey = mac.doFinal(PAYLOAD_KEY_LABEL.toByteArray(Charsets.UTF_8))
+        return try {
+            SecretKeySpec(rawKey, AES_KEY_ALGORITHM)
+        } finally {
+            rawKey.fill(0)
+        }
+    }
+
+    fun decryptWithKey(
+        encryptedBytes: ByteArray,
+        key: ByteArray,
+    ): ByteArray {
+        require(key.size == AES_KEY_LENGTH_BYTES) {
+            "Backup key is ${key.size} bytes, expected $AES_KEY_LENGTH_BYTES."
+        }
         val parsedContainer = parseContainer(encryptedBytes)
-        parsedContainer.header.fill(0)
-        parsedContainer.salt.fill(0)
-        parsedContainer.nonce.fill(0)
-        parsedContainer.ciphertext.fill(0)
+        return try {
+            require(parsedContainer.argon2Parameters == null) {
+                "Backup file is password-protected."
+            }
+            decryptParsedContainer(
+                parsedContainer = parsedContainer,
+                key = payloadKey(key),
+            )
+        } finally {
+            parsedContainer.wipe()
+        }
+    }
+
+    // The header's version byte, for a container that already passed
+    // [validateEncryptedBackupContainer].
+    fun peekContainerVersion(
+        encryptedBytes: ByteArray,
+    ): Int = encryptedBytes[MAGIC_BYTES.size].toInt() and BYTE_MASK
+
+    // Reads the embedded keyring before any tag check, so the result is
+    // untrusted until the keyring decoder has bounded and parsed it. Null for
+    // v2/v3 files and for a v4 file whose keyring length is 0, which no build
+    // writes (the restore refuses it as incompatible).
+    fun peekKeyring(
+        encryptedBytes: ByteArray,
+    ): String? {
+        val parsedContainer = parseContainer(encryptedBytes)
+        return try {
+            val keyringLength = parsedContainer.keyringLength
+            if (keyringLength == 0) {
+                null
+            } else {
+                String(
+                    parsedContainer.header,
+                    parsedContainer.header.size - keyringLength,
+                    keyringLength,
+                    Charsets.UTF_8,
+                )
+            }
+        } finally {
+            parsedContainer.wipe()
+        }
     }
 
     internal fun encrypt(
@@ -111,11 +203,28 @@ class BackupCrypto internal constructor(
         password: CharArray,
     ): ByteArray {
         val parsedContainer = parseContainer(encryptedBytes)
-        val key = deriveSecretKey(
-            password = password,
-            salt = parsedContainer.salt,
-            argon2Parameters = parsedContainer.argon2Parameters,
-        )
+        return try {
+            val argon2Parameters = requireNotNull(parsedContainer.argon2Parameters) {
+                "Backup file is not password-protected."
+            }
+            val key = deriveSecretKey(
+                password = password,
+                salt = parsedContainer.salt,
+                argon2Parameters = argon2Parameters,
+            )
+            decryptParsedContainer(
+                parsedContainer = parsedContainer,
+                key = key,
+            )
+        } finally {
+            parsedContainer.wipe()
+        }
+    }
+
+    private fun decryptParsedContainer(
+        parsedContainer: ParsedBackupContainer,
+        key: SecretKeySpec,
+    ): ByteArray {
         return try {
             val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
             cipher.init(
@@ -144,11 +253,6 @@ class BackupCrypto internal constructor(
             }
         } catch (error: GeneralSecurityException) {
             throw BackupDecryptionException("Unable to decrypt the selected backup file.", error)
-        } finally {
-            parsedContainer.header.fill(0)
-            parsedContainer.salt.fill(0)
-            parsedContainer.nonce.fill(0)
-            parsedContainer.ciphertext.fill(0)
         }
     }
 
@@ -207,7 +311,7 @@ class BackupCrypto internal constructor(
         uncompressedLengthBytes: Long,
     ): ByteArray {
         return ByteBuffer.allocate(FIXED_HEADER_LENGTH_V3 + salt.size + nonce.size)
-            .put(MAGIC_BYTES)
+            .put(LEGACY_MAGIC_BYTES)
             .put(CURRENT_BACKUP_CONTAINER_VERSION.toByte())
             .put(KDF_ARGON2_ID.toByte())
             .put(CIPHER_AES_256_GCM.toByte())
@@ -224,6 +328,27 @@ class BackupCrypto internal constructor(
             .array()
     }
 
+    private fun buildKeyHeader(
+        nonce: ByteArray,
+        keyringBytes: ByteArray,
+        uncompressedLengthBytes: Long,
+    ): ByteArray {
+        return ByteBuffer.allocate(FIXED_HEADER_LENGTH_V4 + keyringBytes.size)
+            .put(MAGIC_BYTES)
+            .put(KEY_BACKUP_CONTAINER_VERSION.toByte())
+            .put(KDF_NONE.toByte())
+            .put(CIPHER_AES_256_GCM.toByte())
+            .put(COMPRESSION_GZIP.toByte())
+            .putLong(uncompressedLengthBytes)
+            .put(ByteArray(ARGON2_PARAMETER_COUNT * Int.SIZE_BYTES))
+            .put(0.toByte())
+            .put(nonce.size.toByte())
+            .put(nonce)
+            .putInt(keyringBytes.size)
+            .put(keyringBytes)
+            .array()
+    }
+
     private fun parseContainer(
         encryptedBytes: ByteArray,
     ): ParsedBackupContainer {
@@ -231,23 +356,28 @@ class BackupCrypto internal constructor(
             "Backup file is too small to be valid."
         }
 
-        val buffer = ByteBuffer.wrap(encryptedBytes)
-        val actualMagic = ByteArray(MAGIC_BYTES.size)
-        buffer.get(actualMagic)
-        require(actualMagic.contentEquals(MAGIC_BYTES)) {
+        require(hasMagic(encryptedBytes)) {
             "Backup file does not have a supported header."
         }
+        val buffer = ByteBuffer.wrap(encryptedBytes, MAGIC_BYTES.size, encryptedBytes.size - MAGIC_BYTES.size)
 
         val backupVersion = buffer.get().toInt() and BYTE_MASK
         val fixedHeaderLength = when (backupVersion) {
             LEGACY_UNCOMPRESSED_BACKUP_CONTAINER_VERSION -> FIXED_HEADER_LENGTH_V2
             CURRENT_BACKUP_CONTAINER_VERSION -> FIXED_HEADER_LENGTH_V3
-            in CURRENT_BACKUP_CONTAINER_VERSION + 1..BYTE_MASK ->
+            KEY_BACKUP_CONTAINER_VERSION -> FIXED_HEADER_LENGTH_V4
+            in KEY_BACKUP_CONTAINER_VERSION + 1..BYTE_MASK ->
                 throw NewerBackupVersionException("Backup file version $backupVersion is newer.")
             else -> throw IllegalArgumentException("Unsupported backup file version: $backupVersion.")
         }
         require(encryptedBytes.size >= fixedHeaderLength) {
             "Backup file header is truncated."
+        }
+        if (backupVersion == KEY_BACKUP_CONTAINER_VERSION) {
+            return parseKeyContainer(
+                encryptedBytes = encryptedBytes,
+                buffer = buffer,
+            )
         }
         return parseArgon2Container(
             encryptedBytes = encryptedBytes,
@@ -291,13 +421,7 @@ class BackupCrypto internal constructor(
             else -> error("Unexpected backup file version: $backupVersion.")
         }
         if (uncompressedLengthBytes != null) {
-            require(uncompressedLengthBytes >= 0L) {
-                "Backup file declares an invalid uncompressed payload length."
-            }
-            // Too large for this app to restore, not malformed.
-            if (uncompressedLengthBytes > MAX_BACKUP_JSON_BYTES) {
-                throw IOException("Backup file exceeds the maximum supported restore size.")
-            }
+            requireSupportedUncompressedLength(uncompressedLengthBytes)
         }
 
         val argon2Parameters = BackupArgon2Parameters(
@@ -332,6 +456,76 @@ class BackupCrypto internal constructor(
             compressionType = compressionType,
             uncompressedLengthBytes = uncompressedLengthBytes,
         )
+    }
+
+    // v4 keeps the v3 field layout, but the KDF is NONE, the Argon2 fields and
+    // salt are empty, and a length-prefixed keyring follows the nonce. The
+    // keyring length is capped before anything is sized from it.
+    private fun parseKeyContainer(
+        encryptedBytes: ByteArray,
+        buffer: ByteBuffer,
+    ): ParsedBackupContainer {
+        val kdfType = buffer.get().toInt() and BYTE_MASK
+        requireNotNewer(kdfType, KDF_ARGON2_ID, "KDF")
+        require(kdfType == KDF_NONE) {
+            "Unsupported backup KDF: $kdfType."
+        }
+        val cipherType = buffer.get().toInt() and BYTE_MASK
+        requireNotNewer(cipherType, CIPHER_AES_256_GCM, "cipher")
+        require(cipherType == CIPHER_AES_256_GCM) {
+            "Unsupported backup cipher: $cipherType."
+        }
+        val compressionType = buffer.get().toInt() and BYTE_MASK
+        requireNotNewer(compressionType, SUPPORTED_COMPRESSION_TYPES.max(), "compression")
+        require(compressionType == COMPRESSION_GZIP) {
+            "Unsupported backup compression: $compressionType."
+        }
+        val uncompressedLengthBytes = buffer.long
+        requireSupportedUncompressedLength(uncompressedLengthBytes)
+        repeat(ARGON2_PARAMETER_COUNT) {
+            require(buffer.int == 0) {
+                "Backup file declares unexpected Argon2 parameters."
+            }
+        }
+        val saltLength = buffer.get().toInt() and BYTE_MASK
+        val nonceLength = buffer.get().toInt() and BYTE_MASK
+        require(saltLength == 0) {
+            "Backup file declares an invalid salt length."
+        }
+        require(nonceLength == NONCE_LENGTH_BYTES) {
+            "Backup file declares an invalid nonce length."
+        }
+        val nonce = ByteArray(nonceLength)
+        buffer.get(nonce)
+        val keyringLength = buffer.int
+        require(keyringLength in 0..MAX_KEYRING_JSON_BYTES) {
+            "Backup file declares an invalid keyring length."
+        }
+        require(buffer.remaining() > keyringLength) {
+            "Backup file payload is truncated."
+        }
+        val headerLength = buffer.position() + keyringLength
+
+        return ParsedBackupContainer(
+            header = encryptedBytes.copyOfRange(0, headerLength),
+            argon2Parameters = null,
+            compressionType = compressionType,
+            uncompressedLengthBytes = uncompressedLengthBytes,
+            salt = ByteArray(0),
+            nonce = nonce,
+            ciphertext = encryptedBytes.copyOfRange(headerLength, encryptedBytes.size),
+            keyringLength = keyringLength,
+        )
+    }
+
+    private fun requireSupportedUncompressedLength(uncompressedLengthBytes: Long) {
+        require(uncompressedLengthBytes >= 0L) {
+            "Backup file declares an invalid uncompressed payload length."
+        }
+        // Too large for this app to restore, not malformed.
+        if (uncompressedLengthBytes > MAX_BACKUP_JSON_BYTES) {
+            throw IOException("Backup file exceeds the maximum supported restore size.")
+        }
     }
 
     private fun finishParsingContainer(
@@ -415,15 +609,31 @@ class BackupCrypto internal constructor(
 
     companion object {
         internal const val CURRENT_BACKUP_CONTAINER_VERSION = 3
+        internal const val KEY_BACKUP_CONTAINER_VERSION = 4
+        internal const val MAX_KEYRING_JSON_BYTES = 64 * 1024
         internal val DEFAULT_ARGON2_PARAMETERS = BackupArgon2Parameters(
             timeCostInIterations = 3,
             memoryCostInKibibyte = 65_536,
             parallelism = 1,
             hashLengthBytes = AES_KEY_LENGTH_BYTES,
         )
-        internal val MAGIC_BYTES: ByteArray = "HRTBKP1".encodeToByteArray()
+        // What a v4 file starts with. A synced folder shows file names on any
+        // computer it reaches, so neither the magic nor the extension says HRT.
+        // Fixed for every later envelope version too: the version byte after it
+        // is what changes, so the magic carries no version.
+        internal val MAGIC_BYTES: ByteArray = "FLNBKUP".encodeToByteArray()
+        // v1.4.2's v2/v3 files, and v4 files from builds before FLNBKUP: still
+        // read. Still written for the v3 envelope a recovery slot wraps MK in,
+        // which is never a file of its own.
+        internal val LEGACY_MAGIC_BYTES: ByteArray = "HRTBKP1".encodeToByteArray()
+
+        /** Whether [bytes] start with either magic; both are 7 bytes, so the layout after them is one. */
+        internal fun hasMagic(bytes: ByteArray): Boolean = listOf(MAGIC_BYTES, LEGACY_MAGIC_BYTES).any { magic ->
+            bytes.size >= magic.size && bytes.copyOf(magic.size).contentEquals(magic)
+        }
 
         private const val LEGACY_UNCOMPRESSED_BACKUP_CONTAINER_VERSION = 2
+        private const val KDF_NONE = 0
         private const val KDF_ARGON2_ID = 2
         private const val CIPHER_AES_256_GCM = 1
         private const val COMPRESSION_NONE = 0
@@ -431,6 +641,9 @@ class BackupCrypto internal constructor(
         private val SUPPORTED_COMPRESSION_TYPES = setOf(COMPRESSION_NONE, COMPRESSION_GZIP)
         private const val FIXED_HEADER_LENGTH_V2 = 28
         private const val FIXED_HEADER_LENGTH_V3 = 37
+        // v3 fixed fields, a 12-byte nonce, then the 4-byte keyring length.
+        private const val FIXED_HEADER_LENGTH_V4 = 53
+        private const val ARGON2_PARAMETER_COUNT = 4
         private const val MAX_BACKUP_JSON_BYTES = 128L * 1024L * 1024L
         private const val MAX_ARGON2_TIME_COST = 10
         private const val MAX_ARGON2_MEMORY_KIB = 256 * 1024
@@ -441,6 +654,8 @@ class BackupCrypto internal constructor(
         private const val AES_KEY_LENGTH_BYTES = 32
         private const val BYTE_MASK = 0xFF
         private const val AES_KEY_ALGORITHM = "AES"
+        private const val HMAC_ALGORITHM = "HmacSHA256"
+        private const val PAYLOAD_KEY_LABEL = "featherline-payload-v1"
         private const val CIPHER_TRANSFORMATION = "AES/GCM/NoPadding"
     }
 }
@@ -462,13 +677,23 @@ internal data class BackupArgon2Parameters(
 
 private data class ParsedBackupContainer(
     val header: ByteArray,
-    val argon2Parameters: BackupArgon2Parameters,
+    // Null for v4, whose key is supplied directly instead of derived.
+    val argon2Parameters: BackupArgon2Parameters?,
     val compressionType: Int,
     val uncompressedLengthBytes: Long?,
     val salt: ByteArray,
     val nonce: ByteArray,
     val ciphertext: ByteArray,
-)
+    // v4 only: the keyring is the last [keyringLength] bytes of [header].
+    val keyringLength: Int = 0,
+) {
+    fun wipe() {
+        header.fill(0)
+        salt.fill(0)
+        nonce.fill(0)
+        ciphertext.fill(0)
+    }
+}
 
 private class Argon2KtBackupArgon2KeyDeriver : BackupArgon2KeyDeriver {
     private val argon2Kt by lazy(LazyThreadSafetyMode.NONE) { Argon2Kt() }

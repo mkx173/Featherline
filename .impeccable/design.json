@@ -1,0 +1,266 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T05:30:45.371377+00:00",
+  "title": "Design System: Featherline",
+  "extensions": {
+    "colorMeta": {
+      "ink-blue": {
+        "role": "primary",
+        "displayName": "Ink Blue",
+        "canonical": "MaterialKolor SPEC_2025 primary from seed #6476A5"
+      },
+      "ink-blue-soft": {
+        "role": "primary",
+        "displayName": "Ink Blue Soft"
+      },
+      "slate": {
+        "role": "secondary",
+        "displayName": "Slate"
+      },
+      "rose": {
+        "role": "tertiary",
+        "displayName": "Rose",
+        "canonical": "MaterialKolor SPEC_2025 tertiary from seed #6476A5"
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas"
+      },
+      "plate": {
+        "role": "neutral",
+        "displayName": "Plate"
+      },
+      "plate-subtle": {
+        "role": "neutral",
+        "displayName": "Plate Subtle"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink"
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Ink Secondary"
+      },
+      "ink-tertiary": {
+        "role": "neutral",
+        "displayName": "Ink Tertiary"
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline"
+      }
+    },
+    "typographyMeta": {
+      "hero": {
+        "displayName": "Hero",
+        "purpose": "Home's estradiol value only."
+      },
+      "display": {
+        "displayName": "Display",
+        "purpose": "Page titles; collapses into the top bar."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section heads, sheet and empty-state titles."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Row titles, buttons, times, fields."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Eyebrows, status, sub-lines, nav labels."
+      }
+    },
+    "shadows": [
+      {
+        "name": "floating-pill",
+        "value": "0 4px 24px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.05)",
+        "purpose": "Navigation pill (dark: 0 8px 28px rgba(0,0,0,0.45); AMOLED 0.65)."
+      },
+      {
+        "name": "popover",
+        "value": "0 10px 28px rgba(0,0,0,0.14)",
+        "purpose": "In-range popover above the hero card."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-emphasized",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Sheets (260ms), drawers (260ms), shape morphs (240ms), ring progress (280ms). On Android, MotionScheme.expressive()."
+      },
+      {
+        "name": "press",
+        "value": "scale(0.92) over 120ms",
+        "purpose": "Icon buttons on press."
+      },
+      {
+        "name": "theme-fade",
+        "value": "background 220ms ease",
+        "purpose": "Surface color changes."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "< 600dp"
+      },
+      {
+        "name": "foldable",
+        "value": "~780dp, two panes"
+      },
+      {
+        "name": "tablet",
+        "value": "~1080dp, two panes"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Main action; at most one per view.",
+      "html": "<button class=\"ds-btn-primary\">Save</button>",
+      "css": ".ds-btn-primary{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;background:#4C5E8B;color:#F9F8FF;border:none;border-radius:999px;padding:12px 14px;font-size:16px;font-weight:600;min-width:120px;cursor:pointer;transition:transform .12s ease,filter .14s ease}.ds-btn-primary:hover{filter:brightness(1.08)}.ds-btn-primary:active{transform:scale(.97)}.ds-btn-primary:focus-visible{outline:2px solid #4C5E8B;outline-offset:2px}"
+    },
+    {
+      "name": "Tonal Button",
+      "kind": "button",
+      "refersTo": "button-tonal",
+      "description": "Partner of Primary: Skip, Cancel, Add record.",
+      "html": "<button class=\"ds-btn-tonal\">Skip</button>",
+      "css": ".ds-btn-tonal{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;background:#E1E2ED;color:#30323A;border:none;border-radius:999px;padding:12px 14px;font-size:16px;font-weight:600;min-width:120px;cursor:pointer;transition:transform .12s ease,background .14s ease}.ds-btn-tonal:hover{background:#D8D9E6}.ds-btn-tonal:active{transform:scale(.97)}.ds-btn-tonal:focus-visible{outline:2px solid #4C5E8B;outline-offset:2px}"
+    },
+    {
+      "name": "Add Button",
+      "kind": "button",
+      "refersTo": "button-add",
+      "description": "Full-width add at the end of a list.",
+      "html": "<button class=\"ds-btn-add\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M11 13H5v-2h6V5h2v6h6v2h-6v6h-2z\"/></svg>Add medicine</button>",
+      "css": ".ds-btn-add{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;width:320px;min-height:48px;display:flex;align-items:center;justify-content:center;gap:6px;background:rgba(76,94,139,.12);color:#4C5E8B;border:none;border-radius:999px;font-size:16px;font-weight:600;cursor:pointer}.ds-btn-add:hover{background:rgba(76,94,139,.18)}.ds-btn-add:active{opacity:.8}.ds-btn-add:focus-visible{outline:2px solid #4C5E8B;outline-offset:2px}"
+    },
+    {
+      "name": "Dose List (Android segmented)",
+      "kind": "card",
+      "refersTo": "list-row",
+      "description": "Segmented rows, 2dp apart; status by hue and weight.",
+      "html": "<div class=\"ds-list\"><div class=\"ds-row\"><span class=\"ds-ic\"></span><span class=\"ds-t\">Estradiol Valerate</span><span class=\"ds-s ds-done\">✓ 08:05</span></div><div class=\"ds-row\"><span class=\"ds-ic\"></span><span class=\"ds-t\">Cyproterone Acetate</span><span class=\"ds-s ds-late\">due 1h ago</span></div><div class=\"ds-row\"><span class=\"ds-ic\"></span><span class=\"ds-t\">Estradiol Valerate</span><span class=\"ds-s ds-soon\">in 20m</span></div></div>",
+      "css": ".ds-list{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;width:340px;display:flex;flex-direction:column;gap:2px;background:#FAF8FE;padding:8px}.ds-row{display:flex;align-items:center;gap:11px;padding:12px 14px;background:#EDEDF6;border-radius:4px;cursor:pointer;transition:background .12s ease}.ds-row:first-child{border-radius:16px 16px 4px 4px}.ds-row:last-child{border-radius:4px 4px 16px 16px}.ds-row:hover{background:#E7E7F1}.ds-row:active{background:#E1E2ED}.ds-ic{width:18px;height:18px;border-radius:50%;border:2px solid #C1298A}.ds-t{flex:1;font-size:16px;font-weight:500;color:#30323A}.ds-s{font-size:13px;font-variant-numeric:tabular-nums}.ds-done{color:#4C5E8B;font-weight:550}.ds-late{color:#30323A;font-weight:650}.ds-soon{color:#6B5780;font-weight:550}"
+    },
+    {
+      "name": "Hero Card",
+      "kind": "card",
+      "refersTo": "hero-card",
+      "description": "Home's estradiol value; the only Hero-size text.",
+      "html": "<div class=\"ds-hero\"><div class=\"ds-eb\">Estradiol · Calibrated</div><div><span class=\"ds-val\">168</span><span class=\"ds-unit\">pg/mL</span></div><div class=\"ds-sub\"><b>+14 from 24h ago</b> · Last dose 2h ago</div></div>",
+      "css": ".ds-hero{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;width:340px;background:#EDEDF6;border-radius:24px;padding:16px 16px 14px;color:#30323A}.ds-eb{font-size:13px;font-weight:600;color:#5D5F68;margin-bottom:4px}.ds-val{font-size:46px;font-weight:650;letter-spacing:-.04em;line-height:1.05;font-variant-numeric:tabular-nums;font-variation-settings:'ROND' 70,'opsz' 46}.ds-unit{font-size:16px;font-weight:500;color:rgba(93,95,104,.65);margin-left:5px}.ds-sub{margin-top:6px;font-size:13px;color:#5D5F68}.ds-sub b{color:#4C5E8B;font-weight:600}"
+    },
+    {
+      "name": "Navigation Pill",
+      "kind": "nav",
+      "refersTo": "nav-pill",
+      "description": "Floating glass pill; the only shadowed element on a page.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-ni ds-on\" href=\"#\">Home</a><a class=\"ds-ni\" href=\"#\">Plan</a><a class=\"ds-ni\" href=\"#\">Journal</a><a class=\"ds-ni\" href=\"#\">Settings</a></nav>",
+      "css": ".ds-nav{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;display:grid;grid-template-columns:repeat(4,1fr);width:344px;padding:4px;border-radius:999px;background:rgba(244,243,250,.84);backdrop-filter:blur(24px);border:1px solid rgba(176,177,188,.5);box-shadow:0 4px 24px rgba(0,0,0,.10),0 1px 3px rgba(0,0,0,.05)}.ds-ni{height:56px;display:flex;align-items:center;justify-content:center;border-radius:999px;color:#5D5F68;font-size:11.5px;font-weight:500;text-decoration:none;transition:background .14s ease}.ds-ni:hover{background:rgba(48,50,58,.05)}.ds-ni:focus-visible{outline:2px solid #4C5E8B;outline-offset:-2px}.ds-on{color:#4C5E8B;font-weight:600;background:rgba(48,50,58,.08)}"
+    },
+    {
+      "name": "Chart Range Toggle",
+      "kind": "chip",
+      "description": "Android connected button group; selected segment morphs to a full pill.",
+      "html": "<div class=\"ds-rt\"><button class=\"ds-on\">7D</button><button>30D</button></div>",
+      "css": ".ds-rt{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;display:inline-flex;gap:2px}.ds-rt button{border:none;background:#E1E2ED;color:#5D5F68;font:inherit;font-size:13px;font-weight:600;min-height:28px;padding:4px 11px;cursor:pointer;transition:border-radius .24s cubic-bezier(.22,1,.36,1),background .18s ease}.ds-rt button:first-child{border-radius:999px 5px 5px 999px}.ds-rt button:last-child{border-radius:5px 999px 999px 5px}.ds-rt button.ds-on{background:#4C5E8B;color:#F9F8FF;border-radius:999px}.ds-rt button:focus-visible{outline:2px solid #4C5E8B;outline-offset:2px}"
+    },
+    {
+      "name": "Error line",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "Every error: a 16dp error icon and Caption text in the error color, announced politely. Takes a line that is already there, or comes last; never pushes anything.",
+      "html": "<p class=\"ds-error\" role=\"status\" aria-live=\"polite\"><svg width=\"16\" height=\"16\" viewBox=\"0 -960 960 960\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M480-280q17 0 28.5-11.5T520-320q0-17-11.5-28.5T480-360q-17 0-28.5 11.5T440-320q0 17 11.5 28.5T480-280Zm0-160q17 0 28.5-11.5T520-480v-160q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640v160q0 17 11.5 28.5T480-440Zm0 360q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Z\"/></svg><span>Unable to save record</span></p>",
+      "css": ".ds-error{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;display:flex;align-items:flex-start;gap:8px;margin:0;padding:0 16px;color:#BA1A1A;font-size:13px;line-height:16px}.ds-error svg{flex-shrink:0}"
+    },
+    {
+      "name": "Confirm sheet",
+      "kind": "card",
+      "refersTo": null,
+      "description": "Every confirmation: a bottom sheet, no header icon, a question title, one line on what happens, then Go back or Cancel (tonal) beside the action (filled; the error container when it deletes).",
+      "html": "<div class=\"ds-sheet\"><span class=\"ds-sheet-handle\"></span><h3>Discard this key?</h3><p>You’ll get a different one next time.</p><div class=\"ds-sheet-btns\"><button class=\"ds-sheet-dismiss\">Go back</button><button class=\"ds-sheet-delete\">Discard</button></div></div>",
+      "css": ".ds-sheet{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;width:360px;background:#F4F3FA;border-radius:28px 28px 0 0;padding:10px 20px 24px;display:flex;flex-direction:column;gap:14px;color:#30323A}.ds-sheet-handle{align-self:center;width:36px;height:4px;border-radius:99px;background:#B0B1BC}.ds-sheet h3{margin:0;font-size:22px;font-weight:600}.ds-sheet p{margin:0;font-size:16px;color:#5D5F68}.ds-sheet-btns{display:flex;gap:10px}.ds-sheet-btns button{flex:1;border:none;border-radius:999px;padding:12px 14px;font:inherit;font-size:16px;font-weight:600;cursor:pointer}.ds-sheet-dismiss{background:#E1E2ED;color:#30323A}.ds-sheet-delete{background:#FFDAD6;color:#93000A}.ds-sheet-btns button:focus-visible{outline:2px solid #4C5E8B;outline-offset:2px}.ds-sheet-btns button:active{transform:scale(.97)}"
+    },
+    {
+      "name": "Snackbar",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "App-level message: a check for done, the error icon for a failure, nothing for information; at most two lines, an optional text action and the X; anchored at the pill’s height on every page.",
+      "html": "<div class=\"ds-snack\" role=\"status\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 960 960\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"m424,552 l-86,-86q-11,-11 -28,-11t-28,11q-11,11 -11,28t11,28l114,114q12,12 28,12t28,-12l226,-226q11,-11 11,-28t-11,-28q-11,-11 -28,-11t-28,11L424,552ZM480,880q-83,0 -156,-31.5T197,763q-54,-54 -85.5,-127T80,480q0,-83 31.5,-156T197,197q54,-54 127,-85.5T480,80q83,0 156,31.5T763,197q54,54 85.5,127T880,480q0,83 -31.5,156T763,763q-54,54 -127,85.5T480,880Z\"/></svg><span>Backup saved</span></div>",
+      "css": ".ds-snack{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;display:flex;align-items:center;gap:12px;width:344px;padding:14px 18px;border-radius:16px;background:#2F3036;color:#F2F0F7;font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.18)}.ds-snack svg{color:#B3C6F9;flex-shrink:0}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Ledger",
+    "overview": "A calm daily record: rows, times, ticks. Nothing on screen is louder than the next dose. The design was reached by subtraction, starting from shipped components and removing chips, counters, helper text and duplicate meta until each screen holds only what the user acts on. Home leads with one large estradiol number and its chart; everything below is lists of plain rows on tonal plates.\n\nDensity is moderate and even. Pages sit on a quiet canvas, content sits on slightly darker plates, and nothing floats except the navigation pill, sheets and popovers. Hierarchy comes from five font sizes, weight and ink, never from extra colors, borders or shadows. Android and iOS get the same screens, order and copy; only native polarity, fonts and list grammar change per platform.",
+    "keyCharacteristics": [
+      "One accent (Ink Blue) for done, selected and the chart; one attention color (Rose) for due soon and low stock.",
+      "No red or green status colors anywhere.",
+      "Tonal plates on canvas; shadows only on things that float.",
+      "Five font sizes, tabular numerals for every time, date and amount.",
+      "Dynamic color on Android when the user has it on; this palette is the fallback and the iOS palette."
+    ],
+    "rules": [
+      {
+        "name": "The No Traffic Lights Rule",
+        "body": "Status never uses red or green. Done is Ink Blue, due soon is Rose, overdue and missed are bold neutral Ink. No icon is added to tell them apart; weight and hue do it.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Voices Rule",
+        "body": "Ink Blue means \"done or chosen\"; Rose means \"soon\". Nothing else on a screen gets an accent color.",
+        "section": "colors"
+      },
+      {
+        "name": "The Red Means Loss Rule",
+        "body": "The theme's error color (Material's `error`, iOS's destructive red) is not an accent. It marks only an error message and a button that deletes something (Discard, Remove); one that only overwrites or stops (Restore, Stop) stays the normal fill. It never marks dose status.",
+        "section": "colors"
+      },
+      {
+        "name": "The Five Sizes Rule",
+        "body": "Only 46, 32, 22, 16 and 13sp exist. A new level of hierarchy is made with weight or ink, not a sixth size.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "Every time, date, count, dose and level uses tabular numerals, so columns of times line up and numbers do not jitter as they change.",
+        "section": "typography"
+      },
+      {
+        "name": "The CJK Rule",
+        "body": "Chinese text gets zero letter-spacing at every size; the negative tracking is for Latin only.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Page Rule",
+        "body": "If it scrolls, it is flat. Shadows belong only to the nav pill, popovers and sheets.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use the seeded scheme from `DefaultSeedColor` when dynamic color is off and on iOS, and the system's dynamic scheme on Android when it is on.",
+      "Do show done as Ink Blue `✓ HH:mm`, due soon as Rose, and overdue or missed as bold Ink.",
+      "Do keep lists as segmented plates on Android (2dp gaps, 16dp outer and 4dp inner corners) and inset grouped plates with inset hairlines on iOS.",
+      "Do use only the five type sizes, with tabular numerals for every number.",
+      "Do use Material Symbols Rounded, filled, weight 400, 24 for icons, and the M3 Expressive LoadingIndicator for progress.",
+      "Do show durations in one unit, rounded down (\"2h ago\", \"in 20m\"), and dates only when they are not today or tomorrow.",
+      "Do start a redesign of an undrawn screen from its shipped component and remove items before inventing a new layout."
+    ],
+    "donts": [
+      "Don't use red, green or a warning icon for dose status.",
+      "Don't add helper text, counters, chips or status lines under section heads; low stock is Rose eyebrow text on Home, not a chip.",
+      "Don't put shadows or outlines on anything that scrolls with the page.",
+      "Don't draw a target band or minimap on the E2 chart.",
+      "Don't add a sixth font size or a third accent color.",
+      "Don't let the layout differ between Android and iOS beyond native polarity, fonts and list grammar."
+    ]
+  }
+}

@@ -18,6 +18,10 @@ data class Held<T>(val value: T, val isUpdating: Boolean, val latest: T = value)
 /** Long enough for the indicator to slide fully in before it leaves. */
 const val UPDATING_MIN_HOLD_MILLIS = 400L
 
+// A read or write of a picked folder or file that is still running after this long shows
+// its sheet, with Cancel: local storage answers well inside it, a cloud provider may not.
+const val SLOW_IO_SHEET_DELAY_MILLIS = 1_000L
+
 /**
  * Keeps the last settled value on screen while [isUpdating] says a newer one
  * is being worked out, then releases the newest value once it settles, no

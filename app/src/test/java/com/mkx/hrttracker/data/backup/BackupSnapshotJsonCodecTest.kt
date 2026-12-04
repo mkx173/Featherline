@@ -38,6 +38,24 @@ class BackupSnapshotJsonCodecTest {
     }
 
     @Test
+    fun roundTrip_withAndWithoutTheDeviceFields() {
+        val without = baselineSnapshot()
+        val with = without.copy(deviceName = "Pixel 10 Pro XL", deviceId = "a1b2c3d4", appVersion = "1.4.2 (900)")
+
+        assertEquals(with, BackupSnapshotJsonCodec.decode(BackupSnapshotJsonCodec.encode(with)))
+        assertEquals(without, BackupSnapshotJsonCodec.decode(BackupSnapshotJsonCodec.encode(without)))
+        // A backup from before the fields: they decode as null, the version unchanged.
+        val older = BackupSnapshotJsonCodec.encode(without)
+            .replace(""""deviceName":null,"deviceId":null,"appVersion":null,""", "")
+        assertFalse(older.contains("deviceName"))
+        assertEquals(without, BackupSnapshotJsonCodec.decode(older))
+        assertEquals(
+            BackupDetails(exportedAtEpochMillis = with.exportedAtEpochMillis, deviceName = "Pixel 10 Pro XL", deviceId = "a1b2c3d4"),
+            BackupSnapshotJsonCodec.peekDetails(BackupSnapshotJsonCodec.encode(with)),
+        )
+    }
+
+    @Test
     fun peekSnapshotVersion_returnsZeroWhenFieldAbsent() {
         assertEquals(
             0,

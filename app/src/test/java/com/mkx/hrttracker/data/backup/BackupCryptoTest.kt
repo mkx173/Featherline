@@ -3,8 +3,10 @@ package com.mkx.hrttracker.data.backup
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.settings.BackupRestoreEvent
 import com.mkx.hrttracker.ui.settings.messageRes
-
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -14,6 +16,7 @@ import java.nio.ByteBuffer
 import java.security.SecureRandom
 import java.util.zip.GZIPOutputStream
 import javax.crypto.Cipher
+import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
@@ -33,10 +36,8 @@ class BackupCryptoTest {
             password = charArrayOf(),
         )
 
-        assertTrue(
-            encryptedBytes.copyOfRange(0, BackupCrypto.MAGIC_BYTES.size)
-                .contentEquals(BackupCrypto.MAGIC_BYTES)
-        )
+        // A v3 envelope is v1.4.2's format, and a recovery slot's: it keeps the old magic.
+        assertEquals("HRTBKP1", encryptedBytes.copyOf(7).toString(Charsets.US_ASCII))
         assertEquals(
             BackupCrypto.CURRENT_BACKUP_CONTAINER_VERSION.toByte(),
             encryptedBytes[BackupCrypto.MAGIC_BYTES.size],
@@ -245,6 +246,200 @@ class BackupCryptoTest {
         assertRejectsArgon2Params(v3ContainerWithArgon2Params(hashLength = 16))
     }
 
+    @Test
+    fun encrypt_with_key_writes_v4_and_round_trips_with_embedded_keyring() {
+        val plaintext = """{"snapshotVersion":1}""".toByteArray()
+        val keyringJson = """{"version":1,"slots":[]}"""
+        val encryptedBytes = backupCrypto.encryptWithKey(plaintext, MASTER_KEY, keyringJson)
+
+        assertEquals("FLNBKUP", encryptedBytes.copyOf(7).toString(Charsets.US_ASCII))
+        assertEquals(4.toByte(), encryptedBytes[BackupCrypto.MAGIC_BYTES.size])
+        assertEquals(0.toByte(), encryptedBytes[V4_KDF_OFFSET])
+        assertEquals(keyringJson.length, ByteBuffer.wrap(encryptedBytes, V4_KEYRING_LENGTH_OFFSET, 4).int)
+        assertEquals(keyringJson, backupCrypto.peekKeyring(encryptedBytes))
+        backupCrypto.validateEncryptedBackupContainer(encryptedBytes)
+        assertArrayEquals(plaintext, backupCrypto.decryptWithKey(encryptedBytes, MASTER_KEY))
+    }
+
+    @Test
+    fun a_v4_file_with_the_old_magic_still_opens_and_a_third_magic_is_not_a_backup() {
+        val plaintext = """{"snapshotVersion":1}""".toByteArray()
+        val keyringJson = """{"version":1,"slots":[]}"""
+        val current = backupCrypto.encryptWithKey(plaintext, MASTER_KEY, keyringJson)
+        val headerLength = V4_KEYRING_LENGTH_OFFSET + 4 + keyringJson.length
+        // What builds before FLNBKUP wrote: the same header after the magic, all of it the AAD.
+        val header = BackupCrypto.LEGACY_MAGIC_BYTES + current.copyOfRange(7, headerLength)
+        val payloadKey = Mac.getInstance("HmacSHA256").run {
+            init(SecretKeySpec(MASTER_KEY, "HmacSHA256"))
+            doFinal("featherline-payload-v1".toByteArray())
+        }
+        val old = header + Cipher.getInstance("AES/GCM/NoPadding").run {
+            init(Cipher.ENCRYPT_MODE, SecretKeySpec(payloadKey, "AES"), GCMParameterSpec(128, current, V4_KEYRING_LENGTH_OFFSET - 12, 12))
+            updateAAD(header)
+            doFinal(gzip(plaintext))
+        }
+
+        backupCrypto.validateEncryptedBackupContainer(old)
+        assertEquals(keyringJson, backupCrypto.peekKeyring(old))
+        assertArrayEquals(plaintext, backupCrypto.decryptWithKey(old, MASTER_KEY))
+        val other = "FLNBKP3".toByteArray() + current.copyOfRange(7, current.size)
+        try {
+            backupCrypto.validateEncryptedBackupContainer(other)
+            fail("Expected a third magic to be refused.")
+        } catch (error: IllegalArgumentException) {
+            assertEquals("Backup file does not have a supported header.", error.message)
+        }
+    }
+
+    @Test
+    fun encrypt_with_key_round_trips_without_keyring() {
+        val plaintext = """{"snapshotVersion":1}""".toByteArray()
+        val encryptedBytes = backupCrypto.encryptWithKey(plaintext, MASTER_KEY, keyringJson = null)
+
+        assertEquals(0, ByteBuffer.wrap(encryptedBytes, V4_KEYRING_LENGTH_OFFSET, 4).int)
+        assertNull(backupCrypto.peekKeyring(encryptedBytes))
+        assertArrayEquals(plaintext, backupCrypto.decryptWithKey(encryptedBytes, MASTER_KEY))
+    }
+
+    @Test
+    fun v4_payload_is_under_mks_payload_subkey_and_not_mk_itself() {
+        val encryptedBytes = backupCrypto.encryptWithKey(byteArrayOf(1, 2, 3), MASTER_KEY, keyringJson = null)
+        val headerLength = V4_KEYRING_LENGTH_OFFSET + 4
+        fun opensWith(key: ByteArray): Boolean = runCatching {
+            Cipher.getInstance("AES/GCM/NoPadding").run {
+                init(
+                    Cipher.DECRYPT_MODE,
+                    SecretKeySpec(key, "AES"),
+                    GCMParameterSpec(128, encryptedBytes, V4_KEYRING_LENGTH_OFFSET - 12, 12),
+                )
+                updateAAD(encryptedBytes, 0, headerLength)
+                doFinal(encryptedBytes, headerLength, encryptedBytes.size - headerLength)
+            }
+        }.isSuccess
+        // The label is part of the format: files written today must open later.
+        val payloadKey = Mac.getInstance("HmacSHA256").run {
+            init(SecretKeySpec(MASTER_KEY, "HmacSHA256"))
+            doFinal("featherline-payload-v1".toByteArray())
+        }
+
+        assertFalse(opensWith(MASTER_KEY))
+        assertTrue(opensWith(payloadKey))
+    }
+
+    @Test
+    fun peek_keyring_returns_null_for_password_containers() {
+        val encryptedBytes = backupCrypto.encrypt(
+            plaintext = """{"snapshotVersion":1}""".toByteArray(),
+            password = charArrayOf(),
+        )
+
+        assertNull(backupCrypto.peekKeyring(encryptedBytes))
+    }
+
+    @Test
+    fun decrypt_with_key_rejects_wrong_key() {
+        val encryptedBytes = backupCrypto.encryptWithKey(byteArrayOf(1, 2, 3), MASTER_KEY, "{}")
+
+        assertDecryptWithKeyFails(encryptedBytes, key = ByteArray(32))
+    }
+
+    @Test
+    fun decrypt_with_key_rejects_any_flipped_byte_in_keyring_length_keyring_or_ciphertext() {
+        val keyringJson = """{"version":1,"slots":[]}"""
+        val encryptedBytes = backupCrypto.encryptWithKey(byteArrayOf(1, 2, 3), MASTER_KEY, keyringJson)
+        val keyringStart = V4_KEYRING_LENGTH_OFFSET + 4
+        val indices = (V4_KEYRING_LENGTH_OFFSET until keyringStart) +
+                listOf(keyringStart, keyringStart + keyringJson.length - 1) +
+                listOf(keyringStart + keyringJson.length, encryptedBytes.lastIndex)
+
+        indices.forEach { index ->
+            val tampered = encryptedBytes.copyOf()
+            tampered[index] = (tampered[index].toInt() xor 0x01).toByte()
+            assertDecryptWithKeyFails(tampered, MASTER_KEY)
+        }
+    }
+
+    @Test
+    fun v4_rejects_non_zero_kdf_argon2_fields_and_salt_length() {
+        val encryptedBytes = backupCrypto.encryptWithKey(byteArrayOf(1, 2, 3), MASTER_KEY, "{}")
+        listOf(
+            V4_KDF_OFFSET to 2,
+            V4_ARGON2_OFFSET + 3 to 1,
+            V4_SALT_LENGTH_OFFSET to 16,
+            V4_SALT_LENGTH_OFFSET + 1 to 16,
+        ).forEach { (offset, value) ->
+            val tampered = encryptedBytes.copyOf()
+            tampered[offset] = value.toByte()
+            try {
+                backupCrypto.validateEncryptedBackupContainer(tampered)
+                fail("Expected v4 header with byte $offset = $value to be rejected.")
+            } catch (_: IllegalArgumentException) {
+                // Expected.
+            }
+        }
+    }
+
+    @Test
+    fun v4_rejects_oversize_or_negative_keyring_length_before_reading_it() {
+        // Enough trailing bytes that only the length cap can reject the header.
+        val encryptedBytes = backupCrypto.encryptWithKey(byteArrayOf(1, 2, 3), MASTER_KEY, null) +
+                ByteArray(BackupCrypto.MAX_KEYRING_JSON_BYTES + 32)
+        listOf(BackupCrypto.MAX_KEYRING_JSON_BYTES + 1, -1, Int.MAX_VALUE).forEach { length ->
+            val tampered = encryptedBytes.copyOf()
+            ByteBuffer.wrap(tampered).putInt(V4_KEYRING_LENGTH_OFFSET, length)
+            try {
+                backupCrypto.validateEncryptedBackupContainer(tampered)
+                fail("Expected keyring length $length to be rejected.")
+            } catch (error: IllegalArgumentException) {
+                assertTrue(error.message, error.message?.contains("keyring length") == true)
+            }
+        }
+    }
+
+    @Test
+    fun encrypt_with_key_rejects_oversize_keyring() {
+        try {
+            backupCrypto.encryptWithKey(
+                byteArrayOf(1),
+                MASTER_KEY,
+                " ".repeat(BackupCrypto.MAX_KEYRING_JSON_BYTES + 1),
+            )
+            fail("Expected an oversize keyring to be rejected.")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+    }
+
+    @Test
+    fun password_and_key_paths_reject_each_others_containers() {
+        val v4 = backupCrypto.encryptWithKey(byteArrayOf(1, 2, 3), MASTER_KEY, "{}")
+        val v3 = backupCrypto.encrypt(plaintext = byteArrayOf(1, 2, 3), password = charArrayOf())
+
+        try {
+            backupCrypto.decrypt(v4, charArrayOf())
+            fail("Expected the password path to reject a v4 container.")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+        try {
+            backupCrypto.decryptWithKey(v3, MASTER_KEY)
+            fail("Expected the key path to reject a v3 container.")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+    }
+
+    private fun assertDecryptWithKeyFails(encryptedBytes: ByteArray, key: ByteArray) {
+        try {
+            backupCrypto.decryptWithKey(encryptedBytes, key)
+            fail("Expected v4 decryption to fail.")
+        } catch (_: IOException) {
+            // Expected: tag failure.
+        } catch (_: IllegalArgumentException) {
+            // Expected: a changed keyring length no longer parses.
+        }
+    }
+
     private fun assertRejectsArgon2Params(encryptedBytes: ByteArray) {
         try {
             backupCrypto.decrypt(encryptedBytes = encryptedBytes, password = charArrayOf())
@@ -263,7 +458,7 @@ class BackupCryptoTest {
         val salt = ByteArray(V2_SALT_LENGTH_BYTES) { index -> (index + 1).toByte() }
         val nonce = ByteArray(V2_NONCE_LENGTH_BYTES) { index -> (index + 17).toByte() }
         val header = ByteBuffer.allocate(V3_FIXED_HEADER_LENGTH + salt.size + nonce.size)
-            .put(BackupCrypto.MAGIC_BYTES)
+            .put(BackupCrypto.LEGACY_MAGIC_BYTES)
             .put(BackupCrypto.CURRENT_BACKUP_CONTAINER_VERSION.toByte())
             .put(2.toByte())
             .put(1.toByte())
@@ -292,7 +487,7 @@ class BackupCryptoTest {
         val salt = ByteArray(V2_SALT_LENGTH_BYTES) { index -> (index + 1).toByte() }
         val nonce = ByteArray(V2_NONCE_LENGTH_BYTES) { index -> (index + 17).toByte() }
         val header = ByteBuffer.allocate(V3_FIXED_HEADER_LENGTH + salt.size + nonce.size)
-            .put(BackupCrypto.MAGIC_BYTES)
+            .put(BackupCrypto.LEGACY_MAGIC_BYTES)
             .put(BackupCrypto.CURRENT_BACKUP_CONTAINER_VERSION.toByte())
             .put(2.toByte())
             .put(1.toByte())
@@ -338,7 +533,7 @@ class BackupCryptoTest {
         val salt = ByteArray(V2_SALT_LENGTH_BYTES) { index -> (index + 1).toByte() }
         val nonce = ByteArray(V2_NONCE_LENGTH_BYTES) { index -> (index + 17).toByte() }
         val header = ByteBuffer.allocate(V2_FIXED_HEADER_LENGTH + salt.size + nonce.size)
-            .put(BackupCrypto.MAGIC_BYTES)
+            .put(BackupCrypto.LEGACY_MAGIC_BYTES)
             .put(2.toByte())
             .put(2.toByte())
             .put(1.toByte())
@@ -389,5 +584,10 @@ class BackupCryptoTest {
         private const val V2_NONCE_LENGTH_BYTES = 12
         private const val V3_UNCOMPRESSED_LENGTH_OFFSET_AFTER_MAGIC = 4
         private const val MAX_BACKUP_JSON_BYTES = 128L * 1024L * 1024L
+        private const val V4_KDF_OFFSET = 8
+        private const val V4_ARGON2_OFFSET = 19
+        private const val V4_SALT_LENGTH_OFFSET = 35
+        private const val V4_KEYRING_LENGTH_OFFSET = 49
+        private val MASTER_KEY = ByteArray(32) { index -> (index * 7).toByte() }
     }
 }

@@ -59,6 +59,8 @@ class BackupExportService @Inject constructor(
     private val widgetAppearanceRepository: WidgetAppearanceRepository,
     private val journalRepository: JournalRepository,
     private val backupCrypto: BackupCrypto,
+    private val keyringCrypto: KeyringCrypto,
+    private val backupDevice: BackupDevice = BackupDevice(context),
 ) {
     // Paths of the prepared backups this process created; see discardAbandonedPreparedBackups.
     private val preparedThisProcess = mutableSetOf<String>()
@@ -69,33 +71,27 @@ class BackupExportService @Inject constructor(
         BackupSnapshotJsonCodec.encode(buildSnapshot(exportedAt))
     }
 
-    internal suspend fun buildEncryptedBackupBytes(
-        password: String,
-        exportedAt: Instant = Instant.now(),
-    ): ByteArray = withContext(Dispatchers.IO) {
-        val passwordChars = password.toCharArray()
-        try {
-            backupCrypto.encryptSnapshotJson(
-                json = buildBackupSnapshotJson(exportedAt),
-                password = passwordChars,
-            )
-        } finally {
-            passwordChars.fill(Char.MIN_VALUE)
-        }
-    }
-
+    /** Encrypts with the backup master key [mk] (container v4) and embeds [keyringJson]. */
     suspend fun prepareBackupExport(
-        password: String,
+        mk: ByteArray,
+        keyringJson: String,
         exportedAt: Instant = Instant.now(),
     ): PreparedBackupExport {
         var createdFile: File? = null
         try {
             return withContext(Dispatchers.IO) {
+                // The caller read the two apart, and a Replace elsewhere may have
+                // come between: a file whose keyring isn't its key's opens with nothing.
+                require(keyringCrypto.mkCheckMatches(mk, keyringCrypto.decode(keyringJson))) {
+                    "The keyring does not belong to this master key."
+                }
                 val displayName = buildBackupFileName(exportedAt)
-                val payload = buildEncryptedBackupBytes(
-                    password = password,
-                    exportedAt = exportedAt,
-                )
+                val json = buildBackupSnapshotJson(exportedAt).toByteArray(Charsets.UTF_8)
+                val payload = try {
+                    backupCrypto.encryptWithKey(json, mk, keyringJson)
+                } finally {
+                    json.fill(0)
+                }
                 val tempFile = synchronized(preparedThisProcess) {
                     File.createTempFile(
                         PREPARED_BACKUP_FILE_PREFIX,
@@ -155,6 +151,7 @@ class BackupExportService @Inject constructor(
             BackupExportedFile(
                 displayName = preparedBackupExport.displayName,
                 uri = documentUri,
+                folderName = folderDisplayName(directoryUri),
             )
         } catch (error: Exception) {
             documentUri?.let { createdDocumentUri ->
@@ -165,6 +162,13 @@ class BackupExportService @Inject constructor(
             throw error
         } finally {
             discardPreparedBackup(preparedBackupExport)
+        }
+    }
+
+    /** Deletes a backup whose save was cancelled while it was still being written. */
+    suspend fun deleteExportedBackup(exported: BackupExportedFile) {
+        withContext(Dispatchers.IO + NonCancellable) {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, exported.uri) }
         }
     }
 
@@ -208,6 +212,10 @@ class BackupExportService @Inject constructor(
         // settings — worse than a failed export the user can retry.
         widgetAppearanceRepository.migrateFromLegacySettingsIfNeeded()
         val defaultAppearance = widgetAppearanceRepository.currentEffective(null)
+        // Before the transaction: the first id() writes it to prefs.
+        val deviceName = backupDevice.name()
+        val deviceId = backupDevice.id()
+        val appVersion = backupDevice.appVersion()
         // Every Room read in one transaction. A writer committing between two of them,
         // such as an import adding a medicine and its doses after the medicines were read,
         // would leave doses the backup has no medicine for, and restore rejects that file.
@@ -230,6 +238,9 @@ class BackupExportService @Inject constructor(
 
             BackupSnapshot(
                 exportedAtEpochMillis = exportedAt.toEpochMilli(),
+                deviceName = deviceName,
+                deviceId = deviceId,
+                appVersion = appVersion,
                 app = BackupAppSnapshot(
                     packageName = BACKUP_APP_PACKAGE_NAME,
                 ),
@@ -594,6 +605,16 @@ class BackupExportService @Inject constructor(
         }
     }
 
+    // The picked folder's name, for "Saved to Documents". Null where the provider gives none.
+    private fun folderDisplayName(directoryUri: Uri): String? = runCatching {
+        val folderUri = DocumentsContract.buildDocumentUriUsingTree(
+            directoryUri,
+            DocumentsContract.getTreeDocumentId(directoryUri),
+        )
+        context.contentResolver.query(folderUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null }
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
     private fun createBackupDocument(
         directoryUri: Uri,
         displayName: String,
@@ -620,9 +641,14 @@ class BackupExportService @Inject constructor(
             zoneId: ZoneId = ZoneId.systemDefault(),
         ): String {
             val timestamp = backupFileNameTimestampFormatter().format(exportedAt.atZone(zoneId))
-            return "featherline-backup-$timestamp.hrtbackup"
+            return "featherline-backup-$timestamp$BACKUP_FILE_EXTENSION"
         }
 
+        // What new files are named with. Restore checks neither name nor type (the
+        // picker offers */* and the magic decides), so v1.4.2's ".hrtbackup"
+        // files open as they always did.
+        internal const val BACKUP_FILE_EXTENSION = ".flbackup"
+        internal const val LEGACY_BACKUP_FILE_EXTENSION = ".hrtbackup"
         private const val BACKUP_MIME_TYPE = "application/octet-stream"
         private const val PREPARED_BACKUP_FILE_PREFIX = "prepared-backup-"
         private const val PREPARED_BACKUP_FILE_SUFFIX = ".tmp"
@@ -632,6 +658,8 @@ class BackupExportService @Inject constructor(
 data class BackupExportedFile(
     val displayName: String,
     val uri: Uri,
+    // Where it went, for the done message; the file name is never shown.
+    val folderName: String? = null,
 )
 
 data class PreparedBackupExport(

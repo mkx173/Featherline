@@ -5,7 +5,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
-import com.mkx.hrttracker.data.backup.BackupExportService
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
 import com.mkx.hrttracker.data.repository.HomeE2Estimate
@@ -140,22 +139,15 @@ class GrantVsStaleReconcileTest {
         val appLock: AppLockSecurityManager = mockk(relaxed = true) {
             every { availabilityErrorMessageRes() } returns null
         }
-        val backupExportService: BackupExportService = mockk {
-            coEvery { discardAbandonedPreparedBackups() } just Runs
-        }
         val widgetAppearanceRepository: WidgetAppearanceRepository = mockk {
             every { effectiveFor(null) } returns flowOf(WidgetAppearance.Default)
         }
         return SettingsViewModel(
-            applicationContext = context,
             settingsRepository = repository,
             userProfileRepository = userProfileRepository,
             bloodTestRepository = bloodTestRepository,
             appLockSecurityManager = appLock,
             medicationReminderScheduler = scheduler,
-            backupExportService = backupExportService,
-            backupRestoreService = mockk(),
-            externalImportService = mockk(),
             diagnosticsExportService = mockk(),
             widgetAppearanceRepository = widgetAppearanceRepository,
             e2EstimateRepository = e2EstimateRepository,

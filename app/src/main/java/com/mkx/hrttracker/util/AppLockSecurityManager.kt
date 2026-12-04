@@ -38,6 +38,11 @@ class AppLockSecurityManager @Inject constructor(
         }
     }
 
+    /** No screen lock is set, so a credential prompt can be skipped rather than failed. */
+    fun isScreenLockMissing(): Boolean =
+        BiometricManager.from(context).canAuthenticate(ALLOWED_AUTHENTICATORS) ==
+                BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+
     // Before API 30 the device credential screen is an activity of its own, which stops ours.
     fun credentialScreenStopsActivity(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.R
 

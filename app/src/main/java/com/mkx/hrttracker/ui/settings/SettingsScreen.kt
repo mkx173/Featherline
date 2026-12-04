@@ -12,7 +12,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
-import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -21,7 +20,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +48,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -66,7 +64,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,7 +81,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import com.mkx.hrttracker.BuildConfig
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityState
@@ -100,10 +96,10 @@ import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.canScheduleExactAlarms
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.ui.components.AccessDenial
+import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.FollowAccessDenial
 import com.mkx.hrttracker.ui.components.rememberAccessDenials
-import com.mkx.hrttracker.ui.components.BackupPasswordDialog
 import com.mkx.hrttracker.ui.components.ExactAlarmAccessDialog
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
@@ -120,7 +116,6 @@ import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
 import com.mkx.hrttracker.ui.components.shortLabelRes
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
-import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
 import com.mkx.hrttracker.ui.security.AppLockViewModel
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
@@ -132,7 +127,6 @@ import com.mkx.hrttracker.widget.WidgetHueSpectrumTrack
 import com.mkx.hrttracker.widget.centeredOffsetReadout
 import com.mkx.hrttracker.widget.defaultSeedHue
 import com.mkx.hrttracker.widget.hueSwatchColor
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -142,6 +136,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     scrollToTopSignal: Int = 0,
     onCalibrationClick: () -> Unit = {},
+    onBackupRestoreClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
     appLockViewModel: AppLockViewModel = hiltViewModel(
         viewModelStoreOwner = LocalActivity.current as ComponentActivity
@@ -160,9 +155,6 @@ fun SettingsScreen(
     val latestContext by rememberUpdatedState(context)
     val activity = LocalActivity.current
     val coroutineScope = rememberCoroutineScope()
-    val pickerResultScope = remember(activity, coroutineScope) {
-        (activity as? ComponentActivity)?.lifecycleScope ?: coroutineScope
-    }
     val reminderCapabilityReconciler = rememberReminderCapabilityReconciler()
     val reminderCapabilityState by reminderCapabilityReconciler.state.collectAsStateWithLifecycle()
     val hasNotificationAccess = reminderCapabilityState.hasNotificationAccess
@@ -186,34 +178,8 @@ fun SettingsScreen(
         isNotificationAccessDenied = notificationAccessDenial.isDenied,
     )
     var isDiagnosticsExportInProgress by rememberSaveable { mutableStateOf(false) }
-    var showBackupPasswordDialog by rememberSaveable { mutableStateOf(false) }
-    val isBackupExportInProgress = uiState.isBackupExportInProgress
-    val isBackupRestoreInProgress = uiState.isBackupRestoreInProgress
-    val pendingRestoreRequest = uiState.pendingRestoreRequest
-    val isBackupFlowPending = uiState.pendingPreparedBackupExport != null
     val reminderNotificationsUnavailableMessage =
         stringResource(R.string.settings_reminders_notifications_unavailable)
-    val backupRestoreUnableMessage = stringResource(R.string.settings_backup_restore_unable)
-    val externalImportFailedMessage = stringResource(R.string.external_import_failed)
-    val isBackupActionBlocked = isBackupExportInProgress || isBackupRestoreInProgress ||
-            isBackupFlowPending || uiState.isExternalImportInProgress
-    val externalImportReviewSheetState =
-        rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    // Restore runs in viewModelScope so it survives an activity recreate
-    // (the restored app locale applies in place, without one). Results come
-    // back through this replaying SharedFlow so the new composition still
-    // shows the toast.
-    LaunchedEffect(viewModel) {
-        viewModel.backupRestoreEvents.collect { event ->
-            Toast.makeText(
-                latestContext,
-                latestContext.getString(event.messageRes()),
-                Toast.LENGTH_SHORT,
-            ).show()
-            viewModel.consumeBackupRestoreEvent()
-        }
-    }
     LaunchedEffect(uiState.securityErrorMessageRes) {
         val messageRes = uiState.securityErrorMessageRes ?: return@LaunchedEffect
         Toast.makeText(latestContext, latestContext.getString(messageRes), Toast.LENGTH_LONG).show()
@@ -250,20 +216,6 @@ fun SettingsScreen(
             viewModel.consumeSettingsMutationEvent()
         }
     }
-    LaunchedEffect(viewModel) {
-        viewModel.externalImportEvents.collect { event ->
-            val messageRes = when (event) {
-                is ExternalImportEvent.Success -> R.string.external_import_success
-                is ExternalImportEvent.Failure -> R.string.external_import_failed
-            }
-            Toast.makeText(
-                latestContext,
-                latestContext.getString(messageRes),
-                Toast.LENGTH_SHORT,
-            ).show()
-            viewModel.consumeExternalImportEvent()
-        }
-    }
     val diagnosticsExportSuccessMessage =
         stringResource(R.string.settings_diagnostics_export_success)
     val diagnosticsExportFailedMessage = stringResource(R.string.settings_diagnostics_export_failed)
@@ -282,111 +234,6 @@ fun SettingsScreen(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         reminderCapabilityReconciler.requestReconcile("settings_exact_alarm_result")
-    }
-    val backupDirectoryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { directoryUri ->
-        viewModel.onBackupDirectoryChosen(directoryUri)
-    }
-    // The export runs in the ViewModel, so it survives a recreation; its replayed
-    // events reach whichever composition is current.
-    LaunchedEffect(viewModel) {
-        viewModel.backupExportEvents.collect { event ->
-            val message = when (event) {
-                BackupExportEvent.ChooseDirectory -> {
-                    showBackupPasswordDialog = false
-                    try {
-                        backupDirectoryLauncher.launch(null)
-                        null
-                    } catch (_: Exception) {
-                        viewModel.onBackupDirectoryChosen(null)
-                        latestContext.getString(R.string.settings_backup_export_failed)
-                    }
-                }
-
-                is BackupExportEvent.Success -> latestContext.getString(
-                    R.string.settings_backup_export_success,
-                    event.displayName,
-                )
-
-                BackupExportEvent.Failure ->
-                    latestContext.getString(R.string.settings_backup_export_failed)
-            }
-            message?.let { Toast.makeText(latestContext, it, Toast.LENGTH_SHORT).show() }
-            viewModel.consumeBackupExportEvent()
-        }
-    }
-    val restoreBackupFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { fileUri ->
-        if (fileUri == null || isBackupExportInProgress || isBackupRestoreInProgress) {
-            return@rememberLauncherForActivityResult
-        }
-        pickerResultScope.launch {
-            viewModel.setBackupRestoreInProgress(true)
-            try {
-                // Load the file bytes once here (while the picker's read
-                // grant is still fresh) and stash them in the pending
-                // request. The password dialog can then decrypt from
-                // memory without re-opening the URI — that re-open used
-                // to fail intermittently on the first attempt after a
-                // fresh install because the temporary SAF grant could
-                // lapse before the user finished typing.
-                //
-                // Resolve the display name before we load the bytes so a
-                // failure in that lookup can't strand the encrypted bytes
-                // outside the ViewModel's ownership.
-                val displayName = resolveDocumentDisplayName(context, fileUri)
-                val encryptedBytes = viewModel.loadAndValidateBackupBytes(fileUri)
-                var transferredOwnership = false
-                try {
-                    viewModel.setPendingRestoreRequest(
-                        fileUri = fileUri,
-                        displayName = displayName,
-                        encryptedBytes = encryptedBytes,
-                    )
-                    transferredOwnership = true
-                } finally {
-                    if (!transferredOwnership) {
-                        encryptedBytes.fill(0)
-                    }
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                Toast.makeText(
-                    context,
-                    latestContext.getString(BackupRestoreEvent.Failure(error).messageRes()),
-                    Toast.LENGTH_SHORT
-                ).show()
-            } finally {
-                viewModel.setBackupRestoreInProgress(false)
-            }
-        }
-    }
-    val externalImportFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { fileUri ->
-        if (
-            fileUri == null ||
-            isBackupActionBlocked ||
-            uiState.isExternalImportInProgress
-        ) {
-            return@rememberLauncherForActivityResult
-        }
-        pickerResultScope.launch {
-            viewModel.setExternalImportInProgress(true)
-            try {
-                viewModel.loadExternalImportPreview(fileUri)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // loadExternalImportPreview emits the failure event consumed above,
-                // keeping all external-import result toasts in one replaying flow.
-            } finally {
-                viewModel.setExternalImportInProgress(false)
-            }
-        }
     }
     val diagnosticsExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(DIAGNOSTICS_EXPORT_MIME_TYPE)
@@ -529,37 +376,7 @@ fun SettingsScreen(
         onHideReferenceRangesChange = viewModel::setHideReferenceRanges,
         onHideMedicationDetailsChange = viewModel::setHideMedicationDetails,
         onWidgetAppearanceChange = viewModel::setWidgetAppearance,
-        onBackupToFileClick = {
-            if (!isBackupActionBlocked) {
-                showBackupPasswordDialog = true
-            }
-        },
-        onRestoreFromFileClick = {
-            if (!isBackupActionBlocked) {
-                try {
-                    restoreBackupFileLauncher.launch(arrayOf("*/*"))
-                } catch (_: Exception) {
-                    Toast.makeText(
-                        context,
-                        backupRestoreUnableMessage,
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        },
-        onImportExternalTrackerClick = {
-            if (!isBackupActionBlocked && !uiState.isExternalImportInProgress) {
-                try {
-                    externalImportFileLauncher.launch(EXTERNAL_IMPORT_MIME_TYPES)
-                } catch (_: Exception) {
-                    Toast.makeText(
-                        context,
-                        externalImportFailedMessage,
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
-        },
+        onBackupRestoreClick = onBackupRestoreClick,
         showDiagnosticsExport = BuildConfig.DEBUG,
         onExportDiagnosticLogsClick = {
             if (!isDiagnosticsExportInProgress && BuildConfig.DEBUG) {
@@ -578,65 +395,6 @@ fun SettingsScreen(
         scrollToTopSignal = scrollToTopSignal,
         modifier = modifier
     )
-
-    uiState.pendingExternalImportPreview?.let { preview ->
-        ExternalImportReviewSheet(
-            preview = preview,
-            isImporting = uiState.isExternalImportInProgress,
-            sheetState = externalImportReviewSheetState,
-            onDismissRequest = {
-                hideBottomSheet(coroutineScope, externalImportReviewSheetState) {
-                    viewModel.clearPendingExternalImportPreview()
-                }
-            },
-            onImportClick = {
-                viewModel.requestExternalImport()
-            },
-        )
-    }
-
-    if (showBackupPasswordDialog) {
-        BackupPasswordDialog(
-            title = stringResource(R.string.settings_backup_password_title),
-            message = stringResource(R.string.settings_backup_password_message),
-            warningMessage = stringResource(R.string.settings_backup_password_warning),
-            confirmLabel = stringResource(R.string.settings_backup_password_confirm),
-            passwordLabel = stringResource(R.string.settings_backup_password_label),
-            confirmPasswordLabel = stringResource(R.string.settings_backup_confirm_password_label),
-            isInProgress = isBackupExportInProgress,
-            minimumPasswordLength = MINIMUM_BACKUP_PASSWORD_LENGTH,
-            onDismiss = { showBackupPasswordDialog = false },
-            onConfirm = viewModel::requestBackupExport,
-        )
-    }
-
-    pendingRestoreRequest?.let { restoreRequest ->
-        val restorePasswordMessage = if (restoreRequest.displayName != null) {
-            stringResource(
-                R.string.settings_backup_restore_password_message_with_name,
-                restoreRequest.displayName,
-            )
-        } else {
-            stringResource(R.string.settings_backup_restore_password_message)
-        }
-        BackupPasswordDialog(
-            title = stringResource(R.string.settings_backup_restore_confirm_title),
-            message = restorePasswordMessage,
-            confirmLabel = stringResource(R.string.settings_backup_restore_confirm),
-            passwordLabel = stringResource(R.string.settings_backup_password_label),
-            isInProgress = isBackupRestoreInProgress,
-            minimumPasswordLength = MINIMUM_BACKUP_PASSWORD_LENGTH,
-            onDismiss = {
-                viewModel.clearPendingRestoreRequest()
-            },
-            onConfirm = { password ->
-                // Routed through the ViewModel so the restore + result toast
-                // outlive an activity recreate. See backupRestoreEvents
-                // collector above.
-                viewModel.requestBackupRestore(password)
-            },
-        )
-    }
 }
 
 // Snap a slider value to whole-percent steps so the value that gets saved matches the
@@ -696,27 +454,16 @@ internal fun WidgetAppearanceDialog(
                     // the selection area. The popup anchors to this Box so the menu opens
                     // beneath the current selection rather than at the row's start edge.
                     Box {
-                        Row(
-                            modifier = Modifier
-                                .clip(MaterialTheme.shapes.small)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .clickable { isDarkModeMenuExpanded = true }
-                                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val widgetDarkModeLabelText =
-                                stringResource(localDarkModeOption.labelRes)
-                            Text(
-                                text = widgetDarkModeLabelText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.ArrowDropDown,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        HrtFilledTonalButton(
+                            text = stringResource(localDarkModeOption.labelRes),
+                            onClick = { isDarkModeMenuExpanded = true },
+                            trailingIcon = Icons.Rounded.ArrowDropDown,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                            compact = true,
+                        )
                         HrtDropdownMenu(
                             expanded = isDarkModeMenuExpanded,
                             onDismissRequest = { isDarkModeMenuExpanded = false },
@@ -929,9 +676,7 @@ internal fun SettingsScreenContent(
     onHideReferenceRangesChange: (Boolean) -> Unit,
     onHideMedicationDetailsChange: (Boolean) -> Unit,
     onWidgetAppearanceChange: (WidgetAppearance) -> Unit,
-    onBackupToFileClick: () -> Unit,
-    onRestoreFromFileClick: () -> Unit,
-    onImportExternalTrackerClick: () -> Unit,
+    onBackupRestoreClick: () -> Unit,
     showDiagnosticsExport: Boolean,
     onExportDiagnosticLogsClick: () -> Unit,
     onCalibrationClick: () -> Unit,
@@ -1551,45 +1296,15 @@ internal fun SettingsScreenContent(
 
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
 
-                HrtSection(title = stringResource(R.string.settings_backup_restore)) {
+                HrtSection(title = stringResource(R.string.settings_data)) {
                     item {
                         SettingsSegmentedListItem(
-                            title = stringResource(R.string.settings_backup_to_file),
-                            onClick = onBackupToFileClick,
-                            leadingContent = {
-                                SettingsLeadingIconSlot(
-                                    painter = painterResource(R.drawable.ic_file_export)
-                                )
-                            },
-                            trailingContent = {
-                                SettingsChevronTrailingIcon()
-                            }
-                        )
-                    }
-
-                    item {
-                        SettingsSegmentedListItem(
-                            title = stringResource(R.string.settings_restore_from_file),
-                            onClick = onRestoreFromFileClick,
+                            title = stringResource(R.string.settings_backup_restore),
+                            supportingText = stringResource(R.string.settings_backup_restore_summary),
+                            onClick = onBackupRestoreClick,
                             leadingContent = {
                                 SettingsLeadingIconSlot(
                                     painter = painterResource(R.drawable.ic_settings_backup_restore)
-                                )
-                            },
-                            trailingContent = {
-                                SettingsChevronTrailingIcon()
-                            }
-                        )
-                    }
-
-                    item {
-                        SettingsSegmentedListItem(
-                            title = stringResource(R.string.settings_import_external_tracker_json),
-                            onClick = onImportExternalTrackerClick,
-                            leadingContent = {
-                                SettingsLeadingIconSlot(
-                                    painter = painterResource(R.drawable.ic_download),
-                                    iconSize = 20.dp
                                 )
                             },
                             trailingContent = {
@@ -1953,7 +1668,7 @@ internal fun shouldShowAdaptiveColor(sdkInt: Int = Build.VERSION.SDK_INT): Boole
     sdkInt >= Build.VERSION_CODES.S
 
 @Composable
-private fun SettingsLeadingIconSlot(
+internal fun SettingsLeadingIconSlot(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     painter: Painter? = null,
@@ -1997,7 +1712,7 @@ private fun SettingsLeadingIconSlot(
 }
 
 @Composable
-private fun SettingsChevronTrailingIcon() {
+internal fun SettingsChevronTrailingIcon() {
     Icon(
         imageVector = Icons.Rounded.ChevronRight,
         contentDescription = null,
@@ -2021,7 +1736,7 @@ private fun SettingsLinkTrailingIcon() {
 }
 
 @Composable
-private fun SettingsSegmentedListItem(
+internal fun SettingsSegmentedListItem(
     title: String,
     index: Int? = null,
     count: Int? = null,
@@ -2204,7 +1919,8 @@ private const val MODEL_REPOSITORY_URL =
 private const val APP_REPOSITORY_URL =
     "https://github.com/mkx173/Featherline"
 private const val DEVELOPER_X_URL = "https://x.com/mikanmkx"
-private const val VERSION_COPY_THROTTLE_MS = 2_000L
+// Also how long the recovery key's Copy button shows its check.
+internal const val VERSION_COPY_THROTTLE_MS = 2_000L
 private const val VERSION_EASTER_EGG_TAP_COUNT = 5
 private const val VERSION_TAP_WINDOW_MS = 1_000L
 
@@ -2255,9 +1971,7 @@ private fun SettingsScreenPreview() {
             onHideReferenceRangesChange = { },
             onHideMedicationDetailsChange = { },
             onWidgetAppearanceChange = { },
-            onBackupToFileClick = { },
-            onRestoreFromFileClick = { },
-            onImportExternalTrackerClick = { },
+            onBackupRestoreClick = { },
             showDiagnosticsExport = true,
             onExportDiagnosticLogsClick = { },
             onCalibrationClick = { },
@@ -2265,31 +1979,4 @@ private fun SettingsScreenPreview() {
     }
 }
 
-private const val MINIMUM_BACKUP_PASSWORD_LENGTH = 6
 private const val DIAGNOSTICS_EXPORT_MIME_TYPE = "text/plain"
-private val EXTERNAL_IMPORT_MIME_TYPES = arrayOf(
-    "application/json",
-    "text/json",
-    "text/plain",
-    "*/*",
-)
-
-private fun resolveDocumentDisplayName(
-    context: Context,
-    uri: Uri,
-): String? {
-    return context.contentResolver.query(
-        uri,
-        arrayOf(OpenableColumns.DISPLAY_NAME),
-        null,
-        null,
-        null,
-    )?.use { cursor ->
-        val nameColumnIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        if (nameColumnIndex >= 0 && cursor.moveToFirst()) {
-            cursor.getString(nameColumnIndex)
-        } else {
-            null
-        }
-    }
-}

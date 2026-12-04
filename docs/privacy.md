@@ -8,15 +8,16 @@ The legally-binding privacy policy for Featherline lives at <https://asterismlab
 
 ## What's stored on device
 
-User data lives in three places under the app sandbox:
+User data lives in four places under the app sandbox:
 
 - The encrypted Room database `hrt_tracker.db`, with the SQLite WAL/SHM siblings `hrt_tracker.db-shm` and `hrt_tracker.db-wal`. Contents are described in [data-model.md](data-model.md).
-- The `SharedPreferences` file [`hrt_tracker_secure_storage.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt#L169). Holds the AES-GCM-wrapped SQLCipher passphrase. No user-visible data, only the wrapped key envelope.
+- The `SharedPreferences` file `hrt_tracker_secure_storage.xml` (`PREFS_NAME` in [`KeystoreWrappedSecret.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/KeystoreWrappedSecret.kt)). Holds the AES-GCM-wrapped SQLCipher passphrase and, once a backup has been made, the wrapped backup master key and recovery key. Two values sit beside them unencrypted: `backup_device_id`, 8 random hex characters made at the first backup to tell this install's backups from another's, and `passkey_failed_provider_aaguid`, the model id (AAGUID) of a password manager whose passkey turned out unable to unlock backups, kept until a passkey works. No health data.
+- `files/keyring.json`, once a backup has been made: the backup keyring described in [backup-format.md](backup-format.md#keyring). No health data. It holds the backup master key wrapped under each way of unlocking a backup (the recovery key, and any passkeys or security keys the user added), each passkey's and security key's credential id, and the times they were created. The same keyring is written, unencrypted, into the header of every backup file.
 - Nine DataStore files under `datastore/`: `settings.preferences_pb`, `widget_appearance.preferences_pb`, `home_snapshot.pb`, `home_e2_inputs.pb`, `home_e2_estimate.pb`, `widget_snapshot.pb`, `anchor_snapshot.pb`, `home_snapshot_metadata.preferences_pb`, `reminder_schedule.preferences_pb` (each plan's armed alert and its skip watermark: the time of the latest dose you tapped Skip on). v1.4.2 also kept `medication_reminder_snoozes.preferences_pb`; the first start of a later version cancels its alarms and deletes it. Settings (including `pk_calibration_intro_seen`, which only records that the calibration intro was shown), widget appearance, home-screen cache, the E2 estimate's inputs cache, Home's E2 estimate cache, widget cache, anchor-widget cache, and reminder bookkeeping.
 
 If `settings.preferences_pb` can't be parsed, it is replaced rather than crashing the app (`settingsCorruptionHandler` in `SettingsRepository.kt`). Over an existing database the replacement fails closed: Hide screen content is on, App Lock is on when the phone can authenticate for it, by the check Settings uses (off on a phone that can't, where the user couldn't get in), and onboarding counts as done, so setup isn't walked through again over existing data; everything else is back to defaults. With no database yet it is empty, as on a fresh install. Known limit: the database file exists from the first launch, so a corruption before onboarding first finished would skip its disclaimer too.
 
-**Debug builds only** also write a rolling diagnostics log at `files/diagnostics/app-diagnostics.log`. The [`AppDiagnosticsLogger`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/util/AppDiagnosticsLogger.kt) defaults to `enabled = BuildConfig.DEBUG`, and the export service that surfaces this file refuses to run unless `BuildConfig.DEBUG` is true. Release builds neither write nor expose this file. The log records timestamps, tags, and short event strings (reminder fires, snapshot rebuilds, widget refresh reasons) and is not user-visible in release builds.
+**Debug builds only** also write a rolling diagnostics log at `files/diagnostics/app-diagnostics.log`. The [`AppDiagnosticsLogger`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/util/AppDiagnosticsLogger.kt) defaults to `enabled = BuildConfig.DEBUG`, and the export service that surfaces this file refuses to run unless `BuildConfig.DEBUG` is true. Release builds neither write nor expose this file. The log records timestamps, tags, and short event strings (reminder fires, snapshot rebuilds, widget refresh reasons, passkey and security-key steps without keys, PINs or secrets) and is not user-visible in release builds.
 
 Apart from the debug-only diagnostics log, nothing else under the sandbox holds user content.
 
@@ -26,16 +27,31 @@ Estimate calibration adds no new storage location. Per-result review choices liv
 
 The Room database is encrypted with SQLCipher using a 256-bit passphrase. The passphrase itself is wrapped with a hardware-bound key:
 
-- [`DatabasePassphraseProvider`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt) generates the SQLCipher passphrase from [`SecureRandom`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt#L78) on first launch.
-- The passphrase is encrypted with an [`AES/GCM/NoPadding`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt#L174) wrapping key whose alias is [`hrt_tracker_database_master_key`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt#L172). The key is generated in and stored by the [`AndroidKeyStore`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt#L173) provider; on devices with a hardware-backed Keystore, the key never leaves the secure element.
+- [`DatabasePassphraseProvider`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt) generates the SQLCipher passphrase from [`SecureRandom`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt) on first launch.
+- The passphrase is encrypted with an [`AES/GCM/NoPadding`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/KeystoreWrappedSecret.kt) wrapping key whose alias is [`hrt_tracker_database_master_key`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt). The key is generated in and stored by the [`AndroidKeyStore`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/KeystoreWrappedSecret.kt) provider; on devices with a hardware-backed Keystore, the key never leaves the secure element.
 - The wrapped passphrase blob and its per-encryption IV are persisted to `hrt_tracker_secure_storage.xml`. The wrapping key itself is never persisted to app storage — it lives inside Keystore.
 - A new passphrase is made only while no database file exists. If the stored passphrase or the Keystore key is lost, or the key doesn't unwrap it, the app never makes a new one (which couldn't open the old database and would replace it): it shows "Database is corrupted. Please clear the app's data." and closes (`DatabaseKeyUnavailableException`, `StartupPreloader.closeOnLostDatabaseKey`). Clearing the app's data is the only way back; a backup file can then be restored.
 
 Consequences: a copy of `hrt_tracker.db` lifted off the device cannot be decrypted without the Keystore-bound wrapping key, which is bound to that specific device.
 
+The backup key is kept the same way. [`BackupKeyStore`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupKeyStore.kt) wraps the 32-byte backup master key and the recovery key under a second Keystore key, alias `featherline_backup_master_key`, and stores both blobs in `hrt_tracker_secure_storage.xml`. The Keystore key needs no user authentication, so a backup needs no prompt; showing the recovery key, replacing the key, adding a security key and removing a passkey or security key ask for the device credential in the app first (skipped on a phone with no screen lock), and adding a passkey is verified by its provider. Unlike the database passphrase, a backup key that can no longer be unwrapped is replaced: the next backup sets up a new key and shows its recovery key. Files made under the old key still open with the old recovery key.
+
 ## Network behavior
 
-No network calls. The `android.permission.INTERNET` permission is **not declared** in [`AndroidManifest.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/AndroidManifest.xml), so the Android runtime would block any networking syscall before the app could attempt it. The layer map in [architecture.md](architecture.md) reflects this — no networking sub-package exists under `data/`, and no library in [`gradle/libs.versions.toml`](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml) is a networking client (no Retrofit, OkHttp-as-client, Ktor, etc.).
+The app makes no network calls. The `android.permission.INTERNET` permission is **not declared** in [`AndroidManifest.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/AndroidManifest.xml), so the Android runtime would block any networking syscall before the app could attempt it. The layer map in [architecture.md](architecture.md) reflects this — no networking sub-package exists under `data/`, and no library in [`gradle/libs.versions.toml`](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml) is a networking client (no Retrofit, OkHttp-as-client, Ktor, etc.).
+
+Two optional features make other software on the phone use the network: a **passkey** for backups, and a **recovery key saved to a password manager**. For a passkey, the app asks Android's Credential Manager ([`PasskeySlots`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/PasskeySlots.kt)), which works through the phone's passkey provider (Google Password Manager through Google Play services, or a provider the user installed).
+
+- To check that the app may use passkeys for `featherline.asterismlabs.io`, the system or the provider fetches `https://featherline.asterismlabs.io/.well-known/assetlinks.json`. The request carries no user data; the server sees the phone's IP address, as for any web request.
+- The provider stores the passkey and may sync it to the user's account with that provider, under the provider's own policy. The passkey record holds the site (`featherline.asterismlabs.io`), the name "Featherline backup" and a random user id; it holds no health data and no backup.
+- Whoever can use that passkey can open the user's backup files with it, since the passkey yields the secret that unwraps the backup key. The app says so before a passkey is added.
+
+For a saved recovery key, the app hands the key to the password manager the user picks in Credential Manager's sheet ([`RecoveryKeyPasswordManager`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/RecoveryKeyPasswordManager.kt)), as an entry named `Featherline (<key ID>)`.
+
+- The password manager stores the recovery key and may sync it to the user's account with it, under its own policy. It may fetch the same `assetlinks.json` to file the entry under the site.
+- Whoever can read that entry can open the user's backup files, as with the recovery key written down anywhere else.
+
+A passkey is never created, and the recovery key never handed to a password manager, unless the user chooses it. Recovery keys and security keys (USB or NFC, talked to directly through [`SecurityKeySlots`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/SecurityKeySlots.kt)) involve no network at all.
 
 ## Android Auto Backup exclusions
 
@@ -53,22 +69,26 @@ Five sensitive DataStore files are excluded to prevent device-to-device de-sync 
 
 The following rules enforce these exclusions across all Android versions:
 
-- [`res/xml/data_extraction_rules.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/res/xml/data_extraction_rules.xml) (API 31+) excludes `hrt_tracker.db` + WAL/SHM siblings, `hrt_tracker_secure_storage.xml`, the sensitive/cache DataStore files named in the rule (all except `widget_appearance.preferences_pb`), and the `files/diagnostics/` directory from both `<cloud-backup>` and `<device-transfer>`.
+- [`res/xml/data_extraction_rules.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/res/xml/data_extraction_rules.xml) (API 31+) excludes `hrt_tracker.db` + WAL/SHM siblings, `hrt_tracker_secure_storage.xml`, `files/keyring.json`, the sensitive/cache DataStore files named in the rule (all except `widget_appearance.preferences_pb`), and the `files/diagnostics/` directory from both `<cloud-backup>` and `<device-transfer>`.
 - [`res/xml/backup_rules.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/res/xml/backup_rules.xml) (pre-API-31 fallback) applies the same exclusions to `<full-backup-content>`.
 
-Net effect: Google Auto Backup copies the app binary, resources, and widget appearance preferences, but no database, cache, reminder, or diagnostics data. Android-to-Android device transfer follows the same exclusions. The `allowBackup="true"` flag is kept rather than set to `false` because Android lint discourages a blanket `false` when granular rules are available, and the granular rules document the policy more clearly.
+Net effect: Google Auto Backup copies the app binary, resources, and widget appearance preferences, but no database, cache, reminder, backup-key, or diagnostics data. Android-to-Android device transfer follows the same exclusions. The `allowBackup="true"` flag is kept rather than set to `false` because Android lint discourages a blanket `false` when granular rules are available, and the granular rules document the policy more clearly.
 
 Even if Auto Backup did copy `hrt_tracker.db` (it doesn't), the file would be useless on a new device because the Keystore-wrapped passphrase is bound to the original device's secure element.
 
 ## User-initiated backups
 
-The in-app Backup and Restore feature is the user-controlled path off the device. It produces an encrypted file (the v3 envelope described in [backup-format.md](backup-format.md)) and writes it to a SAF location of the user's choice — local storage, manual upload to a personal cloud, or transfer to another device.
+The in-app Backup and Restore feature is the user-controlled path off the device. It produces an encrypted file (the v4 envelope described in [backup-format.md](backup-format.md)) and writes it to a SAF location of the user's choice — local storage, manual upload to a personal cloud, or transfer to another device.
 
-The developer operates no backup server, never receives these files, and has no way to decrypt them; the v3 envelope is keyed by an Argon2-derived KDF from a passphrase the user supplies at export time.
+The developer operates no backup server, never receives these files, and has no way to decrypt them. The file is encrypted under a key derived from the backup master key, which is made on the phone at the first backup and never leaves it unwrapped. A file opens with the 16-character recovery key shown at that first backup, or with a passkey or security key the user added. Older password-protected files (v2 and v3 envelopes) still restore with their password.
+
+A backup file's header is not encrypted. Besides the format fields it carries the keyring: which unlock methods exist, when the key and each method were created (to the millisecond), each passkey's and security key's credential id, and a check value that is the same in every file made under one key. Anyone holding two files can therefore tell they belong to the same key. None of it reveals the contents. The model id (AAGUID) of each passkey's password manager and each security key is in the keyring too, but encrypted under the backup master key, so the header names no provider or key model.
+
+Inside the encrypted part, each backup also says which device made it, so the restore sheet can show it once the file is unlocked: the device's name as set in the phone's settings (often the owner's name; the model where none is set), the install's `backup_device_id` and the app version. They are readable only with a way to unlock the file.
 
 ## Permissions
 
-Five permissions are declared in [`AndroidManifest.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/AndroidManifest.xml):
+Six permissions are declared in [`AndroidManifest.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/AndroidManifest.xml):
 
 - `android.permission.POST_NOTIFICATIONS` — dose reminder notifications. On Android 13+ the app asks for it when you turn reminders on (in onboarding, Settings or a plan's editor); on earlier API levels the permission is granted at install.
 - `android.permission.RECEIVE_BOOT_COMPLETED` — lets [`MedicationReminderRescheduleReceiver`](https://github.com/mkx173/Featherline/blob/main/app/src/main/AndroidManifest.xml#L92-L103) re-arm pending alarms after a reboot. Without this, reminders silently stop after the device restarts.
@@ -76,13 +96,19 @@ Five permissions are declared in [`AndroidManifest.xml`](https://github.com/mkx1
 - `android.permission.health.READ_WEIGHT` — optional Health Connect weight sync. Requested only when the user turns sync on in the weight sheet; Health Connect shows its own grant screen, which links to the canonical policy. After a denial, the sheet shows a message that opens Health Connect, every time it opens, until access is granted or the app restarts; access granted on the return from that message turns sync on, granted any other way it turns nothing on. The app reads the latest weight record and its measurement time and stores them in the user profile in the encrypted database, replacing the weight there. Nothing is written to Health Connect.
 - `android.permission.health.READ_HEALTH_DATA_HISTORY` — requested alongside READ_WEIGHT where Health Connect supports it, because without it Health Connect hides records from more than 30 days before the first grant. Sync works without it.
 
+- `android.permission.NFC` — talking to a security key held to the phone, only while the security-key sheet is open (adding one, re-linking one after the key is replaced, or unlocking a backup with one). NFC and USB host are declared as optional features, so the app installs on phones without them. A security key on USB needs no manifest permission; Android asks for access to that device while the sheet is open.
+
 Turning sync off, or losing access, stops reading; the weight already stored stays until the user changes it.
+
+One more permission, `android.permission.CAMERA`, is not in that file: it is merged in from the QR scanner library (`zxing-android-embedded`). The scanner opens only when the user taps Scan while unlocking a backup, to read the recovery key's QR code from another phone, and that is when Android asks for the camera. Frames are decoded on the device and nothing is saved; the scanner window is kept out of screenshots and screen recordings. Without the permission, the recovery key can still be typed or pasted.
 
 Biometric authentication for the optional app lock uses the AndroidX biometric library, which talks to `BiometricManager` and `BiometricPrompt` directly. No `<uses-permission>` entry is needed on modern Android. The canonical user-facing policy refers to this as "biometric permission" loosely; the technical reality is that no manifest permission is declared.
 
 ## Uninstall
 
-Android removes the entire app sandbox on uninstall, including the encrypted database, the secure-storage SharedPreferences, and every DataStore file listed above. The Keystore-wrapped key for the database passphrase is also discarded when the app's UID is removed. Because no remote copy of any of this data exists, no deletion request is needed.
+Android removes the entire app sandbox on uninstall, including the encrypted database, the secure-storage SharedPreferences, the keyring, and every DataStore file listed above. The Keystore keys for the database passphrase and the backup key are also discarded when the app's UID is removed. Because no remote copy of any of this data exists, no deletion request is needed.
+
+Three things the user made outside the sandbox stay: backup files, wherever they were saved; any passkey added for backups, which lives with its provider until deleted there; and a recovery key saved to a password manager, which stays there until deleted there. A security key stores nothing for the app.
 
 ## See also
 

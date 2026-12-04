@@ -64,6 +64,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -134,6 +135,7 @@ class BackupExportServiceTest {
             widgetAppearanceRepository = widgetAppearanceRepository,
             journalRepository = journalRepository,
             backupCrypto = backupCrypto,
+            keyringCrypto = KeyringCrypto(backupCrypto),
         )
     }
 
@@ -1028,48 +1030,57 @@ class BackupExportServiceTest {
     }
 
     @Test
-    fun buildEncryptedBackupBytes_wraps_snapshot_json_in_binary_container() = runTest {
-        every { settingsRepository.onboardingCompleted } returns flowOf(false)
-        every { settingsRepository.pkCalibrationIntroSeen } returns flowOf(false)
-        coEvery { settingsRepository.getCurrentSettings() } returns SettingsState()
-        coEvery { userProfileRepository.getCurrentProfile() } returns UserProfile()
-        coEvery { medicineRepository.getAll() } returns emptyList()
-        coEvery { medicationGroupRepository.getGroups() } returns emptyList()
-        coEvery { medicationLogRepository.getEntries() } returns emptyList()
-        coEvery { bloodTestRepository.getCustomAnalytes() } returns emptyList()
-        coEvery { bloodTestRepository.getPanels() } returns emptyList()
+    fun prepareBackupExport_writes_container_v4_whose_keyring_opens_with_the_recovery_key() = runTest {
+        stubEmptyData()
+        val keyringCrypto = KeyringCrypto(backupCrypto)
+        val mk = ByteArray(32) { index -> (index + 1).toByte() }
+        val recoveryKey = "K7QM3XRT9F2BHW4D"
+        val keyringJson = keyringCrypto.encode(keyringCrypto.newKeyring(mk, recoveryKey, now = 1L))
 
-        val encryptedBytes = service.buildEncryptedBackupBytes(
-            password = "secret",
+        val preparedBackupExport = service.prepareBackupExport(
+            mk = mk,
+            keyringJson = keyringJson,
             exportedAt = Instant.parse("2026-04-26T03:04:05Z"),
         )
-        val decryptedJson = backupCrypto.decryptSnapshotJson(
-            encryptedBytes = encryptedBytes,
-            password = "secret".toCharArray(),
-        )
+        val encryptedBytes = File(preparedBackupExport.tempFilePath).readBytes()
 
-        assertTrue(encryptedBytes.isNotEmpty())
         assertTrue(
             encryptedBytes.copyOfRange(0, BackupCrypto.MAGIC_BYTES.size)
                 .contentEquals(BackupCrypto.MAGIC_BYTES)
         )
-        assertTrue(!encryptedBytes.toString(Charsets.UTF_8).contains("\"packageName\""))
+        assertEquals(
+            BackupCrypto.KEY_BACKUP_CONTAINER_VERSION,
+            encryptedBytes[BackupCrypto.MAGIC_BYTES.size].toInt(),
+        )
+        assertFalse(encryptedBytes.toString(Charsets.UTF_8).contains("\"packageName\""))
+        val peekedKeyring = keyringCrypto.decode(checkNotNull(backupCrypto.peekKeyring(encryptedBytes)))
+        assertArrayEquals(mk, keyringCrypto.unwrapRecovery(peekedKeyring, recoveryKey))
+        val decryptedJson = backupCrypto.decryptWithKey(encryptedBytes, mk).toString(Charsets.UTF_8)
         assertNotNull(BackupSnapshotJsonCodec.decode(decryptedJson))
     }
 
     @Test
-    fun prepareBackupExport_creates_temp_payload_and_discardPreparedBackup_removes_it() = runTest {
-        every { settingsRepository.onboardingCompleted } returns flowOf(false)
-        every { settingsRepository.pkCalibrationIntroSeen } returns flowOf(false)
-        coEvery { settingsRepository.getCurrentSettings() } returns SettingsState()
-        coEvery { userProfileRepository.getCurrentProfile() } returns UserProfile()
-        coEvery { medicineRepository.getAll() } returns emptyList()
-        coEvery { medicationGroupRepository.getGroups() } returns emptyList()
-        coEvery { medicationLogRepository.getEntries() } returns emptyList()
-        coEvery { bloodTestRepository.getCustomAnalytes() } returns emptyList()
-        coEvery { bloodTestRepository.getPanels() } returns emptyList()
+    fun prepareBackupExport_refuses_a_keyring_of_another_key_and_writes_nothing() = runTest {
+        stubEmptyData()
+        val keyringCrypto = KeyringCrypto(backupCrypto)
+        val keyringJson = keyringCrypto.encode(keyringCrypto.newKeyring(ByteArray(32) { 1 }, "0000000000000000", now = 1L))
 
-        val preparedBackupExport = service.prepareBackupExport(password = "secret123")
+        val result = runCatching { service.prepareBackupExport(mk = ByteArray(32) { 2 }, keyringJson = keyringJson) }
+
+        assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(cacheDir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun prepareBackupExport_creates_temp_payload_and_discardPreparedBackup_removes_it() = runTest {
+        stubEmptyData()
+        val keyringCrypto = KeyringCrypto(backupCrypto)
+        val mk = ByteArray(32)
+
+        val preparedBackupExport = service.prepareBackupExport(
+            mk = mk,
+            keyringJson = keyringCrypto.encode(keyringCrypto.newKeyring(mk, "0000000000000000", now = 1L)),
+        )
         val tempFile = File(preparedBackupExport.tempFilePath)
 
         assertTrue(tempFile.exists())
@@ -1078,6 +1089,18 @@ class BackupExportServiceTest {
         service.discardPreparedBackup(preparedBackupExport)
 
         assertFalse(tempFile.exists())
+    }
+
+    private fun stubEmptyData() {
+        every { settingsRepository.onboardingCompleted } returns flowOf(false)
+        every { settingsRepository.pkCalibrationIntroSeen } returns flowOf(false)
+        coEvery { settingsRepository.getCurrentSettings() } returns SettingsState()
+        coEvery { userProfileRepository.getCurrentProfile() } returns UserProfile()
+        coEvery { medicineRepository.getAll() } returns emptyList()
+        coEvery { medicationGroupRepository.getGroups() } returns emptyList()
+        coEvery { medicationLogRepository.getEntries() } returns emptyList()
+        coEvery { bloodTestRepository.getCustomAnalytes() } returns emptyList()
+        coEvery { bloodTestRepository.getPanels() } returns emptyList()
     }
 
     @Test
@@ -1091,7 +1114,10 @@ class BackupExportServiceTest {
             cacheDir
         }
 
-        export = launch { service.prepareBackupExport(password = "secret123") }
+        val keyringCrypto = KeyringCrypto(backupCrypto)
+        val mk = ByteArray(32)
+        val keyringJson = keyringCrypto.encode(keyringCrypto.newKeyring(mk, "0000000000000000", now = 1L))
+        export = launch { service.prepareBackupExport(mk = mk, keyringJson = keyringJson) }
         export.join()
 
         assertEquals(
@@ -1104,7 +1130,7 @@ class BackupExportServiceTest {
     @Test
     fun exportPreparedBackup_cancelledWhileCopyingStillDeletesTheTempFile() = runTest {
         stubEmptyData()
-        val prepared = service.prepareBackupExport(password = "secret123")
+        val prepared = prepareV4Export()
         val directoryUri: Uri = mockk()
         val documentUri: Uri = mockk()
         mockkStatic(DocumentsContract::class)
@@ -1139,7 +1165,7 @@ class BackupExportServiceTest {
         // Left by an earlier process that died while the folder picker was open.
         val abandoned = File(cacheDir, "prepared-backup-1234.tmp").apply { writeText("old") }
         val unrelated = File(cacheDir, "something-else.tmp").apply { writeText("keep") }
-        val awaitingPicker = service.prepareBackupExport(password = "secret123")
+        val awaitingPicker = prepareV4Export()
 
         service.discardAbandonedPreparedBackups()
 
@@ -1151,16 +1177,12 @@ class BackupExportServiceTest {
         assertTrue("a file that isn't a prepared backup", unrelated.exists())
     }
 
-    private fun stubEmptyData() {
-        every { settingsRepository.onboardingCompleted } returns flowOf(false)
-        every { settingsRepository.pkCalibrationIntroSeen } returns flowOf(false)
-        coEvery { settingsRepository.getCurrentSettings() } returns SettingsState()
-        coEvery { userProfileRepository.getCurrentProfile() } returns UserProfile()
-        coEvery { medicineRepository.getAll() } returns emptyList()
-        coEvery { medicationGroupRepository.getGroups() } returns emptyList()
-        coEvery { medicationLogRepository.getEntries() } returns emptyList()
-        coEvery { bloodTestRepository.getCustomAnalytes() } returns emptyList()
-        coEvery { bloodTestRepository.getPanels() } returns emptyList()
+    private suspend fun prepareV4Export() = KeyringCrypto(backupCrypto).let { keyringCrypto ->
+        val mk = ByteArray(32)
+        service.prepareBackupExport(
+            mk = mk,
+            keyringJson = keyringCrypto.encode(keyringCrypto.newKeyring(mk, "0000000000000000", now = 1L)),
+        )
     }
 
     @Test
@@ -1170,6 +1192,6 @@ class BackupExportServiceTest {
             zoneId = ZoneId.of("Asia/Tokyo"),
         )
 
-        assertEquals("featherline-backup-2026-04-26_12-04-05.hrtbackup", fileName)
+        assertEquals("featherline-backup-2026-04-26_12-04-05.flbackup", fileName)
     }
 }

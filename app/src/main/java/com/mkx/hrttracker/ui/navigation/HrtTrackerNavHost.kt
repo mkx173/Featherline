@@ -4,8 +4,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.InteractionSource
@@ -44,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +56,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +69,9 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
@@ -114,6 +121,8 @@ import com.mkx.hrttracker.ui.components.LocalModalHostIsCurrentDestination
 import com.mkx.hrttracker.ui.components.LocalNavigationLock
 import com.mkx.hrttracker.ui.components.LocalUnsavedChanges
 import com.mkx.hrttracker.ui.components.PagerSwipeExemption
+import com.mkx.hrttracker.ui.components.DoneMessageVisuals
+import com.mkx.hrttracker.ui.components.ErrorMessageVisuals
 import com.mkx.hrttracker.ui.components.StockNudgeVisuals
 import com.mkx.hrttracker.ui.components.UnsavedChangesDialog
 import com.mkx.hrttracker.ui.components.UnsavedChangesState
@@ -141,6 +150,8 @@ import com.mkx.hrttracker.ui.plan.toDraftGroupReferences
 import com.mkx.hrttracker.ui.plan.PlanScreen
 import com.mkx.hrttracker.ui.postLogStockWarningDestination
 import com.mkx.hrttracker.ui.postLogStockWarningSnackbarMessage
+import com.mkx.hrttracker.ui.settings.BackupKeysScreen
+import com.mkx.hrttracker.ui.settings.BackupSettingsScreen
 import com.mkx.hrttracker.ui.settings.SettingsScreen
 import com.mkx.hrttracker.util.medicineDisplayName
 import dev.chrisbanes.haze.HazeState
@@ -217,6 +228,32 @@ sealed class Screen(val route: String, @get:StringRes val label: Int) {
         R.string.settings_personalization_calibration
     ) {
         const val baseRoute = "settings_calibration"
+
+        fun createRoute(
+            topLevelParentRoute: String,
+        ): String {
+            return "$baseRoute?$TOP_LEVEL_PARENT_ARG=$topLevelParentRoute"
+        }
+    }
+
+    data object SettingsBackup : Screen(
+        "settings_backup?$TOP_LEVEL_PARENT_ARG={$TOP_LEVEL_PARENT_ARG}",
+        R.string.settings_backup_restore
+    ) {
+        const val baseRoute = "settings_backup"
+
+        fun createRoute(
+            topLevelParentRoute: String,
+        ): String {
+            return "$baseRoute?$TOP_LEVEL_PARENT_ARG=$topLevelParentRoute"
+        }
+    }
+
+    data object SettingsBackupKeys : Screen(
+        "settings_backup_keys?$TOP_LEVEL_PARENT_ARG={$TOP_LEVEL_PARENT_ARG}",
+        R.string.settings_backup_passkeys
+    ) {
+        const val baseRoute = "settings_backup_keys"
 
         fun createRoute(
             topLevelParentRoute: String,
@@ -780,6 +817,26 @@ fun HrtTrackerNavHost(
         }
     }
 
+    // How a page posts to this host: the message, resolved by the page in the current language,
+    // shown for HrtSnackbar's five seconds. In this scope, so it outlives the page. Led by a
+    // check for something done.
+    val showDoneMessage: (String) -> Unit = { message ->
+        snackbarScope.launch { snackbarHostState.showSnackbar(DoneMessageVisuals(message)) }
+    }
+    // The same, led by the error icon for something that failed.
+    val showErrorMessage: (String) -> Unit = { message ->
+        snackbarScope.launch { snackbarHostState.showSnackbar(ErrorMessageVisuals(message)) }
+    }
+    // Such a message ends when a sheet, page or mutation starts over it: under that window's
+    // scrim it can't be read, and it would come back after. The stock snackbars, with their
+    // action or dismiss button, are left as they were.
+    LaunchedEffect(navigationLock.isLocked) {
+        if (!navigationLock.isLocked) return@LaunchedEffect
+        snackbarHostState.currentSnackbarData
+            ?.takeIf { it.visuals.actionLabel == null && !it.visuals.withDismissAction }
+            ?.dismiss()
+    }
+
     LaunchedEffect(pendingNudge) {
         val medicine = pendingNudge ?: return@LaunchedEffect
         val displayName = medicineDisplayName(medicine, snackbarContext)
@@ -1105,6 +1162,9 @@ fun HrtTrackerNavHost(
     // For the snackbar, which rides above the bar on the top-level pages; their own content gets
     // it in the frame the bar is measured.
     var topLevelBottomBarHeight by remember { mutableStateOf(0.dp) }
+    // How far the pill has faded in: 1 on the top-level pages, 0 on a sub page, and in between
+    // as the page transition runs, a predictive back's gesture included. The snackbar follows it.
+    var topLevelPillShown by remember { mutableFloatStateOf(0f) }
     // Side navigation beside every page, its destinations picked from it on sub pages too. On a
     // sub page it shows the tab the page was opened from.
     val sideNavigation = !navigationSuiteType.isBottomBar
@@ -1151,6 +1211,16 @@ fun HrtTrackerNavHost(
                 popExitTransition = { hrtNavHostPopExitTransition(density, layoutDirection) },
             ) {
                 composable(Screen.Main.route) { backStackEntry ->
+                    // The pages' own enter and exit, which a predictive back seeks with the gesture;
+                    // mapped as the page's fade-in, so the snackbar rises as the pill appears.
+                    val pageShown = transition.animateFloat(
+                        transitionSpec = { tween(sharedAxisXTransitionDurationMillis, easing = LinearEasing) },
+                        label = "topLevelPillShown",
+                    ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+                    LaunchedEffect(pageShown) {
+                        snapshotFlow { navigationFadeThroughAppearingAlphaProgress(pageShown.value) }
+                            .collect { shown -> topLevelPillShown = shown }
+                    }
                     // Passed beside side navigation too, empty, so a switch between the two keeps
                     // the pages where they are in the composition and with them their state.
                     val isBottomBar = latestNavigationSuiteType.isBottomBar
@@ -1338,7 +1408,12 @@ fun HrtTrackerNavHost(
                                         navController.navigate(
                                             Screen.SettingsCalibration.createRoute(Screen.Settings.route)
                                         )
-                                    }
+                                    },
+                                    onBackupRestoreClick = {
+                                        navController.navigate(
+                                            Screen.SettingsBackup.createRoute(Screen.Settings.route)
+                                        )
+                                    },
                                 )
                                 else -> Unit
                             }
@@ -1433,6 +1508,62 @@ fun HrtTrackerNavHost(
                         AllNotesScreen(
                             onNavigateBack = { navController.popBackStackSafely() },
                             modifier = modifier,
+                        )
+                    }
+                }
+                composable(
+                    route = Screen.SettingsBackup.route,
+                    arguments = listOf(
+                        navArgument(TOP_LEVEL_PARENT_ARG) {
+                            type = NavType.StringType
+                            defaultValue = Screen.Settings.route
+                        }
+                    )
+                ) { backStackEntry ->
+                    // Scope the ViewModel to the Main entry, whose pager hosts Settings,
+                    // as when this state lived in SettingsViewModel: popping this page
+                    // (back, a Settings tab re-tap, back behind the app-lock screen) must
+                    // not cancel an in-flight restore or import running in its viewModelScope.
+                    val settingsEntry = remember(backStackEntry) {
+                        runCatching { navController.getBackStackEntry(Screen.Main.route) }
+                            .getOrNull() ?: backStackEntry
+                    }
+                    RoutedTopChromeHazeProvider(navController, backStackEntry) {
+                        BackupSettingsScreen(
+                            modifier = modifier,
+                            // The arrow waits as system Back does while the page holds the lock.
+                            onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
+                            onPasskeysClick = {
+                                navController.navigate(
+                                    Screen.SettingsBackupKeys.createRoute(Screen.Settings.route)
+                                )
+                            },
+                            onErrorMessage = showErrorMessage,
+                            onDoneMessage = showDoneMessage,
+                            viewModel = hiltViewModel(settingsEntry),
+                        )
+                    }
+                }
+                composable(
+                    route = Screen.SettingsBackupKeys.route,
+                    arguments = listOf(
+                        navArgument(TOP_LEVEL_PARENT_ARG) {
+                            type = NavType.StringType
+                            defaultValue = Screen.Settings.route
+                        }
+                    )
+                ) { backStackEntry ->
+                    // The Backup page's ViewModel, scoped as there.
+                    val settingsEntry = remember(backStackEntry) {
+                        runCatching { navController.getBackStackEntry(Screen.Main.route) }
+                            .getOrNull() ?: backStackEntry
+                    }
+                    RoutedTopChromeHazeProvider(navController, backStackEntry) {
+                        BackupKeysScreen(
+                            modifier = modifier,
+                            onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
+                            onErrorMessage = showErrorMessage,
+                            viewModel = hiltViewModel(settingsEntry),
                         )
                     }
                 }
@@ -1741,17 +1872,16 @@ fun HrtTrackerNavHost(
                     }
                 }
             }
-            // Top-level pages draw the bottom bar over their content, so lift the snackbar above
-            // it there; elsewhere clear the scaffold-provided gesture inset.
-            val snackbarBottomTarget = if (
-                navigationSuiteType.isBottomBar &&
-                Screen.topLevelScreenForRoute(currentRoute) != null
-            ) {
-                topLevelBottomBarHeight
-            } else {
-                LocalAppContentBottomInset.current
-            }
-            NavHostSnackbarHost(snackbarHostState, bottomTarget = snackbarBottomTarget)
+            // Above the pill on the top-level pages, which draw it over their content; on a sub
+            // page, with no pill, at the bottom, clear of the gesture inset; in between with the
+            // pill as Back brings it back (NavHostSnackbarHost).
+            val snackbarRestBottom = LocalAppContentBottomInset.current
+            NavHostSnackbarHost(
+                snackbarHostState = snackbarHostState,
+                restBottom = snackbarRestBottom,
+                pillBottom = maxOf(topLevelBottomBarHeight, snackbarRestBottom).takeIf { navigationSuiteType.isBottomBar },
+                pillShown = { topLevelPillShown },
+            )
             UnsavedChangesDialog(hazeState = navigationChromeHazeState, state = unsavedChanges)
             optInTarget?.let { projection ->
                 CompositionLocalProvider(
@@ -1808,37 +1938,35 @@ fun HrtTrackerNavHost(
     }
 }
 
-// Its own recomposition scope: the snackbar's rise, read every frame, and each one shown recompose
-// only it, not the NavHost and sheets beside it.
+// Its own recomposition scope, and the height is read in layout, so the snackbar following the
+// pill each frame neither recomposes the NavHost nor itself.
 @Composable
-private fun BoxScope.NavHostSnackbarHost(snackbarHostState: SnackbarHostState, bottomTarget: Dp) {
-    // Each snackbar starts where the page puts it and from there only rises: opening a
-    // sub page from under it leaves it in place rather than dropping it to the gesture
-    // inset, and the one leaving keeps its place as it fades.
-    val snackbarBottom = remember { Animatable(bottomTarget, Dp.VectorConverter) }
-    val shownSnackbar = snackbarHostState.currentSnackbarData
-    val latestSnackbarBottomTarget by rememberUpdatedState(bottomTarget)
-    LaunchedEffect(shownSnackbar) {
-        if (shownSnackbar != null) snackbarBottom.snapTo(latestSnackbarBottomTarget)
+private fun BoxScope.NavHostSnackbarHost(
+    snackbarHostState: SnackbarHostState,
+    restBottom: Dp,
+    // Null without the pill (side navigation).
+    pillBottom: Dp?,
+    pillShown: () -> Float,
+) {
+    val latestTarget by rememberUpdatedState {
+        if (pillBottom == null) restBottom else lerp(restBottom, pillBottom, pillShown())
     }
-    LaunchedEffect(bottomTarget) {
-        if (
-            snackbarHostState.currentSnackbarData != null &&
-            bottomTarget > snackbarBottom.value
-        ) {
-            snackbarBottom.animateTo(bottomTarget)
-        }
+    // Each snackbar starts where the page puts it and never drops below that: opening a sub page
+    // from under it leaves it in place, and the one leaving keeps its place as it fades. Above
+    // that it follows the pill up, and back down when a predictive back is cancelled.
+    var shownFrom by remember { mutableStateOf(latestTarget()) }
+    val shownSnackbar = snackbarHostState.currentSnackbarData
+    LaunchedEffect(shownSnackbar) {
+        if (shownSnackbar != null) shownFrom = latestTarget()
     }
     SnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .imePadding()
-            .padding(
-                // Centred on the body beside the pill; the rail sits beside this already.
-                start = LocalAppContentStartInset.current,
-                bottom = snackbarBottom.value,
-            ),
+            // Centred on the body beside the pill; the rail sits beside this already.
+            .padding(start = LocalAppContentStartInset.current)
+            .offset { IntOffset(0, -maxOf(shownFrom, latestTarget()).roundToPx()) },
         snackbar = { snackbarData -> HrtSnackbar(snackbarData) },
     )
 }

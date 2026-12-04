@@ -15,7 +15,13 @@ import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
@@ -29,6 +35,7 @@ import androidx.compose.material3.DatePickerColors
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TimePickerDialogDefaults
@@ -530,7 +537,7 @@ internal val LocalAppLocked = compositionLocalOf { false }
 // on unlock. Its own back does nothing meanwhile, would it get any. One first composed under the
 // lock isn't shown at all until the unlock, see rememberModalWindowAllowed. Composed, to reach the
 // window the content lands in rather than the caller's.
-private fun Modifier.hiddenUnderAppLock(): Modifier = composed {
+internal fun Modifier.hiddenUnderAppLock(): Modifier = composed {
     val locked = LocalAppLocked.current
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window
     val lockHidden = remember(window) { window?.let(::LockHiddenWindow) }
@@ -706,6 +713,8 @@ fun HazeModalBottomSheet(
     sheetState: SheetState,
     modifier: Modifier = Modifier,
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    // The sheet's window, FLAG_SECURE included; by default it inherits its host's.
+    properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // Previews never resume, and a modal window wouldn't render in one anyway:
@@ -760,9 +769,17 @@ fun HazeModalBottomSheet(
             contentColor = MaterialTheme.colorScheme.onSurface,
             dragHandle = null,
             contentWindowInsets = { hazeBottomSheetContentWindowInsets() },
+            properties = properties,
         ) {
             val sheetWindowBackOwner = LocalView.current.findViewTreeNavigationEventDispatcherOwner()
             SideEffect { windowBackOwner = sheetWindowBackOwner }
+            // Opened from inside a dialog window (a full-screen page), the sheet's window takes
+            // that dialog's dim-behind from its theme, on top of the sheet's own scrim.
+            val sheetWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+            DisposableEffect(sheetWindow) {
+                sheetWindow?.clearFlags(FLAG_DIM_BEHIND)
+                onDispose { }
+            }
             HazeBottomSheetSurface(
                 sheetState = sheetState,
                 onDismissRequest = onDismissRequest,
@@ -862,6 +879,47 @@ fun HazeAlertDialog(
     tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
     properties: DialogProperties = DialogProperties(),
 ) {
+    // Previews never resume, so the window gate below would hide the dialog:
+    // draw it inline instead, as HazeModalBottomSheet does.
+    // ponytail: approximates AlertDialog's layout (its content is internal to M3).
+    if (LocalInspectionMode.current) {
+        HazeDialogSurface(
+            modifier = modifier,
+            shape = shape,
+            color = containerColor,
+            tonalElevation = tonalElevation,
+        ) {
+            Column(modifier = Modifier.padding(24.dp)) {
+                icon?.let {
+                    CompositionLocalProvider(LocalContentColor provides iconContentColor) {
+                        Box(Modifier.padding(bottom = 16.dp).align(Alignment.CenterHorizontally)) { it() }
+                    }
+                }
+                title?.let {
+                    CompositionLocalProvider(LocalContentColor provides titleContentColor) {
+                        ProvideTextStyle(MaterialTheme.typography.headlineSmall) {
+                            Box(Modifier.padding(bottom = 16.dp)) { it() }
+                        }
+                    }
+                }
+                text?.let {
+                    CompositionLocalProvider(LocalContentColor provides textContentColor) {
+                        ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+                            Box(Modifier.padding(bottom = 24.dp)) { it() }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    dismissButton?.invoke()
+                    confirmButton()
+                }
+            }
+        }
+        return
+    }
     if (!rememberModalWindowAllowed(onDismissRequest = onDismissRequest)) {
         return
     }
@@ -892,6 +950,11 @@ fun HazeBasicAlertDialog(
     properties: DialogProperties = DialogProperties(),
     content: @Composable () -> Unit,
 ) {
+    // Previews: inline, as in HazeAlertDialog.
+    if (LocalInspectionMode.current) {
+        Box(modifier = modifier) { content() }
+        return
+    }
     if (!rememberModalWindowAllowed(onDismissRequest = onDismissRequest)) {
         return
     }

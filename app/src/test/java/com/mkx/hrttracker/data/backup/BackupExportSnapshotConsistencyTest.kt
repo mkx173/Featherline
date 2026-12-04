@@ -146,6 +146,7 @@ class BackupExportSnapshotConsistencyTest {
             widgetAppearanceRepository = widgetAppearanceRepository,
             journalRepository = journalRepository,
             backupCrypto = BackupCrypto(TestBackupArgon2KeyDeriver()),
+            keyringCrypto = KeyringCrypto(BackupCrypto(TestBackupArgon2KeyDeriver())),
         )
     }
 

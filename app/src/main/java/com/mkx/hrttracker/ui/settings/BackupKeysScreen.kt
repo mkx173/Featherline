@@ -1,0 +1,294 @@
+package com.mkx.hrttracker.ui.settings
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.BackupKeyState
+import com.mkx.hrttracker.data.backup.KeyringCrypto
+import com.mkx.hrttracker.data.backup.KeyringSlot
+import com.mkx.hrttracker.ui.components.AppContentContainer
+import com.mkx.hrttracker.ui.components.HazeTopAppBar
+import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.NavigationLockEffect
+import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
+import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
+import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
+import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
+import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
+import com.mkx.hrttracker.ui.security.AppLockViewModel
+import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
+
+/** E3: the keyring's passkey and security-key slots, Add and Remove. Shares the Backup page's ViewModel. */
+@Composable
+fun BackupKeysScreen(
+    onNavigateBack: () -> Unit,
+    // Posts a failure to the app's snackbar, led by the error icon.
+    onErrorMessage: (String) -> Unit,
+    viewModel: BackupSettingsViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val backupKeyState by viewModel.backupKeyState.collectAsStateWithLifecycle()
+    val latestContext by rememberUpdatedState(LocalContext.current)
+    val activity = LocalActivity.current
+    val appLockViewModel: AppLockViewModel = hiltViewModel(
+        viewModelStoreOwner = activity as ComponentActivity,
+    )
+    val encryptionKey = uiState.encryptionKey
+    val securityKeyStatus by viewModel.securityKeyStatus.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onSecurityKeyWaitStopped() }
+
+    // A passkey being added or a slot being removed has no window over the page: Back, the
+    // arrow and deep links wait for it.
+    NavigationLockEffect(active = encryptionKey.isPasskeyInProgress)
+    val messageRes = encryptionKey.messageRes
+    LaunchedEffect(messageRes) {
+        messageRes ?: return@LaunchedEffect
+        onErrorMessage(latestContext.getString(messageRes))
+        viewModel.consumeEncryptionKeyMessage()
+    }
+    BackupKeyCredentialPromptEffect(
+        request = encryptionKey.pendingPrompt,
+        appLockViewModel = appLockViewModel,
+        onAuthenticated = viewModel::onKeyCredentialAuthenticated,
+        onError = viewModel::onKeyCredentialError,
+    )
+
+    val key = backupKeyState as? BackupKeyState.Key
+    BackupKeysScreenContent(
+        slots = (key?.passkeySlots.orEmpty() + key?.securityKeySlots.orEmpty()).sortedBy { it.createdAt },
+        addKeyChoice = viewModel.addKeyChoice,
+        isInProgress = encryptionKey.isPasskeyInProgress,
+        onNavigateBack = onNavigateBack,
+        onAddClick = { viewModel.onAddKeyClick() },
+        onRemoveSlotClick = viewModel::onRemoveSlotClick,
+        modifier = modifier,
+    )
+
+    if (encryptionKey.isKeyChoiceShown) {
+        BackupKeyChoiceSheet(
+            title = stringResource(R.string.settings_backup_add_passkey_or_security_key),
+            securityKeyDetail = stringResource(R.string.settings_backup_choice_security_key_detail_with_pin),
+            onPasskey = viewModel::onAddPasskeyClick,
+            onSecurityKey = { viewModel.onAddSecurityKeyClick() },
+            onDismiss = viewModel::dismissKeyChoice,
+        )
+    }
+    // Adding ends on "Passkey added" or "Security key added": the waiting sheet turns into it.
+    val addedSlot = encryptionKey.addedSlot
+    val securityKeyPrompt = encryptionKey.securityKeyPrompt
+    if (securityKeyPrompt != null) {
+        BackupSecurityKeySheet(
+            status = securityKeyStatus,
+            prompt = securityKeyPrompt,
+            onSubmitPin = { pin -> viewModel.submitSecurityKeyPin(activity, pin) },
+            onCancel = if (addedSlot != null) viewModel::dismissAddedSlot else viewModel::cancelSecurityKey,
+            added = addedSlot,
+        )
+    } else if (addedSlot != null) {
+        BackupKeyAddedSheet(slot = addedSlot, onDone = viewModel::dismissAddedSlot)
+    }
+
+    if (encryptionKey.isAddPasskeyNoticeShown) {
+        BackupAddPasskeyNoticeSheet(
+            isProviderFailed = encryptionKey.isPasskeyProviderFailed,
+            onContinue = { viewModel.confirmAddPasskey(activity) },
+            onCancel = viewModel::dismissAddPasskeyNotice,
+        )
+    }
+    encryptionKey.passkeyVerify?.takeIf { !it.isSetup }?.let { verify ->
+        BackupPasskeyVerifySheet(
+            state = verify,
+            isInProgress = encryptionKey.isPasskeyInProgress,
+            onUsePasskey = { viewModel.verifyPasskey(activity) },
+            onLeave = viewModel::requestLeavePasskeyVerify,
+            onStop = viewModel::stopPasskeyVerify,
+            onDismissLeave = viewModel::dismissLeavePasskeyVerify,
+        )
+    }
+    encryptionKey.removeSlot?.let { slot ->
+        BackupRemoveSlotSheet(
+            slot = slot,
+            onRemove = viewModel::confirmRemoveSlot,
+            onCancel = viewModel::dismissRemoveSlot,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BackupKeysScreenContent(
+    slots: List<KeyringSlot>,
+    // Null: neither kind can be added on this phone, so no Add row.
+    addKeyChoice: AddKeyChoice?,
+    isInProgress: Boolean,
+    onNavigateBack: () -> Unit,
+    onAddClick: () -> Unit,
+    onRemoveSlotClick: (KeyringSlot) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scrollState = rememberScrollState()
+    val scrollBehavior = pinnedTopAppBarScrollBehavior(
+        scrollState = scrollState,
+        state = rememberTopAppBarState()
+    )
+    Scaffold(
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            HazeTopAppBar(
+                modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
+                title = { Text(text = stringResource(backupPasskeysTitleRes(addKeyChoice))) },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(
+                            imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
+                            contentDescription = stringResource(R.string.navigate_back),
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior
+            )
+        }
+    ) { innerPadding ->
+        AppContentContainer(modifier = Modifier.paddingBehindTopAppBar(innerPadding)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(scrollState)
+                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
+            ) {
+                HrtSection(title = null, topPadding = false) {
+                    slots.forEach { slot ->
+                        val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
+                        item {
+                            PreferenceSegmentedListItem(
+                                title = backupSlotTitle(slot),
+                                supportingText = backupSlotDetail(slot),
+                                leadingContent = {
+                                    SettingsLeadingIconSlot(
+                                        icon = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_security_key else R.drawable.ic_passkey)
+                                    )
+                                },
+                                trailingContent = {
+                                    IconButton(
+                                        // Blocked while a key is added: keeps its look, does nothing.
+                                        onClick = { if (!isInProgress) onRemoveSlotClick(slot) },
+                                    ) {
+                                        Icon(
+                                            imageVector = ImageVector.vectorResource(R.drawable.ic_delete),
+                                            contentDescription = stringResource(
+                                                if (isSecurityKey) R.string.settings_backup_remove_security_key else R.string.settings_backup_remove_passkey
+                                            ),
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    if (addKeyChoice != null) item {
+                        SettingsSegmentedListItem(
+                            title = stringResource(
+                                when (addKeyChoice) {
+                                    AddKeyChoice.BOTH -> R.string.settings_backup_add_passkey_or_security_key
+                                    AddKeyChoice.SECURITY_KEY -> R.string.settings_backup_add_security_key
+                                    AddKeyChoice.PASSKEY -> R.string.settings_backup_add_passkey
+                                }
+                            ),
+                            // With none added yet, the row says what one is for here.
+                            supportingText = stringResource(R.string.settings_backup_add_key_detail).takeIf { slots.isEmpty() },
+                            onClick = { if (!isInProgress) onAddClick() },
+                            titleColor = MaterialTheme.colorScheme.primary,
+                            leadingContent = {
+                                SettingsLeadingIconSlot(icon = ImageVector.vectorResource(R.drawable.ic_add), tint = MaterialTheme.colorScheme.primary)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupKeysScreenPreviewContent(
+    slots: List<KeyringSlot>,
+    addKeyChoice: AddKeyChoice = AddKeyChoice.BOTH,
+) {
+    HrtTrackerTheme(dynamicColor = false) {
+        BackupKeysScreenContent(
+            slots = slots,
+            addKeyChoice = addKeyChoice,
+            isInProgress = false,
+            onNavigateBack = {},
+            onAddClick = {},
+            onRemoveSlotClick = {},
+        )
+    }
+}
+
+@Preview(name = "Passkeys & security keys · empty", showBackground = true, widthDp = 420, heightDp = 920)
+@Composable
+private fun BackupKeysScreenEmptyPreview() {
+    BackupKeysScreenPreviewContent(slots = emptyList())
+}
+
+@Preview(name = "Passkeys & security keys · empty, passkeys only", showBackground = true, widthDp = 420, heightDp = 920)
+@Composable
+private fun BackupKeysScreenPasskeyOnlyPreview() {
+    BackupKeysScreenPreviewContent(slots = emptyList(), addKeyChoice = AddKeyChoice.PASSKEY)
+}
+
+@Preview(name = "Passkeys & security keys · passkeys", showBackground = true, widthDp = 420, heightDp = 920)
+@Composable
+private fun BackupKeysScreenPasskeysPreview() {
+    BackupKeysScreenPreviewContent(
+        slots = listOf(
+            previewKeyringSlot(KeyringCrypto.SLOT_TYPE_PASSKEY, "p1"),
+            previewKeyringSlot(KeyringCrypto.SLOT_TYPE_PASSKEY, "p2"),
+        )
+    )
+}
+
+@Preview(name = "Passkeys & security keys · security keys", showBackground = true, widthDp = 420, heightDp = 920)
+@Composable
+private fun BackupKeysScreenSecurityKeysPreview() {
+    BackupKeysScreenPreviewContent(
+        slots = listOf(previewKeyringSlot(KeyringCrypto.SLOT_TYPE_SECURITY_KEY)),
+    )
+}
+
+@Preview(name = "Passkeys & security keys · both", showBackground = true, widthDp = 420, heightDp = 920)
+@Composable
+private fun BackupKeysScreenBothPreview() {
+    BackupKeysScreenPreviewContent(
+        slots = listOf(
+            previewKeyringSlot(KeyringCrypto.SLOT_TYPE_PASSKEY),
+            previewKeyringSlot(KeyringCrypto.SLOT_TYPE_SECURITY_KEY),
+        )
+    )
+}

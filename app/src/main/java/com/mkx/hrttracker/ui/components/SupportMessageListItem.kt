@@ -40,7 +40,7 @@ fun SupportMessageListItem(
     leadingIconSize: Dp = 20.dp,
     chevronTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     chevronSize: Dp = 24.dp,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    containerColor: Color = segmentedRowContainerColor(),
 ) {
     CompositionLocalProvider(
         LocalMinimumInteractiveComponentSize provides Dp.Unspecified

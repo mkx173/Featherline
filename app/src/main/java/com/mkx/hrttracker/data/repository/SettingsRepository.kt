@@ -38,11 +38,16 @@ import com.mkx.hrttracker.util.appLocales
 import com.mkx.hrttracker.util.setAppLocales
 import com.mkx.hrttracker.util.systemAppLanguage
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
+import java.util.Locale
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,11 +63,6 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.util.Locale
-import java.util.UUID
-import javax.inject.Inject
-import javax.inject.Singleton
 
 private const val SECURITY_SETTINGS_RETRY_DELAY_MILLIS = 1_000L
 private const val SETTINGS_READ_RETRY_DELAY_MILLIS = 1_000L
@@ -613,7 +613,6 @@ class SettingsRepository internal constructor(
         remindersEnabled: Boolean,
         showArchivedGroupRecords: Boolean,
         hideReferenceRanges: Boolean,
-        onboardingCompleted: Boolean,
         appLanguageOption: AppLanguageOption?,
         calibrationDefaultUnits: Set<AllowedAnalyteUnit>,
         homeE2DisplayUnit: AllowedAnalyteUnit,
@@ -651,7 +650,7 @@ class SettingsRepository internal constructor(
             preferences[showArchivedGroupRecordsKey] = showArchivedGroupRecords
             preferences[hideReferenceRangesKey] = hideReferenceRanges
             // The lock, its grace period and hide screen content stay local: a backup can't loosen them.
-            preferences[onboardingCompletedKey] = onboardingCompleted
+            // Onboarding stays local too: a backup made before it finished would show it again.
             preferences[pkCalibrationIntroSeenKey] = pkCalibrationIntroSeen
 
             calibrationDefaultUnitKeys.values.forEach(preferences::remove)

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Credential Manager passwords: the site that vouches for this app (its assetlinks.json lists both packages with get_login_creds). -->
+    <string name="asset_statements" translatable="false">[{\"include\": \"https://featherline.asterismlabs.io/.well-known/assetlinks.json\"}]</string>
+</resources>

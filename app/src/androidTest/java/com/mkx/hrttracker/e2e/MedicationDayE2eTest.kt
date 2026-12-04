@@ -611,7 +611,13 @@ class MedicationDayE2eTest {
         val medicine = medicine("Backed up dawn dose")
         val plan = group(medicine, listOf(LocalTime.of(1, 0)), dayBoundary = nightOwl)
         log(medicine, day.plusDays(1).atTime(1, 0), plan, day.plusDays(1).atTime(1, 0))
-        val encrypted = io { entryPoint.backupExportService().buildEncryptedBackupBytes("e2e-password") }
+        // A v3 password container: export writes v4 now, and both restore through one snapshot path.
+        val encrypted = io {
+            entryPoint.backupCrypto().encrypt(
+                entryPoint.backupExportService().buildBackupSnapshotJson().toByteArray(),
+                "e2e-password".toCharArray(),
+            )
+        }
         io { clearDatabase() }
         io { entryPoint.backupRestoreService().restoreBackupBytes(encrypted, "e2e-password") }
         assertEquals(nightOwl, io { entryPoint.medicationGroupRepository().getGroups() }.single().schedule.dayBoundary)
@@ -631,7 +637,7 @@ class MedicationDayE2eTest {
         assertTrue(groups.getJSONObject(0).getBoolean("dayEndsAtFourAm"))
         groups.getJSONObject(0).remove("dayEndsAtFourAm")
         json.put("snapshotVersion", 7)
-        val older = io { entryPoint.backupCrypto().encryptSnapshotJson(json.toString(), "e2e-password".toCharArray()) }
+        val older = io { entryPoint.backupCrypto().encrypt(json.toString().toByteArray(), "e2e-password".toCharArray()) }
         io { clearDatabase() }
         io { entryPoint.backupRestoreService().restoreBackupBytes(older, "e2e-password") }
         assertEquals(MedicationDayBoundary.Midnight, io { entryPoint.medicationGroupRepository().getGroups() }.single().schedule.dayBoundary)

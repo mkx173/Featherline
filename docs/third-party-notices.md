@@ -101,3 +101,31 @@ taller than their Latin font (see `ui/theme/CjkFallbackMetrics.kt`).
 - License: SIL Open Font License, Version 1.1 (no Reserved Font Name)
 - Source: [google/fonts, ofl/roboto](https://github.com/google/fonts/tree/main/ofl/roboto)
 - Local license text: [OFL-1.1.txt](licenses/OFL-1.1.txt)
+
+### Passkey provider and security key names
+
+The names shown for passkeys and security keys under Backup › Passkeys &
+security keys come from a table in `data/backup/AuthenticatorNames.kt`, looked
+up by the authenticator's AAGUID.
+
+- Password manager and platform names: a snapshot of `aaguid.json` (names only,
+  no icons) from [passkeydeveloper/passkey-authenticator-aaguids](https://github.com/passkeydeveloper/passkey-authenticator-aaguids/blob/cd4f847a6144acb2281e6b7bd98326e3bac3fdc7/aaguid.json)
+  at commit `cd4f847a6144acb2281e6b7bd98326e3bac3fdc7`. The repository states no
+  licence; the names are used for its stated purpose of naming passkeys in
+  management UIs.
+- Hardware key names were compiled by hand from each vendor's own public
+  source, not from the FIDO Metadata Service or lists built from it: the
+  support, product and documentation pages of Yubico, Feitian, Token2, Thetis,
+  GoTrust, Swissbit and HID; and the AAGUID values (facts only, no code copied)
+  in the vendors' own open-source repositories, each cited by path and commit in
+  `AuthenticatorNames.kt`: Nitrokey (`nitrokey-3-firmware`, Apache-2.0 or MIT;
+  `nitrokey-fido2-firmware`, Apache-2.0 or MIT), SoloKeys (`solo1`, Apache-2.0
+  or MIT), OnlyKey (`trustcrypto/libraries`, Apache-2.0 or MIT), Trezor
+  (`trezor-firmware`, GPL-3.0) and Ledger (`app-security-key`, Apache-2.0).
+- Google Titan Security Key v2 and Kensington VeriMark rows, and the generic
+  name of Token2 `ab32f0c6`, come from "Microsoft Entra ID attestation for
+  FIDO2 security key vendors" by Microsoft (© Microsoft), on [Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-fido2-hardware-vendor)
+  (page updated 2026-11-18), licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); only these AAGUIDs
+  and names were taken, names lightly shortened and the maker's name added.
+- Product names are trademarks of their respective owners.

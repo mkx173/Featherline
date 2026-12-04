@@ -2,6 +2,7 @@ package com.mkx.hrttracker.data.backup
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import com.mkx.hrttracker.data.local.BloodTestPanelEntity
 import com.mkx.hrttracker.data.local.BloodTestResultEntity
 import com.mkx.hrttracker.data.local.CustomBloodAnalyteEntity
@@ -44,13 +45,13 @@ import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.isCompatibleWith
 import com.mkx.hrttracker.model.medication.normalizeCustomMedicationName
 import com.mkx.hrttracker.model.personalization.WeightUnit
-import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.E2CalibrationDisposition
+import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
-import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.model.settings.ReminderRepeats
+import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.ReminderCapabilityReconciler
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.widget.WidgetAppearance
@@ -58,10 +59,6 @@ import com.mkx.hrttracker.widget.WidgetAppearanceCodec
 import com.mkx.hrttracker.widget.WidgetAppearanceRepository
 import com.mkx.hrttracker.widget.legacyWidgetAppearance
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -75,11 +72,20 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 class IncompatibleBackupFileException(
     message: String,
     cause: Throwable? = null,
 ) : IOException(message, cause)
+
+// A v4 payload failed its tag under the right key: the file itself is damaged.
+class DamagedBackupFileException(
+    cause: Throwable,
+) : IOException("The backup file is damaged.", cause)
 
 /** The password is wrong, or the encrypted payload is damaged: authentication failed. */
 class BackupDecryptionException(message: String, cause: Throwable) : IOException(message, cause)
@@ -142,6 +148,8 @@ class BackupRestoreService @Inject constructor(
                         "header=${encryptedBytes.headerPreviewHex()} reason=${error.message}",
                 error,
             )
+            // It says it is a backup, but its header doesn't hold together: damaged, not another file.
+            if (BackupCrypto.hasMagic(encryptedBytes)) throw DamagedBackupFileException(error)
             throw IncompatibleBackupFileException(
                 message = error.message ?: "Selected file is not a compatible backup.",
                 cause = error,
@@ -163,15 +171,27 @@ class BackupRestoreService @Inject constructor(
         }
     }
 
+    /**
+     * The keyring JSON of a container v4 file, exactly as peeked: untrusted
+     * until [restoreBackupBytes] with its MK passes the payload tag. Null for a
+     * v2/v3 file, which restores with a password instead.
+     */
+    suspend fun peekRestoreKeyring(
+        encryptedBytes: ByteArray,
+    ): String? = withContext(Dispatchers.IO) {
+        if (backupCrypto.peekContainerVersion(encryptedBytes) != BackupCrypto.KEY_BACKUP_CONTAINER_VERSION) {
+            return@withContext null
+        }
+        // Every exported v4 file has a keyring; one without is reserved for a later format.
+        backupCrypto.peekKeyring(encryptedBytes)
+            ?: throw IncompatibleBackupFileException("Backup file has no keyring.")
+    }
+
     suspend fun restoreBackupBytes(
         encryptedBytes: ByteArray,
         password: String,
     ): BackupRestoreOutcome = withContext(Dispatchers.IO) {
-        diagnosticsLogger.info(
-            TAG,
-            "restore_backup_start bytes=${encryptedBytes.size} " +
-                    "expectedBackupPackage=$BACKUP_APP_PACKAGE_NAME installedPackage=${context.packageName}",
-        )
+        logRestoreStart(encryptedBytes)
         val passwordChars = password.toCharArray()
         // Nothing is written until the mutation below, so running out of heap before it
         // only fails this restore; decryption and decoding hold the most memory.
@@ -185,6 +205,80 @@ class BackupRestoreService @Inject constructor(
         } finally {
             passwordChars.fill(' ')
         }
+        restoreSnapshotJson(json)
+    }
+
+    /** Container v4, under the backup master key [mk]; the caller zeroes it. */
+    suspend fun restoreBackupBytes(
+        encryptedBytes: ByteArray,
+        mk: ByteArray,
+    ): BackupRestoreOutcome = withContext(Dispatchers.IO) {
+        logRestoreStart(encryptedBytes)
+        // The MK is known right (mkCheck or the recovery slot passed), so a
+        // payload that fails its tag or decompression is a damaged file.
+        val json = try {
+            val plaintext = backupCrypto.decryptWithKey(encryptedBytes = encryptedBytes, key = mk)
+            try {
+                plaintext.toString(Charsets.UTF_8)
+            } finally {
+                plaintext.fill(0)
+            }
+        } catch (error: OutOfMemoryError) {
+            throw tooLargeForTheHeap("restore_backup_decrypt", error)
+        } catch (error: IOException) {
+            throw DamagedBackupFileException(error)
+        }
+        restoreSnapshotJson(json)
+    }
+
+    /**
+     * Which device made a container v4 file and when, read under the [mk] the
+     * unlock produced; writes nothing. Null for a backup that doesn't say
+     * (made before 1.7b, or not readable as a snapshot: the restore says why).
+     * A payload that fails its tag is [DamagedBackupFileException], as at restore.
+     */
+    suspend fun peekBackupDetails(
+        encryptedBytes: ByteArray,
+        mk: ByteArray,
+    ): BackupDetails? = withContext(Dispatchers.IO) {
+        val plaintext = try {
+            backupCrypto.decryptWithKey(encryptedBytes = encryptedBytes, key = mk)
+        } catch (error: OutOfMemoryError) {
+            throw tooLargeForTheHeap("restore_backup_peek", error)
+        } catch (error: IOException) {
+            throw DamagedBackupFileException(error)
+        }
+        try {
+            runCatching { BackupSnapshotJsonCodec.peekDetails(plaintext.toString(Charsets.UTF_8)) }
+                .getOrNull()
+                ?.takeIf { it.deviceName != null || it.deviceId != null }
+        } finally {
+            plaintext.fill(0)
+        }
+    }
+
+    /**
+     * The picked file's name as its provider gives it; null where it gives none, or fails
+     * to: the name is only shown, and a provider that can't say it may still serve the file.
+     */
+    suspend fun documentDisplayName(fileUri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.query(fileUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                val nameColumnIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameColumnIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameColumnIndex) else null
+            }
+        }.getOrNull()
+    }
+
+    private fun logRestoreStart(encryptedBytes: ByteArray) {
+        diagnosticsLogger.info(
+            TAG,
+            "restore_backup_start bytes=${encryptedBytes.size} " +
+                    "expectedBackupPackage=$BACKUP_APP_PACKAGE_NAME installedPackage=${context.packageName}",
+        )
+    }
+
+    private suspend fun restoreSnapshotJson(json: String): BackupRestoreOutcome {
         // The snapshot decode + structural validation below throws
         // IllegalArgumentException (via require) for anything it considers
         // malformed; the UI maps every such failure to the generic
@@ -317,7 +411,6 @@ class BackupRestoreService @Inject constructor(
                             validatedSnapshot.settings.healthConnectWeightSyncEnabled,
                         showArchivedGroupRecords = validatedSnapshot.settings.showArchivedGroupRecords,
                         hideReferenceRanges = validatedSnapshot.settings.hideReferenceRanges,
-                        onboardingCompleted = validatedSnapshot.settings.onboardingCompleted,
                         pkCalibrationIntroSeen = validatedSnapshot.settings.pkCalibrationIntroSeen,
                         appLanguageOption = validatedSnapshot.settings.appLanguageOption,
                         calibrationDefaultUnits = validatedSnapshot.settings.calibrationDefaultUnits,
@@ -412,7 +505,7 @@ class BackupRestoreService @Inject constructor(
             // The restored weight must give way to HC's, however recent the last sync.
             healthConnectCapabilityReconciler.requestReconcile("backup_restore", sync = true)
         }
-        if (followUpFailed) BackupRestoreOutcome.FOLLOW_UP_FAILED else BackupRestoreOutcome.RESTORED
+        return if (followUpFailed) BackupRestoreOutcome.FOLLOW_UP_FAILED else BackupRestoreOutcome.RESTORED
     }
 
     private companion object {
@@ -442,7 +535,8 @@ class BackupRestoreService @Inject constructor(
                     readBoundedBytes(
                         inputStream = inputStream,
                         maxBytes = MAX_ENCRYPTED_BACKUP_BYTES,
-                        requiredPrefix = BackupCrypto.MAGIC_BYTES,
+                        acceptsPrefix = BackupCrypto::hasMagic,
+                        prefixLength = BackupCrypto.MAGIC_BYTES.size,
                     )
                 }
                 ?: throw IOException("Unable to open the selected backup file.")
@@ -468,8 +562,8 @@ class BackupRestoreService @Inject constructor(
 /**
  * Reads [inputStream] fully but rejects input larger than [maxBytes] without
  * first buffering the whole stream, so an oversized selection cannot exhaust
- * memory before the size limit applies. Input that doesn't start with
- * [requiredPrefix] is rejected after reading only that many bytes, so a file of
+ * memory before the size limit applies. Input whose first [prefixLength] bytes
+ * [acceptsPrefix] refuses is rejected after reading only those, so a file of
  * another kind isn't buffered at all.
  *
  * Throws [IncompatibleBackupFileException] for input that isn't a backup, and a
@@ -478,19 +572,23 @@ class BackupRestoreService @Inject constructor(
 internal fun readBoundedBytes(
     inputStream: InputStream,
     maxBytes: Long,
-    requiredPrefix: ByteArray = ByteArray(0),
+    acceptsPrefix: (ByteArray) -> Boolean = { true },
+    prefixLength: Int = 0,
 ): ByteArray {
-    val prefix = ByteArray(requiredPrefix.size)
-    var prefixLength = 0
-    while (prefixLength < prefix.size) {
-        val bytesRead = inputStream.read(prefix, prefixLength, prefix.size - prefixLength)
+    val prefix = ByteArray(prefixLength)
+    var prefixRead = 0
+    while (prefixRead < prefix.size) {
+        val bytesRead = inputStream.read(prefix, prefixRead, prefix.size - prefixRead)
         if (bytesRead == -1) break
-        prefixLength += bytesRead
+        prefixRead += bytesRead
     }
-    if (!prefix.contentEquals(requiredPrefix)) {
+    if (!acceptsPrefix(prefix.copyOf(prefixRead))) {
         throw IncompatibleBackupFileException("Selected file is not a backup.")
     }
     val buffer = ByteArrayOutputStream()
+    // The whole prefix and its full size, though the stream may have ended before it: right
+    // only because the one caller's acceptsPrefix (BackupCrypto::hasMagic) refuses a short
+    // prefix above. A caller whose predicate accepts one would get zeros appended here.
     buffer.write(prefix)
     val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
     var total = prefix.size.toLong()

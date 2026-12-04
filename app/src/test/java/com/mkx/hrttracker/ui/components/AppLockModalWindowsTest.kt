@@ -5,6 +5,7 @@ import android.view.WindowManager.LayoutParams
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
 import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
@@ -42,6 +43,8 @@ import com.mkx.hrttracker.ui.navigation.TopLevelPager
 import com.mkx.hrttracker.ui.navigation.topLevelNavigationItems
 import com.mkx.hrttracker.ui.security.AppLockBackHandler
 import com.mkx.hrttracker.ui.security.HiddenUnderAppLock
+import com.mkx.hrttracker.ui.settings.BackupRecoveryKeyPage
+import com.mkx.hrttracker.ui.settings.BackupRestorePasswordPage
 import com.mkx.hrttracker.ui.settings.WeightSheet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -264,28 +267,27 @@ class AppLockModalWindowsTest {
     }
 
     @Test
-    fun backupPasswordDialog_hidesUnderTheLock_andKeepsItsPasswordForUnlock() {
+    fun backupPasswordPage_hidesUnderTheLock_andKeepsItsPasswordForUnlock() {
         var confirmed: String? = null
         composeRule.setContent {
             CompositionLocalProvider(LocalAppLocked provides locked) {
-                BackupPasswordDialog(
-                    title = "Back up data",
-                    message = "Choose a password",
-                    confirmLabel = "Export",
-                    passwordLabel = "Password",
-                    onConfirm = { confirmed = it },
-                    onDismiss = { dismissals++ },
+                BackupRestorePasswordPage(
+                    displayName = "old.hrtbackup",
+                    isInProgress = false,
+                    minimumPasswordLength = 6,
+                    onRestore = { confirmed = it },
+                    onCancel = { dismissals++ },
                 )
             }
         }
         composeRule.onNodeWithText("Password").performTextInput("secret12")
 
         locked = true
-        composeRule.onNodeWithText("Back up data").assertIsNotDisplayed()
+        composeRule.onNodeWithText("Restore backup").assertIsNotDisplayed()
         assertEquals(0, dismissals)
 
         locked = false
-        composeRule.onNodeWithText("Export").performClick()
+        composeRule.onNodeWithText("Restore").performClick()
         assertEquals("secret12", confirmed)
         assertEquals(0, dismissals)
 
@@ -293,7 +295,7 @@ class AppLockModalWindowsTest {
             (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
         }
         composeRule.waitForIdle()
-        assertEquals("Back on the dialog after the unlock didn't dismiss it", 1, dismissals)
+        assertEquals("Back on the page after the unlock didn't close it", 1, dismissals)
     }
 
     @Test
@@ -356,6 +358,23 @@ class AppLockModalWindowsTest {
         }
         val shown = assertWindowHiddenOnlyWhileLocked()
         assertNotEquals("The dialog doesn't dim behind it", 0, shown.flags and FLAG_DIM_BEHIND)
+    }
+
+    // The recovery key's full-screen window isn't a Haze modal: it hides as they do rather than show
+    // the key over the lock screen, still open, and still secure, after the unlock.
+    @Test
+    fun recoveryKeyPage_hidesUnderTheLock_andIsStillOpenOnUnlock() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppLocked provides locked) {
+                BackupRecoveryKeyPage(
+                    recoveryKey = "K7QM3XRT9F2BHW4D",
+                    createdLabel = null,
+                    onDone = { dismissals++ },
+                )
+            }
+        }
+        val shown = assertWindowHiddenOnlyWhileLocked()
+        assertNotEquals("The recovery key's window isn't secure", 0, shown.flags and FLAG_SECURE)
     }
 
     // Before API 30 the IME inset is worked out from the window's visible insets, which ViewRootImpl

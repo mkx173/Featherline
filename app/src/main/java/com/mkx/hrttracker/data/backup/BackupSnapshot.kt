@@ -7,6 +7,14 @@ import com.squareup.moshi.JsonClass
 data class BackupSnapshot(
     val snapshotVersion: Int = CURRENT_BACKUP_SNAPSHOT_VERSION,
     val exportedAtEpochMillis: Long,
+    // Which device made the backup, for the restore sheet once the file is
+    // unlocked: the user-set device name, a random id per install
+    // ([BackupDeviceId]) and the app's versionName (versionCode). Display and
+    // tie-break only, nothing restores from them, so no version bump. Null in
+    // backups from before they were written.
+    val deviceName: String? = null,
+    val deviceId: String? = null,
+    val appVersion: String? = null,
     val app: BackupAppSnapshot,
     val settings: BackupSettingsSnapshot,
     val userProfile: BackupUserProfileSnapshot,
@@ -280,6 +288,8 @@ data class BackupNoteSnapshot(
 // BackupSettingsSnapshot.widgetAppearance. Defaulted top-level lists such as
 // trackedDates and notes are also additive: absent keys default to emptyList()
 // on restore, and older apps ignore the unknown keys.
+// BackupSnapshot.deviceName, deviceId and appVersion are display only, so
+// they never needed one.
 //
 // The 2→3 bump added the CAPSULE preparationType enum value. Older apps
 // coerce unknown preparationType strings to PILL on restore, which would

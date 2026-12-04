@@ -6,10 +6,10 @@ import android.net.Uri
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
+import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.local.BloodTestDao
 import com.mkx.hrttracker.data.local.BloodTestPanelEntity
 import com.mkx.hrttracker.data.local.BloodTestResultEntity
-import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.local.DatabaseKeyUnavailableException
 import com.mkx.hrttracker.data.local.E2CalibrationMetadataEntity
@@ -19,9 +19,9 @@ import com.mkx.hrttracker.data.local.MedicationGroupDao
 import com.mkx.hrttracker.data.local.MedicationLogDao
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.data.local.MedicineDao
-import com.mkx.hrttracker.data.local.PkCalibrationDao
 import com.mkx.hrttracker.data.local.MedicineEntity
 import com.mkx.hrttracker.data.local.NoteEntity
+import com.mkx.hrttracker.data.local.PkCalibrationDao
 import com.mkx.hrttracker.data.local.TrackedDateEntity
 import com.mkx.hrttracker.data.local.UserProfileDao
 import com.mkx.hrttracker.data.repository.BloodTestRepository
@@ -76,6 +76,13 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.SequenceInputStream
+import java.time.Instant
+import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -87,6 +94,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -96,13 +104,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.ByteArrayInputStream
-import java.io.IOException
-import java.io.InputStream
-import java.io.SequenceInputStream
-import java.time.Instant
-import java.util.Locale
-import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackupRestoreServiceTest {
@@ -442,7 +443,8 @@ class BackupRestoreServiceTest {
                 setFirstDayOfWeekOption(FirstDayOfWeekOption.SUNDAY)
                 setHideMedicationDetails(true)
                 consumeNextGroupNameIndex()
-                setOnboardingCompleted(true)
+                // Made before onboarding finished.
+                setOnboardingCompleted(false)
                 setPkCalibrationIntroSeen(true)
                 acknowledgeTimeZone("Asia/Tokyo")
                 setStockNudgeEnabled(true)
@@ -456,20 +458,24 @@ class BackupRestoreServiceTest {
                 setAppLockGracePeriodOption(AppLockGracePeriodOption.THIRTY_MINUTES)
             }
             val device = deviceSettingsRepository("device").apply {
+                setOnboardingCompleted(true)
                 setScreenLockProtectionEnabled(true)
                 setHideScreenContentEnabled(true)
                 setAppLockGracePeriodOption(AppLockGracePeriodOption.IMMEDIATELY)
             }
 
-            val encryptedBytes = backupExportServiceFor(
-                medicines = emptyList(),
-                medicationLogs = emptyList(),
-                exportSettingsRepository = source,
-            ).buildEncryptedBackupBytes(password = "password")
+            val encryptedBytes = backupCrypto.encryptSnapshotJson(
+                json = backupExportServiceFor(
+                    medicines = emptyList(),
+                    medicationLogs = emptyList(),
+                    exportSettingsRepository = source,
+                ).buildBackupSnapshotJson(),
+                password = "password".toCharArray(),
+            )
             restoreServiceFor(device).restoreBackupBytes(encryptedBytes, password = "password")
 
             assertEquals(
-                "The restore should bring every setting but the lock's three, which stay the device's",
+                "The restore should bring every setting but the lock's three and onboarding, which stay the device's",
                 source.getCurrentSettings().copy(
                     screenLockProtectionEnabled = true,
                     hideScreenContentEnabled = true,
@@ -477,7 +483,7 @@ class BackupRestoreServiceTest {
                 ),
                 device.getCurrentSettings(),
             )
-            assertEquals(true, device.onboardingCompleted.first())
+            assertEquals("Onboarding isn't shown again by a backup made before it finished", true, device.onboardingCompleted.first())
             assertEquals(true, device.pkCalibrationIntroSeen.first())
             assertEquals(false, device.stockNudgeEnabledFlow.first())
             assertEquals(true, device.stockNudgeUserEnabledFlow.first())
@@ -501,6 +507,28 @@ class BackupRestoreServiceTest {
             "rejected as incompatible, not ${result.exceptionOrNull()}",
             result.exceptionOrNull() is IncompatibleBackupFileException,
         )
+    }
+
+    @Test
+    fun loadEncryptedBackupBytes_takesEitherMagic() = runTest {
+        // FLNBKUP from this version, HRTBKP1 from v1.4.2 and earlier v4 builds; the name isn't read.
+        listOf("FLNBKUP", "HRTBKP1").forEach { magic ->
+            val fileUri: Uri = mockk(relaxed = true)
+            val bytes = magic.toByteArray() + byteArrayOf(4, 0, 1)
+            every { contentResolver.openInputStream(fileUri) } returns ByteArrayInputStream(bytes)
+
+            assertArrayEquals(bytes, service.loadEncryptedBackupBytes(fileUri))
+        }
+    }
+
+    @Test
+    fun documentDisplayName_isNullWhenTheProviderFailsToGiveOne() = runTest {
+        // A provider that serves the file but not this query: the restore goes on without a name.
+        val fileUri: Uri = mockk(relaxed = true)
+        every { contentResolver.query(fileUri, any(), any(), any(), any()) } throws
+            UnsupportedOperationException("query")
+
+        assertNull(service.documentDisplayName(fileUri))
     }
 
     @Test
@@ -593,7 +621,7 @@ class BackupRestoreServiceTest {
 
     // B7: a newer snapshot inside a known container, and a newer container at the picker.
     @Test
-    fun aBackupFromANewerVersionIsRefused_andSaysUnableToRestore() = runTest {
+    fun aBackupFromANewerVersionIsRefused_andSaysToUpdateTheApp() = runTest {
         val newerSnapshot = backupCrypto.encryptSnapshotJson(
             json = BackupSnapshotJsonCodec.encode(
                 emptySnapshot().copy(snapshotVersion = CURRENT_BACKUP_SNAPSHOT_VERSION + 1),
@@ -601,7 +629,7 @@ class BackupRestoreServiceTest {
             password = "password".toCharArray(),
         )
         val newerContainer = emptySnapshotBytes().also {
-            it[BackupCrypto.MAGIC_BYTES.size] = (BackupCrypto.CURRENT_BACKUP_CONTAINER_VERSION + 1).toByte()
+            it[BackupCrypto.MAGIC_BYTES.size] = (BackupCrypto.KEY_BACKUP_CONTAINER_VERSION + 1).toByte()
         }
 
         val restored = runCatching { service.restoreBackupBytes(newerSnapshot, "password") }
@@ -611,8 +639,8 @@ class BackupRestoreServiceTest {
         // said plainly: unable to restore.
         assertTrue(restored.exceptionOrNull() is NewerBackupVersionException)
         assertTrue(picked.exceptionOrNull() is NewerBackupVersionException)
-        assertEquals(R.string.settings_backup_restore_unable, messageFor(restored))
-        assertEquals(R.string.settings_backup_restore_unable, messageFor(picked))
+        assertEquals(R.string.settings_backup_restore_newer_version, messageFor(restored))
+        assertEquals(R.string.settings_backup_restore_newer_version, messageFor(picked))
         coVerify(exactly = 0) { databaseHolder.runTransaction(any()) }
     }
 
@@ -627,8 +655,20 @@ class BackupRestoreServiceTest {
             val picked = runCatching { service.validateBackupBytes(bytes) }
 
             assertTrue("id at +$offset", picked.exceptionOrNull() is NewerBackupVersionException)
-            assertEquals("id at +$offset", R.string.settings_backup_restore_unable, messageFor(picked))
+            assertEquals("id at +$offset", R.string.settings_backup_restore_newer_version, messageFor(picked))
         }
+    }
+
+    @Test
+    fun aBackupWhoseHeaderDoesNotHoldTogetherIsDamaged_aFileThatIsNoBackupIsIncompatible() = runTest {
+        val truncated = emptySnapshotBytes().copyOf(BackupCrypto.MAGIC_BYTES.size + 4)
+
+        val damaged = runCatching { service.validateBackupBytes(truncated) }
+        val other = runCatching { service.validateBackupBytes("not a backup at all".encodeToByteArray()) }
+
+        assertTrue(damaged.exceptionOrNull() is DamagedBackupFileException)
+        assertEquals(R.string.settings_backup_restore_damaged, messageFor(damaged))
+        assertTrue(other.exceptionOrNull() is IncompatibleBackupFileException)
     }
 
     private fun messageFor(result: Result<*>): Int =
@@ -918,6 +958,149 @@ class BackupRestoreServiceTest {
         coVerify(exactly = 0) { pkCalibrationDao.insertMetadata(any()) }
     }
 
+    @Test
+    fun restoreBackupBytes_withTheMasterKey_restoresAV4File() = runTest {
+        val mk = ByteArray(32) { 5 }
+        val encrypted = backupCrypto.encryptWithKey(
+            plaintext = BackupSnapshotJsonCodec.encode(emptySnapshot()).toByteArray(),
+            key = mk,
+            keyringJson = "{}",
+        )
+
+        service.restoreBackupBytes(encryptedBytes = encrypted, mk = mk)
+
+        coVerify(exactly = 1) { userProfileDao.upsertProfile(any()) }
+        coVerify(exactly = 1) {
+            reminderCapabilityReconciler.reconcile("backup_restore", forceReschedule = true, repostShown = true)
+        }
+    }
+
+    @Test
+    fun restoreBackupBytes_v4WithACorruptedPayload_isDamagedAndWritesNothing() = runTest {
+        val mk = ByteArray(32) { 5 }
+        val encrypted = backupCrypto.encryptWithKey(
+            plaintext = BackupSnapshotJsonCodec.encode(emptySnapshot()).toByteArray(),
+            key = mk,
+            keyringJson = "{}",
+        )
+        encrypted[encrypted.size - 1] = (encrypted[encrypted.size - 1].toInt() xor 1).toByte()
+
+        try {
+            service.restoreBackupBytes(encryptedBytes = encrypted, mk = mk)
+            fail("Expected DamagedBackupFileException")
+        } catch (_: DamagedBackupFileException) {
+        }
+
+        coVerify(exactly = 0) { databaseHolder.runTransaction(any()) }
+    }
+
+    @Test
+    fun peekBackupDetails_readsTheDeviceAndTimeAndWritesNothing() = runTest {
+        val mk = ByteArray(32) { 5 }
+        val snapshot = emptySnapshot().copy(deviceName = "Pixel 10 Pro XL", deviceId = "a1b2c3d4", appVersion = "1.4.2 (900)")
+        val encrypted = backupCrypto.encryptWithKey(
+            plaintext = BackupSnapshotJsonCodec.encode(snapshot).toByteArray(),
+            key = mk,
+            keyringJson = "{}",
+        )
+
+        assertEquals(
+            BackupDetails(exportedAtEpochMillis = 1_777_777_777_000L, deviceName = "Pixel 10 Pro XL", deviceId = "a1b2c3d4"),
+            service.peekBackupDetails(encryptedBytes = encrypted, mk = mk),
+        )
+        coVerify(exactly = 0) { databaseHolder.runTransaction(any()) }
+    }
+
+    // A v8 backup from before 1.7b: no device fields. It says nothing on the
+    // sheet (the file name shows) and still restores.
+    @Test
+    fun aV8FileWithoutDeviceFields_peeksNoDetails_andStillRestores() = runTest {
+        val mk = ByteArray(32) { 5 }
+        val json = """
+            {
+              "snapshotVersion": 8,
+              "exportedAtEpochMillis": 1777777777000,
+              "app": { "packageName": "com.mkx.hrttracker" },
+              "settings": {
+                "darkModeOption": "FOLLOW_SYSTEM",
+                "adaptiveColorEnabled": true,
+                "remindersEnabled": false,
+                "appLockGracePeriodOption": "ONE_MINUTE",
+                "hideScreenContentEnabled": false,
+                "onboardingCompleted": true,
+                "appLanguageOption": "ENGLISH",
+                "calibrationDefaultUnits": {}
+              },
+              "userProfile": { "weightKg": null, "weightOriginalValue": null, "weightOriginalUnit": "KILOGRAMS" },
+              "medicines": [],
+              "medicationGroups": [],
+              "medicationLogs": [],
+              "customBloodAnalytes": [],
+              "bloodTestPanels": []
+            }
+        """.trimIndent()
+        val encrypted = backupCrypto.encryptWithKey(plaintext = json.toByteArray(), key = mk, keyringJson = "{}")
+
+        assertNull(service.peekBackupDetails(encryptedBytes = encrypted, mk = mk))
+        service.restoreBackupBytes(encryptedBytes = encrypted, mk = mk)
+
+        coVerify(exactly = 1) { userProfileDao.upsertProfile(any()) }
+    }
+
+    @Test
+    fun peekBackupDetails_onATruncatedPayload_isDamagedAndWritesNothing() = runTest {
+        val mk = ByteArray(32) { 5 }
+        val encrypted = backupCrypto.encryptWithKey(
+            plaintext = BackupSnapshotJsonCodec.encode(emptySnapshot().copy(deviceName = "Pixel")).toByteArray(),
+            key = mk,
+            keyringJson = "{}",
+        )
+        val truncated = encrypted.copyOf(encrypted.size - 8)
+
+        try {
+            service.peekBackupDetails(encryptedBytes = truncated, mk = mk)
+            fail("Expected DamagedBackupFileException")
+        } catch (_: DamagedBackupFileException) {
+        }
+
+        coVerify(exactly = 0) { databaseHolder.runTransaction(any()) }
+    }
+
+    @Test
+    fun restoreBackupBytes_v4WithAPassword_isIncompatible() = runTest {
+        val encrypted = backupCrypto.encryptWithKey(
+            plaintext = BackupSnapshotJsonCodec.encode(emptySnapshot()).toByteArray(),
+            key = ByteArray(32),
+            keyringJson = "{}",
+        )
+
+        // IllegalArgumentException is what the restore toast maps to incompatible.
+        try {
+            service.restoreBackupBytes(encryptedBytes = encrypted, password = "password")
+            fail("Expected IllegalArgumentException")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
+    @Test
+    fun peekRestoreKeyring_isNullForV3_verbatimForV4_andIncompatibleWithoutAKeyring() = runTest {
+        val json = BackupSnapshotJsonCodec.encode(emptySnapshot())
+        val keyringJson = """{"version":1, "extra":true}"""
+
+        assertNull(
+            service.peekRestoreKeyring(backupCrypto.encryptSnapshotJson(json, "password".toCharArray()))
+        )
+        assertEquals(
+            keyringJson,
+            service.peekRestoreKeyring(backupCrypto.encryptWithKey(json.toByteArray(), ByteArray(32), keyringJson)),
+        )
+        try {
+            service.peekRestoreKeyring(backupCrypto.encryptWithKey(json.toByteArray(), ByteArray(32), null))
+            fail("Expected IncompatibleBackupFileException")
+        } catch (_: IncompatibleBackupFileException) {
+        }
+    }
+
     private fun calibrationMetadataPanel(
         panelUuid: String,
         resultUuid: String,
@@ -1055,9 +1238,9 @@ class BackupRestoreServiceTest {
         )
         val logsSlot = slot<List<MedicationLogEntryEntity>>()
 
-        val encryptedBytes = exportService.buildEncryptedBackupBytes(
-            password = "password",
-            exportedAt = Instant.parse("2026-04-26T03:04:05Z"),
+        val encryptedBytes = backupCrypto.encryptSnapshotJson(
+            json = exportService.buildBackupSnapshotJson(Instant.parse("2026-04-26T03:04:05Z")),
+            password = "password".toCharArray(),
         )
         service.restoreBackupBytes(encryptedBytes = encryptedBytes, password = "password")
 
@@ -1805,7 +1988,6 @@ class BackupRestoreServiceTest {
                 remindersEnabled = any(),
                 showArchivedGroupRecords = any(),
                 hideReferenceRanges = any(),
-                onboardingCompleted = any(),
                 appLanguageOption = any(),
                 calibrationDefaultUnits = any(),
                 homeE2DisplayUnit = any(),
@@ -1845,7 +2027,6 @@ class BackupRestoreServiceTest {
                 remindersEnabled = any(),
                 showArchivedGroupRecords = any(),
                 hideReferenceRanges = any(),
-                onboardingCompleted = any(),
                 appLanguageOption = any(),
                 calibrationDefaultUnits = any(),
                 homeE2DisplayUnit = any(),
@@ -1885,7 +2066,6 @@ class BackupRestoreServiceTest {
                 remindersEnabled = any(),
                 showArchivedGroupRecords = any(),
                 hideReferenceRanges = any(),
-                onboardingCompleted = any(),
                 appLanguageOption = any(),
                 calibrationDefaultUnits = any(),
                 homeE2DisplayUnit = any(),
@@ -1927,7 +2107,6 @@ class BackupRestoreServiceTest {
                 remindersEnabled = any(),
                 showArchivedGroupRecords = any(),
                 hideReferenceRanges = any(),
-                onboardingCompleted = any(),
                 appLanguageOption = any(),
                 calibrationDefaultUnits = any(),
                 homeE2DisplayUnit = any(),
@@ -1966,7 +2145,6 @@ class BackupRestoreServiceTest {
                 remindersEnabled = any(),
                 showArchivedGroupRecords = any(),
                 hideReferenceRanges = any(),
-                onboardingCompleted = any(),
                 appLanguageOption = any(),
                 calibrationDefaultUnits = any(),
                 homeE2DisplayUnit = any(),
@@ -2053,7 +2231,7 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(),
-                any(), any(), any(),
+                any(), any(),
                 capture(layoutSlot),
             )
         }
@@ -2086,7 +2264,7 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(),
-                any(), any(), any(),
+                any(), any(),
                 capture(layoutSlot),
             )
         }
@@ -2115,7 +2293,7 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(),
-                any(), any(), any(),
+                any(), any(),
                 capture(layoutSlot),
             )
         }
@@ -2215,6 +2393,7 @@ class BackupRestoreServiceTest {
             widgetAppearanceRepository = exportWidgetAppearanceRepository,
             journalRepository = exportJournalRepository,
             backupCrypto = backupCrypto,
+            keyringCrypto = KeyringCrypto(backupCrypto),
         )
     }
 
