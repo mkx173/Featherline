@@ -181,13 +181,19 @@ fun BackupSettingsScreen(
     val slowIo = uiState.slowIo
     var shownSlowIo by remember { mutableStateOf(slowIo) }
     if (slowIo != null) shownSlowIo = slowIo
-    // Closed by the user: gone at once, not held for its moment.
+    // Closed by the user: gone once it has slid away, not held for its moment. Cancelled at
+    // the tap, the work ends at once, so it is kept meanwhile ([isSlowIoSheetClosing]).
     var isSlowIoSheetClosed by remember { mutableStateOf(false) }
+    var isSlowIoSheetClosing by remember { mutableStateOf(false) }
     LaunchedEffect(slowIo != null) {
-        if (slowIo != null) isSlowIoSheetClosed = false
+        if (slowIo != null) {
+            isSlowIoSheetClosed = false
+            isSlowIoSheetClosing = false
+        }
     }
-    val isSlowIoSheetShown = !isSlowIoSheetClosed &&
-            rememberShownAtLeast(rememberShownAfter(slowIo != null, SLOW_IO_SHEET_DELAY_MILLIS))
+    val isSlowIoSheetShown = !isSlowIoSheetClosed && (
+        isSlowIoSheetClosing || rememberShownAtLeast(rememberShownAfter(slowIo != null, SLOW_IO_SHEET_DELAY_MILLIS))
+    )
     // Work that runs with no window over the page: a backup being prepared or written, a picked
     // file being read, a restore under its confirm sheet, the key kept after one. Back, the top
     // bar's arrow and deep links wait for it, as they do under the flow's full-screen pages,
@@ -201,8 +207,17 @@ fun BackupSettingsScreen(
         shownSlowIo?.let { shown ->
             BackupSlowIoSheet(
                 slowIo = shown,
-                onCancel = viewModel::cancelSlowIo,
-                onClosed = { isSlowIoSheetClosed = true },
+                onCancel = {
+                    isSlowIoSheetClosing = true
+                    viewModel.cancelSlowIo()
+                },
+                onClosed = {
+                    // Not a newer read's sheet: its start cleared the flag.
+                    if (isSlowIoSheetClosing) {
+                        isSlowIoSheetClosing = false
+                        isSlowIoSheetClosed = true
+                    }
+                },
             )
         }
     }
