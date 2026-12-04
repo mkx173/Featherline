@@ -199,10 +199,8 @@ fun BackupSettingsScreen(
         shownSlowIo?.let { shown ->
             BackupSlowIoSheet(
                 slowIo = shown,
-                onCancel = {
-                    isSlowIoSheetClosed = true
-                    viewModel.cancelSlowIo()
-                },
+                onCancel = viewModel::cancelSlowIo,
+                onClosed = { isSlowIoSheetClosed = true },
             )
         }
     }

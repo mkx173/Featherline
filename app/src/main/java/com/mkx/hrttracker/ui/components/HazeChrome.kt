@@ -35,6 +35,7 @@ import androidx.compose.material3.DatePickerColors
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TimePickerDialogDefaults
@@ -712,6 +713,8 @@ fun HazeModalBottomSheet(
     sheetState: SheetState,
     modifier: Modifier = Modifier,
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    // The sheet's window, FLAG_SECURE included; by default it inherits its host's.
+    properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // Previews never resume, and a modal window wouldn't render in one anyway:
@@ -766,6 +769,7 @@ fun HazeModalBottomSheet(
             contentColor = MaterialTheme.colorScheme.onSurface,
             dragHandle = null,
             contentWindowInsets = { hazeBottomSheetContentWindowInsets() },
+            properties = properties,
         ) {
             val sheetWindowBackOwner = LocalView.current.findViewTreeNavigationEventDispatcherOwner()
             SideEffect { windowBackOwner = sheetWindowBackOwner }

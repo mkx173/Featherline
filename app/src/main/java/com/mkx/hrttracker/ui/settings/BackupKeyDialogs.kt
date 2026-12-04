@@ -59,6 +59,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +73,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -166,6 +168,9 @@ import com.mkx.hrttracker.data.backup.RecoveryKey
 import com.mkx.hrttracker.data.backup.SecurityKeyStatus
 import com.mkx.hrttracker.ui.components.BackupPasswordValidationError
 import com.mkx.hrttracker.ui.components.HazeModalBottomSheet
+import com.mkx.hrttracker.ui.components.LocalChromeHazeState
+import com.mkx.hrttracker.ui.components.hazeSourceArea
+import com.mkx.hrttracker.ui.components.rememberChromeHazeState
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.HrtSectionHeader
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
@@ -1584,8 +1589,12 @@ private fun BackupSecureWindow(
             }
         }
         EscapeAsBackEffect(onBack)
-        page(Modifier.hiddenUnderAppLock())
-        overlay()
+        // Its own haze source: a sheet opened as [overlay] blurs this page, not the one under the window.
+        val hazeState = rememberChromeHazeState()
+        CompositionLocalProvider(LocalChromeHazeState provides hazeState) {
+            page(Modifier.hiddenUnderAppLock().hazeSourceArea(hazeState))
+            overlay()
+        }
     }
 }
 
@@ -2424,6 +2433,9 @@ private fun recoveryKeyClip(text: String): ClipData =
         }
     }
 
+@OptIn(ExperimentalMaterial3Api::class)
+private val SecureSheetProperties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn)
+
 private val SecureFullScreenDialogProperties = DialogProperties(
     securePolicy = SecureFlagPolicy.SecureOn,
     usePlatformDefaultWidth = false,
@@ -2789,7 +2801,9 @@ internal fun BackupSecurityKeySheet(
     if (status != null) lastStatus[0] = status
     @Suppress("NAME_SHADOWING")
     val status = status ?: lastStatus[0]
-    BackupSheet(sheetState = sheetState, onDismiss = { if (!locked) onCancel() }) {
+    // A secure window wherever it opens: over the setup's and Unlock's windows it is one
+    // already, over the Passkeys page it would take the activity's flag, off by default.
+    BackupSheet(sheetState = sheetState, onDismiss = { if (!locked) onCancel() }, properties = SecureSheetProperties) {
         // Not saveable: a PIN never goes into the saved-state bundle.
         // Cleared each time the PIN step comes back (a wrong PIN).
         var pin by remember(prompt.needsPin) { mutableStateOf("") }
@@ -2883,11 +2897,12 @@ private fun SecurityKeyStatusBlock(status: SecurityKeyStatus?) {
 /**
  * A picked folder or file that is slow to read or write, as one on a cloud provider can
  * be: what the app is doing, and Cancel. Back, a tap outside and a drag cancel too. The
- * page shows it only once the work has run for [SLOW_IO_SHEET_DELAY_MILLIS].
+ * page shows it only once the work has run for [SLOW_IO_SHEET_DELAY_MILLIS]. [onCancel]
+ * gives the work up, [onClosed] says the sheet has gone.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit) {
+internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit, onClosed: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val (iconRes, lineRes) = when (slowIo) {
@@ -2895,7 +2910,10 @@ internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit) {
         BackupSlowIo.OPENING_BACKUP -> R.drawable.ic_settings_backup_restore to R.string.settings_backup_opening
         BackupSlowIo.READING_IMPORT -> R.drawable.ic_file_download to R.string.external_import_reading
     }
-    BackupSheet(sheetState = sheetState, onDismiss = onCancel) {
+    // ponytail: Back, a tap outside and a drag still give the work up once the sheet has
+    // slid away. confirmValueChange would come sooner, but a drag calls it halfway down too,
+    // and one pulled back up would have cancelled.
+    BackupSheet(sheetState = sheetState, onDismiss = { onCancel(); onClosed() }) {
         BackupSheetState(
             icon = ImageVector.vectorResource(iconRes),
             line = stringResource(lineRes),
@@ -2904,8 +2922,12 @@ internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit) {
         BackupSheetButtons {
             BackupButton(
                 text = stringResource(R.string.cancel),
-                // Slides away as Back and a scrim tap do, then cancels.
-                onClick = { hideBottomSheet(scope, sheetState, onCancel) },
+                // Given up at the tap, then the sheet slides away: a save or read that ends
+                // during the slide must not win over the Cancel.
+                onClick = {
+                    onCancel()
+                    hideBottomSheet(scope, sheetState, onClosed)
+                },
                 tonal = true,
                 modifier = Modifier.weight(1f),
             )
@@ -3027,6 +3049,7 @@ private fun BackupSheetButtons(content: @Composable RowScope.() -> Unit) {
 private fun BackupSheet(
     sheetState: androidx.compose.material3.SheetState,
     onDismiss: () -> Unit,
+    properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val navigationBarBottomPadding = with(LocalDensity.current) {
@@ -3036,6 +3059,7 @@ private fun BackupSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         modifier = Modifier.consumeWindowInsets(WindowInsets.navigationBars),
+        properties = properties,
     ) {
         EscapeAsBackEffect(onDismiss)
         Column(
