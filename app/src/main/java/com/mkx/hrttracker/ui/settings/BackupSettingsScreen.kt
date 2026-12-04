@@ -1015,40 +1015,38 @@ private fun AutoBackupSection(
                 },
             )
         }
-        if (rows.isOn) {
-            item {
-                BackupActionRow(
-                    title = stringResource(R.string.settings_backup_auto_now),
-                    supportingText = rows.statusLine,
-                    supportingTextColor = MaterialTheme.colorScheme.error.takeIf { rows.isStatusError },
-                    accent = !hasNoKey,
-                    isBlocked = isBlocked,
-                    isUnavailable = hasNoKey,
-                    onClick = onBackUpNowClick,
-                    leadingContent = { tint -> BackUpNowIcon(rows.isRunning, rows.isDone, tint) },
-                )
-            }
-            item {
-                BackupActionRow(
-                    title = stringResource(R.string.settings_backup_auto_list),
-                    supportingText = rows.countLabel,
-                    painter = painterResource(R.drawable.ic_history),
-                    accent = true,
-                    isBlocked = isBlocked,
-                    onClick = onBackupsClick,
-                )
-            }
-            if (rows.showBackgroundRow) {
-                item {
-                    BackupActionRow(
-                        title = stringResource(R.string.settings_backup_auto_background),
-                        supportingText = stringResource(R.string.settings_backup_auto_background_detail),
-                        painter = painterResource(R.drawable.ic_smartphone),
-                        isBlocked = isBlocked,
-                        onClick = onBackgroundActivityClick,
-                    )
-                }
-            }
+        // On opens these rows below the switch and off folds them away, so the sections
+        // under them slide instead of jumping.
+        animatedItem(visible = rows.isOn) {
+            BackupActionRow(
+                title = stringResource(R.string.settings_backup_auto_now),
+                supportingText = rows.statusLine,
+                supportingTextColor = MaterialTheme.colorScheme.error.takeIf { rows.isStatusError },
+                accent = !hasNoKey,
+                isBlocked = isBlocked,
+                isUnavailable = hasNoKey,
+                onClick = onBackUpNowClick,
+                leadingContent = { tint -> BackUpNowIcon(rows.isRunning, rows.isDone, tint) },
+            )
+        }
+        animatedItem(visible = rows.isOn) {
+            BackupActionRow(
+                title = stringResource(R.string.settings_backup_auto_list),
+                supportingText = rows.countLabel,
+                painter = painterResource(R.drawable.ic_history),
+                accent = true,
+                isBlocked = isBlocked,
+                onClick = onBackupsClick,
+            )
+        }
+        animatedItem(visible = rows.isOn && rows.showBackgroundRow) {
+            BackupActionRow(
+                title = stringResource(R.string.settings_backup_auto_background),
+                supportingText = stringResource(R.string.settings_backup_auto_background_detail),
+                painter = painterResource(R.drawable.ic_smartphone),
+                isBlocked = isBlocked,
+                onClick = onBackgroundActivityClick,
+            )
         }
     }
 }
