@@ -2046,7 +2046,8 @@ private fun RecoveryKeyCopyButton(recoveryKey: String) {
         checked = copied,
         onClick = {
             if (!copied) {
-                clipboard?.setPrimaryClip(recoveryKeyClip(RecoveryKey.format(recoveryKey)))
+                // The bare 16 symbols, as the password manager gets them: grouped only on screen.
+                clipboard?.setPrimaryClip(recoveryKeyClip(recoveryKey))
                 copied = true
             }
         },
@@ -2400,7 +2401,10 @@ internal fun RecoveryKeyField(
 private const val RECOVERY_KEY_PLACEHOLDER = "XXXX-XXXX-XXXX-XXXX"
 private const val RECOVERY_KEY_GROUP_LENGTH = 4
 
-/** Folds only what was typed or pasted to key symbols, so the cursor stays where it was. */
+/**
+ * Folds only what was typed or pasted to key symbols, so the cursor stays where it was, and
+ * keeps the first [RecoveryKey.SYMBOL_COUNT]: a symbol typed into a full key pushes its last one out.
+ */
 internal val RecoveryKeyInputTransformation = InputTransformation {
     // From the last change, so each replacement leaves the earlier ranges where they were.
     for (index in changes.changeCount - 1 downTo 0) {
@@ -2409,6 +2413,7 @@ internal val RecoveryKeyInputTransformation = InputTransformation {
         val symbols = RecoveryKey.fieldSymbols(typed)
         if (symbols != typed) replace(range.min, range.max, symbols)
     }
+    if (length > RecoveryKey.SYMBOL_COUNT) replace(RecoveryKey.SYMBOL_COUNT, length, "")
 }
 
 /** Shows `XXXX-XXXX-XXXX-XXXX` while the text stays the bare symbols. */

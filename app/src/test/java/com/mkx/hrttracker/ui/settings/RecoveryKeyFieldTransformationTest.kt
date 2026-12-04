@@ -28,6 +28,27 @@ class RecoveryKeyFieldTransformationTest {
         assertEquals(TextRange(3), state.selection)
     }
 
+    @Test
+    fun input_keepsTheFirst16_aSymbolTypedIntoAFullKeyPushesTheLastOut() {
+        val state = TextFieldState("K7QM3XRT9F2BHW4D", TextRange(4))
+        state.edit {
+            insert(4, "z")
+            selection = TextRange(5)
+            with(RecoveryKeyInputTransformation) { transformInput() }
+        }
+        assertEquals("K7QMZ3XRT9F2BHW4", state.text.toString())
+        assertEquals(TextRange(5), state.selection)
+
+        // At the end, nothing goes in.
+        state.edit {
+            insert(16, "X")
+            selection = TextRange(17)
+            with(RecoveryKeyInputTransformation) { transformInput() }
+        }
+        assertEquals("K7QMZ3XRT9F2BHW4", state.text.toString())
+        assertEquals(TextRange(16), state.selection)
+    }
+
     private fun shown(text: String): String {
         val state = TextFieldState(text)
         state.edit { with(RecoveryKeyOutputTransformation) { transformOutput() } }

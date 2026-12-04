@@ -66,11 +66,14 @@ class RecoveryKeyPasswordManager @Inject constructor(
         unavailable = false
     }
 
-    /** Saves [formattedKey] as the password of its key's own entry, named with [keyId] ([RecoveryKey.entryName]). */
-    suspend fun save(activity: Activity, formattedKey: String, keyId: String?) {
+    /**
+     * Saves [recoveryKey], its bare 16 symbols, as the password of its key's own entry, named
+     * with [keyId] ([RecoveryKey.entryName]). An entry saved with dashes before still reads.
+     */
+    suspend fun save(activity: Activity, recoveryKey: String, keyId: String?) {
         try {
             CredentialManager.create(activity)
-                .createCredential(activity, CreatePasswordRequest(id = RecoveryKey.entryName(APP_NAME, keyId), password = formattedKey))
+                .createCredential(activity, CreatePasswordRequest(id = RecoveryKey.entryName(APP_NAME, keyId), password = recoveryKey))
         } catch (error: CreateCredentialException) {
             diagnosticsLogger.warning(TAG, "saved_key_save_failed type=${error.type}")
             throw when (error) {

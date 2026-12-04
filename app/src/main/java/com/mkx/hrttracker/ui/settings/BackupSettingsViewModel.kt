@@ -534,7 +534,7 @@ class BackupSettingsViewModel @Inject constructor(
         isPasswordManagerInProgress = true
         viewModelScope.launch {
             try {
-                recoveryKeyPasswordManager.save(activity, RecoveryKey.format(setup.recoveryKey), RecoveryKey.id(setup.recoverySlotId))
+                recoveryKeyPasswordManager.save(activity, setup.recoveryKey, RecoveryKey.id(setup.recoverySlotId))
             } catch (error: CancellationException) {
                 endSetupChoice()
                 throw error
@@ -777,7 +777,7 @@ class BackupSettingsViewModel @Inject constructor(
         encryptionKey.update { it.copy(shownRecoveryKeySaveErrorRes = null) }
         viewModelScope.launch {
             try {
-                recoveryKeyPasswordManager.save(activity, RecoveryKey.format(recoveryKey), installedRecoveryKeyId())
+                recoveryKeyPasswordManager.save(activity, recoveryKey, installedRecoveryKeyId())
                 // Saved on the page that asked only: it may have closed under the sheet.
                 encryptionKey.update {
                     if (it.shownRecoveryKey == recoveryKey) it.copy(isShownRecoveryKeySaved = true) else it
@@ -1379,7 +1379,7 @@ class BackupSettingsViewModel @Inject constructor(
             try {
                 // From the store: the new key is installed, and nothing else holds it now.
                 val recoveryKey = checkNotNull(backupKeyStore.recoveryKey()) { "No recovery key." }
-                recoveryKeyPasswordManager.save(activity, RecoveryKey.format(recoveryKey), installedRecoveryKeyId())
+                recoveryKeyPasswordManager.save(activity, recoveryKey, installedRecoveryKeyId())
                 updateNewKeyActive { it.copy(keepingId = null, isPasswordManagerSaved = true) }
             } catch (error: CancellationException) {
                 updateNewKeyActive { it.copy(keepingId = null) }

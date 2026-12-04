@@ -721,7 +721,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
 
         // The key as the page showed it, under the one entry.
-        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, RecoveryKey.format(setup.recoveryKey), any()) }
+        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, setup.recoveryKey, any()) }
         val (installedMk, recoveryKey, keyringJson) = installs.single()
         assertArrayEquals(mk, installedMk)
         assertEquals(setup.recoveryKey, recoveryKey)
@@ -1548,7 +1548,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         viewModel.saveRecoveryKeyToPasswordManager(activity)
         advanceUntilIdle()
-        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, RecoveryKey.format(fileRecoveryKey), any()) }
+        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, fileRecoveryKey, any()) }
         assertTrue(viewModel.uiState.value.encryptionKey.isShownRecoveryKeySaved)
 
         viewModel.dismissShownRecoveryKey()
@@ -2551,7 +2551,7 @@ class BackupSettingsViewModelTest {
         confirmAndChoosePasswordManager(viewModel)
         viewModel.uiState.first { it.encryptionKey.newKeyActive != null }
         // The new key in the password manager's one entry; no Setup done for Replace.
-        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, RecoveryKey.format(setup.recoveryKey), any()) }
+        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, setup.recoveryKey, any()) }
         assertNull(viewModel.uiState.value.encryptionKey.setupDone)
 
         coVerify(exactly = 1) { backupKeyStore.install(any(), setup.recoveryKey, any()) }
@@ -2644,7 +2644,7 @@ class BackupSettingsViewModelTest {
         page = checkNotNull(viewModel.uiState.value.encryptionKey.newKeyActive)
         assertTrue(page.isPasswordManagerSaved)
         assertNull(page.keepingId)
-        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, RecoveryKey.format(setup.recoveryKey), any()) }
+        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, setup.recoveryKey, any()) }
 
         // Nothing to remove: Done leaves at once.
         viewModel.leaveNewKeyActive()

@@ -105,8 +105,9 @@ class RecoveryKeyTest {
     }
 
     @Test
-    fun field_symbols_reads_only_the_start_of_a_long_paste() {
+    fun field_symbols_reads_only_the_start_of_a_long_paste_and_keeps_16() {
         assertEquals("K7QM3XRT9F2BHW4D", RecoveryKey.fieldSymbols(" k7qm-3xrt-9f2b-hw4d\n"))
-        assertEquals(64, RecoveryKey.fieldSymbols("A".repeat(1_000_000)).length)
+        assertEquals("K7QM3XRT9F2BHW4D", RecoveryKey.fieldSymbols("k7qm-3xrt-9f2b-hw4d-x"))
+        assertEquals(16, RecoveryKey.fieldSymbols("A".repeat(1_000_000)).length)
     }
 }

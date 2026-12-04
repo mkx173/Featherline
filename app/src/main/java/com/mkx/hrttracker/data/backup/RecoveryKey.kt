@@ -9,7 +9,7 @@ import java.text.Normalizer
 object RecoveryKey {
     private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
     private const val KEY_LENGTH_BYTES = 10
-    private const val SYMBOL_COUNT = 16
+    const val SYMBOL_COUNT = 16
     private const val GROUP_LENGTH = 4
     private const val MAX_FIELD_INPUT_LENGTH = 64
     private const val ID_LENGTH = 6
@@ -59,10 +59,11 @@ object RecoveryKey {
         return symbols.takeIf { it.length == SYMBOL_COUNT && it.all { symbol -> symbol in ALPHABET } }
     }
 
-    // What the recovery key field holds for [input]: the [symbols] of its
-    // start. A key with its dashes is 19 characters, so the rest of a long
-    // paste is never normalized or laid out.
-    fun fieldSymbols(input: CharSequence): String = symbols(input.take(MAX_FIELD_INPUT_LENGTH).toString())
+    // What the recovery key field holds for [input]: the first [SYMBOL_COUNT]
+    // [symbols] of its start. A key with its dashes is 19 characters, so the
+    // rest of a long paste is never normalized or laid out.
+    fun fieldSymbols(input: CharSequence): String =
+        symbols(input.take(MAX_FIELD_INPUT_LENGTH).toString()).take(SYMBOL_COUNT)
 
     // [input] reduced to what [parse] validates, and what the recovery key
     // field holds while typing. NFKC folds full-width letters and digits from
