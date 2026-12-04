@@ -751,7 +751,7 @@
     </plurals>
     <string name="settings_data">数据</string>
     <string name="settings_backup_to_file">备份到文件</string>
-    <string name="settings_restore_from_file">从备份恢复</string>
+    <string name="settings_restore_from_file">从文件恢复</string>
     <string name="settings_import_external_tracker_json">导入外部数据</string>
     <string name="settings_backup_export_failed">无法保存备份</string>
     <string name="settings_backup_saving">正在保存备份……</string>
@@ -796,7 +796,7 @@
     <string name="settings_backup_restore_adopt_key_failed">无法在此设备上使用同一个恢复密钥</string>
     <string name="settings_backup_restore_damaged">此备份文件已损坏</string>
     <string name="settings_backup_encryption_key">解锁方式</string>
-    <string name="settings_backup_section_backups">备份</string>
+    <string name="settings_backup_section_backups">手动备份</string>
     <string name="settings_backup_section_import">导入</string>
     <string name="settings_backup_auto_section">自动备份</string>
     <string name="settings_backup_auto">自动备份</string>
@@ -808,7 +808,7 @@
     <string name="settings_backup_auto_now_done">已备份</string>
     <string name="settings_backup_auto_now_failed">无法备份</string>
     <string name="settings_backup_auto_just_now">刚刚</string>
-    <string name="settings_backup_auto_list">备份</string>
+    <string name="settings_backup_auto_list">管理备份</string>
     <string name="settings_backup_auto_folder">文件夹</string>
     <string name="settings_backup_auto_error_folder">无法访问备份文件夹，请重新选择</string>
     <string name="settings_backup_auto_error_internal_only">请选择此设备内部存储中的文件夹</string>
@@ -816,7 +816,7 @@
     <string name="settings_backup_auto_background">允许后台活动</string>
     <string name="settings_backup_auto_background_detail">应用关闭时，你的设备可能会停止每日备份</string>
     <string name="settings_backup_auto_turned_off">你的备份仍保留在文件夹中</string>
-    <string name="settings_backup_files_auto_section">自动备份</string>
+    <string name="settings_backup_files_auto_section">自动保存</string>
     <string name="settings_backup_files_manual">手动保存</string>
     <string name="settings_backup_files_auto_empty">还没有自动备份</string>
     <string name="settings_backup_files_manual_empty">没有手动保存的备份</string>

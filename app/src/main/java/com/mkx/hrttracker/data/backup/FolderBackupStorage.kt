@@ -39,7 +39,7 @@ internal fun isInternalStorageTree(treeUri: String): Boolean {
 fun internalStorageRootUri(): Uri = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:")
 
 /**
- * Where the Folder row opens the picker: at automatic backup's folder ([folderUri], a
+ * Where Manage backups' Folder row opens the picker: at automatic backup's folder ([folderUri], a
  * tree URI), as the document the picker takes. No folder, one out of reach or one that
  * won't parse opens at the root of internal storage.
  */

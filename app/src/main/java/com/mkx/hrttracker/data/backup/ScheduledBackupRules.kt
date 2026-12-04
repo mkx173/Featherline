@@ -31,7 +31,7 @@ internal data class ScheduledBackupName(
 
 /**
  * `featherline-<auto|manual>-<model>-<deviceId>-<UTC time>Z.flbackup`. The name carries
- * what the Backups page shows, so listing reads no file. It is plaintext to the
+ * what the Manage backups page shows, so listing reads no file. It is plaintext to the
  * storage provider, so it holds the model code ([fileNameModel]), never the name
  * the user gave the phone.
  */
@@ -135,7 +135,7 @@ internal fun isUnchanged(
     deleteOldFiles: Boolean,
 ): Boolean = !deleteOldFiles && hash == lastHash && lastFileId != null && lastFileId in listedIds
 
-/** Whose an automatic backup is, on the Backups page. */
+/** Whose an automatic backup is, on the Manage backups page. */
 internal sealed interface ScheduledBackupLabel {
     data object ThisDevice : ScheduledBackupLabel
 

@@ -259,7 +259,7 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    // Automatic backup: its rows, and the Backups page's list. The folder is listed again
+    // Automatic backup: its rows, and the Manage backups page's list. The folder is listed again
     // on each backup, on a folder change and when the page asks (it resumed).
     private val autoBackupMessage = MutableStateFlow<Int?>(null)
     private val isDeletingBackups = MutableStateFlow(false)
@@ -374,7 +374,7 @@ class BackupSettingsViewModel @Inject constructor(
         backUpNowRunId.value = null
     }
 
-    /** A row on the Backups page: its bytes, then the restore as for a picked file. */
+    /** A row on the Manage backups page: its bytes, then the restore as for a picked file. */
     fun openStoredBackup(file: StoredBackup) {
         if (isBackupRestoreInProgress.value || pendingRestoreRequest.value != null) return
         setBackupRestoreInProgress(true)
@@ -400,7 +400,7 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** Delete on the Backups page. The list is read again after, whatever was deleted. */
+    /** Delete on the Manage backups page. The list is read again after, whatever was deleted. */
     fun deleteStoredBackups(files: List<StoredBackup>, onDone: () -> Unit) {
         if (isDeletingBackups.value) return
         isDeletingBackups.value = true
@@ -1947,7 +1947,7 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Restore from backup's picked file: read once, while the picker's grant is fresh, and
+     * Restore from file's picked file: read once, while the picker's grant is fresh, and
      * checked, then its dialog ([setPendingRestoreRequest]); the password step decrypts from
      * memory. The read runs here so that it outlives a recreation and can be given up
      * ([cancelSlowIo]). A failure is a restore failure, said as one.
@@ -2471,12 +2471,12 @@ class BackupSettingsViewModel @Inject constructor(
     }
 }
 
-// Automatic backup's rows and the Backups page.
+// Automatic backup's rows and the Manage backups page.
 data class AutoBackupUiState(
     // The stored state and, when on, the folder have been read once: until then the page loads.
     val isLoaded: Boolean = false,
     val isOn: Boolean = false,
-    // The folder's tree URI, where the Folder row opens the picker; null when off.
+    // The folder's tree URI, where Manage backups' Folder row opens the picker; null when off.
     val folderUri: String? = null,
     // The folder's name as Files shows it; null until read, or when it can't be.
     val folderName: String? = null,

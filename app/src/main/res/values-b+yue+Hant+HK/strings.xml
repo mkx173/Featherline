@@ -751,7 +751,7 @@
     </plurals>
     <string name="settings_data">資料</string>
     <string name="settings_backup_to_file">備份到檔案</string>
-    <string name="settings_restore_from_file">由備份還原</string>
+    <string name="settings_restore_from_file">由檔案還原</string>
     <string name="settings_import_external_tracker_json">匯入外部資料</string>
     <string name="settings_backup_export_failed">未能儲存備份</string>
     <string name="settings_backup_saving">儲存緊備份……</string>
@@ -796,7 +796,7 @@
     <string name="settings_backup_restore_adopt_key_failed">未能喺呢部裝置用同一條復原密鑰</string>
     <string name="settings_backup_restore_damaged">呢個備份檔案已經損壞</string>
     <string name="settings_backup_encryption_key">解鎖方法</string>
-    <string name="settings_backup_section_backups">備份</string>
+    <string name="settings_backup_section_backups">手動備份</string>
     <string name="settings_backup_section_import">匯入</string>
     <string name="settings_backup_auto_section">自動備份</string>
     <string name="settings_backup_auto">自動備份</string>
@@ -808,7 +808,7 @@
     <string name="settings_backup_auto_now_done">已備份</string>
     <string name="settings_backup_auto_now_failed">未能備份</string>
     <string name="settings_backup_auto_just_now">啱啱</string>
-    <string name="settings_backup_auto_list">備份</string>
+    <string name="settings_backup_auto_list">管理備份</string>
     <string name="settings_backup_auto_folder">資料夾</string>
     <string name="settings_backup_auto_error_folder">未能存取備份資料夾，請重新揀過</string>
     <string name="settings_backup_auto_error_internal_only">請揀呢部裝置內部儲存空間入面嘅資料夾</string>
@@ -816,7 +816,7 @@
     <string name="settings_backup_auto_background">允許背景活動</string>
     <string name="settings_backup_auto_background_detail">應用程式關閉咗嘅時候，你部裝置可能會停止每日備份</string>
     <string name="settings_backup_auto_turned_off">你啲備份仍然會留喺資料夾度</string>
-    <string name="settings_backup_files_auto_section">自動備份</string>
+    <string name="settings_backup_files_auto_section">自動儲存</string>
     <string name="settings_backup_files_manual">手動儲存</string>
     <string name="settings_backup_files_auto_empty">仲未有自動備份</string>
     <string name="settings_backup_files_manual_empty">冇手動儲存嘅備份</string>

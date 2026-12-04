@@ -552,7 +552,7 @@ with a one-slot keyring before step 1.
 
 ## Scheduled backup file names
 
-Automatic backup and Back up now write into the backup folder under names that say what the Backups page shows, so listing the folder
+Automatic backup and Back up now write into the backup folder under names that say what the Manage backups page shows, so listing the folder
 reads no file. The rules are in
 [`ScheduledBackupRules.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/ScheduledBackupRules.kt),
 free of Android code. The file inside is an ordinary v4 envelope.
@@ -596,7 +596,7 @@ user gave the phone (that is only inside the encrypted snapshot, as
 
 [`app/src/test/resources/backup/scheduled-backup-cases.json`](https://github.com/mkx173/Featherline/blob/main/app/src/test/resources/backup/scheduled-backup-cases.json)
 holds these rules as cases (file names, parsing, retention, catch-up,
-staleness and the Backups page labels). It is normative for both apps:
+staleness and the Manage backups page labels). It is normative for both apps:
 `ScheduledBackupRulesTest` and the iOS app's tests run the same file,
 and where this section and the file differ, the file wins. The names
 are a contract once released.

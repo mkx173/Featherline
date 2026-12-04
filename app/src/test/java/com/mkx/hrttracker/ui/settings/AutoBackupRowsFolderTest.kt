@@ -3,9 +3,9 @@ package com.mkx.hrttracker.ui.settings
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
+import com.mkx.hrttracker.data.backup.StoredBackup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -15,9 +15,9 @@ import org.robolectric.annotation.Config
 import java.time.Instant
 
 /**
- * A folder out of reach is the Folder row's error: Backups is unavailable with no count,
- * and Back up now keeps when the last backup was; a run of its own that fails says only
- * "Unable to back up".
+ * A folder out of reach is Manage backups' line, in the error colour, and the row stays
+ * tappable; otherwise its line is the folder's name and the count. Back up now keeps when
+ * the last backup was; a run of its own that fails says only "Unable to back up".
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -37,7 +37,7 @@ class AutoBackupRowsFolderTest {
     )
 
     @Test
-    fun folderOutOfReach_disablesBackups_andBackUpNowKeepsItsLastLine() {
+    fun folderOutOfReach_isManageBackupsLine_andBackUpNowKeepsItsLastLine() {
         lateinit var rows: AutoBackupRows
         lateinit var failed: AutoBackupRows
         lateinit var keyError: AutoBackupRows
@@ -49,7 +49,7 @@ class AutoBackupRowsFolderTest {
         composeRule.waitForIdle()
 
         assertTrue(rows.isFolderUnreachable)
-        assertNull(rows.countLabel)
+        assertEquals("Unable to reach the backup folder. Choose it again.", rows.listLine)
         assertEquals("Last backed up just now", rows.statusLine)
         assertFalse(rows.isStatusError)
         assertFalse(rows.showBackgroundRow)
@@ -58,7 +58,27 @@ class AutoBackupRowsFolderTest {
         assertTrue(failed.isStatusError)
 
         assertFalse(keyError.isFolderUnreachable)
-        assertEquals("0 backups", keyError.countLabel)
+        assertEquals("Featherline · 0 backups", keyError.listLine)
         assertTrue(keyError.isStatusError)
+    }
+
+    @Test
+    fun manageBackupsLine_isNameAndCount_orWhicheverIsKnown() {
+        val reachable = state.copy(error = null)
+        lateinit var both: AutoBackupRows
+        lateinit var noName: AutoBackupRows
+        lateinit var notListed: AutoBackupRows
+        composeRule.setContent {
+            val files = List(10) { StoredBackup(id = "$it", name = "f$it.flbackup", sizeBytes = 1, modifiedAtEpochMillis = 0) }
+            both = autoBackupRows(reachable.copy(files = files), null, true, now)
+            noName = autoBackupRows(reachable.copy(folderName = null, files = files), null, true, now)
+            notListed = autoBackupRows(reachable.copy(files = null), null, true, now)
+        }
+        composeRule.waitForIdle()
+
+        assertEquals("Featherline · 10 backups", both.listLine)
+        assertFalse(both.isFolderUnreachable)
+        assertEquals("10 backups", noName.listLine)
+        assertEquals("Featherline", notListed.listLine)
     }
 }

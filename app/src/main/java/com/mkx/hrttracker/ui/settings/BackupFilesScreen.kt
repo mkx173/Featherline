@@ -4,6 +4,7 @@ package com.mkx.hrttracker.ui.settings
 
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -51,10 +53,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.ScheduledBackupKind
 import com.mkx.hrttracker.data.backup.ScheduledBackupLabel
 import com.mkx.hrttracker.data.backup.StoredBackup
+import com.mkx.hrttracker.data.backup.backupFolderPickerStartUri
 import com.mkx.hrttracker.data.backup.parseScheduledBackupName
 import com.mkx.hrttracker.data.backup.scheduledBackupLabel
 import com.mkx.hrttracker.ui.components.FlipSlot
@@ -77,9 +81,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * The Backups page: automatic backup's own backups and the ones saved in its
- * folder by hand. Tap a backup to restore it; select some, as on History, to
- * delete them. Shares the Backup page's ViewModel.
+ * The Manage backups page: the folder automatic backup writes to, then its automatic
+ * backups and the ones saved there by hand. Tap a backup to restore it; select
+ * some, as on History, to delete them. Shares the Backup page's ViewModel.
  */
 @Composable
 fun BackupFilesScreen(
@@ -93,6 +97,9 @@ fun BackupFilesScreen(
     val autoBackup by viewModel.autoBackup.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val latestContext by rememberUpdatedState(context)
+    val folderLauncher = rememberLauncherForActivityResult(OpenBackupFolder()) { folderUri ->
+        viewModel.onAutoBackupFolderChosen(folderUri)
+    }
     LifecycleResumeEffect(viewModel) {
         viewModel.refreshAutoBackup()
         onPauseOrDispose {}
@@ -139,12 +146,7 @@ fun BackupFilesScreen(
     }
 
     val isBusy = uiState.isBackupRestoreInProgress || uiState.pendingRestoreRequest != null
-    // The Backups row can't open the page then: a folder lost while the page shows (found
-    // on return from Files, or by a run) sends it back to the Backup page's Folder row.
     val folderUnreachable = autoBackup.error == ScheduledBackupError.FOLDER
-    LaunchedEffect(folderUnreachable) {
-        if (folderUnreachable) onNavigateBack()
-    }
     val locale = rememberAppLocale()
     val timeFormatter = rememberLocalizedShortTimeFormatter(locale)
     val dateLabel = remember(locale) { dateLabelFormatter(locale, LocalDate.now()) }
@@ -265,14 +267,44 @@ fun BackupFilesScreen(
                     .verticalScroll(scrollState)
                     .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
             ) {
-                // One not listed yet waits.
-                if (autoBackup.files != null) {
+                HrtSection(title = null, topPadding = false) {
+                    item {
+                        SettingsSegmentedListItem(
+                            title = stringResource(R.string.settings_backup_auto_folder),
+                            supportingText = if (folderUnreachable) {
+                                stringResource(R.string.settings_backup_auto_error_folder)
+                            } else {
+                                autoBackup.folderName
+                            },
+                            supportingTextColor = MaterialTheme.colorScheme.error.takeIf { folderUnreachable },
+                            // Blocked while selecting or opening a backup: keeps its look, does nothing.
+                            onClick = {
+                                if (isSelecting || isBusy) return@SettingsSegmentedListItem
+                                try {
+                                    folderLauncher.launch(backupFolderPickerStartUri(autoBackup.folderUri, folderUnreachable))
+                                } catch (_: Exception) {
+                                    onErrorMessage(context.getString(R.string.settings_backup_auto_error_folder))
+                                }
+                            },
+                            leadingContent = {
+                                SettingsLeadingIconSlot(
+                                    painter = painterResource(R.drawable.ic_folder_open),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                            trailingContent = { SettingsChevronTrailingIcon() },
+                        )
+                    }
+                }
+
+                // A folder that can't be reached lists nothing; one not listed yet waits.
+                if (!folderUnreachable && autoBackup.files != null) {
+                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
                     BackupFilesSection(
                         sectionTitle = stringResource(R.string.settings_backup_files_auto_section),
                         emptyText = stringResource(R.string.settings_backup_files_auto_empty),
                         files = automatic,
                         isAutomatic = true,
-                        topPadding = false,
                         selectedIds = selectedIds,
                         isSelecting = isSelecting,
                         isBusy = isBusy,
@@ -340,7 +372,6 @@ private fun BackupFilesSection(
     detail: @Composable (StoredBackup) -> String,
     onToggle: (StoredBackup) -> Unit,
     onOpen: (StoredBackup) -> Unit,
-    topPadding: Boolean = true,
 ) {
     // Resolved here, in composition: the section's items are added outside it.
     val rows = files.map { file -> Triple(file, rowTitle(file), detail(file)) }
@@ -351,7 +382,7 @@ private fun BackupFilesSection(
     val selectedContainer = MaterialTheme.colorScheme.secondaryContainer
     val fileIcon = ImageVector.vectorResource(if (isAutomatic) R.drawable.ic_smartphone else R.drawable.ic_description)
     val checkIcon = ImageVector.vectorResource(R.drawable.ic_check_circle_filled)
-    HrtSection(title = sectionTitle, topPadding = topPadding) {
+    HrtSection(title = sectionTitle) {
         if (rows.isEmpty()) {
             item {
                 PreferenceSegmentedListItem(title = emptyText, titleColor = onSurfaceVariant)
