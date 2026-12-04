@@ -586,6 +586,9 @@ internal fun readBoundedBytes(
         throw IncompatibleBackupFileException("Selected file is not a backup.")
     }
     val buffer = ByteArrayOutputStream()
+    // The whole prefix and its full size, though the stream may have ended before it: right
+    // only because the one caller's acceptsPrefix (BackupCrypto::hasMagic) refuses a short
+    // prefix above. A caller whose predicate accepts one would get zeros appended here.
     buffer.write(prefix)
     val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
     var total = prefix.size.toLong()
