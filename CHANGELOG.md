@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Saving a backup to a folder, or opening a backup or import file, that is slow to answer (a cloud folder, say) shows what the app is doing after a second, with Cancel.
 - Each recovery key has a short key ID, shown on the Recovery key page and on Unlock backup. A key saved to your password manager is named by it, so a second phone's key or a replaced one gets its own entry and the older one stays.
 - Restoring a backup opens with Unlock backup, which takes the recovery key typed, pasted, scanned from the QR code on your other phone, or filled by Use saved key from your password manager, or a passkey or security key. Once unlocked, it shows which device made the backup and when, before anything is replaced. On a phone with no key of its own you can keep the backup's recovery key, so backups from both phones open with one key.
+- Backup & restore has Automatic backup. Turn on Back up automatically and choose a folder on this device's internal storage, and the app saves an encrypted backup there once a day when your data has changed, keeping this device's newest 10. Back up now saves a copy at once, which stays until you delete it. After Replace recovery key, this device's automatic backups made with the old key are deleted once the next one is saved.
+- Manage backups lists the backups in that folder, those saved automatically and those saved manually, with the device each came from. Tap one to restore it, or select some to delete them. The Folder row there moves automatic backup to another folder.
 
 ### Fixed
 
@@ -93,6 +95,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On today's day in the Plan week strip and the History calendar, the dash for a day without doses is now visible.
 - In the plan editor, the number of days between doses is centered in its stepper.
 - A message at the bottom of the screen stays as long as Android's "Time to take action" setting or TalkBack asks, instead of always closing after 5 seconds, so its button stays reachable.
+- Dose reminders that Android dropped without telling the app, for example when alarm access was turned off and on again, are set again within about a day, even if the app isn't opened.
 
 ### Changed
 
