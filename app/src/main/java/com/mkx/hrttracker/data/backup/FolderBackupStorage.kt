@@ -39,6 +39,19 @@ internal fun isInternalStorageTree(treeUri: String): Boolean {
 fun internalStorageRootUri(): Uri = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:")
 
 /**
+ * Where the Folder row opens the picker: at automatic backup's folder ([folderUri], a
+ * tree URI), as the document the picker takes. No folder, one out of reach or one that
+ * won't parse opens at the root of internal storage.
+ */
+fun backupFolderPickerStartUri(folderUri: String?, isUnreachable: Boolean): Uri =
+    folderUri?.takeIf { !isUnreachable }?.let {
+        runCatching {
+            val tree = Uri.parse(it)
+            DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        }.getOrNull()
+    } ?: internalStorageRootUri()
+
+/**
  * The folder picker, showing internal storage. Android 8 and 9 hide it until
  * "Show internal storage" is turned on in the picker's menu, and open on Recent
  * whatever the initial folder; SHOW_ADVANCED, which the system's own apps pass,

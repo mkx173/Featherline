@@ -289,6 +289,7 @@ class BackupSettingsViewModel @Inject constructor(
         AutoBackupUiState(
             isLoaded = true,
             isOn = state.isOn,
+            folderUri = state.folderUri,
             folderName = folder?.name,
             lastSuccessAt = state.lastSuccessAt,
             onSince = state.onSince,
@@ -2475,6 +2476,8 @@ data class AutoBackupUiState(
     // The stored state and, when on, the folder have been read once: until then the page loads.
     val isLoaded: Boolean = false,
     val isOn: Boolean = false,
+    // The folder's tree URI, where the Folder row opens the picker; null when off.
+    val folderUri: String? = null,
     // The folder's name as Files shows it; null until read, or when it can't be.
     val folderName: String? = null,
     val lastSuccessAt: Instant? = null,

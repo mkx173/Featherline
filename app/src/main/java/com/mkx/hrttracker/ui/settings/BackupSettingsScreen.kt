@@ -102,6 +102,7 @@ import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
+import com.mkx.hrttracker.data.backup.backupFolderPickerStartUri
 import com.mkx.hrttracker.data.backup.internalStorageRootUri
 import com.mkx.hrttracker.data.backup.isScheduledBackupStale
 import com.mkx.hrttracker.ui.components.AppContentContainer
@@ -427,7 +428,9 @@ fun BackupSettingsScreen(
         onFolderClick = {
             if (isBackupActionBlocked) return@BackupSettingsScreenContent
             try {
-                autoBackupFolderLauncher.launch(internalStorageRootUri())
+                autoBackupFolderLauncher.launch(
+                    backupFolderPickerStartUri(autoBackup.folderUri, autoBackup.error == ScheduledBackupError.FOLDER),
+                )
             } catch (_: Exception) {
                 onErrorMessage(autoBackupFolderErrorMessage)
             }
