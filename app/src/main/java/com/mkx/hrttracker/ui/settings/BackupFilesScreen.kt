@@ -23,6 +23,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -238,16 +239,18 @@ fun BackupFilesScreen(
             )
         },
         floatingActionButton = {
-            if (isSelecting) {
-                FloatingActionButton(
-                    onClick = { isDeleteAsked = true },
-                    modifier = Modifier.padding(bottom = LocalAppContentBottomInset.current),
-                ) {
-                    Icon(
-                        imageVector = ImageVector.vectorResource(R.drawable.ic_delete),
-                        contentDescription = stringResource(R.string.settings_backup_files_delete_fab),
-                    )
-                }
+            // Scales in from the bottom right as selection starts and out as it ends, as on History.
+            FloatingActionButton(
+                onClick = { if (isSelecting) isDeleteAsked = true },
+                modifier = Modifier
+                    // Outside animateFloatingActionButton, or it widens the bounds its pivot is taken from.
+                    .padding(bottom = LocalAppContentBottomInset.current)
+                    .animateFloatingActionButton(visible = isSelecting, alignment = Alignment.BottomEnd),
+            ) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_delete),
+                    contentDescription = stringResource(R.string.settings_backup_files_delete_fab),
+                )
             }
         },
     ) { innerPadding ->
