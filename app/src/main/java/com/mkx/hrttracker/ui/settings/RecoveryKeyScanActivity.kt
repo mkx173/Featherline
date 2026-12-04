@@ -2,6 +2,7 @@ package com.mkx.hrttracker.ui.settings
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -39,6 +40,11 @@ class RecoveryKeyScanActivity : CaptureActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // A phone in landscape has no room for the frame and its title below it: portrait
+        // there. A tablet or an unfolded foldable turns freely.
+        if (resources.configuration.smallestScreenWidthDp < 600) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         // Holo's theme leaves the bars' backgrounds to the system, which paints the
         // navigation bar black over the camera; drawn here, they are transparent.
