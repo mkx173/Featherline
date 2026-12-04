@@ -9,7 +9,7 @@ import java.text.Normalizer
 object RecoveryKey {
     private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
     private const val KEY_LENGTH_BYTES = 10
-    private const val SYMBOL_COUNT = 16
+    const val SYMBOL_COUNT = 16
     private const val GROUP_LENGTH = 4
     private const val MAX_FIELD_INPUT_LENGTH = 64
     private const val ID_LENGTH = 6
@@ -59,10 +59,30 @@ object RecoveryKey {
         return symbols.takeIf { it.length == SYMBOL_COUNT && it.all { symbol -> symbol in ALPHABET } }
     }
 
-    // What the recovery key field holds for [input]: the [symbols] of its
-    // start. A key with its dashes is 19 characters, so the rest of a long
-    // paste is never normalized or laid out.
-    fun fieldSymbols(input: CharSequence): String = symbols(input.take(MAX_FIELD_INPUT_LENGTH).toString())
+    // What the recovery key field holds for [input]: the first [SYMBOL_COUNT]
+    // [symbols] of its start. A key with its dashes is 19 characters, so the
+    // rest of a long paste is never normalized or laid out.
+    fun fieldSymbols(input: CharSequence): String =
+        symbols(input.take(MAX_FIELD_INPUT_LENGTH).toString()).take(SYMBOL_COUNT)
+
+    // The symbols a field of [length] symbols drops to hold [SYMBOL_COUNT], with the
+    // cursor at [cursor], after what was just typed or pasted: what went in replaces
+    // the symbols after it, and if too few follow, its own end is cut. Empty when the
+    // field fits; otherwise the cursor belongs at its start.
+    fun fieldOverflow(length: Int, cursor: Int): IntRange {
+        val excess = (length - SYMBOL_COUNT).coerceAtLeast(0)
+        val after = minOf(excess, length - cursor)
+        return cursor - (excess - after) until cursor + after
+    }
+
+    // What a field holds after an edit left [input] with the cursor at [cursor]:
+    // folded as [fieldSymbols] folds, cut by [fieldOverflow], and the cursor's place in it.
+    fun fieldInput(input: CharSequence, cursor: Int): Pair<String, Int> {
+        val symbols = symbols(input.take(MAX_FIELD_INPUT_LENGTH).toString())
+        val folded = symbols(input.take(minOf(cursor, MAX_FIELD_INPUT_LENGTH)).toString()).length
+        val cut = fieldOverflow(symbols.length, folded)
+        return if (cut.isEmpty()) symbols to folded else symbols.removeRange(cut) to cut.first
+    }
 
     // [input] reduced to what [parse] validates, and what the recovery key
     // field holds while typing. NFKC folds full-width letters and digits from

@@ -90,6 +90,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.client.android.Intents
@@ -217,13 +219,19 @@ fun BackupSettingsScreen(
     val slowIo = uiState.slowIo
     var shownSlowIo by remember { mutableStateOf(slowIo) }
     if (slowIo != null) shownSlowIo = slowIo
-    // Closed by the user: gone at once, not held for its moment.
+    // Closed by the user: gone once it has slid away, not held for its moment. Cancelled at
+    // the tap, the work ends at once, so it is kept meanwhile ([isSlowIoSheetClosing]).
     var isSlowIoSheetClosed by remember { mutableStateOf(false) }
+    var isSlowIoSheetClosing by remember { mutableStateOf(false) }
     LaunchedEffect(slowIo != null) {
-        if (slowIo != null) isSlowIoSheetClosed = false
+        if (slowIo != null) {
+            isSlowIoSheetClosed = false
+            isSlowIoSheetClosing = false
+        }
     }
-    val isSlowIoSheetShown = !isSlowIoSheetClosed &&
-            rememberShownAtLeast(rememberShownAfter(slowIo != null, SLOW_IO_SHEET_DELAY_MILLIS))
+    val isSlowIoSheetShown = !isSlowIoSheetClosed && (
+        isSlowIoSheetClosing || rememberShownAtLeast(rememberShownAfter(slowIo != null, SLOW_IO_SHEET_DELAY_MILLIS))
+    )
     // Work that runs with no window over the page: a backup being prepared or written, a picked
     // file being read, a restore under its confirm sheet, the key kept after one. Back, the top
     // bar's arrow and deep links wait for it, as they do under the flow's full-screen pages,
@@ -238,8 +246,15 @@ fun BackupSettingsScreen(
             BackupSlowIoSheet(
                 slowIo = shown,
                 onCancel = {
-                    isSlowIoSheetClosed = true
+                    isSlowIoSheetClosing = true
                     viewModel.cancelSlowIo()
+                },
+                onClosed = {
+                    // Not a newer read's sheet: its start cleared the flag.
+                    if (isSlowIoSheetClosing) {
+                        isSlowIoSheetClosing = false
+                        isSlowIoSheetClosed = true
+                    }
                 },
             )
         }
@@ -262,6 +277,7 @@ fun BackupSettingsScreen(
         viewModel.onPageStart()
         onStopOrDispose { }
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onSecurityKeyWaitStopped() }
     BackupKeyToastEffect(encryptionKey.toastRes, viewModel::consumeEncryptionKeyToast)
     val keyMessageRes = encryptionKey.messageRes
     LaunchedEffect(keyMessageRes) {
@@ -389,6 +405,8 @@ fun BackupSettingsScreen(
         keyCreatedLabel = keyCreatedLabel,
         passkeysLabel = passkeysLabel,
         passkeysTitleRes = backupPasskeysTitleRes(viewModel.addKeyChoice),
+        // Where neither kind works on this phone, only for keys kept from another one.
+        isPasskeysRowShown = viewModel.addKeyChoice != null || passkeyCount + securityKeyCount > 0,
         isBlocked = isBackupActionBlocked,
         autoBackup = autoBackupRows(autoBackup, backUpNowStatus, isBatteryOptimizationExempt, timeSnapshot.instant()),
         isLoading = backupKeyState == null || !autoBackup.isLoaded,
@@ -492,6 +510,9 @@ fun BackupSettingsScreen(
         onSaved = viewModel::onKeySavedClick,
         onConfirmInputChange = viewModel::onKeyConfirmInputChanged,
         onConfirm = viewModel::confirmKeySetup,
+        onConfirmPasteEmpty = viewModel::onKeyConfirmPasteEmpty,
+        // Replace from the Recovery key page: that page's window closes once this one is up.
+        onShown = viewModel::dismissShownRecoveryKey,
         onNotNowRequest = viewModel::requestSkipSetupChoice,
         onDismissNotNow = viewModel::dismissSkipSetupChoice,
         onNotNow = viewModel::skipSetupChoice,
@@ -671,6 +692,7 @@ internal fun BackupRestorePages(
             onUseKeyChoice = viewModel::onUseKeyClick,
             onUseSavedKey = useSavedKey,
             isPasswordManagerMissing = !uiState.isPasswordManagerOffered,
+            onPasteEmpty = viewModel::onUnlockPasteEmpty,
             overlay = {
                 if (encryptionKey.isKeyChoiceShown) {
                     BackupKeyChoiceSheet(
@@ -690,7 +712,7 @@ internal fun BackupRestorePages(
 
 /** The Passkeys & security keys page's title and row: "Passkeys" where security keys can't be added. */
 @StringRes
-internal fun backupPasskeysTitleRes(addKeyChoice: AddKeyChoice): Int =
+internal fun backupPasskeysTitleRes(addKeyChoice: AddKeyChoice?): Int =
     if (addKeyChoice == AddKeyChoice.PASSKEY) R.string.settings_backup_passkeys_only else R.string.settings_backup_passkeys
 
 /** What the Encryption key group shows: rows not read yet, before the first backup, or the key's. */
@@ -710,6 +732,7 @@ internal fun BackupSettingsScreenContent(
     passkeysLabel: String? = null,
     // The Passkeys & security keys row: "Passkeys" where no security key can talk to this phone.
     @StringRes passkeysTitleRes: Int = R.string.settings_backup_passkeys,
+    isPasskeysRowShown: Boolean = true,
     // Something runs or a flow is open: every row waits, keeping its look.
     isBlocked: Boolean = false,
     onPasskeysClick: () -> Unit = {},
@@ -820,14 +843,16 @@ internal fun BackupSettingsScreenContent(
                                         onClick = onRecoveryKeyClick,
                                     )
                                 }
-                                item {
-                                    BackupActionRow(
-                                        title = stringResource(passkeysTitleRes),
-                                        supportingText = passkeysLabel,
-                                        icon = ImageVector.vectorResource(R.drawable.ic_fingerprint),
-                                        isBlocked = isBlocked,
-                                        onClick = onPasskeysClick,
-                                    )
+                                if (isPasskeysRowShown) {
+                                    item {
+                                        BackupActionRow(
+                                            title = stringResource(passkeysTitleRes),
+                                            supportingText = passkeysLabel,
+                                            icon = ImageVector.vectorResource(R.drawable.ic_fingerprint),
+                                            isBlocked = isBlocked,
+                                            onClick = onPasskeysClick,
+                                        )
+                                    }
                                 }
                             }
                         }

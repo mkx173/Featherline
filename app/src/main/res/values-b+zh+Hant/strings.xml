@@ -742,7 +742,7 @@
     <string name="settings_backup_new_key_keep">保留</string>
     <string name="settings_backup_new_key_kept">已保留</string>
     <string name="settings_backup_remove_keys_message">之前建立的備份仍能用它們開啟</string>
-    <string name="settings_backup_remove_key_message">之前建立的備份仍能用它開啟</string>
+    <string name="settings_backup_remove_key_message">之前建立的備份仍能用它開啟，如果它已遺失或落入他人手中，請改為更換復原金鑰</string>
     <string name="settings_backup_choice_security_key_detail_with_pin">USB 或 NFC，搭配 PIN 使用</string>
     <string name="settings_backup_security_key_nfc_off_message">請開啟 NFC，或插入你的金鑰</string>
     <string name="external_import_source">來自 %1$s</string>
@@ -851,8 +851,8 @@
     <string name="settings_backup_new_key_figure_description">保留的密碼金鑰和安全金鑰會移到新金鑰</string>
     <string name="settings_backup_new_key_keep_message">保留密碼金鑰或安全金鑰，即可搭配新金鑰使用</string>
     <string name="settings_backup_passkey_added_detail">已儲存到你的密碼管理工具</string>
-    <string name="settings_backup_remove_passkey_message">之前建立的備份仍能用它開啟，它不會從你的密碼管理工具中刪除</string>
-    <string name="settings_backup_remove_passkey_message_named">之前建立的備份仍能用它開啟，它不會從 %1$s 中刪除</string>
+    <string name="settings_backup_remove_passkey_message">之前建立的備份仍能用它開啟，它不會從你的密碼管理工具中刪除，如果它已遺失或落入他人手中，請改為更換復原金鑰</string>
+    <string name="settings_backup_remove_passkey_message_named">之前建立的備份仍能用它開啟，它不會從 %1$s 中刪除，如果它已遺失或落入他人手中，請改為更換復原金鑰</string>
     <string name="settings_backup_remove_keys_passkeys_message">之前建立的備份仍能用它們開啟，密碼金鑰不會從你的密碼管理工具中刪除</string>
     <string name="settings_backup_recovery_key">復原金鑰</string>
     <string name="settings_backup_recovery_key_created">建立於 %1$s</string>

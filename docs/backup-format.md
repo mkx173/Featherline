@@ -252,7 +252,8 @@ A v4 payload is encrypted under `HMAC-SHA256(MK,
 "featherline-payload-v1")`
 ([`payloadKey`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)),
 not under MK itself: MK is only ever an HMAC key, with one label per
-use (the payload, `mkCheck`, the recovery-key wrap). MK is 32 bytes
+use (the payload, `mkCheck`, the recovery-key wrap, and a slot's
+`meta` under `featherline-slot-meta-v1`). MK is 32 bytes
 from `SecureRandom`, made at the first backup and replaced only by
 Replace key; on the phone it is kept wrapped under an Android Keystore
 key ([`BackupKeyStore`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupKeyStore.kt)).
@@ -293,7 +294,7 @@ externally: it is the only failure Settings reports as "Wrong password
 or corrupted backup file". A v4 payload is only decrypted once MK is
 known to be right (`mkCheck` matched, or a slot unwrapped it), so
 there a tag failure means the file: `DamagedBackupFileException`,
-"This backup file is damaged." A recovery key that fails its slot's
+"This backup is corrupted". A recovery key that fails its slot's
 tag is `WrongRecoveryKeyException`, "That key doesn’t open this
 backup."
 
@@ -616,9 +617,11 @@ incompatible files are rejected at the cheapest detection point.
 2. **Pass 1 — envelope shape.**
    [`validateEncryptedBackupContainer`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
    parses magic, version, KDF / cipher / compression identifiers, and
-   Argon2 parameters. Failures wrap as
-   `IncompatibleBackupFileException` so the UI can distinguish "not a
-   backup" from "wrong password". A container version above this
+   Argon2 parameters. The file starts with the magic (step 1 refused
+   any other as an `IncompatibleBackupFileException`), so a header
+   that doesn't hold together is damage: `DamagedBackupFileException`,
+   which Settings shows as "This backup is corrupted", apart from
+   "wrong password". A container version above this
    app's throws `NewerBackupVersionException`, which Settings shows as
    "Made by a newer version of Featherline. Update the app first." Runs
    before any dialog opens.
@@ -756,8 +759,9 @@ incompatible files are rejected at the cheapest detection point.
    `BackupRestoreOutcome.FOLLOW_UP_FAILED` instead of `RESTORED`,
    and Settings shows "Unable to restore, please try again", the same
    as any failure that is neither the password's nor the file's (a file
-   that isn't a backup, or fails a validation pass, shows "Selected file
-   is not a compatible backup"). A reschedule that didn't
+   that isn't a backup, or fails a later validation pass, shows
+   "Not a compatible backup"; one whose header doesn't
+   hold together, "This backup is corrupted"). A reschedule that didn't
    run is left to the next app launch.
 
 ## Forward-compatibility policy
@@ -871,7 +875,7 @@ inner snapshot version moved.
 | v4 | any | v1.4.2 or older | Rejected at `parseContainer`, which there knows no envelope above v3: "Selected file is not a compatible backup". |
 | v4, keyring version 2 or later | any | This version | Rejected when the file is opened with `NewerBackupVersionException`: "Made by a newer version of Featherline. Update the app first." |
 | v4, keyring with slots this version can't use | any | This version | Restores; those slots are not offered at unlock. |
-| v4, no keyring | any | This version | Rejected before any dialog: "Selected file is not a compatible backup". |
+| v4, no keyring | any | This version | Rejected before any dialog: "Not a compatible backup". |
 | Any | v1 | This version | Rejected by `toValidatedSnapshot`'s floor check — `MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION = 2`. No migration path: the medicine-identity refactor removed the denormalized fields v1 carried. |
 | Future | any | This version | Rejected at `parseContainer` with `NewerBackupVersionException`: "Made by a newer version of Featherline. Update the app first." |
 | v3 or v4 | Future snapshot version | This version | Rejected right after decryption with `NewerBackupVersionException`: "Made by a newer version of Featherline. Update the app first." |

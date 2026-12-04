@@ -51,6 +51,7 @@ import com.mkx.hrttracker.data.backup.SecurityKeyNotLinkedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinBlockedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinNotSetException
 import com.mkx.hrttracker.data.backup.SecurityKeySlots
+import com.mkx.hrttracker.data.backup.SecurityKeyStatus
 import com.mkx.hrttracker.data.backup.SecurityKeyUnsupportedException
 import com.mkx.hrttracker.data.backup.SecurityKeyWrongPinException
 import com.mkx.hrttracker.data.backup.StoredBackup
@@ -932,7 +933,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
 
         // The key as the page showed it, under the one entry.
-        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, RecoveryKey.format(setup.recoveryKey), any()) }
+        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, setup.recoveryKey, any()) }
         val (installedMk, recoveryKey, keyringJson) = installs.single()
         // Automatic backup stopped at a key error runs again; a first key deletes nothing.
         coVerify(exactly = 1) { scheduledBackupScheduler.onKeyInstalled() }
@@ -1762,7 +1763,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         viewModel.saveRecoveryKeyToPasswordManager(activity)
         advanceUntilIdle()
-        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, RecoveryKey.format(fileRecoveryKey), any()) }
+        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, fileRecoveryKey, any()) }
         assertTrue(viewModel.uiState.value.encryptionKey.isShownRecoveryKeySaved)
 
         viewModel.dismissShownRecoveryKey()
@@ -2271,7 +2272,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun restoreV4_whenTheKeyCheckBeforeAdoptFails_restoresWithoutInstalling() = runTest {
+    fun restoreV4_whenTheKeyCheckBeforeAdoptFails_restoresWithoutInstallingAndSaysSo() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         stubKeyRestore()
@@ -2280,7 +2281,8 @@ class BackupSettingsViewModelTest {
         viewModel.setPendingRestoreRequest(mockk(), "backup.hrtbackup", byteArrayOf(4))
         advanceUntilIdle()
         unlock(viewModel, fileRecoveryKey)
-        // A file error at the re-check: the phone may hold a key, so no install.
+        // A file error at the re-check: the phone may hold a key, so no install, and the
+        // key not kept is said, not dropped silently.
         coEvery { backupKeyStore.masterKey() } throws IOException("keyring.json")
 
         viewModel.requestBackupRestore()
@@ -2290,6 +2292,10 @@ class BackupSettingsViewModelTest {
 
         coVerify(exactly = 1) { backupRestoreService.restoreBackupBytes(any(), any<ByteArray>()) }
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
+        assertEquals(
+            R.string.settings_backup_restore_adopt_key_failed,
+            viewModel.uiState.value.encryptionKey.messageRes,
+        )
     }
 
     @Test
@@ -2643,7 +2649,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun replaceKey_fromTheRecoveryKeyPage_closesItAndStartsWithoutASecondPrompt() = runTest {
+    fun replaceKey_fromTheRecoveryKeyPage_startsWithoutASecondPromptAndKeepsThePageUntilTheFlowIsUp() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         coEvery { backupKeyStore.recoveryKey() } returns fileRecoveryKey
@@ -2657,6 +2663,11 @@ class BackupSettingsViewModelTest {
         viewModel.onReplaceKeyClick()
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.encryptionKey.pendingPrompt)
+        assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isReplace)
+        // The page stays under the flow's window until that is on screen, which closes it.
+        assertNotNull(viewModel.uiState.value.encryptionKey.shownRecoveryKey)
+        viewModel.dismissShownRecoveryKey()
+        advanceUntilIdle()
         assertNull(viewModel.uiState.value.encryptionKey.shownRecoveryKey)
         assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isReplace)
     }
@@ -2721,6 +2732,9 @@ class BackupSettingsViewModelTest {
         assertArrayEquals(ByteArray(32), heldMk)
         assertArrayEquals(mk, installedMk)
         assertArrayEquals(mk, keyringCrypto.unwrapRecovery(keyringCrypto.decode(installedKeyring), setup.recoveryKey))
+        // New key active's copy isn't made on a cleared ViewModel: nothing would zero it.
+        advanceUntilIdle()
+        assertNull(viewModel.relinkMasterKey)
     }
 
     @Test
@@ -2762,7 +2776,7 @@ class BackupSettingsViewModelTest {
         confirmAndChoosePasswordManager(viewModel)
         viewModel.uiState.first { it.encryptionKey.newKeyActive != null }
         // The new key in the password manager's one entry; no Setup done for Replace.
-        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, RecoveryKey.format(setup.recoveryKey), any()) }
+        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, setup.recoveryKey, any()) }
         assertNull(viewModel.uiState.value.encryptionKey.setupDone)
 
         coVerify(exactly = 1) { backupKeyStore.install(any(), setup.recoveryKey, any()) }
@@ -2860,7 +2874,7 @@ class BackupSettingsViewModelTest {
         page = checkNotNull(viewModel.uiState.value.encryptionKey.newKeyActive)
         assertTrue(page.isPasswordManagerSaved)
         assertNull(page.keepingId)
-        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, RecoveryKey.format(setup.recoveryKey), any()) }
+        coVerify(exactly = 1) { recoveryKeyPasswordManager.save(activity, setup.recoveryKey, any()) }
 
         // Nothing to remove: Done leaves at once.
         viewModel.leaveNewKeyActive()
@@ -2870,6 +2884,7 @@ class BackupSettingsViewModelTest {
 
     @Test
     fun replaceKey_newKeyActivesPasswordManagerRow_onlyWhenItWasntTheChoice_aFailureSaysSoInTheRow() = runTest {
+        every { passkeySlots.canOffer() } returns true
         val viewModel = createViewModel()
         advanceUntilIdle()
         every { appLockSecurityManager.isScreenLockMissing() } returns true
@@ -2883,7 +2898,7 @@ class BackupSettingsViewModelTest {
         var page = checkNotNull(viewModel.uiState.first { it.encryptionKey.newKeyActive != null }.encryptionKey.newKeyActive)
         assertFalse(page.hasPasswordManagerRow)
         assertFalse(page.hasRows)
-        // No security keys on this phone: the slots' heading is the Keys page's "Passkeys".
+        // Passkeys but no security keys on this phone: the slots' heading is the Keys page's "Passkeys".
         assertEquals(R.string.settings_backup_passkeys_only, page.slotsTitleRes)
         viewModel.leaveNewKeyActive()
         advanceUntilIdle()
@@ -2972,6 +2987,58 @@ class BackupSettingsViewModelTest {
         assertArrayEquals(ByteArray(32), mk)
         assertNull(viewModel.uiState.value.encryptionKey.newKeyActive)
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
+    }
+
+    @Test
+    fun unlockErrors_theLatestIsTheOneSet() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openV4Restore(viewModel, phoneMk = null)
+        fun errors(): List<Boolean> {
+            runCurrent()
+            return checkNotNull(viewModel.uiState.value.restoreKey).let {
+                listOf(it.isNotAKey, it.isWrongKey, it.isNoSavedKey, it.isPasteEmpty, it.isScanFailed)
+            }
+        }
+
+        coEvery { recoveryKeyPasswordManager.read(activity) } returns null
+        viewModel.useSavedRecoveryKey(activity)
+        advanceUntilIdle()
+        assertEquals(listOf(false, false, true, false, false), errors())
+        // Paste with no key on the clipboard, then a scanner that won't open: each takes over.
+        viewModel.onUnlockPasteEmpty()
+        assertEquals(listOf(false, false, false, true, false), errors())
+        viewModel.onUnlockScanFailed()
+        assertEquals(listOf(false, false, false, false, true), errors())
+        viewModel.onUnlockPasteEmpty()
+        assertEquals(listOf(false, false, false, true, false), errors())
+        viewModel.onUnlockScanned("https://example.com")
+        assertEquals(listOf(true, false, false, false, false), errors())
+        viewModel.onUnlockInputChanged("A")
+        assertEquals(listOf(false, false, false, false, false), errors())
+    }
+
+    @Test
+    fun confirmPasteEmpty_takesOverAnOlderError_typingClearsIt() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val setup = startKeySetup(viewModel)
+        viewModel.onKeySavedClick()
+        viewModel.onKeyConfirmInputChanged(RecoveryKey.fieldSymbols(setup.recoveryKey).dropLast(1))
+        viewModel.confirmKeySetup()
+        runCurrent()
+        assertEquals(R.string.settings_backup_key_confirm_wrong, viewModel.uiState.value.keySetup?.confirm?.errorRes)
+
+        viewModel.onKeyConfirmPasteEmpty()
+        runCurrent()
+        assertEquals(R.string.settings_backup_key_clipboard_empty, viewModel.uiState.value.keySetup?.confirm?.errorRes)
+        viewModel.confirmKeySetup()
+        runCurrent()
+        assertEquals(R.string.settings_backup_key_confirm_wrong, viewModel.uiState.value.keySetup?.confirm?.errorRes)
+        viewModel.onKeyConfirmPasteEmpty()
+        viewModel.onKeyConfirmInputChanged("A")
+        runCurrent()
+        assertNull(viewModel.uiState.value.keySetup?.confirm?.errorRes)
     }
 
     @Test
@@ -3594,6 +3661,17 @@ class BackupSettingsViewModelTest {
         assertFalse(passkeyOnly.uiState.value.encryptionKey.isKeyChoiceShown)
         assertTrue(passkeyOnly.uiState.value.encryptionKey.isAddPasskeyNoticeShown)
         assertNull(passkeyOnly.uiState.value.encryptionKey.pendingPrompt)
+
+        // Neither kind works here: nothing to add, and Add does nothing.
+        every { passkeySlots.canOffer() } returns false
+        val neither = createViewModel()
+        advanceUntilIdle()
+        assertNull(neither.addKeyChoice)
+        neither.onAddKeyClick()
+        advanceUntilIdle()
+        assertFalse(neither.uiState.value.encryptionKey.isKeyChoiceShown)
+        assertFalse(neither.uiState.value.encryptionKey.isAddPasskeyNoticeShown)
+        assertNull(neither.uiState.value.encryptionKey.pendingPrompt)
     }
 
     @Test
@@ -3641,6 +3719,48 @@ class BackupSettingsViewModelTest {
         assertNull(state.messageRes)
         assertNull(state.addedSlot)
         assertArrayEquals(ByteArray(32), mkSeen)
+        coVerify(exactly = 0) { backupKeyStore.replaceKeyring(any()) }
+    }
+
+    @Test
+    fun securityKeyWait_appStopped_cancelsOnlyWhileWaitingForTheKey() = runTest {
+        val status = MutableStateFlow<SecurityKeyStatus?>(null)
+        every { securityKeySlots.status } returns status
+        every { securityKeySlots.isAvailable() } returns true
+        every { appLockSecurityManager.isScreenLockMissing() } returns true
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        coEvery { backupKeyStore.masterKey() } answers { fileMk.copyOf() }
+        coEvery { backupKeyStore.keyringJson() } returns fileKeyringJson
+        coEvery { securityKeySlots.add(any<Activity>(), any(), any()) } coAnswers { awaitCancellation() }
+
+        // Nothing running: nothing changes.
+        viewModel.onSecurityKeyWaitStopped()
+        runCurrent()
+        assertEquals(BackupEncryptionKeyUiState(), viewModel.uiState.value.encryptionKey)
+        // The PIN step stays: the PIN may be copied from a password manager.
+        viewModel.onAddSecurityKeyClick()
+        runCurrent()
+        viewModel.onSecurityKeyWaitStopped()
+        runCurrent()
+        assertEquals(true, viewModel.uiState.value.encryptionKey.securityKeyPrompt?.needsPin)
+        // The key's check stays: its result is in hand.
+        viewModel.submitSecurityKeyPin(activity, "1234")
+        runCurrent()
+        status.value = SecurityKeyStatus.DONE
+        viewModel.onSecurityKeyWaitStopped()
+        runCurrent()
+        assertEquals(SecurityKeyPromptUiState(), viewModel.uiState.value.encryptionKey.securityKeyPrompt)
+        assertTrue(viewModel.uiState.value.encryptionKey.isPasskeyInProgress)
+
+        // Waiting for the key: cancelled as Cancel does.
+        status.value = SecurityKeyStatus.WAITING
+        viewModel.onSecurityKeyWaitStopped()
+        advanceUntilIdle()
+        val state = viewModel.uiState.value.encryptionKey
+        assertNull(state.securityKeyPrompt)
+        assertFalse(state.isPasskeyInProgress)
+        assertNull(state.messageRes)
         coVerify(exactly = 0) { backupKeyStore.replaceKeyring(any()) }
     }
 

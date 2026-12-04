@@ -28,6 +28,36 @@ class RecoveryKeyFieldTransformationTest {
         assertEquals(TextRange(3), state.selection)
     }
 
+    @Test
+    fun input_keeps16_aSymbolTypedIntoAFullKeyReplacesTheOneAfterTheCursor() {
+        val state = TextFieldState("ABCDEFGHJKMNPQRS", TextRange(4))
+        state.edit {
+            insert(4, "z")
+            selection = TextRange(5)
+            with(RecoveryKeyInputTransformation) { transformInput() }
+        }
+        assertEquals("ABCDZFGHJKMNPQRS", state.text.toString())
+        assertEquals(TextRange(5), state.selection)
+
+        // At the end, nothing goes in.
+        state.edit {
+            insert(16, "X")
+            selection = TextRange(17)
+            with(RecoveryKeyInputTransformation) { transformInput() }
+        }
+        assertEquals("ABCDZFGHJKMNPQRS", state.text.toString())
+        assertEquals(TextRange(16), state.selection)
+
+        // Several at once near the end: the symbols after are replaced, then what went in is cut.
+        state.edit {
+            insert(14, "xy-z")
+            selection = TextRange(18)
+            with(RecoveryKeyInputTransformation) { transformInput() }
+        }
+        assertEquals("ABCDZFGHJKMNPQXY", state.text.toString())
+        assertEquals(TextRange(16), state.selection)
+    }
+
     private fun shown(text: String): String {
         val state = TextFieldState(text)
         state.edit { with(RecoveryKeyOutputTransformation) { transformOutput() } }

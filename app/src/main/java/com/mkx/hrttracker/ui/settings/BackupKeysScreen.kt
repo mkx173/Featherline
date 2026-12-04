@@ -25,6 +25,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.BackupKeyState
@@ -60,6 +62,7 @@ fun BackupKeysScreen(
     )
     val encryptionKey = uiState.encryptionKey
     val securityKeyStatus by viewModel.securityKeyStatus.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onSecurityKeyWaitStopped() }
 
     // A passkey being added or a slot being removed has no window over the page: Back, the
     // arrow and deep links wait for it.
@@ -142,7 +145,8 @@ fun BackupKeysScreen(
 @Composable
 private fun BackupKeysScreenContent(
     slots: List<KeyringSlot>,
-    addKeyChoice: AddKeyChoice,
+    // Null: neither kind can be added on this phone, so no Add row.
+    addKeyChoice: AddKeyChoice?,
     isInProgress: Boolean,
     onNavigateBack: () -> Unit,
     onAddClick: () -> Unit,
@@ -206,7 +210,7 @@ private fun BackupKeysScreenContent(
                             )
                         }
                     }
-                    item {
+                    if (addKeyChoice != null) item {
                         SettingsSegmentedListItem(
                             title = stringResource(
                                 when (addKeyChoice) {

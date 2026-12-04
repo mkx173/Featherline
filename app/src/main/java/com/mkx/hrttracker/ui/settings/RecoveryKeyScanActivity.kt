@@ -2,10 +2,12 @@ package com.mkx.hrttracker.ui.settings
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.Build
 import android.os.Bundle
 import android.util.AttributeSet
 import android.view.View
@@ -13,6 +15,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.core.graphics.withScale
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
@@ -39,10 +42,19 @@ class RecoveryKeyScanActivity : CaptureActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // A phone in landscape has no room for the frame and its title below it: portrait
+        // there. A tablet or an unfolded foldable turns freely.
+        if (resources.configuration.smallestScreenWidthDp < 600) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        // Holo's theme leaves the bars' backgrounds to the system, which paints the
-        // navigation bar black over the camera; drawn here, they are transparent.
+        // Holo's theme leaves the bars' backgrounds to the system, which paints them black;
+        // drawn by the window, they take its colours.
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        // Below Android 15 those colours are Holo's black and the camera stops above the
+        // navigation bar: edge to edge, as 15 makes every window, the camera runs behind
+        // transparent bars.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) WindowCompat.enableEdgeToEdge(window)
         super.onCreate(savedInstanceState)
 
         val close = findViewById<View>(R.id.recovery_key_scan_close)

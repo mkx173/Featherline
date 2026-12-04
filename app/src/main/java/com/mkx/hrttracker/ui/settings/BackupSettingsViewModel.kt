@@ -83,6 +83,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -463,11 +464,15 @@ class BackupSettingsViewModel @Inject constructor(
     // E4's status line, while the sheet is open.
     val securityKeyStatus: StateFlow<SecurityKeyStatus?> = securityKeySlots.status
 
-    /** E3 Add: the two-choice sheet when both can work, else the one that can. */
-    val addKeyChoice: AddKeyChoice by lazy {
+    /**
+     * E3 Add: the two-choice sheet when both can work, else the one that can. Null where
+     * neither can: no Add, and no Passkeys row on the Backup page for a key without any.
+     */
+    val addKeyChoice: AddKeyChoice? by lazy {
+        val canPasskey = passkeySlots.canOffer()
         when {
-            !securityKeySlots.isAvailable() -> AddKeyChoice.PASSKEY
-            passkeySlots.canOffer() -> AddKeyChoice.BOTH
+            !securityKeySlots.isAvailable() -> AddKeyChoice.PASSKEY.takeIf { canPasskey }
+            canPasskey -> AddKeyChoice.BOTH
             else -> AddKeyChoice.SECURITY_KEY
         }
     }
@@ -591,6 +596,19 @@ class BackupSettingsViewModel @Inject constructor(
         if (isKeySetupBusy()) return
         keySetup.update { setup ->
             if (setup?.confirm == null || setup.isChoosing) setup else setup.copy(confirm = BackupKeyConfirmUiState(input = input))
+        }
+    }
+
+    /** Confirm's Paste found no key on the clipboard: said under the plate, in place of an older error. */
+    fun onKeyConfirmPasteEmpty() {
+        if (isKeySetupBusy()) return
+        keySetup.update { setup ->
+            val confirm = setup?.confirm
+            if (confirm == null || setup.isChoosing) {
+                setup
+            } else {
+                setup.copy(confirm = confirm.copy(errorRes = R.string.settings_backup_key_clipboard_empty))
+            }
         }
     }
 
@@ -719,7 +737,7 @@ class BackupSettingsViewModel @Inject constructor(
         isPasswordManagerInProgress = true
         viewModelScope.launch {
             try {
-                recoveryKeyPasswordManager.save(activity, RecoveryKey.format(setup.recoveryKey), RecoveryKey.id(setup.recoverySlotId))
+                recoveryKeyPasswordManager.save(activity, setup.recoveryKey, RecoveryKey.id(setup.recoverySlotId))
             } catch (error: CancellationException) {
                 endSetupChoice()
                 throw error
@@ -746,7 +764,9 @@ class BackupSettingsViewModel @Inject constructor(
      * step" first. A cancel stays on Choose; a failure says why there.
      */
     fun chooseSetupPasskey(activity: Activity) {
-        val (setup, mk) = beginSetupChoice(SetupChoice.PASSKEY) ?: return
+        val (setup, heldMk) = beginSetupChoice(SetupChoice.PASSKEY) ?: return
+        // A copy for the passkey's work: Back or onCleared() zeroes the held one meanwhile.
+        val mk = heldMk.copyOf()
         viewModelScope.launch {
             val slot = try {
                 // Replace: the old passkeys' PRF salt, so one kept afterwards and
@@ -782,7 +802,7 @@ class BackupSettingsViewModel @Inject constructor(
             }
             passkeySlots.failedProviderAaguid = null
             installKeySetup(setup, mk, slot, SetupChoice.PASSKEY)
-        }
+        }.invokeOnCompletion { mk.fill(0) }
     }
 
     // A passkey's failure on Choose. No PRF names the password manager that
@@ -801,8 +821,10 @@ class BackupSettingsViewModel @Inject constructor(
 
     private fun setupSecurityKey(activity: Activity, pin: CharArray) {
         val setup = keySetup.value?.takeIf { it.busyChoice == SetupChoice.SECURITY_KEY }
-        val mk = keySetupMasterKey
+        // A copy for the key's thread: Back or onCleared() zeroes the held one meanwhile.
+        val mk = keySetupMasterKey?.copyOf()
         if (setup == null || mk == null) {
+            mk?.fill(0)
             pin.fill(' ')
             encryptionKey.update { it.copy(securityKeyPrompt = null) }
             return
@@ -829,7 +851,7 @@ class BackupSettingsViewModel @Inject constructor(
             securityKeyJob = null
             installKeySetup(setup, mk, slot, SetupChoice.SECURITY_KEY)
             encryptionKey.update { it.copy(securityKeyPrompt = null) }
-        }
+        }.apply { invokeOnCompletion { mk.fill(0) } }
     }
 
     /**
@@ -903,7 +925,8 @@ class BackupSettingsViewModel @Inject constructor(
                 // The result page first, so the flow's window never finds nothing to show.
                 if (setup.isReplace) {
                     endRelink()
-                    relinkMasterKey = mk.copyOf()
+                    // Not onto a cleared ViewModel: its onCleared() has run, and nothing would zero it.
+                    if (viewModelScope.isActive) relinkMasterKey = mk.copyOf()
                     encryptionKey.update {
                         it.copy(
                             newKeyActive = NewKeyActiveUiState(
@@ -971,7 +994,7 @@ class BackupSettingsViewModel @Inject constructor(
         encryptionKey.update { it.copy(shownRecoveryKeySaveErrorRes = null) }
         viewModelScope.launch {
             try {
-                recoveryKeyPasswordManager.save(activity, RecoveryKey.format(recoveryKey), installedRecoveryKeyId())
+                recoveryKeyPasswordManager.save(activity, recoveryKey, installedRecoveryKeyId())
                 // Saved on the page that asked only: it may have closed under the sheet.
                 encryptionKey.update {
                     if (it.shownRecoveryKey == recoveryKey) it.copy(isShownRecoveryKeySaved = true) else it
@@ -1039,6 +1062,7 @@ class BackupSettingsViewModel @Inject constructor(
                 isNotAKey = false,
                 isNoSavedKey = input == null,
                 isScanFailed = false,
+                isPasteEmpty = false,
             )
         }
     }
@@ -1048,12 +1072,13 @@ class BackupSettingsViewModel @Inject constructor(
 
     /**
      * E2, from the Recovery key page: the intro and the new key. That page opened
-     * behind the device credential a moment ago, so it doesn't ask again.
+     * behind the device credential a moment ago, so it doesn't ask again. It stays
+     * under the flow's window until that is on screen, which then closes it
+     * ([dismissShownRecoveryKey]): closed first, the Backup page would show between them.
      */
     fun onReplaceKeyClick() {
         if (isBackupExportInProgress.value || keySetup.value != null) return
         if (encryptionKey.value.shownRecoveryKey != null) {
-            dismissShownRecoveryKey()
             runKeyAction(KeyAction.REPLACE)
             return
         }
@@ -1158,6 +1183,7 @@ class BackupSettingsViewModel @Inject constructor(
             AddKeyChoice.BOTH -> encryptionKey.update { it.copy(isKeyChoiceShown = true) }
             AddKeyChoice.SECURITY_KEY -> onAddSecurityKeyClick()
             AddKeyChoice.PASSKEY -> onAddPasskeyClick()
+            null -> Unit
         }
     }
 
@@ -1242,6 +1268,20 @@ class BackupSettingsViewModel @Inject constructor(
                 newKeyActive = it.newKeyActive?.copy(keepingId = null),
             )
         }
+    }
+
+    /**
+     * The app went to the background while E4 waits for the key: cancelled as its Cancel
+     * does. NFC reader mode is bound to the activity it was started on, which a
+     * recreation meanwhile replaces, and the wait would never hear the key. Not at the PIN
+     * step (the PIN may be copied from a password manager), not once the key has answered
+     * (the check, or the setup's install), and only while a key's work runs.
+     */
+    fun onSecurityKeyWaitStopped() {
+        val prompt = encryptionKey.value.securityKeyPrompt ?: return
+        val status = securityKeyStatus.value
+        if (prompt.needsPin || securityKeyJob?.isActive != true || status == null || status == SecurityKeyStatus.DONE) return
+        cancelSecurityKey()
     }
 
     // E4 after the PIN, then the slot is appended; the sheet turns into "Security key added".
@@ -1338,10 +1378,12 @@ class BackupSettingsViewModel @Inject constructor(
         val created = pendingPasskey ?: return
         if (verify.isLeaveShown || encryptionKey.value.isPasskeyInProgress) return
         encryptionKey.update { it.copy(isPasskeyInProgress = true, passkeyVerify = verify.copy(messageRes = null)) }
+        // The setup's: a copy for the passkey's work, as at Choose.
+        val mk = keySetupMasterKey?.takeIf { verify.isSetup }?.copyOf()
         viewModelScope.launch {
             val slot = try {
                 if (verify.isSetup) {
-                    passkeySlots.finish(activity, created, checkNotNull(keySetupMasterKey))
+                    passkeySlots.finish(activity, created, checkNotNull(mk))
                 } else {
                     checkNotNull(addPasskeySlot(activity, created))
                 }
@@ -1380,7 +1422,7 @@ class BackupSettingsViewModel @Inject constructor(
             } else {
                 encryptionKey.update { it.copy(passkeyVerify = null, isPasskeyInProgress = false, addedSlot = slot) }
             }
-        }
+        }.invokeOnCompletion { mk?.fill(0) }
     }
 
     /** "One more step"'s X, Back or Cancel: "Stop adding the passkey?" first. */
@@ -1521,7 +1563,8 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     private fun relink(slot: KeyringSlot, rewrap: suspend (ByteArray) -> KeyringSlot): Job? {
-        val mk = relinkMasterKey ?: return null
+        // A copy for the key's or passkey's work: leaving New key active zeroes the held one.
+        val mk = relinkMasterKey?.copyOf() ?: return null
         return viewModelScope.launch {
             try {
                 val newSlot = rewrap(mk)
@@ -1548,6 +1591,7 @@ class BackupSettingsViewModel @Inject constructor(
                     )
                 }
             } finally {
+                mk.fill(0)
                 if (encryptionKey.value.newKeyActive?.keepingId == null) keepingSlot = null
             }
         }
@@ -1571,7 +1615,7 @@ class BackupSettingsViewModel @Inject constructor(
             try {
                 // From the store: the new key is installed, and nothing else holds it now.
                 val recoveryKey = checkNotNull(backupKeyStore.recoveryKey()) { "No recovery key." }
-                recoveryKeyPasswordManager.save(activity, RecoveryKey.format(recoveryKey), installedRecoveryKeyId())
+                recoveryKeyPasswordManager.save(activity, recoveryKey, installedRecoveryKeyId())
                 updateNewKeyActive { it.copy(keepingId = null, isPasswordManagerSaved = true) }
             } catch (error: CancellationException) {
                 updateNewKeyActive { it.copy(keepingId = null) }
@@ -2145,15 +2189,34 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     fun onUnlockInputChanged(input: String) {
-        restoreKey.update { it?.copy(input = input, isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false) }
+        restoreKey.update {
+            it?.copy(input = input, isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = false)
+        }
     }
 
     /**
      * C1 Scan's scanner couldn't open (no camera, the camera busy or failing, no
-     * scanner activity): said under the key field. Not while it unlocks.
+     * scanner activity): said under the key field, in place of an older error. Not while it unlocks.
      */
     fun onUnlockScanFailed() {
-        restoreKey.update { if (it == null || it.isUnlocked || it.isUnlocking) it else it.copy(isScanFailed = true) }
+        restoreKey.update {
+            if (it == null || it.isUnlocked || it.isUnlocking) {
+                it
+            } else {
+                it.copy(isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = true, isPasteEmpty = false)
+            }
+        }
+    }
+
+    /** C1 Paste found no key on the clipboard: said under the field, in place of an older error. */
+    fun onUnlockPasteEmpty() {
+        restoreKey.update {
+            if (it == null || it.isUnlocked || it.isUnlocking) {
+                it
+            } else {
+                it.copy(isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = true)
+            }
+        }
     }
 
     /** C1 Scan: a recovery key unlocks at once. Null (cancelled, camera denied) does nothing. */
@@ -2162,10 +2225,14 @@ class BackupSettingsViewModel @Inject constructor(
         if (restoreKey.value?.let { it.isUnlocked || it.isUnlocking } != false) return
         val recoveryKey = RecoveryKey.parse(contents)
         if (recoveryKey == null) {
-            restoreKey.update { it?.copy(isWrongKey = false, isNotAKey = true, isNoSavedKey = false, isScanFailed = false) }
+            restoreKey.update {
+                it?.copy(isWrongKey = false, isNotAKey = true, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = false)
+            }
             return
         }
-        restoreKey.update { it?.copy(input = recoveryKey, isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false) }
+        restoreKey.update {
+            it?.copy(input = recoveryKey, isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = false)
+        }
         unlockBackupRestore()
     }
 
@@ -2182,6 +2249,7 @@ class BackupSettingsViewModel @Inject constructor(
             isNotAKey = false,
             isNoSavedKey = false,
             isScanFailed = false,
+            isPasteEmpty = false,
             keyErrorRes = null,
         )
         viewModelScope.launch {
@@ -2264,6 +2332,7 @@ class BackupSettingsViewModel @Inject constructor(
             isNotAKey = false,
             isNoSavedKey = false,
             isScanFailed = false,
+            isPasteEmpty = false,
             keyErrorRes = null,
         )
         return viewModelScope.launch {
@@ -2350,7 +2419,8 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     // The Keystore failure reads as No key here too: install overwrites both
-    // halves. Any other failure counts as a key, so nothing is overwritten.
+    // halves. Any other failure throws, so nothing is overwritten and the caller
+    // says the key wasn't kept.
     private suspend fun hasOwnKey(): Boolean = try {
         backupKeyStore.masterKey()?.let { mk ->
             mk.fill(0)
@@ -2358,10 +2428,6 @@ class BackupSettingsViewModel @Inject constructor(
         } ?: false
     } catch (_: BackupKeyUnreadableException) {
         false
-    } catch (error: CancellationException) {
-        throw error
-    } catch (_: Exception) {
-        true
     }
 
     fun setPendingPreparedBackupExport(
@@ -2575,6 +2641,9 @@ data class BackupRestoreKeyUiState(
     val isNoSavedKey: Boolean = false,
     // Scan's scanner couldn't open; cleared like [isWrongKey].
     val isScanFailed: Boolean = false,
+    // Paste found no key on the clipboard; cleared like [isWrongKey]. One of these five at a
+    // time, the latest: each that is set clears the others.
+    val isPasteEmpty: Boolean = false,
     val isUnlocking: Boolean = false,
     // Use passkey or security key failed: said on C1, under that button.
     @param:StringRes val keyErrorRes: Int? = null,
@@ -2640,7 +2709,7 @@ data class BackupKeySetupUiState(
 // saved-instance state.
 data class BackupKeyConfirmUiState(
     val input: String = "",
-    // Not the key shown, or the install failed.
+    // Not the key shown, the install failed, or Paste found no key: the latest of them.
     @param:StringRes val errorRes: Int? = null,
 )
 

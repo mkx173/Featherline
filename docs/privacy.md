@@ -27,8 +27,8 @@ Estimate calibration adds no new storage location. Per-result review choices liv
 
 The Room database is encrypted with SQLCipher using a 256-bit passphrase. The passphrase itself is wrapped with a hardware-bound key:
 
-- [`DatabasePassphraseProvider`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt) generates the SQLCipher passphrase from [`SecureRandom`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt#L78) on first launch.
-- The passphrase is encrypted with an [`AES/GCM/NoPadding`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt#L174) wrapping key whose alias is [`hrt_tracker_database_master_key`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt#L172). The key is generated in and stored by the [`AndroidKeyStore`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt#L173) provider; on devices with a hardware-backed Keystore, the key never leaves the secure element.
+- [`DatabasePassphraseProvider`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt) generates the SQLCipher passphrase from [`SecureRandom`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt) on first launch.
+- The passphrase is encrypted with an [`AES/GCM/NoPadding`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/KeystoreWrappedSecret.kt) wrapping key whose alias is [`hrt_tracker_database_master_key`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabasePassphraseProvider.kt). The key is generated in and stored by the [`AndroidKeyStore`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/KeystoreWrappedSecret.kt) provider; on devices with a hardware-backed Keystore, the key never leaves the secure element.
 - The wrapped passphrase blob and its per-encryption IV are persisted to `hrt_tracker_secure_storage.xml`. The wrapping key itself is never persisted to app storage — it lives inside Keystore.
 - A new passphrase is made only while no database file exists. If the stored passphrase or the Keystore key is lost, or the key doesn't unwrap it, the app never makes a new one (which couldn't open the old database and would replace it): it shows "Database is corrupted. Please clear the app's data." and closes (`DatabaseKeyUnavailableException`, `StartupPreloader.closeOnLostDatabaseKey`). Clearing the app's data is the only way back; a backup file can then be restored.
 
@@ -40,13 +40,18 @@ The backup key is kept the same way. [`BackupKeyStore`](https://github.com/mkx17
 
 The app makes no network calls. The `android.permission.INTERNET` permission is **not declared** in [`AndroidManifest.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/AndroidManifest.xml), so the Android runtime would block any networking syscall before the app could attempt it. The layer map in [architecture.md](architecture.md) reflects this — no networking sub-package exists under `data/`, and no library in [`gradle/libs.versions.toml`](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml) is a networking client (no Retrofit, OkHttp-as-client, Ktor, etc.).
 
-One optional feature makes other software on the phone use the network: a **passkey** for backups. The app asks Android's Credential Manager ([`PasskeySlots`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/PasskeySlots.kt)), which works through the phone's passkey provider (Google Password Manager through Google Play services, or a provider the user installed).
+Two optional features make other software on the phone use the network: a **passkey** for backups, and a **recovery key saved to a password manager**. For a passkey, the app asks Android's Credential Manager ([`PasskeySlots`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/PasskeySlots.kt)), which works through the phone's passkey provider (Google Password Manager through Google Play services, or a provider the user installed).
 
 - To check that the app may use passkeys for `featherline.asterismlabs.io`, the system or the provider fetches `https://featherline.asterismlabs.io/.well-known/assetlinks.json`. The request carries no user data; the server sees the phone's IP address, as for any web request.
 - The provider stores the passkey and may sync it to the user's account with that provider, under the provider's own policy. The passkey record holds the site (`featherline.asterismlabs.io`), the name "Featherline backup" and a random user id; it holds no health data and no backup.
 - Whoever can use that passkey can open the user's backup files with it, since the passkey yields the secret that unwraps the backup key. The app says so before a passkey is added.
 
-A passkey is never created unless the user chooses to add one. Recovery keys and security keys (USB or NFC, talked to directly through [`SecurityKeySlots`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/SecurityKeySlots.kt)) involve no network at all.
+For a saved recovery key, the app hands the key to the password manager the user picks in Credential Manager's sheet ([`RecoveryKeyPasswordManager`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/RecoveryKeyPasswordManager.kt)), as an entry named `Featherline (<key ID>)`.
+
+- The password manager stores the recovery key and may sync it to the user's account with it, under its own policy. It may fetch the same `assetlinks.json` to file the entry under the site.
+- Whoever can read that entry can open the user's backup files, as with the recovery key written down anywhere else.
+
+A passkey is never created, and the recovery key never handed to a password manager, unless the user chooses it. Recovery keys and security keys (USB or NFC, talked to directly through [`SecurityKeySlots`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/SecurityKeySlots.kt)) involve no network at all.
 
 ## Android Auto Backup exclusions
 
@@ -103,7 +108,7 @@ Biometric authentication for the optional app lock uses the AndroidX biometric l
 
 Android removes the entire app sandbox on uninstall, including the encrypted database, the secure-storage SharedPreferences, the keyring, and every DataStore file listed above. The Keystore keys for the database passphrase and the backup key are also discarded when the app's UID is removed. Because no remote copy of any of this data exists, no deletion request is needed.
 
-Two things the user made outside the sandbox stay: backup files, wherever they were saved, and any passkey added for backups, which lives with its provider until deleted there. A security key stores nothing for the app.
+Three things the user made outside the sandbox stay: backup files, wherever they were saved; any passkey added for backups, which lives with its provider until deleted there; and a recovery key saved to a password manager, which stays there until deleted there. A security key stores nothing for the app.
 
 ## See also
 

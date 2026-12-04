@@ -257,12 +257,17 @@ class BackupRestoreService @Inject constructor(
         }
     }
 
-    /** The picked file's name as its provider gives it; null where it gives none. */
+    /**
+     * The picked file's name as its provider gives it; null where it gives none, or fails
+     * to: the name is only shown, and a provider that can't say it may still serve the file.
+     */
     suspend fun documentDisplayName(fileUri: Uri): String? = withContext(Dispatchers.IO) {
-        context.contentResolver.query(fileUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            val nameColumnIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (nameColumnIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameColumnIndex) else null
-        }
+        runCatching {
+            context.contentResolver.query(fileUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                val nameColumnIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameColumnIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameColumnIndex) else null
+            }
+        }.getOrNull()
     }
 
     private fun logRestoreStart(encryptedBytes: ByteArray) {
@@ -591,6 +596,9 @@ internal fun readBoundedBytes(
         throw IncompatibleBackupFileException("Selected file is not a backup.")
     }
     val buffer = ByteArrayOutputStream()
+    // The whole prefix and its full size, though the stream may have ended before it: right
+    // only because the one caller's acceptsPrefix (BackupCrypto::hasMagic) refuses a short
+    // prefix above. A caller whose predicate accepts one would get zeros appended here.
     buffer.write(prefix)
     val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
     var total = prefix.size.toLong()

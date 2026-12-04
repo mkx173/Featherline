@@ -105,8 +105,29 @@ class RecoveryKeyTest {
     }
 
     @Test
-    fun field_symbols_reads_only_the_start_of_a_long_paste() {
+    fun field_symbols_reads_only_the_start_of_a_long_paste_and_keeps_16() {
         assertEquals("K7QM3XRT9F2BHW4D", RecoveryKey.fieldSymbols(" k7qm-3xrt-9f2b-hw4d\n"))
-        assertEquals(64, RecoveryKey.fieldSymbols("A".repeat(1_000_000)).length)
+        assertEquals("K7QM3XRT9F2BHW4D", RecoveryKey.fieldSymbols("k7qm-3xrt-9f2b-hw4d-x"))
+        assertEquals(16, RecoveryKey.fieldSymbols("A".repeat(1_000_000)).length)
+    }
+
+    @Test
+    fun field_input_in_a_full_key_replaces_the_symbols_after_what_went_in() {
+        // Z typed after D replaces E; nothing drops off the end.
+        assertEquals("ABCDZFGHJKMNPQRS" to 5, RecoveryKey.fieldInput("ABCDzEFGHJKMNPQRS", 5))
+        // Typed at the end: nothing goes in, the cursor stays at 16.
+        assertEquals("ABCDEFGHJKMNPQRS" to 16, RecoveryKey.fieldInput("ABCDEFGHJKMNPQRSZ", 17))
+        // A field that isn't full inserts, folded.
+        assertEquals("ABZCD" to 3, RecoveryKey.fieldInput("ABzCD", 3))
+        assertEquals(IntRange(4, 3), RecoveryKey.fieldOverflow(16, 4))
+    }
+
+    @Test
+    fun field_input_cuts_what_went_in_when_too_few_symbols_follow() {
+        // "xy-z" pasted after Q: R and S are replaced and the Z is cut.
+        assertEquals("ABCDEFGHJKMNPQXY" to 16, RecoveryKey.fieldInput("ABCDEFGHJKMNPQxy-zRS", 18))
+        assertEquals(16..18, RecoveryKey.fieldOverflow(19, 17))
+        // Enough follow: they are replaced, the cursor after what went in.
+        assertEquals("ABCDXYZHJKMNPQRS" to 7, RecoveryKey.fieldInput("ABCDxyzEFGHJKMNPQRS", 7))
     }
 }
