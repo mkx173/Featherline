@@ -1981,13 +1981,9 @@ private fun RecoveryKeyPlateField(
         BasicTextField(
             value = shown,
             onValueChange = { new ->
-                val symbols = RecoveryKey.fieldSymbols(new.text)
                 // Folded as typed; the cursor stays after what was typed.
-                field = if (symbols == new.text) {
-                    new
-                } else {
-                    TextFieldValue(symbols, TextRange(RecoveryKey.fieldSymbols(new.text.take(new.selection.end)).length))
-                }
+                val (symbols, cursor) = RecoveryKey.fieldInput(new.text, new.selection.end)
+                field = if (symbols == new.text) new else TextFieldValue(symbols, TextRange(cursor))
                 if (symbols != value) onValueChange(symbols)
             },
             modifier = Modifier
@@ -2416,7 +2412,7 @@ private const val RECOVERY_KEY_GROUP_LENGTH = 4
 
 /**
  * Folds only what was typed or pasted to key symbols, so the cursor stays where it was, and
- * keeps the first [RecoveryKey.SYMBOL_COUNT]: a symbol typed into a full key pushes its last one out.
+ * keeps [RecoveryKey.SYMBOL_COUNT]: in a full key, what is typed replaces the symbols after the cursor.
  */
 internal val RecoveryKeyInputTransformation = InputTransformation {
     // From the last change, so each replacement leaves the earlier ranges where they were.
@@ -2426,7 +2422,11 @@ internal val RecoveryKeyInputTransformation = InputTransformation {
         val symbols = RecoveryKey.fieldSymbols(typed)
         if (symbols != typed) replace(range.min, range.max, symbols)
     }
-    if (length > RecoveryKey.SYMBOL_COUNT) replace(RecoveryKey.SYMBOL_COUNT, length, "")
+    val cut = RecoveryKey.fieldOverflow(length, selection.end)
+    if (!cut.isEmpty()) {
+        replace(cut.first, cut.last + 1, "")
+        selection = TextRange(cut.first)
+    }
 }
 
 /** Shows `XXXX-XXXX-XXXX-XXXX` while the text stays the bare symbols. */

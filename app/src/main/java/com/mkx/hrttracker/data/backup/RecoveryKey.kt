@@ -65,6 +65,25 @@ object RecoveryKey {
     fun fieldSymbols(input: CharSequence): String =
         symbols(input.take(MAX_FIELD_INPUT_LENGTH).toString()).take(SYMBOL_COUNT)
 
+    // The symbols a field of [length] symbols drops to hold [SYMBOL_COUNT], with the
+    // cursor at [cursor], after what was just typed or pasted: what went in replaces
+    // the symbols after it, and if too few follow, its own end is cut. Empty when the
+    // field fits; otherwise the cursor belongs at its start.
+    fun fieldOverflow(length: Int, cursor: Int): IntRange {
+        val excess = (length - SYMBOL_COUNT).coerceAtLeast(0)
+        val after = minOf(excess, length - cursor)
+        return cursor - (excess - after) until cursor + after
+    }
+
+    // What a field holds after an edit left [input] with the cursor at [cursor]:
+    // folded as [fieldSymbols] folds, cut by [fieldOverflow], and the cursor's place in it.
+    fun fieldInput(input: CharSequence, cursor: Int): Pair<String, Int> {
+        val symbols = symbols(input.take(MAX_FIELD_INPUT_LENGTH).toString())
+        val folded = symbols(input.take(minOf(cursor, MAX_FIELD_INPUT_LENGTH)).toString()).length
+        val cut = fieldOverflow(symbols.length, folded)
+        return if (cut.isEmpty()) symbols to folded else symbols.removeRange(cut) to cut.first
+    }
+
     // [input] reduced to what [parse] validates, and what the recovery key
     // field holds while typing. NFKC folds full-width letters and digits from
     // CJK keyboards; separators skipped are whitespace, any Unicode dash (plus
