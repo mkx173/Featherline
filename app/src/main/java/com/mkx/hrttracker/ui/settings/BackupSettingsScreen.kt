@@ -19,6 +19,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -60,8 +61,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -82,12 +92,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mkx.hrttracker.ui.components.NavigationLockEffect
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import com.mkx.hrttracker.util.SLOW_IO_SHEET_DELAY_MILLIS
-import com.mkx.hrttracker.ui.components.rememberShownAtLeast
-import com.mkx.hrttracker.ui.components.rememberShownAfter
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -102,10 +106,12 @@ import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.mkx.hrttracker.ui.components.STATUS_LINE_MIN_MILLIS
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
+import com.mkx.hrttracker.ui.components.rememberShownAfter
 import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
@@ -113,6 +119,7 @@ import com.mkx.hrttracker.ui.security.AppLockViewModel
 import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.AppTimeSnapshot
+import com.mkx.hrttracker.util.SLOW_IO_SHEET_DELAY_MILLIS
 import com.mkx.hrttracker.util.dateLabelFormatter
 import com.mkx.hrttracker.util.rememberAppLocale
 import java.time.Duration
@@ -846,41 +853,65 @@ internal fun BackupSettingsScreenContent(
 }
 
 /**
- * Back up now's icon: the upload cloud; while its run is at work, a sync badge spinning
- * at its lower right (two layers, see ICONS.md); once it wrote its copy, a cloud with a check.
+ * Back up now's icon: one cloud that stays still, with a glyph cut out of it: the upload
+ * arrow; the sync arrows, turning, while its run is at work; the check once it wrote its
+ * copy (ICONS.md). Only the glyph changes: the old one fills back in as the new one opens.
  */
 @Composable
 private fun BackUpNowIcon(isRunning: Boolean, isDone: Boolean, tint: Color?) {
-    when {
-        isRunning -> Box(modifier = Modifier.size(24.dp)) {
-            val rotation by rememberInfiniteTransition(label = "backUpNow").animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    // One turn per shortest "Backing up…", as Health Connect's sync.
-                    animation = tween(durationMillis = STATUS_LINE_MIN_MILLIS.toInt(), easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "backUpNowRotation",
-            )
-            SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_backup_syncing), tint = tint)
-            SettingsLeadingIconSlot(
-                painter = painterResource(R.drawable.ic_backup_syncing_badge),
-                tint = tint,
-                // About the badge's center, (736, 736) of 960; counter-clockwise, like its arrows.
-                modifier = Modifier.graphicsLayer {
-                    transformOrigin = TransformOrigin(BADGE_CENTER, BADGE_CENTER)
-                    rotationZ = -rotation
-                },
-            )
-        }
+    val spec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val upload by animateFloatAsState(if (!isRunning && !isDone) 1f else 0f, spec, label = "backUpNowUpload")
+    val sync by animateFloatAsState(if (isRunning) 1f else 0f, spec, label = "backUpNowSync")
+    val done by animateFloatAsState(if (!isRunning && isDone) 1f else 0f, spec, label = "backUpNowDone")
+    // Turns while it shows, fading out included; read only when drawing.
+    val rotation = if (sync > 0f) {
+        rememberInfiniteTransition(label = "backUpNow").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                // One turn per shortest "Backing up…", as Health Connect's sync.
+                animation = tween(durationMillis = STATUS_LINE_MIN_MILLIS.toInt(), easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "backUpNowRotation",
+        )
+    } else {
+        null
+    }
+    val uploadGlyph = painterResource(R.drawable.ic_cloud_glyph_upload)
+    val syncGlyph = painterResource(R.drawable.ic_cloud_glyph_sync)
+    val doneGlyph = painterResource(R.drawable.ic_cloud_glyph_done)
+    SettingsLeadingIconSlot(
+        painter = painterResource(R.drawable.ic_cloud),
+        tint = tint,
+        modifier = Modifier
+            // Its own layer, so a cut clears the cloud and not the row behind it.
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithContent {
+                drawContent()
+                cutOut(uploadGlyph, upload)
+                // About the glyph's center, (480, 512) of 960; counter-clockwise, like its arrows.
+                cutOut(syncGlyph, sync, degrees = -(rotation?.value ?: 0f))
+                cutOut(doneGlyph, done)
+            },
+    )
+}
 
-        isDone -> SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_cloud_done), tint = tint)
-        else -> SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_backup), tint = tint)
+// Clears [glyph] out of what is drawn, by [amount]: 0 leaves it whole, 1 cuts the glyph clean.
+private fun DrawScope.cutOut(glyph: Painter, amount: Float, degrees: Float = 0f) {
+    if (amount <= 0f) return
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(size.toRect(), Paint().apply { blendMode = BlendMode.DstOut; alpha = amount })
+        rotate(degrees, pivot = Offset(size.width * SYNC_GLYPH_CENTER_X, size.height * SYNC_GLYPH_CENTER_Y)) {
+            // Opaque, whatever tint the vector carries: the cut is as deep as [amount] says.
+            with(glyph) { draw(size, colorFilter = ColorFilter.tint(Color.Black)) }
+        }
+        canvas.restore()
     }
 }
 
-private const val BADGE_CENTER = 736f / 960f
+private const val SYNC_GLYPH_CENTER_X = 480f / 960f
+private const val SYNC_GLYPH_CENTER_Y = 512f / 960f
 
 /** What the Automatic backup rows show, resolved for this screen. */
 internal data class AutoBackupRows(

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The check that Material Symbols Rounded cloud_done cuts from the cloud, as a shape of its own (ICONS.md) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="?attr/colorControlNormal">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M553,425c8,-8 17.67,-12 29,-12c11.33,0 21,4 29,12c8,8 12,17.67 12,29c0,11.33 -4,21 -12,29l-169,169c-8,8 -17.33,12 -28,12c-10.67,0 -20,-4 -28,-12l-85,-86c-8,-8 -12,-17.5 -12,-28.5c0,-11 4,-20.5 12,-28.5c8,-8 17.33,-12 28,-12c10.67,0 20,4 28,12l56,56z"/>
+</vector>
