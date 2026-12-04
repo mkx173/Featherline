@@ -1056,6 +1056,20 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The app went to the background while E4 waits for the key: cancelled as its Cancel
+     * does. NFC reader mode is bound to the activity it was started on, which a
+     * recreation meanwhile replaces, and the wait would never hear the key. Not at the PIN
+     * step (the PIN may be copied from a password manager), not once the key has answered
+     * (the check, or the setup's install), and only while a key's work runs.
+     */
+    fun onSecurityKeyWaitStopped() {
+        val prompt = encryptionKey.value.securityKeyPrompt ?: return
+        val status = securityKeyStatus.value
+        if (prompt.needsPin || securityKeyJob?.isActive != true || status == null || status == SecurityKeyStatus.DONE) return
+        cancelSecurityKey()
+    }
+
     // E4 after the PIN, then the slot is appended; the sheet turns into "Security key added".
     private fun addSecurityKey(activity: Activity, pin: CharArray) {
         encryptionKey.update {

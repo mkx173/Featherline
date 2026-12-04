@@ -37,6 +37,7 @@ import com.mkx.hrttracker.data.backup.SecurityKeyNotLinkedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinBlockedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinNotSetException
 import com.mkx.hrttracker.data.backup.SecurityKeySlots
+import com.mkx.hrttracker.data.backup.SecurityKeyStatus
 import com.mkx.hrttracker.data.backup.SecurityKeyUnsupportedException
 import com.mkx.hrttracker.data.backup.SecurityKeyWrongPinException
 import com.mkx.hrttracker.data.backup.PreparedBackupExport
@@ -3492,6 +3493,48 @@ class BackupSettingsViewModelTest {
         assertNull(state.messageRes)
         assertNull(state.addedSlot)
         assertArrayEquals(ByteArray(32), mkSeen)
+        coVerify(exactly = 0) { backupKeyStore.replaceKeyring(any()) }
+    }
+
+    @Test
+    fun securityKeyWait_appStopped_cancelsOnlyWhileWaitingForTheKey() = runTest {
+        val status = MutableStateFlow<SecurityKeyStatus?>(null)
+        every { securityKeySlots.status } returns status
+        every { securityKeySlots.isAvailable() } returns true
+        every { appLockSecurityManager.isScreenLockMissing() } returns true
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        coEvery { backupKeyStore.masterKey() } answers { fileMk.copyOf() }
+        coEvery { backupKeyStore.keyringJson() } returns fileKeyringJson
+        coEvery { securityKeySlots.add(any<Activity>(), any(), any()) } coAnswers { awaitCancellation() }
+
+        // Nothing running: nothing changes.
+        viewModel.onSecurityKeyWaitStopped()
+        runCurrent()
+        assertEquals(BackupEncryptionKeyUiState(), viewModel.uiState.value.encryptionKey)
+        // The PIN step stays: the PIN may be copied from a password manager.
+        viewModel.onAddSecurityKeyClick()
+        runCurrent()
+        viewModel.onSecurityKeyWaitStopped()
+        runCurrent()
+        assertEquals(true, viewModel.uiState.value.encryptionKey.securityKeyPrompt?.needsPin)
+        // The key's check stays: its result is in hand.
+        viewModel.submitSecurityKeyPin(activity, "1234")
+        runCurrent()
+        status.value = SecurityKeyStatus.DONE
+        viewModel.onSecurityKeyWaitStopped()
+        runCurrent()
+        assertEquals(SecurityKeyPromptUiState(), viewModel.uiState.value.encryptionKey.securityKeyPrompt)
+        assertTrue(viewModel.uiState.value.encryptionKey.isPasskeyInProgress)
+
+        // Waiting for the key: cancelled as Cancel does.
+        status.value = SecurityKeyStatus.WAITING
+        viewModel.onSecurityKeyWaitStopped()
+        advanceUntilIdle()
+        val state = viewModel.uiState.value.encryptionKey
+        assertNull(state.securityKeyPrompt)
+        assertFalse(state.isPasskeyInProgress)
+        assertNull(state.messageRes)
         coVerify(exactly = 0) { backupKeyStore.replaceKeyring(any()) }
     }
 
