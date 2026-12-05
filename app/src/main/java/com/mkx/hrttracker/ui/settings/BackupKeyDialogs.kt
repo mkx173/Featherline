@@ -63,9 +63,9 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -79,9 +79,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -208,7 +210,8 @@ import kotlin.math.floor
 import kotlinx.coroutines.delay
 
 // ---------------------------------------------------------------------------
-// Full-screen pages: an X at top left, the buttons at the bottom. Secure windows, gated and hidden under the app lock.
+// Full-screen pages: an X at top left, the buttons at the bottom. Windows gated and hidden under the
+// app lock, secure while the recovery key is on them.
 // ---------------------------------------------------------------------------
 
 /** A page of a full-screen flow; [step] orders it, for the slide's direction. */
@@ -344,8 +347,12 @@ internal fun BackupKeyFlow(
     }
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
+    // The key page and Confirm, while either is on screen: from the moment one is the page
+    // until it has slid out.
+    var keyPagesShown by remember { mutableIntStateOf(0) }
     BackupSecureWindow(
         onBack = onClose,
+        isSecure = page is BackupFlowPage.Key || page is BackupFlowPage.Confirm || keyPagesShown > 0,
         onShown = onShown,
         overlay = {
             if (keySetup?.isDiscardShown == true) {
@@ -401,6 +408,12 @@ internal fun BackupKeyFlow(
                 label = "backup-flow-page",
             ) { shown ->
                 val pageModifier = Modifier.fillMaxSize()
+                if (shown is BackupFlowPage.Key || shown is BackupFlowPage.Confirm) {
+                    DisposableEffect(Unit) {
+                        keyPagesShown++
+                        onDispose { keyPagesShown-- }
+                    }
+                }
                 when (shown) {
                     is BackupFlowPage.Intro -> BackupIntroBody(
                         title = stringResource(
@@ -1576,10 +1589,12 @@ private fun BackupFullScreenPage(
     bottomBar: @Composable RowScope.() -> Unit,
     closeEnabled: Boolean = true,
     closeIcon: ImageVector = ImageVector.vectorResource(R.drawable.ic_close),
+    // Off where no key or password is on the page: the window takes the activity's flag.
+    isSecure: Boolean = true,
     overlay: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    BackupSecureWindow(onBack = onBack, overlay = overlay) { modifier ->
+    BackupSecureWindow(onBack = onBack, isSecure = isSecure, overlay = overlay) { modifier ->
         BackupPageFrame(onBack, closeLabel, closeIcon, closeEnabled, modifier = modifier) {
             BackupPageBody(modifier = Modifier.weight(1f), bottomBar = bottomBar, content = content)
         }
@@ -1587,14 +1602,15 @@ private fun BackupFullScreenPage(
 }
 
 /**
- * A secure full-screen window: screenshots, recording and the recents
- * thumbnail are blocked on this window only; the activity's own "hide screen
- * content" setting is untouched. Hidden, not closed, under the app lock, as the
+ * A full-screen window. While [isSecure], screenshots, recording and the recents
+ * thumbnail are blocked on this window only; otherwise it takes the activity's own
+ * "hide screen content" setting. Hidden, not closed, under the app lock, as the
  * Haze modals are: [page] gets the modifier that hides it. System Back is [onBack].
  */
 @Composable
 private fun BackupSecureWindow(
     onBack: () -> Unit,
+    isSecure: Boolean,
     overlay: @Composable () -> Unit,
     // Its first frame has been drawn.
     onShown: () -> Unit = {},
@@ -1610,7 +1626,8 @@ private fun BackupSecureWindow(
         return
     }
     NavigationLockEffect(active = true)
-    Dialog(onDismissRequest = onBack, properties = SecureFullScreenDialogProperties) {
+    // Applied again on each change, so the flow's window turns secure as its key page comes.
+    Dialog(onDismissRequest = onBack, properties = fullScreenDialogProperties(isSecure)) {
         // The dialog window draws behind the bars with its own appearance,
         // which defaults to light icons; match the surface instead.
         val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
@@ -2432,11 +2449,8 @@ private fun recoveryKeyClip(text: String): ClipData =
         }
     }
 
-@OptIn(ExperimentalMaterial3Api::class)
-private val SecureSheetProperties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn)
-
-private val SecureFullScreenDialogProperties = DialogProperties(
-    securePolicy = SecureFlagPolicy.SecureOn,
+private fun fullScreenDialogProperties(isSecure: Boolean) = DialogProperties(
+    securePolicy = if (isSecure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
     usePlatformDefaultWidth = false,
     // Edge to edge like the activity; the content pads for the bars.
     decorFitsSystemWindows = false,
@@ -2882,9 +2896,7 @@ internal fun BackupSecurityKeySheet(
     if (status != null) lastStatus[0] = status
     @Suppress("NAME_SHADOWING")
     val status = status ?: lastStatus[0]
-    // A secure window wherever it opens: over the setup's and Unlock's windows it is one
-    // already, over the Passkeys page it would take the activity's flag, off by default.
-    HrtSheetFrame(sheetState = sheetState, onDismiss = { if (!locked) onCancel() }, properties = SecureSheetProperties) {
+    HrtSheetFrame(sheetState = sheetState, onDismiss = { if (!locked) onCancel() }) {
         // Not saveable: a PIN never goes into the saved-state bundle.
         // Cleared each time the PIN step comes back (a wrong PIN).
         var pin by remember(prompt.needsPin) { mutableStateOf("") }

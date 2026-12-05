@@ -1,7 +1,11 @@
 package com.mkx.hrttracker.ui.settings
 
 import android.content.Context
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -10,6 +14,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,5 +82,57 @@ class BackupKeyFlowBackTest {
         composeRule.waitForIdle()
 
         assertEquals(listOf("back", "back"), calls)
+    }
+
+    // FLAG_SECURE only while the key is on screen: the intro and Choose take the activity's flag.
+    @Test
+    fun theWindowIsSecureOnlyOnTheKeyPages() {
+        var setup by mutableStateOf(BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true))
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                BackupKeyFlow(
+                    keySetup = setup,
+                    isPasskeyInProgress = false,
+                    setupDone = null,
+                    newKeyActive = null,
+                    passkeyVerify = null,
+                    keyCreatedLabel = null,
+                    onIntroContinue = {},
+                    onBack = {},
+                    onCancelSetup = {},
+                    onKeepKey = {},
+                    onSaved = {},
+                    onConfirmInputChange = {},
+                    onConfirm = {},
+                    onChoose = {},
+                    onNotNowRequest = {},
+                    onDismissNotNow = {},
+                    onNotNow = {},
+                    onSetupDone = {},
+                    onUsePasskey = {},
+                    onLeavePasskeyVerify = {},
+                    onStopPasskeyVerify = {},
+                    onDismissLeavePasskeyVerify = {},
+                    onKeep = {},
+                    onLeaveNewKeyActive = {},
+                    onConfirmLeave = {},
+                    onDismissLeave = {},
+                )
+            }
+        }
+        fun isSecure(): Boolean {
+            composeRule.waitForIdle()
+            val flags = ShadowDialog.getLatestDialog().window!!.attributes.flags
+            return flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+        }
+
+        assertFalse(isSecure())
+        setup = setup.copy(isIntroShown = false)
+        assertTrue(isSecure())
+        setup = setup.copy(confirm = BackupKeyConfirmUiState())
+        assertTrue(isSecure())
+        // Once Confirm has slid out.
+        setup = setup.copy(isChoosing = true)
+        assertFalse(isSecure())
     }
 }
