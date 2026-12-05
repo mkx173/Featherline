@@ -293,13 +293,12 @@ fun BackupSettingsScreen(
     val keyCreatedLabel = (backupKeyState as? BackupKeyState.Key)?.recoveryCreatedAt?.let { createdAt ->
         stringResource(R.string.settings_backup_recovery_key_created, backupKeyDateLabel(createdAt))
     }
-    // The Recovery key page adds the key's id: the name its password manager entry carries.
-    val keyPageLabel = listOfNotNull(
-        keyCreatedLabel,
-        (backupKeyState as? BackupKeyState.Key)?.recoveryKeyId?.let {
-            stringResource(R.string.settings_backup_recovery_key_id, it)
-        },
-    ).joinToString(" · ").ifEmpty { null }
+    // The key's id: the name its password manager entry carries. The Recovery key row shows it,
+    // the Recovery key page after the date.
+    val keyIdLabel = (backupKeyState as? BackupKeyState.Key)?.recoveryKeyId?.let {
+        stringResource(R.string.settings_backup_recovery_key_id, it)
+    }
+    val keyPageLabel = listOfNotNull(keyCreatedLabel, keyIdLabel).joinToString(" · ").ifEmpty { null }
     val passkeyCount = (backupKeyState as? BackupKeyState.Key)?.passkeySlots?.size ?: 0
     val securityKeyCount = (backupKeyState as? BackupKeyState.Key)?.securityKeySlots?.size ?: 0
     val passkeysLabel = listOfNotNull(
@@ -433,7 +432,7 @@ fun BackupSettingsScreen(
             BackupKeyState.NoKey, BackupKeyState.Lost -> BackupKeyRows.NO_KEY
             is BackupKeyState.Key -> BackupKeyRows.KEY
         },
-        keyCreatedLabel = keyCreatedLabel,
+        keyIdLabel = keyIdLabel,
         passkeysLabel = passkeysLabel,
         passkeysTitleRes = backupPasskeysTitleRes(viewModel.addKeyChoice),
         // Where neither kind works on this phone, only for keys kept from another one.
@@ -782,7 +781,8 @@ internal fun BackupSettingsScreenContent(
     onImportExternalTrackerClick: () -> Unit,
     modifier: Modifier = Modifier,
     keyRows: BackupKeyRows = BackupKeyRows.KEY,
-    keyCreatedLabel: String? = null,
+    // The Recovery key row's line: "Key ID …".
+    keyIdLabel: String? = null,
     passkeysLabel: String? = null,
     // The Passkeys & security keys row: "Passkeys" where no security key can talk to this phone.
     @StringRes passkeysTitleRes: Int = R.string.settings_backup_passkeys,
@@ -899,7 +899,7 @@ internal fun BackupSettingsScreenContent(
                                 item {
                                     BackupActionRow(
                                         title = stringResource(R.string.settings_backup_recovery_key),
-                                        supportingText = keyCreatedLabel,
+                                        supportingText = keyIdLabel,
                                         icon = ImageVector.vectorResource(R.drawable.ic_key),
                                         isBlocked = isBlocked,
                                         onClick = onRecoveryKeyClick,
@@ -1346,7 +1346,7 @@ private fun BackupSettingsScreenPreview() {
 private fun BackupSettingsScreenWithKeyPreview() {
     HrtTrackerTheme(dynamicColor = false) {
         BackupSettingsScreenContent(
-            keyCreatedLabel = stringResource(R.string.settings_backup_recovery_key_created, "12 Oct 2026"),
+            keyIdLabel = stringResource(R.string.settings_backup_recovery_key_id, "7ad3f2"),
             passkeysLabel = pluralStringResource(R.plurals.settings_backup_passkeys_count, 1, 1),
             onNavigateBack = { },
             onBackupToFileClick = { },
@@ -1385,7 +1385,7 @@ private fun BackupSettingsScreenLoadingPreview() {
 private fun BackupSettingsScreenBusyPreview() {
     HrtTrackerTheme(dynamicColor = false) {
         BackupSettingsScreenContent(
-            keyCreatedLabel = stringResource(R.string.settings_backup_recovery_key_created, "12 Oct 2026"),
+            keyIdLabel = stringResource(R.string.settings_backup_recovery_key_id, "7ad3f2"),
             passkeysLabel = pluralStringResource(R.plurals.settings_backup_passkeys_count, 2, 2),
             isBlocked = true,
             onNavigateBack = { },
