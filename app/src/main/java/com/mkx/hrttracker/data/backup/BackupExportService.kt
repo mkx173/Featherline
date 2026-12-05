@@ -66,7 +66,7 @@ class BackupExportService @Inject constructor(
     // Paths of the prepared backups this process created; see discardAbandonedPreparedBackups.
     private val preparedThisProcess = mutableSetOf<String>()
 
-    // The save dialog's documents being written now, a backup's or an export's. A cancelled
+    // The save dialog's documents being written or deleted now, a backup's or an export's. A cancelled
     // save writes on (see abandonableIo) and deletes its file when it ends, so a second save
     // to the same document waits its turn by failing; the save dialog offers that file again.
     private val documentsBeingWritten = ConcurrentHashMap.newKeySet<Uri>()
@@ -118,12 +118,17 @@ class BackupExportService @Inject constructor(
     /**
      * Deletes a backup or an export whose save was cancelled while it was still being
      * written. Not one a later save is writing by now: that write replaces what the
-     * cancelled one left.
+     * cancelled one left. The delete holds the document as a write does, so a save chosen
+     * while a slow provider is still deleting is refused, not deleted after it lands.
      */
     suspend fun deleteAbandonedExport(fileUri: Uri) {
-        if (fileUri in documentsBeingWritten) return
-        withContext(Dispatchers.IO + NonCancellable) {
-            runCatching { DocumentsContract.deleteDocument(context.contentResolver, fileUri) }
+        if (!documentsBeingWritten.add(fileUri)) return
+        try {
+            withContext(Dispatchers.IO + NonCancellable) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, fileUri) }
+            }
+        } finally {
+            documentsBeingWritten.remove(fileUri)
         }
     }
 

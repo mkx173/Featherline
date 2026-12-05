@@ -2938,9 +2938,8 @@ fun BackupRestoreEvent.messageRes(): Int = when (this) {
 }
 
 sealed interface BackupExportEvent {
-    /** The backup is prepared: pick the folder it goes in. */
+    /** The backup is prepared: the save dialog, offering [fileName], says where it goes. */
     data class ChooseBackupFile(val fileName: String) : BackupExportEvent
-    // The picked folder's name, or null where the provider gives none.
     data object Success : BackupExportEvent
     data object Failure : BackupExportEvent
 

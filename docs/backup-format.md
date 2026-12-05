@@ -539,12 +539,13 @@ runs on `Dispatchers.IO`:
    the keyring in it, is the AAD.
 7. Write the envelope to a temp file in `context.cacheDir`
    (`prepareBackupExport`).
-8. On user confirmation of the destination folder, copy the temp file
-   to a SAF document via `DocumentsContract.createDocument`
-   (`exportPreparedBackup`); delete the temp file in `finally`
-   whether the copy succeeded or failed.
+8. Once the user has named and placed the file in the system's save
+   dialog (`ACTION_CREATE_DOCUMENT`), copy the temp file into the
+   document the dialog made (`exportPreparedBackup`); delete the temp
+   file in `finally` whether the copy succeeded or failed, and delete
+   the document if the copy failed.
 
-Splitting at step 7 lets key setup and the directory picker run as
+Splitting at step 7 lets key setup and the save dialog run as
 separate user steps without holding plaintext or unsealed keys
 between them. The first backup on a phone has no key yet: Settings
 makes MK and a recovery key, shows the recovery key, and installs both
