@@ -562,9 +562,13 @@ class BackupSettingsViewModel @Inject constructor(
         )
     }
 
-    /** The intro's Continue: the recovery key. */
+    /**
+     * The intro's Continue: the recovery key. Replace from the Recovery key page closes that
+     * page now, under the flow's window, which has long been on screen: see [onReplaceKeyClick].
+     */
     fun continueKeySetupIntro() {
         keySetup.update { it?.copy(isIntroShown = false, isKeyShown = true) }
+        dismissShownRecoveryKey()
     }
 
     // A way to unlock or the install is running: the flow holds still.
@@ -1058,8 +1062,9 @@ class BackupSettingsViewModel @Inject constructor(
     /**
      * E2, from the Recovery key page: the intro and the new key. That page opened
      * behind the device credential a moment ago, so it doesn't ask again. It stays
-     * under the flow's window until that is on screen, which then closes it
-     * ([dismissShownRecoveryKey]): closed first, the Backup page would show between them.
+     * under the flow's window through the intro, and Back there returns to it; the
+     * intro's Continue closes it. Closed as the flow's window came up, the secure
+     * window went while the new one was still coming in, and the screen went black.
      */
     fun onReplaceKeyClick() {
         if (isBackupExportInProgress.value || keySetup.value != null) return

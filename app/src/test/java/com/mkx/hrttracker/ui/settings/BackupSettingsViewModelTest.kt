@@ -3018,7 +3018,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun replaceKey_fromTheRecoveryKeyPage_startsWithoutASecondPromptAndKeepsThePageUntilTheFlowIsUp() = runTest {
+    fun replaceKey_fromTheRecoveryKeyPage_startsWithoutASecondPromptAndKeepsThePageThroughTheIntro() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         coEvery { backupKeyStore.recoveryKey() } returns fileRecoveryKey
@@ -3033,9 +3033,15 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.encryptionKey.pendingPrompt)
         assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isReplace)
-        // The page stays under the flow's window until that is on screen, which closes it.
+        // The page stays under the flow's window through the intro: Back there returns to it.
         assertNotNull(viewModel.uiState.value.encryptionKey.shownRecoveryKey)
-        viewModel.dismissShownRecoveryKey()
+        viewModel.backKeySetup()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.keySetup)
+        assertNotNull(viewModel.uiState.value.encryptionKey.shownRecoveryKey)
+        // Continue closes it, under the flow's window.
+        viewModel.onReplaceKeyClick()
+        viewModel.continueKeySetupIntro()
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.encryptionKey.shownRecoveryKey)
         assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isReplace)

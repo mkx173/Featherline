@@ -87,7 +87,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -293,8 +292,6 @@ internal fun BackupKeyFlow(
     isAutoBackupOn: Boolean = false,
     // Confirm's Paste found no key on the clipboard.
     onConfirmPasteEmpty: () -> Unit = {},
-    // The window is on screen: a window it replaces (the Recovery key page's) can close.
-    onShown: () -> Unit = {},
     overlay: @Composable () -> Unit = {},
 ) {
     val setupVerify = passkeyVerify?.takeIf { it.isSetup }
@@ -352,7 +349,6 @@ internal fun BackupKeyFlow(
     BackupSecureWindow(
         onBack = onClose,
         isSecure = page is BackupFlowPage.Key || page is BackupFlowPage.Confirm || keyPagesShown > 0,
-        onShown = onShown,
         overlay = {
             if (keySetup?.isDiscardShown == true) {
                 HrtConfirmSheet(
@@ -1601,8 +1597,6 @@ private fun BackupSecureWindow(
     onBack: () -> Unit,
     isSecure: Boolean,
     overlay: @Composable () -> Unit,
-    // Its first frame has been drawn.
-    onShown: () -> Unit = {},
     page: @Composable (Modifier) -> Unit,
 ) {
     // Previews never resume, so the window gate would hide it: draw inline.
@@ -1630,13 +1624,6 @@ private fun BackupSecureWindow(
             }
         }
         EscapeAsBackEffect(onBack)
-        val latestOnShown by rememberUpdatedState(onShown)
-        LaunchedEffect(Unit) {
-            // ponytail: two frames, the first drawn and handed to the compositor; a frame
-            // commit callback is the exact signal if a window under it still shows through.
-            repeat(2) { withFrameNanos { } }
-            latestOnShown()
-        }
         // Its own haze source: a sheet opened as [overlay] blurs this page, not the one under the window.
         val hazeState = rememberChromeHazeState()
         CompositionLocalProvider(LocalChromeHazeState provides hazeState) {
