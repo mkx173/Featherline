@@ -193,10 +193,18 @@ one way of unlocking it. The phone keeps its copy in
   manager or key from it; the header, readable without a key, names
   none. Absent in older slots and where the AAGUID is unknown or all
   zeros.
-- The recovery key's ID is the first 6 ASCII letters and digits of its
-  `recovery` slot's `id`, lower-cased: the slot `3f9a1c2b-…` gives
-  `3f9a1c`. It is not derived from the key, so the header gives nothing
-  away with it. The app shows it on the Recovery key page and on Unlock,
+- The recovery key's ID is a word, a hyphen and three hex digits, such
+  as `maple-7ad`, made from its `recovery` slot's `id`: of
+  `h = SHA-256(the id's UTF-8 bytes)`, the word is the line of BIP39's
+  English list
+  (`app/src/main/resources/com/mkx/hrttracker/data/backup/bip39-english.txt`)
+  numbered from 0 by `h`'s first 11 bits, big-endian, and the digits are
+  the next 12 bits, lower-case. The word is English in
+  every language. `recovery-key-id-vectors.json` in the test resources
+  freezes the list's SHA-256 and the IDs of a few dozen slot ids. It is not
+  derived from the key, so the header gives nothing away with it. A phone
+  makes a new key's slot id again until the ID differs from every ID it
+  has installed. The app shows it on the Recovery key page and on Unlock,
   and saves the key to a password manager under the entry
   `Featherline (<ID>)`: each key has its own entry, and the same key saved
   from a second device lands on the same one.

@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -78,6 +79,8 @@ class BackupKeyStore internal constructor(
     private val keyringFile: File,
     // Must be on the same filesystem as [keyringFile] for the rename.
     private val keyringTempFile: File,
+    // Every recovery key ID installed on this phone, one a line. Kept past [clear].
+    private val usedKeyIdsFile: File,
     private val keyringCrypto: KeyringCrypto,
     private val appScope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher,
@@ -101,12 +104,25 @@ class BackupKeyStore internal constructor(
         // no_backup is never backed up or transferred, so the temp needs no
         // exclusion rule, and it sits beside files/ in the app's data dir.
         keyringTempFile = File(context.noBackupFilesDir, "$KEYRING_FILE_NAME.tmp"),
+        usedKeyIdsFile = File(context.noBackupFilesDir, "used_recovery_key_ids"),
         keyringCrypto = keyringCrypto,
         appScope = appScope,
         ioDispatcher = Dispatchers.IO,
     )
 
     private val mutex = Mutex()
+
+    // ponytail: read on the first ask, on the caller's thread: a few bytes once per
+    // process. A list that can't be read counts nothing used.
+    private val usedKeyIds: MutableSet<String> by lazy {
+        ConcurrentHashMap.newKeySet<String>().apply {
+            runCatching { if (usedKeyIdsFile.isFile) addAll(usedKeyIdsFile.readLines().filter(String::isNotEmpty)) }
+        }
+    }
+
+    /** Whether no key installed on this phone had [keyId] ([RecoveryKey.id]): a new key's must be. */
+    fun isKeyIdFree(keyId: String): Boolean = keyId !in usedKeyIds
+
     private val state = MutableStateFlow<BackupKeyState?>(null)
 
     /**
@@ -230,6 +246,10 @@ class BackupKeyStore internal constructor(
                     oldMk?.fill(0)
                 }
                 state.value = keyStateOf(keyring, mk)
+                // ponytail: a record that fails leaves the key in; only a later key's [isKeyIdFree] misses it.
+                keyring.recoveryKeyId?.let { id ->
+                    if (usedKeyIds.add(id)) runCatching { usedKeyIdsFile.appendText("$id\n") }
+                }
             }
         }
     }

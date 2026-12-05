@@ -38,6 +38,7 @@ class BackupKeyStoreTest {
             recoveryKeySecret = recoveryKeySecret,
             keyringFile = keyringFile,
             keyringTempFile = tempFolder.root.resolve("no_backup/keyring.json.tmp"),
+            usedKeyIdsFile = tempFolder.root.resolve("no_backup/used_recovery_key_ids"),
             keyringCrypto = keyringCrypto,
             appScope = backgroundScope,
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
@@ -59,6 +60,21 @@ class BackupKeyStoreTest {
         assertEquals(RECOVERY_KEY, store.recoveryKey())
         assertEquals(keyringJson, store.keyringJson())
         assertArrayEquals(keyringJson.toByteArray(Charsets.UTF_8), keyringFile.readBytes())
+    }
+
+    @Test
+    fun an_installed_keys_id_stays_used_after_the_key_goes() = runTest {
+        val keyId = checkNotNull(keyringCrypto.decode(keyringJson).recoveryKeyId)
+        val store = newStore()
+        assertTrue(store.isKeyIdFree(keyId))
+
+        store.install(mk, RECOVERY_KEY, keyringJson)
+        store.clear()
+
+        assertFalse(store.isKeyIdFree(keyId))
+        // A new process reads it back.
+        assertFalse(newStore().isKeyIdFree(keyId))
+        assertTrue(newStore().isKeyIdFree("maple-7ad"))
     }
 
     @Test

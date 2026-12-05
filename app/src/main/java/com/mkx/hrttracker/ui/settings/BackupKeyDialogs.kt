@@ -3314,7 +3314,7 @@ private fun BackupUnlockPageBothPreview() {
             isUnlocked = false,
             canAdopt = false,
             input = PREVIEW_RECOVERY_KEY,
-            recoveryKeyId = "7ad3f2",
+            recoveryKeyId = "maple-7ad",
             passkeySlots = listOf(previewKeyringSlot(KeyringCrypto.SLOT_TYPE_PASSKEY)),
             securityKeySlots = listOf(previewKeyringSlot(KeyringCrypto.SLOT_TYPE_SECURITY_KEY)),
         )

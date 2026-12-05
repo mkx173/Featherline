@@ -95,8 +95,21 @@ class KeyringCrypto internal constructor(
         keyring.mkCheck.toByteArray(Charsets.UTF_8),
     )
 
-    /** An id for a slot not made yet: the setup names its recovery key ([RecoveryKey.id]) before the keyring exists. */
-    fun freshSlotId(): String = newSlotId()
+    /**
+     * An id for a recovery slot not made yet: the setup names its recovery key
+     * ([RecoveryKey.id]) before the keyring exists. Made again until [isFree] takes its
+     * key ID, so one phone's keys never share one.
+     */
+    fun freshSlotId(isFree: (keyId: String) -> Boolean): String {
+        // ponytail: 100 tries, then the last is taken. Of 8.4 million IDs, 100 misses in
+        // a row need nearly all of them used on one phone.
+        var slotId = newSlotId()
+        repeat(MAX_SLOT_ID_TRIES - 1) {
+            if (isFree(RecoveryKey.id(slotId))) return slotId
+            slotId = newSlotId()
+        }
+        return slotId
+    }
 
     // [recoveryKey] is the canonical form from [RecoveryKey.parse] or [RecoveryKey.generate].
     fun newKeyring(
@@ -408,6 +421,7 @@ class KeyringCrypto internal constructor(
         const val SLOT_TYPE_PASSKEY = "passkey"
         const val SLOT_TYPE_SECURITY_KEY = "securityKey"
         private const val SLOT_SECRET_LENGTH_BYTES = 32
+        private const val MAX_SLOT_ID_TRIES = 100
         private const val GCM_NONCE_LENGTH_BYTES = 12
         private const val GCM_TAG_LENGTH_BITS = 128
         private const val GCM_TRANSFORMATION = "AES/GCM/NoPadding"

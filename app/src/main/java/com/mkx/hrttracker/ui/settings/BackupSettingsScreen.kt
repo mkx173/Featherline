@@ -1346,7 +1346,7 @@ private fun BackupSettingsScreenPreview() {
 private fun BackupSettingsScreenWithKeyPreview() {
     HrtTrackerTheme(dynamicColor = false) {
         BackupSettingsScreenContent(
-            keyIdLabel = stringResource(R.string.settings_backup_recovery_key_id, "7ad3f2"),
+            keyIdLabel = stringResource(R.string.settings_backup_recovery_key_id, "maple-7ad"),
             passkeysLabel = pluralStringResource(R.plurals.settings_backup_passkeys_count, 1, 1),
             onNavigateBack = { },
             onBackupToFileClick = { },
@@ -1385,7 +1385,7 @@ private fun BackupSettingsScreenLoadingPreview() {
 private fun BackupSettingsScreenBusyPreview() {
     HrtTrackerTheme(dynamicColor = false) {
         BackupSettingsScreenContent(
-            keyIdLabel = stringResource(R.string.settings_backup_recovery_key_id, "7ad3f2"),
+            keyIdLabel = stringResource(R.string.settings_backup_recovery_key_id, "maple-7ad"),
             passkeysLabel = pluralStringResource(R.plurals.settings_backup_passkeys_count, 2, 2),
             isBlocked = true,
             onNavigateBack = { },

@@ -154,6 +154,7 @@ class BackupSettingsViewModelTest {
         every { applicationContext.contentResolver } returns contentResolver
         every { backupKeyStore.keyState } returns MutableStateFlow(null)
         every { backupKeyStore.keyReadFailed } returns MutableStateFlow(false)
+        every { backupKeyStore.isKeyIdFree(any()) } returns true
         coEvery { backupExportService.discardAbandonedPreparedBackups() } just Runs
         coEvery { backupRestoreService.peekRestoreKeyring(any()) } returns null
         coEvery { backupRestoreService.peekBackupDetails(any(), any()) } returns null

@@ -8,8 +8,8 @@
   "masterKey": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8=",
   "recoveryKey": "VECT0RS4FN2BK7QM",
   "mkCheck": "2I8Zir6LlGam7/wk16r/Sw==",
-  "recoveryKeyId": "000000",
-  "passwordManagerEntry": "Featherline (000000)",
+  "recoveryKeyId": "ball-2ca",
+  "passwordManagerEntry": "Featherline (ball-2ca)",
   "payloadKey": "Micl1NuRCUpUTTM2tvW+rSaEyGIpuJ2uAoFI+biJ+5M=",
   "recoverySlot": {
     "about": "The recovery slot's wrapped is a v3 envelope (magic HRTBKP1) of the master key under Argon2id(recoveryKey, salt).",

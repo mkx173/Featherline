@@ -556,7 +556,7 @@ class BackupSettingsViewModel @Inject constructor(
         val choices = if (unavailable.size < SetupChoice.entries.size) SetupChoice.entries else emptyList()
         keySetup.value = BackupKeySetupUiState(
             recoveryKey = RecoveryKey.generate(secureRandom),
-            recoverySlotId = keyringCrypto.freshSlotId(),
+            recoverySlotId = keyringCrypto.freshSlotId(backupKeyStore::isKeyIdFree),
             isReplace = isReplace,
             choices = choices,
             unavailable = if (choices.isEmpty()) emptyMap() else unavailable,
@@ -932,7 +932,7 @@ class BackupSettingsViewModel @Inject constructor(
                         setup.recoveryKey,
                         now = System.currentTimeMillis(),
                         // The id a save to the password manager at Choose already named the key by.
-                        recoverySlotId = setup.recoverySlotId.ifEmpty { keyringCrypto.freshSlotId() },
+                        recoverySlotId = setup.recoverySlotId.ifEmpty { keyringCrypto.freshSlotId(backupKeyStore::isKeyIdFree) },
                     )
                 }
                 // A new keyring for a new MK, so the model's encode loses nothing.

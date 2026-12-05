@@ -7,6 +7,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
+import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.AEADBadTagException
 
@@ -27,13 +28,26 @@ class KeyringTest {
 
     @Test
     fun new_keyring_gives_the_recovery_slot_the_id_the_setup_chose() {
-        val slotId = keyringCrypto.freshSlotId()
+        val slotId = keyringCrypto.freshSlotId { true }
 
         val keyring = keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 0L, recoverySlotId = slotId)
 
         assertEquals(slotId, keyring.slots.single().id)
         assertEquals(RecoveryKey.id(slotId), keyring.recoveryKeyId)
     }
+
+    @Test
+    fun fresh_slot_id_is_made_again_until_its_key_id_is_free() {
+        val slotIds = (1..200).map(::slotIdAt).iterator()
+        fun crypto() = KeyringCrypto(BackupCrypto(TestBackupArgon2KeyDeriver()), ::SecureRandom, slotIds::next)
+        val taken = setOf(RecoveryKey.id(slotIdAt(1)), RecoveryKey.id(slotIdAt(2)))
+
+        assertEquals(slotIdAt(3), crypto().freshSlotId { it !in taken })
+        // None free: the hundredth is taken anyway.
+        assertEquals(slotIdAt(103), crypto().freshSlotId { false })
+    }
+
+    private fun slotIdAt(n: Int) = "00000000-0000-4000-8000-%012x".format(n)
 
     @Test
     fun recovery_slot_is_a_v3_password_container() {
