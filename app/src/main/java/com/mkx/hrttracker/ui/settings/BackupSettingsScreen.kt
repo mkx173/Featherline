@@ -85,6 +85,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -1027,8 +1028,10 @@ internal data class AutoBackupRows(
     val isOn: Boolean = false,
     // Back up now's line: the key's error, or when the last backup was.
     val statusLine: String? = null,
-    // An error, or backups that stopped running: the line in the error colour.
+    // An error: the line in the error colour.
     val isStatusError: Boolean = false,
+    // Backups that stopped running, with nothing failing: when the last one was, in bold.
+    val isStatusStale: Boolean = false,
     // Manage backups' line: the folder's name and how many backups, or the folder's error.
     val listLine: String? = null,
     // Back up now's own run is at work: its icon's sync badge spins.
@@ -1040,7 +1043,10 @@ internal data class AutoBackupRows(
     val isFolderUnreachable: Boolean = false,
 )
 
-/** Automatic backup's line while on: an error, or when the last backup was, and whether it is in the error colour. */
+/**
+ * Automatic backup's line while on: an error, in the error colour, or when the last backup was,
+ * in bold when [isStale]: status, not an error.
+ */
 internal class AutoBackupStatus(val line: String?, val isError: Boolean, val isStale: Boolean)
 
 /** Back up now's line, and the Settings row's while automatic backup is on. */
@@ -1061,7 +1067,7 @@ internal fun autoBackupStatus(
         null -> null
     }
     val lastLine = lastSuccessAt?.let { stringResource(R.string.settings_backup_auto_last, backupRelativeTime(it, now)) }
-    return AutoBackupStatus(line = errorLine ?: lastLine, isError = errorLine != null || isStale, isStale = isStale)
+    return AutoBackupStatus(line = errorLine ?: lastLine, isError = errorLine != null, isStale = isStale)
 }
 
 @Composable
@@ -1077,6 +1083,7 @@ internal fun autoBackupRows(
     // Back up now's own run, as Health Connect's Sync now: "Backing up…" held as long as
     // "Syncing…", then what it did, until the page is left.
     val isRunningShown = rememberShownAtLeast(backUpNow == BackUpNowStatus.RUNNING, STATUS_LINE_MIN_MILLIS)
+    val isStatusShown = !isRunningShown && backUpNow != BackUpNowStatus.WRITTEN && backUpNow != BackUpNowStatus.FAILED
     val (line, isError) = when {
         isRunningShown -> stringResource(R.string.settings_backup_auto_now_running) to false
         backUpNow == BackUpNowStatus.WRITTEN -> stringResource(R.string.settings_backup_auto_now_done) to false
@@ -1091,6 +1098,7 @@ internal fun autoBackupRows(
         isOn = state.isOn,
         statusLine = line,
         isStatusError = isError,
+        isStatusStale = isStatusShown && status.isStale,
         listLine = if (isFolderUnreachable) {
             stringResource(R.string.settings_backup_auto_error_folder)
         } else {
@@ -1106,6 +1114,10 @@ internal fun autoBackupRows(
         isFolderUnreachable = isFolderUnreachable,
     )
 }
+
+/** A stale "Last backed up …": the line's own style and colour, in bold. */
+@Composable
+internal fun staleStatusStyle(): TextStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
 
 // "just now", "2 hours ago", in the app's language. Under a minute, or after the clock
 // went back, is "just now" rather than "1 minute ago".
@@ -1179,6 +1191,7 @@ private fun AutoBackupSection(
                 title = stringResource(R.string.settings_backup_auto_now),
                 supportingText = rows.statusLine,
                 supportingTextColor = MaterialTheme.colorScheme.error.takeIf { rows.isStatusError },
+                supportingTextStyle = staleStatusStyle().takeIf { rows.isStatusStale },
                 accent = !hasNoKey,
                 isBlocked = isBlocked,
                 isUnavailable = hasNoKey,
@@ -1282,6 +1295,7 @@ private fun BackupActionRow(
     painter: Painter? = null,
     accent: Boolean = false,
     supportingTextColor: Color? = null,
+    supportingTextStyle: TextStyle? = null,
     isUnavailable: Boolean = false,
     // In place of [icon] or [painter], given the row's tint.
     leadingContent: (@Composable (tint: Color?) -> Unit)? = null,
@@ -1291,6 +1305,7 @@ private fun BackupActionRow(
         title = title,
         supportingText = supportingText,
         supportingTextColor = supportingTextColor,
+        supportingTextStyle = supportingTextStyle,
         enabled = !isUnavailable,
         onClick = { if (!isBlocked) onClick() },
         modifier = Modifier.backupRowDimmed(isUnavailable),

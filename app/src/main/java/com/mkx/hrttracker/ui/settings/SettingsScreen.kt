@@ -1315,6 +1315,8 @@ internal fun SettingsScreenContent(
                             // No line while automatic backup is off.
                             supportingText = backupStatus?.let { it.line ?: stringResource(R.string.settings_backup_auto_summary_on) },
                             supportingTextColor = MaterialTheme.colorScheme.error.takeIf { backupStatus?.isError == true },
+                            // Stale: when the last one was, in bold, as on Back up now.
+                            supportingTextStyle = staleStatusStyle().takeIf { backupStatus?.isStale == true && backupStatus.line != null },
                             onClick = onBackupRestoreClick,
                             leadingContent = {
                                 SettingsLeadingIconSlot(
