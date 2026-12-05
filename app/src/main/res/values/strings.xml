@@ -824,8 +824,8 @@
     <string name="settings_backup_restore_adopt_key">Use the same recovery key on this device?</string>
     <string name="settings_backup_restore_adopt_key_message">Backups from both devices open with one key</string>
     <string name="settings_backup_restore_adopt_key_failed">Unable to use the same recovery key on this device</string>
-    <string name="settings_backup_restore_adopt_yes">Yes</string>
-    <string name="settings_backup_restore_adopt_no">No</string>
+    <string name="settings_backup_restore_adopt_use">Use</string>
+    <string name="settings_backup_restore_adopt_skip">Skip</string>
     <string name="settings_backup_restore_adopt_backup_key">Backup’s key</string>
     <string name="settings_backup_restore_adopt_figure_description">The backup’s recovery key can be used on this device</string>
     <string name="settings_backup_restore_damaged">This backup is corrupted</string>

@@ -797,8 +797,8 @@
     <string name="settings_backup_restore_adopt_key">在此裝置上使用同一組復原金鑰？</string>
     <string name="settings_backup_restore_adopt_key_message">兩部裝置的備份都能用同一組金鑰開啟</string>
     <string name="settings_backup_restore_adopt_key_failed">無法在此裝置上使用同一組復原金鑰</string>
-    <string name="settings_backup_restore_adopt_yes">是</string>
-    <string name="settings_backup_restore_adopt_no">否</string>
+    <string name="settings_backup_restore_adopt_use">使用</string>
+    <string name="settings_backup_restore_adopt_skip">跳過</string>
     <string name="settings_backup_restore_adopt_backup_key">備份的金鑰</string>
     <string name="settings_backup_restore_adopt_figure_description">備份的復原金鑰可以在此裝置上使用</string>
     <string name="settings_backup_restore_damaged">此備份檔案已損壞</string>

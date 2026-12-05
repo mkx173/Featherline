@@ -21,16 +21,16 @@ class BackupRestoreWordingTest {
 
     private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
-    // "Backup restored": Yes keeps the file's key, No and the X don't.
+    // "Backup restored": Use keeps the file's key, Skip and the X don't.
     @Test
     fun restoredPage_yesAdopts_noAndXDont() {
         val finishes = mutableListOf<Boolean>()
         composeRule.setContent { BackupRestoredPage(onFinish = { finishes += it }) }
         composeRule.onNodeWithText(string(R.string.settings_backup_restore_success)).assertExists()
         composeRule.onNodeWithText(string(R.string.settings_backup_restore_adopt_key)).assertExists()
-        composeRule.onNodeWithText(string(R.string.settings_backup_restore_adopt_yes)).performClick()
-        composeRule.onNodeWithText(string(R.string.settings_backup_restore_adopt_no)).performClick()
-        composeRule.onNodeWithContentDescription(string(R.string.settings_backup_restore_adopt_no)).performClick()
+        composeRule.onNodeWithText(string(R.string.settings_backup_restore_adopt_use)).performClick()
+        composeRule.onNodeWithText(string(R.string.settings_backup_restore_adopt_skip)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.settings_backup_restore_adopt_skip)).performClick()
 
         assertEquals(listOf(true, false, false), finishes)
     }

@@ -797,8 +797,8 @@
     <string name="settings_backup_restore_adopt_key">在此设备上使用同一个恢复密钥？</string>
     <string name="settings_backup_restore_adopt_key_message">两台设备的备份都能用同一个密钥打开</string>
     <string name="settings_backup_restore_adopt_key_failed">无法在此设备上使用同一个恢复密钥</string>
-    <string name="settings_backup_restore_adopt_yes">是</string>
-    <string name="settings_backup_restore_adopt_no">否</string>
+    <string name="settings_backup_restore_adopt_use">使用</string>
+    <string name="settings_backup_restore_adopt_skip">跳过</string>
     <string name="settings_backup_restore_adopt_backup_key">备份的密钥</string>
     <string name="settings_backup_restore_adopt_figure_description">备份的恢复密钥可以在此设备上使用</string>
     <string name="settings_backup_restore_damaged">此备份文件已损坏</string>
