@@ -1135,6 +1135,7 @@ class BackupExportServiceTest {
         stubEmptyData()
         val prepared = prepareV4Export()
         val fileUri: Uri = mockk()
+        every { context.contentResolver.query(fileUri, any(), null, null, null) } answers { sizeCursor(0) }
         lateinit var export: Job
         every { context.contentResolver.openOutputStream(fileUri, "wt") } returns
                 object : OutputStream() {
@@ -1158,9 +1159,11 @@ class BackupExportServiceTest {
     fun aChosenFileThatExists_isRefusedAndLeft_anEmptyOneThatFailsIsDeleted() = runTest {
         stubEmptyData()
         val existing: Uri = mockk()
+        val unsized: Uri = mockk()
         val made: Uri = mockk()
         every { context.contentResolver.openOutputStream(any(), "wt") } throws FileNotFoundException("refused")
         every { context.contentResolver.query(existing, any(), null, null, null) } answers { sizeCursor(2519) }
+        every { context.contentResolver.query(unsized, any(), null, null, null) } answers { sizeCursor(null) }
         every { context.contentResolver.query(made, any(), null, null, null) } answers { sizeCursor(0) }
         mockkStatic(DocumentsContract::class)
         try {
@@ -1171,9 +1174,14 @@ class BackupExportServiceTest {
             assertTrue(runCatching { service.exportPreparedBackup(existing, prepared) }.exceptionOrNull() is ChosenFileExistsException)
             assertFalse("the refused backup's prepared file", File(prepared.tempFilePath).exists())
             service.discardUnwrittenDocument(existing)
+            // A size the provider doesn't state could be an existing file's: refused too.
+            assertTrue(runCatching { service.writePlainExport(unsized) }.exceptionOrNull() is IOException)
+            service.discardUnwrittenDocument(unsized)
             val resolver = context.contentResolver
-            verify(exactly = 0) { resolver.openOutputStream(existing, any()) }
-            verify(exactly = 0) { DocumentsContract.deleteDocument(any(), existing) }
+            for (uri in listOf(existing, unsized)) {
+                verify(exactly = 0) { resolver.openOutputStream(uri, any()) }
+                verify(exactly = 0) { DocumentsContract.deleteDocument(any(), uri) }
+            }
 
             assertTrue(runCatching { service.writePlainExport(made) }.exceptionOrNull() is FileNotFoundException)
             service.discardUnwrittenDocument(made)
@@ -1183,10 +1191,10 @@ class BackupExportServiceTest {
         }
     }
 
-    private fun sizeCursor(size: Long): Cursor = mockk(relaxed = true) {
+    private fun sizeCursor(size: Long?): Cursor = mockk(relaxed = true) {
         every { moveToFirst() } returns true
-        every { isNull(0) } returns false
-        every { getLong(0) } returns size
+        every { isNull(0) } returns (size == null)
+        every { getLong(0) } returns (size ?: 0L)
     }
 
     @Test

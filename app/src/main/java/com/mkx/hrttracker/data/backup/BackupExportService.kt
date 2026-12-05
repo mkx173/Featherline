@@ -93,11 +93,11 @@ class BackupExportService @Inject constructor(
 
     /**
      * Writes [fileUri], from a save dialog. The dialog also hands back an existing file the
-     * user chose to replace, by the same kind of URI: one whose size is stated and not 0 is
-     * refused ([ChosenFileExistsException]) and left as it is, so a save never writes over,
-     * or loses, a file the user had. [build] runs before the document is opened. A failure
-     * deletes the document only if this save opened it or it was empty, the dialog's new one;
-     * one of unknown size that was never opened stays.
+     * user chose to replace, by the same kind of URI, so only a document the provider states
+     * is empty, the dialog's new one, is written. One with contents is refused
+     * ([ChosenFileExistsException]); one whose size can't be learned is refused too, as a
+     * failed save. Either way it is left as it was. [build] runs before the document is
+     * opened, and a failure after the check deletes the document, which was empty or ours.
      */
     private suspend fun <T> writeChosenDocument(
         fileUri: Uri,
@@ -110,20 +110,19 @@ class BackupExportService @Inject constructor(
         }
         try {
             withContext(Dispatchers.IO) {
-                val size = documentSize(fileUri)
-                if (size != null && size > 0L) throw ChosenFileExistsException()
-                var opened = false
+                when (documentSize(fileUri)) {
+                    0L -> Unit
+                    null -> throw IOException("The chosen file's size is unknown, so it may not be new.")
+                    else -> throw ChosenFileExistsException()
+                }
                 try {
                     val content = build()
-                    // "wt": a file the provider sized as unknown is written over, not appended to.
+                    // "wt": nothing of an earlier write is left after this one.
                     context.contentResolver.openOutputStream(fileUri, "wt")?.use { outputStream ->
-                        opened = true
                         write(content, outputStream)
                     } ?: throw IOException("Unable to open the chosen file.")
                 } catch (error: Exception) {
-                    if (opened || size == 0L) {
-                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, fileUri) }
-                    }
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, fileUri) }
                     throw error
                 }
             }

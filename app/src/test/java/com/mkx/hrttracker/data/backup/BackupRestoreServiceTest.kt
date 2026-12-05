@@ -2,6 +2,7 @@ package com.mkx.hrttracker.data.backup
 
 import android.content.ContentResolver
 import android.content.Context
+import android.database.Cursor
 import android.net.Uri
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -2458,6 +2459,7 @@ class BackupRestoreServiceTest {
         )
         val exportedAt = Instant.parse("2026-04-26T03:04:05Z")
         val fileUri: Uri = mockk()
+        stubNewDocument(fileUri)
         val written = java.io.ByteArrayOutputStream()
         every { contentResolver.openOutputStream(fileUri, "wt") } returns written
 
@@ -2479,6 +2481,7 @@ class BackupRestoreServiceTest {
     fun plainExport_aFailedWriteThrows() = runTest {
         val exportService = backupExportServiceFor(medicines = emptyList(), medicationLogs = emptyList())
         val fileUri: Uri = mockk()
+        stubNewDocument(fileUri)
         every { contentResolver.openOutputStream(fileUri, "wt") } returns null
 
         try {
@@ -2494,6 +2497,7 @@ class BackupRestoreServiceTest {
     fun plainExport_aDocumentStillBeingWrittenRefusesASecondExport() = runTest {
         val exportService = backupExportServiceFor(medicines = emptyList(), medicationLogs = emptyList())
         val fileUri: Uri = mockk()
+        stubNewDocument(fileUri)
         val opened = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
         every { contentResolver.openOutputStream(fileUri, "wt") } answers {
@@ -2909,5 +2913,16 @@ class BackupRestoreServiceTest {
                 )
             ),
         )
+    }
+
+    // The save dialog's new document: empty, as its provider states.
+    private fun stubNewDocument(fileUri: Uri) {
+        every { contentResolver.query(fileUri, any(), null, null, null) } answers {
+            mockk<Cursor>(relaxed = true) {
+                every { moveToFirst() } returns true
+                every { isNull(0) } returns false
+                every { getLong(0) } returns 0L
+            }
+        }
     }
 }
