@@ -1,0 +1,1 @@
+`featherline-export-v8.json` is this app's own Export as JSON (`BackupExportService.writePlainExport`): the bare `BackupSnapshot` at `snapshotVersion` 8, with `deviceId`, `deviceName` and the lock's two settings null. `BackupRestoreServiceTest` reads it back, so a change that breaks it breaks files users already have.

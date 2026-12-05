@@ -2,6 +2,7 @@ package com.mkx.hrttracker.data.backup
 
 import android.content.ContentResolver
 import android.content.Context
+import android.database.Cursor
 import android.net.Uri
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -85,6 +86,7 @@ import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -694,6 +696,38 @@ class BackupRestoreServiceTest {
         }
         // A restored sync flag syncs now, or turns off without access.
         verify(exactly = 1) { healthConnectCapabilityReconciler.requestReconcile("backup_restore", sync = true) }
+    }
+
+    // A Featherline JSON import: the plain export validated, then the restore's own commit and
+    // follow-ups, in the restore's order.
+    @Test
+    fun restoreValidatedSnapshot_runsTheRestoresCommitAndFollowUps() = runTest {
+        val plain = BackupSnapshotJsonCodec.encode(emptySnapshot().forPlainExport())
+
+        val outcome = service.restoreValidatedSnapshot(service.validateSnapshotJson(plain))
+
+        assertEquals(BackupRestoreOutcome.RESTORED, outcome)
+        coVerifyOrder {
+            medicationReminderScheduler.markReconcilePending()
+            databaseHolder.runTransaction(any())
+            reconcileMark.committed()
+            widgetAppearanceRepository.setDefault(any())
+            medicationReminderScheduler.clearSkips()
+            reminderCapabilityReconciler.reconcile("backup_restore", forceReschedule = true, repostShown = true)
+        }
+        coVerify(exactly = 1) { medicationLogDao.deleteAllEntries() }
+        verify(exactly = 1) { healthConnectCapabilityReconciler.requestReconcile("backup_restore", sync = true) }
+    }
+
+    @Test
+    fun validateSnapshotJson_refusesAPlainExportFromANewerVersion() {
+        val newer = BackupSnapshotJsonCodec.encode(
+            emptySnapshot().forPlainExport().copy(snapshotVersion = CURRENT_BACKUP_SNAPSHOT_VERSION + 1),
+        )
+
+        val result = runCatching { service.validateSnapshotJson(newer) }
+
+        assertTrue(result.exceptionOrNull() is NewerBackupVersionException)
     }
 
     @Test
@@ -2397,6 +2431,129 @@ class BackupRestoreServiceTest {
         )
     }
 
+    // Export as JSON, then the Featherline import's validate: the same data as the backup's,
+    // without which device made it or the lock's settings.
+    @Test
+    fun plainExport_validatesToTheSameDataAsTheBackup_withoutDeviceOrLockFields() = runTest {
+        val medicine = testCustomMedicine(
+            uuid = UUID.fromString("00000000-0000-0000-0000-000000000920"),
+            medicationName = "Exported injectable",
+            category = MedicationCategory.CUSTOM,
+            preparation = MedicinePreparation.InjectionMultiUseVial(concentrationMgPerMl = 40.0, vialVolumeMl = 1.0),
+        )
+        val exportService = backupExportServiceFor(
+            medicines = listOf(medicine),
+            medicationLogs = listOf(
+                MedicationLogEntry(
+                    uuid = UUID.fromString("00000000-0000-0000-0000-000000000921"),
+                    medicine = medicine,
+                    category = MedicationCategory.CUSTOM,
+                    applicationType = MedicationApplicationType.INJECTION,
+                    doseInstruction = DoseInstruction.VolumeMl(0.05),
+                    equivalentE2Mg = null,
+                    sourceGroupUuid = null,
+                    appliedAt = Instant.parse("2026-04-26T01:00:00Z"),
+                    appliedAtTimeZoneId = "Asia/Tokyo",
+                ),
+            ),
+        )
+        val exportedAt = Instant.parse("2026-04-26T03:04:05Z")
+        val fileUri: Uri = mockk()
+        stubNewDocument(fileUri)
+        val written = java.io.ByteArrayOutputStream()
+        every { contentResolver.openOutputStream(fileUri, "wt") } returns written
+
+        exportService.writePlainExport(fileUri, exportedAt)
+
+        val json = written.toString(Charsets.UTF_8.name())
+        val plain = checkNotNull(BackupSnapshotJsonCodec.decode(json))
+        assertNull(plain.deviceId)
+        assertNull(plain.deviceName)
+        assertNull(plain.settings.appLockGracePeriodOption)
+        assertNull(plain.settings.hideScreenContentEnabled)
+        assertEquals(
+            service.validateSnapshotJson(exportService.buildBackupSnapshotJson(exportedAt)),
+            service.validateSnapshotJson(json),
+        )
+    }
+
+    @Test
+    fun plainExport_aFailedWriteThrows() = runTest {
+        val exportService = backupExportServiceFor(medicines = emptyList(), medicationLogs = emptyList())
+        val fileUri: Uri = mockk()
+        stubNewDocument(fileUri)
+        every { contentResolver.openOutputStream(fileUri, "wt") } returns null
+
+        try {
+            exportService.writePlainExport(fileUri)
+            fail("A write with no stream passed.")
+        } catch (_: IOException) {
+        }
+    }
+
+    // A cancelled export writes on and deletes its file when it ends: a second export to the
+    // same document is refused meanwhile, and deleting leaves a document a write has claimed.
+    @Test
+    fun plainExport_aDocumentStillBeingWrittenRefusesASecondExport() = runTest {
+        val exportService = backupExportServiceFor(medicines = emptyList(), medicationLogs = emptyList())
+        val fileUri: Uri = mockk()
+        stubNewDocument(fileUri)
+        val opened = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        every { contentResolver.openOutputStream(fileUri, "wt") } answers {
+            opened.countDown()
+            release.await()
+            java.io.ByteArrayOutputStream()
+        }
+        val first = async(Dispatchers.IO) { exportService.writePlainExport(fileUri) }
+        opened.await()
+
+        try {
+            exportService.writePlainExport(fileUri)
+            fail("A second export to a document still being written passed.")
+        } catch (_: IOException) {
+        }
+        verify(exactly = 1) { contentResolver.openOutputStream(fileUri, "wt") }
+
+        // Nor is the document deleted from under the write that holds it.
+        exportService.deleteAbandonedExport(fileUri)
+        release.countDown()
+        first.await()
+        // The first has ended: the document can be chosen again.
+        exportService.writePlainExport(fileUri)
+        verify(exactly = 2) { contentResolver.openOutputStream(fileUri, "wt") }
+    }
+
+    // Restore and the import accept a snapshot without the device and lock fields at all.
+    @Test
+    fun validateSnapshotJson_acceptsASnapshotWithoutDeviceOrLockFields() {
+        val json = BackupSnapshotJsonCodec.encode(emptySnapshot())
+        val stripped = listOf(
+            ""","deviceName":null""",
+            ""","deviceId":null""",
+            ""","appLockGracePeriodOption":"ONE_MINUTE"""",
+            ""","hideScreenContentEnabled":false""",
+        ).fold(json) { text, field ->
+            assertTrue(field, field in text)
+            text.replace(field, "")
+        }
+
+        service.validateSnapshotJson(stripped)
+        assertNull(BackupSnapshotJsonCodec.peekDetails(stripped)?.deviceId)
+    }
+
+    // The format is frozen by this file: a plain export as 1.8 writes it.
+    @Test
+    fun validateSnapshotJson_readsThePlainExportFixture() {
+        val validated = service.validateSnapshotJson(
+            requireNotNull(javaClass.getResource("/import/featherline-export-v8.json")).readText(),
+        )
+
+        assertEquals(1, validated.medicines.size)
+        assertEquals(1, validated.medicationLogs.size)
+        assertEquals("00000000-0000-0000-0000-000000000921", validated.medicationLogs.single().uuid)
+    }
+
     // databaseHolder is a strict mock, so either test would fail on any database call.
     @Test
     fun validateSnapshotJson_passesARestorableSnapshot_withoutTouchingTheDatabase() {
@@ -2756,5 +2913,16 @@ class BackupRestoreServiceTest {
                 )
             ),
         )
+    }
+
+    // The save dialog's new document: empty, as its provider states.
+    private fun stubNewDocument(fileUri: Uri) {
+        every { contentResolver.query(fileUri, any(), null, null, null) } answers {
+            mockk<Cursor>(relaxed = true) {
+                every { moveToFirst() } returns true
+                every { isNull(0) } returns false
+                every { getLong(0) } returns 0L
+            }
+        }
     }
 }

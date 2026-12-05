@@ -23,6 +23,7 @@ import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.BackupKeyStore
 import com.mkx.hrttracker.data.backup.BackupKeyUnreadableException
+import com.mkx.hrttracker.data.backup.ChosenFileExistsException
 import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
 import com.mkx.hrttracker.data.backup.BackupRestoreService
 import com.mkx.hrttracker.data.backup.CreatedPasskey
@@ -55,12 +56,15 @@ import com.mkx.hrttracker.data.backup.SecurityKeyUnsupportedException
 import com.mkx.hrttracker.data.backup.SecurityKeyWrongPinException
 import com.mkx.hrttracker.data.backup.NewerBackupVersionException
 import com.mkx.hrttracker.data.backup.StoredBackup
+import com.mkx.hrttracker.data.backup.ValidatedBackupSnapshot
 import com.mkx.hrttracker.data.backup.WrongRecoveryKeyException
 import com.mkx.hrttracker.data.backup.isInternalStorageTree
+import com.mkx.hrttracker.data.backup.plainExportFileName
 import com.mkx.hrttracker.data.backup.recoveryKeyId
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportService
+import com.mkx.hrttracker.data.importer.isFeatherlineSnapshot
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.util.AppLockSecurityManager
@@ -137,6 +141,10 @@ class BackupSettingsViewModel @Inject constructor(
     private val isExternalImportInProgress = MutableStateFlow(false)
     // The review sheet's Import failed: said on the sheet, which stays open.
     private val isExternalImportFailed = MutableStateFlow(false)
+    // Export as JSON's sheet, or its write; null while the prompt or the save dialog is up.
+    private val jsonExport = MutableStateFlow<JsonExportStep?>(null)
+    // A Featherline JSON file, validated, waiting for its confirm's Import.
+    private val pendingFeatherlineImport = MutableStateFlow<PendingFeatherlineImport?>(null)
     private val keySetup = MutableStateFlow<BackupKeySetupUiState?>(null)
     private val restoreKey = MutableStateFlow<BackupRestoreKeyUiState?>(null)
     private val encryptionKey = MutableStateFlow(BackupEncryptionKeyUiState())
@@ -211,7 +219,7 @@ class BackupSettingsViewModel @Inject constructor(
         extraBufferCapacity = 4,
     )
     // Replayed like restoreEvents: the export outlives a recreation, and the new
-    // composition still has to launch the folder picker or show the result.
+    // composition still has to launch the save dialog or show the result.
     private val exportEvents = MutableSharedFlow<BackupExportEvent>(
         replay = 1,
         extraBufferCapacity = 4,
@@ -230,6 +238,8 @@ class BackupSettingsViewModel @Inject constructor(
         isExternalImportFailed,
         isPasswordManagerOffered,
         restored,
+        jsonExport,
+        pendingFeatherlineImport,
         slowIo,
     ) { values ->
         BackupSettingsUiState(
@@ -245,7 +255,9 @@ class BackupSettingsViewModel @Inject constructor(
             isExternalImportFailed = values[9] as Boolean,
             isPasswordManagerOffered = values[10] as Boolean,
             restored = values[11] as RestoredUiState?,
-            slowIo = values[12] as BackupSlowIo?,
+            jsonExport = values[12] as JsonExportStep?,
+            pendingFeatherlineImport = values[13] as PendingFeatherlineImport?,
+            slowIo = values[14] as BackupSlowIo?,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1126,6 +1138,7 @@ class BackupSettingsViewModel @Inject constructor(
                             R.string.settings_backup_remove_passkey
                         }
                         KeyAction.ADD_SECURITY_KEY -> R.string.settings_backup_add_security_key
+                        KeyAction.EXPORT_JSON -> R.string.settings_backup_export_json
                     },
                     subtitleRes = R.string.settings_backup_verify_prompt_subtitle,
                 ),
@@ -1190,6 +1203,52 @@ class BackupSettingsViewModel @Inject constructor(
             }
 
             KeyAction.ADD_SECURITY_KEY -> showSecurityKeyPin(SecurityKeyUse.ADD)
+
+            // The save dialog next; the snapshot is read when the file is written.
+            KeyAction.EXPORT_JSON ->
+                exportEvents.tryEmit(BackupExportEvent.ChooseJsonFile(plainExportFileName(Instant.now())))
+        }
+    }
+
+    /** Export as JSON: its sheet first, saying the file isn't encrypted. Needs no backup key. */
+    fun onExportJsonClick() {
+        if (jsonExport.value == null) jsonExport.value = JsonExportStep.CONFIRM
+    }
+
+    fun dismissExportJson() {
+        if (jsonExport.value == JsonExportStep.CONFIRM) jsonExport.value = null
+    }
+
+    /** The sheet's Export: the screen lock, as for the recovery key, then the save dialog. */
+    fun confirmExportJson() {
+        if (jsonExport.value != JsonExportStep.CONFIRM) return
+        jsonExport.value = null
+        requestKeyCredential(KeyAction.EXPORT_JSON)
+    }
+
+    /** The save dialog's document, written now; null (cancelled) says nothing. */
+    fun onExportJsonFileChosen(fileUri: Uri?) {
+        if (fileUri == null || jsonExport.value == JsonExportStep.WRITING) return
+        jsonExport.value = JsonExportStep.WRITING
+        slowIoJob = viewModelScope.launch {
+            val event = try {
+                slowIo.value = BackupSlowIo.EXPORTING_DATA
+                // Given up: the write ends on its own time, and its file goes then.
+                abandonableIo(appScope, onAbandoned = { backupExportService.deleteAbandonedExport(fileUri) }) {
+                    backupExportService.writePlainExport(fileUri)
+                }
+                BackupExportEvent.JsonSaved
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: ChosenFileExistsException) {
+                BackupExportEvent.FileExists
+            } catch (_: Exception) {
+                BackupExportEvent.JsonFailure
+            } finally {
+                slowIo.value = null
+                jsonExport.value = null
+            }
+            exportEvents.tryEmit(event)
         }
     }
 
@@ -1744,7 +1803,7 @@ class BackupSettingsViewModel @Inject constructor(
         encryptionKey.update { it.copy(toastRes = null) }
     }
 
-    private enum class KeyAction { SHOW, REPLACE, REMOVE_SLOT, ADD_SECURITY_KEY }
+    private enum class KeyAction { SHOW, REPLACE, REMOVE_SLOT, ADD_SECURITY_KEY, EXPORT_JSON }
 
     private suspend fun prepareBackupExport(
         mk: ByteArray,
@@ -1763,8 +1822,8 @@ class BackupSettingsViewModel @Inject constructor(
 
     /**
      * Runs [prepare] in viewModelScope, so a recreation neither cancels it nor loses
-     * its file; a prepared backup ([BackupExportEvent.ChooseDirectory]) then asks the
-     * screen for a folder. [prepare] returns null when a dialog comes first.
+     * its file; a prepared backup ([BackupExportEvent.ChooseBackupFile]) then asks the
+     * screen for the save dialog. [prepare] returns null when a dialog comes first.
      */
     private fun launchBackupExport(prepare: suspend () -> PreparedBackupExport?) {
         // Checked and set synchronously, as requestBackupRestore does: the dialog's own
@@ -1774,7 +1833,7 @@ class BackupSettingsViewModel @Inject constructor(
         setBackupExportInProgress(true)
         viewModelScope.launch {
             val event = try {
-                prepare()?.let { BackupExportEvent.ChooseDirectory }
+                prepare()?.let { BackupExportEvent.ChooseBackupFile(it.displayName) }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: BackupKeyReadFailedException) {
@@ -1784,19 +1843,24 @@ class BackupSettingsViewModel @Inject constructor(
             } finally {
                 setBackupExportInProgress(false)
             }
-            // Emitted once idle: the screen may answer at once, as a folder picker that
+            // Emitted once idle: the screen may answer at once, as a save dialog that
             // fails to open hands the export straight back.
             event?.let(exportEvents::tryEmit)
         }
     }
 
-    /** The folder picker's result for the prepared backup; null if the picker was cancelled. */
-    fun onBackupDirectoryChosen(directoryUri: Uri?) {
+    /** The save dialog's document for the prepared backup; null if the dialog was cancelled. */
+    fun onBackupFileChosen(fileUri: Uri?) {
         if (isBackupExportInProgress.value) return
         val pending = pendingPreparedBackupExport.value
         if (pending == null) {
-            // Nothing prepared to write: the process died while the picker was open.
-            if (directoryUri != null) exportEvents.tryEmit(BackupExportEvent.Failure)
+            // Nothing prepared to write: the process died while the dialog was open. The
+            // empty document the dialog made goes, so it isn't taken for a backup; a file
+            // chosen to write over keeps what it had.
+            if (fileUri != null) {
+                exportEvents.tryEmit(BackupExportEvent.Failure)
+                appScope.launch { backupExportService.discardUnwrittenDocument(fileUri) }
+            }
             return
         }
         val prepared = PreparedBackupExport(
@@ -1806,21 +1870,20 @@ class BackupSettingsViewModel @Inject constructor(
         setBackupExportInProgress(true)
         slowIoJob = viewModelScope.launch {
             try {
-                if (directoryUri == null) {
+                if (fileUri == null) {
                     backupExportService.discardPreparedBackup(prepared)
                 } else {
                     slowIo.value = BackupSlowIo.SAVING_BACKUP
                     // Given up: the write ends on its own time, and its file goes then.
-                    val exported = abandonableIo(appScope, onAbandoned = backupExportService::deleteExportedBackup) {
-                        backupExportService.exportPreparedBackup(
-                            directoryUri = directoryUri,
-                            preparedBackupExport = prepared,
-                        )
+                    abandonableIo(appScope, onAbandoned = { backupExportService.deleteAbandonedExport(fileUri) }) {
+                        backupExportService.exportPreparedBackup(fileUri = fileUri, preparedBackupExport = prepared)
                     }
-                    exportEvents.tryEmit(BackupExportEvent.Success(exported.folderName))
+                    exportEvents.tryEmit(BackupExportEvent.Success)
                 }
             } catch (error: CancellationException) {
                 throw error
+            } catch (_: ChosenFileExistsException) {
+                exportEvents.tryEmit(BackupExportEvent.FileExists)
             } catch (_: Exception) {
                 exportEvents.tryEmit(BackupExportEvent.Failure)
             } finally {
@@ -1858,7 +1921,7 @@ class BackupSettingsViewModel @Inject constructor(
         restoredKey?.mk?.fill(0)
         restoredKey = null
         endRelink()
-        // A prepared backup the folder picker never answered: no later screen can finish it.
+        // A prepared backup the save dialog never answered: no later screen can finish it.
         // ponytail: one unlink on the main thread; viewModelScope is already cancelled here.
         pendingPreparedBackupExport.value?.let { pending -> File(pending.tempFilePath).delete() }
         super.onCleared()
@@ -1995,19 +2058,23 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** Import external data's picked file: read and checked into its review, as [openRestoreFile] reads a backup. */
+    /** Import external data's picked file: read and checked into its confirm or review, as [openRestoreFile] reads a backup. */
     fun openExternalImportFile(fileUri: Uri) {
         if (isExternalImportInProgress.value) return
         setExternalImportInProgress(true)
         slowIoJob = viewModelScope.launch {
             try {
                 slowIo.value = BackupSlowIo.READING_IMPORT
-                loadExternalImportPreview(fileUri)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // loadExternalImportPreview emitted the failure event, which keeps every
-                // import message in one replaying flow.
+                // A Featherline JSON file's confirm names the file; no name is no failure.
+                val displayName = try {
+                    abandonableIo(appScope) { backupRestoreService.documentDisplayName(fileUri) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                }
+                // Its failures come back as events, one replaying flow.
+                loadImport(fileUri, displayName)
             } finally {
                 slowIo.value = null
                 setExternalImportInProgress(false)
@@ -2037,12 +2104,42 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The file picked from Import external data: a Featherline JSON export goes to its
+     * confirm, anything else to the site import's review, as before.
+     */
+    suspend fun loadImport(fileUri: Uri, displayName: String?) {
+        // ponytail: the file is read once to tell which it is and again by the import; it is
+        // capped at 32 MiB and read straight after the picker. Pass the text on if that shows.
+        val isFeatherline = try {
+            abandonableIo(appScope) {
+                importIo { isFeatherlineSnapshot(readExternalImportText(fileUri)) }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Unreadable: the site import reads it again and says so, as before.
+            false
+        }
+        if (isFeatherline) {
+            loadFeatherlineImport(fileUri, displayName)
+            return
+        }
+        try {
+            loadExternalImportPreview(fileUri)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Said through the event loadExternalImportPreview emitted.
+        }
+    }
+
     suspend fun loadExternalImportPreview(
         fileUri: Uri,
     ): ExternalImportPreview {
         return try {
             val preview = abandonableIo(appScope) {
-                withContext(Dispatchers.IO) {
+                importIo {
                     val json = readExternalImportText(fileUri)
                     externalImportService.buildPreview(json)
                 }
@@ -2056,6 +2153,62 @@ class BackupSettingsViewModel @Inject constructor(
             externalImportEventsInternal.tryEmit(ExternalImportEvent.Failure(error))
             throw error
         }
+    }
+
+    /**
+     * Featherline JSON: the file read and checked as a restore checks a backup, writing
+     * nothing; then its confirm, which says what it replaces. One from a newer version
+     * says so instead.
+     */
+    suspend fun loadFeatherlineImport(fileUri: Uri, displayName: String?) {
+        try {
+            val snapshot = abandonableIo(appScope) {
+                importIo {
+                    val json = readExternalImportText(fileUri)
+                    backupRestoreService.validateSnapshotJson(json)
+                }
+            }
+            pendingFeatherlineImport.value = PendingFeatherlineImport(displayName, snapshot)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            pendingFeatherlineImport.value = null
+            externalImportEventsInternal.tryEmit(ExternalImportEvent.Failure(error))
+        }
+    }
+
+    /**
+     * The confirm's Import: replaces the data as Restore from backup does, through the
+     * restore's own commit and follow-ups, and says how it went.
+     */
+    fun requestFeatherlineImport() {
+        if (isExternalImportInProgress.value) return
+        val pending = pendingFeatherlineImport.value ?: return
+        setExternalImportInProgress(true)
+        viewModelScope.launch {
+            try {
+                val outcome = backupRestoreService.restoreValidatedSnapshot(pending.snapshot)
+                externalImportEventsInternal.tryEmit(ExternalImportEvent.FeatherlineImported(outcome))
+            } catch (error: CancellationException) {
+                // Still active, it was a step's own failure, not a cancel: report it, as restore does.
+                ensureActive()
+                externalImportEventsInternal.tryEmit(ExternalImportEvent.Failure(error))
+            } catch (error: Exception) {
+                externalImportEventsInternal.tryEmit(ExternalImportEvent.Failure(error))
+            } finally {
+                setExternalImportInProgress(false)
+                clearFeatherlineImport()
+            }
+        }
+    }
+
+    /** The confirm's Cancel or Back; not while it imports. */
+    fun dismissFeatherlineImport() {
+        if (!isExternalImportInProgress.value) clearFeatherlineImport()
+    }
+
+    private fun clearFeatherlineImport() {
+        pendingFeatherlineImport.value = null
     }
 
     fun requestExternalImport() {
@@ -2479,6 +2632,16 @@ class BackupSettingsViewModel @Inject constructor(
         isExternalImportInProgress.value = inProgress
     }
 
+    // A file this device's heap can't hold fails as an unreadable one does; the buffers that
+    // ran out are garbage once the error unwinds, so the app carries on.
+    private suspend fun <T> importIo(block: suspend () -> T): T = withContext(Dispatchers.IO) {
+        try {
+            block()
+        } catch (error: OutOfMemoryError) {
+            throw IOException("Selected import file is too large to read on this device.", error)
+        }
+    }
+
     private fun readExternalImportText(fileUri: Uri): String {
         return applicationContext.contentResolver.openInputStream(fileUri)
             ?.use { inputStream -> readBoundedExternalImportBytes(inputStream) }
@@ -2525,12 +2688,23 @@ data class BackupSettingsUiState(
     val isPasswordManagerOffered: Boolean = false,
     // "Backup restored", after a restore that can keep the file's recovery key.
     val restored: RestoredUiState? = null,
+    val jsonExport: JsonExportStep? = null,
+    val pendingFeatherlineImport: PendingFeatherlineImport? = null,
     // A picked folder or file being read or written: its sheet, once slow, has Cancel.
     val slowIo: BackupSlowIo? = null,
 )
 
+/** A Featherline JSON file, checked as a restore checks a backup, for its confirm. */
+class PendingFeatherlineImport internal constructor(
+    val displayName: String?,
+    internal val snapshot: ValidatedBackupSnapshot,
+)
+
+/** Export as JSON: its sheet is open, or the chosen file is being written. */
+enum class JsonExportStep { CONFIRM, WRITING }
+
 // What the slow read or write's sheet says it is doing.
-enum class BackupSlowIo { SAVING_BACKUP, OPENING_BACKUP, READING_IMPORT }
+enum class BackupSlowIo { SAVING_BACKUP, OPENING_BACKUP, READING_IMPORT, EXPORTING_DATA }
 
 // "Backup restored"'s switch: Use the same recovery key on this device.
 data class RestoredUiState(val adopt: Boolean = true)
@@ -2770,18 +2944,28 @@ fun BackupRestoreEvent.messageRes(): Int = when (this) {
 }
 
 sealed interface BackupExportEvent {
-    /** The backup is prepared: pick the folder it goes in. */
-    data object ChooseDirectory : BackupExportEvent
-    // The picked folder's name, or null where the provider gives none.
-    data class Success(val folderName: String?) : BackupExportEvent
+    /** The backup is prepared: the save dialog, offering [fileName], says where it goes. */
+    data class ChooseBackupFile(val fileName: String) : BackupExportEvent
+    data object Success : BackupExportEvent
     data object Failure : BackupExportEvent
+    // The save dialog handed back a file that already exists; it was left as it was.
+    data object FileExists : BackupExportEvent
 
     /** The Keystore failed to read this phone's key; nothing was replaced. */
     data object KeyReadFailed : BackupExportEvent
+
+    /** Export as JSON was verified: the save dialog, offering [fileName]. */
+    data class ChooseJsonFile(val fileName: String) : BackupExportEvent
+    data object JsonSaved : BackupExportEvent
+    data object JsonFailure : BackupExportEvent
 }
 
 sealed interface ExternalImportEvent {
     data class Success(val result: ExternalImportCommitResult) : ExternalImportEvent
+
+    /** A Featherline JSON import replaced the data; [outcome] says whether its follow-ups did. */
+    data class FeatherlineImported(val outcome: BackupRestoreOutcome) : ExternalImportEvent
+
     data class Failure(val error: Throwable) : ExternalImportEvent
 }
 

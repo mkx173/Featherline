@@ -99,7 +99,11 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.BackUpNowStatus
+import com.mkx.hrttracker.data.backup.BackupExportService
 import com.mkx.hrttracker.data.backup.BackupKeyState
+import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
+import com.mkx.hrttracker.data.importer.ImportFailure
+import com.mkx.hrttracker.data.importer.importFailureOf
 import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.internalStorageRootUri
@@ -214,7 +218,8 @@ fun BackupSettingsScreen(
             encryptionKey.setupDone != null || encryptionKey.newKeyActive != null ||
             encryptionKey.passkeyVerify?.isSetup == true
     val isBackupActionBlocked = isBackupExportInProgress || isBackupRestoreInProgress ||
-            isBackupFlowPending || uiState.isExternalImportInProgress
+            isBackupFlowPending || uiState.isExternalImportInProgress ||
+            uiState.jsonExport != null
     // A picked folder or file still being read or written after a second gets its sheet, with
     // Cancel; it stays at least a moment, and the last one's words stay with it meanwhile.
     val slowIo = uiState.slowIo
@@ -233,14 +238,14 @@ fun BackupSettingsScreen(
     val isSlowIoSheetShown = !isSlowIoSheetClosed && (
         isSlowIoSheetClosing || rememberShownAtLeast(rememberShownAfter(slowIo != null, SLOW_IO_SHEET_DELAY_MILLIS))
     )
-    // Work that runs with no window over the page: a backup being prepared or written, a picked
-    // file being read, a restore under its confirm sheet, the key kept after one. Back, the top
+    // Work that runs with no window over the page: a backup or JSON export being prepared or
+    // written, a picked file being read, a restore under its confirm sheet, the key kept after one. Back, the top
     // bar's arrow and deep links wait for it, as they do under the flow's full-screen pages,
     // until the slow sheet is up: closing that cancels. Only flags a finally block clears: the
-    // open folder picker and the device credential prompt end on a system callback.
+    // open system picker and the device credential prompt end on a system callback.
     NavigationLockEffect(
-        active = (isBackupExportInProgress || isBackupRestoreInProgress || uiState.isExternalImportInProgress) &&
-                !isSlowIoSheetShown,
+        active = (isBackupExportInProgress || isBackupRestoreInProgress || uiState.isExternalImportInProgress ||
+                uiState.jsonExport == JsonExportStep.WRITING) && !isSlowIoSheetShown,
     )
     if (isSlowIoSheetShown) {
         shownSlowIo?.let { shown ->
@@ -265,12 +270,18 @@ fun BackupSettingsScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.externalImportEvents.collect { event ->
-            val messageRes = when (event) {
-                is ExternalImportEvent.Success -> R.string.external_import_success
-                is ExternalImportEvent.Failure -> R.string.external_import_failed
+            val context = latestContext
+            val (message, isDone) = when (event) {
+                is ExternalImportEvent.Success -> context.getString(R.string.external_import_success) to true
+                // A Featherline import is a restore: its follow-ups can fail as a restore's do.
+                is ExternalImportEvent.FeatherlineImported -> when (event.outcome) {
+                    BackupRestoreOutcome.RESTORED -> context.getString(R.string.external_import_success) to true
+                    BackupRestoreOutcome.FOLLOW_UP_FAILED ->
+                        context.getString(BackupRestoreEvent.FollowUpFailed.messageRes()) to false
+                }
+                is ExternalImportEvent.Failure -> externalImportFailureMessage(context, event) to false
             }
-            val post = if (event is ExternalImportEvent.Success) latestOnDoneMessage else latestOnErrorMessage
-            post(latestContext.getString(messageRes))
+            (if (isDone) latestOnDoneMessage else latestOnErrorMessage)(message)
             viewModel.consumeExternalImportEvent()
         }
     }
@@ -342,36 +353,62 @@ fun BackupSettingsScreen(
     }
     val autoBackupTurnedOffMessage = stringResource(R.string.settings_backup_auto_turned_off)
     val autoBackupFolderErrorMessage = stringResource(R.string.settings_backup_auto_error_folder)
-    val backupDirectoryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { directoryUri ->
-        viewModel.onBackupDirectoryChosen(directoryUri)
+    // A save dialog, not a folder picker: it can save straight into Downloads, which Android
+    // lets no app pick as a folder, and it asks for no access to a folder's other files.
+    val backupFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(BackupExportService.BACKUP_MIME_TYPE)
+    ) { fileUri ->
+        viewModel.onBackupFileChosen(fileUri)
+    }
+    val exportJsonFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(PLAIN_EXPORT_MIME_TYPE)
+    ) { fileUri ->
+        // Cancelled: nothing is said.
+        viewModel.onExportJsonFileChosen(fileUri)
     }
     // The export runs in the ViewModel, so it survives a recreation; its replayed
     // events reach whichever composition is current.
     LaunchedEffect(viewModel) {
         viewModel.backupExportEvents.collect { event ->
             val message = when (event) {
-                BackupExportEvent.ChooseDirectory -> try {
-                    backupDirectoryLauncher.launch(null)
+                is BackupExportEvent.ChooseBackupFile -> try {
+                    backupFileLauncher.launch(event.fileName)
                     null
                 } catch (_: Exception) {
-                    viewModel.onBackupDirectoryChosen(null)
+                    viewModel.onBackupFileChosen(null)
                     latestContext.getString(R.string.settings_backup_export_failed)
                 }
 
-                // Where it went, never the file name: "Saved to Documents".
-                is BackupExportEvent.Success ->
-                    event.folderName?.let { latestContext.getString(R.string.settings_backup_saved_to, it) }
-                        ?: latestContext.getString(R.string.settings_backup_saved)
+                // The save dialog's document says nothing reliable about its folder, so none
+                // is named, here or for the JSON export below.
+                BackupExportEvent.Success ->
+                    latestContext.getString(R.string.settings_backup_saved)
 
                 BackupExportEvent.Failure ->
                     latestContext.getString(R.string.settings_backup_export_failed)
 
                 BackupExportEvent.KeyReadFailed ->
                     latestContext.getString(R.string.settings_backup_key_unreadable)
+
+                is BackupExportEvent.ChooseJsonFile -> try {
+                    exportJsonFileLauncher.launch(event.fileName)
+                    null
+                } catch (_: Exception) {
+                    latestContext.getString(R.string.settings_backup_export_json_failed)
+                }
+
+                BackupExportEvent.JsonSaved ->
+                    latestContext.getString(R.string.settings_backup_export_json_done)
+
+                BackupExportEvent.JsonFailure ->
+                    latestContext.getString(R.string.settings_backup_export_json_failed)
+
+                // Picked in the save dialog, and left as it was: the user names a new file.
+                BackupExportEvent.FileExists ->
+                    latestContext.getString(R.string.settings_backup_file_exists)
             }
-            message?.let(if (event is BackupExportEvent.Success) latestOnDoneMessage else latestOnErrorMessage)
+            val isDone = event is BackupExportEvent.Success || event is BackupExportEvent.JsonSaved
+            message?.let(if (isDone) latestOnDoneMessage else latestOnErrorMessage)
             viewModel.consumeBackupExportEvent()
         }
     }
@@ -458,6 +495,7 @@ fun BackupSettingsScreen(
                 }
             }
         },
+        onExportJsonClick = { if (!isBackupActionBlocked) viewModel.onExportJsonClick() },
         onImportExternalTrackerClick = {
             if (!isBackupActionBlocked && !uiState.isExternalImportInProgress) {
                 try {
@@ -469,6 +507,22 @@ fun BackupSettingsScreen(
         },
         modifier = modifier,
     )
+
+    if (uiState.jsonExport == JsonExportStep.CONFIRM) {
+        ExportJsonConfirmSheet(
+            onExport = viewModel::confirmExportJson,
+            onCancel = viewModel::dismissExportJson,
+        )
+    }
+
+    uiState.pendingFeatherlineImport?.let { pending ->
+        FeatherlineImportConfirmSheet(
+            displayName = pending.displayName,
+            isInProgress = uiState.isExternalImportInProgress,
+            onImport = viewModel::requestFeatherlineImport,
+            onCancel = viewModel::dismissFeatherlineImport,
+        )
+    }
 
     uiState.pendingExternalImportPreview?.let { preview ->
         ExternalImportReviewSheet(
@@ -739,6 +793,7 @@ internal fun BackupSettingsScreenContent(
     isBlocked: Boolean = false,
     onPasskeysClick: () -> Unit = {},
     onRecoveryKeyClick: () -> Unit = {},
+    onExportJsonClick: () -> Unit = {},
     onSetUpClick: () -> Unit = {},
     autoBackup: AutoBackupRows = AutoBackupRows(),
     isLoading: Boolean = keyRows == BackupKeyRows.LOADING,
@@ -863,7 +918,17 @@ internal fun BackupSettingsScreenContent(
 
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
 
-                HrtSection(title = stringResource(R.string.settings_backup_section_import)) {
+                HrtSection(title = stringResource(R.string.settings_backup_section_export_import)) {
+                    // Needs no backup key: it works before setup.
+                    item {
+                        BackupActionRow(
+                            title = stringResource(R.string.settings_backup_export_json),
+                            painter = painterResource(R.drawable.ic_data_object),
+                            // No spinner while it writes: a slow save shows its sheet.
+                            isBlocked = isBlocked,
+                            onClick = onExportJsonClick,
+                        )
+                    }
                     item {
                         BackupActionRow(
                             title = stringResource(R.string.settings_import_external_tracker_json),
@@ -1187,8 +1252,8 @@ private fun BackupSetUpCard(isBlocked: Boolean, onSetUp: () -> Unit) {
 
 /**
  * A main-page row. While [isBlocked] (something at work) it keeps its look and does
- * nothing; only [isUnavailable] (no key yet) looks disabled. No row spins: the work
- * shows on its own page or sheet.
+ * nothing; only [isUnavailable] (no key yet) looks disabled. A row's work shows on its
+ * own page or sheet, never in the row.
  */
 @Composable
 private fun BackupActionRow(
@@ -1312,6 +1377,14 @@ internal fun backupKeyDateLabel(createdAt: Long): String {
 }
 
 private const val MINIMUM_BACKUP_PASSWORD_LENGTH = 6
+
+// After the file is picked: why it didn't import.
+private fun externalImportFailureMessage(context: Context, event: ExternalImportEvent.Failure): String =
+    when (importFailureOf(event.error)) {
+        ImportFailure.NEWER_VERSION -> context.getString(R.string.external_import_newer_version)
+        ImportFailure.FAILED -> context.getString(R.string.external_import_failed)
+    }
+private const val PLAIN_EXPORT_MIME_TYPE = "application/json"
 private val EXTERNAL_IMPORT_MIME_TYPES = arrayOf(
     "application/json",
     "text/json",

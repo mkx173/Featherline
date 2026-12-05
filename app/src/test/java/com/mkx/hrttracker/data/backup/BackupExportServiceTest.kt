@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.data.backup
 
 import android.content.Context
+import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.mkx.hrttracker.data.local.DatabaseHolder
@@ -42,9 +43,9 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.testCustomMedicine
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.personalization.WeightUnit
-import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.E2CalibrationDisposition
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
+import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
@@ -59,6 +60,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -72,6 +74,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.Files
@@ -1131,27 +1134,17 @@ class BackupExportServiceTest {
     fun exportPreparedBackup_cancelledWhileCopyingStillDeletesTheTempFile() = runTest {
         stubEmptyData()
         val prepared = prepareV4Export()
-        val directoryUri: Uri = mockk()
-        val documentUri: Uri = mockk()
-        mockkStatic(DocumentsContract::class)
-        try {
-            every { DocumentsContract.getTreeDocumentId(directoryUri) } returns "tree"
-            every { DocumentsContract.buildDocumentUriUsingTree(directoryUri, "tree") } returns
-                    mockk()
-            every { DocumentsContract.createDocument(any(), any(), any(), any()) } returns
-                    documentUri
-            lateinit var export: Job
-            every { context.contentResolver.openOutputStream(documentUri) } returns
-                    object : OutputStream() {
-                        override fun write(b: Int) = export.cancel()
-                        override fun write(b: ByteArray, off: Int, len: Int) = export.cancel()
-                    }
+        val fileUri: Uri = mockk()
+        every { context.contentResolver.query(fileUri, any(), null, null, null) } answers { sizeCursor(0) }
+        lateinit var export: Job
+        every { context.contentResolver.openOutputStream(fileUri, "wt") } returns
+                object : OutputStream() {
+                    override fun write(b: Int) = export.cancel()
+                    override fun write(b: ByteArray, off: Int, len: Int) = export.cancel()
+                }
 
-            export = launch { service.exportPreparedBackup(directoryUri, prepared) }
-            export.join()
-        } finally {
-            unmockkStatic(DocumentsContract::class)
-        }
+        export = launch { service.exportPreparedBackup(fileUri, prepared) }
+        export.join()
 
         assertFalse(
             "the temp file of an export cancelled while copying",
@@ -1159,10 +1152,55 @@ class BackupExportServiceTest {
         )
     }
 
+    // The save dialog hands back an existing file the user chose to replace as it is: a save
+    // refuses it without opening or deleting it. A new, empty document that can't be written,
+    // or one a dialog answered with nothing left to write, is deleted.
+    @Test
+    fun aChosenFileThatExists_isRefusedAndLeft_anEmptyOneThatFailsIsDeleted() = runTest {
+        stubEmptyData()
+        val existing: Uri = mockk()
+        val unsized: Uri = mockk()
+        val made: Uri = mockk()
+        every { context.contentResolver.openOutputStream(any(), "wt") } throws FileNotFoundException("refused")
+        every { context.contentResolver.query(existing, any(), null, null, null) } answers { sizeCursor(2519) }
+        every { context.contentResolver.query(unsized, any(), null, null, null) } answers { sizeCursor(null) }
+        every { context.contentResolver.query(made, any(), null, null, null) } answers { sizeCursor(0) }
+        mockkStatic(DocumentsContract::class)
+        try {
+            every { DocumentsContract.deleteDocument(any(), any()) } returns true
+
+            assertTrue(runCatching { service.writePlainExport(existing) }.exceptionOrNull() is ChosenFileExistsException)
+            val prepared = prepareV4Export()
+            assertTrue(runCatching { service.exportPreparedBackup(existing, prepared) }.exceptionOrNull() is ChosenFileExistsException)
+            assertFalse("the refused backup's prepared file", File(prepared.tempFilePath).exists())
+            service.discardUnwrittenDocument(existing)
+            // A size the provider doesn't state could be an existing file's: refused too.
+            assertTrue(runCatching { service.writePlainExport(unsized) }.exceptionOrNull() is IOException)
+            service.discardUnwrittenDocument(unsized)
+            val resolver = context.contentResolver
+            for (uri in listOf(existing, unsized)) {
+                verify(exactly = 0) { resolver.openOutputStream(uri, any()) }
+                verify(exactly = 0) { DocumentsContract.deleteDocument(any(), uri) }
+            }
+
+            assertTrue(runCatching { service.writePlainExport(made) }.exceptionOrNull() is FileNotFoundException)
+            service.discardUnwrittenDocument(made)
+            verify(exactly = 2) { DocumentsContract.deleteDocument(any(), made) }
+        } finally {
+            unmockkStatic(DocumentsContract::class)
+        }
+    }
+
+    private fun sizeCursor(size: Long?): Cursor = mockk(relaxed = true) {
+        every { moveToFirst() } returns true
+        every { isNull(0) } returns (size == null)
+        every { getLong(0) } returns (size ?: 0L)
+    }
+
     @Test
     fun discardAbandonedPreparedBackups_removesOnlyFilesNoExportStillOwns() = runTest {
         stubEmptyData()
-        // Left by an earlier process that died while the folder picker was open.
+        // Left by an earlier process that died while the save dialog was open.
         val abandoned = File(cacheDir, "prepared-backup-1234.tmp").apply { writeText("old") }
         val unrelated = File(cacheDir, "something-else.tmp").apply { writeText("keep") }
         val awaitingPicker = prepareV4Export()
@@ -1171,7 +1209,7 @@ class BackupExportServiceTest {
 
         assertFalse("an abandoned prepared backup", abandoned.exists())
         assertTrue(
-            "the export still waiting for the folder picker",
+            "the export still waiting for the save dialog",
             File(awaitingPicker.tempFilePath).exists(),
         )
         assertTrue("a file that isn't a prepared backup", unrelated.exists())

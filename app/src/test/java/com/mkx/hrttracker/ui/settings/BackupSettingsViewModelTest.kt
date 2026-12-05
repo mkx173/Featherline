@@ -16,10 +16,10 @@ import com.mkx.hrttracker.data.backup.BackupDecryptionException
 import com.mkx.hrttracker.data.backup.BackupDetails
 import com.mkx.hrttracker.data.backup.BackupDevice
 import com.mkx.hrttracker.data.backup.BackupExportService
-import com.mkx.hrttracker.data.backup.BackupExportedFile
 import com.mkx.hrttracker.data.backup.BackupFolders
 import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
 import com.mkx.hrttracker.data.backup.BackupKeyState
+import com.mkx.hrttracker.data.backup.ChosenFileExistsException
 import com.mkx.hrttracker.data.backup.BackupKeyStore
 import com.mkx.hrttracker.data.backup.BackupKeyUnreadableException
 import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
@@ -56,6 +56,9 @@ import com.mkx.hrttracker.data.backup.SecurityKeyUnsupportedException
 import com.mkx.hrttracker.data.backup.SecurityKeyWrongPinException
 import com.mkx.hrttracker.data.backup.StoredBackup
 import com.mkx.hrttracker.data.backup.TestBackupArgon2KeyDeriver
+import com.mkx.hrttracker.data.backup.ValidatedBackupSnapshot
+import com.mkx.hrttracker.data.importer.ImportFailure
+import com.mkx.hrttracker.data.importer.importFailureOf
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportFatalException
 import com.mkx.hrttracker.data.importer.ExternalImportParseResult
@@ -435,26 +438,150 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun featherlineImport_aCheckedFileWaitsForItsConfirm_thenReplacesAsARestore() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val json = importFixtureText()
+        val validated: ValidatedBackupSnapshot = mockk()
+        every { contentResolver.openInputStream(uri) } returns ByteArrayInputStream(json.toByteArray())
+        every { backupRestoreService.validateSnapshotJson(json) } returns validated
+        coEvery { backupRestoreService.restoreValidatedSnapshot(validated) } returns BackupRestoreOutcome.RESTORED
+
+        viewModel.loadFeatherlineImport(uri, "featherline-export.json")
+        advanceUntilIdle()
+
+        val pending = checkNotNull(viewModel.uiState.value.pendingFeatherlineImport)
+        assertEquals("featherline-export.json", pending.displayName)
+        coVerify(exactly = 0) { backupRestoreService.restoreValidatedSnapshot(any()) }
+
+        viewModel.requestFeatherlineImport()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { backupRestoreService.restoreValidatedSnapshot(validated) }
+        assertEquals(
+            ExternalImportEvent.FeatherlineImported(BackupRestoreOutcome.RESTORED),
+            viewModel.externalImportEvents.replayCache.single(),
+        )
+        assertNull(viewModel.uiState.value.pendingFeatherlineImport)
+        assertFalse(viewModel.uiState.value.isExternalImportInProgress)
+    }
+
+    @Test
+    fun featherlineImport_cancelDropsTheFile_aFailedCommitSaysSo() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val json = importFixtureText()
+        val validated: ValidatedBackupSnapshot = mockk()
+        every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(json.toByteArray()) }
+        every { backupRestoreService.validateSnapshotJson(json) } returns validated
+
+        viewModel.loadFeatherlineImport(uri, null)
+        advanceUntilIdle()
+        viewModel.dismissFeatherlineImport()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.pendingFeatherlineImport)
+        coVerify(exactly = 0) { backupRestoreService.restoreValidatedSnapshot(any()) }
+
+        coEvery { backupRestoreService.restoreValidatedSnapshot(validated) } throws IllegalStateException("disk full")
+        viewModel.loadFeatherlineImport(uri, null)
+        advanceUntilIdle()
+        viewModel.requestFeatherlineImport()
+        advanceUntilIdle()
+        val failure = viewModel.externalImportEvents.replayCache.single() as ExternalImportEvent.Failure
+        assertEquals(ImportFailure.FAILED, importFailureOf(failure.error))
+        assertNull(viewModel.uiState.value.pendingFeatherlineImport)
+    }
+
+    @Test
+    fun featherlineImport_aNewerOneSaysWhy_andWaitsForNothing() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+
+        val newer = importFixtureText().replace("\"snapshotVersion\": 8", "\"snapshotVersion\": 99")
+        every { contentResolver.openInputStream(uri) } returns ByteArrayInputStream(newer.toByteArray())
+        every { backupRestoreService.validateSnapshotJson(newer) } throws NewerBackupVersionException("newer")
+        viewModel.loadFeatherlineImport(uri, null)
+        advanceUntilIdle()
+        val newerFailure = viewModel.externalImportEvents.replayCache.single() as ExternalImportEvent.Failure
+        assertEquals(ImportFailure.NEWER_VERSION, importFailureOf(newerFailure.error))
+        assertNull(viewModel.uiState.value.pendingFeatherlineImport)
+    }
+
+    @Test
+    fun loadImport_aFeatherlineFileGoesToItsConfirm_notTheSiteImport() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val json = importFixtureText()
+        val validated: ValidatedBackupSnapshot = mockk()
+        every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(json.toByteArray()) }
+        every { backupRestoreService.validateSnapshotJson(json) } returns validated
+
+        viewModel.loadImport(uri, "featherline-export.json")
+        advanceUntilIdle()
+
+        assertEquals("featherline-export.json", viewModel.uiState.value.pendingFeatherlineImport?.displayName)
+        assertNull(viewModel.uiState.value.pendingExternalImportPreview)
+        coVerify(exactly = 0) { externalImportService.buildPreview(any(), any()) }
+        assertTrue(viewModel.externalImportEvents.replayCache.isEmpty())
+    }
+
+    @Test
+    fun loadImport_aSiteExportStillGoesToTheReviewSheet() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val json = """{"meta":{"version":1},"events":[]}"""
+        val preview = sampleExternalImportPreview()
+        every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(json.toByteArray()) }
+        coEvery { externalImportService.buildPreview(json, any()) } returns preview
+
+        viewModel.loadImport(uri, "export.json")
+        advanceUntilIdle()
+
+        assertSame(preview, viewModel.uiState.value.pendingExternalImportPreview)
+        assertNull(viewModel.uiState.value.pendingFeatherlineImport)
+        verify(exactly = 0) { backupRestoreService.validateSnapshotJson(any()) }
+    }
+
+    @Test
+    fun loadImport_aNewerFeatherlineFileIsRefused_andNeverReachesTheSiteImport() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val newer = importFixtureText().replace("\"snapshotVersion\": 8", "\"snapshotVersion\": 99")
+        every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(newer.toByteArray()) }
+        every { backupRestoreService.validateSnapshotJson(newer) } throws NewerBackupVersionException("newer")
+
+        viewModel.loadImport(uri, null)
+        advanceUntilIdle()
+
+        val failure = viewModel.externalImportEvents.replayCache.single() as ExternalImportEvent.Failure
+        assertEquals(ImportFailure.NEWER_VERSION, importFailureOf(failure.error))
+        assertNull(viewModel.uiState.value.pendingFeatherlineImport)
+        coVerify(exactly = 0) { externalImportService.buildPreview(any(), any()) }
+    }
+
+    @Test
     fun backupToFile_aSlowSaveCancelled_freesThePageAtOnce_andItsFileGoesWhenItLands() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
-        val directoryUri: Uri = mockk()
+        val fileUri: Uri = mockk()
         val written = CompletableDeferred<Unit>()
-        val exported = BackupExportedFile(displayName = preparedBackupExport.displayName, uri = mockk(), folderName = "Drive")
         stubStoredKey()
         stubPrepare()
-        coEvery { backupExportService.exportPreparedBackup(directoryUri, preparedBackupExport) } coAnswers {
-            written.await()
-            exported
-        }
-        coEvery { backupExportService.deleteExportedBackup(exported) } just Runs
+        coEvery { backupExportService.exportPreparedBackup(fileUri, preparedBackupExport) } coAnswers { written.await() }
+        coEvery { backupExportService.deleteAbandonedExport(fileUri) } just Runs
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
         viewModel.consumeBackupExportEvent()
 
-        viewModel.onBackupDirectoryChosen(directoryUri)
+        viewModel.onBackupFileChosen(fileUri)
         advanceUntilIdle()
-        // The write is stuck in its folder: the page says what it is doing.
+        // The write is stuck in its provider: the page says what it is doing.
         assertEquals(BackupSlowIo.SAVING_BACKUP, viewModel.uiState.value.slowIo)
         assertTrue(viewModel.uiState.value.isBackupExportInProgress)
 
@@ -463,12 +590,12 @@ class BackupSettingsViewModelTest {
         assertNull(viewModel.uiState.value.slowIo)
         assertFalse(viewModel.uiState.value.isBackupExportInProgress)
         assertNull(viewModel.uiState.value.pendingPreparedBackupExport)
-        coVerify(exactly = 0) { backupExportService.deleteExportedBackup(any()) }
+        coVerify(exactly = 0) { backupExportService.deleteAbandonedExport(any()) }
 
         // The write ends on its own time: its file is deleted and nothing is said.
         written.complete(Unit)
         advanceUntilIdle()
-        coVerify(exactly = 1) { backupExportService.deleteExportedBackup(exported) }
+        coVerify(exactly = 1) { backupExportService.deleteAbandonedExport(fileUri) }
         assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
     }
 
@@ -540,8 +667,9 @@ class BackupSettingsViewModelTest {
         val uri: Uri = mockk()
         val json = """{"events":[]}"""
         val preview = sampleExternalImportPreview()
-        every { contentResolver.openInputStream(uri) } returns ByteArrayInputStream(json.toByteArray())
+        every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(json.toByteArray()) }
         coEvery { externalImportService.buildPreview(json, any()) } returns preview
+        coEvery { backupRestoreService.documentDisplayName(uri) } returns "export.json"
 
         viewModel.openExternalImportFile(uri)
         // The read runs on Dispatchers.IO: wait for what it leaves.
@@ -801,7 +929,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         finishPreparing.complete(Unit)
         advanceUntilIdle()
-        // Prepared and waiting for the folder picker: still no second export.
+        // Prepared and waiting for the save dialog: still no second export.
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
 
@@ -809,24 +937,168 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun onBackupDirectoryChosen_writesThePreparedBackupAndReportsItsName() = runTest {
+    fun exportJson_theSheetThenTheScreenLock_thenTheSaveDialog_withoutABackupKey() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
-        val directoryUri: Uri = mockk()
+
+        viewModel.onExportJsonClick()
+        runCurrent()
+        assertEquals(JsonExportStep.CONFIRM, viewModel.uiState.value.jsonExport)
+        viewModel.confirmExportJson()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.jsonExport)
+        assertEquals(R.string.settings_backup_export_json, viewModel.uiState.value.encryptionKey.pendingPrompt?.titleRes)
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
+        viewModel.onKeyCredentialAuthenticated()
+        advanceUntilIdle()
+
+        val event = viewModel.backupExportEvents.replayCache.single() as BackupExportEvent.ChooseJsonFile
+        assertTrue(event.fileName, event.fileName.matches(Regex("""featherline-export-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.json""")))
+        // It needs no key: before setup it works the same.
+        coVerify(exactly = 0) { backupKeyStore.masterKey() }
+    }
+
+    @Test
+    fun exportJson_withNoScreenLock_goesStraightToTheSaveDialog() = runTest {
+        every { appLockSecurityManager.isScreenLockMissing() } returns true
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onExportJsonClick()
+        viewModel.confirmExportJson()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.encryptionKey.pendingPrompt)
+        assertTrue(viewModel.backupExportEvents.replayCache.single() is BackupExportEvent.ChooseJsonFile)
+    }
+
+    @Test
+    fun exportJson_aCancelledPromptSaysNothing_anotherErrorSaysWhy() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        every { appLockSecurityManager.promptErrorMessageRes(any()) } returns null
+        viewModel.onExportJsonClick()
+        viewModel.confirmExportJson()
+        viewModel.onKeyCredentialError(10)
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.encryptionKey.messageRes)
+        // A late success after the cancel does nothing.
+        viewModel.onKeyCredentialAuthenticated()
+        advanceUntilIdle()
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
+
+        every { appLockSecurityManager.promptErrorMessageRes(any()) } returns R.string.screen_lock_auth_failed
+        viewModel.onExportJsonClick()
+        viewModel.confirmExportJson()
+        viewModel.onKeyCredentialError(7)
+        advanceUntilIdle()
+        assertEquals(R.string.screen_lock_auth_failed, viewModel.uiState.value.encryptionKey.messageRes)
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
+
+        // No secure lock this phone can use: said before any prompt.
+        every { appLockSecurityManager.availabilityErrorMessageRes() } returns R.string.screen_lock_auth_failed
+        viewModel.consumeEncryptionKeyMessage()
+        viewModel.onExportJsonClick()
+        viewModel.confirmExportJson()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.encryptionKey.pendingPrompt)
+        assertEquals(R.string.screen_lock_auth_failed, viewModel.uiState.value.encryptionKey.messageRes)
+    }
+
+    @Test
+    fun exportJson_theSheetsCancelEndsIt() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onExportJsonClick()
+        viewModel.dismissExportJson()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.jsonExport)
+        assertNull(viewModel.uiState.value.encryptionKey.pendingPrompt)
+    }
+
+    @Test
+    fun exportJson_aSlowWriteCancelled_freesThePageAtOnce_andItsFileGoesWhenItLands() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val fileUri: Uri = mockk()
+        val write = CompletableDeferred<Unit>()
+        coEvery { backupExportService.writePlainExport(fileUri, any()) } coAnswers { write.await() }
+        coEvery { backupExportService.deleteAbandonedExport(fileUri) } just Runs
+
+        viewModel.onExportJsonFileChosen(fileUri)
+        advanceUntilIdle()
+        assertEquals(BackupSlowIo.EXPORTING_DATA, viewModel.uiState.value.slowIo)
+
+        viewModel.cancelSlowIo()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.slowIo)
+        assertNull(viewModel.uiState.value.jsonExport)
+        coVerify(exactly = 0) { backupExportService.deleteAbandonedExport(any()) }
+
+        write.complete(Unit)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { backupExportService.deleteAbandonedExport(fileUri) }
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
+    }
+
+    @Test
+    fun exportJson_theChosenFileIsWritten_aCancelledDialogWritesNothing_aFailureSaysSo() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val fileUri: Uri = mockk()
+
+        viewModel.onExportJsonFileChosen(null)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { backupExportService.writePlainExport(any(), any()) }
+        assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
+
+        val write = CompletableDeferred<Unit>()
+        coEvery { backupExportService.writePlainExport(fileUri, any()) } coAnswers { write.await() }
+        viewModel.onExportJsonFileChosen(fileUri)
+        runCurrent()
+        assertEquals(JsonExportStep.WRITING, viewModel.uiState.value.jsonExport)
+        // A second answer while it writes starts nothing.
+        viewModel.onExportJsonFileChosen(fileUri)
+        write.complete(Unit)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { backupExportService.writePlainExport(fileUri, any()) }
+        assertNull(viewModel.uiState.value.jsonExport)
+        assertEquals(listOf(BackupExportEvent.JsonSaved), viewModel.backupExportEvents.replayCache)
+
+        coEvery { backupExportService.writePlainExport(fileUri, any()) } throws IOException("disk full")
+        viewModel.onExportJsonFileChosen(fileUri)
+        advanceUntilIdle()
+        assertEquals(listOf(BackupExportEvent.JsonFailure), viewModel.backupExportEvents.replayCache)
+        assertNull(viewModel.uiState.value.jsonExport)
+
+        // A file that already exists was left as it was, and says so.
+        coEvery { backupExportService.writePlainExport(fileUri, any()) } throws ChosenFileExistsException()
+        viewModel.onExportJsonFileChosen(fileUri)
+        advanceUntilIdle()
+        assertEquals(listOf(BackupExportEvent.FileExists), viewModel.backupExportEvents.replayCache)
+    }
+
+    @Test
+    fun onBackupFileChosen_writesThePreparedBackupAndSaysSo() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val fileUri: Uri = mockk()
         stubStoredKey()
         stubPrepare()
-        coEvery {
-            backupExportService.exportPreparedBackup(directoryUri, preparedBackupExport)
-        } returns BackupExportedFile(displayName = preparedBackupExport.displayName, uri = mockk(), folderName = "Documents")
+        coEvery { backupExportService.exportPreparedBackup(fileUri, preparedBackupExport) } just Runs
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
         viewModel.consumeBackupExportEvent()
 
-        viewModel.onBackupDirectoryChosen(directoryUri)
+        viewModel.onBackupFileChosen(fileUri)
         advanceUntilIdle()
 
         assertEquals(
-            listOf(BackupExportEvent.Success("Documents")),
+            listOf(BackupExportEvent.Success),
             viewModel.backupExportEvents.replayCache,
         )
         assertNull(viewModel.uiState.value.pendingPreparedBackupExport)
@@ -834,18 +1106,18 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun backupToFile_aFolderPickerThatFailsToOpenDiscardsTheExport() = runTest {
+    fun backupToFile_aSaveDialogThatFailsToOpenDiscardsTheExport() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         stubStoredKey()
         stubPrepare()
         coEvery { backupExportService.discardPreparedBackup(preparedBackupExport) } returns true
-        // The screen answers at once: the folder picker failed to open, so it hands the
+        // The screen answers at once: the save dialog failed to open, so it hands the
         // prepared backup back.
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.backupExportEvents.collect { event ->
-                if (event == BackupExportEvent.ChooseDirectory) {
-                    viewModel.onBackupDirectoryChosen(null)
+                if (event is BackupExportEvent.ChooseBackupFile) {
+                    viewModel.onBackupFileChosen(null)
                 }
             }
         }
@@ -879,7 +1151,7 @@ class BackupSettingsViewModelTest {
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
 
-        // The activity finishes while the folder picker is open.
+        // The activity finishes while the save dialog is open.
         store.clear()
 
         assertFalse("the prepared backup no screen can finish", tempFile.exists())
@@ -897,7 +1169,10 @@ class BackupSettingsViewModelTest {
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
 
-        assertEquals(listOf(BackupExportEvent.ChooseDirectory), viewModel.backupExportEvents.replayCache)
+        assertEquals(
+            listOf(BackupExportEvent.ChooseBackupFile(preparedBackupExport.displayName)),
+            viewModel.backupExportEvents.replayCache,
+        )
         assertArrayEquals(ByteArray(32) { 7 }, prepareCalls.single().first)
         assertEquals("keyring", prepareCalls.single().second)
         assertArrayEquals(ByteArray(32), mk)
@@ -4144,6 +4419,9 @@ class BackupSettingsViewModelTest {
         viewModel.onKeySavedClick()
         viewModel.onKeyConfirmInputChanged(checkNotNull(viewModel.uiState.value.keySetup).recoveryKey)
     }
+
+    private fun importFixtureText(): String =
+        requireNotNull(javaClass.getResource("/import/featherline-export-v8.json")).readText()
 
     private fun sampleExternalImportPreview(): ExternalImportPreview {
         val parseResult = ExternalImportParseResult(

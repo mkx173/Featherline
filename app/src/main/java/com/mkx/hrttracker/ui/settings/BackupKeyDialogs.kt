@@ -2790,6 +2790,42 @@ internal fun BackupRestoreConfirmSheet(
     }
 }
 
+/** Export as JSON's question: the file isn't encrypted. Export in the normal fill: nothing is lost. */
+@Composable
+internal fun ExportJsonConfirmSheet(onExport: () -> Unit, onCancel: () -> Unit) {
+    BackupConfirmSheet(
+        title = stringResource(R.string.settings_backup_export_json_confirm_title),
+        confirmLabel = stringResource(R.string.settings_backup_export_json_confirm),
+        onConfirm = onExport,
+        onDismiss = onCancel,
+    ) {
+        BackupSheetLine(stringResource(R.string.settings_backup_export_json_confirm_message))
+    }
+}
+
+/**
+ * A Featherline JSON file, checked: it replaces the data, as Restore from backup does. Its
+ * file name, then what it replaces. Locked while it imports.
+ */
+@Composable
+internal fun FeatherlineImportConfirmSheet(
+    displayName: String?,
+    isInProgress: Boolean,
+    onImport: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    BackupConfirmSheet(
+        title = stringResource(R.string.external_import_featherline_confirm_title),
+        confirmLabel = stringResource(R.string.external_import_confirm),
+        isInProgress = isInProgress,
+        onConfirm = onImport,
+        onDismiss = onCancel,
+    ) {
+        displayName?.let { BackupFileName(it) }
+        BackupSheetLine(stringResource(R.string.settings_backup_restore_key_message))
+    }
+}
+
 /**
  * After a restore on a No-key device ([BackupRestoreKeyUiState.canAdopt]):
  * keep the file's recovery key here too? Done, the X and Back all apply the
@@ -3004,6 +3040,7 @@ internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit, onClo
         BackupSlowIo.SAVING_BACKUP -> R.drawable.ic_file_export to R.string.settings_backup_saving
         BackupSlowIo.OPENING_BACKUP -> R.drawable.ic_settings_backup_restore to R.string.settings_backup_opening
         BackupSlowIo.READING_IMPORT -> R.drawable.ic_file_download to R.string.external_import_reading
+        BackupSlowIo.EXPORTING_DATA -> R.drawable.ic_data_object to R.string.settings_backup_export_json_saving
     }
     // ponytail: Back, a tap outside and a drag still give the work up once the sheet has
     // slid away. confirmValueChange would come sooner, but a drag calls it halfway down too,

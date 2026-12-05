@@ -201,7 +201,12 @@ Detailed in [backup-format.md](backup-format.md).
 [`data/importer`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/importer)
 holds the external-tracker import parser, import-domain models, and
 service that maps compatible imported histories into the app's local
-medicine, log, and blood-test repositories.
+medicine, log, and blood-test repositories. A Featherline JSON file
+(this app's own plain export, told apart by `isFeatherlineSnapshot`)
+goes through the restore (`BackupRestoreService.restoreValidatedSnapshot`),
+not the parser. `ImportFailure` maps a failed file to what the screen
+says. The plain export itself is `BackupExportService.writePlainExport`
+in `data/backup`.
 
 ## Within `model/`
 

@@ -710,6 +710,14 @@
     <string name="settings_backup_restore_summary">备份文件、恢复密钥</string>
     <string name="settings_backup_saved">备份已保存</string>
     <string name="settings_backup_saved_to">已保存到 %1$s</string>
+    <string name="settings_backup_export_json">导出为 JSON</string>
+    <string name="settings_backup_export_json_confirm_title">导出未加密的文件？</string>
+    <string name="settings_backup_export_json_confirm_message">任何拿到文件的人都能查看你的全部数据</string>
+    <string name="settings_backup_export_json_confirm">导出</string>
+    <string name="settings_backup_export_json_done">已导出数据</string>
+    <string name="settings_backup_export_json_failed">无法导出数据</string>
+    <string name="settings_backup_file_exists">已有同名文件，请换个名称</string>
+    <string name="settings_backup_export_json_saving">正在导出数据……</string>
     <string name="settings_backup_set_up_title">设置加密备份</string>
     <string name="settings_backup_set_up_detail">首次备份前需要设置一次</string>
     <string name="settings_backup_set_up">开始设置</string>
@@ -746,6 +754,8 @@
     <string name="settings_backup_choice_security_key_detail_with_pin">USB 或 NFC，配合 PIN 使用</string>
     <string name="settings_backup_security_key_nfc_off_message">请打开 NFC，或插入你的密钥</string>
     <string name="external_import_source">来自 %1$s</string>
+    <string name="external_import_featherline_confirm_title">导入此文件？</string>
+    <string name="external_import_newer_version">此文件由更新版本的 Featherline 创建，请先更新应用</string>
     <plurals name="settings_backup_remove_keys_title">
         <item quantity="other">移除 %1$d 个密钥？</item>
     </plurals>
@@ -797,7 +807,7 @@
     <string name="settings_backup_restore_damaged">此备份文件已损坏</string>
     <string name="settings_backup_encryption_key">解锁方式</string>
     <string name="settings_backup_section_backups">手动备份</string>
-    <string name="settings_backup_section_import">导入</string>
+    <string name="settings_backup_section_export_import">导出与导入</string>
     <string name="settings_backup_auto_section">自动备份</string>
     <string name="settings_backup_auto">自动备份</string>
     <string name="settings_backup_auto_summary_off">每天备份到你选择的文件夹</string>

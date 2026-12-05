@@ -539,12 +539,13 @@ runs on `Dispatchers.IO`:
    the keyring in it, is the AAD.
 7. Write the envelope to a temp file in `context.cacheDir`
    (`prepareBackupExport`).
-8. On user confirmation of the destination folder, copy the temp file
-   to a SAF document via `DocumentsContract.createDocument`
-   (`exportPreparedBackup`); delete the temp file in `finally`
-   whether the copy succeeded or failed.
+8. Once the user has named and placed the file in the system's save
+   dialog (`ACTION_CREATE_DOCUMENT`), copy the temp file into the
+   document the dialog made (`exportPreparedBackup`); delete the temp
+   file in `finally` whether the copy succeeded or failed, and delete
+   the document if the copy failed.
 
-Splitting at step 7 lets key setup and the directory picker run as
+Splitting at step 7 lets key setup and the save dialog run as
 separate user steps without holding plaintext or unsealed keys
 between them. The first backup on a phone has no key yet: Settings
 makes MK and a recovery key, shows the recovery key, and installs both
@@ -773,6 +774,46 @@ incompatible files are rejected at the cheapest detection point.
    "Not a compatible backup"; one whose header doesn't
    hold together, "This backup is corrupted"). A reschedule that didn't
    run is left to the next app launch.
+
+## Plain JSON export
+
+Export as JSON (Backup & restore › Export & import) writes the snapshot
+itself, unencrypted, for moving data to and from other tools. It is not
+a backup: no envelope, no keyring, no compression.
+
+- **The file is a bare `BackupSnapshot`**, the same JSON as step 3 of
+  the export flow, with no wrapper or container. `snapshotVersion` is
+  its version, under the same rules as above, and `app.packageName`
+  (`com.mkx.hrttracker`) marks it as Featherline's. A tool that wants
+  only the records, plans and blood tests reads `medicationLogs`,
+  `medicationGroups` (with the `medicines` they point at) and
+  `bloodTestPanels`, and ignores the rest.
+- **Left out:** `deviceId`, `deviceName`, and the app lock's
+  `settings.appLockGracePeriodOption` and
+  `settings.hideScreenContentEnabled` are written as `null`
+  (`BackupSnapshot.forPlainExport` in
+  [`PlainExport.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/PlainExport.kt)).
+  Restore never read them; the two settings became nullable for this,
+  and backups still write them for older readers. A reader must also
+  accept them absent. `appVersion` stays.
+- **Writing:** behind the device credential (none set: straight on),
+  the system's save dialog (`ACTION_CREATE_DOCUMENT`,
+  `application/json`) offers `featherline-export-<yyyy-MM-dd_HH-mm-ss>.json`.
+  `BackupExportService.writePlainExport` builds the JSON in memory and
+  writes it straight to that document; nothing goes through
+  `cacheDir`. A failed write deletes the document.
+- **Re-import replaces.** Import external data reads the file and
+  checks whether it is a snapshot of this app's (`snapshotVersion` and
+  `app.packageName`). One that is runs `validateSnapshotJson` (passes 3
+  and 4 above; a newer `snapshotVersion` is refused as newer), then,
+  after its confirm, `BackupRestoreService.restoreValidatedSnapshot`:
+  restore steps 7-10, the same commit and follow-ups as a backup's
+  restore. Everything on the device is replaced, as by a restore; it is
+  not merged, and it never goes through the external importer. Any
+  other file goes to the external importer, as before.
+- **Frozen by a fixture:**
+  `app/src/test/resources/import/featherline-export-v8.json`, which
+  `BackupRestoreServiceTest` reads back.
 
 ## Forward-compatibility policy
 
