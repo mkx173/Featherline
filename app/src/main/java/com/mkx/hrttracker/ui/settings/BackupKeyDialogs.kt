@@ -84,6 +84,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -176,6 +177,7 @@ import com.mkx.hrttracker.data.importer.ImportSource
 import com.mkx.hrttracker.data.backup.AuthenticatorNames
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
+import com.mkx.hrttracker.data.backup.SECURITY_KEY_NAME_MAX_LENGTH
 import com.mkx.hrttracker.data.backup.PasskeySlots
 import com.mkx.hrttracker.data.backup.RecoveryKey
 import com.mkx.hrttracker.data.backup.SecurityKeyStatus
@@ -276,7 +278,8 @@ internal fun BackupKeyFlow(
     onDismissNotNow: () -> Unit,
     // That sheet's Not now.
     onNotNow: () -> Unit,
-    onSetupDone: () -> Unit,
+    // Setup done's Done, X or Back; a security key's Name field, else null.
+    onSetupDone: (name: String?) -> Unit,
     onUsePasskey: () -> Unit,
     onLeavePasskeyVerify: () -> Unit,
     onStopPasskeyVerify: () -> Unit,
@@ -310,6 +313,10 @@ internal fun BackupKeyFlow(
         else -> return
     }
     val isSetupBusy = keySetup != null && (keySetup.isInstalling || keySetup.busyChoice != null)
+    // Setup done's security key: its Name, prefilled with the name it shows by.
+    val doneKey = setupDone?.slot?.takeIf { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }
+    val doneKeyTitle = doneKey?.let { backupSlotTitle(it) }
+    var doneKeyName by rememberSaveable(doneKey?.id) { mutableStateOf(doneKeyTitle) }
     // The top button, and system Back: one step back until the key is installed,
     // Done (an X) after it. Nothing is left behind by a step back, so only the
     // first page asks before the key is lost.
@@ -318,7 +325,7 @@ internal fun BackupKeyFlow(
         is BackupFlowPage.Intro, is BackupFlowPage.Key -> onBack
         is BackupFlowPage.Confirm, is BackupFlowPage.Choose -> { { if (!isSetupBusy) onBack() } }
         is BackupFlowPage.PasskeyVerify -> { { if (!page.isInProgress) onLeavePasskeyVerify() } }
-        is BackupFlowPage.SetupDone -> onSetupDone
+        is BackupFlowPage.SetupDone -> { { onSetupDone(doneKeyName) } }
         is BackupFlowPage.NewKeyActive -> onLeaveNewKeyActive
     }
     val closeEnabled = when (page) {
@@ -479,8 +486,10 @@ internal fun BackupKeyFlow(
                             }
                         ),
                         buttonLabel = stringResource(R.string.settings_backup_key_done),
-                        onButton = onSetupDone,
+                        onButton = { onSetupDone(doneKeyName) },
                         modifier = pageModifier,
+                        name = doneKeyName,
+                        onNameChange = { doneKeyName = it },
                     )
 
                     is BackupFlowPage.NewKeyActive -> if (!shown.state.hasRows) {
@@ -859,6 +868,9 @@ private fun BackupAddedBody(
     buttonLabel: String,
     onButton: () -> Unit,
     modifier: Modifier = Modifier,
+    // A security key's Name field under its row; null: none.
+    name: String? = null,
+    onNameChange: (String) -> Unit = {},
 ) {
     BackupPageBody(
         modifier = modifier,
@@ -884,6 +896,7 @@ private fun BackupAddedBody(
                 )
             }
         }
+        if (name != null) SecurityKeyNameField(value = name, onValueChange = onNameChange, modifier = Modifier.padding(top = 16.dp))
     }
 }
 
@@ -2566,25 +2579,54 @@ internal fun BackupPasskeyVerifySheet(
     }
 }
 
-// A passkey or security key by the name its AAGUID gives, else by its kind.
+// A security key by the name it was given; a passkey or security key by the name its AAGUID
+// gives, else by its kind.
 @Composable
-internal fun backupSlotTitle(slot: KeyringSlot): String = AuthenticatorNames.of(slot.aaguid) ?: stringResource(
+internal fun backupSlotTitle(slot: KeyringSlot): String = slot.name ?: AuthenticatorNames.of(slot.aaguid) ?: stringResource(
     if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) R.string.settings_backup_security_key else R.string.settings_backup_passkey
 )
 
 // Under [backupSlotTitle]: the kind under a name, then a passkey's ID. "Passkey · River-2b9"
-// or "River-2b9"; "Security key" under a model, nothing under the kind.
+// or "River-2b9"; "Security key" under a model or a name, nothing under the kind.
 @Composable
 internal fun backupSlotDetail(slot: KeyringSlot): String? {
     val kind = stringResource(
         if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) R.string.settings_backup_security_key else R.string.settings_backup_passkey
-    ).takeIf { AuthenticatorNames.of(slot.aaguid) != null }
+    ).takeIf { slot.name != null || AuthenticatorNames.of(slot.aaguid) != null }
     return listOfNotNull(kind, slot.keyId).joinToString(" · ").ifEmpty { null }
 }
 
-// "Google Password Manager · River-2b9", "River-2b9" without a name; a security key's model alone, or null.
+// "Google Password Manager · River-2b9", "River-2b9" without a name; a security key's name or model alone, or null.
 private fun backupSlotNameAndId(slot: KeyringSlot): String? =
-    listOfNotNull(AuthenticatorNames.of(slot.aaguid), slot.keyId).joinToString(" · ").ifEmpty { null }
+    listOfNotNull(slot.name ?: AuthenticatorNames.of(slot.aaguid), slot.keyId).joinToString(" · ").ifEmpty { null }
+
+// A security key's Name: "Security key added", Setup done and Rename.
+@Composable
+private fun SecurityKeyNameField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onValueChange(it.take(SECURITY_KEY_NAME_MAX_LENGTH)) },
+        label = { Text(text = stringResource(R.string.settings_backup_security_key_name_label)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** Passkeys & security keys, a security key's Rename: its Name, Save. */
+@Composable
+internal fun BackupRenameSlotSheet(slot: KeyringSlot, onSave: (String) -> Unit, onCancel: () -> Unit) {
+    val title = backupSlotTitle(slot)
+    var name by rememberSaveable(slot.id) { mutableStateOf(title) }
+    HrtConfirmSheet(
+        title = stringResource(R.string.settings_backup_rename_security_key),
+        confirmLabel = stringResource(R.string.save),
+        onConfirm = { onSave(name) },
+        onDismiss = onCancel,
+    ) {
+        SecurityKeyNameField(value = name, onValueChange = { name = it })
+    }
+}
 
 /** E3 Remove passkey or security key, after the credential. */
 @Composable
@@ -2633,9 +2675,15 @@ internal fun BackupKeyAddedSheet(slot: KeyringSlot, onDone: () -> Unit) {
     }
 }
 
-// The check in its circle, "Passkey added" or "Security key added", one line with the kind's icon, Done.
+// The check in its circle, "Passkey added" or "Security key added", one line with the kind's
+// icon, Done. A security key has its Name field ([name]) in place of the line.
 @Composable
-private fun BackupKeyAddedContent(slot: KeyringSlot, onDone: () -> Unit) {
+private fun BackupKeyAddedContent(
+    slot: KeyringSlot,
+    onDone: () -> Unit,
+    name: String? = null,
+    onNameChange: (String) -> Unit = {},
+) {
     val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
     Column(
         modifier = Modifier
@@ -2653,13 +2701,13 @@ private fun BackupKeyAddedContent(slot: KeyringSlot, onDone: () -> Unit) {
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(top = 6.dp),
         )
-        val name = AuthenticatorNames.of(slot.aaguid)
-        // A security key without a model name has no line: the title names its kind.
+        val provider = AuthenticatorNames.of(slot.aaguid)
         val line = when {
-            isSecurityKey -> name
-            name != null -> stringResource(R.string.settings_backup_passkey_saved_to, name)
+            isSecurityKey -> null
+            provider != null -> stringResource(R.string.settings_backup_passkey_saved_to, provider)
             else -> stringResource(R.string.settings_backup_passkey_added_detail)
         }
+        if (name != null) SecurityKeyNameField(value = name, onValueChange = onNameChange, modifier = Modifier.padding(top = 6.dp))
         if (line != null) Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -2924,7 +2972,7 @@ internal fun BackupKeyChoiceSheet(
  * E4 (Add, C1, Keep): the key's PIN first ([prompt]'s PIN step), then
  * discovery with [status]'s line. Back and Cancel cancel; the check (C1 and
  * Keep) stands alone, without Cancel. Add ends on "Security key added"
- * ([added]), whose Done, like Back, is [onCancel].
+ * ([added]) with the key's Name, whose Done, like Back, is [onAddedDone].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -2934,6 +2982,8 @@ internal fun BackupSecurityKeySheet(
     onSubmitPin: (String) -> Unit,
     onCancel: () -> Unit,
     added: KeyringSlot? = null,
+    // "Security key added"'s Done, Back or a scrim tap, with its Name field.
+    onAddedDone: (name: String) -> Unit = {},
 ) {
     // The check is a result already in hand, held for a moment: closing the sheet under it
     // would cancel the unlock or Keep it reports. The live status only, not the kept one below.
@@ -2949,13 +2999,21 @@ internal fun BackupSecurityKeySheet(
     if (status != null) lastStatus[0] = status
     @Suppress("NAME_SHADOWING")
     val status = status ?: lastStatus[0]
-    HrtSheetFrame(sheetState = sheetState, onDismiss = { if (!locked) onCancel() }) {
+    // Prefilled with the name the key was added under: its model's or "Security key", numbered.
+    val addedTitle = added?.let { backupSlotTitle(it) }.orEmpty()
+    var name by rememberSaveable(added?.id) { mutableStateOf(addedTitle) }
+    HrtSheetFrame(sheetState = sheetState, onDismiss = { if (added != null) onAddedDone(name) else if (!locked) onCancel() }) {
         // Not saveable: a PIN never goes into the saved-state bundle.
         // Cleared each time the PIN step comes back (a wrong PIN).
         var pin by remember(prompt.needsPin) { mutableStateOf("") }
         if (added != null) {
             val scope = rememberCoroutineScope()
-            BackupKeyAddedContent(slot = added, onDone = { hideBottomSheet(scope, sheetState, onCancel) })
+            BackupKeyAddedContent(
+                slot = added,
+                onDone = { hideBottomSheet(scope, sheetState) { onAddedDone(name) } },
+                name = name,
+                onNameChange = { name = it },
+            )
         } else if (prompt.needsPin) {
             HrtSheetHead(title = stringResource(R.string.settings_backup_security_key_prompt_title))
             OutlinedTextField(

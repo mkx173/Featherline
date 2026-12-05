@@ -910,6 +910,8 @@
     <string name="settings_backup_add_passkey_or_security_key">新增密碼金鑰或安全金鑰</string>
     <string name="settings_backup_remove_security_key">移除安全金鑰</string>
     <string name="settings_backup_remove_security_key_title">移除安全金鑰？</string>
+    <string name="settings_backup_rename_security_key">重新命名安全金鑰</string>
+    <string name="settings_backup_security_key_name_label">名稱</string>
     <plurals name="settings_backup_security_keys_count">
         <item quantity="other">%1$d 個安全金鑰</item>
     </plurals>

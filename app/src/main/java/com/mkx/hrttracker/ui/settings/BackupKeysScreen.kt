@@ -3,6 +3,7 @@ package com.mkx.hrttracker.ui.settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -88,6 +89,7 @@ fun BackupKeysScreen(
         onNavigateBack = onNavigateBack,
         onAddClick = { viewModel.onAddKeyClick() },
         onRemoveSlotClick = viewModel::onRemoveSlotClick,
+        onRenameSlotClick = viewModel::onRenameSlotClick,
         modifier = modifier,
     )
 
@@ -108,8 +110,9 @@ fun BackupKeysScreen(
             status = securityKeyStatus,
             prompt = securityKeyPrompt,
             onSubmitPin = { pin -> viewModel.submitSecurityKeyPin(activity, pin) },
-            onCancel = if (addedSlot != null) viewModel::dismissAddedSlot else viewModel::cancelSecurityKey,
+            onCancel = viewModel::cancelSecurityKey,
             added = addedSlot,
+            onAddedDone = viewModel::dismissAddedSlot,
         )
     } else if (addedSlot != null) {
         BackupKeyAddedSheet(slot = addedSlot, onDone = viewModel::dismissAddedSlot)
@@ -133,6 +136,9 @@ fun BackupKeysScreen(
             onDismissLeave = viewModel::dismissLeavePasskeyVerify,
         )
     }
+    encryptionKey.renameSlot?.let { slot ->
+        BackupRenameSlotSheet(slot = slot, onSave = viewModel::confirmRenameSlot, onCancel = viewModel::dismissRenameSlot)
+    }
     encryptionKey.removeSlot?.let { slot ->
         BackupRemoveSlotSheet(
             slot = slot,
@@ -152,6 +158,8 @@ private fun BackupKeysScreenContent(
     onNavigateBack: () -> Unit,
     onAddClick: () -> Unit,
     onRemoveSlotClick: (KeyringSlot) -> Unit,
+    // A security key's; a passkey keeps the name its password manager gave it.
+    onRenameSlotClick: (KeyringSlot) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
@@ -220,16 +228,26 @@ private fun BackupKeysScreenContent(
                                         )
                                     },
                                     trailingContent = {
-                                        IconButton(
-                                            // Blocked while a key is added: keeps its look, does nothing.
-                                            onClick = { if (!isInProgress) onRemoveSlotClick(slot) },
-                                        ) {
-                                            Icon(
-                                                imageVector = ImageVector.vectorResource(R.drawable.ic_delete),
-                                                contentDescription = stringResource(
-                                                    if (isSecurityKey) R.string.settings_backup_remove_security_key else R.string.settings_backup_remove_passkey
-                                                ),
-                                            )
+                                        Row {
+                                            if (isSecurityKey) IconButton(
+                                                onClick = { if (!isInProgress) onRenameSlotClick(slot) },
+                                            ) {
+                                                Icon(
+                                                    imageVector = ImageVector.vectorResource(R.drawable.ic_edit),
+                                                    contentDescription = stringResource(R.string.settings_backup_rename_security_key),
+                                                )
+                                            }
+                                            IconButton(
+                                                // Blocked while a key is added: keeps its look, does nothing.
+                                                onClick = { if (!isInProgress) onRemoveSlotClick(slot) },
+                                            ) {
+                                                Icon(
+                                                    imageVector = ImageVector.vectorResource(R.drawable.ic_delete),
+                                                    contentDescription = stringResource(
+                                                        if (isSecurityKey) R.string.settings_backup_remove_security_key else R.string.settings_backup_remove_passkey
+                                                    ),
+                                                )
+                                            }
                                         }
                                     }
                                 )
@@ -265,6 +283,7 @@ private fun BackupKeysScreenPreviewContent(
             onNavigateBack = {},
             onAddClick = {},
             onRemoveSlotClick = {},
+            onRenameSlotClick = {},
         )
     }
 }

@@ -8,6 +8,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.AuthenticatorNames
 import com.mkx.hrttracker.data.backup.AutoBackupFolder
 import com.mkx.hrttracker.data.backup.AutoBackupRepository
 import com.mkx.hrttracker.data.backup.BackUpNowStatus
@@ -58,6 +59,8 @@ import com.mkx.hrttracker.data.backup.WrongRecoveryKeyException
 import com.mkx.hrttracker.data.backup.isInternalStorageTree
 import com.mkx.hrttracker.data.backup.plainExportFileName
 import com.mkx.hrttracker.data.backup.recoveryKeyId
+import com.mkx.hrttracker.data.backup.SECURITY_KEY_NAME_MAX_LENGTH
+import com.mkx.hrttracker.data.backup.uniqueSecurityKeyName
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportService
@@ -959,9 +962,11 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** Setup done's Done, X or Back: the main page. */
-    fun dismissSetupDone() {
+    /** Setup done's Done, X or Back: the main page, a security key's Name field as [name]. */
+    fun dismissSetupDone(name: String? = null) {
+        val slot = encryptionKey.value.setupDone?.slot
         encryptionKey.update { it.copy(setupDone = null) }
+        if (slot != null && name != null) saveSecurityKeyName(slot, name)
     }
 
     /**
@@ -1334,10 +1339,15 @@ class BackupSettingsViewModel @Inject constructor(
             try {
                 mk = checkNotNull(backupKeyStore.masterKey()) { "No backup key." }
                 val keyringJson = checkNotNull(backupKeyStore.keyringJson())
-                val slot = securityKeySlots.add(activity, mk, pin)
+                val added = securityKeySlots.add(activity, mk, pin)
+                // Its model's name or "Security key", numbered where another key has it.
+                val name = securityKeyName(added, "").takeIf { it != securityKeyTitle(added) }
+                val slot = added.copy(name = name)
+                val withSlot = keyringCrypto.addSlot(keyringJson, slot)
+                val json = name?.let { keyringCrypto.renameSlot(withSlot, slot.id, mk, it) } ?: withSlot
                 // A Cancel now is too late: the user already touched the key for it.
                 withContext(NonCancellable) {
-                    backupKeyStore.replaceKeyring(keyringCrypto.addSlot(keyringJson, slot))
+                    backupKeyStore.replaceKeyring(json)
                 }
                 securityKeyJob = null
                 encryptionKey.update { it.copy(isPasskeyInProgress = false, addedSlot = slot) }
@@ -1521,9 +1531,75 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** "Passkey added" / "Security key added": Done, Back or a scrim tap. */
-    fun dismissAddedSlot() {
+    /** "Passkey added" / "Security key added": Done, Back or a scrim tap, a security key's Name field as [name]. */
+    fun dismissAddedSlot(name: String? = null) {
+        val slot = encryptionKey.value.addedSlot
         encryptionKey.update { it.copy(addedSlot = null, securityKeyPrompt = null) }
+        if (slot != null && name != null) saveSecurityKeyName(slot, name)
+    }
+
+    /** Passkeys & security keys, a security key's Rename: its sheet. A passkey keeps its password manager's name. */
+    fun onRenameSlotClick(slot: KeyringSlot) {
+        // ponytail: no device credential, unlike Add and Remove: a name opens nothing.
+        if (encryptionKey.value.isPasskeyInProgress || slot.type != KeyringCrypto.SLOT_TYPE_SECURITY_KEY) return
+        encryptionKey.update { it.copy(renameSlot = slot) }
+    }
+
+    fun dismissRenameSlot() {
+        encryptionKey.update { it.copy(renameSlot = null) }
+    }
+
+    /** Rename's Save. */
+    fun confirmRenameSlot(name: String) {
+        val slot = encryptionKey.value.renameSlot ?: return
+        encryptionKey.update { it.copy(renameSlot = null) }
+        saveSecurityKeyName(slot, name)
+    }
+
+    // A security key as the app shows it: its name, its model's, or "Security key".
+    private fun securityKeyTitle(slot: KeyringSlot): String = slot.name ?: AuthenticatorNames.of(slot.aaguid)
+        ?: applicationContext.getString(R.string.settings_backup_security_key)
+
+    // [typed] trimmed (empty: the model's name or "Security key"), numbered where another
+    // of the keyring's security keys has it.
+    private fun securityKeyName(slot: KeyringSlot, typed: String): String {
+        val others = (backupKeyStore.keyState.value as? BackupKeyState.Key)?.securityKeySlots.orEmpty().filter { it.id != slot.id }
+        val name = typed.trim().take(SECURITY_KEY_NAME_MAX_LENGTH).trim().ifEmpty { securityKeyTitle(slot.copy(name = null)) }
+        return uniqueSecurityKeyName(name, others.map(::securityKeyTitle))
+    }
+
+    /**
+     * [typed] as the security key [slot]'s name, where that changes it: sealed in its
+     * meta under MK, as the keyring is readable in every backup file. Its model's name
+     * or "Security key" is stored as none, so the latter follows the app's language.
+     */
+    private fun saveSecurityKeyName(slot: KeyringSlot, typed: String) {
+        // As stored now: the slot on screen may be older than the last write.
+        val current = (backupKeyStore.keyState.value as? BackupKeyState.Key)
+            ?.securityKeySlots?.firstOrNull { it.id == slot.id } ?: return
+        val name = securityKeyName(current, typed)
+        if (name == securityKeyTitle(current) || encryptionKey.value.isPasskeyInProgress) return
+        val stored = name.takeIf { it != securityKeyTitle(current.copy(name = null)) }
+        encryptionKey.update { it.copy(isPasskeyInProgress = true) }
+        viewModelScope.launch {
+            try {
+                val mk = checkNotNull(backupKeyStore.masterKey()) { "No backup key." }
+                try {
+                    withContext(NonCancellable) {
+                        backupKeyStore.replaceKeyring(
+                            keyringCrypto.renameSlot(checkNotNull(backupKeyStore.keyringJson()), slot.id, mk, stored)
+                        )
+                    }
+                } finally {
+                    mk.fill(0)
+                }
+                endPasskeyAction(null)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                endPasskeyAction(R.string.settings_backup_security_keys_update_failed)
+            }
+        }
     }
 
     /** E3 Remove (passkey or security key): the device credential, then the confirm. */
@@ -2660,6 +2736,8 @@ data class BackupEncryptionKeyUiState(
     val isPasskeyProviderFailed: Boolean = false,
     // E3 Remove, after the credential: the confirm for this slot.
     val removeSlot: KeyringSlot? = null,
+    // Rename security key's sheet, for this slot.
+    val renameSlot: KeyringSlot? = null,
     // E3 Add or C1: "Passkey" / "Security key".
     val isKeyChoiceShown: Boolean = false,
     // E4, the security key sheet.

@@ -152,6 +152,7 @@ class BackupSettingsViewModelTest {
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         every { applicationContext.contentResolver } returns contentResolver
+        every { applicationContext.getString(R.string.settings_backup_security_key) } returns "Security key"
         every { backupKeyStore.keyState } returns MutableStateFlow(null)
         every { backupKeyStore.keyReadFailed } returns MutableStateFlow(false)
         every { backupKeyStore.isKeyIdFree(any()) } returns true
@@ -3959,6 +3960,98 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun addSecurityKey_namesItByItsModel_numberedWhereAnotherKeyHasIt_doneSavesTheField() = runTest {
+        every { securityKeySlots.isAvailable() } returns true
+        every { appLockSecurityManager.isScreenLockMissing() } returns true
+        val phoneKeyring = keyringCrypto.newKeyring(fileMk, fileRecoveryKey, now = 1L)
+        val other = securityKeySlot(fileMk, "b3RoZXI", aaguid = YUBIKEY_5_NFC)
+        val keyState = MutableStateFlow<BackupKeyState?>(
+            BackupKeyState.Key(recoveryCreatedAt = 1L, securityKeySlots = listOf(other)),
+        )
+        every { backupKeyStore.keyState } returns keyState
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        coEvery { backupKeyStore.masterKey() } answers { fileMk.copyOf() }
+        coEvery { backupKeyStore.keyringJson() } returns keyringCrypto.encode(phoneKeyring.copy(slots = phoneKeyring.slots + other))
+        val added = securityKeySlot(fileMk, aaguid = YUBIKEY_5_NFC)
+        coEvery { securityKeySlots.add(activity, any(), any()) } returns added
+        val written = stubReplaceKeyring()
+
+        viewModel.onAddSecurityKeyClick()
+        viewModel.submitSecurityKeyPin(activity, "1234")
+        advanceUntilIdle()
+
+        // Sealed in its meta: the keyring itself names no key.
+        assertFalse(written.single().contains("YubiKey"))
+        val slots = keyringCrypto.withOpenedMeta(keyringCrypto.decode(written.single()).slots, fileMk)
+        assertEquals("YubiKey 5 Series with NFC-2", slots.last().name)
+        assertNull(slots[1].name)
+        assertEquals(added.copy(name = "YubiKey 5 Series with NFC-2"), viewModel.uiState.value.encryptionKey.addedSlot)
+
+        // Done with the field as prefilled writes nothing more; a new name is saved, trimmed.
+        keyState.value = BackupKeyState.Key(recoveryCreatedAt = 1L, securityKeySlots = slots.drop(1))
+        coEvery { backupKeyStore.keyringJson() } returns written.single()
+        viewModel.dismissAddedSlot("YubiKey 5 Series with NFC-2")
+        advanceUntilIdle()
+        assertEquals(1, written.size)
+        viewModel.onAddSecurityKeyClick()
+        viewModel.submitSecurityKeyPin(activity, "1234")
+        advanceUntilIdle()
+        written.clear()
+        coEvery { backupKeyStore.keyringJson() } returns keyringCrypto.encode(phoneKeyring.copy(slots = phoneKeyring.slots + other + added))
+        viewModel.dismissAddedSlot("  Desk key ")
+        advanceUntilIdle()
+        assertEquals("Desk key", keyringCrypto.withOpenedMeta(keyringCrypto.decode(written.single()).slots, fileMk).last().name)
+        assertNull(viewModel.uiState.value.encryptionKey.messageRes)
+    }
+
+    @Test
+    fun renameSecurityKey_writesThatSlotOnly_numberedAgainstTheOthers_anEmptyNameIsTheModels() = runTest {
+        val phoneKeyring = keyringCrypto.newKeyring(fileMk, fileRecoveryKey, now = 1L)
+        val first = securityKeySlot(fileMk, "Zmlyc3Q", aaguid = YUBIKEY_5_NFC)
+        val second = securityKeySlot(fileMk, "c2Vjb25k")
+        val passkey = passkeySlot(fileMk)
+        val keyringJson = keyringCrypto.encode(phoneKeyring.copy(slots = phoneKeyring.slots + first + second + passkey))
+        every { backupKeyStore.keyState } returns MutableStateFlow(
+            BackupKeyState.Key(
+                recoveryCreatedAt = 1L,
+                passkeySlots = listOf(passkey),
+                securityKeySlots = listOf(first, second.copy(name = "Desk key")),
+            ),
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        coEvery { backupKeyStore.masterKey() } answers { fileMk.copyOf() }
+        coEvery { backupKeyStore.keyringJson() } returns keyringJson
+        val written = stubReplaceKeyring()
+
+        // A passkey has no Rename.
+        viewModel.onRenameSlotClick(passkey)
+        runCurrent()
+        assertNull(viewModel.uiState.value.encryptionKey.renameSlot)
+        viewModel.onRenameSlotClick(first)
+        runCurrent()
+        assertEquals(first, viewModel.uiState.value.encryptionKey.renameSlot)
+        viewModel.confirmRenameSlot("desk KEY")
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.encryptionKey.renameSlot)
+        val before = keyringCrypto.decode(keyringJson).slots
+        val after = keyringCrypto.decode(written.single()).slots
+        assertEquals(before.filter { it.id != first.id }, after.filter { it.id != first.id })
+        assertEquals("desk KEY-2", keyringCrypto.withOpenedMeta(after, fileMk).single { it.id == first.id }.name)
+        assertArrayEquals(fileMk, keyringCrypto.unwrapSecurityKeySlot(after.single { it.id == first.id }, hmacOutput))
+
+        // Empty: its model's name, which no other key has, stored as none.
+        written.clear()
+        viewModel.onRenameSlotClick(second)
+        viewModel.confirmRenameSlot(" ")
+        advanceUntilIdle()
+        assertNull(keyringCrypto.withOpenedMeta(keyringCrypto.decode(written.single()).slots, fileMk).single { it.id == second.id }.name)
+        assertFalse(viewModel.uiState.value.encryptionKey.isPasskeyInProgress)
+    }
+
+    @Test
     fun addSecurityKey_wrongPinShowsTheFieldAgainWithRetries() = runTest {
         every { securityKeySlots.isAvailable() } returns true
         every { appLockSecurityManager.isScreenLockMissing() } returns true
@@ -4345,8 +4438,8 @@ class BackupSettingsViewModelTest {
     private val prfOutput = ByteArray(32) { 5 }
     private val hmacOutput = ByteArray(32) { 6 }
 
-    private fun securityKeySlot(mk: ByteArray, credentialId: String = "a2V5") =
-        keyringCrypto.wrapSecurityKeySlot(mk, hmacOutput, "featherline-backup", credentialId, "c2FsdA==", now = 3L)
+    private fun securityKeySlot(mk: ByteArray, credentialId: String = "a2V5", aaguid: String? = null) =
+        keyringCrypto.wrapSecurityKeySlot(mk, hmacOutput, "featherline-backup", credentialId, "c2FsdA==", now = 3L, aaguid = aaguid)
 
     private fun passkeySlot(mk: ByteArray, credentialId: String = "Y3JlZA") =
         keyringCrypto.wrapPasskeySlot(mk, prfOutput, "featherline.asterismlabs.io", credentialId, "c2FsdA==", now = 2L)
@@ -4532,3 +4625,4 @@ class BackupSettingsViewModelTest {
 // Samsung Pass ("SAMSUNG" in ASCII): no PRF result at creation, PRF on get.
 private const val THIS_DEVICE_ID = "a1b2c3d4"
 private const val SAMSUNG_AAGUID = "53414d53-554e-4700-0000-000000000000"
+private const val YUBIKEY_5_NFC = "2fc0579f-8113-47ea-b116-bb5a8db9202a"

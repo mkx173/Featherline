@@ -941,6 +941,8 @@
     <string name="settings_backup_add_passkey_or_security_key">Add passkey or security key</string>
     <string name="settings_backup_remove_security_key">Remove security key</string>
     <string name="settings_backup_remove_security_key_title">Remove security key?</string>
+    <string name="settings_backup_rename_security_key">Rename security key</string>
+    <string name="settings_backup_security_key_name_label">Name</string>
     <plurals name="settings_backup_security_keys_count">
         <item quantity="one">%1$d security key</item>
         <item quantity="other">%1$d security keys</item>
