@@ -53,18 +53,28 @@ internal val LocalSheetDismissFocusRequester = compositionLocalOf<FocusRequester
 /**
  * A sheet's bottom padding, by the navigation pill's rule: on a gesture handle or a 3-button
  * bar the content sits right on it, with the bar's inset alone; with no bar it keeps
- * padding_large off the edge. The keyboard is an edge too: as it rises over the bar, the
- * content gets padding_large above it, growing with the keyboard (the sheet's own keyboard
- * padding leaves out the bar's inset, so without this the content would touch it).
+ * padding_large off the edge. The keyboard is an edge too ([bottomEdgePadding]).
  */
 @Composable
 internal fun sheetBottomPadding(): Dp {
+    val bar = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+    return with(LocalDensity.current) { bar.toDp() } + bottomEdgePadding(bar)
+}
+
+/**
+ * What goes above the navigation bar's inset at the bottom of a sheet or a full-screen page:
+ * nothing on a bar, padding_large with no bar; and as the keyboard rises over the bar,
+ * padding_large above it, growing with the keyboard (a sheet's or page's own keyboard
+ * padding leaves out the bar's inset, so without this the content would touch it).
+ * [bar]: the bar's inset, in px, that the caller pads below this.
+ */
+@Composable
+internal fun bottomEdgePadding(bar: Int): Dp {
     val density = LocalDensity.current
     val edge = dimensionResource(R.dimen.padding_large)
-    val bar = WindowInsets.navigationBars.getBottom(density)
     if (bar == 0) return edge
     val keyboardOverBar = (WindowInsets.ime.getBottom(density) - bar).coerceIn(0, with(density) { edge.roundToPx() })
-    return with(density) { (bar + keyboardOverBar).toDp() }
+    return with(density) { keyboardOverBar.toDp() }
 }
 
 /**
