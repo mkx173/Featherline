@@ -538,9 +538,9 @@ class BackupSettingsViewModel @Inject constructor(
         startKeySetup(isReplace = false)
     }
 
-    // A new MK and recovery key, held here until the install. [hasKeepStep]:
-    // Replace's New key active can keep old passkeys or security keys.
-    private fun startKeySetup(isReplace: Boolean, hasKeepStep: Boolean = false) {
+    // A new MK and recovery key, held here until the install. [hasRowsStep]: Replace's
+    // New key active has rows (the password manager's, old passkeys or security keys to keep).
+    private fun startKeySetup(isReplace: Boolean, hasRowsStep: Boolean = false) {
         val secureRandom = SecureRandom()
         keySetupMasterKey?.fill(0)
         keySetupMasterKey = ByteArray(MASTER_KEY_LENGTH_BYTES).also(secureRandom::nextBytes)
@@ -549,15 +549,16 @@ class BackupSettingsViewModel @Inject constructor(
             if (!passkeySlots.canOffer()) put(SetupChoice.PASSKEY, R.string.settings_backup_passkey_no_provider)
             if (!securityKeySlots.isAvailable()) put(SetupChoice.SECURITY_KEY, R.string.settings_backup_security_key_unavailable)
         }
-        // Every row, those this phone can't use dimmed with why; none usable, no Choose.
-        val choices = if (unavailable.size < SetupChoice.entries.size) SetupChoice.entries else emptyList()
+        // Every row, those this phone can't use dimmed with why; none usable, no Choose. Replace
+        // has none: New key active offers the password manager and keeps the old keys.
+        val choices = if (!isReplace && unavailable.size < SetupChoice.entries.size) SetupChoice.entries else emptyList()
         keySetup.value = BackupKeySetupUiState(
             recoveryKey = RecoveryKey.generate(secureRandom),
             recoverySlotId = keyringCrypto.freshSlotId(backupKeyStore::isKeyIdFree),
             isReplace = isReplace,
             choices = choices,
             unavailable = if (choices.isEmpty()) emptyMap() else unavailable,
-            hasLastStep = choices.isNotEmpty() || hasKeepStep,
+            hasLastStep = choices.isNotEmpty() || hasRowsStep,
         )
     }
 
@@ -639,9 +640,9 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Confirm, with the key shown typed or pasted: the Choose page. Where this phone
-     * can offer no way to unlock, the key goes in with its recovery slot
-     * only, and the flow ends on Setup done (New key active for Replace).
+     * Confirm, with the key shown typed or pasted: the setup's Choose page. For Replace,
+     * and where this phone can offer no way to unlock, the key goes in with its recovery
+     * slot only, and the flow ends on New key active (Replace) or Setup done.
      */
     fun confirmKeySetup() {
         if (isKeySetupBusy()) return
@@ -769,23 +770,7 @@ class BackupSettingsViewModel @Inject constructor(
         val mk = heldMk.copyOf()
         viewModelScope.launch {
             val slot = try {
-                // Replace: the old passkeys' PRF salt, so one kept afterwards and
-                // this one are offered in the same sheet at unlock. An old key
-                // lost for good has none to keep.
-                val oldKeyringJson = if (setup.isReplace) {
-                    try {
-                        backupKeyStore.keyringJson()
-                    } catch (_: BackupKeyUnreadableException) {
-                        null
-                    }
-                } else {
-                    null
-                }
-                val created = passkeySlots.create(
-                    activity,
-                    sharedPrfSalt = oldKeyringJson?.let(keyringCrypto::decode)
-                        ?.slots?.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }?.prfSalt,
-                )
+                val created = passkeySlots.create(activity)
                 if (created.prfOutput == null) {
                     pendingPasskey = created
                     encryptionKey.update { it.copy(passkeyVerify = PasskeyVerifyUiState(isSetup = true)) }
@@ -933,8 +918,8 @@ class BackupSettingsViewModel @Inject constructor(
                                 slots = oldSlots,
                                 slotsTitleRes = backupPasskeysTitleRes(addKeyChoice),
                                 stepCount = setup.stepCount,
-                                // The password manager still holds the old key, unless it took the new one at Choose.
-                                hasPasswordManagerRow = isPasswordManagerOffered.value && choice != SetupChoice.PASSWORD_MANAGER,
+                                // The password manager still holds the old key.
+                                hasPasswordManagerRow = isPasswordManagerOffered.value,
                             ),
                         )
                     }
@@ -1158,12 +1143,14 @@ class BackupSettingsViewModel @Inject constructor(
 
             KeyAction.REPLACE -> {
                 if (isBackupExportInProgress.value || keySetup.value != null) return
-                // New key active's Keep step: the old passkeys, and security keys where one works here.
+                // New key active's rows: the password manager's, and the old passkeys and
+                // security keys to keep, each kind where it works here.
                 val key = backupKeyStore.keyState.value as? BackupKeyState.Key
                 startKeySetup(
                     isReplace = true,
-                    hasKeepStep = key != null && ((key.passkeySlots.isNotEmpty() && passkeySlots.canOffer()) ||
-                            (key.securityKeySlots.isNotEmpty() && securityKeySlots.isAvailable())),
+                    hasRowsStep = isPasswordManagerOffered.value || key != null &&
+                            ((key.passkeySlots.isNotEmpty() && passkeySlots.canOffer()) ||
+                                    (key.securityKeySlots.isNotEmpty() && securityKeySlots.isAvailable())),
                 )
             }
 
@@ -2687,7 +2674,7 @@ data class NewKeyActiveUiState(
     val keepingId: String? = null,
     // Done, X or Back with keys not kept: "Remove N keys?".
     val isLeaveShown: Boolean = false,
-    // The Replace flow's step bar: 4 with Choose or a Keep step, else 3.
+    // The Replace flow's step bar: 4 where this page has rows, else 3.
     val stepCount: Int = 3,
     // The password manager row: Save puts the new recovery key over the old one.
     // Not a slot: leaving without it removes nothing.
@@ -2790,7 +2777,7 @@ data class BackupKeySetupUiState(
     // Rows this phone can't use, from the start or since one failed for good,
     // each with the string that says why: dimmed, with it as their detail.
     val unavailable: Map<SetupChoice, Int> = emptyMap(),
-    // The flow has its 4th step: Choose, or Replace's keeping old keys.
+    // The flow has its 4th step: the setup's Choose, or the rows of Replace's New key active.
     val hasLastStep: Boolean = false,
     // Back on the intro once the key was shown: "Discard this key?".
     val isDiscardShown: Boolean = false,

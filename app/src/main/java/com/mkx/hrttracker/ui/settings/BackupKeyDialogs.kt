@@ -329,8 +329,8 @@ internal fun BackupKeyFlow(
         is BackupFlowPage.NewKeyActive -> page.state.keepingId == null
         else -> true
     }
-    // The steps acted on; a result page shows the bar full. Choose is the 4th
-    // where this phone offers a way to unlock; New key active's Keep stands in it.
+    // The steps acted on; a result page shows the bar full. The setup's Choose is the 4th
+    // where this phone offers a way to unlock; Replace has no Choose, and New key active's rows are its 4th.
     val (current, total) = when (page) {
         is BackupFlowPage.Intro -> page.step to page.setup.stepCount
         is BackupFlowPage.Key -> page.step to page.setup.stepCount
