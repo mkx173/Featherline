@@ -99,6 +99,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.BackUpNowStatus
+import com.mkx.hrttracker.data.backup.BackupExportService
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
 import com.mkx.hrttracker.data.importer.ImportFailure
@@ -241,7 +242,7 @@ fun BackupSettingsScreen(
     // written, a picked file being read, a restore under its confirm sheet, the key kept after one. Back, the top
     // bar's arrow and deep links wait for it, as they do under the flow's full-screen pages,
     // until the slow sheet is up: closing that cancels. Only flags a finally block clears: the
-    // open folder picker and the device credential prompt end on a system callback.
+    // open system picker and the device credential prompt end on a system callback.
     NavigationLockEffect(
         active = (isBackupExportInProgress || isBackupRestoreInProgress || uiState.isExternalImportInProgress ||
                 uiState.jsonExport == JsonExportStep.WRITING) && !isSlowIoSheetShown,
@@ -352,10 +353,12 @@ fun BackupSettingsScreen(
     }
     val autoBackupTurnedOffMessage = stringResource(R.string.settings_backup_auto_turned_off)
     val autoBackupFolderErrorMessage = stringResource(R.string.settings_backup_auto_error_folder)
-    val backupDirectoryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { directoryUri ->
-        viewModel.onBackupDirectoryChosen(directoryUri)
+    // A save dialog, not a folder picker: it can save straight into Downloads, which Android
+    // lets no app pick as a folder, and it asks for no access to a folder's other files.
+    val backupFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(BackupExportService.BACKUP_MIME_TYPE)
+    ) { fileUri ->
+        viewModel.onBackupFileChosen(fileUri)
     }
     val exportJsonFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(PLAIN_EXPORT_MIME_TYPE)
@@ -368,18 +371,18 @@ fun BackupSettingsScreen(
     LaunchedEffect(viewModel) {
         viewModel.backupExportEvents.collect { event ->
             val message = when (event) {
-                BackupExportEvent.ChooseDirectory -> try {
-                    backupDirectoryLauncher.launch(null)
+                is BackupExportEvent.ChooseBackupFile -> try {
+                    backupFileLauncher.launch(event.fileName)
                     null
                 } catch (_: Exception) {
-                    viewModel.onBackupDirectoryChosen(null)
+                    viewModel.onBackupFileChosen(null)
                     latestContext.getString(R.string.settings_backup_export_failed)
                 }
 
-                // Where it went, never the file name: "Saved to Documents".
-                is BackupExportEvent.Success ->
-                    event.folderName?.let { latestContext.getString(R.string.settings_backup_saved_to, it) }
-                        ?: latestContext.getString(R.string.settings_backup_saved)
+                // The save dialog's document says nothing reliable about its folder, so none
+                // is named, here or for the JSON export below.
+                BackupExportEvent.Success ->
+                    latestContext.getString(R.string.settings_backup_saved)
 
                 BackupExportEvent.Failure ->
                     latestContext.getString(R.string.settings_backup_export_failed)
@@ -394,7 +397,6 @@ fun BackupSettingsScreen(
                     latestContext.getString(R.string.settings_backup_export_json_failed)
                 }
 
-                // The save dialog's document says nothing reliable about its folder, so none is named.
                 BackupExportEvent.JsonSaved ->
                     latestContext.getString(R.string.settings_backup_export_json_done)
 

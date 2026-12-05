@@ -2,7 +2,6 @@ package com.mkx.hrttracker.data.backup
 
 import android.content.Context
 import android.net.Uri
-import android.provider.DocumentsContract
 import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.local.HrtTrackerDatabase
 import com.mkx.hrttracker.data.local.NoteEntity
@@ -57,8 +56,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkStatic
-import io.mockk.unmockkStatic
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -1131,27 +1128,16 @@ class BackupExportServiceTest {
     fun exportPreparedBackup_cancelledWhileCopyingStillDeletesTheTempFile() = runTest {
         stubEmptyData()
         val prepared = prepareV4Export()
-        val directoryUri: Uri = mockk()
-        val documentUri: Uri = mockk()
-        mockkStatic(DocumentsContract::class)
-        try {
-            every { DocumentsContract.getTreeDocumentId(directoryUri) } returns "tree"
-            every { DocumentsContract.buildDocumentUriUsingTree(directoryUri, "tree") } returns
-                    mockk()
-            every { DocumentsContract.createDocument(any(), any(), any(), any()) } returns
-                    documentUri
-            lateinit var export: Job
-            every { context.contentResolver.openOutputStream(documentUri) } returns
-                    object : OutputStream() {
-                        override fun write(b: Int) = export.cancel()
-                        override fun write(b: ByteArray, off: Int, len: Int) = export.cancel()
-                    }
+        val fileUri: Uri = mockk()
+        lateinit var export: Job
+        every { context.contentResolver.openOutputStream(fileUri, "wt") } returns
+                object : OutputStream() {
+                    override fun write(b: Int) = export.cancel()
+                    override fun write(b: ByteArray, off: Int, len: Int) = export.cancel()
+                }
 
-            export = launch { service.exportPreparedBackup(directoryUri, prepared) }
-            export.join()
-        } finally {
-            unmockkStatic(DocumentsContract::class)
-        }
+        export = launch { service.exportPreparedBackup(fileUri, prepared) }
+        export.join()
 
         assertFalse(
             "the temp file of an export cancelled while copying",
@@ -1162,7 +1148,7 @@ class BackupExportServiceTest {
     @Test
     fun discardAbandonedPreparedBackups_removesOnlyFilesNoExportStillOwns() = runTest {
         stubEmptyData()
-        // Left by an earlier process that died while the folder picker was open.
+        // Left by an earlier process that died while the save dialog was open.
         val abandoned = File(cacheDir, "prepared-backup-1234.tmp").apply { writeText("old") }
         val unrelated = File(cacheDir, "something-else.tmp").apply { writeText("keep") }
         val awaitingPicker = prepareV4Export()
@@ -1171,7 +1157,7 @@ class BackupExportServiceTest {
 
         assertFalse("an abandoned prepared backup", abandoned.exists())
         assertTrue(
-            "the export still waiting for the folder picker",
+            "the export still waiting for the save dialog",
             File(awaitingPicker.tempFilePath).exists(),
         )
         assertTrue("a file that isn't a prepared backup", unrelated.exists())

@@ -218,7 +218,7 @@ class BackupSettingsViewModel @Inject constructor(
         extraBufferCapacity = 4,
     )
     // Replayed like restoreEvents: the export outlives a recreation, and the new
-    // composition still has to launch the folder picker or show the result.
+    // composition still has to launch the save dialog or show the result.
     private val exportEvents = MutableSharedFlow<BackupExportEvent>(
         replay = 1,
         extraBufferCapacity = 4,
@@ -1233,7 +1233,7 @@ class BackupSettingsViewModel @Inject constructor(
             val event = try {
                 slowIo.value = BackupSlowIo.EXPORTING_DATA
                 // Given up: the write ends on its own time, and its file goes then.
-                abandonableIo(appScope, onAbandoned = { backupExportService.deletePlainExport(fileUri) }) {
+                abandonableIo(appScope, onAbandoned = { backupExportService.deleteAbandonedExport(fileUri) }) {
                     backupExportService.writePlainExport(fileUri)
                 }
                 BackupExportEvent.JsonSaved
@@ -1819,8 +1819,8 @@ class BackupSettingsViewModel @Inject constructor(
 
     /**
      * Runs [prepare] in viewModelScope, so a recreation neither cancels it nor loses
-     * its file; a prepared backup ([BackupExportEvent.ChooseDirectory]) then asks the
-     * screen for a folder. [prepare] returns null when a dialog comes first.
+     * its file; a prepared backup ([BackupExportEvent.ChooseBackupFile]) then asks the
+     * screen for the save dialog. [prepare] returns null when a dialog comes first.
      */
     private fun launchBackupExport(prepare: suspend () -> PreparedBackupExport?) {
         // Checked and set synchronously, as requestBackupRestore does: the dialog's own
@@ -1830,7 +1830,7 @@ class BackupSettingsViewModel @Inject constructor(
         setBackupExportInProgress(true)
         viewModelScope.launch {
             val event = try {
-                prepare()?.let { BackupExportEvent.ChooseDirectory }
+                prepare()?.let { BackupExportEvent.ChooseBackupFile(it.displayName) }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: BackupKeyReadFailedException) {
@@ -1840,19 +1840,23 @@ class BackupSettingsViewModel @Inject constructor(
             } finally {
                 setBackupExportInProgress(false)
             }
-            // Emitted once idle: the screen may answer at once, as a folder picker that
+            // Emitted once idle: the screen may answer at once, as a save dialog that
             // fails to open hands the export straight back.
             event?.let(exportEvents::tryEmit)
         }
     }
 
-    /** The folder picker's result for the prepared backup; null if the picker was cancelled. */
-    fun onBackupDirectoryChosen(directoryUri: Uri?) {
+    /** The save dialog's document for the prepared backup; null if the dialog was cancelled. */
+    fun onBackupFileChosen(fileUri: Uri?) {
         if (isBackupExportInProgress.value) return
         val pending = pendingPreparedBackupExport.value
         if (pending == null) {
-            // Nothing prepared to write: the process died while the picker was open.
-            if (directoryUri != null) exportEvents.tryEmit(BackupExportEvent.Failure)
+            // Nothing prepared to write: the process died while the dialog was open. The
+            // empty document the dialog made goes, so it isn't taken for a backup.
+            if (fileUri != null) {
+                exportEvents.tryEmit(BackupExportEvent.Failure)
+                appScope.launch { backupExportService.deleteAbandonedExport(fileUri) }
+            }
             return
         }
         val prepared = PreparedBackupExport(
@@ -1862,18 +1866,15 @@ class BackupSettingsViewModel @Inject constructor(
         setBackupExportInProgress(true)
         slowIoJob = viewModelScope.launch {
             try {
-                if (directoryUri == null) {
+                if (fileUri == null) {
                     backupExportService.discardPreparedBackup(prepared)
                 } else {
                     slowIo.value = BackupSlowIo.SAVING_BACKUP
                     // Given up: the write ends on its own time, and its file goes then.
-                    val exported = abandonableIo(appScope, onAbandoned = backupExportService::deleteExportedBackup) {
-                        backupExportService.exportPreparedBackup(
-                            directoryUri = directoryUri,
-                            preparedBackupExport = prepared,
-                        )
+                    abandonableIo(appScope, onAbandoned = { backupExportService.deleteAbandonedExport(fileUri) }) {
+                        backupExportService.exportPreparedBackup(fileUri = fileUri, preparedBackupExport = prepared)
                     }
-                    exportEvents.tryEmit(BackupExportEvent.Success(exported.folderName))
+                    exportEvents.tryEmit(BackupExportEvent.Success)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -1914,7 +1915,7 @@ class BackupSettingsViewModel @Inject constructor(
         restoredKey?.mk?.fill(0)
         restoredKey = null
         endRelink()
-        // A prepared backup the folder picker never answered: no later screen can finish it.
+        // A prepared backup the save dialog never answered: no later screen can finish it.
         // ponytail: one unlink on the main thread; viewModelScope is already cancelled here.
         pendingPreparedBackupExport.value?.let { pending -> File(pending.tempFilePath).delete() }
         super.onCleared()
@@ -2938,9 +2939,9 @@ fun BackupRestoreEvent.messageRes(): Int = when (this) {
 
 sealed interface BackupExportEvent {
     /** The backup is prepared: pick the folder it goes in. */
-    data object ChooseDirectory : BackupExportEvent
+    data class ChooseBackupFile(val fileName: String) : BackupExportEvent
     // The picked folder's name, or null where the provider gives none.
-    data class Success(val folderName: String?) : BackupExportEvent
+    data object Success : BackupExportEvent
     data object Failure : BackupExportEvent
 
     /** The Keystore failed to read this phone's key; nothing was replaced. */

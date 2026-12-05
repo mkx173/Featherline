@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
@@ -65,10 +66,10 @@ class BackupExportService @Inject constructor(
     // Paths of the prepared backups this process created; see discardAbandonedPreparedBackups.
     private val preparedThisProcess = mutableSetOf<String>()
 
-    // The documents Export as JSON is writing now. A cancelled export writes on (see
-    // abandonableIo) and deletes its file when it ends, so a second export to the same
-    // document waits its turn by failing; the save dialog offers that file again.
-    private val plainExportsInFlight = ConcurrentHashMap.newKeySet<Uri>()
+    // The save dialog's documents being written now, a backup's or an export's. A cancelled
+    // save writes on (see abandonableIo) and deletes its file when it ends, so a second save
+    // to the same document waits its turn by failing; the save dialog offers that file again.
+    private val documentsBeingWritten = ConcurrentHashMap.newKeySet<Uri>()
 
     internal suspend fun buildBackupSnapshotJson(
         exportedAt: Instant = Instant.now(),
@@ -84,35 +85,43 @@ class BackupExportService @Inject constructor(
     suspend fun writePlainExport(
         fileUri: Uri,
         exportedAt: Instant = Instant.now(),
-    ) {
-        // Refused without touching the document: it is the earlier export's until that ends.
-        if (!plainExportsInFlight.add(fileUri)) {
-            throw IOException("An earlier export to the chosen file is still being written.")
+    ) = writeChosenDocument(fileUri) { outputStream ->
+        val json = BackupSnapshotJsonCodec.encode(buildSnapshot(exportedAt).forPlainExport())
+        outputStream.write(json.toByteArray(Charsets.UTF_8))
+    }
+
+    // Writes [fileUri], the document a save dialog made, and deletes it if that fails: the
+    // dialog made it empty, and an empty or cut-off file there would look like the real one.
+    private suspend fun writeChosenDocument(fileUri: Uri, write: suspend (OutputStream) -> Unit) {
+        // Refused without touching the document: it is the earlier save's until that ends.
+        if (!documentsBeingWritten.add(fileUri)) {
+            throw IOException("An earlier save to the chosen file is still being written.")
         }
         try {
             withContext(Dispatchers.IO) {
                 try {
-                    val json = BackupSnapshotJsonCodec.encode(buildSnapshot(exportedAt).forPlainExport())
-                    // "wt": a document chosen again is written over, not appended to.
+                    // "wt": a document chosen again is written over, not appended to or left
+                    // with the longer old file's tail.
                     context.contentResolver.openOutputStream(fileUri, "wt")?.use { outputStream ->
-                        outputStream.write(json.toByteArray(Charsets.UTF_8))
-                    } ?: throw IOException("Unable to open the chosen export file.")
+                        write(outputStream)
+                    } ?: throw IOException("Unable to open the chosen file.")
                 } catch (error: Exception) {
                     runCatching { DocumentsContract.deleteDocument(context.contentResolver, fileUri) }
                     throw error
                 }
             }
         } finally {
-            plainExportsInFlight.remove(fileUri)
+            documentsBeingWritten.remove(fileUri)
         }
     }
 
     /**
-     * Deletes an export whose save was cancelled while it was still being written. Not one
-     * a later export is writing by now: that write replaces what the cancelled one left.
+     * Deletes a backup or an export whose save was cancelled while it was still being
+     * written. Not one a later save is writing by now: that write replaces what the
+     * cancelled one left.
      */
-    suspend fun deletePlainExport(fileUri: Uri) {
-        if (fileUri in plainExportsInFlight) return
+    suspend fun deleteAbandonedExport(fileUri: Uri) {
+        if (fileUri in documentsBeingWritten) return
         withContext(Dispatchers.IO + NonCancellable) {
             runCatching { DocumentsContract.deleteDocument(context.contentResolver, fileUri) }
         }
@@ -163,50 +172,23 @@ class BackupExportService @Inject constructor(
         }
     }
 
+    /**
+     * Backup to file: the prepared backup copied into [fileUri], the document the save
+     * dialog made. The dialog's grant lasts for this write. A failure deletes the document.
+     */
     suspend fun exportPreparedBackup(
-        directoryUri: Uri,
+        fileUri: Uri,
         preparedBackupExport: PreparedBackupExport,
-    ): BackupExportedFile = withContext(Dispatchers.IO) {
-        // The picker's grant lasts for this write; a persisted one would stay until
-        // Android's cap, and scheduled backups take their folder's grant themselves.
-        val tempFile = File(preparedBackupExport.tempFilePath)
-        if (!tempFile.exists()) {
-            throw IOException("Prepared backup payload is no longer available.")
-        }
-
-        var documentUri: Uri? = null
+    ) {
         try {
-            documentUri = createBackupDocument(
-                directoryUri = directoryUri,
-                displayName = preparedBackupExport.displayName,
-            )
-            context.contentResolver.openOutputStream(documentUri)?.use { outputStream ->
-                tempFile.inputStream().use { inputStream ->
+            writeChosenDocument(fileUri) { outputStream ->
+                // A prepared file that is gone fails here, as any failed write does.
+                File(preparedBackupExport.tempFilePath).inputStream().use { inputStream ->
                     inputStream.copyTo(outputStream)
                 }
-            } ?: throw IOException("Unable to open an output stream for backup export.")
-
-            BackupExportedFile(
-                displayName = preparedBackupExport.displayName,
-                uri = documentUri,
-                folderName = folderDisplayName(directoryUri),
-            )
-        } catch (error: Exception) {
-            documentUri?.let { createdDocumentUri ->
-                runCatching {
-                    DocumentsContract.deleteDocument(context.contentResolver, createdDocumentUri)
-                }
             }
-            throw error
         } finally {
             discardPreparedBackup(preparedBackupExport)
-        }
-    }
-
-    /** Deletes a backup whose save was cancelled while it was still being written. */
-    suspend fun deleteExportedBackup(exported: BackupExportedFile) {
-        withContext(Dispatchers.IO + NonCancellable) {
-            runCatching { DocumentsContract.deleteDocument(context.contentResolver, exported.uri) }
         }
     }
 
@@ -219,7 +201,7 @@ class BackupExportService @Inject constructor(
 
     /**
      * Deletes the prepared backups an earlier process left, such as one whose process died
-     * while the folder picker was open. One this process prepared is still an export's,
+     * while the save dialog was open. One this process prepared is still an export's,
      * waiting for the picker or being written, or already deleted.
      */
     suspend fun discardAbandonedPreparedBackups(): Unit = withContext(Dispatchers.IO) {
@@ -634,36 +616,6 @@ class BackupExportService @Inject constructor(
         )
     }
 
-    // The picked folder's name, for "Saved to Documents". Null where the provider gives none.
-    private fun folderDisplayName(directoryUri: Uri): String? = runCatching {
-        val folderUri = DocumentsContract.buildDocumentUriUsingTree(
-            directoryUri,
-            DocumentsContract.getTreeDocumentId(directoryUri),
-        )
-        context.contentResolver.query(folderUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null }
-    }.getOrNull()?.takeIf { it.isNotBlank() }
-
-    private fun createBackupDocument(
-        directoryUri: Uri,
-        displayName: String,
-    ): Uri {
-        val parentDocumentUri = DocumentsContract.buildDocumentUriUsingTree(
-            directoryUri,
-            DocumentsContract.getTreeDocumentId(directoryUri)
-        )
-        return checkNotNull(
-            DocumentsContract.createDocument(
-                context.contentResolver,
-                parentDocumentUri,
-                BACKUP_MIME_TYPE,
-                displayName,
-            )
-        ) {
-            "Unable to create a backup document in the selected directory."
-        }
-    }
-
     companion object {
         internal fun buildBackupFileName(
             exportedAt: Instant,
@@ -678,18 +630,11 @@ class BackupExportService @Inject constructor(
         // files open as they always did.
         internal const val BACKUP_FILE_EXTENSION = ".flbackup"
         internal const val LEGACY_BACKUP_FILE_EXTENSION = ".hrtbackup"
-        private const val BACKUP_MIME_TYPE = "application/octet-stream"
+        internal const val BACKUP_MIME_TYPE = "application/octet-stream"
         private const val PREPARED_BACKUP_FILE_PREFIX = "prepared-backup-"
         private const val PREPARED_BACKUP_FILE_SUFFIX = ".tmp"
     }
 }
-
-data class BackupExportedFile(
-    val displayName: String,
-    val uri: Uri,
-    // Where it went, for the done message; the file name is never shown.
-    val folderName: String? = null,
-)
 
 data class PreparedBackupExport(
     val displayName: String,

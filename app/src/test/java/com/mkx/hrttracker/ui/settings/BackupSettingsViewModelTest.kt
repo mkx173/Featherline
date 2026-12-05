@@ -16,7 +16,6 @@ import com.mkx.hrttracker.data.backup.BackupDecryptionException
 import com.mkx.hrttracker.data.backup.BackupDetails
 import com.mkx.hrttracker.data.backup.BackupDevice
 import com.mkx.hrttracker.data.backup.BackupExportService
-import com.mkx.hrttracker.data.backup.BackupExportedFile
 import com.mkx.hrttracker.data.backup.BackupFolders
 import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
 import com.mkx.hrttracker.data.backup.BackupKeyState
@@ -569,23 +568,19 @@ class BackupSettingsViewModelTest {
     fun backupToFile_aSlowSaveCancelled_freesThePageAtOnce_andItsFileGoesWhenItLands() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
-        val directoryUri: Uri = mockk()
+        val fileUri: Uri = mockk()
         val written = CompletableDeferred<Unit>()
-        val exported = BackupExportedFile(displayName = preparedBackupExport.displayName, uri = mockk(), folderName = "Drive")
         stubStoredKey()
         stubPrepare()
-        coEvery { backupExportService.exportPreparedBackup(directoryUri, preparedBackupExport) } coAnswers {
-            written.await()
-            exported
-        }
-        coEvery { backupExportService.deleteExportedBackup(exported) } just Runs
+        coEvery { backupExportService.exportPreparedBackup(fileUri, preparedBackupExport) } coAnswers { written.await() }
+        coEvery { backupExportService.deleteAbandonedExport(fileUri) } just Runs
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
         viewModel.consumeBackupExportEvent()
 
-        viewModel.onBackupDirectoryChosen(directoryUri)
+        viewModel.onBackupFileChosen(fileUri)
         advanceUntilIdle()
-        // The write is stuck in its folder: the page says what it is doing.
+        // The write is stuck in its provider: the page says what it is doing.
         assertEquals(BackupSlowIo.SAVING_BACKUP, viewModel.uiState.value.slowIo)
         assertTrue(viewModel.uiState.value.isBackupExportInProgress)
 
@@ -594,12 +589,12 @@ class BackupSettingsViewModelTest {
         assertNull(viewModel.uiState.value.slowIo)
         assertFalse(viewModel.uiState.value.isBackupExportInProgress)
         assertNull(viewModel.uiState.value.pendingPreparedBackupExport)
-        coVerify(exactly = 0) { backupExportService.deleteExportedBackup(any()) }
+        coVerify(exactly = 0) { backupExportService.deleteAbandonedExport(any()) }
 
         // The write ends on its own time: its file is deleted and nothing is said.
         written.complete(Unit)
         advanceUntilIdle()
-        coVerify(exactly = 1) { backupExportService.deleteExportedBackup(exported) }
+        coVerify(exactly = 1) { backupExportService.deleteAbandonedExport(fileUri) }
         assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
     }
 
@@ -933,7 +928,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         finishPreparing.complete(Unit)
         advanceUntilIdle()
-        // Prepared and waiting for the folder picker: still no second export.
+        // Prepared and waiting for the save dialog: still no second export.
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
 
@@ -1031,7 +1026,7 @@ class BackupSettingsViewModelTest {
         val fileUri: Uri = mockk()
         val write = CompletableDeferred<Unit>()
         coEvery { backupExportService.writePlainExport(fileUri, any()) } coAnswers { write.await() }
-        coEvery { backupExportService.deletePlainExport(fileUri) } just Runs
+        coEvery { backupExportService.deleteAbandonedExport(fileUri) } just Runs
 
         viewModel.onExportJsonFileChosen(fileUri)
         advanceUntilIdle()
@@ -1041,11 +1036,11 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.slowIo)
         assertNull(viewModel.uiState.value.jsonExport)
-        coVerify(exactly = 0) { backupExportService.deletePlainExport(any()) }
+        coVerify(exactly = 0) { backupExportService.deleteAbandonedExport(any()) }
 
         write.complete(Unit)
         advanceUntilIdle()
-        coVerify(exactly = 1) { backupExportService.deletePlainExport(fileUri) }
+        coVerify(exactly = 1) { backupExportService.deleteAbandonedExport(fileUri) }
         assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
     }
 
@@ -1081,24 +1076,22 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun onBackupDirectoryChosen_writesThePreparedBackupAndReportsItsName() = runTest {
+    fun onBackupFileChosen_writesThePreparedBackupAndSaysSo() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
-        val directoryUri: Uri = mockk()
+        val fileUri: Uri = mockk()
         stubStoredKey()
         stubPrepare()
-        coEvery {
-            backupExportService.exportPreparedBackup(directoryUri, preparedBackupExport)
-        } returns BackupExportedFile(displayName = preparedBackupExport.displayName, uri = mockk(), folderName = "Documents")
+        coEvery { backupExportService.exportPreparedBackup(fileUri, preparedBackupExport) } just Runs
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
         viewModel.consumeBackupExportEvent()
 
-        viewModel.onBackupDirectoryChosen(directoryUri)
+        viewModel.onBackupFileChosen(fileUri)
         advanceUntilIdle()
 
         assertEquals(
-            listOf(BackupExportEvent.Success("Documents")),
+            listOf(BackupExportEvent.Success),
             viewModel.backupExportEvents.replayCache,
         )
         assertNull(viewModel.uiState.value.pendingPreparedBackupExport)
@@ -1106,18 +1099,18 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun backupToFile_aFolderPickerThatFailsToOpenDiscardsTheExport() = runTest {
+    fun backupToFile_aSaveDialogThatFailsToOpenDiscardsTheExport() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         stubStoredKey()
         stubPrepare()
         coEvery { backupExportService.discardPreparedBackup(preparedBackupExport) } returns true
-        // The screen answers at once: the folder picker failed to open, so it hands the
+        // The screen answers at once: the save dialog failed to open, so it hands the
         // prepared backup back.
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.backupExportEvents.collect { event ->
-                if (event == BackupExportEvent.ChooseDirectory) {
-                    viewModel.onBackupDirectoryChosen(null)
+                if (event is BackupExportEvent.ChooseBackupFile) {
+                    viewModel.onBackupFileChosen(null)
                 }
             }
         }
@@ -1151,7 +1144,7 @@ class BackupSettingsViewModelTest {
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
 
-        // The activity finishes while the folder picker is open.
+        // The activity finishes while the save dialog is open.
         store.clear()
 
         assertFalse("the prepared backup no screen can finish", tempFile.exists())
@@ -1169,7 +1162,10 @@ class BackupSettingsViewModelTest {
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
 
-        assertEquals(listOf(BackupExportEvent.ChooseDirectory), viewModel.backupExportEvents.replayCache)
+        assertEquals(
+            listOf(BackupExportEvent.ChooseBackupFile(preparedBackupExport.displayName)),
+            viewModel.backupExportEvents.replayCache,
+        )
         assertArrayEquals(ByteArray(32) { 7 }, prepareCalls.single().first)
         assertEquals("keyring", prepareCalls.single().second)
         assertArrayEquals(ByteArray(32), mk)
