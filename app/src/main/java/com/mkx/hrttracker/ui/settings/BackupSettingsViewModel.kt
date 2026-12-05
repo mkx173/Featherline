@@ -618,7 +618,7 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** Confirm's Paste found no key on the clipboard: said under the plate, in place of an older error. */
+    /** Confirm's Paste found no key on the clipboard: said under Paste, in place of an older error. */
     fun onKeyConfirmPasteEmpty() {
         if (isKeySetupBusy()) return
         keySetup.update { setup ->
@@ -2335,7 +2335,7 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** C1 Paste found no key on the clipboard: said under the field, in place of an older error. */
+    /** C1 Paste found no key on the clipboard: said under Paste, in place of an older error. */
     fun onUnlockPasteEmpty() {
         restoreKey.update {
             if (it == null || it.isUnlocked || it.isUnlocking) {

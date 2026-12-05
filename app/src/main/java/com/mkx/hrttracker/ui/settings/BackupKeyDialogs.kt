@@ -639,13 +639,15 @@ private fun BackupKeyConfirmBody(
     isInProgress: Boolean,
     onInputChange: (String) -> Unit,
     onConfirm: () -> Unit,
-    // Paste found no key on the clipboard: said under the plate until the plate changes.
+    // Paste found no key on the clipboard: said under Paste until the plate changes.
     onPasteEmpty: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val canConfirm = RecoveryKey.parse(state.input) != null && !isInProgress
-    val errorMessage = state.errorRes?.let { stringResource(it) }
+    val isPasteEmpty = state.errorRes == R.string.settings_backup_key_clipboard_empty
+    // Under the plate: not the key shown. Paste's own is under Paste.
+    val errorMessage = state.errorRes?.takeUnless { isPasteEmpty }?.let { stringResource(it) }
     BackupPageBody(
         modifier = modifier,
         bottomBar = {
@@ -681,6 +683,7 @@ private fun BackupKeyConfirmBody(
             blocked = isInProgress,
             onClick = { clipboardRecoveryKey(context)?.let(onInputChange) ?: onPasteEmpty() },
         )
+        if (isPasteEmpty) BackupPasteEmptyNote()
         BackupKeyNote(
             painter = painterResource(R.drawable.ic_visibility_off),
             text = stringResource(R.string.settings_backup_key_screenshots_off),
@@ -764,7 +767,10 @@ private fun BackupChooseBody(
                 }
             }
         }
-        HrtSheetLine(stringResource(R.string.settings_backup_choose_message))
+        BackupKeyNote(
+            painter = painterResource(R.drawable.ic_info_filled),
+            text = stringResource(R.string.settings_backup_choose_message),
+        )
         // A password manager without PRF dimmed the passkey row: switching it makes the row usable again.
         if (state.unavailable[SetupChoice.PASSKEY] == R.string.settings_backup_passkey_no_prf) {
             ChangePasswordManagerChip(blocked = isBusy, onOpened = onChangePasswordManager)
@@ -1421,7 +1427,6 @@ internal fun BackupUnlockPage(
                 state.isNoSavedKey -> stringResource(
                     if (isPasswordManagerMissing) R.string.settings_backup_password_manager_unavailable else R.string.settings_backup_key_no_saved
                 )
-                state.isPasteEmpty -> stringResource(R.string.settings_backup_key_clipboard_empty)
                 state.isScanFailed -> stringResource(R.string.settings_backup_scan_failed)
                 else -> null
             },
@@ -1434,6 +1439,7 @@ internal fun BackupUnlockPage(
             onUseSavedKey = onUseSavedKey,
             onScan = onScan,
         )
+        if (state.isPasteEmpty) BackupPasteEmptyNote()
         BackupKeyNote(
             painter = painterResource(R.drawable.ic_visibility_off),
             text = stringResource(R.string.settings_backup_key_screenshots_off),
@@ -2219,27 +2225,41 @@ internal fun recoveryKeyQrMatrix(recoveryKey: String): BitMatrix = QRCodeWriter(
 
 private const val QR_QUIET_ZONE_MODULES = 4
 
+/** A small icon and a line under a page's controls, as "Screenshots off". [isError]: in the error colour, read out when it comes. */
 @Composable
 private fun BackupKeyNote(
     painter: Painter,
     text: String,
+    isError: Boolean = false,
 ) {
+    val color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        modifier = if (isError) Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite } else Modifier,
     ) {
         Icon(
             painter = painter,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = color,
         )
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = color,
         )
     }
+}
+
+/** Paste found no recovery key: said under the Paste button, which stays where it is. */
+@Composable
+private fun BackupPasteEmptyNote() {
+    BackupKeyNote(
+        painter = painterResource(R.drawable.ic_error),
+        text = stringResource(R.string.settings_backup_key_clipboard_empty),
+        isError = true,
+    )
 }
 
 @Composable
