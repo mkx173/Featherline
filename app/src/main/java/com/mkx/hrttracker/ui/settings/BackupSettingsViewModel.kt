@@ -1233,7 +1233,7 @@ class BackupSettingsViewModel @Inject constructor(
             val event = try {
                 slowIo.value = BackupSlowIo.EXPORTING_DATA
                 // Given up: the write ends on its own time, and its file goes then.
-                abandonableIo(appScope, onAbandoned = { backupExportService.deleteAbandonedExport(fileUri) }) {
+                abandonableIo(appScope, onAbandoned = backupExportService::deleteAbandonedExport) {
                     backupExportService.writePlainExport(fileUri)
                 }
                 BackupExportEvent.JsonSaved
@@ -1852,10 +1852,11 @@ class BackupSettingsViewModel @Inject constructor(
         val pending = pendingPreparedBackupExport.value
         if (pending == null) {
             // Nothing prepared to write: the process died while the dialog was open. The
-            // empty document the dialog made goes, so it isn't taken for a backup.
+            // empty document the dialog made goes, so it isn't taken for a backup; a file
+            // chosen to write over keeps what it had.
             if (fileUri != null) {
                 exportEvents.tryEmit(BackupExportEvent.Failure)
-                appScope.launch { backupExportService.deleteAbandonedExport(fileUri) }
+                appScope.launch { backupExportService.discardUnwrittenDocument(fileUri) }
             }
             return
         }
@@ -1871,7 +1872,7 @@ class BackupSettingsViewModel @Inject constructor(
                 } else {
                     slowIo.value = BackupSlowIo.SAVING_BACKUP
                     // Given up: the write ends on its own time, and its file goes then.
-                    abandonableIo(appScope, onAbandoned = { backupExportService.deleteAbandonedExport(fileUri) }) {
+                    abandonableIo(appScope, onAbandoned = backupExportService::deleteAbandonedExport) {
                         backupExportService.exportPreparedBackup(fileUri = fileUri, preparedBackupExport = prepared)
                     }
                     exportEvents.tryEmit(BackupExportEvent.Success)

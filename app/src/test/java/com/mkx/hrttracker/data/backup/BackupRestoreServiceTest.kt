@@ -2512,7 +2512,7 @@ class BackupRestoreServiceTest {
         verify(exactly = 1) { contentResolver.openOutputStream(fileUri, "wt") }
 
         // Nor is the document deleted from under the write that holds it.
-        exportService.deleteAbandonedExport(fileUri)
+        exportService.deleteAbandonedExport(ChosenDocumentSave(fileUri, 0))
         release.countDown()
         first.await()
         // The first has ended: the document can be chosen again.

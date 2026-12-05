@@ -19,6 +19,7 @@ import com.mkx.hrttracker.data.backup.BackupExportService
 import com.mkx.hrttracker.data.backup.BackupFolders
 import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
 import com.mkx.hrttracker.data.backup.BackupKeyState
+import com.mkx.hrttracker.data.backup.ChosenDocumentSave
 import com.mkx.hrttracker.data.backup.BackupKeyStore
 import com.mkx.hrttracker.data.backup.BackupKeyUnreadableException
 import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
@@ -569,11 +570,12 @@ class BackupSettingsViewModelTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         val fileUri: Uri = mockk()
-        val written = CompletableDeferred<Unit>()
+        val save = ChosenDocumentSave(fileUri, 1)
+        val written = CompletableDeferred<ChosenDocumentSave>()
         stubStoredKey()
         stubPrepare()
         coEvery { backupExportService.exportPreparedBackup(fileUri, preparedBackupExport) } coAnswers { written.await() }
-        coEvery { backupExportService.deleteAbandonedExport(fileUri) } just Runs
+        coEvery { backupExportService.deleteAbandonedExport(save) } just Runs
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
         viewModel.consumeBackupExportEvent()
@@ -592,9 +594,9 @@ class BackupSettingsViewModelTest {
         coVerify(exactly = 0) { backupExportService.deleteAbandonedExport(any()) }
 
         // The write ends on its own time: its file is deleted and nothing is said.
-        written.complete(Unit)
+        written.complete(save)
         advanceUntilIdle()
-        coVerify(exactly = 1) { backupExportService.deleteAbandonedExport(fileUri) }
+        coVerify(exactly = 1) { backupExportService.deleteAbandonedExport(save) }
         assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
     }
 
@@ -1024,9 +1026,10 @@ class BackupSettingsViewModelTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         val fileUri: Uri = mockk()
-        val write = CompletableDeferred<Unit>()
+        val save = ChosenDocumentSave(fileUri, 1)
+        val write = CompletableDeferred<ChosenDocumentSave>()
         coEvery { backupExportService.writePlainExport(fileUri, any()) } coAnswers { write.await() }
-        coEvery { backupExportService.deleteAbandonedExport(fileUri) } just Runs
+        coEvery { backupExportService.deleteAbandonedExport(save) } just Runs
 
         viewModel.onExportJsonFileChosen(fileUri)
         advanceUntilIdle()
@@ -1038,9 +1041,9 @@ class BackupSettingsViewModelTest {
         assertNull(viewModel.uiState.value.jsonExport)
         coVerify(exactly = 0) { backupExportService.deleteAbandonedExport(any()) }
 
-        write.complete(Unit)
+        write.complete(save)
         advanceUntilIdle()
-        coVerify(exactly = 1) { backupExportService.deleteAbandonedExport(fileUri) }
+        coVerify(exactly = 1) { backupExportService.deleteAbandonedExport(save) }
         assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
     }
 
@@ -1055,14 +1058,14 @@ class BackupSettingsViewModelTest {
         coVerify(exactly = 0) { backupExportService.writePlainExport(any(), any()) }
         assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
 
-        val write = CompletableDeferred<Unit>()
+        val write = CompletableDeferred<ChosenDocumentSave>()
         coEvery { backupExportService.writePlainExport(fileUri, any()) } coAnswers { write.await() }
         viewModel.onExportJsonFileChosen(fileUri)
         runCurrent()
         assertEquals(JsonExportStep.WRITING, viewModel.uiState.value.jsonExport)
         // A second answer while it writes starts nothing.
         viewModel.onExportJsonFileChosen(fileUri)
-        write.complete(Unit)
+        write.complete(ChosenDocumentSave(fileUri, 1))
         advanceUntilIdle()
         coVerify(exactly = 1) { backupExportService.writePlainExport(fileUri, any()) }
         assertNull(viewModel.uiState.value.jsonExport)
@@ -1082,7 +1085,7 @@ class BackupSettingsViewModelTest {
         val fileUri: Uri = mockk()
         stubStoredKey()
         stubPrepare()
-        coEvery { backupExportService.exportPreparedBackup(fileUri, preparedBackupExport) } just Runs
+        coEvery { backupExportService.exportPreparedBackup(fileUri, preparedBackupExport) } returns ChosenDocumentSave(fileUri, 1)
         viewModel.onBackupToFileClick()
         advanceUntilIdle()
         viewModel.consumeBackupExportEvent()

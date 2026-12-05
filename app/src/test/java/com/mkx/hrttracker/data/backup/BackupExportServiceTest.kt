@@ -1,7 +1,9 @@
 package com.mkx.hrttracker.data.backup
 
 import android.content.Context
+import android.database.Cursor
 import android.net.Uri
+import android.provider.DocumentsContract
 import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.local.HrtTrackerDatabase
 import com.mkx.hrttracker.data.local.NoteEntity
@@ -41,9 +43,9 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.testCustomMedicine
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.personalization.WeightUnit
-import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.E2CalibrationDisposition
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
+import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
@@ -56,6 +58,9 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -68,7 +73,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.Files
@@ -1143,6 +1150,60 @@ class BackupExportServiceTest {
             "the temp file of an export cancelled while copying",
             File(prepared.tempFilePath).exists(),
         )
+    }
+
+    // The save dialog hands back an existing file the user chose to write over as it is. A
+    // save that fails before writing, or a dialog answered with nothing left to write, leaves
+    // that file; only an empty document, the one the dialog just made, is deleted.
+    @Test
+    fun aSaveThatCannotStart_deletesOnlyAnEmptyDocument() = runTest {
+        stubEmptyData()
+        val existing: Uri = mockk()
+        val made: Uri = mockk()
+        every { context.contentResolver.openOutputStream(any(), "wt") } throws FileNotFoundException("refused")
+        every { context.contentResolver.query(existing, any(), null, null, null) } answers { sizeCursor(2519) }
+        every { context.contentResolver.query(made, any(), null, null, null) } answers { sizeCursor(0) }
+        mockkStatic(DocumentsContract::class)
+        try {
+            every { DocumentsContract.deleteDocument(any(), any()) } returns true
+            for (uri in listOf(existing, made)) {
+                assertTrue(runCatching { service.writePlainExport(uri) }.isFailure)
+                service.discardUnwrittenDocument(uri)
+            }
+            verify(exactly = 0) { DocumentsContract.deleteDocument(any(), existing) }
+            verify(exactly = 2) { DocumentsContract.deleteDocument(any(), made) }
+        } finally {
+            unmockkStatic(DocumentsContract::class)
+        }
+    }
+
+    // A cancelled save's cleanup runs after its write ends; a retry to the same file that
+    // finished in between keeps its file.
+    @Test
+    fun aCancelledSavesCleanup_keepsTheFileOfALaterSave() = runTest {
+        stubEmptyData()
+        val fileUri: Uri = mockk()
+        every { context.contentResolver.openOutputStream(fileUri, "wt") } answers { ByteArrayOutputStream() }
+        mockkStatic(DocumentsContract::class)
+        try {
+            every { DocumentsContract.deleteDocument(any(), any()) } returns true
+            val cancelled = service.writePlainExport(fileUri)
+            val retry = service.writePlainExport(fileUri)
+
+            service.deleteAbandonedExport(cancelled)
+            verify(exactly = 0) { DocumentsContract.deleteDocument(any(), fileUri) }
+            // The newest save's own cleanup still deletes.
+            service.deleteAbandonedExport(retry)
+            verify(exactly = 1) { DocumentsContract.deleteDocument(any(), fileUri) }
+        } finally {
+            unmockkStatic(DocumentsContract::class)
+        }
+    }
+
+    private fun sizeCursor(size: Long): Cursor = mockk(relaxed = true) {
+        every { moveToFirst() } returns true
+        every { isNull(0) } returns false
+        every { getLong(0) } returns size
     }
 
     @Test
