@@ -21,20 +21,17 @@ class BackupRestoreWordingTest {
 
     private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
-    // Done, the X and the switch on "Backup restored".
+    // "Backup restored": Yes keeps the file's key, No and the X don't.
     @Test
-    fun restoredPage_xAndDoneFinish_theRowFlipsTheSwitch() {
-        var done = 0
-        val adoptChanges = mutableListOf<Boolean>()
-        composeRule.setContent {
-            BackupRestoredPage(state = RestoredUiState(), onAdoptChange = { adoptChanges += it }, onDone = { done++ })
-        }
+    fun restoredPage_yesAdopts_noAndXDont() {
+        val finishes = mutableListOf<Boolean>()
+        composeRule.setContent { BackupRestoredPage(onFinish = { finishes += it }) }
         composeRule.onNodeWithText(string(R.string.settings_backup_restore_success)).assertExists()
-        composeRule.onNodeWithText(string(R.string.settings_backup_restore_adopt_key)).performClick()
-        composeRule.onNodeWithContentDescription(string(R.string.settings_backup_key_done)).performClick()
-        composeRule.onNodeWithText(string(R.string.settings_backup_key_done)).performClick()
+        composeRule.onNodeWithText(string(R.string.settings_backup_restore_adopt_key)).assertExists()
+        composeRule.onNodeWithText(string(R.string.settings_backup_restore_adopt_yes)).performClick()
+        composeRule.onNodeWithText(string(R.string.settings_backup_restore_adopt_no)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.settings_backup_restore_adopt_no)).performClick()
 
-        assertEquals(listOf(false), adoptChanges)
-        assertEquals(2, done)
+        assertEquals(listOf(true, false, false), finishes)
     }
 }

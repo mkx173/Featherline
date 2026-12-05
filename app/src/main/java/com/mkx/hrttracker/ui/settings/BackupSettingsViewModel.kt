@@ -189,8 +189,8 @@ class BackupSettingsViewModel @Inject constructor(
         private set
     private var restoreRecoveryKey: String? = null
 
-    // "Backup restored" on a No-key phone, with its switch.
-    private val restored = MutableStateFlow<RestoredUiState?>(null)
+    // "Backup restored" on a No-key phone, asking whether to keep the file's key.
+    private val restored = MutableStateFlow(false)
 
     // The restored file's key, held from the restore until "Backup restored"
     // closes and zeroed then. Memory only: a process death on that page adopts
@@ -252,7 +252,7 @@ class BackupSettingsViewModel @Inject constructor(
             restoreKey = values[7] as BackupRestoreKeyUiState?,
             encryptionKey = values[8] as BackupEncryptionKeyUiState,
             isPasswordManagerOffered = values[9] as Boolean,
-            restored = values[10] as RestoredUiState?,
+            isRestoredShown = values[10] as Boolean,
             jsonExport = values[11] as JsonExportStep?,
             pendingFeatherlineImport = values[12] as PendingFeatherlineImport?,
             slowIo = values[13] as BackupSlowIo?,
@@ -1936,7 +1936,7 @@ class BackupSettingsViewModel @Inject constructor(
                         // the key moves there, out of [endRestoreKey]'s reach.
                         restoreMasterKey = null
                         restoredKey = RestoredKey(mk, recoveryKey, keyringJson, outcome)
-                        restored.value = RestoredUiState()
+                        restored.value = true
                         return@launch
                     }
                     outcome
@@ -2245,7 +2245,6 @@ class BackupSettingsViewModel @Inject constructor(
                 // This phone's own key opens it: the confirm comes straight over the main page.
                 needsUnlock = mk == null,
                 canAdopt = !hasKey,
-                recoveryCreatedAt = keyring.slots.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_RECOVERY }?.createdAt,
                 recoveryKeyId = keyring.recoveryKeyId,
                 // Either kind is hidden where this phone can't use it; the recovery key still opens it.
                 passkeySlots = if (passkeySlots.canOffer()) {
@@ -2495,26 +2494,22 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    fun onAdoptRestoreKeyChanged(adopt: Boolean) {
-        restored.update { it?.copy(adopt = adopt) }
-    }
-
     /**
-     * "Backup restored"'s Done, X or Back: keeps the file's recovery key as
-     * set, then zeroes it. Busy as the restore while it installs, so a backup
-     * can't start a key of its own meanwhile.
+     * "Backup restored"'s Yes ([adopt]) or No, the X and Back too: keeps the file's
+     * recovery key on Yes, then zeroes it. Busy as the restore while it installs, so a
+     * backup can't start a key of its own meanwhile.
      */
-    fun finishRestored() {
-        val state = restored.value ?: return
+    fun finishRestored(adopt: Boolean) {
+        if (!restored.value) return
         val key = restoredKey ?: return
-        restored.value = null
+        restored.value = false
         restoredKey = null
         setBackupRestoreInProgress(true)
         viewModelScope.launch {
             try {
                 // Re-check the phone has no key: canAdopt was fixed at file open, where a
                 // one-off Keystore failure reads as No key, and install would overwrite a real one.
-                if (state.adopt && !hasOwnKey()) {
+                if (adopt && !hasOwnKey()) {
                     backupKeyStore.install(key.mk, key.recoveryKey, key.keyringJson)
                     notifyKeyInstalled()
                 }
@@ -2640,7 +2635,7 @@ data class BackupSettingsUiState(
     // Recovery key shows Save to password manager, Unlock Use saved key, Choose its row.
     val isPasswordManagerOffered: Boolean = false,
     // "Backup restored", after a restore that can keep the file's recovery key.
-    val restored: RestoredUiState? = null,
+    val isRestoredShown: Boolean = false,
     val jsonExport: JsonExportStep? = null,
     val pendingFeatherlineImport: PendingFeatherlineImport? = null,
     // A picked folder or file being read or written: its sheet, once slow, has Cancel.
@@ -2658,9 +2653,6 @@ enum class JsonExportStep { CONFIRM, WRITING }
 
 // What the slow read or write's sheet says it is doing.
 enum class BackupSlowIo { SAVING_BACKUP, OPENING_BACKUP, READING_IMPORT, EXPORTING_DATA }
-
-// "Backup restored"'s switch: Use the same recovery key on this device.
-data class RestoredUiState(val adopt: Boolean = true)
 
 // What "Backup restored" holds until it closes: the file's key and how the restore went.
 class RestoredKey(
@@ -2783,9 +2775,7 @@ data class BackupRestoreKeyUiState(
     // time, the latest: each that is set clears the others.
     val isPasteEmpty: Boolean = false,
     val isUnlocking: Boolean = false,
-    // When the file's recovery key was made: C1 names it, as the main page names this phone's.
-    val recoveryCreatedAt: Long? = null,
-    // Its [RecoveryKey.id], beside the date: which saved key to pick.
+    // The file's recovery key's [RecoveryKey.id]: C1 names it, so the right saved key is picked.
     val recoveryKeyId: String? = null,
     // The file's passkey slots: C1 offers Use passkey when there are any.
     val passkeySlots: List<KeyringSlot> = emptyList(),

@@ -680,12 +680,8 @@ internal fun BackupRestorePages(
     // answers No saved key found when there is none.
     val useSavedKey: (() -> Unit)? = activity.takeIf { viewModel.isSavedKeyOffered }?.let { { viewModel.useSavedRecoveryKey(it) } }
 
-    uiState.restored?.let { restored ->
-        BackupRestoredPage(
-            state = restored,
-            onAdoptChange = viewModel::onAdoptRestoreKeyChanged,
-            onDone = viewModel::finishRestored,
-        )
+    if (uiState.isRestoredShown) {
+        BackupRestoredPage(onFinish = viewModel::finishRestored)
     }
 
     val restoreKey = uiState.restoreKey

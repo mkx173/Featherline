@@ -807,7 +807,6 @@
     <string name="settings_backup_key_use_saved">Use saved key</string>
     <string name="settings_backup_key_no_saved">No saved key found</string>
     <string name="settings_backup_key_field_label">Recovery key</string>
-    <string name="settings_backup_key_field_helper">16 letters and numbers</string>
     <string name="settings_backup_key_paste">Paste</string>
     <string name="settings_backup_password_label">Password</string>
     <string name="settings_backup_password_required">Enter a password</string>
@@ -824,12 +823,14 @@
     <string name="settings_backup_unlock_title">Unlock backup</string>
     <string name="settings_backup_unlock">Unlock</string>
     <string name="settings_backup_unlock_wrong_key">That key doesn’t open this backup</string>
-    <string name="settings_backup_unlock_key_created">Opens with the recovery key created %1$s</string>
     <string name="settings_backup_restore_key_message">Replaces all data on this device.</string>
-    <string name="settings_backup_restore_adopt_key">Use the same recovery key on this device</string>
-    <string name="settings_backup_restore_adopt_key_on">Backups from both devices open with one key</string>
-    <string name="settings_backup_restore_adopt_key_off">This device gets its own key at your next backup</string>
+    <string name="settings_backup_restore_adopt_key">Use the same recovery key on this device?</string>
+    <string name="settings_backup_restore_adopt_key_message">Backups from both devices open with one key</string>
     <string name="settings_backup_restore_adopt_key_failed">Unable to use the same recovery key on this device</string>
+    <string name="settings_backup_restore_adopt_yes">Yes</string>
+    <string name="settings_backup_restore_adopt_no">No</string>
+    <string name="settings_backup_restore_adopt_backup_key">Backup’s key</string>
+    <string name="settings_backup_restore_adopt_figure_description">The backup’s recovery key can be used on this device</string>
     <string name="settings_backup_restore_damaged">This backup is corrupted</string>
     <string name="settings_backup_encryption_key">Unlocking</string>
     <string name="settings_backup_section_backups">Manual backup</string>
@@ -947,7 +948,7 @@
     <string name="settings_backup_passkey_failed">Unable to use the passkey</string>
     <string name="settings_backup_passkeys_update_failed">Unable to update your passkeys</string>
     <string name="settings_backup_use_passkey">Use passkey</string>
-    <string name="settings_backup_unlock_or_recovery_key">or recovery key</string>
+    <string name="settings_backup_unlock_or">or</string>
     <string name="settings_backup_security_key">Security key</string>
     <string name="settings_backup_add_security_key">Add security key</string>
     <string name="settings_backup_add_passkey_or_security_key">Add passkey or security key</string>

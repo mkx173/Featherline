@@ -780,7 +780,6 @@
     <string name="settings_backup_key_use_saved">使用已儲存的金鑰</string>
     <string name="settings_backup_key_no_saved">找不到已儲存的金鑰</string>
     <string name="settings_backup_key_field_label">復原金鑰</string>
-    <string name="settings_backup_key_field_helper">16 個字母和數字</string>
     <string name="settings_backup_key_paste">貼上</string>
     <string name="settings_backup_password_label">密碼</string>
     <string name="settings_backup_password_required">請輸入密碼</string>
@@ -797,12 +796,14 @@
     <string name="settings_backup_unlock_title">解鎖備份</string>
     <string name="settings_backup_unlock">解鎖</string>
     <string name="settings_backup_unlock_wrong_key">這組金鑰無法開啟此備份</string>
-    <string name="settings_backup_unlock_key_created">需用建立於 %1$s的復原金鑰開啟</string>
     <string name="settings_backup_restore_key_message">這會替換此裝置上的所有資料</string>
-    <string name="settings_backup_restore_adopt_key">在此裝置上使用同一組復原金鑰</string>
-    <string name="settings_backup_restore_adopt_key_on">兩部裝置的備份都能用同一組金鑰開啟</string>
-    <string name="settings_backup_restore_adopt_key_off">此裝置會在下次備份時建立自己的金鑰</string>
+    <string name="settings_backup_restore_adopt_key">在此裝置上使用同一組復原金鑰？</string>
+    <string name="settings_backup_restore_adopt_key_message">兩部裝置的備份都能用同一組金鑰開啟</string>
     <string name="settings_backup_restore_adopt_key_failed">無法在此裝置上使用同一組復原金鑰</string>
+    <string name="settings_backup_restore_adopt_yes">是</string>
+    <string name="settings_backup_restore_adopt_no">否</string>
+    <string name="settings_backup_restore_adopt_backup_key">備份的金鑰</string>
+    <string name="settings_backup_restore_adopt_figure_description">備份的復原金鑰可以在此裝置上使用</string>
     <string name="settings_backup_restore_damaged">此備份檔案已損壞</string>
     <string name="settings_backup_encryption_key">解鎖方式</string>
     <string name="settings_backup_section_backups">手動備份</string>
@@ -916,7 +917,7 @@
     <string name="settings_backup_passkey_failed">無法使用密碼金鑰</string>
     <string name="settings_backup_passkeys_update_failed">無法更新密碼金鑰</string>
     <string name="settings_backup_use_passkey">使用密碼金鑰</string>
-    <string name="settings_backup_unlock_or_recovery_key">或使用復原金鑰</string>
+    <string name="settings_backup_unlock_or">或</string>
     <string name="settings_backup_security_key">安全金鑰</string>
     <string name="settings_backup_add_security_key">新增安全金鑰</string>
     <string name="settings_backup_add_passkey_or_security_key">新增密碼金鑰或安全金鑰</string>

@@ -780,7 +780,6 @@
     <string name="settings_backup_key_use_saved">使用已保存的密钥</string>
     <string name="settings_backup_key_no_saved">找不到已保存的密钥</string>
     <string name="settings_backup_key_field_label">恢复密钥</string>
-    <string name="settings_backup_key_field_helper">16 位字母和数字</string>
     <string name="settings_backup_key_paste">粘贴</string>
     <string name="settings_backup_password_label">密码</string>
     <string name="settings_backup_password_required">请输入密码</string>
@@ -797,12 +796,14 @@
     <string name="settings_backup_unlock_title">解锁备份</string>
     <string name="settings_backup_unlock">解锁</string>
     <string name="settings_backup_unlock_wrong_key">这个密钥无法打开此备份</string>
-    <string name="settings_backup_unlock_key_created">需用创建于 %1$s的恢复密钥打开</string>
     <string name="settings_backup_restore_key_message">这会替换此设备上的所有数据</string>
-    <string name="settings_backup_restore_adopt_key">在此设备上使用同一个恢复密钥</string>
-    <string name="settings_backup_restore_adopt_key_on">两台设备的备份都能用同一个密钥打开</string>
-    <string name="settings_backup_restore_adopt_key_off">此设备会在下次备份时创建自己的密钥</string>
+    <string name="settings_backup_restore_adopt_key">在此设备上使用同一个恢复密钥？</string>
+    <string name="settings_backup_restore_adopt_key_message">两台设备的备份都能用同一个密钥打开</string>
     <string name="settings_backup_restore_adopt_key_failed">无法在此设备上使用同一个恢复密钥</string>
+    <string name="settings_backup_restore_adopt_yes">是</string>
+    <string name="settings_backup_restore_adopt_no">否</string>
+    <string name="settings_backup_restore_adopt_backup_key">备份的密钥</string>
+    <string name="settings_backup_restore_adopt_figure_description">备份的恢复密钥可以在此设备上使用</string>
     <string name="settings_backup_restore_damaged">此备份文件已损坏</string>
     <string name="settings_backup_encryption_key">解锁方式</string>
     <string name="settings_backup_section_backups">手动备份</string>
@@ -916,7 +917,7 @@
     <string name="settings_backup_passkey_failed">无法使用通行密钥</string>
     <string name="settings_backup_passkeys_update_failed">无法更新通行密钥</string>
     <string name="settings_backup_use_passkey">使用通行密钥</string>
-    <string name="settings_backup_unlock_or_recovery_key">或使用恢复密钥</string>
+    <string name="settings_backup_unlock_or">或</string>
     <string name="settings_backup_security_key">安全密钥</string>
     <string name="settings_backup_add_security_key">添加安全密钥</string>
     <string name="settings_backup_add_passkey_or_security_key">添加通行密钥或安全密钥</string>

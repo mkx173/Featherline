@@ -2483,8 +2483,6 @@ class BackupSettingsViewModelTest {
         viewModel.unlockBackupRestoreWithPasskey(activity)
         advanceUntilIdle()
         val state = checkNotNull(viewModel.uiState.value.restoreKey)
-        // Unlock names the file's recovery key by its slot's date.
-        assertEquals(1L, state.recoveryCreatedAt)
         assertFalse(state.isUnlocked)
         assertEquals(R.string.settings_backup_passkey_failed, viewModel.takeKeyMessage())
         assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
@@ -2549,7 +2547,7 @@ class BackupSettingsViewModelTest {
         coVerify(exactly = 1) { backupRestoreService.restoreBackupBytes(any(), any<ByteArray>()) }
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
         // Nothing to keep: no "Backup restored" page, the snackbar as before.
-        assertNull(viewModel.uiState.value.restored)
+        assertFalse(viewModel.uiState.value.isRestoredShown)
         assertEquals(listOf(BackupRestoreEvent.Success), viewModel.backupRestoreEvents.replayCache)
     }
 
@@ -2576,16 +2574,16 @@ class BackupSettingsViewModelTest {
         viewModel.requestBackupRestore()
         advanceUntilIdle()
 
-        // Restored; "Backup restored" asks, switch on, with the key held until it closes.
+        // Restored; "Backup restored" asks, with the key held until it closes.
         assertArrayEquals(fileMk, restoredWith.single())
-        assertEquals(RestoredUiState(adopt = true), viewModel.uiState.value.restored)
+        assertTrue(viewModel.uiState.value.isRestoredShown)
         assertNull(viewModel.uiState.value.pendingRestoreRequest)
         assertNull(viewModel.restoreMasterKey)
         assertArrayEquals(fileMk, checkNotNull(viewModel.restoredKey).mk)
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
         assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
 
-        viewModel.finishRestored()
+        viewModel.finishRestored(adopt = true)
         advanceUntilIdle()
 
         coVerifyOrder {
@@ -2598,7 +2596,7 @@ class BackupSettingsViewModelTest {
         assertArrayEquals(ByteArray(32), heldMk)
         assertNull(viewModel.restoreMasterKey)
         assertNull(viewModel.restoredKey)
-        assertNull(viewModel.uiState.value.restored)
+        assertFalse(viewModel.uiState.value.isRestoredShown)
         assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
         // The page said it: no snackbar after it.
         assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
@@ -2654,7 +2652,7 @@ class BackupSettingsViewModelTest {
 
         viewModel.requestBackupRestore()
         advanceUntilIdle()
-        viewModel.finishRestored()
+        viewModel.finishRestored(adopt = true)
         advanceUntilIdle()
 
         coVerify(exactly = 1) { backupRestoreService.restoreBackupBytes(any(), any<ByteArray>()) }
@@ -2676,11 +2674,11 @@ class BackupSettingsViewModelTest {
 
         viewModel.requestBackupRestore()
         advanceUntilIdle()
-        viewModel.finishRestored()
+        viewModel.finishRestored(adopt = true)
         advanceUntilIdle()
 
         // The restore itself went through; only the key wasn't kept.
-        assertNull(viewModel.uiState.value.restored)
+        assertFalse(viewModel.uiState.value.isRestoredShown)
         assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
         assertEquals(
             R.string.settings_backup_restore_adopt_key_failed,
@@ -2735,7 +2733,7 @@ class BackupSettingsViewModelTest {
 
         viewModel.requestBackupRestore()
         advanceUntilIdle()
-        viewModel.finishRestored()
+        viewModel.finishRestored(adopt = true)
         advanceUntilIdle()
 
         coVerify(exactly = 1) { backupRestoreService.restoreBackupBytes(any(), any<ByteArray>()) }
@@ -2743,7 +2741,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun restoreV4_switchedOffAfterTheRestore_doneKeepsNoKey() = runTest {
+    fun restoreV4_noKeepsNoKey() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         stubKeyRestore()
@@ -2753,23 +2751,21 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         val heldMk = checkNotNull(viewModel.restoredKey).mk
 
-        viewModel.onAdoptRestoreKeyChanged(false)
-        advanceUntilIdle()
-        assertEquals(RestoredUiState(adopt = false), viewModel.uiState.value.restored)
-        viewModel.finishRestored()
+        assertTrue(viewModel.uiState.value.isRestoredShown)
+        viewModel.finishRestored(adopt = false)
         advanceUntilIdle()
 
         coVerify(exactly = 1) { backupRestoreService.restoreBackupBytes(any(), any<ByteArray>()) }
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
         assertArrayEquals(ByteArray(32), heldMk)
         assertNull(viewModel.restoredKey)
-        assertNull(viewModel.uiState.value.restored)
+        assertFalse(viewModel.uiState.value.isRestoredShown)
         assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
     }
 
-    // X and Back call the same finish as Done: the switch as set, here turned off and on again.
+    // Yes keeps the key once: a second close (Back after Yes) does nothing more.
     @Test
-    fun restoreV4_leavingRestoredByXOrBack_appliesTheSwitchAsSet() = runTest {
+    fun restoreV4_yesThenAnotherClose_installsOnce() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         stubKeyRestore()
@@ -2779,15 +2775,12 @@ class BackupSettingsViewModelTest {
         viewModel.requestBackupRestore()
         advanceUntilIdle()
 
-        viewModel.onAdoptRestoreKeyChanged(false)
-        viewModel.onAdoptRestoreKeyChanged(true)
-        viewModel.finishRestored()
-        // A second close (Back after X) does nothing more.
-        viewModel.finishRestored()
+        viewModel.finishRestored(adopt = true)
+        viewModel.finishRestored(adopt = false)
         advanceUntilIdle()
 
         coVerify(exactly = 1) { backupKeyStore.install(any(), fileRecoveryKey, fileKeyringJson) }
-        assertNull(viewModel.uiState.value.restored)
+        assertFalse(viewModel.uiState.value.isRestoredShown)
     }
 
     // A restore whose follow-up failed still asks; its message comes once the page closes.
@@ -2801,11 +2794,10 @@ class BackupSettingsViewModelTest {
         unlock(viewModel, fileRecoveryKey)
         viewModel.requestBackupRestore()
         advanceUntilIdle()
-        assertNotNull(viewModel.uiState.value.restored)
+        assertTrue(viewModel.uiState.value.isRestoredShown)
         assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
 
-        viewModel.onAdoptRestoreKeyChanged(false)
-        viewModel.finishRestored()
+        viewModel.finishRestored(adopt = false)
         advanceUntilIdle()
 
         assertEquals(listOf(BackupRestoreEvent.FollowUpFailed), viewModel.backupRestoreEvents.replayCache)
@@ -3664,7 +3656,7 @@ class BackupSettingsViewModelTest {
         assertArrayEquals(fileMk, viewModel.restoreMasterKey)
         viewModel.requestBackupRestore()
         advanceUntilIdle()
-        viewModel.finishRestored()
+        viewModel.finishRestored(adopt = true)
         advanceUntilIdle()
         coVerify { backupKeyStore.install(any(), fileRecoveryKey, keyringJson) }
     }
@@ -4198,7 +4190,7 @@ class BackupSettingsViewModelTest {
         viewModel.requestBackupRestore()
         advanceUntilIdle()
         assertArrayEquals(fileMk, restoredWith.single())
-        viewModel.finishRestored()
+        viewModel.finishRestored(adopt = true)
         advanceUntilIdle()
         coVerify { backupKeyStore.install(any(), fileRecoveryKey, keyringJson) }
         assertArrayEquals(ByteArray(32), held)
