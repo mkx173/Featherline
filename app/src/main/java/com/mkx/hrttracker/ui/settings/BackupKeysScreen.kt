@@ -10,7 +10,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.ui.res.dimensionResource
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -260,7 +261,10 @@ private fun BackupKeysScreenContent(
                             text = stringResource(R.string.add),
                             onClick = { if (!isInProgress) onAddClick() },
                             icon = ImageVector.vectorResource(R.drawable.ic_add),
-                            modifier = Modifier.padding(top = dimensionResource(R.dimen.padding_medium)),
+                            // As the plan editor's Add: full width, 8dp under the list.
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
                         )
                     }
                 }
