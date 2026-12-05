@@ -28,7 +28,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -147,22 +146,19 @@ class ScheduledBackupScheduler @Inject constructor(
 
     /**
      * The Back up now row: a run of its own, so the row follows this run's [runStatus]
-     * and never an earlier or a daily one's. It goes after a run at work, and in place
-     * of one that only waits (queued, or to retry): behind that one it would be held
-     * back, showing "Backing up…", for the whole backoff.
+     * and never an earlier or a daily one's. Under its own name, so it never waits
+     * behind an automatic run's retry, showing "Backing up…" for the whole backoff;
+     * the run's mutex keeps the two from writing at once. A new tap takes the place of
+     * an earlier one that failed and waits to retry.
      */
-    suspend fun backUpNow(): UUID {
-        val isRunning = workManager.getWorkInfosForUniqueWorkFlow(NOW_WORK).first()
-            .any { it.state == WorkInfo.State.RUNNING }
-        return queueNow(if (isRunning) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE, manual = true)
-    }
+    fun backUpNow(): UUID = queueNow(ExistingWorkPolicy.REPLACE, manual = true)
 
     /** [manual]: Back up now's, a backup the user keeps; otherwise automatic backup's own. */
     fun queueNow(policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE, manual: Boolean = false): UUID {
         val request = OneTimeWorkRequestBuilder<ScheduledBackupWorker>()
             .setInputData(workDataOf(BACK_UP_NOW to manual))
             .build()
-        workManager.enqueueUniqueWork(NOW_WORK, policy, request)
+        workManager.enqueueUniqueWork(if (manual) MANUAL_WORK else NOW_WORK, policy, request)
         return request.id
     }
 
@@ -174,11 +170,13 @@ class ScheduledBackupScheduler @Inject constructor(
     /** Scheduled backups turned off. The daily work stays for the reminders; its backup finds no folder. */
     fun cancelNow() {
         workManager.cancelUniqueWork(NOW_WORK)
+        workManager.cancelUniqueWork(MANUAL_WORK)
     }
 
     private companion object {
         const val DAILY_WORK = "daily-work"
         const val NOW_WORK = "scheduled-backup-now"
+        const val MANUAL_WORK = "scheduled-backup-manual"
     }
 }
 
@@ -271,23 +269,38 @@ internal suspend fun runScheduledBackup(
         val storage = storageFor(folderUri)
         val snapshot = buildSnapshot(now)
         val hash = scheduledBackupHash(snapshot, key.keyringJson)
-        val listed = folder { storage.list() }
+        var listed = folder { storage.list() }
+        // A run that died while it wrote left its file, cut short, under its final name: it
+        // goes before it is counted among the ten or offered for a restore.
+        state.pendingFileName?.let { pending ->
+            val leftover = listed.filter { it.name == pending }
+            for (file in leftover) folder { storage.delete(file) }
+            listed = listed - leftover.toSet()
+        }
         // An automatic run with nothing new skips; Back up now always writes a kept copy.
         if (kind == ScheduledBackupKind.AUTO &&
-            isUnchanged(hash, state.lastHash, state.lastFileId, listed.map { it.id }, state.deleteOldFiles)
+            isUnchanged(hash, state.lastHash, state.lastFileId, state.lastFileSize, listed, state.deleteOldFiles)
         ) {
             store.recordUnchanged(now)
             return@withLock ScheduledBackupOutcome.UNCHANGED
         }
         val payload = try {
             encryptBackupSnapshot(snapshot, key.mk, key.keyringJson, backupCrypto, keyringCrypto)
+        } catch (error: DamagedKeyringException) {
+            // Files made with it couldn't be opened with the recovery key: the key's error, and
+            // nothing written or deleted. Replace recovery key makes a new keyring.
+            diagnosticsLogger.warning(TAG, "scheduled_backup_keyring_damaged", error)
+            store.setError(ScheduledBackupError.KEY)
+            return@withLock ScheduledBackupOutcome.FAILURE
         } catch (error: IllegalArgumentException) {
             // A Replace came between the two key reads; the next run reads them again.
             diagnosticsLogger.warning(TAG, "scheduled_backup_keyring_mismatch", error)
             return@withLock ScheduledBackupOutcome.RETRY
         }
         val stored = try {
-            folder { storage.put(scheduledBackupFileName(model, deviceId, now, kind), payload) }
+            val name = scheduledBackupFileName(model, deviceId, now, kind)
+            store.setPendingFile(name)
+            folder { storage.put(name, payload) }
         } finally {
             payload.fill(0)
         }
@@ -312,7 +325,7 @@ internal suspend fun runScheduledBackup(
             diagnosticsLogger.warning(TAG, "scheduled_backup_verify_failed", verifyError)
             return@withLock ScheduledBackupOutcome.RETRY
         }
-        store.recordBackup(hash, stored.id, now)
+        store.recordBackup(hash, stored.id, stored.sizeBytes, now)
         var prunedAll = true
         for (file in scheduledBackupsToDelete(listed + stored, deviceId, stored.id, state.deleteOldFiles)) {
             try {

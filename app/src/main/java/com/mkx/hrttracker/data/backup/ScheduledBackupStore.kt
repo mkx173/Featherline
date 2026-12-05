@@ -43,6 +43,10 @@ data class ScheduledBackupState(
     val folderUri: String? = null,
     val lastHash: String? = null,
     val lastFileId: String? = null,
+    /** That file's size when it was verified, as the folder lists it. */
+    val lastFileSize: Long? = null,
+    /** The name a run is writing under, until the file is verified: a run that died left it cut short. */
+    val pendingFileName: String? = null,
     val lastSuccessAt: Instant? = null,
     val error: ScheduledBackupError? = null,
     /** A Replace since the last write: the next verified write deletes this phone's older files. */
@@ -71,6 +75,8 @@ class ScheduledBackupStore internal constructor(
             folderUri = preferences[folderUriKey],
             lastHash = preferences[lastHashKey],
             lastFileId = preferences[lastFileIdKey],
+            lastFileSize = preferences[lastFileSizeKey],
+            pendingFileName = preferences[pendingFileNameKey],
             lastSuccessAt = preferences[lastSuccessAtKey]?.let(Instant::ofEpochMilli),
             error = preferences[errorKey]?.let { name -> ScheduledBackupError.entries.firstOrNull { it.name == name } },
             deleteOldFiles = preferences[deleteOldFilesKey] == true,
@@ -101,17 +107,25 @@ class ScheduledBackupStore internal constructor(
             }
             preferences.remove(lastHashKey)
             preferences.remove(lastFileIdKey)
+            preferences.remove(lastFileSizeKey)
+            preferences.remove(pendingFileNameKey)
             preferences.remove(errorKey)
         }
     }
 
-    /** A verified write of [fileId], holding [hash]. */
-    suspend fun recordBackup(hash: String, fileId: String, at: Instant) {
+    /** A verified write of [fileId], [fileSize] bytes as the folder lists it, holding [hash]. */
+    suspend fun recordBackup(hash: String, fileId: String, fileSize: Long, at: Instant) {
         dataStore.edit { preferences ->
             preferences[lastHashKey] = hash
             preferences[lastFileIdKey] = fileId
+            preferences[lastFileSizeKey] = fileSize
             preferences.recordSuccess(at)
         }
+    }
+
+    /** Before a write under [name]; a success forgets it. */
+    suspend fun setPendingFile(name: String) {
+        dataStore.edit { it[pendingFileNameKey] = name }
     }
 
     /** Nothing changed since the last file, which is still there. */
@@ -130,6 +144,7 @@ class ScheduledBackupStore internal constructor(
     private fun MutablePreferences.recordSuccess(at: Instant) {
         this[lastSuccessAtKey] = at.toEpochMilli()
         remove(errorKey)
+        remove(pendingFileNameKey)
     }
 
     private companion object {
@@ -137,6 +152,8 @@ class ScheduledBackupStore internal constructor(
         val folderUriKey = stringPreferencesKey("folder_uri")
         val lastHashKey = stringPreferencesKey("last_hash")
         val lastFileIdKey = stringPreferencesKey("last_file_id")
+        val lastFileSizeKey = longPreferencesKey("last_file_size")
+        val pendingFileNameKey = stringPreferencesKey("pending_file_name")
         val lastSuccessAtKey = longPreferencesKey("last_success_at")
         val errorKey = stringPreferencesKey("error")
         val deleteOldFilesKey = booleanPreferencesKey("delete_old_files")

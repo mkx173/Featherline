@@ -126,16 +126,18 @@ internal fun scheduledBackupHash(snapshot: BackupSnapshot, keyringJson: String):
 
 /**
  * Nothing to write: the same backup as the last one, whose file is still in
- * [listedIds] (one the user deleted is written again), and no Replace's old
- * files to delete.
+ * [listed] at the size it was verified at (one the user deleted, or one cut short
+ * since, is written again), and no Replace's old files to delete.
  */
 internal fun isUnchanged(
     hash: String,
     lastHash: String?,
     lastFileId: String?,
-    listedIds: Collection<String>,
+    lastFileSize: Long?,
+    listed: Collection<StoredBackup>,
     deleteOldFiles: Boolean,
-): Boolean = !deleteOldFiles && hash == lastHash && lastFileId != null && lastFileId in listedIds
+): Boolean = !deleteOldFiles && hash == lastHash && lastFileId != null &&
+    listed.any { it.id == lastFileId && it.sizeBytes == lastFileSize }
 
 /** Whose an automatic backup is, on the Manage backups page. */
 internal sealed interface ScheduledBackupLabel {

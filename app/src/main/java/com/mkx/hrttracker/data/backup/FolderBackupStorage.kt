@@ -149,8 +149,15 @@ class FolderBackupStorage(
             // incompatible file, so it leaves here as what it is.
             throw FileNotFoundException(error.message)
         }
-        stream?.use { readBoundedBytes(it, MAX_ENCRYPTED_BACKUP_BYTES) }
-            ?: throw IOException("Unable to open the backup file.")
+        // As a picked file is read: one that isn't a backup is refused at its first bytes, and
+        // one the heap can't hold is a failed read, not the end of the app.
+        try {
+            stream?.use {
+                readBoundedBytes(it, MAX_ENCRYPTED_BACKUP_BYTES, BackupCrypto::hasMagic, BackupCrypto.MAGIC_BYTES.size)
+            } ?: throw IOException("Unable to open the backup file.")
+        } catch (error: OutOfMemoryError) {
+            throw IOException("The backup file is too large for this device's memory.", error)
+        }
     }
 
     override suspend fun delete(file: StoredBackup): Unit = withContext(Dispatchers.IO) {

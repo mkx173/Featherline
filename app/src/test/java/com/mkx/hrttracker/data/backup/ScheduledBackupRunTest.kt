@@ -182,6 +182,51 @@ class ScheduledBackupRunTest {
     }
 
     @Test
+    fun aKeyringARestoreWouldRefuse_isTheKeysError_writingAndDeletingNothing() = runBlocking {
+        turnOn()
+        (20..22).forEach { storage.seed(ownName(it)) }
+        store.setDeleteOldFiles(true)
+        val keyring = keyringCrypto.decode(keyringJson)
+        val damaged = keyringCrypto.encode(keyring.copy(slots = keyring.slots.map { it.copy(wrapped = "AAAA") }))
+
+        assertEquals(ScheduledBackupOutcome.FAILURE, run(readKey = { BackupKeyMaterial(mk.copyOf(), damaged) }))
+
+        assertEquals((20..22).map(::ownName), storage.names())
+        assertEquals(ScheduledBackupError.KEY, store.current().error)
+    }
+
+    @Test
+    fun theLastFileCutShortSince_isWrittenAgain_thoughNothingChanged() = runBlocking {
+        turnOn()
+        run()
+        val (file, _) = storage.files.values.single()
+        storage.files[file.id] = file.copy(sizeBytes = 0) to ByteArray(0)
+        now += Duration.ofDays(1)
+
+        assertEquals(ScheduledBackupOutcome.WRITTEN, run())
+
+        val state = store.current()
+        assertEquals(storage.files.getValue(state.lastFileId!!).first.sizeBytes, state.lastFileSize)
+        assertTrue(state.lastFileSize!! > 0)
+    }
+
+    @Test
+    fun aFileLeftByARunThatDied_goesBeforeItIsCounted() = runBlocking {
+        turnOn()
+        (10..19).forEach { storage.seed(ownName(it)) }
+        // Newer than the ten good ones, and never verified.
+        storage.seed(ownName(25))
+        store.setPendingFile(ownName(25))
+
+        assertEquals(ScheduledBackupOutcome.WRITTEN, run())
+
+        // The cut-off file and the oldest good one: ten that restore are left, the new one among them.
+        assertEquals(listOf(ownName(25), ownName(10)), storage.deleted)
+        assertEquals(10, storage.files.size)
+        assertNull(store.current().pendingFileName)
+    }
+
+    @Test
     fun afterAReplace_theNewFileIsThisPhonesOnly_andTheFlagClears() = runBlocking {
         turnOn()
         run()

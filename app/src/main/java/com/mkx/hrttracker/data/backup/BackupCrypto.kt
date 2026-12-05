@@ -746,6 +746,12 @@ private fun CharArray.toUtf8ByteArray(): ByteArray {
  * Replace may come between: a keyring that isn't [mk]'s is refused, since that
  * file would open with nothing. Manual export and the scheduled backup share it.
  */
+/**
+ * This phone's keyring isn't what a restore accepts ([KeyringCrypto.requireIntact]), so no
+ * backup is made with it. An [IllegalArgumentException], as a keyring that isn't the key's is.
+ */
+class DamagedKeyringException(cause: Exception) : IllegalArgumentException("The keyring is damaged.", cause)
+
 internal fun encryptBackupSnapshot(
     snapshot: BackupSnapshot,
     mk: ByteArray,
@@ -753,7 +759,14 @@ internal fun encryptBackupSnapshot(
     backupCrypto: BackupCrypto,
     keyringCrypto: KeyringCrypto,
 ): ByteArray {
-    require(keyringCrypto.mkCheckMatches(mk, keyringCrypto.decode(keyringJson))) {
+    val keyring = keyringCrypto.decode(keyringJson)
+    // What a restore refuses is never written: the recovery key couldn't open the file.
+    try {
+        keyringCrypto.requireIntact(keyring)
+    } catch (error: Exception) {
+        throw DamagedKeyringException(error)
+    }
+    require(keyringCrypto.mkCheckMatches(mk, keyring)) {
         "The keyring does not belong to this master key."
     }
     val json = BackupSnapshotJsonCodec.encode(snapshot).toByteArray(Charsets.UTF_8)

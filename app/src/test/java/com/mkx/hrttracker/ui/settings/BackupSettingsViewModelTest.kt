@@ -212,7 +212,7 @@ class BackupSettingsViewModelTest {
     fun backUpNow_followsItsOwnRun_untilThePageIsLeft() = runTest {
         val runId = UUID.randomUUID()
         val run = MutableStateFlow<BackUpNowStatus?>(BackUpNowStatus.RUNNING)
-        coEvery { scheduledBackupScheduler.backUpNow() } returns runId
+        every { scheduledBackupScheduler.backUpNow() } returns runId
         every { scheduledBackupScheduler.runStatus(runId) } returns run
         val viewModel = createViewModel()
         advanceUntilIdle()
@@ -224,7 +224,7 @@ class BackupSettingsViewModelTest {
         // A second tap while it runs starts nothing.
         viewModel.backUpNow()
         advanceUntilIdle()
-        coVerify(exactly = 1) { scheduledBackupScheduler.backUpNow() }
+        verify(exactly = 1) { scheduledBackupScheduler.backUpNow() }
 
         run.value = BackUpNowStatus.WRITTEN
         advanceUntilIdle()
@@ -327,6 +327,19 @@ class BackupSettingsViewModelTest {
         assertNull(viewModel.autoBackup.value.files)
         // Stored, for the Settings row.
         assertEquals(ScheduledBackupError.FOLDER, scheduledBackupState.value.error)
+    }
+
+    @Test
+    fun autoBackup_aFolderThatListsAgain_showsItsFiles_whateverErrorWasStored() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(
+            folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa",
+            error = ScheduledBackupError.FOLDER,
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        assertNull(viewModel.autoBackup.value.error)
+        assertEquals(emptyList<StoredBackup>(), viewModel.autoBackup.value.files)
     }
 
     @Test

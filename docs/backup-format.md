@@ -590,6 +590,14 @@ takes none of the 10 places); after a Replace key, every one of this
 device's other `auto` files. It never deletes a `manual` file, a Backup
 to file export, or another device's file.
 
+Before a run writes, it notes the name it writes under, and forgets it
+once the file is verified. A file still noted at the next run was left
+cut short by a run that died: it is deleted before files are counted. An
+automatic run whose data hasn't changed skips its write only while the
+last file is still listed at the size it was verified at; one that is
+gone or has another size is written again. No backup is written with a
+keyring a restore would refuse (`KeyringCrypto.requireIntact`).
+
 The names are plaintext to the storage provider and on every computer
 the folder syncs to, so they hold the model code, never the name the
 user gave the phone (that is only inside the encrypted snapshot, as
