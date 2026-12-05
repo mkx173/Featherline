@@ -1149,7 +1149,10 @@ private fun NewKeyActiveFigureSide(
                 if (hasEmptyPlace) {
                     item(key = "empty") {
                         val outline = colors.outline
+                        // The old side's circle, so the empty place reads as one of them, dashed.
+                        val fill = colors.surfaceContainerHighest
                         Canvas(modifier = itemModifier().size(FigureSlotSize)) {
+                            drawCircle(color = fill)
                             val stroke = 1.5.dp.toPx()
                             val radius = (size.minDimension - stroke) / 2f
                             // Whole dashes round the circle, so the seam doesn't show: about 4dp on, 3dp off.
