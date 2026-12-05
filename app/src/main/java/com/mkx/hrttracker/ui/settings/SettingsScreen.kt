@@ -1756,7 +1756,8 @@ internal fun SettingsSegmentedListItem(
     title: String,
     index: Int? = null,
     count: Int? = null,
-    onClick: () -> Unit,
+    // Null: a static row, no ripple.
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     supportingText: String? = null,

@@ -1138,7 +1138,7 @@ private fun AutoBackupSection(
     HrtSection(title = stringResource(R.string.settings_backup_auto_section), topPadding = false) {
         item {
             // Before the first key it can't be turned on: its switch looks it, the row keeps
-            // its look. While something else runs the switch keeps its look too; taps do nothing.
+            // its look and takes no tap. While something else runs taps do nothing.
             val isUnavailable = hasNoKey && !rows.isOn
             SettingsSegmentedListItem(
                 title = stringResource(R.string.settings_backup_auto),
@@ -1147,7 +1147,7 @@ private fun AutoBackupSection(
                     rows.isOn -> stringResource(R.string.settings_backup_auto_summary_on)
                     else -> stringResource(R.string.settings_backup_auto_summary_off)
                 },
-                onClick = { if (!isBlocked && !isUnavailable) onAutoBackupChange(!rows.isOn) },
+                onClick = if (isUnavailable) null else { { if (!isBlocked) onAutoBackupChange(!rows.isOn) } },
                 leadingContent = {
                     SettingsLeadingIconSlot(
                         painter = painterResource(R.drawable.ic_autorenew),
@@ -1271,8 +1271,8 @@ internal fun BackupActionCard(
 
 /**
  * A main-page row. While [isBlocked] (something at work) it keeps its look and does
- * nothing; [isUnavailable] (no key yet) does nothing too, and only its chevron looks
- * disabled. A row's work shows on its own page or sheet, never in the row.
+ * nothing; [isUnavailable] (no key yet) takes no tap at all (no ripple), and only its
+ * chevron looks disabled. A row's work shows on its own page or sheet, never in the row.
  */
 @Composable
 private fun BackupActionRow(
@@ -1295,7 +1295,7 @@ private fun BackupActionRow(
         supportingText = supportingText,
         supportingTextColor = supportingTextColor,
         supportingTextStyle = supportingTextStyle,
-        onClick = { if (!isBlocked && !isUnavailable) onClick() },
+        onClick = if (isUnavailable) null else { { if (!isBlocked) onClick() } },
         leadingContent = {
             if (leadingContent != null) {
                 leadingContent(tint)
