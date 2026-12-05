@@ -1795,7 +1795,7 @@ class BackupSettingsViewModelTest {
         runCurrent()
         assertEquals(BackupKeyConfirmUiState(input = typed), viewModel.uiState.value.keySetup?.confirm)
 
-        // Back: the key page, the same key; I saved it opens Confirm afresh.
+        // Back: the key page, the same key; I saved it opens Confirm with what was typed.
         viewModel.backKeySetup()
         runCurrent()
         val back = checkNotNull(viewModel.uiState.value.keySetup)
@@ -1803,7 +1803,7 @@ class BackupSettingsViewModelTest {
         assertEquals(setup.recoveryKey, back.recoveryKey)
         viewModel.onKeySavedClick()
         runCurrent()
-        assertEquals(BackupKeyConfirmUiState(), viewModel.uiState.value.keySetup?.confirm)
+        assertEquals(BackupKeyConfirmUiState(input = typed), viewModel.uiState.value.keySetup?.confirm)
 
         // Paste fills it, dashes and case aside.
         viewModel.onKeyConfirmInputChanged(RecoveryKey.fieldSymbols(RecoveryKey.format(setup.recoveryKey).lowercase()))
@@ -2057,7 +2057,7 @@ class BackupSettingsViewModelTest {
             viewModel.uiState.value.keySetup?.confirm?.errorRes,
         )
 
-        // Back: the key page, the same key, still held; what was typed is gone.
+        // Back: the key page, the same key, still held; what was typed waits for Confirm.
         viewModel.onKeyConfirmInputChanged("K7QM")
         viewModel.backKeySetup()
         advanceUntilIdle()
@@ -2069,6 +2069,16 @@ class BackupSettingsViewModelTest {
         // On the key page Confirm has nothing to confirm.
         viewModel.confirmKeySetup()
         advanceUntilIdle()
+        viewModel.onKeySavedClick()
+        advanceUntilIdle()
+        assertEquals(BackupKeyConfirmUiState(input = "K7QM"), viewModel.uiState.value.keySetup?.confirm)
+        // Gone with the flow.
+        viewModel.backKeySetup()
+        viewModel.backKeySetup()
+        viewModel.cancelKeySetup()
+        advanceUntilIdle()
+        viewModel.onSetUpClick()
+        viewModel.continueKeySetupIntro()
         viewModel.onKeySavedClick()
         advanceUntilIdle()
         assertEquals(BackupKeyConfirmUiState(), viewModel.uiState.value.keySetup?.confirm)
@@ -2104,10 +2114,10 @@ class BackupSettingsViewModelTest {
         )
         assertNull(viewModel.uiState.value.encryptionKey.newKeyActive)
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
-        // Back and again: the same new key.
+        // Back and again: the same new key, what was typed kept for Confirm.
         viewModel.backKeySetup()
         advanceUntilIdle()
-        assertEquals(setup, viewModel.uiState.value.keySetup)
+        assertEquals(setup.copy(keptConfirmInput = fileRecoveryKey), viewModel.uiState.value.keySetup)
 
         typeShownKey(viewModel)
         confirmAndChoosePasswordManager(viewModel)

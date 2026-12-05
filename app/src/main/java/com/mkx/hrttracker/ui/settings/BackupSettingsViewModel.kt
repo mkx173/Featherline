@@ -574,7 +574,7 @@ class BackupSettingsViewModel @Inject constructor(
 
     /**
      * Back, the arrow or the system's: one step back, to Confirm from Choose,
-     * to the key from Confirm (what was typed is gone), to the intro from the
+     * to the key from Confirm (what was typed comes back with Confirm), to the intro from the
      * key. On the intro it leaves the flow, asking "Discard this key?" first
      * once the key was shown. Not while a way to unlock or the install runs.
      */
@@ -584,7 +584,7 @@ class BackupSettingsViewModel @Inject constructor(
         when {
             setup.isIntroShown -> if (setup.isKeyShown) keySetup.value = setup.copy(isDiscardShown = true) else cancelKeySetup()
             setup.isChoosing -> keySetup.value = setup.copy(isChoosing = false, isNotNowShown = false)
-            setup.confirm != null -> keySetup.value = setup.copy(confirm = null)
+            setup.confirm != null -> keySetup.value = setup.copy(confirm = null, keptConfirmInput = setup.confirm.input)
             else -> keySetup.value = setup.copy(isIntroShown = true)
         }
     }
@@ -607,7 +607,7 @@ class BackupSettingsViewModel @Inject constructor(
      */
     fun onKeySavedClick() {
         if (isKeySetupBusy()) return
-        keySetup.update { it?.copy(isDiscardShown = false, confirm = it.confirm ?: BackupKeyConfirmUiState()) }
+        keySetup.update { it?.copy(isDiscardShown = false, confirm = it.confirm ?: BackupKeyConfirmUiState(input = it.keptConfirmInput)) }
     }
 
     /** Confirm's field, typed or pasted. */
@@ -2818,6 +2818,9 @@ data class BackupKeySetupUiState(
     val isDiscardShown: Boolean = false,
     // After I saved it: "Confirm your recovery key". Null on the key page.
     val confirm: BackupKeyConfirmUiState? = null,
+    // What Confirm's field held when Back left it, there again on the next Continue. Here
+    // only, as the key is: gone with the flow, never in saved-instance state.
+    val keptConfirmInput: String = "",
     // The key at Confirm matched: Choose.
     val isChoosing: Boolean = false,
     // Choose's Not now: "Use only your recovery key?".
