@@ -227,6 +227,38 @@ class ScheduledBackupRunTest {
     }
 
     @Test
+    fun aSecondBackupInTheSameSecond_writesNothing_andARetryDeletesNothing() = runBlocking {
+        turnOn()
+        assertEquals(ScheduledBackupOutcome.WRITTEN, run(kind = ScheduledBackupKind.MANUAL))
+        val first = storage.names().single()
+
+        // The same second: its name is taken, so nothing is noted, written or, later, deleted.
+        storage.putError = IOException("refused")
+        assertEquals(ScheduledBackupOutcome.UNCHANGED, run(kind = ScheduledBackupKind.MANUAL))
+        assertNull(store.current().pendingFileName)
+        now += Duration.ofSeconds(30)
+        assertEquals(ScheduledBackupOutcome.RETRY, run(kind = ScheduledBackupKind.MANUAL))
+
+        assertEquals(listOf(first), storage.names())
+        assertTrue(storage.deleted.isEmpty())
+    }
+
+    @Test
+    fun theSameFolderPickedAgain_stillClearsAFileLeftByARunThatDied() = runBlocking {
+        turnOn()
+        (10..19).forEach { storage.seed(ownName(it)) }
+        storage.seed(ownName(25))
+        store.setPendingFile(ownName(25))
+
+        store.setFolder("content://folder")
+        assertEquals(ScheduledBackupOutcome.WRITTEN, run())
+
+        assertEquals(listOf(ownName(25), ownName(10)), storage.deleted)
+        store.setFolder("content://another")
+        assertNull(store.current().pendingFileName)
+    }
+
+    @Test
     fun afterAReplace_theNewFileIsThisPhonesOnly_andTheFlagClears() = runBlocking {
         turnOn()
         run()

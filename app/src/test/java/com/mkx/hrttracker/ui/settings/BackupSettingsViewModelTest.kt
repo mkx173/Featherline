@@ -330,7 +330,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun autoBackup_aFolderThatListsAgain_showsItsFiles_whateverErrorWasStored() = runTest {
+    fun autoBackup_aFolderThatListsAgain_hasItsFiles_andKeepsABackupsFolderError() = runTest {
         scheduledBackupState.value = ScheduledBackupState(
             folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa",
             error = ScheduledBackupError.FOLDER,
@@ -338,7 +338,8 @@ class BackupSettingsViewModelTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
 
-        assertNull(viewModel.autoBackup.value.error)
+        // The page lists them, to restore from; the error stays until a backup gets through.
+        assertEquals(ScheduledBackupError.FOLDER, viewModel.autoBackup.value.error)
         assertEquals(emptyList<StoredBackup>(), viewModel.autoBackup.value.files)
     }
 

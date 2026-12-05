@@ -284,6 +284,14 @@ internal suspend fun runScheduledBackup(
             store.recordUnchanged(now)
             return@withLock ScheduledBackupOutcome.UNCHANGED
         }
+        // One backup a second: a name already in the folder is this second's backup, from a run
+        // just before. So the name noted below is only ever this run's own file, and what is
+        // deleted under it later is never a backup that was verified.
+        val name = scheduledBackupFileName(model, deviceId, now, kind)
+        if (listed.any { it.name == name }) {
+            diagnosticsLogger.info(TAG, "scheduled_backup_same_second")
+            return@withLock ScheduledBackupOutcome.UNCHANGED
+        }
         val payload = try {
             encryptBackupSnapshot(snapshot, key.mk, key.keyringJson, backupCrypto, keyringCrypto)
         } catch (error: DamagedKeyringException) {
@@ -298,7 +306,6 @@ internal suspend fun runScheduledBackup(
             return@withLock ScheduledBackupOutcome.RETRY
         }
         val stored = try {
-            val name = scheduledBackupFileName(model, deviceId, now, kind)
             store.setPendingFile(name)
             folder { storage.put(name, payload) }
         } finally {

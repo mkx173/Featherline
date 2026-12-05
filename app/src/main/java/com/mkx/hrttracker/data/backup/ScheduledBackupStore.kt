@@ -93,6 +93,8 @@ class ScheduledBackupStore internal constructor(
      */
     suspend fun setFolder(folderUri: String?, now: Instant = Instant.now()) {
         dataStore.edit { preferences ->
+            // A write not yet verified is still looked for in the same folder, picked again.
+            if (preferences[folderUriKey] != folderUri) preferences.remove(pendingFileNameKey)
             when {
                 folderUri == null -> {
                     preferences.remove(folderUriKey)
@@ -108,7 +110,6 @@ class ScheduledBackupStore internal constructor(
             preferences.remove(lastHashKey)
             preferences.remove(lastFileIdKey)
             preferences.remove(lastFileSizeKey)
-            preferences.remove(pendingFileNameKey)
             preferences.remove(errorKey)
         }
     }

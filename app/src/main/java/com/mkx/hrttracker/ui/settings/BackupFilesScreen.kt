@@ -313,8 +313,10 @@ fun BackupFilesScreen(
                     }
                 }
 
-                // A folder that can't be reached lists nothing; one not listed yet waits.
-                if (!folderUnreachable && autoBackup.files != null) {
+                // A folder that can't be listed lists nothing; one not listed yet waits. One that
+                // lists is shown, to restore from, though a backup's folder error stays on the
+                // Folder row until a backup gets through.
+                if (autoBackup.files != null) {
                     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
                     BackupFilesSection(
                         sectionTitle = stringResource(R.string.settings_backup_files_auto_section),

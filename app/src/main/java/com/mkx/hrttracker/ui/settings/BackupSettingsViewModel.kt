@@ -293,10 +293,8 @@ class BackupSettingsViewModel @Inject constructor(
             folderName = folder?.name,
             lastSuccessAt = state.lastSuccessAt,
             onSince = state.onSince,
-            // A folder the page can't list says so before a backup has tried it; one it lists
-            // again is reachable, whatever an earlier run or listing recorded.
-            error = state.error?.takeUnless { it == ScheduledBackupError.FOLDER && folder?.files != null }
-                ?: ScheduledBackupError.FOLDER.takeIf { state.isOn && folder?.isUnreachable == true },
+            // A folder the page can't list says so before a backup has tried it.
+            error = state.error ?: ScheduledBackupError.FOLDER.takeIf { state.isOn && folder?.isUnreachable == true },
             files = folder?.files,
             deviceId = folder?.deviceId,
             isDeleting = isDeleting,
