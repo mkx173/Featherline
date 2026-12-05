@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.medication
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Tag
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -431,7 +432,7 @@ private fun medicationSummaryTrailingContent(
         MedicationSummaryTrailingIndicator.DOSE_WARNING -> {
             {
                 Icon(
-                    imageVector = Icons.Rounded.WarningAmber,
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_warning_outline),
                     contentDescription = stringResource(R.string.medication_editor_dose_warning),
                     tint = MaterialTheme.colorScheme.error,
                 )

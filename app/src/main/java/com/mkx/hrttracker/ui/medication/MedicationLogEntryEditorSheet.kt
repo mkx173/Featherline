@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.medication
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -20,8 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -549,7 +549,7 @@ private fun MedicationEditorGroupInfoCard(
                         )
                         if (showScheduleOffsetWarning) {
                             Icon(
-                                imageVector = Icons.Rounded.WarningAmber,
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_warning_outline),
                                 contentDescription = stringResource(
                                     R.string.medication_editor_schedule_offset_warning,
                                 ),

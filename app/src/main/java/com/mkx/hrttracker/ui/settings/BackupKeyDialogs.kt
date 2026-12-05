@@ -523,7 +523,7 @@ private class BackupIntroPoint(@DrawableRes val icon: Int, @StringRes val title:
 private val FirstBackupIntroPoints = listOf(
     BackupIntroPoint(R.drawable.ic_key, R.string.settings_backup_intro_key_title),
     BackupIntroPoint(R.drawable.ic_lock_reset, R.string.settings_backup_intro_replace_title),
-    BackupIntroPoint(R.drawable.ic_key_off, R.string.settings_backup_intro_lost_title),
+    BackupIntroPoint(R.drawable.ic_warning, R.string.settings_backup_intro_lost_title),
 )
 
 // Only while automatic backup is on.
