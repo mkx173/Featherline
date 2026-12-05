@@ -3102,7 +3102,7 @@ private fun BackupSheetState(icon: ImageVector, line: String, detail: String? = 
     }
 }
 
-/** A row that can't be used at all looks disabled: 38% alpha. */
+/** A control that can't be used at all looks disabled: 38% alpha. */
 internal fun Modifier.backupRowDimmed(dimmed: Boolean): Modifier = if (dimmed) alpha(0.38f) else this
 
 // ---------------------------------------------------------------------------
