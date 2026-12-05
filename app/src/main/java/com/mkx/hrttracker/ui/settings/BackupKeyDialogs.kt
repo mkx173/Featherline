@@ -11,14 +11,18 @@ import android.os.Build
 import android.os.PersistableBundle
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
@@ -87,6 +91,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -221,6 +226,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.floor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------
 // Full-screen pages: an X at top left, the buttons at the bottom. Windows gated and hidden under the
@@ -368,8 +374,26 @@ internal fun BackupKeyFlow(
         // The key page and Confirm, while either is on screen: from the moment one is the page
         // until it has slid out.
         var keyPagesShown by remember { mutableIntStateOf(0) }
+        // The page last shown at each step: the one a back gesture brings in.
+        val pages = remember { HashMap<Int, BackupFlowPage>() }
+        pages[page.step] = page
+        val pageMotion = rememberSeekableBack(page.step, label = "backup-flow-page")
+        pageMotion.follow(page.step)
+        // Back to the step before follows the gesture; Back that closes the flow follows it in the
+        // window. Where it asks first or is blocked, it is a plain Back.
+        val backStep = (page.step - 1).takeIf {
+            livePage != null && it in pages && !isSetupBusy &&
+                (page is BackupFlowPage.Key || page is BackupFlowPage.Confirm || page is BackupFlowPage.Choose)
+        }
+        val closesOnBack = when (page) {
+            is BackupFlowPage.Intro -> !page.setup.isKeyShown
+            is BackupFlowPage.SetupDone -> true
+            is BackupFlowPage.NewKeyActive -> page.state.keepingId == null && page.state.unkept.isEmpty()
+            else -> false
+        }
         BackupSecureWindow(
             onBack = onClose,
+            closesOnBack = closesOnBack,
             isSecure = page is BackupFlowPage.Key || page is BackupFlowPage.Confirm || keyPagesShown > 0,
             overlay = {
                 if (keySetup?.isDiscardShown == true) {
@@ -405,6 +429,7 @@ internal fun BackupKeyFlow(
                 overlay()
             },
         ) { modifier ->
+            pageMotion.BackHandler(backTo = backStep, onBack = onClose)
             BackupPageFrame(
                 onClose = onClose,
                 closeLabel = stringResource(if (isResult) R.string.settings_backup_key_done else R.string.navigate_back),
@@ -413,17 +438,15 @@ internal fun BackupKeyFlow(
                 progress = current to total,
                 modifier = modifier,
             ) {
-                AnimatedContent(
-                    targetState = page,
+                pageMotion.transition.AnimatedContent(
                     modifier = Modifier.weight(1f),
-                    contentKey = { it.step },
                     transitionSpec = {
-                        val forward = targetState.step > initialState.step
+                        val forward = targetState > initialState
                         sharedAxisXEnterTransition(density, layoutDirection, forward) togetherWith
                                 sharedAxisXExitTransition(density, layoutDirection, forward)
                     },
-                    label = "backup-flow-page",
-                ) { shown ->
+                ) { step ->
+                    val shown = if (step == page.step) page else pages.getValue(step)
                     val pageModifier = Modifier.fillMaxSize()
                     if (shown is BackupFlowPage.Key || shown is BackupFlowPage.Confirm) {
                         DisposableEffect(Unit) {
@@ -1609,30 +1632,103 @@ private fun BackupFullScreenPage(
     overlay: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    BackupSecureWindow(onBack = onBack, isSecure = isSecure, overlay = overlay) { modifier ->
+    BackupSecureWindow(onBack = onBack, closesOnBack = closeEnabled, isSecure = isSecure, overlay = overlay) { modifier ->
         BackupPageFrame(onBack, closeLabel, closeIcon, closeEnabled, modifier = modifier) {
             BackupPageBody(modifier = Modifier.weight(1f), bottomBar = bottomBar, content = content)
         }
     }
 }
 
-// Set by [BackupWindow] for the [BackupSecureWindow] inside: true while open, false while it closes.
-private val LocalBackupWindowTransition = staticCompositionLocalOf<Transition<Boolean>?> { null }
+/**
+ * A transition that a back gesture seeks, as the app's subpages do (NavHost's predictive back):
+ * [follow] takes it to the state shown, and [BackHandler] toward where Back goes as it is drawn.
+ */
+private class SeekableBack<S : Any>(val state: SeekableTransitionState<S>, val transition: Transition<S>) {
+    // While a gesture is drawn: where it goes, and how far.
+    var seekingTo by mutableStateOf<S?>(null)
+    var progress by mutableFloatStateOf(0f)
+    // Where a released gesture went: held until the transition has landed, whatever is shown meanwhile.
+    var released by mutableStateOf<S?>(null)
+}
+
+@Composable
+private fun <S : Any> rememberSeekableBack(initial: S, label: String): SeekableBack<S> {
+    val state = remember { SeekableTransitionState(initial) }
+    val transition = rememberTransition(state, label)
+    return remember(transition) { SeekableBack(state, transition) }
+}
+
+/** To [target], or where a gesture says; returns where it is going. */
+@Composable
+private fun <S : Any> SeekableBack<S>.follow(target: S): S {
+    val seekingTo = seekingTo
+    val to = released ?: target
+    if (seekingTo != null) {
+        LaunchedEffect(seekingTo) { snapshotFlow { progress }.collect { state.seekTo(it, seekingTo) } }
+    } else {
+        LaunchedEffect(to) {
+            if (state.currentState == to && state.targetState != to) {
+                // Let go of: back the way it came, then there, as NavHost does.
+                val totalMillis = transition.totalDurationNanos / 1_000_000
+                animate(state.fraction, 0f, animationSpec = tween((state.fraction * totalMillis).toInt())) { value, _ ->
+                    if (value > 0f) launch { state.seekTo(value) }
+                }
+                state.snapTo(to)
+            } else {
+                state.animateTo(to)
+            }
+            released = null
+        }
+    }
+    return to
+}
+
+/**
+ * Back toward [backTo], the transition following the gesture as it is drawn; released, [onBack]
+ * runs once and the transition finishes there. Null: no handler, so Back is the window's own.
+ * Below Android 14, or from a Back key, the same with no progress.
+ */
+@Composable
+private fun <S : Any> SeekableBack<S>.BackHandler(backTo: S?, onBack: () -> Unit) {
+    val isIdle = released == null && state.currentState == state.targetState
+    PredictiveBackHandler(enabled = backTo != null && isIdle) { events ->
+        // A second Back before this one turned off: it has gone already.
+        if (backTo == null || released != null) return@PredictiveBackHandler events.collect {}
+        try {
+            events.collect { event ->
+                progress = event.progress
+                seekingTo = backTo
+            }
+        } finally {
+            seekingTo = null
+        }
+        released = backTo
+        onBack()
+    }
+}
+
+// Set by [BackupWindow] for the [BackupSecureWindow] inside.
+private class BackupWindowMotion(val back: SeekableBack<Boolean>, val isClosing: Boolean)
+
+private val LocalBackupWindowMotion = staticCompositionLocalOf<BackupWindowMotion?> { null }
 
 /**
  * [content] (a [BackupSecureWindow]) while [value] is set, and with the last value while the window
- * slides out after it goes null: the window opens as a subpage is pushed and closes as one pops.
- * Opened in its first composition (a recreate, a return), it is just there, as a page is.
+ * slides out after it goes null: the window opens as a subpage is pushed and closes as one pops,
+ * a back gesture's included. Opened in its first composition (a recreate, a return), it is just
+ * there, as a page is.
  */
 @Composable
 internal fun <T : Any> BackupWindow(value: T?, content: @Composable (T) -> Unit) {
-    val transition = updateTransition(value != null, label = "backup-window")
+    val back = rememberSeekableBack(value != null, label = "backup-window")
+    val isOpen = back.follow(value != null)
     // Not state: the transition's own state recomposes this when the window has slid out.
     val last = remember { arrayOfNulls<Any>(1) }
-    if (value != null) last[0] = value else if (!transition.currentState) last[0] = null
+    if (value != null) last[0] = value else if (!back.state.currentState) last[0] = null
     @Suppress("UNCHECKED_CAST")
     val shown = (value ?: last[0]) as T? ?: return
-    CompositionLocalProvider(LocalBackupWindowTransition provides transition) { content(shown) }
+    val motion = remember(back, isOpen) { BackupWindowMotion(back, isClosing = !isOpen) }
+    CompositionLocalProvider(LocalBackupWindowMotion provides motion) { content(shown) }
 }
 
 /**
@@ -1644,10 +1740,12 @@ internal fun <T : Any> BackupWindow(value: T?, content: @Composable (T) -> Unit)
  * It moves as a subpage does ([BackupWindow]), not as a dialog: the page slides in and out on
  * the shared X axis, and the window's own background covers the page below as that page would
  * fade out, then uncovers it as it would fade back in. While it closes, nothing in it acts.
+ * Where Back [closesOnBack] it, a back gesture slides it out as it is drawn.
  */
 @Composable
 private fun BackupSecureWindow(
     onBack: () -> Unit,
+    closesOnBack: Boolean,
     isSecure: Boolean,
     overlay: @Composable () -> Unit,
     page: @Composable (Modifier) -> Unit,
@@ -1659,8 +1757,9 @@ private fun BackupSecureWindow(
         return
     }
     // A window outside [BackupWindow] (a test's) is open from its first frame.
-    val transition = LocalBackupWindowTransition.current ?: updateTransition(true, label = "backup-window")
-    val isClosing = !transition.targetState
+    val motion = LocalBackupWindowMotion.current
+    val transition = motion?.back?.transition ?: updateTransition(true, label = "backup-window")
+    val isClosing = motion?.isClosing == true
     val onBackWhileOpen = if (isClosing) ({}) else onBack
     if (!rememberModalWindowAllowed(onDismissRequest = onBackWhileOpen)) {
         return
@@ -1686,6 +1785,7 @@ private fun BackupSecureWindow(
             }
         }
         EscapeAsBackEffect(onBackWhileOpen)
+        motion?.back?.BackHandler(backTo = if (closesOnBack && !isClosing) false else null, onBack = onBack)
         if (isClosing) {
             // The keyboard goes as the page does, not after it.
             val focusManager = LocalFocusManager.current

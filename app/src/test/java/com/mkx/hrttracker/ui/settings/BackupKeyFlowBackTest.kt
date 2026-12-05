@@ -2,11 +2,14 @@ package com.mkx.hrttracker.ui.settings
 
 import android.content.Context
 import android.view.WindowManager
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -199,5 +202,113 @@ class BackupKeyFlowBackTest {
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
         assertFalse(dialog.isShowing)
+    }
+
+    // System Back's gesture, in the latest window: started, drawn to each of [progress].
+    private fun backGesture(vararg progress: Float): ComponentDialog {
+        val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+        composeRule.runOnIdle {
+            dialog.onBackPressedDispatcher.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT))
+        }
+        progress.forEach { p ->
+            composeRule.runOnIdle {
+                dialog.onBackPressedDispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 0f, p, BackEventCompat.EDGE_LEFT))
+            }
+        }
+        composeRule.waitForIdle()
+        return dialog
+    }
+
+    // The window slides out as the gesture is drawn; let go of, it comes back and nothing ran; released, Done runs once.
+    @Test
+    fun aBackGesture_slidesTheWindowOut_cancelledNothingRuns_releasedItClosesOnce() {
+        var key by mutableStateOf<String?>("K7QM3XRT9F2BHW4D")
+        val calls = mutableListOf<String>()
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                BackupWindow(key) { shown ->
+                    BackupRecoveryKeyPage(recoveryKey = shown, createdLabel = null, onDone = { calls += "done"; key = null })
+                }
+            }
+        }
+        val done = composeRule.onNodeWithContentDescription(context.getString(R.string.settings_backup_key_done))
+        composeRule.waitForIdle()
+        val shownAt = done.getUnclippedBoundsInRoot().left
+
+        val dialog = backGesture(0.2f, 0.5f)
+        assertTrue(done.getUnclippedBoundsInRoot().left > shownAt)
+        composeRule.runOnIdle { dialog.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        composeRule.waitForIdle()
+        assertEquals(shownAt, done.getUnclippedBoundsInRoot().left)
+        assertTrue(dialog.isShowing)
+        assertEquals(emptyList<String>(), calls)
+
+        backGesture(0.5f)
+        composeRule.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals(listOf("done"), calls)
+        assertFalse(dialog.isShowing)
+    }
+
+    // In the flow, the step before slides in as the gesture is drawn: let go of, the key page stays; released, one step back.
+    @Test
+    fun aBackGestureInTheFlow_bringsTheStepBefore_cancelledNothingRuns_releasedItStepsBackOnce() {
+        var setup by mutableStateOf(BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true))
+        val calls = mutableListOf<String>()
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                BackupKeyFlow(
+                    keySetup = setup,
+                    isPasskeyInProgress = false,
+                    setupDone = null,
+                    newKeyActive = null,
+                    passkeyVerify = null,
+                    keyCreatedLabel = null,
+                    onIntroContinue = {},
+                    onBack = {
+                        calls += "back"
+                        setup = setup.copy(isIntroShown = true)
+                    },
+                    onCancelSetup = {},
+                    onKeepKey = {},
+                    onSaved = {},
+                    onConfirmInputChange = {},
+                    onConfirm = {},
+                    onChoose = {},
+                    onNotNowRequest = {},
+                    onDismissNotNow = {},
+                    onNotNow = {},
+                    onSetupDone = {},
+                    onUsePasskey = {},
+                    onLeavePasskeyVerify = {},
+                    onStopPasskeyVerify = {},
+                    onDismissLeavePasskeyVerify = {},
+                    onKeep = {},
+                    onLeaveNewKeyActive = {},
+                    onConfirmLeave = {},
+                    onDismissLeave = {},
+                )
+            }
+        }
+        val introTitle = composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title))
+        composeRule.waitForIdle()
+        setup = setup.copy(isIntroShown = false, isKeyShown = true)
+        composeRule.waitForIdle()
+        introTitle.assertDoesNotExist()
+
+        val dialog = backGesture(0.2f, 0.5f)
+        introTitle.assertExists()
+        composeRule.runOnIdle { dialog.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        composeRule.waitForIdle()
+        introTitle.assertDoesNotExist()
+        assertTrue(dialog.isShowing)
+        assertEquals(emptyList<String>(), calls)
+
+        backGesture(0.5f)
+        composeRule.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals(listOf("back"), calls)
+        introTitle.assertExists()
+        assertTrue(dialog.isShowing)
     }
 }
