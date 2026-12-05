@@ -768,8 +768,8 @@
     <string name="settings_backup_scan_no_camera">Allow camera access to scan the key</string>
     <string name="settings_backup_scan_failed">Unable to open the scanner</string>
     <string name="settings_backup_verify_prompt_subtitle">Verify your identity</string>
-    <string name="settings_backup_new_key_keep">Migrate</string>
-    <string name="settings_backup_new_key_kept">Migrated</string>
+    <string name="settings_backup_new_key_keep">Keep</string>
+    <string name="settings_backup_new_key_kept">Kept</string>
     <string name="settings_backup_remove_keys_message">Backups made before now still open with them.</string>
     <string name="settings_backup_remove_key_message">Backups made before now still open with it.</string>
     <string name="settings_backup_security_key_nfc_off_message">Turn it on, or plug in your key.</string>
@@ -878,7 +878,7 @@
     <string name="settings_backup_new_key_old">Old key</string>
     <string name="settings_backup_new_key_new">New key</string>
     <string name="settings_backup_new_key_figure_description">Kept passkeys and security keys move to the new key</string>
-    <string name="settings_backup_new_key_keep_message">Migrate a passkey or security key to use it with the new key.</string>
+    <string name="settings_backup_new_key_keep_message">A kept passkey or security key opens new backups too.</string>
     <string name="settings_backup_passkey_added_detail">Saved to your password manager</string>
     <string name="settings_backup_remove_passkey_message">Backups made before now still open with it. It isn’t deleted from your password manager.</string>
     <string name="settings_backup_remove_passkey_message_named">Backups made before now still open with it. It isn’t deleted from %1$s.</string>

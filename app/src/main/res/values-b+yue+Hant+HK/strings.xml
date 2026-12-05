@@ -742,8 +742,8 @@
     <string name="settings_backup_scan_no_camera">要允許用相機先可以掃描密鑰</string>
     <string name="settings_backup_scan_failed">開唔到掃描器</string>
     <string name="settings_backup_verify_prompt_subtitle">驗證身份</string>
-    <string name="settings_backup_new_key_keep">遷移</string>
-    <string name="settings_backup_new_key_kept">已經遷移</string>
+    <string name="settings_backup_new_key_keep">保留</string>
+    <string name="settings_backup_new_key_kept">已保留</string>
     <string name="settings_backup_remove_keys_message">之前建立嘅備份仍然可以用佢哋開啟</string>
     <string name="settings_backup_remove_key_message">之前建立嘅備份仍然可以用佢開啟</string>
     <string name="settings_backup_security_key_nfc_off_message">請開啟 NFC，或者插入你嘅密鑰</string>
@@ -848,7 +848,7 @@
     <string name="settings_backup_new_key_old">舊密鑰</string>
     <string name="settings_backup_new_key_new">新密鑰</string>
     <string name="settings_backup_new_key_figure_description">保留咗嘅通行密鑰同安全密鑰會轉去新密鑰</string>
-    <string name="settings_backup_new_key_keep_message">遷移通行密鑰或者安全密鑰，就可以配合新密鑰使用</string>
+    <string name="settings_backup_new_key_keep_message">保留之後，通行密鑰或者安全密鑰都可以開啟新嘅備份</string>
     <string name="settings_backup_passkey_added_detail">已經儲存到你嘅密碼管理工具</string>
     <string name="settings_backup_remove_passkey_message">之前建立嘅備份仍然可以用佢開啟，佢唔會喺你嘅密碼管理工具度刪除</string>
     <string name="settings_backup_remove_passkey_message_named">之前建立嘅備份仍然可以用佢開啟，佢唔會喺 %1$s 度刪除</string>

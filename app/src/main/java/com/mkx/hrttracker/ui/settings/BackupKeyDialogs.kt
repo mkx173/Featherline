@@ -1021,7 +1021,8 @@ private fun BackupNewKeyActiveBody(
 @Composable
 private fun NewKeyActiveFigure(state: NewKeyActiveUiState) {
     val description = stringResource(R.string.settings_backup_new_key_figure_description)
-    val oldSlots = state.unkept
+    // A kept key still opens the old backups: it stays under Old key and shows under New key too.
+    val oldSlots = state.slots
     val newSlots = state.slots.filter { it.id in state.keptIds }
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -1055,7 +1056,7 @@ private fun NewKeyActiveFigure(state: NewKeyActiveUiState) {
                 label = stringResource(R.string.settings_backup_new_key_new),
                 slots = newSlots,
                 isNew = true,
-                hasEmptyPlace = oldSlots.isNotEmpty(),
+                hasEmptyPlace = state.unkept.isNotEmpty(),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -1113,8 +1114,8 @@ private fun NewKeyActiveFigureSide(
             val places = (perLine - if (hasEmptyPlace) 1 else 0).coerceAtLeast(1)
             val shown = if (slots.size <= places) slots else slots.take(places - 1)
             val more = slots.size - shown.size
-            // A kept key fades out under Old key, the others closing up, and fades in under New
-            // key. Lazy only for animateItem: the line never scrolls.
+            // A kept key fades in under New key, the empty place moving along; Old key keeps
+            // every key. Lazy only for animateItem: the line never scrolls.
             val motion = MaterialTheme.motionScheme
             val fadeInSpec = motion.defaultEffectsSpec<Float>()
             val placementSpec = motion.defaultSpatialSpec<IntOffset>()
