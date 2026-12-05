@@ -1293,8 +1293,10 @@ internal fun BackupRecoveryKeyPage(
             painter = painterResource(R.drawable.ic_visibility_off),
             text = stringResource(R.string.settings_backup_key_screenshots_off),
         )
-        // Replace lives here, beside the key it replaces: it is for a key that leaked.
+        // Replace lives here, beside the key it replaces: it is for a key that leaked. At the
+        // bottom, just above Done: the content's min height is the page's, so this takes what's left.
         onReplace?.let { replace ->
+            Spacer(Modifier.weight(1f))
             HrtSection(title = null, topPadding = false) {
                 item {
                     SettingsSegmentedListItem(
@@ -3277,10 +3279,11 @@ private fun BackupRecoveryKeyPagePreview() {
     HrtTrackerTheme(dynamicColor = false) {
         BackupRecoveryKeyPage(
             recoveryKey = PREVIEW_RECOVERY_KEY,
-            createdLabel = stringResource(R.string.settings_backup_recovery_key_created, PREVIEW_DATE_LABEL),
+            createdLabel = "Maple-7ad · " + stringResource(R.string.settings_backup_recovery_key_created, PREVIEW_DATE_LABEL),
             onDone = {},
             isSavedToPasswordManager = true,
             onSaveToPasswordManager = {},
+            onReplace = {},
         )
     }
 }
@@ -3315,7 +3318,7 @@ private fun BackupUnlockPageBothPreview() {
             isUnlocked = false,
             canAdopt = false,
             input = PREVIEW_RECOVERY_KEY,
-            recoveryKeyId = "maple-7ad",
+            recoveryKeyId = "Maple-7ad",
             passkeySlots = listOf(previewKeyringSlot(KeyringCrypto.SLOT_TYPE_PASSKEY)),
             securityKeySlots = listOf(previewKeyringSlot(KeyringCrypto.SLOT_TYPE_SECURITY_KEY)),
         )

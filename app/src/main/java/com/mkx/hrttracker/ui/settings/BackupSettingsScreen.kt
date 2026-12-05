@@ -293,12 +293,10 @@ fun BackupSettingsScreen(
     val keyCreatedLabel = (backupKeyState as? BackupKeyState.Key)?.recoveryCreatedAt?.let { createdAt ->
         stringResource(R.string.settings_backup_recovery_key_created, backupKeyDateLabel(createdAt))
     }
-    // The key's id: the name its password manager entry carries. The Recovery key row shows it,
-    // the Recovery key page after the date.
-    val keyIdLabel = (backupKeyState as? BackupKeyState.Key)?.recoveryKeyId?.let {
-        stringResource(R.string.settings_backup_recovery_key_id, it)
-    }
-    val keyPageLabel = listOfNotNull(keyCreatedLabel, keyIdLabel).joinToString(" · ").ifEmpty { null }
+    // The key's ID alone: the name its password manager entry carries. The Recovery key row shows it,
+    // the Recovery key page before the date.
+    val keyIdLabel = (backupKeyState as? BackupKeyState.Key)?.recoveryKeyId
+    val keyPageLabel = listOfNotNull(keyIdLabel, keyCreatedLabel).joinToString(" · ").ifEmpty { null }
     val passkeyCount = (backupKeyState as? BackupKeyState.Key)?.passkeySlots?.size ?: 0
     val securityKeyCount = (backupKeyState as? BackupKeyState.Key)?.securityKeySlots?.size ?: 0
     val passkeysLabel = listOfNotNull(
@@ -1346,7 +1344,7 @@ private fun BackupSettingsScreenPreview() {
 private fun BackupSettingsScreenWithKeyPreview() {
     HrtTrackerTheme(dynamicColor = false) {
         BackupSettingsScreenContent(
-            keyIdLabel = stringResource(R.string.settings_backup_recovery_key_id, "maple-7ad"),
+            keyIdLabel = "Maple-7ad",
             passkeysLabel = pluralStringResource(R.plurals.settings_backup_passkeys_count, 1, 1),
             onNavigateBack = { },
             onBackupToFileClick = { },
@@ -1385,7 +1383,7 @@ private fun BackupSettingsScreenLoadingPreview() {
 private fun BackupSettingsScreenBusyPreview() {
     HrtTrackerTheme(dynamicColor = false) {
         BackupSettingsScreenContent(
-            keyIdLabel = stringResource(R.string.settings_backup_recovery_key_id, "maple-7ad"),
+            keyIdLabel = "Maple-7ad",
             passkeysLabel = pluralStringResource(R.plurals.settings_backup_passkeys_count, 2, 2),
             isBlocked = true,
             onNavigateBack = { },
