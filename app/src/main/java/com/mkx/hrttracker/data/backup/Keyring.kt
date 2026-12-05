@@ -60,7 +60,11 @@ internal data class KeyringSlotMeta(val aaguid: String? = null)
 
 /** [RecoveryKey.id] of the keyring's recovery key: from the first recovery slot, the one that key opens. */
 val Keyring.recoveryKeyId: String?
-    get() = slots.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_RECOVERY }?.let { RecoveryKey.id(it.id) }
+    get() = slots.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_RECOVERY }?.keyId
+
+/** [RecoveryKey.id] of a recovery or passkey slot. A security key's slot has none: the key stores no name. */
+val KeyringSlot.keyId: String?
+    get() = if (type == KeyringCrypto.SLOT_TYPE_RECOVERY || type == KeyringCrypto.SLOT_TYPE_PASSKEY) RecoveryKey.id(id) else null
 
 // The recovery slot's GCM tag failed: the key was typed wrong, not a corrupt file.
 class WrongRecoveryKeyException(cause: Throwable) :
@@ -96,9 +100,9 @@ class KeyringCrypto internal constructor(
     )
 
     /**
-     * An id for a recovery slot not made yet: the setup names its recovery key
-     * ([RecoveryKey.id]) before the keyring exists. Made again until [isFree] takes its
-     * key ID, so one phone's keys never share one.
+     * An id for a recovery or passkey slot not made yet: the setup names its recovery key,
+     * and a passkey its password manager entry, by [RecoveryKey.id] before the slot exists.
+     * Made again until [isFree] takes its key ID, so one phone's keys never share one.
      */
     fun freshSlotId(isFree: (keyId: String) -> Boolean): String {
         // ponytail: 100 tries, then the last is taken. Of 8.4 million IDs, 100 misses in
@@ -194,7 +198,9 @@ class KeyringCrypto internal constructor(
         prfSalt: String,
         now: Long,
         aaguid: String? = null,
-    ): KeyringSlot = wrapSlot(SLOT_TYPE_PASSKEY, mk, prfOutput, now).copy(
+        // From [freshSlotId] before the passkey was made: its [RecoveryKey.id] is in the passkey's name.
+        slotId: String = newSlotId(),
+    ): KeyringSlot = wrapSlot(SLOT_TYPE_PASSKEY, mk, prfOutput, now, slotId).copy(
         rpId = rpId,
         credentialId = credentialId,
         prfSalt = prfSalt,
@@ -273,10 +279,9 @@ class KeyringCrypto internal constructor(
         return mac.doFinal(SLOT_META_LABEL.toByteArray(Charsets.UTF_8))
     }
 
-    // AES-256-GCM under a 32-byte PRF or hmac-secret output, aad = the new slot id.
-    private fun wrapSlot(type: String, mk: ByteArray, secret: ByteArray, now: Long): KeyringSlot {
+    // AES-256-GCM under a 32-byte PRF or hmac-secret output, aad = the slot id.
+    private fun wrapSlot(type: String, mk: ByteArray, secret: ByteArray, now: Long, id: String = newSlotId()): KeyringSlot {
         require(secret.size == SLOT_SECRET_LENGTH_BYTES) { "Slot secret must be 32 bytes." }
-        val id = newSlotId()
         val nonce = ByteArray(GCM_NONCE_LENGTH_BYTES).also(newRandom()::nextBytes)
         val wrapped = gcm(Cipher.ENCRYPT_MODE, secret, nonce, id.toByteArray(Charsets.UTF_8), mk)
         val encoder = Base64.getEncoder()

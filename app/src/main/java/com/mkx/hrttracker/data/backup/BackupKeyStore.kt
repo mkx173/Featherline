@@ -121,8 +121,20 @@ class BackupKeyStore internal constructor(
         }
     }
 
-    /** Whether no key installed on this phone had [keyId] ([RecoveryKey.id]): a new key's must be. */
+    /**
+     * Whether no recovery key or passkey installed on this phone had [keyId]
+     * ([RecoveryKey.id]): a new one's must be. One list for both kinds.
+     */
     fun isKeyIdFree(keyId: String): Boolean = keyId.lowercase() !in usedKeyIds
+
+    // ponytail: a record that fails leaves the key in; only a later key's [isKeyIdFree] misses it.
+    // Recorded as a keyring is written: passkeys this phone held before IDs were recorded count
+    // once their keyring is written again.
+    private fun recordKeyIds(keyring: Keyring) {
+        for (id in keyring.slots.mapNotNull { it.keyId }) {
+            if (usedKeyIds.add(id.lowercase())) runCatching { usedKeyIdsFile.appendText("$id\n") }
+        }
+    }
 
     private val state = MutableStateFlow<BackupKeyState?>(null)
 
@@ -247,10 +259,7 @@ class BackupKeyStore internal constructor(
                     oldMk?.fill(0)
                 }
                 state.value = keyStateOf(keyring, mk)
-                // ponytail: a record that fails leaves the key in; only a later key's [isKeyIdFree] misses it.
-                keyring.recoveryKeyId?.let { id ->
-                    if (usedKeyIds.add(id.lowercase())) runCatching { usedKeyIdsFile.appendText("$id\n") }
-                }
+                recordKeyIds(keyring)
             }
         }
     }
@@ -269,6 +278,7 @@ class BackupKeyStore internal constructor(
                     require(keyringCrypto.mkCheckMatches(stored.mk, keyring)) { "The keyring does not belong to this master key." }
                     writeKeyringFile(keyringJson)
                     state.value = keyStateOf(keyring, stored.mk)
+                    recordKeyIds(keyring)
                 } finally {
                     stored.mk.fill(0)
                 }

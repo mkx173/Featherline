@@ -1375,7 +1375,7 @@ class BackupSettingsViewModelTest {
         assertTrue(setup.canUse(SetupChoice.PASSWORD_MANAGER) && setup.canUse(SetupChoice.PASSKEY))
         assertFalse(setup.canUse(SetupChoice.SECURITY_KEY))
         val mk = checkNotNull(viewModel.keySetupMasterKey).copyOf()
-        coEvery { passkeySlots.create(activity, any()) } returns createdPasskey()
+        coEvery { passkeySlots.create(activity, any(), any()) } returns createdPasskey()
         coEvery { passkeySlots.finish(activity, any(), any()) } coAnswers { passkeySlot(thirdArg<ByteArray>().copyOf()) }
 
         typeShownKey(viewModel)
@@ -1467,7 +1467,7 @@ class BackupSettingsViewModelTest {
             PasskeyCancelledException(IOException()) to null,
             IOException("other") to R.string.settings_backup_passkey_failed,
         ).forEach { (error, messageRes) ->
-            coEvery { passkeySlots.create(activity, any()) } throws error
+            coEvery { passkeySlots.create(activity, any(), any()) } throws error
             viewModel.chooseSetupPasskey(activity)
             advanceUntilIdle()
             choose()
@@ -1475,7 +1475,7 @@ class BackupSettingsViewModelTest {
             assertTrue(choose().canUse(SetupChoice.PASSKEY))
         }
         // No PRF: the row stays, dimmed, saying why in its place; a tap on it does nothing.
-        coEvery { passkeySlots.create(activity, any()) } throws PasskeyPrfUnsupportedException(SAMSUNG_AAGUID)
+        coEvery { passkeySlots.create(activity, any(), any()) } throws PasskeyPrfUnsupportedException(SAMSUNG_AAGUID)
         viewModel.chooseSetupPasskey(activity)
         advanceUntilIdle()
         assertEquals(R.string.settings_backup_passkey_no_prf, choose().unavailable[SetupChoice.PASSKEY])
@@ -1487,12 +1487,12 @@ class BackupSettingsViewModelTest {
         runCurrent()
         assertNull(choose().busyChoice)
         // Cancelled, failed, no PRF: the tap on the dimmed row asked nothing.
-        coVerify(exactly = 3) { passkeySlots.create(activity, any()) }
+        coVerify(exactly = 3) { passkeySlots.create(activity, any(), any()) }
         // Change password manager makes it usable again; no provider dims it with that reason.
         viewModel.onChangePasswordManager()
         runCurrent()
         assertTrue(choose().canUse(SetupChoice.PASSKEY))
-        coEvery { passkeySlots.create(activity, any()) } throws PasskeyProviderUnavailableException(IOException())
+        coEvery { passkeySlots.create(activity, any(), any()) } throws PasskeyProviderUnavailableException(IOException())
         viewModel.chooseSetupPasskey(activity)
         advanceUntilIdle()
         assertEquals(R.string.settings_backup_passkey_no_provider, choose().unavailable[SetupChoice.PASSKEY])
@@ -1824,7 +1824,7 @@ class BackupSettingsViewModelTest {
         startKeySetup(viewModel)
         val mk = checkNotNull(viewModel.keySetupMasterKey).copyOf()
         val created = createdPasskey(withPrf = false)
-        coEvery { passkeySlots.create(activity, any()) } returns created
+        coEvery { passkeySlots.create(activity, any(), any()) } returns created
         typeShownKey(viewModel)
         viewModel.confirmKeySetup()
         runCurrent()
@@ -1883,7 +1883,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         stubInstall()
         startKeySetup(viewModel)
-        coEvery { passkeySlots.create(activity, any()) } returns createdPasskey(withPrf = false)
+        coEvery { passkeySlots.create(activity, any(), any()) } returns createdPasskey(withPrf = false)
         coEvery { passkeySlots.finish(activity, any(), any()) } throws PasskeyPrfUnsupportedException(SAMSUNG_AAGUID)
         typeShownKey(viewModel)
         viewModel.confirmKeySetup()
@@ -2211,13 +2211,35 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun addPasskey_namesThePasskeyByASlotIdWhoseIdIsFreeOnThisPhone() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        coEvery { backupKeyStore.masterKey() } answers { fileMk.copyOf() }
+        coEvery { backupKeyStore.keyringJson() } returns fileKeyringJson
+        // The first ID made is taken here, by a recovery key or another passkey.
+        val asked = mutableListOf<String>()
+        every { backupKeyStore.isKeyIdFree(any()) } answers { asked += firstArg<String>(); asked.size > 1 }
+        val slotIds = mutableListOf<String>()
+        coEvery { passkeySlots.create(activity, capture(slotIds), any()) } returns createdPasskey()
+        coEvery { passkeySlots.finish(activity, any(), any()) } returns passkeySlot(fileMk)
+        stubReplaceKeyring()
+
+        viewModel.onAddPasskeyClick()
+        viewModel.confirmAddPasskey(activity)
+        advanceUntilIdle()
+
+        assertEquals(2, asked.size)
+        assertEquals(asked[1], RecoveryKey.id(slotIds.single()))
+    }
+
+    @Test
     fun addPasskey_anAddedPasskeyShowsItsSheetAtOnce_aCancelNeverDoes() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         coEvery { backupKeyStore.masterKey() } answers { fileMk.copyOf() }
         coEvery { backupKeyStore.keyringJson() } returns fileKeyringJson
         val added = passkeySlot(fileMk)
-        coEvery { passkeySlots.create(activity, any()) } returns createdPasskey()
+        coEvery { passkeySlots.create(activity, any(), any()) } returns createdPasskey()
         coEvery { passkeySlots.finish(activity, any(), any()) } returns added
         val written = stubReplaceKeyring()
 
@@ -2236,7 +2258,7 @@ class BackupSettingsViewModelTest {
         runCurrent()
         assertNull(viewModel.uiState.value.encryptionKey.addedSlot)
 
-        coEvery { passkeySlots.create(any(), any()) } throws PasskeyCancelledException(IOException())
+        coEvery { passkeySlots.create(any(), any(), any()) } throws PasskeyCancelledException(IOException())
         viewModel.onAddPasskeyClick()
         viewModel.confirmAddPasskey(activity)
         advanceUntilIdle()
@@ -3441,8 +3463,8 @@ class BackupSettingsViewModelTest {
         lateinit var addedWith: ByteArray
         val sharedSalts = mutableListOf<String?>()
         val added = passkeySlot(fileMk)
-        coEvery { passkeySlots.create(activity, any()) } coAnswers {
-            sharedSalts += secondArg<String?>()
+        coEvery { passkeySlots.create(activity, any(), any()) } coAnswers {
+            sharedSalts += thirdArg<String?>()
             createdPasskey()
         }
         coEvery { passkeySlots.finish(activity, any(), any()) } coAnswers {
@@ -3488,7 +3510,7 @@ class BackupSettingsViewModelTest {
             PasskeyCancelledException(IOException()) to null,
             IOException("other") to R.string.settings_backup_passkey_failed,
         ).forEach { (error, messageRes) ->
-            coEvery { passkeySlots.create(any(), any()) } throws error
+            coEvery { passkeySlots.create(any(), any(), any()) } throws error
             viewModel.onAddPasskeyClick()
             viewModel.confirmAddPasskey(activity)
             advanceUntilIdle()
@@ -3505,7 +3527,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         coEvery { backupKeyStore.masterKey() } answers { fileMk.copyOf() }
         coEvery { backupKeyStore.keyringJson() } returns fileKeyringJson
-        coEvery { passkeySlots.create(activity, any()) } returns createdPasskey(withPrf = false)
+        coEvery { passkeySlots.create(activity, any(), any()) } returns createdPasskey(withPrf = false)
         val added = passkeySlot(fileMk)
         coEvery { passkeySlots.finish(activity, any(), any()) } returns added
         val written = stubReplaceKeyring()
@@ -3550,7 +3572,7 @@ class BackupSettingsViewModelTest {
         stubReplaceKeyring()
 
         // Creation fails at once (enabled false, a known or remembered provider).
-        coEvery { passkeySlots.create(activity, any()) } throws PasskeyPrfUnsupportedException(SAMSUNG_AAGUID)
+        coEvery { passkeySlots.create(activity, any(), any()) } throws PasskeyPrfUnsupportedException(SAMSUNG_AAGUID)
         viewModel.onAddPasskeyClick()
         runCurrent()
         assertFalse(viewModel.uiState.value.encryptionKey.isPasskeyProviderFailed)
@@ -3570,7 +3592,7 @@ class BackupSettingsViewModelTest {
         assertTrue(viewModel.uiState.value.encryptionKey.isAddPasskeyNoticeShown)
 
         // An added passkey forgets it.
-        coEvery { passkeySlots.create(activity, any()) } returns createdPasskey()
+        coEvery { passkeySlots.create(activity, any(), any()) } returns createdPasskey()
         coEvery { passkeySlots.finish(activity, any(), any()) } returns passkeySlot(fileMk)
         viewModel.confirmAddPasskey(activity)
         advanceUntilIdle()
@@ -3584,7 +3606,7 @@ class BackupSettingsViewModelTest {
         runCurrent()
 
         // No PRF at the second sheet either: the sheet closes saying so, and it's remembered.
-        coEvery { passkeySlots.create(activity, any()) } returns createdPasskey(withPrf = false)
+        coEvery { passkeySlots.create(activity, any(), any()) } returns createdPasskey(withPrf = false)
         coEvery { passkeySlots.finish(activity, any(), any()) } throws PasskeyPrfUnsupportedException(SAMSUNG_AAGUID)
         viewModel.onAddPasskeyClick()
         runCurrent()
@@ -4332,6 +4354,7 @@ class BackupSettingsViewModelTest {
     // A passkey as Google Password Manager makes it: with its PRF result. Without
     // one (Samsung Pass), Add stops on "One more step".
     private fun createdPasskey(withPrf: Boolean = true) = CreatedPasskey(
+        slotId = "00000000-0000-4000-8000-000000000001",
         credentialId = "Y3JlZA",
         prfSalt = ByteArray(32),
         aaguid = SAMSUNG_AAGUID,

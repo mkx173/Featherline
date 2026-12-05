@@ -774,7 +774,9 @@ class BackupSettingsViewModel @Inject constructor(
         val mk = heldMk.copyOf()
         viewModelScope.launch {
             val slot = try {
-                val created = passkeySlots.create(activity)
+                // Not the ID the setup's recovery key will have either: that one isn't recorded until the install.
+                val slotId = keyringCrypto.freshSlotId { backupKeyStore.isKeyIdFree(it) && it != RecoveryKey.id(setup.recoverySlotId) }
+                val created = passkeySlots.create(activity, slotId)
                 if (created.prfOutput == null) {
                     pendingPasskey = created
                     encryptionKey.update { it.copy(passkeyVerify = PasskeyVerifyUiState(isSetup = true)) }
@@ -1496,6 +1498,7 @@ class BackupSettingsViewModel @Inject constructor(
             // all of them in one sheet.
             val passkey = created ?: passkeySlots.create(
                 activity,
+                slotId = keyringCrypto.freshSlotId(backupKeyStore::isKeyIdFree),
                 sharedPrfSalt = keyring.slots.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }?.prfSalt,
             )
             if (passkey.prfOutput == null && created == null) {

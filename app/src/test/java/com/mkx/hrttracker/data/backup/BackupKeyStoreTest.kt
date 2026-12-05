@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.security.SecureRandom
 
 class BackupKeyStoreTest {
     @get:Rule
@@ -75,6 +76,29 @@ class BackupKeyStoreTest {
         // A new process reads it back.
         assertFalse(newStore().isKeyIdFree(keyId))
         assertTrue(newStore().isKeyIdFree("Maple-7ad"))
+    }
+
+    @Test
+    fun recovery_keys_and_passkeys_share_one_list_of_used_ids() = runTest {
+        val store = newStore()
+        store.install(mk, RECOVERY_KEY, keyringJson)
+        val recoverySlotId = keyringCrypto.decode(keyringJson).slots.single().id
+        val passkey = keyringCrypto.wrapPasskeySlot(
+            mk, ByteArray(32) { 2 }, "example.com", "Y3JlZA", "c2FsdA==", now = 7L, slotId = "passkey-slot",
+        )
+        val securityKey = keyringCrypto.wrapSecurityKeySlot(mk, ByteArray(32) { 3 }, "example.com", "a2V5", "c2FsdA==", now = 8L)
+        assertTrue(store.isKeyIdFree(RecoveryKey.id("passkey-slot")))
+
+        store.replaceKeyring(keyringCrypto.addSlot(keyringCrypto.addSlot(keyringJson, passkey), securityKey))
+
+        assertFalse(newStore().isKeyIdFree(RecoveryKey.id("passkey-slot")))
+        // A security key has no ID, so its slot's takes nothing.
+        assertNull(securityKey.keyId)
+        assertTrue(newStore().isKeyIdFree(RecoveryKey.id(securityKey.id)))
+        // A new recovery key or passkey skips both the recovery key's ID and the passkey's.
+        val slotIds = listOf(recoverySlotId, "passkey-slot", "free-slot").iterator()
+        val crypto = KeyringCrypto(BackupCrypto(TestBackupArgon2KeyDeriver()), ::SecureRandom, slotIds::next)
+        assertEquals("free-slot", crypto.freshSlotId(newStore()::isKeyIdFree))
     }
 
     @Test
