@@ -289,8 +289,8 @@ internal fun BackupKeyFlow(
     onSaveNewKey: () -> Unit = {},
     // Choose's Change password manager, under a passkey row no PRF disabled.
     onChangePasswordManager: () -> Unit = {},
-    // Replace's intro, under its points: what happens to automatic backups, while they're on.
-    replaceNote: String? = null,
+    // Replace's intro adds "Old automatic backups are deleted" while they're on.
+    isAutoBackupOn: Boolean = false,
     // Confirm's Paste found no key on the clipboard.
     onConfirmPasteEmpty: () -> Unit = {},
     // The window is on screen: a window it replaces (the Recovery key page's) can close.
@@ -419,11 +419,10 @@ internal fun BackupKeyFlow(
                             if (shown.setup.isReplace) R.string.settings_backup_replace_key else R.string.settings_backup_intro_title
                         ),
                         points = if (shown.setup.isReplace) {
-                            ReplaceIntroPoints
+                            ReplaceIntroPoints.filter { isAutoBackupOn || it !== ReplaceIntroAutoPoint }
                         } else {
                             FirstBackupIntroPoints.take(if (shown.setup.canUse(SetupChoice.PASSKEY)) 4 else 3)
                         },
-                        note = replaceNote.takeIf { shown.setup.isReplace },
                         onContinue = onIntroContinue,
                         modifier = pageModifier,
                     )
@@ -511,19 +510,23 @@ internal fun BackupKeyFlow(
     }
 }
 
-/** An intro point: icon, bold line, grey line under it. */
-private class BackupIntroPoint(@DrawableRes val icon: Int, @StringRes val title: Int, @StringRes val detail: Int)
+/** An intro point: icon and bold line, a grey line under it only where it warns of something. */
+private class BackupIntroPoint(@DrawableRes val icon: Int, @StringRes val title: Int, @StringRes val detail: Int? = null)
 
 // The last one, the passkey, only where a passkey can be offered.
 private val FirstBackupIntroPoints = listOf(
-    BackupIntroPoint(R.drawable.ic_key, R.string.settings_backup_intro_key_title, R.string.settings_backup_intro_key_detail),
-    BackupIntroPoint(R.drawable.ic_visibility_off, R.string.settings_backup_intro_private_title, R.string.settings_backup_intro_private_detail),
-    BackupIntroPoint(R.drawable.ic_lock, R.string.settings_backup_intro_reset_title, R.string.settings_backup_intro_reset_detail),
-    BackupIntroPoint(R.drawable.ic_fingerprint, R.string.settings_backup_intro_passkey_title, R.string.settings_backup_intro_passkey_detail),
+    BackupIntroPoint(R.drawable.ic_key, R.string.settings_backup_intro_key_title),
+    BackupIntroPoint(R.drawable.ic_visibility_off, R.string.settings_backup_intro_private_title),
+    BackupIntroPoint(R.drawable.ic_lock, R.string.settings_backup_intro_reset_title),
+    BackupIntroPoint(R.drawable.ic_fingerprint, R.string.settings_backup_intro_passkey_title),
 )
 
+// Only while automatic backup is on.
+private val ReplaceIntroAutoPoint = BackupIntroPoint(R.drawable.ic_delete_history, R.string.settings_backup_replace_intro_auto_title)
+
 private val ReplaceIntroPoints = listOf(
-    BackupIntroPoint(R.drawable.ic_key, R.string.settings_backup_replace_intro_key_title, R.string.settings_backup_replace_intro_key_detail),
+    BackupIntroPoint(R.drawable.ic_key, R.string.settings_backup_replace_intro_key_title),
+    ReplaceIntroAutoPoint,
     BackupIntroPoint(R.drawable.ic_history, R.string.settings_backup_replace_intro_old_title, R.string.settings_backup_replace_intro_old_detail),
 )
 
@@ -534,7 +537,6 @@ private fun BackupIntroBody(
     points: List<BackupIntroPoint>,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
-    note: String? = null,
 ) {
     BackupPageBody(
         modifier = modifier,
@@ -555,6 +557,7 @@ private fun BackupIntroBody(
                 Row(
                     modifier = Modifier.semantics(mergeDescendants = true) {},
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
@@ -570,26 +573,21 @@ private fun BackupIntroBody(
                             modifier = Modifier.size(22.dp),
                         )
                     }
-                    Column(modifier = Modifier.padding(top = 1.dp)) {
+                    Column {
                         Text(
                             text = stringResource(point.title),
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Text(
-                            text = stringResource(point.detail),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        point.detail?.let {
+                            Text(
+                                text = stringResource(it),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-            }
-            note?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }
@@ -694,8 +692,8 @@ private fun BackupKeyConfirmBody(
 
 /**
  * The setup's last choice: how the backups open besides the recovery key.
- * A row this phone can't use ([BackupKeySetupUiState.unavailable]) is dimmed,
- * with why in place of its detail. A row's tap starts it; while its system
+ * The rows are their names; one this phone can't use ([BackupKeySetupUiState.unavailable])
+ * is dimmed, with why as its line. A row's tap starts it; while its system
  * sheet runs the others wait. Not now ([onNotNow] asks first)
  * installs the key with the recovery key only. Why the last one failed is the snackbar's.
  */
@@ -723,10 +721,7 @@ private fun BackupChooseBody(
             )
         },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            BackupPageTitle(stringResource(R.string.settings_backup_choose_title))
-            HrtSheetLine(stringResource(R.string.settings_backup_choose_message))
-        }
+        BackupPageTitle(stringResource(R.string.settings_backup_choose_title))
         HrtSection(title = null, topPadding = false) {
             state.choices.forEach { choice ->
                 item {
@@ -741,13 +736,8 @@ private fun BackupChooseBody(
                                 SetupChoice.SECURITY_KEY -> R.string.settings_backup_security_key
                             }
                         ),
-                        supportingText = stringResource(
-                            unavailableRes ?: when (choice) {
-                                SetupChoice.PASSWORD_MANAGER -> R.string.settings_backup_choose_password_manager_detail
-                                SetupChoice.PASSKEY -> R.string.settings_backup_choose_passkey_detail
-                                SetupChoice.SECURITY_KEY -> R.string.settings_backup_choose_security_key_detail
-                            }
-                        ),
+                        // Its name only; a row this phone can't use says why.
+                        supportingText = unavailableRes?.let { stringResource(it) },
                         // Only a row this phone can't use looks disabled; while one is at
                         // work the others keep their look and their taps do nothing.
                         enabled = unavailableRes == null,
@@ -776,6 +766,7 @@ private fun BackupChooseBody(
                 }
             }
         }
+        HrtSheetLine(stringResource(R.string.settings_backup_choose_message))
         // A password manager without PRF dimmed the passkey row: switching it makes the row usable again.
         if (state.unavailable[SetupChoice.PASSKEY] == R.string.settings_backup_passkey_no_prf) {
             ChangePasswordManagerChip(blocked = isBusy, onOpened = onChangePasswordManager)
@@ -1310,7 +1301,7 @@ internal fun BackupRecoveryKeyPage(
                         title = stringResource(R.string.settings_backup_replace_key),
                         supportingText = stringResource(R.string.settings_backup_replace_key_detail),
                         onClick = replace,
-                        leadingContent = { SettingsLeadingIconSlot(icon = ImageVector.vectorResource(R.drawable.ic_autorenew)) },
+                        leadingContent = { SettingsLeadingIconSlot(icon = ImageVector.vectorResource(R.drawable.ic_lock_reset)) },
                         trailingContent = { SettingsChevronTrailingIcon() },
                     )
                 }

@@ -754,9 +754,6 @@
     <string name="settings_backup_choose_not_now_confirm">Use only the key</string>
     <string name="settings_backup_choose_title">Choose how to unlock</string>
     <string name="settings_backup_choose_message">You can add more later.</string>
-    <string name="settings_backup_choose_password_manager_detail">Saves your recovery key there</string>
-    <string name="settings_backup_choose_passkey_detail">Unlock with your fingerprint or screen lock</string>
-    <string name="settings_backup_choose_security_key_detail">A USB or NFC key, with its PIN</string>
     <string name="settings_backup_setup_done_title">Backups are set up</string>
     <string name="settings_backup_setup_done_kept">Kept by you</string>
     <string name="settings_backup_setup_failed">Unable to set up encrypted backups</string>
@@ -863,7 +860,7 @@
     <string name="settings_backup_files_delete_fab">Delete selected backups</string>
     <string name="settings_backup_files_delete_message">You can’t undo this.</string>
     <string name="settings_backup_files_delete_failed">Unable to delete the backup</string>
-    <string name="settings_backup_replace_auto_note">This device’s automatic backups made with the old key are deleted after the next one</string>
+    <string name="settings_backup_replace_intro_auto_title">Old automatic backups are deleted</string>
     <string name="settings_backup_files_model_id" translatable="false">%1$s (%2$s)</string>
     <plurals name="settings_backup_auto_count">
         <item quantity="one">%1$d backup</item>
@@ -875,15 +872,10 @@
     </plurals>
     <string name="settings_backup_intro_title">Encrypted backups</string>
     <string name="settings_backup_intro_key_title">A recovery key opens them</string>
-    <string name="settings_backup_intro_key_detail">On a new device, or if this one is lost</string>
     <string name="settings_backup_intro_private_title">Keep it private</string>
-    <string name="settings_backup_intro_private_detail">Anyone with the key and a backup can read it</string>
     <string name="settings_backup_intro_reset_title">No one can reset it</string>
-    <string name="settings_backup_intro_reset_detail">Save it in a password manager or write it down</string>
     <string name="settings_backup_intro_passkey_title">A passkey can open them too</string>
-    <string name="settings_backup_intro_passkey_detail">So can anyone who signs in to your password manager</string>
     <string name="settings_backup_replace_intro_key_title">You get a new recovery key</string>
-    <string name="settings_backup_replace_intro_key_detail">It opens the backups you make from now on</string>
     <string name="settings_backup_replace_intro_old_title">Older backups still need the old key</string>
     <string name="settings_backup_replace_intro_old_detail">Keep it to open them, or delete them if it leaked</string>
     <string name="settings_backup_new_key_old">Old key</string>

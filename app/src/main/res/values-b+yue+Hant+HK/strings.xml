@@ -728,9 +728,6 @@
     <string name="settings_backup_choose_not_now_confirm">淨係用復原密鑰</string>
     <string name="settings_backup_choose_title">揀解鎖方式</string>
     <string name="settings_backup_choose_message">之後仲可以新增更多</string>
-    <string name="settings_backup_choose_password_manager_detail">將復原密鑰儲存喺入面</string>
-    <string name="settings_backup_choose_passkey_detail">用指紋或者螢幕鎖解鎖</string>
-    <string name="settings_backup_choose_security_key_detail">USB 或 NFC 密鑰，加埋 PIN 使用</string>
     <string name="settings_backup_setup_done_title">備份已經設定好</string>
     <string name="settings_backup_setup_done_kept">由你自己保管</string>
     <string name="settings_backup_setup_failed">未能設定加密備份</string>
@@ -836,7 +833,7 @@
     <string name="settings_backup_files_delete_fab">刪除所選備份</string>
     <string name="settings_backup_files_delete_message">呢個操作冇得撤銷</string>
     <string name="settings_backup_files_delete_failed">未能刪除備份</string>
-    <string name="settings_backup_replace_auto_note">呢部裝置用舊密鑰整嘅自動備份會喺下次自動備份之後刪除</string>
+    <string name="settings_backup_replace_intro_auto_title">舊嘅自動備份會被刪除</string>
     <plurals name="settings_backup_auto_count">
         <item quantity="other">%1$d 個備份</item>
     </plurals>
@@ -845,15 +842,10 @@
     </plurals>
     <string name="settings_backup_intro_title">加密備份</string>
     <string name="settings_backup_intro_key_title">復原密鑰可以開啟備份</string>
-    <string name="settings_backup_intro_key_detail">喺新裝置，或者呢部裝置唔見咗嗰陣</string>
     <string name="settings_backup_intro_private_title">唔好洩漏</string>
-    <string name="settings_backup_intro_private_detail">任何人有密鑰同備份，都可以睇到入面嘅內容</string>
     <string name="settings_backup_intro_reset_title">冇人可以重設佢</string>
-    <string name="settings_backup_intro_reset_detail">將佢儲存到密碼管理工具，或者抄低</string>
     <string name="settings_backup_intro_passkey_title">通行密鑰都可以開啟備份</string>
-    <string name="settings_backup_intro_passkey_detail">登入你密碼管理工具嘅人都可以</string>
     <string name="settings_backup_replace_intro_key_title">你會攞到新嘅復原密鑰</string>
-    <string name="settings_backup_replace_intro_key_detail">用嚟開啟你之後建立嘅備份</string>
     <string name="settings_backup_replace_intro_old_title">之前嘅備份仍然要用舊密鑰</string>
     <string name="settings_backup_replace_intro_old_detail">留住舊密鑰先開到佢哋，如果舊密鑰已經洩漏，請刪除嗰啲備份</string>
     <string name="settings_backup_new_key_old">舊密鑰</string>

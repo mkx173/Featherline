@@ -593,7 +593,7 @@ fun BackupSettingsScreen(
         onConfirmLeave = viewModel::confirmLeaveNewKeyActive,
         onSaveNewKey = { activity?.let { viewModel.saveNewKeyToPasswordManager(it) } },
         onChangePasswordManager = viewModel::onChangePasswordManager,
-        replaceNote = stringResource(R.string.settings_backup_replace_auto_note).takeIf { autoBackup.isOn },
+        isAutoBackupOn = autoBackup.isOn,
         onDismissLeave = viewModel::dismissLeaveNewKeyActive,
         overlay = { if (encryptionKey.newKeyActive != null || keySetup?.isChoosing == true) securityKeySheet() },
     )
