@@ -3016,7 +3016,9 @@ private fun SecurityKeyStatusBlock(status: SecurityKeyStatus?) {
         SecurityKeyStatus.DONE -> R.string.settings_backup_key_done to null
         SecurityKeyStatus.TOUCH -> R.string.settings_backup_security_key_touch to null
         SecurityKeyStatus.TOUCH_AGAIN -> R.string.settings_backup_security_key_touch_again to null
-        SecurityKeyStatus.KEEP_HOLDING -> R.string.settings_backup_security_key_keep_holding to null
+        // The hold instruction stays under it: only the line says the key was found.
+        SecurityKeyStatus.KEEP_HOLDING -> R.string.settings_backup_security_key_keep_holding to
+            R.string.settings_backup_security_key_prompt_message
         SecurityKeyStatus.NFC_OFF -> R.string.settings_backup_security_key_nfc_off to
             R.string.settings_backup_security_key_nfc_off_message
         else -> R.string.settings_backup_security_key_waiting to R.string.settings_backup_security_key_prompt_message
