@@ -189,6 +189,12 @@ room {
     schemaDirectory("$projectDir/schemas")
 }
 
+// ponytail: the whole unit suite (Robolectric) outgrew the default 512 MB test heap; raise it
+// again, or fork every N classes (forkEvery), if it runs out once more.
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "2g"
+}
+
 
 androidComponents {
     onVariants(selector().all()) { variant ->
