@@ -842,8 +842,8 @@
     </plurals>
     <string name="settings_backup_intro_title">加密备份</string>
     <string name="settings_backup_intro_key_title">恢复密钥可以打开你的备份</string>
-    <string name="settings_backup_intro_private_title">请勿泄露，如已泄露请更换</string>
-    <string name="settings_backup_intro_lost_title">丢了？可在此设备上更换，没有人能帮你找回</string>
+    <string name="settings_backup_intro_replace_title">你可以随时更换密钥</string>
+    <string name="settings_backup_intro_lost_title">如果密钥丢失，备份将无法被恢复</string>
     <string name="settings_backup_replace_intro_key_title">你会获得新的恢复密钥</string>
     <string name="settings_backup_replace_intro_old_title">之前的备份仍需旧密钥</string>
     <string name="settings_backup_replace_intro_old_detail">留着旧密钥才能打开它们，如果旧密钥已泄露，请删除这些备份</string>
