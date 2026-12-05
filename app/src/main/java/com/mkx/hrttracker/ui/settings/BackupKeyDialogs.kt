@@ -73,6 +73,7 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -180,6 +181,8 @@ import com.mkx.hrttracker.data.backup.RecoveryKey
 import com.mkx.hrttracker.data.backup.SecurityKeyStatus
 import com.mkx.hrttracker.ui.components.BackupPasswordValidationError
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
+import com.mkx.hrttracker.ui.components.HrtSnackbar
+import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.hazeSourceArea
 import com.mkx.hrttracker.ui.components.rememberChromeHazeState
@@ -1713,7 +1716,10 @@ private fun BackupPageFrame(
     }
 }
 
-/** A page's scrolling [content], then its buttons ([bottomBar]) at the bottom. */
+/**
+ * A page's scrolling [content], then its buttons ([bottomBar]) at the bottom. The window hides
+ * the app's snackbar, so it shows here too, just above the buttons.
+ */
 @Composable
 private fun BackupPageBody(
     modifier: Modifier,
@@ -1721,14 +1727,19 @@ private fun BackupPageBody(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier = modifier) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = dimensionResource(R.dimen.padding_large)),
-            verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
-            content = content,
-        )
+        Box(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = dimensionResource(R.dimen.padding_large)),
+                verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
+                content = content,
+            )
+            LocalAppSnackbarHostState.current?.let { hostState ->
+                SnackbarHost(hostState = hostState, modifier = Modifier.align(Alignment.BottomCenter)) { HrtSnackbar(it) }
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()

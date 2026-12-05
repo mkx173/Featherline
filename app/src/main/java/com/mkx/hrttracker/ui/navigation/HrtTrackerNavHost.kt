@@ -112,6 +112,7 @@ import com.mkx.hrttracker.ui.catalog.nudge.StockTrackingNudgeViewModel
 import com.mkx.hrttracker.ui.catalog.stock.AdjustStockSheet
 import com.mkx.hrttracker.ui.components.HrtSnackbar
 import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
+import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
 import com.mkx.hrttracker.ui.components.LocalAppContentStartInset
 import com.mkx.hrttracker.ui.components.LocalTopAppBarBackdrop
 import com.mkx.hrttracker.ui.components.TopAppBarBackdrop
@@ -1548,26 +1549,29 @@ fun HrtTrackerNavHost(
                         runCatching { navController.getBackStackEntry(Screen.Main.route) }
                             .getOrNull() ?: backStackEntry
                     }
+                    // Its key pages are windows over the snackbar: they draw it over themselves.
                     RoutedTopChromeHazeProvider(navController, backStackEntry) {
-                        BackupSettingsScreen(
-                            modifier = modifier,
-                            // The arrow waits as system Back does while the page holds the lock.
-                            onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
-                            onPasskeysClick = {
-                                navController.navigate(
-                                    Screen.SettingsBackupKeys.createRoute(Screen.Settings.route)
-                                )
-                            },
-                            onBackupsClick = {
-                                navController.navigate(
-                                    Screen.SettingsBackupFiles.createRoute(Screen.Settings.route)
-                                )
-                            },
-                            onErrorMessage = showErrorMessage,
-                            onDoneMessage = showDoneMessage,
-                            onInfoMessage = showInfoMessage,
-                            viewModel = hiltViewModel(settingsEntry),
-                        )
+                        CompositionLocalProvider(LocalAppSnackbarHostState provides snackbarHostState) {
+                            BackupSettingsScreen(
+                                modifier = modifier,
+                                // The arrow waits as system Back does while the page holds the lock.
+                                onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
+                                onPasskeysClick = {
+                                    navController.navigate(
+                                        Screen.SettingsBackupKeys.createRoute(Screen.Settings.route)
+                                    )
+                                },
+                                onBackupsClick = {
+                                    navController.navigate(
+                                        Screen.SettingsBackupFiles.createRoute(Screen.Settings.route)
+                                    )
+                                },
+                                onErrorMessage = showErrorMessage,
+                                onDoneMessage = showDoneMessage,
+                                onInfoMessage = showInfoMessage,
+                                viewModel = hiltViewModel(settingsEntry),
+                            )
+                        }
                     }
                 }
                 composable(
@@ -1586,13 +1590,16 @@ fun HrtTrackerNavHost(
                             .getOrNull() ?: backStackEntry
                     }
                     RoutedTopChromeHazeProvider(navController, backStackEntry) {
-                        BackupFilesScreen(
-                            modifier = modifier,
-                            onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
-                            onErrorMessage = showErrorMessage,
-                            onDoneMessage = showDoneMessage,
-                            viewModel = hiltViewModel(settingsEntry),
-                        )
+                        // Unlock, opened here, draws the snackbar over itself, as on the Backup page.
+                        CompositionLocalProvider(LocalAppSnackbarHostState provides snackbarHostState) {
+                            BackupFilesScreen(
+                                modifier = modifier,
+                                onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
+                                onErrorMessage = showErrorMessage,
+                                onDoneMessage = showDoneMessage,
+                                viewModel = hiltViewModel(settingsEntry),
+                            )
+                        }
                     }
                 }
                 composable(
