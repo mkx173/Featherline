@@ -255,8 +255,8 @@ class SecurityKeySlots @Inject constructor(
             // Proves it's the same key before the new MK goes under it. The
             // old MK also opens the slot's meta, which moves to the new one.
             val oldMk = unwrap(slot, hmacOutput)
-            val aaguid = try {
-                keyringCrypto.slotAaguid(slot, oldMk)
+            val meta = try {
+                keyringCrypto.slotMeta(slot, oldMk)
             } finally {
                 oldMk.fill(0)
             }
@@ -267,7 +267,8 @@ class SecurityKeySlots @Inject constructor(
                 credentialId = credentialId,
                 hmacSalt = hmacSalt,
                 now = System.currentTimeMillis(),
-                aaguid = aaguid,
+                aaguid = meta?.aaguid,
+                name = meta?.name,
             )
         }
     }

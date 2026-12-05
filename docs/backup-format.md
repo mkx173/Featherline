@@ -187,12 +187,17 @@ one way of unlocking it. The phone keeps its copy in
   with the UTF-8 bytes of `recoveryKeyWrapped` as AAD, so a phone that
   unlocked with a passkey or security key can still show it.
 - `meta`, on passkey and security-key slots, is the JSON
-  `{"aaguid": "<uuid>"}` (the authenticator's model id) under
-  AES-256-GCM, keyed by `HMAC-SHA256(MK, "featherline-slot-meta-v1")`
-  with the slot id's UTF-8 bytes as AAD. The app names the password
-  manager or key from it; the header, readable without a key, names
-  none. Absent in older slots and where the AAGUID is unknown or all
-  zeros.
+  `{"aaguid": "<uuid>", "name": "<text>"}` under AES-256-GCM, keyed by
+  `HMAC-SHA256(MK, "featherline-slot-meta-v1")` with the slot id's
+  UTF-8 bytes as AAD. `aaguid` is the authenticator's model id, from
+  which the app names the password manager or key; `name`, on a
+  security key only, is the name the user gave it, absent where it goes
+  by its model's name or "Security key". Either may be absent; the
+  header, readable without a key, names neither. A reader skips members
+  it doesn't know, so a build from before `name` still reads the AAGUID,
+  and a rename keeps every other member of the meta. `meta` is absent in
+  older slots and where there is neither (an unknown or all-zero AAGUID
+  and no name).
 - The recovery key's ID is a word, a hyphen and three hex digits, such
   as `Maple-7ad`, made from its `recovery` slot's `id`: of
   `h = SHA-256(the id's UTF-8 bytes)`, the word is the line of BIP39's

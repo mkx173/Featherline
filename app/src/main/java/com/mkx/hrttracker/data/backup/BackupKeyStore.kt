@@ -33,7 +33,7 @@ sealed interface BackupKeyState {
     data object Lost : BackupKeyState
 
     // Null only if the keyring has no recovery slot, which this build never writes.
-    // Slots carry their AAGUID, opened from their meta with MK.
+    // Slots carry their AAGUID and a security key its name, opened from their meta with MK.
     data class Key(
         val recoveryCreatedAt: Long?,
         // [RecoveryKey.id]: names the key on its page and in its password manager entry.
@@ -376,8 +376,8 @@ class BackupKeyStore internal constructor(
     private fun keyStateOf(keyring: Keyring, mk: ByteArray) = BackupKeyState.Key(
         recoveryCreatedAt = keyring.slots.firstOrNull { it.type == RECOVERY_SLOT_TYPE }?.createdAt,
         recoveryKeyId = keyring.recoveryKeyId,
-        passkeySlots = keyringCrypto.withAaguids(keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }, mk),
-        securityKeySlots = keyringCrypto.withAaguids(keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }, mk),
+        passkeySlots = keyringCrypto.withOpenedMeta(keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }, mk),
+        securityKeySlots = keyringCrypto.withOpenedMeta(keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }, mk),
     )
 
     private class Stored(val mk: ByteArray, val keyringJson: String, val keyring: Keyring)

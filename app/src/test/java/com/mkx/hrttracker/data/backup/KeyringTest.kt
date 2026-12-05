@@ -377,7 +377,7 @@ class KeyringTest {
         val decoded = keyringCrypto.decode(json).slots.single { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }
         assertNull(decoded.aaguid)
         assertEquals(GPM, keyringCrypto.slotAaguid(decoded, mk))
-        assertEquals(GPM, keyringCrypto.withAaguids(listOf(decoded), mk).single().aaguid)
+        assertEquals(GPM, keyringCrypto.withOpenedMeta(listOf(decoded), mk).single().aaguid)
         // Another MK, or the meta moved to another slot, opens nothing.
         assertNull(keyringCrypto.slotAaguid(decoded, ByteArray(32) { 1 }))
         assertNull(keyringCrypto.slotAaguid(decoded.copy(id = "other"), mk))
@@ -395,7 +395,7 @@ class KeyringTest {
         val keyring = keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 0L)
         // A keyring from before meta: the slot simply has no name.
         val decoded = keyringCrypto.decode(keyringCrypto.encode(keyring.copy(slots = keyring.slots + none)))
-        assertNull(keyringCrypto.withAaguids(decoded.slots, mk).last().aaguid)
+        assertNull(keyringCrypto.withOpenedMeta(decoded.slots, mk).last().aaguid)
         assertArrayEquals(mk, keyringCrypto.unwrapSecurityKeySlot(decoded.slots.last(), hmacOutput))
     }
 
@@ -414,6 +414,46 @@ class KeyringTest {
         )
         assertEquals(SAMSUNG, keyringCrypto.slotAaguid(rewrapped, newMk))
         assertEquals("Samsung Pass", AuthenticatorNames.of(rewrapped.aaguid))
+    }
+
+    @Test
+    fun a_security_keys_name_is_sealed_in_meta_and_an_old_meta_reads_without_one() {
+        val named = keyringCrypto.wrapSecurityKeySlot(
+            mk, hmacOutput, "featherline-backup", "a2V5", "c2FsdA==", now = 6L, aaguid = GPM, name = "Desk key",
+        )
+        val keyring = keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 0L)
+        val json = keyringCrypto.encode(keyring.copy(slots = keyring.slots + named))
+
+        assertFalse(json.contains("Desk key") || json.contains("name"))
+        val opened = keyringCrypto.withOpenedMeta(keyringCrypto.decode(json).slots, mk).last()
+        assertEquals(GPM, opened.aaguid)
+        assertEquals("Desk key", opened.name)
+
+        // A meta from before names: its AAGUID, no name.
+        val old = keyringCrypto.wrapSecurityKeySlot(mk, hmacOutput, "featherline-backup", "a2V5", "c2FsdA==", now = 6L, aaguid = GPM)
+        assertEquals(KeyringSlotMeta(aaguid = GPM), keyringCrypto.slotMeta(old, mk))
+    }
+
+    @Test
+    fun rename_rewrites_that_slots_meta_only() {
+        val keyring = keyringCrypto.newKeyring(mk, RECOVERY_KEY, now = 0L)
+        val first = keyringCrypto.wrapSecurityKeySlot(mk, hmacOutput, "featherline-backup", "a2V5", "c2FsdA==", now = 6L, aaguid = GPM)
+        val second = keyringCrypto.wrapSecurityKeySlot(mk, hmacOutput, "featherline-backup", "a2V5", "c2FsdA==", now = 7L)
+        val json = keyringCrypto.encode(keyring.copy(slots = keyring.slots + first + second))
+
+        val renamed = keyringCrypto.renameSlot(json, first.id, mk, "Desk key")
+        val slots = keyringCrypto.decode(renamed).slots
+        assertEquals(keyring.slots.single(), slots[0])
+        assertEquals(second, slots[2])
+        assertEquals(first.copy(meta = null, aaguid = null), slots[1].copy(meta = null))
+        assertEquals(KeyringSlotMeta(GPM, "Desk key"), keyringCrypto.slotMeta(slots[1], mk))
+        assertArrayEquals(mk, keyringCrypto.unwrapSecurityKeySlot(slots[1], hmacOutput))
+
+        // A slot without meta gets one; null takes the name out again.
+        val both = keyringCrypto.renameSlot(renamed, second.id, mk, "Spare")
+        assertEquals("Spare", keyringCrypto.slotMeta(keyringCrypto.decode(both).slots[2], mk)?.name)
+        val cleared = keyringCrypto.renameSlot(both, first.id, mk, null)
+        assertEquals(KeyringSlotMeta(GPM), keyringCrypto.slotMeta(keyringCrypto.decode(cleared).slots[1], mk))
     }
 
     private val prfOutput = ByteArray(32) { index -> (index * 3).toByte() }
