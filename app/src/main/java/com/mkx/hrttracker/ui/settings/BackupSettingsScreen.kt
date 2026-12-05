@@ -55,6 +55,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -86,7 +87,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -103,6 +103,8 @@ import com.mkx.hrttracker.data.backup.BackupExportService
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
 import com.mkx.hrttracker.data.importer.ImportFailure
+import com.mkx.hrttracker.data.importer.ImportSource
+import com.mkx.hrttracker.data.importer.WrongImportSourceException
 import com.mkx.hrttracker.data.importer.importFailureOf
 import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
@@ -420,17 +422,23 @@ fun BackupSettingsScreen(
         }
         viewModel.openRestoreFile(fileUri)
     }
+    // Import external data: the source is picked first, and kept across the file picker.
+    var showImportSource by rememberSaveable { mutableStateOf(false) }
+    var importSource by rememberSaveable { mutableStateOf<ImportSource?>(null) }
     val externalImportFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { fileUri ->
+        val source = importSource
+        importSource = null
         if (
             fileUri == null ||
+            source == null ||
             isBackupActionBlocked ||
             uiState.isExternalImportInProgress
         ) {
             return@rememberLauncherForActivityResult
         }
-        viewModel.openExternalImportFile(fileUri)
+        viewModel.openExternalImportFile(fileUri, source)
     }
 
     BackupSettingsScreenContent(
@@ -497,16 +505,26 @@ fun BackupSettingsScreen(
         },
         onExportJsonClick = { if (!isBackupActionBlocked) viewModel.onExportJsonClick() },
         onImportExternalTrackerClick = {
-            if (!isBackupActionBlocked && !uiState.isExternalImportInProgress) {
-                try {
-                    externalImportFileLauncher.launch(EXTERNAL_IMPORT_MIME_TYPES)
-                } catch (_: Exception) {
-                    onErrorMessage(externalImportFailedMessage)
-                }
-            }
+            if (!isBackupActionBlocked && !uiState.isExternalImportInProgress) showImportSource = true
         },
         modifier = modifier,
     )
+
+    if (showImportSource) {
+        ImportSourceSheet(
+            onPick = { source ->
+                showImportSource = false
+                importSource = source
+                try {
+                    externalImportFileLauncher.launch(EXTERNAL_IMPORT_MIME_TYPES)
+                } catch (_: Exception) {
+                    importSource = null
+                    onErrorMessage(externalImportFailedMessage)
+                }
+            },
+            onDismiss = { showImportSource = false },
+        )
+    }
 
     if (uiState.jsonExport == JsonExportStep.CONFIRM) {
         ExportJsonConfirmSheet(
@@ -933,7 +951,6 @@ internal fun BackupSettingsScreenContent(
                         BackupActionRow(
                             title = stringResource(R.string.settings_import_external_tracker_json),
                             painter = painterResource(R.drawable.ic_file_download),
-                            iconSize = 20.dp,
                             isBlocked = isBlocked,
                             onClick = onImportExternalTrackerClick,
                         )
@@ -1263,7 +1280,6 @@ private fun BackupActionRow(
     supportingText: String? = null,
     icon: ImageVector? = null,
     painter: Painter? = null,
-    iconSize: Dp? = null,
     accent: Boolean = false,
     supportingTextColor: Color? = null,
     isUnavailable: Boolean = false,
@@ -1282,7 +1298,7 @@ private fun BackupActionRow(
             if (leadingContent != null) {
                 leadingContent(tint)
             } else {
-                SettingsLeadingIconSlot(icon = icon, painter = painter, iconSize = iconSize, tint = tint)
+                SettingsLeadingIconSlot(icon = icon, painter = painter, tint = tint)
             }
         },
         // A chevron like the rest of Settings.
@@ -1382,6 +1398,10 @@ private const val MINIMUM_BACKUP_PASSWORD_LENGTH = 6
 private fun externalImportFailureMessage(context: Context, event: ExternalImportEvent.Failure): String =
     when (importFailureOf(event.error)) {
         ImportFailure.NEWER_VERSION -> context.getString(R.string.external_import_newer_version)
+        ImportFailure.WRONG_SOURCE -> context.getString(
+            R.string.external_import_wrong_source,
+            importSourceName((event.error as WrongImportSourceException).source),
+        )
         ImportFailure.FAILED -> context.getString(R.string.external_import_failed)
     }
 private const val PLAIN_EXPORT_MIME_TYPE = "application/json"

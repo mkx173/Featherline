@@ -58,6 +58,8 @@ import com.mkx.hrttracker.data.backup.StoredBackup
 import com.mkx.hrttracker.data.backup.TestBackupArgon2KeyDeriver
 import com.mkx.hrttracker.data.backup.ValidatedBackupSnapshot
 import com.mkx.hrttracker.data.importer.ImportFailure
+import com.mkx.hrttracker.data.importer.ImportSource
+import com.mkx.hrttracker.data.importer.WrongImportSourceException
 import com.mkx.hrttracker.data.importer.importFailureOf
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportFatalException
@@ -511,7 +513,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun loadImport_aFeatherlineFileGoesToItsConfirm_notTheSiteImport() = runTest {
+    fun loadImport_featherlinePicked_goesToItsConfirm_notTheSiteImport() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         val uri: Uri = mockk()
@@ -520,26 +522,26 @@ class BackupSettingsViewModelTest {
         every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(json.toByteArray()) }
         every { backupRestoreService.validateSnapshotJson(json) } returns validated
 
-        viewModel.loadImport(uri, "featherline-export.json")
+        viewModel.loadImport(uri, "featherline-export.json", ImportSource.FEATHERLINE)
         advanceUntilIdle()
 
         assertEquals("featherline-export.json", viewModel.uiState.value.pendingFeatherlineImport?.displayName)
         assertNull(viewModel.uiState.value.pendingExternalImportPreview)
-        coVerify(exactly = 0) { externalImportService.buildPreview(any(), any()) }
+        coVerify(exactly = 0) { externalImportService.buildPreview(any(), any(), any()) }
         assertTrue(viewModel.externalImportEvents.replayCache.isEmpty())
     }
 
     @Test
-    fun loadImport_aSiteExportStillGoesToTheReviewSheet() = runTest {
+    fun loadImport_aSitePicked_goesToTheReviewSheet_withThePick() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         val uri: Uri = mockk()
         val json = """{"meta":{"version":1},"events":[]}"""
         val preview = sampleExternalImportPreview()
         every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(json.toByteArray()) }
-        coEvery { externalImportService.buildPreview(json, any()) } returns preview
+        coEvery { externalImportService.buildPreview(json, any(), ImportSource.OYAMA) } returns preview
 
-        viewModel.loadImport(uri, "export.json")
+        viewModel.loadImport(uri, "export.json", ImportSource.OYAMA)
         advanceUntilIdle()
 
         assertSame(preview, viewModel.uiState.value.pendingExternalImportPreview)
@@ -548,7 +550,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun loadImport_aNewerFeatherlineFileIsRefused_andNeverReachesTheSiteImport() = runTest {
+    fun loadImport_aNewerFeatherlineFileIsRefused() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         val uri: Uri = mockk()
@@ -556,13 +558,30 @@ class BackupSettingsViewModelTest {
         every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(newer.toByteArray()) }
         every { backupRestoreService.validateSnapshotJson(newer) } throws NewerBackupVersionException("newer")
 
-        viewModel.loadImport(uri, null)
+        viewModel.loadImport(uri, null, ImportSource.FEATHERLINE)
         advanceUntilIdle()
 
         val failure = viewModel.externalImportEvents.replayCache.single() as ExternalImportEvent.Failure
         assertEquals(ImportFailure.NEWER_VERSION, importFailureOf(failure.error))
         assertNull(viewModel.uiState.value.pendingFeatherlineImport)
-        coVerify(exactly = 0) { externalImportService.buildPreview(any(), any()) }
+        coVerify(exactly = 0) { externalImportService.buildPreview(any(), any(), any()) }
+    }
+
+    @Test
+    fun loadImport_featherlinePicked_aSiteFileIsTheWrongSource() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream("""{"events":[]}""".toByteArray()) }
+
+        viewModel.loadImport(uri, null, ImportSource.FEATHERLINE)
+        advanceUntilIdle()
+
+        val failure = viewModel.externalImportEvents.replayCache.single() as ExternalImportEvent.Failure
+        assertEquals(ImportFailure.WRONG_SOURCE, importFailureOf(failure.error))
+        assertEquals(ImportSource.FEATHERLINE, (failure.error as WrongImportSourceException).source)
+        verify(exactly = 0) { backupRestoreService.validateSnapshotJson(any()) }
+        coVerify(exactly = 0) { externalImportService.buildPreview(any(), any(), any()) }
     }
 
     @Test
@@ -668,10 +687,10 @@ class BackupSettingsViewModelTest {
         val json = """{"events":[]}"""
         val preview = sampleExternalImportPreview()
         every { contentResolver.openInputStream(uri) } answers { ByteArrayInputStream(json.toByteArray()) }
-        coEvery { externalImportService.buildPreview(json, any()) } returns preview
+        coEvery { externalImportService.buildPreview(json, any(), any()) } returns preview
         coEvery { backupRestoreService.documentDisplayName(uri) } returns "export.json"
 
-        viewModel.openExternalImportFile(uri)
+        viewModel.openExternalImportFile(uri, ImportSource.TRANSMTF)
         // The read runs on Dispatchers.IO: wait for what it leaves.
         val state = viewModel.uiState.first { it.pendingExternalImportPreview != null && !it.isExternalImportInProgress }
 
@@ -688,14 +707,14 @@ class BackupSettingsViewModelTest {
         val preview = sampleExternalImportPreview()
         every { contentResolver.openInputStream(uri) } returns
                 ByteArrayInputStream(json.toByteArray())
-        coEvery { externalImportService.buildPreview(json, any()) } returns preview
+        coEvery { externalImportService.buildPreview(json, any(), any()) } returns preview
 
         val result = viewModel.loadExternalImportPreview(uri)
         advanceUntilIdle()
 
         assertSame(preview, result)
         assertSame(preview, viewModel.uiState.value.pendingExternalImportPreview)
-        coVerify(exactly = 1) { externalImportService.buildPreview(json, any()) }
+        coVerify(exactly = 1) { externalImportService.buildPreview(json, any(), any()) }
         coVerify(exactly = 0) { externalImportService.commit(any(), any()) }
     }
 
@@ -708,7 +727,7 @@ class BackupSettingsViewModelTest {
         val failure = ExternalImportFatalException("Unknown external import JSON shape.")
         every { contentResolver.openInputStream(uri) } returns
                 ByteArrayInputStream(json.toByteArray())
-        coEvery { externalImportService.buildPreview(json, any()) } throws failure
+        coEvery { externalImportService.buildPreview(json, any(), any()) } throws failure
         val event = backgroundScope.async { viewModel.externalImportEvents.first() }
 
         val thrown = try {
@@ -737,7 +756,7 @@ class BackupSettingsViewModelTest {
         val commitResult = sampleExternalImportCommitResult()
         every { contentResolver.openInputStream(uri) } returns
                 ByteArrayInputStream(json.toByteArray())
-        coEvery { externalImportService.buildPreview(json, any()) } returns preview
+        coEvery { externalImportService.buildPreview(json, any(), any()) } returns preview
         coEvery { externalImportService.commit(preview, any()) } returns commitResult
         viewModel.loadExternalImportPreview(uri)
         advanceUntilIdle()
@@ -762,7 +781,7 @@ class BackupSettingsViewModelTest {
         val preview = sampleExternalImportPreview()
         every { contentResolver.openInputStream(uri) } returns
                 ByteArrayInputStream(json.toByteArray())
-        coEvery { externalImportService.buildPreview(json, any()) } returns preview
+        coEvery { externalImportService.buildPreview(json, any(), any()) } returns preview
 
         viewModel.loadExternalImportPreview(uri)
         advanceUntilIdle()

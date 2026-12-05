@@ -957,6 +957,10 @@
     <string name="external_import_lab_label">血液檢查記錄</string>
     <string name="external_import_confirm">匯入</string>
     <string name="external_import_failed">未能匯入呢個檔案</string>
+    <string name="external_import_source_title">檔案嚟自邊度？</string>
+    <string name="external_import_source_featherline_detail">取代呢部裝置嘅資料</string>
+    <string name="external_import_source_site_detail">加入用藥同血液檢查記錄</string>
+    <string name="external_import_wrong_source">唔係由 %1$s 匯出嘅檔案</string>
     <string name="external_import_success">已匯入資料</string>
     <string name="external_tracker_record_indicator">已匯入嘅外部資料</string>
     <string name="external_import_skipped_rows_title">已跳過嘅記錄</string>

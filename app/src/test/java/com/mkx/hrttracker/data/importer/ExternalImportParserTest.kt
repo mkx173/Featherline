@@ -265,6 +265,25 @@ class ExternalImportParserTest {
     }
 
     @Test
+    fun aPickedSource_readsItsOwnShape_andRefusesAnyOther() {
+        val noMtf = """{ "hrtRecorder": true, "events": [] }"""
+        val flatEster = """{ "events": [{ "id": "f", "timeH": 3, "route": "injection", "ester": "EV", "doseMG": 5 }] }"""
+        assertEquals(ExternalTrackerSourceApp.NOMTF, parser.parse(noMtf, ImportSource.HRT_RECORDER).sourceApp)
+        // The fallback shape counts as hrt.transmtf.com's.
+        assertEquals(ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE, parser.parse(flatEster, ImportSource.TRANSMTF).sourceApp)
+
+        for ((json, source) in listOf(
+            noMtf to ImportSource.TRANSMTF,
+            flatEster to ImportSource.OYAMA,
+            // A shape no source has.
+            """{ "events": [{ "id": "x", "timeH": 1 }] }""" to ImportSource.HRT_RECORDER,
+        )) {
+            val error = assertThrows(WrongImportSourceException::class.java) { parser.parse(json, source) }
+            assertEquals(source, error.source)
+        }
+    }
+
+    @Test
     fun rejectsEncryptedOyamaUnknownShapeAndBareArray() {
         assertFatal("""{ "encrypted": true, "mode": "transfem" }""", "encrypted")
         assertFatal("""{ "events": [{ "id": "x", "timeH": 1 }] }""", "unknown")

@@ -22,7 +22,8 @@ class ExternalImportParser @Inject constructor() {
     private val moshi = Moshi.Builder().build()
     private val anyAdapter = moshi.adapter(Any::class.java)
 
-    fun parse(json: String): ExternalImportParseResult {
+    /** [source], when given, is the source picked: a file of any other shape is refused. */
+    fun parse(json: String, source: ImportSource? = null): ExternalImportParseResult {
         val rootValue = try {
             anyAdapter.fromJson(json)
         } catch (exception: Exception) {
@@ -30,7 +31,11 @@ class ExternalImportParser @Inject constructor() {
         }
         val root = rootValue.asMap()
             ?: throw ExternalImportFatalException("External import JSON must be a top-level object.")
-        val sourceApp = detectSource(root)
+        val detected = detectSource(root)
+        // The fallback shape reads as hrt.transmtf.com's.
+        val detectedPick = if (detected == ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE) ExternalTrackerSourceApp.TRANSMTF else detected
+        if (source != null && detectedPick != source.app) throw WrongImportSourceException(source)
+        val sourceApp = detected ?: throw ExternalImportFatalException("Unknown external import JSON shape.")
         val content = contentMapForSource(root, sourceApp)
         val warnings = mutableListOf<ExternalImportWarning>()
         if (sourceApp == ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE) {
@@ -77,7 +82,8 @@ class ExternalImportParser @Inject constructor() {
         )
     }
 
-    private fun detectSource(root: Map<String, Any?>): ExternalTrackerSourceApp {
+    // Null for a shape none of the sources has.
+    private fun detectSource(root: Map<String, Any?>): ExternalTrackerSourceApp? {
         // Reject the export unless the encrypted flag is explicitly a recognized
         // "not encrypted" value (boolean false or the string "false"). A truthy
         // or non-boolean flag — number 1, "yes" — is treated as encrypted, so an
@@ -104,8 +110,7 @@ class ExternalImportParser @Inject constructor() {
         if (root["events"].asList().orEmpty().any { row -> row.asMap()?.containsKey("ester") == true }) {
             return ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE
         }
-
-        throw ExternalImportFatalException("Unknown external import JSON shape.")
+        return null
     }
 
     private fun isOyamaShape(root: Map<String, Any?>): Boolean {

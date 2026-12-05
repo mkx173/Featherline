@@ -64,6 +64,8 @@ import com.mkx.hrttracker.data.backup.recoveryKeyId
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportService
+import com.mkx.hrttracker.data.importer.ImportSource
+import com.mkx.hrttracker.data.importer.WrongImportSourceException
 import com.mkx.hrttracker.data.importer.isFeatherlineSnapshot
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
@@ -2059,7 +2061,7 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /** Import external data's picked file: read and checked into its confirm or review, as [openRestoreFile] reads a backup. */
-    fun openExternalImportFile(fileUri: Uri) {
+    fun openExternalImportFile(fileUri: Uri, source: ImportSource) {
         if (isExternalImportInProgress.value) return
         setExternalImportInProgress(true)
         slowIoJob = viewModelScope.launch {
@@ -2074,7 +2076,7 @@ class BackupSettingsViewModel @Inject constructor(
                     null
                 }
                 // Its failures come back as events, one replaying flow.
-                loadImport(fileUri, displayName)
+                loadImport(fileUri, displayName, source)
             } finally {
                 slowIo.value = null
                 setExternalImportInProgress(false)
@@ -2105,28 +2107,17 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * The file picked from Import external data: a Featherline JSON export goes to its
-     * confirm, anything else to the site import's review, as before.
+     * The file picked from Import external data, read as the [source] picked before it:
+     * Featherline JSON goes to its confirm, a site's export to the review. A file of
+     * another source is refused as one.
      */
-    suspend fun loadImport(fileUri: Uri, displayName: String?) {
-        // ponytail: the file is read once to tell which it is and again by the import; it is
-        // capped at 32 MiB and read straight after the picker. Pass the text on if that shows.
-        val isFeatherline = try {
-            abandonableIo(appScope) {
-                importIo { isFeatherlineSnapshot(readExternalImportText(fileUri)) }
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            // Unreadable: the site import reads it again and says so, as before.
-            false
-        }
-        if (isFeatherline) {
+    suspend fun loadImport(fileUri: Uri, displayName: String?, source: ImportSource) {
+        if (source == ImportSource.FEATHERLINE) {
             loadFeatherlineImport(fileUri, displayName)
             return
         }
         try {
-            loadExternalImportPreview(fileUri)
+            loadExternalImportPreview(fileUri, source)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -2136,12 +2127,13 @@ class BackupSettingsViewModel @Inject constructor(
 
     suspend fun loadExternalImportPreview(
         fileUri: Uri,
+        source: ImportSource? = null,
     ): ExternalImportPreview {
         return try {
             val preview = abandonableIo(appScope) {
                 importIo {
                     val json = readExternalImportText(fileUri)
-                    externalImportService.buildPreview(json)
+                    externalImportService.buildPreview(json, source = source)
                 }
             }
             pendingExternalImportPreview.value = preview
@@ -2165,6 +2157,7 @@ class BackupSettingsViewModel @Inject constructor(
             val snapshot = abandonableIo(appScope) {
                 importIo {
                     val json = readExternalImportText(fileUri)
+                    if (!isFeatherlineSnapshot(json)) throw WrongImportSourceException(ImportSource.FEATHERLINE)
                     backupRestoreService.validateSnapshotJson(json)
                 }
             }

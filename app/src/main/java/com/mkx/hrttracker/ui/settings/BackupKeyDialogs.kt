@@ -171,6 +171,7 @@ import com.mkx.hrttracker.ui.components.HrtSheetButtons
 import com.mkx.hrttracker.ui.components.HrtActionButton
 import com.mkx.hrttracker.ui.components.EscapeAsBackEffect
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.importer.ImportSource
 import com.mkx.hrttracker.data.backup.AuthenticatorNames
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
@@ -2759,6 +2760,50 @@ internal fun FeatherlineImportConfirmSheet(
         displayName?.let { BackupFileName(it) }
         HrtSheetLine(stringResource(R.string.settings_backup_restore_key_message))
     }
+}
+
+/** Import external data, before the file: where it comes from. A row opens the file picker. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ImportSourceSheet(onPick: (ImportSource) -> Unit, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    HrtSheetFrame(sheetState = sheetState, onDismiss = onDismiss) {
+        HrtSheetHead(title = stringResource(R.string.external_import_source_title))
+        HrtSection(title = null, topPadding = false) {
+            ImportSource.entries.forEach { source ->
+                item {
+                    SettingsSegmentedListItem(
+                        title = when (source) {
+                            ImportSource.FEATHERLINE -> stringResource(R.string.external_import_source_featherline)
+                            else -> importSourceName(source)
+                        },
+                        supportingText = stringResource(
+                            if (source == ImportSource.FEATHERLINE) R.string.external_import_source_featherline_detail
+                            else R.string.external_import_source_site_detail,
+                        ),
+                        onClick = { hideBottomSheet(scope, sheetState) { onPick(source) } },
+                        leadingContent = {
+                            SettingsLeadingIconSlot(
+                                painter = painterResource(
+                                    if (source == ImportSource.FEATHERLINE) R.drawable.ic_data_object else R.drawable.ic_language,
+                                ),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A source's name as its users know it, the same in every language. */
+internal fun importSourceName(source: ImportSource): String = when (source) {
+    ImportSource.FEATHERLINE -> "Featherline"
+    ImportSource.TRANSMTF -> "hrt.transmtf.com"
+    ImportSource.OYAMA -> "hrt.mahiro.uk"
+    ImportSource.HRT_RECORDER -> "HRT Recorder"
 }
 
 /**
