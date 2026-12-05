@@ -3573,6 +3573,11 @@ class BackupSettingsViewModelTest {
         viewModel.onAddPasskeyClick()
         runCurrent()
         assertTrue(viewModel.uiState.value.encryptionKey.isPasskeyProviderFailed)
+        // Change password manager opened from the notice: the note goes and Continue is usable.
+        viewModel.onChangePasswordManager()
+        runCurrent()
+        assertFalse(viewModel.uiState.value.encryptionKey.isPasskeyProviderFailed)
+        assertTrue(viewModel.uiState.value.encryptionKey.isAddPasskeyNoticeShown)
 
         // An added passkey forgets it.
         coEvery { passkeySlots.create(activity, any()) } returns createdPasskey()

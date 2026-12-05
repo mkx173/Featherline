@@ -842,7 +842,14 @@ internal fun BackupSettingsScreenContent(
                 // No key: setting one up comes first, and Back up waits for it.
                 val hasNoKey = keyRows == BackupKeyRows.NO_KEY
                 if (hasNoKey) {
-                    BackupSetUpCard(isBlocked = isBlocked, onSetUp = onSetUpClick)
+                    BackupActionCard(
+                        icon = ImageVector.vectorResource(R.drawable.ic_encrypted),
+                        title = stringResource(R.string.settings_backup_set_up_title),
+                        detail = stringResource(R.string.settings_backup_set_up_detail),
+                        buttonLabel = stringResource(R.string.settings_backup_set_up),
+                        isBlocked = isBlocked,
+                        onClick = onSetUpClick,
+                    )
                 }
                 AutoBackupSection(
                     rows = autoBackup,
@@ -1202,9 +1209,19 @@ private fun AutoBackupSection(
     }
 }
 
-/** No key yet: "Set up encrypted backups", needed once, and its Set up. */
+/**
+ * A page's first step as a card: [icon], [title] over [detail], and its button. The Backup
+ * page's "Set up encrypted backups" with no key; the Passkeys page's Add with none added.
+ */
 @Composable
-private fun BackupSetUpCard(isBlocked: Boolean, onSetUp: () -> Unit) {
+internal fun BackupActionCard(
+    icon: ImageVector,
+    title: String,
+    detail: String,
+    buttonLabel: String,
+    isBlocked: Boolean,
+    onClick: () -> Unit,
+) {
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1229,7 +1246,7 @@ private fun BackupSetUpCard(isBlocked: Boolean, onSetUp: () -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = ImageVector.vectorResource(R.drawable.ic_encrypted),
+                        imageVector = icon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(26.dp),
@@ -1237,12 +1254,12 @@ private fun BackupSetUpCard(isBlocked: Boolean, onSetUp: () -> Unit) {
                 }
                 Column {
                     Text(
-                        text = stringResource(R.string.settings_backup_set_up_title),
+                        text = title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = stringResource(R.string.settings_backup_set_up_detail),
+                        text = detail,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1250,10 +1267,10 @@ private fun BackupSetUpCard(isBlocked: Boolean, onSetUp: () -> Unit) {
             }
             Button(
                 // Blocked while something runs: it keeps its look and does nothing.
-                onClick = { if (!isBlocked) onSetUp() },
+                onClick = { if (!isBlocked) onClick() },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(text = stringResource(R.string.settings_backup_set_up))
+                Text(text = buttonLabel)
             }
         }
     }

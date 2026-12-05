@@ -1617,12 +1617,15 @@ fun HrtTrackerNavHost(
                             .getOrNull() ?: backStackEntry
                     }
                     RoutedTopChromeHazeProvider(navController, backStackEntry) {
-                        BackupKeysScreen(
-                            modifier = modifier,
-                            onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
-                            onErrorMessage = showErrorMessage,
-                            viewModel = hiltViewModel(settingsEntry),
-                        )
+                        // One more step, a sheet, draws the snackbar above its buttons.
+                        CompositionLocalProvider(LocalAppSnackbarHostState provides snackbarHostState) {
+                            BackupKeysScreen(
+                                modifier = modifier,
+                                onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
+                                onErrorMessage = showErrorMessage,
+                                viewModel = hiltViewModel(settingsEntry),
+                            )
+                        }
                     }
                 }
                 composable(

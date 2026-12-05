@@ -1706,9 +1706,7 @@ private fun BackupPageBody(
                 verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
                 content = content,
             )
-            LocalAppSnackbarHostState.current?.let { hostState ->
-                SnackbarHost(hostState = hostState, modifier = Modifier.align(Alignment.BottomCenter)) { HrtSnackbar(it) }
-            }
+            AppSnackbarHost(modifier = Modifier.align(Alignment.BottomCenter))
         }
         Row(
             modifier = Modifier
@@ -1723,6 +1721,14 @@ private fun BackupPageBody(
             verticalAlignment = Alignment.CenterVertically,
             content = bottomBar,
         )
+    }
+}
+
+/** The app's snackbar, drawn by a window that hides the app's own: a key page, or a sheet's buttons. */
+@Composable
+private fun AppSnackbarHost(modifier: Modifier = Modifier) {
+    LocalAppSnackbarHostState.current?.let { hostState ->
+        SnackbarHost(hostState = hostState, modifier = modifier) { HrtSnackbar(it) }
     }
 }
 
@@ -2441,18 +2447,25 @@ private fun fullScreenDialogProperties(isSecure: Boolean) = DialogProperties(
 // its action runs, its button looks disabled and the sheet doesn't close.
 // ---------------------------------------------------------------------------
 
-/** E3 Add passkey: who else can open the backups. */
+/**
+ * E3 Add passkey: who else can open the backups. After a password manager failed
+ * PRF, Continue waits until Change password manager has been opened
+ * ([onChangePasswordManager] clears [isProviderFailed]); below Android 14, with no
+ * settings to open, it doesn't wait.
+ */
 @Composable
 internal fun BackupAddPasskeyNoticeSheet(
     isProviderFailed: Boolean,
     onContinue: () -> Unit,
     onCancel: () -> Unit,
+    onChangePasswordManager: () -> Unit = {},
 ) {
     HrtConfirmSheet(
         title = stringResource(R.string.settings_backup_add_passkey),
         confirmLabel = stringResource(R.string.settings_backup_add_passkey_continue),
         onConfirm = onContinue,
         onDismiss = onCancel,
+        confirmEnabled = !isProviderFailed || !PasskeySlots.canOpenProviderSettings,
     ) {
         BackupKeyNote(
             painter = painterResource(R.drawable.ic_shield),
@@ -2460,7 +2473,7 @@ internal fun BackupAddPasskeyNoticeSheet(
         )
         if (isProviderFailed) {
             BackupProviderFailedNote()
-            ChangePasswordManagerChip()
+            ChangePasswordManagerChip(onOpened = onChangePasswordManager)
         }
     }
 }
@@ -2498,6 +2511,7 @@ internal fun BackupPasskeyVerifySheet(
                 title = stringResource(R.string.settings_backup_passkey_stop_title)
             )
             HrtSheetLine(stringResource(R.string.settings_backup_passkey_stop_message))
+            AppSnackbarHost()
             HrtSheetButtons {
                 HrtActionButton(
                     text = stringResource(R.string.settings_backup_choose_go_back),
@@ -2516,6 +2530,8 @@ internal fun BackupPasskeyVerifySheet(
                 title = stringResource(R.string.settings_backup_passkey_verify_title)
             )
             HrtSheetLine(stringResource(R.string.settings_backup_passkey_verify_sheet_message))
+            // Use passkey's failure is the snackbar's, which this sheet's window would hide.
+            AppSnackbarHost()
             HrtSheetButtons {
                 HrtActionButton(
                     text = stringResource(R.string.cancel),

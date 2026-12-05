@@ -732,8 +732,9 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Choose's Change password manager, under a passkey row a password manager
-     * without PRF disabled: the row is usable again for the one switched to.
+     * Change password manager was opened, on Choose under a passkey row a password manager
+     * without PRF disabled, or on the Add passkey notice: the row, or the notice's Continue,
+     * is usable again for the one switched to.
      */
     fun onChangePasswordManager() {
         keySetup.update { setup ->
@@ -743,6 +744,7 @@ class BackupSettingsViewModel @Inject constructor(
                 setup
             }
         }
+        encryptionKey.update { it.copy(isPasskeyProviderFailed = false) }
     }
 
     /**
@@ -2681,7 +2683,8 @@ data class BackupEncryptionKeyUiState(
     val setupDone: SetupDoneUiState? = null,
     // A passkey created without a PRF result: "One more step" (the setup's page, or a sheet on Keys).
     val passkeyVerify: PasskeyVerifyUiState? = null,
-    // A password manager failed PRF before: the Add notice says so.
+    // A password manager failed PRF before: the Add notice says so, its Continue waiting until
+    // Change password manager is opened.
     val isPasskeyProviderFailed: Boolean = false,
     // E3 Remove, after the credential: the confirm for this slot.
     val removeSlot: KeyringSlot? = null,

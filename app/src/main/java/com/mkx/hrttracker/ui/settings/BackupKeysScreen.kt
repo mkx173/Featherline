@@ -120,6 +120,7 @@ fun BackupKeysScreen(
             isProviderFailed = encryptionKey.isPasskeyProviderFailed,
             onContinue = { viewModel.confirmAddPasskey(activity) },
             onCancel = viewModel::dismissAddPasskeyNotice,
+            onChangePasswordManager = viewModel::onChangePasswordManager,
         )
     }
     encryptionKey.passkeyVerify?.takeIf { !it.isSetup }?.let { verify ->
@@ -182,51 +183,68 @@ private fun BackupKeysScreenContent(
                     .verticalScroll(scrollState)
                     .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
             ) {
-                HrtSection(title = null, topPadding = false) {
-                    slots.forEach { slot ->
-                        val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
-                        item {
-                            PreferenceSegmentedListItem(
-                                title = backupSlotTitle(slot),
-                                supportingText = backupSlotDetail(slot),
-                                leadingContent = {
-                                    SettingsLeadingIconSlot(
-                                        icon = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_security_key else R.drawable.ic_passkey)
-                                    )
-                                },
-                                trailingContent = {
-                                    IconButton(
-                                        // Blocked while a key is added: keeps its look, does nothing.
-                                        onClick = { if (!isInProgress) onRemoveSlotClick(slot) },
-                                    ) {
-                                        Icon(
-                                            imageVector = ImageVector.vectorResource(R.drawable.ic_delete),
-                                            contentDescription = stringResource(
-                                                if (isSecurityKey) R.string.settings_backup_remove_security_key else R.string.settings_backup_remove_passkey
-                                            ),
+                val addTitle = addKeyChoice?.let {
+                    stringResource(
+                        when (it) {
+                            AddKeyChoice.BOTH -> R.string.settings_backup_add_passkey_or_security_key
+                            AddKeyChoice.SECURITY_KEY -> R.string.settings_backup_add_security_key
+                            AddKeyChoice.PASSKEY -> R.string.settings_backup_add_passkey
+                        }
+                    )
+                }
+                // None yet: Add as the page's card, with what one is for here.
+                if (slots.isEmpty()) {
+                    addTitle?.let { title ->
+                        BackupActionCard(
+                            icon = ImageVector.vectorResource(
+                                if (addKeyChoice == AddKeyChoice.SECURITY_KEY) R.drawable.ic_security_key else R.drawable.ic_passkey
+                            ),
+                            title = title,
+                            detail = stringResource(R.string.settings_backup_add_key_detail),
+                            buttonLabel = stringResource(R.string.add),
+                            isBlocked = isInProgress,
+                            onClick = onAddClick,
+                        )
+                    }
+                } else {
+                    HrtSection(title = null, topPadding = false) {
+                        slots.forEach { slot ->
+                            val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
+                            item {
+                                PreferenceSegmentedListItem(
+                                    title = backupSlotTitle(slot),
+                                    supportingText = backupSlotDetail(slot),
+                                    leadingContent = {
+                                        SettingsLeadingIconSlot(
+                                            icon = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_security_key else R.drawable.ic_passkey)
                                         )
+                                    },
+                                    trailingContent = {
+                                        IconButton(
+                                            // Blocked while a key is added: keeps its look, does nothing.
+                                            onClick = { if (!isInProgress) onRemoveSlotClick(slot) },
+                                        ) {
+                                            Icon(
+                                                imageVector = ImageVector.vectorResource(R.drawable.ic_delete),
+                                                contentDescription = stringResource(
+                                                    if (isSecurityKey) R.string.settings_backup_remove_security_key else R.string.settings_backup_remove_passkey
+                                                ),
+                                            )
+                                        }
                                     }
-                                }
+                                )
+                            }
+                        }
+                        if (addTitle != null) item {
+                            SettingsSegmentedListItem(
+                                title = addTitle,
+                                onClick = { if (!isInProgress) onAddClick() },
+                                titleColor = MaterialTheme.colorScheme.primary,
+                                leadingContent = {
+                                    SettingsLeadingIconSlot(icon = ImageVector.vectorResource(R.drawable.ic_add), tint = MaterialTheme.colorScheme.primary)
+                                },
                             )
                         }
-                    }
-                    if (addKeyChoice != null) item {
-                        SettingsSegmentedListItem(
-                            title = stringResource(
-                                when (addKeyChoice) {
-                                    AddKeyChoice.BOTH -> R.string.settings_backup_add_passkey_or_security_key
-                                    AddKeyChoice.SECURITY_KEY -> R.string.settings_backup_add_security_key
-                                    AddKeyChoice.PASSKEY -> R.string.settings_backup_add_passkey
-                                }
-                            ),
-                            // With none added yet, the row says what one is for here.
-                            supportingText = stringResource(R.string.settings_backup_add_key_detail).takeIf { slots.isEmpty() },
-                            onClick = { if (!isInProgress) onAddClick() },
-                            titleColor = MaterialTheme.colorScheme.primary,
-                            leadingContent = {
-                                SettingsLeadingIconSlot(icon = ImageVector.vectorResource(R.drawable.ic_add), tint = MaterialTheme.colorScheme.primary)
-                            },
-                        )
                     }
                 }
             }

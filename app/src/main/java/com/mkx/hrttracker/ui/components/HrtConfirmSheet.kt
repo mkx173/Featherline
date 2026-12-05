@@ -55,6 +55,8 @@ internal fun HrtConfirmSheet(
     isInProgress: Boolean = false,
     // The confirm deletes something: it is drawn in the error container.
     isDestructive: Boolean = false,
+    // False where the confirm can't be used yet: it looks disabled.
+    confirmEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val locked by rememberUpdatedState(isInProgress)
@@ -79,6 +81,7 @@ internal fun HrtConfirmSheet(
             HrtActionButton(
                 text = confirmLabel,
                 onClick = onConfirm,
+                enabled = confirmEnabled,
                 isInProgress = isInProgress,
                 destructive = isDestructive,
                 modifier = Modifier.weight(1f),
