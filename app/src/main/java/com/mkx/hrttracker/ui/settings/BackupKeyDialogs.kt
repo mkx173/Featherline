@@ -224,7 +224,9 @@ import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.PI
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -972,13 +974,8 @@ private fun BackupNewKeyActiveBody(
                     val rowId = NewKeyActiveUiState.PASSWORD_MANAGER_ROW_ID
                     NewKeyActiveRow(
                         title = stringResource(R.string.settings_backup_recovery_key),
-                        detail = stringResource(
-                            if (state.isPasswordManagerSaved) {
-                                R.string.settings_backup_new_key_password_manager_saved
-                            } else {
-                                R.string.settings_backup_new_key_password_manager_old
-                            }
-                        ),
+                        // The chip's check says it: no line.
+                        detail = null,
                         icon = R.drawable.ic_password,
                         actionLabel = stringResource(R.string.save),
                         doneLabel = stringResource(R.string.settings_backup_new_key_password_manager_saved),
@@ -1154,11 +1151,15 @@ private fun NewKeyActiveFigureSide(
                         val outline = colors.outline
                         Canvas(modifier = itemModifier().size(FigureSlotSize)) {
                             val stroke = 1.5.dp.toPx()
+                            val radius = (size.minDimension - stroke) / 2f
+                            // Whole dashes round the circle, so the seam doesn't show: about 4dp on, 3dp off.
+                            val circumference = 2f * PI.toFloat() * radius
+                            val period = circumference / (circumference / 7.dp.toPx()).roundToInt().coerceAtLeast(1)
                             drawCircle(
                                 color = outline,
-                                radius = (size.minDimension - stroke) / 2f,
+                                radius = radius,
                                 alpha = 0.6f,
-                                style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                                style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(period * 4f / 7f, period * 3f / 7f))),
                             )
                         }
                     }
@@ -1223,26 +1224,18 @@ private fun NewKeyActiveRow(
         supportingText = detail,
         leadingContent = { SettingsLeadingIconSlot(icon = ImageVector.vectorResource(icon)) },
         trailingContent = {
-            // Done: the chip gives way to the check, and the row's end narrows with it.
-            val motion = MaterialTheme.motionScheme
-            AnimatedContent(
-                targetState = isDone,
-                transitionSpec = { checkInTransition(motion) },
-                contentAlignment = Alignment.CenterEnd,
-                label = "new-key-row-action",
-            ) { shownDone ->
-                if (shownDone) {
-                    Icon(
-                        imageVector = ImageVector.vectorResource(R.drawable.ic_check),
-                        contentDescription = doneLabel,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(end = 10.dp),
-                    )
-                } else {
-                    // At work it stays, blocked: the passkey's or the key's own sheet shows progress.
-                    BackupChipButton(text = actionLabel, onClick = onAction, blocked = !isEnabled || isWorking)
-                }
-            }
+            // Done: a check in the chip, as Copy's, the chip keeping its width.
+            // At work it stays, blocked: the passkey's or the key's own sheet shows progress.
+            BackupChipButton(
+                text = actionLabel,
+                checked = isDone,
+                onClick = { if (!isDone) onAction() },
+                blocked = !isEnabled || isWorking,
+                modifier = Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    if (isDone) stateDescription = doneLabel
+                },
+            )
         },
     )
 }

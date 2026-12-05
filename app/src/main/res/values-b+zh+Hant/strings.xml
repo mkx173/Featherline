@@ -732,7 +732,6 @@
     <string name="settings_backup_setup_done_kept">由你自行保管</string>
     <string name="settings_backup_setup_failed">無法設定加密備份</string>
     <string name="settings_backup_password_manager">密碼管理工具</string>
-    <string name="settings_backup_new_key_password_manager_old">已儲存的是舊金鑰</string>
     <string name="settings_backup_new_key_password_manager_saved">新金鑰已儲存</string>
     <string name="settings_backup_key_discard_title">捨棄這組金鑰？</string>
     <string name="settings_backup_key_discard_message">下次會建立另一組金鑰</string>
@@ -743,8 +742,8 @@
     <string name="settings_backup_scan_no_camera">允許使用相機後才能掃描金鑰</string>
     <string name="settings_backup_scan_failed">無法開啟掃描器</string>
     <string name="settings_backup_verify_prompt_subtitle">驗證身份</string>
-    <string name="settings_backup_new_key_keep">保留</string>
-    <string name="settings_backup_new_key_kept">已保留</string>
+    <string name="settings_backup_new_key_keep">遷移</string>
+    <string name="settings_backup_new_key_kept">已遷移</string>
     <string name="settings_backup_remove_keys_message">之前建立的備份仍能用它們開啟</string>
     <string name="settings_backup_remove_key_message">之前建立的備份仍能用它開啟</string>
     <string name="settings_backup_security_key_nfc_off_message">請開啟 NFC，或插入你的金鑰</string>
@@ -849,7 +848,7 @@
     <string name="settings_backup_new_key_old">舊金鑰</string>
     <string name="settings_backup_new_key_new">新金鑰</string>
     <string name="settings_backup_new_key_figure_description">保留的密碼金鑰和安全金鑰會移到新金鑰</string>
-    <string name="settings_backup_new_key_keep_message">保留密碼金鑰或安全金鑰，即可搭配新金鑰使用</string>
+    <string name="settings_backup_new_key_keep_message">遷移密碼金鑰或安全金鑰，即可搭配新金鑰使用</string>
     <string name="settings_backup_passkey_added_detail">已儲存到你的密碼管理工具</string>
     <string name="settings_backup_remove_passkey_message">之前建立的備份仍能用它開啟，它不會從你的密碼管理工具中刪除</string>
     <string name="settings_backup_remove_passkey_message_named">之前建立的備份仍能用它開啟，它不會從 %1$s 中刪除</string>
