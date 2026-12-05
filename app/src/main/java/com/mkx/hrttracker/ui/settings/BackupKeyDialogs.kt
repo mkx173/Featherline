@@ -421,7 +421,7 @@ internal fun BackupKeyFlow(
                         points = if (shown.setup.isReplace) {
                             ReplaceIntroPoints.filter { isAutoBackupOn || it !== ReplaceIntroAutoPoint }
                         } else {
-                            FirstBackupIntroPoints.take(if (shown.setup.canUse(SetupChoice.PASSKEY)) 4 else 3)
+                            FirstBackupIntroPoints
                         },
                         onContinue = onIntroContinue,
                         modifier = pageModifier,
@@ -513,12 +513,10 @@ internal fun BackupKeyFlow(
 /** An intro point: icon and bold line, a grey line under it only where it warns of something. */
 private class BackupIntroPoint(@DrawableRes val icon: Int, @StringRes val title: Int, @StringRes val detail: Int? = null)
 
-// The last one, the passkey, only where a passkey can be offered.
 private val FirstBackupIntroPoints = listOf(
     BackupIntroPoint(R.drawable.ic_key, R.string.settings_backup_intro_key_title),
     BackupIntroPoint(R.drawable.ic_visibility_off, R.string.settings_backup_intro_private_title),
-    BackupIntroPoint(R.drawable.ic_lock, R.string.settings_backup_intro_reset_title),
-    BackupIntroPoint(R.drawable.ic_fingerprint, R.string.settings_backup_intro_passkey_title),
+    BackupIntroPoint(R.drawable.ic_lock_reset, R.string.settings_backup_intro_lost_title),
 )
 
 // Only while automatic backup is on.

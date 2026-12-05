@@ -871,10 +871,9 @@
         <item quantity="other">Delete %1$d backups?</item>
     </plurals>
     <string name="settings_backup_intro_title">Encrypted backups</string>
-    <string name="settings_backup_intro_key_title">A recovery key opens them</string>
-    <string name="settings_backup_intro_private_title">Keep it private</string>
-    <string name="settings_backup_intro_reset_title">No one can reset it</string>
-    <string name="settings_backup_intro_passkey_title">A passkey can open them too</string>
+    <string name="settings_backup_intro_key_title">A recovery key opens your backups</string>
+    <string name="settings_backup_intro_private_title">Keep it private, and replace it if it leaks</string>
+    <string name="settings_backup_intro_lost_title">Lost it? Replace it on this phone. No one can recover it for you</string>
     <string name="settings_backup_replace_intro_key_title">You get a new recovery key</string>
     <string name="settings_backup_replace_intro_old_title">Older backups still need the old key</string>
     <string name="settings_backup_replace_intro_old_detail">Keep it to open them, or delete them if it leaked</string>

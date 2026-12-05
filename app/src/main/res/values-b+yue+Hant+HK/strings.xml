@@ -841,10 +841,9 @@
         <item quantity="other">刪除 %1$d 個備份？</item>
     </plurals>
     <string name="settings_backup_intro_title">加密備份</string>
-    <string name="settings_backup_intro_key_title">復原密鑰可以開啟備份</string>
-    <string name="settings_backup_intro_private_title">唔好洩漏</string>
-    <string name="settings_backup_intro_reset_title">冇人可以重設佢</string>
-    <string name="settings_backup_intro_passkey_title">通行密鑰都可以開啟備份</string>
+    <string name="settings_backup_intro_key_title">復原密鑰可以開啟你嘅備份</string>
+    <string name="settings_backup_intro_private_title">唔好洩漏，如果洩漏咗就更換佢</string>
+    <string name="settings_backup_intro_lost_title">唔見咗？可以喺呢部裝置更換，冇人可以幫你搵返</string>
     <string name="settings_backup_replace_intro_key_title">你會攞到新嘅復原密鑰</string>
     <string name="settings_backup_replace_intro_old_title">之前嘅備份仍然要用舊密鑰</string>
     <string name="settings_backup_replace_intro_old_detail">留住舊密鑰先開到佢哋，如果舊密鑰已經洩漏，請刪除嗰啲備份</string>
