@@ -1,11 +1,8 @@
 package com.mkx.hrttracker.ui.settings
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
@@ -649,31 +646,12 @@ class BackupSettingsViewModel @Inject constructor(
     fun confirmKeySetup() {
         if (isKeySetupBusy()) return
         val setup = confirmedKeySetup() ?: return
-        clearKeyFromClipboard(setup.recoveryKey)
         if (setup.choices.isNotEmpty()) {
             keySetup.value = setup.copy(isChoosing = true)
             return
         }
         val mk = keySetupMasterKey ?: return
         viewModelScope.launch { installKeySetup(setup, mk, slot = null, choice = null) }
-    }
-
-    // A key copied with the key page's Copy and pasted at Confirm: off the clipboard once
-    // it matched, if it is still there. ponytail: a clipboard this app can't
-    // read just now (no focus, say) is left as it is, and so is a copy made elsewhere.
-    private fun clearKeyFromClipboard(recoveryKey: String) {
-        runCatching {
-            val clipboard = applicationContext.getSystemService(ClipboardManager::class.java) ?: return
-            // Told by its label before it is read: reading another app's clip shows Android's paste notice.
-            if (clipboard.primaryClipDescription?.label?.toString() != RECOVERY_KEY_CLIP_LABEL) return
-            val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text ?: return
-            if (RecoveryKey.parse(text.toString()) != recoveryKey) return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                clipboard.clearPrimaryClip()
-            } else {
-                clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
-            }
-        }
     }
 
     // Choose: [choice]'s row at work, the others wait. Null when the page

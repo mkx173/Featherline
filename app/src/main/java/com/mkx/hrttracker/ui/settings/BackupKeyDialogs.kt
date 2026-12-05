@@ -2434,7 +2434,7 @@ internal val RecoveryKeyOutputTransformation = OutputTransformation {
     }
 }
 
-internal const val RECOVERY_KEY_CLIP_LABEL = "featherline-recovery-key"
+private const val RECOVERY_KEY_CLIP_LABEL = "featherline-recovery-key"
 
 // The key card: a 112dp QR inside 12dp of padding. Confirm's plate is as tall.
 private val RECOVERY_KEY_CARD_PADDING = 12.dp
