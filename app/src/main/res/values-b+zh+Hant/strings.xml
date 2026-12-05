@@ -883,10 +883,6 @@
         <item quantity="other">%1$d 個密碼金鑰</item>
     </plurals>
     <string name="settings_backup_passkey">密碼金鑰</string>
-    <string name="settings_backup_passkey_added">新增於 %1$s</string>
-    <string name="settings_backup_passkey_added_kind">密碼金鑰 · 新增於 %1$s</string>
-    <string name="settings_backup_security_key_added_kind">安全金鑰 · 新增於 %1$s</string>
-    <string name="settings_backup_key_name_added">%1$s · 新增於 %2$s</string>
     <string name="settings_backup_passkey_saved_to">已儲存到 %1$s</string>
     <string name="settings_backup_add_passkey">新增密碼金鑰</string>
     <string name="settings_backup_passkey_add_success">已新增密碼金鑰</string>

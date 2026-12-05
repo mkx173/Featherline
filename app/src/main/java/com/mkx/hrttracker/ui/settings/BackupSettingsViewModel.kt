@@ -942,7 +942,6 @@ class BackupSettingsViewModel @Inject constructor(
                     encryptionKey.update {
                         it.copy(setupDone = SetupDoneUiState(
                                 choice = choice,
-                                addedAt = slot?.createdAt ?: keyring.createdAt,
                                 slot = slot,
                                 stepCount = setup.stepCount,
                             ))
@@ -2722,10 +2721,9 @@ private enum class SecurityKeyUse { ADD, UNLOCK, RELINK, SETUP }
 /** The Choose page's ways to unlock, in its order. */
 enum class SetupChoice { PASSWORD_MANAGER, PASSKEY, SECURITY_KEY }
 
-// Setup done: what the setup added ([choice] null: the recovery key only, kept by you), and when.
+// Setup done: what the setup added ([choice] null: the recovery key only, kept by you).
 data class SetupDoneUiState(
     val choice: SetupChoice?,
-    val addedAt: Long,
     // The passkey or security key just added, for its name; null otherwise.
     val slot: KeyringSlot? = null,
     // The setup's step bar: 4 where it had Choose (Not now included), else 3.

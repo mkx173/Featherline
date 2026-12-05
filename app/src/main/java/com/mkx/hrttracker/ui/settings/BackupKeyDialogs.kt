@@ -179,6 +179,7 @@ import com.mkx.hrttracker.data.backup.KeyringSlot
 import com.mkx.hrttracker.data.backup.PasskeySlots
 import com.mkx.hrttracker.data.backup.RecoveryKey
 import com.mkx.hrttracker.data.backup.SecurityKeyStatus
+import com.mkx.hrttracker.data.backup.keyId
 import com.mkx.hrttracker.ui.components.BackupPasswordValidationError
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSnackbar
@@ -466,7 +467,8 @@ internal fun BackupKeyFlow(
                         rowDetail = shown.state.slot?.let { backupSlotDetail(it) } ?: when (shown.state.choice) {
                             null -> stringResource(R.string.settings_backup_setup_done_kept)
                             SetupChoice.PASSWORD_MANAGER -> stringResource(R.string.settings_backup_passkey_added_detail)
-                            else -> stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(shown.state.addedAt))
+                            // A security key without a model name: its title says it all.
+                            else -> null
                         },
                         icon = ImageVector.vectorResource(
                             when (shown.state.choice) {
@@ -1156,7 +1158,7 @@ private fun NewKeyActiveSlotRow(
 @Composable
 private fun NewKeyActiveRow(
     title: String,
-    detail: String,
+    detail: String?,
     @DrawableRes icon: Int,
     actionLabel: String,
     doneLabel: String,
@@ -1214,7 +1216,7 @@ internal fun BackupRemoveKeysSheet(
             else -> stringResource(R.string.settings_backup_remove_passkey_title)
         },
         subtitle = if (single != null) {
-            stringResource(R.string.settings_backup_passkey_added, backupKeyDateLabel(single.createdAt))
+            single.keyId
         } else {
             listOfNotNull(
                 passkeys.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.settings_backup_passkeys_count, it, it) },
@@ -2570,24 +2572,19 @@ internal fun backupSlotTitle(slot: KeyringSlot): String = AuthenticatorNames.of(
     if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) R.string.settings_backup_security_key else R.string.settings_backup_passkey
 )
 
-// Under [backupSlotTitle]: "Passkey · Added Oct 3" under a name, "Added Oct 3" under the kind.
+// Under [backupSlotTitle]: the kind under a name, then a passkey's ID. "Passkey · River-2b9"
+// or "River-2b9"; "Security key" under a model, nothing under the kind.
 @Composable
-internal fun backupSlotDetail(slot: KeyringSlot): String {
-    val date = backupKeyDateLabel(slot.createdAt)
-    return when {
-        AuthenticatorNames.of(slot.aaguid) == null -> stringResource(R.string.settings_backup_passkey_added, date)
-        slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY -> stringResource(R.string.settings_backup_security_key_added_kind, date)
-        else -> stringResource(R.string.settings_backup_passkey_added_kind, date)
-    }
+internal fun backupSlotDetail(slot: KeyringSlot): String? {
+    val kind = stringResource(
+        if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) R.string.settings_backup_security_key else R.string.settings_backup_passkey
+    ).takeIf { AuthenticatorNames.of(slot.aaguid) != null }
+    return listOfNotNull(kind, slot.keyId).joinToString(" · ").ifEmpty { null }
 }
 
-// "Google Password Manager · Added Oct 3", or "Added Oct 3" without a name.
-@Composable
-private fun backupSlotNameAndDate(slot: KeyringSlot): String {
-    val date = backupKeyDateLabel(slot.createdAt)
-    return AuthenticatorNames.of(slot.aaguid)?.let { stringResource(R.string.settings_backup_key_name_added, it, date) }
-        ?: stringResource(R.string.settings_backup_passkey_added, date)
-}
+// "Google Password Manager · River-2b9", "River-2b9" without a name; a security key's model alone, or null.
+private fun backupSlotNameAndId(slot: KeyringSlot): String? =
+    listOfNotNull(AuthenticatorNames.of(slot.aaguid), slot.keyId).joinToString(" · ").ifEmpty { null }
 
 /** E3 Remove passkey or security key, after the credential. */
 @Composable
@@ -2604,7 +2601,7 @@ internal fun BackupRemoveSlotSheet(
                 R.string.settings_backup_remove_passkey_title
             }
         ),
-        subtitle = backupSlotNameAndDate(slot),
+        subtitle = backupSlotNameAndId(slot),
         confirmLabel = stringResource(R.string.remove),
         isDestructive = true,
         onConfirm = onRemove,
@@ -2656,7 +2653,14 @@ private fun BackupKeyAddedContent(slot: KeyringSlot, onDone: () -> Unit) {
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(top = 6.dp),
         )
-        Row(
+        val name = AuthenticatorNames.of(slot.aaguid)
+        // A security key without a model name has no line: the title names its kind.
+        val line = when {
+            isSecurityKey -> name
+            name != null -> stringResource(R.string.settings_backup_passkey_saved_to, name)
+            else -> stringResource(R.string.settings_backup_passkey_added_detail)
+        }
+        if (line != null) Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2666,13 +2670,8 @@ private fun BackupKeyAddedContent(slot: KeyringSlot, onDone: () -> Unit) {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp),
             )
-            val name = AuthenticatorNames.of(slot.aaguid)
             Text(
-                text = when {
-                    isSecurityKey -> backupSlotNameAndDate(slot)
-                    name != null -> stringResource(R.string.settings_backup_passkey_saved_to, name)
-                    else -> stringResource(R.string.settings_backup_passkey_added_detail)
-                },
+                text = line,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -3272,13 +3271,13 @@ private fun BackupPasskeyVerifyPreview() {
 @Preview(name = "Setup done · password manager", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun BackupSetupDonePreview() {
-    BackupKeyFlowPreviewContent(setupDone = SetupDoneUiState(SetupChoice.PASSWORD_MANAGER, addedAt = 0L, stepCount = 4))
+    BackupKeyFlowPreviewContent(setupDone = SetupDoneUiState(SetupChoice.PASSWORD_MANAGER, stepCount = 4))
 }
 
 @Preview(name = "Setup done · kept by you", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun BackupSetupDoneKeptPreview() {
-    BackupKeyFlowPreviewContent(setupDone = SetupDoneUiState(choice = null, addedAt = 0L))
+    BackupKeyFlowPreviewContent(setupDone = SetupDoneUiState(choice = null))
 }
 
 @Preview(name = "Recovery key · show with QR", showBackground = true, widthDp = 390, heightDp = 844)
