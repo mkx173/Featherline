@@ -2759,10 +2759,6 @@ internal fun ImportSourceSheet(onPick: (ImportSource) -> Unit, onDismiss: () -> 
                             ImportSource.FEATHERLINE -> stringResource(R.string.external_import_source_featherline)
                             else -> importSourceName(source)
                         },
-                        supportingText = stringResource(
-                            if (source == ImportSource.FEATHERLINE) R.string.external_import_source_featherline_detail
-                            else R.string.external_import_source_site_detail,
-                        ),
                         onClick = { hideBottomSheet(scope, sheetState) { onPick(source) } },
                         leadingContent = {
                             SettingsLeadingIconSlot(

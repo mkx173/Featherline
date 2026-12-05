@@ -982,10 +982,8 @@
     <string name="external_import_lab_label">Blood tests</string>
     <string name="external_import_confirm">Import</string>
     <string name="external_import_failed">Unable to import this file</string>
-    <string name="external_import_source_title">Where is the file from?</string>
+    <string name="external_import_source_title">Choose file origin</string>
     <string name="external_import_source_featherline" translatable="false">Featherline JSON</string>
-    <string name="external_import_source_featherline_detail">Replaces the data on this device</string>
-    <string name="external_import_source_site_detail">Adds medication and blood tests</string>
     <string name="external_import_wrong_source">Not an export from %1$s</string>
     <string name="external_import_success">Data imported</string>
     <string name="external_tracker_record_indicator">Imported external record</string>
