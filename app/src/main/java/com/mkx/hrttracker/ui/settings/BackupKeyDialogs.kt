@@ -1481,8 +1481,8 @@ private fun RecoveryKeyFieldChips(
 }
 
 /**
- * Flow C for a v2/v3 file: its password, then Restore. The page is secure,
- * as Show password puts it on screen. Nothing closes while it restores.
+ * Flow C for a v2/v3 file: its password, then Restore. Not secure: only the recovery
+ * key's pages block screenshots. Nothing closes while it restores.
  */
 @Composable
 internal fun BackupRestorePasswordPage(
@@ -1509,6 +1509,7 @@ internal fun BackupRestorePasswordPage(
         onBack = cancel,
         closeLabel = stringResource(R.string.cancel),
         closeEnabled = !isInProgress,
+        isSecure = false,
         bottomBar = {
             HrtActionButton(
                 text = stringResource(R.string.settings_backup_restore_confirm),
@@ -1571,7 +1572,7 @@ private fun BackupFullScreenPage(
     bottomBar: @Composable RowScope.() -> Unit,
     closeEnabled: Boolean = true,
     closeIcon: ImageVector = ImageVector.vectorResource(R.drawable.ic_close),
-    // Off where no key or password is on the page: the window takes the activity's flag.
+    // Off where the recovery key isn't on the page: the window takes the activity's flag.
     isSecure: Boolean = true,
     overlay: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
@@ -2788,14 +2789,14 @@ internal fun importSourceName(source: ImportSource): String = when (source) {
 
 /**
  * After a restore on a No-key device ([BackupRestoreKeyUiState.canAdopt]): use the
- * file's recovery key here too? [onFinish] with Yes (true) or No; the X and Back are No.
+ * file's recovery key here too? [onFinish] with Use (true) or Skip; the X and Back are Skip.
  */
 @Composable
 internal fun BackupRestoredPage(onFinish: (adopt: Boolean) -> Unit) {
-    val no = stringResource(R.string.settings_backup_restore_adopt_no)
+    val skip = stringResource(R.string.settings_backup_restore_adopt_skip)
     BackupFullScreenPage(
         onBack = { onFinish(false) },
-        closeLabel = no,
+        closeLabel = skip,
         // No key on it yet: the window takes the activity's flag.
         isSecure = false,
         bottomBar = {
@@ -2804,11 +2805,11 @@ internal fun BackupRestoredPage(onFinish: (adopt: Boolean) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_small)),
             ) {
                 HrtActionButton(
-                    text = stringResource(R.string.settings_backup_restore_adopt_yes),
+                    text = stringResource(R.string.settings_backup_restore_adopt_use),
                     onClick = { onFinish(true) },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                HrtActionButton(text = no, onClick = { onFinish(false) }, tonal = true, modifier = Modifier.fillMaxWidth())
+                HrtActionButton(text = skip, onClick = { onFinish(false) }, tonal = true, modifier = Modifier.fillMaxWidth())
             }
         },
     ) {
