@@ -29,7 +29,7 @@ import com.mkx.hrttracker.ui.components.MedicalDisclaimerSets
 import com.mkx.hrttracker.ui.medication.ActualAmountRulerCard
 import com.mkx.hrttracker.ui.medication.DoseInstructionForm
 import com.mkx.hrttracker.ui.medication.MedicationCountTextField
-import com.mkx.hrttracker.ui.medication.MedicationEditorSheetScaffold
+import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.medication.MedicationLogAppliedAtFields
 import com.mkx.hrttracker.ui.medication.doseInstructionHasTextField
 import com.mkx.hrttracker.ui.medication.exceedsDoseWarningThreshold
@@ -136,7 +136,7 @@ fun CreateMedicineThenDoseSheet(
     // amount. The ruler resets this to false on dispose.
     var isActualAmountRulerScrolling by remember { mutableStateOf(false) }
 
-    MedicationEditorSheetScaffold(
+    HrtSheetScaffold(
         modifier = modifier,
         title = stringResource(
             if (isManualLogMode) R.string.add_entry else R.string.create_medicine_title,

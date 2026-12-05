@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
 
 /** Section header used across medicine-creation and dose-instruction sections. */
 @Composable

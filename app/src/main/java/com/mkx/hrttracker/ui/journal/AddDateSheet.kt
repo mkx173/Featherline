@@ -70,8 +70,8 @@ import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.hazeSheetBlurActive
 import com.mkx.hrttracker.ui.hideBottomSheet
-import com.mkx.hrttracker.ui.medication.LocalSheetDismissFocusRequester
-import com.mkx.hrttracker.ui.medication.MedicationEditorSheetScaffold
+import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
+import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.ui.theme.rememberMedicationGroupColorScheme
 import com.mkx.hrttracker.util.dateLabelFormatter
@@ -139,7 +139,7 @@ fun AddDateSheet(
         )
     }
 
-    MedicationEditorSheetScaffold(
+    HrtSheetScaffold(
         modifier = modifier,
         title = stringResource(
             if (anchor == null) {

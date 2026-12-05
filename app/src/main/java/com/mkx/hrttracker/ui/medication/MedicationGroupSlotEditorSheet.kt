@@ -6,6 +6,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationKey
@@ -68,7 +69,7 @@ fun MedicationGroupSlotEditorSheet(
     onDestructiveAction: (() -> Unit)? = null,
     onConfirm: () -> Unit,
 ) {
-    MedicationEditorSheetScaffold(
+    HrtSheetScaffold(
         modifier = modifier,
         title = title,
         sheetState = sheetState,

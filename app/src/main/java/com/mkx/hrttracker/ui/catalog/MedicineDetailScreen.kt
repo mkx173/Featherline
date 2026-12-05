@@ -104,8 +104,8 @@ import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.hideBottomSheet
-import com.mkx.hrttracker.ui.medication.LocalSheetDismissFocusRequester
-import com.mkx.hrttracker.ui.medication.MedicationEditorSheetScaffold
+import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
+import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.medication.PatchSpecKind
 import com.mkx.hrttracker.ui.medication.hasRawMassDoseField
 import com.mkx.hrttracker.ui.medication.medicinePreparationSummary
@@ -876,7 +876,7 @@ private fun MedicineEditSheet(
         if (!isLocked) addAll(preparationEditFields(draft))
     }
 
-    MedicationEditorSheetScaffold(
+    HrtSheetScaffold(
         title = stringResource(R.string.medicine_edit_title),
         sheetState = sheetState,
         confirmButtonText = stringResource(R.string.save),
@@ -885,7 +885,7 @@ private fun MedicineEditSheet(
         fillAvailableHeight = false,
         isSaving = false,
         onConfirm = {
-            if (!canSave) return@MedicationEditorSheetScaffold
+            if (!canSave) return@HrtSheetScaffold
             val preparationToSave = if (isLocked) null else candidate
             onSave(preparationToSave, draft.displayDoseUnit)
         },

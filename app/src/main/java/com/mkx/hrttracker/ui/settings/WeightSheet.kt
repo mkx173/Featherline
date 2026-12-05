@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.settings
 
+import com.mkx.hrttracker.ui.components.sheetBottomPadding
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.core.LinearEasing
@@ -61,7 +62,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -198,9 +198,6 @@ internal fun WeightSheet(
     // sheet's content stretches edge to edge.
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     val close = { hideBottomSheet(scope, sheetState, onDismissRequest) }
-    val navigationBarBottomPadding = with(LocalDensity.current) {
-        WindowInsets.navigationBars.getBottom(this).toDp()
-    }
     HazeModalBottomSheet(
         sheetState = sheetState,
         // Not guarded by isInProgress: the sheet has already animated to hidden
@@ -233,7 +230,7 @@ internal fun WeightSheet(
             modifier = Modifier.padding(
                 start = dimensionResource(R.dimen.padding_large),
                 end = dimensionResource(R.dimen.padding_large),
-                bottom = dimensionResource(R.dimen.padding_large) + navigationBarBottomPadding,
+                bottom = sheetBottomPadding(),
             ),
         )
     }

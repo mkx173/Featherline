@@ -60,9 +60,9 @@ import com.mkx.hrttracker.ui.components.ConnectedButtonGroup
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroupLayout
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerSets
 import com.mkx.hrttracker.ui.medication.DoseAssistPresetRow
-import com.mkx.hrttracker.ui.medication.LocalSheetDismissFocusRequester
+import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
 import com.mkx.hrttracker.ui.medication.MedicationEditorSectionLabel
-import com.mkx.hrttracker.ui.medication.MedicationEditorSheetScaffold
+import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.medication.MedicationNumericField
 import com.mkx.hrttracker.ui.medication.MedicinePickerUiState
 import com.mkx.hrttracker.ui.medication.PatchSpecKind
@@ -145,7 +145,7 @@ private fun CreateMedicineSheetContent(
     modifier: Modifier = Modifier,
 ) {
     val isSheetLocked = uiState.isSaving || uiState.isSaved
-    MedicationEditorSheetScaffold(
+    HrtSheetScaffold(
         modifier = modifier,
         title = stringResource(R.string.create_medicine_title),
         sheetState = sheetState,

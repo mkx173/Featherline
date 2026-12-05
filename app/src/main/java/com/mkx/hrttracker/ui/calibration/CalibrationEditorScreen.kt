@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,7 +28,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -65,7 +62,7 @@ import com.mkx.hrttracker.model.bloodtest.CustomBloodAnalyte
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.DatePickerModal
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
-import com.mkx.hrttracker.ui.components.HazeModalBottomSheet
+import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
@@ -625,15 +622,18 @@ internal fun CalibrationAddAnalyteSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
-    HazeModalBottomSheet(
-        onDismissRequest = onDismissRequest,
+    HrtSheetScaffold(
+        title = stringResource(R.string.settings_calibration_add_analyte),
         sheetState = sheetState,
+        // A picker: a row chooses, so there is no confirm.
+        confirmButtonText = null,
+        onDismissRequest = onDismissRequest,
+        onCloseClick = { hideBottomSheet(scope, sheetState, onDismissRequest) },
+        fillAvailableHeight = false,
+        isSaving = false,
     ) {
-        CalibrationAddAnalyteSheetContent(
+        CalibrationAddAnalyteList(
             availableAnalytes = availableAnalytes,
-            onDismissRequest = {
-                hideBottomSheet(scope, sheetState, onDismissRequest)
-            },
             onAnalyteClick = { option ->
                 onAnalyteClick(option)
                 hideBottomSheet(scope, sheetState, onDismissRequest)
@@ -643,39 +643,14 @@ internal fun CalibrationAddAnalyteSheet(
 }
 
 @Composable
-private fun CalibrationAddAnalyteSheetContent(
+private fun CalibrationAddAnalyteList(
     availableAnalytes: List<CalibrationAddAnalyteOption>,
-    onDismissRequest: () -> Unit,
     onAnalyteClick: (CalibrationAddAnalyteOption) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(
-                start = dimensionResource(R.dimen.padding_large),
-                end = dimensionResource(R.dimen.padding_large),
-                bottom = dimensionResource(R.dimen.padding_large),
-            ),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.list_segment_gap)),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.settings_calibration_add_analyte),
-                style = MaterialTheme.typography.titleLarge,
-            )
-            HrtFilledTonalButton(
-                text = stringResource(R.string.cancel),
-                onClick = onDismissRequest,
-                compact = true
-            )
-        }
-        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_xsmall)))
         availableAnalytes.forEachIndexed { index, option ->
             val title = when (option) {
                 is CalibrationAddAnalyteOption.Builtin -> {
@@ -799,33 +774,26 @@ private fun CalibrationAddAnalyteSheetPreview() {
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentHeight(),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                CalibrationAddAnalyteSheetContent(
-                    availableAnalytes = listOf(
-                        CalibrationAddAnalyteOption.Builtin(BloodAnalyteKey.T),
-                        CalibrationAddAnalyteOption.Builtin(BloodAnalyteKey.PROG),
-                        CalibrationAddAnalyteOption.Custom(
-                            CustomBloodAnalyte(
-                                uuid = UUID.fromString("6e7d06a8-f0a9-46b3-9e75-dd5dbe4bc45c"),
-                                abbreviation = "DHT",
-                                name = "DHT",
-                                unitLabel = "ng/dL",
-                                createdAt = Instant.parse("2026-04-24T00:30:00Z"),
-                                updatedAt = Instant.parse("2026-04-24T00:30:00Z"),
-                                archivedAt = null,
-                            )
-                        ),
+            // The sheet draws inline in a preview.
+            CalibrationAddAnalyteSheet(
+                availableAnalytes = listOf(
+                    CalibrationAddAnalyteOption.Builtin(BloodAnalyteKey.T),
+                    CalibrationAddAnalyteOption.Builtin(BloodAnalyteKey.PROG),
+                    CalibrationAddAnalyteOption.Custom(
+                        CustomBloodAnalyte(
+                            uuid = UUID.fromString("6e7d06a8-f0a9-46b3-9e75-dd5dbe4bc45c"),
+                            abbreviation = "DHT",
+                            name = "DHT",
+                            unitLabel = "ng/dL",
+                            createdAt = Instant.parse("2026-04-24T00:30:00Z"),
+                            updatedAt = Instant.parse("2026-04-24T00:30:00Z"),
+                            archivedAt = null,
+                        )
                     ),
-                    onDismissRequest = { },
-                    onAnalyteClick = { },
-                )
-            }
+                ),
+                onDismissRequest = { },
+                onAnalyteClick = { },
+            )
         }
     }
 }

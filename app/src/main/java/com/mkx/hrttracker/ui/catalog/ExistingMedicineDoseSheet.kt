@@ -33,7 +33,7 @@ import com.mkx.hrttracker.ui.medication.DoseInstructionDraftUiState
 import com.mkx.hrttracker.ui.medication.MedicationDoseDraft
 import com.mkx.hrttracker.ui.medication.MedicationDoseResetPolicy
 import com.mkx.hrttracker.ui.medication.MedicationEditorContent
-import com.mkx.hrttracker.ui.medication.MedicationEditorSheetScaffold
+import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.medication.MedicationLogAppliedAtFields
 import com.mkx.hrttracker.ui.medication.applyMedicinePicker
 import com.mkx.hrttracker.ui.medication.effectiveActualDoseAmount
@@ -190,7 +190,7 @@ fun ExistingMedicineDoseSheet(
     // amount. The ruler resets this to false on dispose.
     var isActualAmountRulerScrolling by remember { mutableStateOf(false) }
 
-    MedicationEditorSheetScaffold(
+    HrtSheetScaffold(
         modifier = modifier,
         title = stringResource(
             if (isManualLogMode) R.string.add_entry else R.string.add_medication_to_group,
@@ -219,7 +219,7 @@ fun ExistingMedicineDoseSheet(
                 )
             if (error != null) {
                 errorMessageRes = error
-                return@MedicationEditorSheetScaffold
+                return@HrtSheetScaffold
             }
             val applicationType = resolvedApplicationType
             val resolvedDose = if (applicationType == MedicationApplicationType.PATCH_OFF) {
@@ -241,7 +241,7 @@ fun ExistingMedicineDoseSheet(
             when (mode) {
                 MedicineSlotDraftMode.GROUP_SLOT -> onConfirm(slotResult)
                 MedicineSlotDraftMode.MANUAL_LOG -> {
-                    if (isActualAmountRulerScrolling) return@MedicationEditorSheetScaffold
+                    if (isActualAmountRulerScrolling) return@HrtSheetScaffold
                     frozenStockProjection = displayedStockProjection
                     isStockProjectionFrozen = true
                     viewModel.saveManualLog(
