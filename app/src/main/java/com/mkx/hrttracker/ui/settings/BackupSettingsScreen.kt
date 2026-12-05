@@ -545,11 +545,6 @@ fun BackupSettingsScreen(
         }
     }
 
-    // Save to password manager: shown where one can be offered, and kept, dimmed, on the page
-    // whose save just found none.
-    val passwordManagerActivity = activity.takeIf {
-        uiState.isPasswordManagerOffered || encryptionKey.isShownRecoveryKeyPasswordManagerMissing
-    }
     // The setup and E2 Replace, in one window from the intro to its last page.
     BackupKeyFlow(
         keySetup = keySetup,
@@ -593,12 +588,18 @@ fun BackupSettingsScreen(
         overlay = { if (encryptionKey.newKeyActive != null || keySetup?.isChoosing == true) securityKeySheet() },
     )
 
-    encryptionKey.shownRecoveryKey?.let { recoveryKey ->
+    // While it closes, as it was: Done clears the key and what was said of its save together.
+    BackupWindow(encryptionKey.takeIf { it.shownRecoveryKey != null }) { shown ->
+        // Save to password manager: shown where one can be offered, and kept, dimmed, on the page
+        // whose save just found none.
+        val passwordManagerActivity = activity.takeIf {
+            uiState.isPasswordManagerOffered || shown.isShownRecoveryKeyPasswordManagerMissing
+        }
         BackupRecoveryKeyPage(
-            recoveryKey = recoveryKey,
+            recoveryKey = checkNotNull(shown.shownRecoveryKey),
             createdLabel = keyPageLabel,
             onDone = viewModel::dismissShownRecoveryKey,
-            isSavedToPasswordManager = encryptionKey.isShownRecoveryKeySaved,
+            isSavedToPasswordManager = shown.isShownRecoveryKeySaved,
             isSaveToPasswordManagerEnabled = uiState.isPasswordManagerOffered,
             onSaveToPasswordManager = passwordManagerActivity?.let {
                 { viewModel.saveRecoveryKeyToPasswordManager(it) }
@@ -675,47 +676,49 @@ internal fun BackupRestorePages(
     // answers No saved key found when there is none.
     val useSavedKey: (() -> Unit)? = activity.takeIf { viewModel.isSavedKeyOffered }?.let { { viewModel.useSavedRecoveryKey(it) } }
 
-    if (uiState.isRestoredShown) {
+    BackupWindow(Unit.takeIf { uiState.isRestoredShown }) {
         BackupRestoredPage(onFinish = viewModel::finishRestored)
     }
 
     val restoreKey = uiState.restoreKey
-    pendingRestoreRequest?.let { restoreRequest ->
-        if (restoreKey == null) {
-            BackupRestorePasswordPage(
-                displayName = restoreRequest.displayName,
+    val restoreConfirmSheet: @Composable (PendingBackupRestoreRequest, BackupRestoreKeyUiState) -> Unit = { request, key ->
+        if (key.isUnlocked) {
+            BackupRestoreConfirmSheet(
+                displayName = request.displayName,
+                state = key,
                 isInProgress = isBackupRestoreInProgress,
-                minimumPasswordLength = MINIMUM_BACKUP_PASSWORD_LENGTH,
-                onCancel = viewModel::clearPendingRestoreRequest,
-                // Routed through the ViewModel so the restore and its message
-                // outlive the activity recreate that the restored app-locale
-                // setting triggers. See backupRestoreEvents collector above.
-                onRestore = viewModel::requestBackupRestore,
-                isWrongPassword = restoreRequest.isWrongPassword,
-                onPasswordEdited = viewModel::onRestorePasswordEdited,
+                onRestore = { viewModel.requestBackupRestore() },
+                onCancel = viewModel::dismissRestoreConfirm,
             )
-            return@let
         }
-        val restoreConfirmSheet: @Composable () -> Unit = {
-            if (restoreKey.isUnlocked) {
-                BackupRestoreConfirmSheet(
-                    displayName = restoreRequest.displayName,
-                    state = restoreKey,
-                    isInProgress = isBackupRestoreInProgress,
-                    onRestore = { viewModel.requestBackupRestore() },
-                    onCancel = viewModel::dismissRestoreConfirm,
-                )
-            }
-        }
-        if (!restoreKey.needsUnlock) {
-            // This device's own key opens the file: the confirm over the main page.
-            restoreConfirmSheet()
-            return@let
-        }
+    }
+    // Each window closes as it was, still restoring: the restore's end clears the request too.
+    BackupWindow(pendingRestoreRequest?.takeIf { restoreKey == null }?.let { it to isBackupRestoreInProgress }) { (request, isInProgress) ->
+        BackupRestorePasswordPage(
+            displayName = request.displayName,
+            isInProgress = isInProgress,
+            minimumPasswordLength = MINIMUM_BACKUP_PASSWORD_LENGTH,
+            onCancel = viewModel::clearPendingRestoreRequest,
+            // Routed through the ViewModel so the restore and its message
+            // outlive the activity recreate that the restored app-locale
+            // setting triggers. See backupRestoreEvents collector above.
+            onRestore = viewModel::requestBackupRestore,
+            isWrongPassword = request.isWrongPassword,
+            onPasswordEdited = viewModel::onRestorePasswordEdited,
+        )
+    }
+    // This device's own key opens the file: the confirm over the main page.
+    if (pendingRestoreRequest != null && restoreKey != null && !restoreKey.needsUnlock) {
+        restoreConfirmSheet(pendingRestoreRequest, restoreKey)
+    }
+    val unlock = pendingRestoreRequest?.let { request ->
+        restoreKey?.takeIf { it.needsUnlock }?.let { Triple(request, it, isBackupRestoreInProgress) }
+    }
+    BackupWindow(unlock) { (request, key, isRestoring) ->
         BackupUnlockPage(
-            displayName = restoreRequest.displayName,
-            state = restoreKey,
-            isRestoring = isBackupRestoreInProgress,
+            displayName = request.displayName,
+            state = key,
+            isRestoring = isRestoring,
             onInputChange = viewModel::onUnlockInputChanged,
             onUnlock = viewModel::unlockBackupRestore,
             onScan = {
@@ -752,7 +755,7 @@ internal fun BackupRestorePages(
                     )
                 }
                 securityKeySheet()
-                restoreConfirmSheet()
+                restoreConfirmSheet(request, key)
             },
         )
     }

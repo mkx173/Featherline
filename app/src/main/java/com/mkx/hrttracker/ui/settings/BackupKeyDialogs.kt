@@ -13,9 +13,14 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -90,12 +95,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -111,8 +118,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -199,8 +208,11 @@ import com.mkx.hrttracker.ui.components.rememberModalWindowAllowed
 import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.validateBackupPasswordInput
 import com.mkx.hrttracker.ui.hideBottomSheet
+import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterFadeEasing
 import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterTransition
+import com.mkx.hrttracker.ui.navigation.sharedAxisXExitFadeEasing
 import com.mkx.hrttracker.ui.navigation.sharedAxisXExitTransition
+import com.mkx.hrttracker.ui.navigation.sharedAxisXTransitionDurationMillis
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
@@ -299,7 +311,7 @@ internal fun BackupKeyFlow(
     overlay: @Composable () -> Unit = {},
 ) {
     val setupVerify = passkeyVerify?.takeIf { it.isSetup }
-    val page: BackupFlowPage = when {
+    val livePage: BackupFlowPage? = when {
         keySetup != null -> when {
             keySetup.isIntroShown -> BackupFlowPage.Intro(keySetup)
             setupVerify != null -> BackupFlowPage.PasskeyVerify(isPasskeyInProgress, setupVerify)
@@ -310,206 +322,209 @@ internal fun BackupKeyFlow(
 
         setupDone != null -> BackupFlowPage.SetupDone(setupDone)
         newKeyActive != null -> BackupFlowPage.NewKeyActive(newKeyActive)
-        else -> return
+        else -> null
     }
-    val isSetupBusy = keySetup != null && (keySetup.isInstalling || keySetup.busyChoice != null)
-    // Setup done's security key: its Name, prefilled with the name it shows by.
-    val doneKey = setupDone?.slot?.takeIf { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }
-    val doneKeyTitle = doneKey?.let { backupSlotTitle(it) }
-    var doneKeyName by rememberSaveable(doneKey?.id) { mutableStateOf(doneKeyTitle) }
-    // The top button, and system Back: one step back until the key is installed,
-    // Done (an X) after it. Nothing is left behind by a step back, so only the
-    // first page asks before the key is lost.
-    val isResult = page is BackupFlowPage.SetupDone || page is BackupFlowPage.NewKeyActive
-    val onClose: () -> Unit = when (page) {
-        is BackupFlowPage.Intro, is BackupFlowPage.Key -> onBack
-        is BackupFlowPage.Confirm, is BackupFlowPage.Choose -> { { if (!isSetupBusy) onBack() } }
-        is BackupFlowPage.PasskeyVerify -> { { if (!page.isInProgress) onLeavePasskeyVerify() } }
-        is BackupFlowPage.SetupDone -> { { onSetupDone(doneKeyName) } }
-        is BackupFlowPage.NewKeyActive -> onLeaveNewKeyActive
-    }
-    val closeEnabled = when (page) {
-        is BackupFlowPage.Confirm, is BackupFlowPage.Choose -> !isSetupBusy
-        is BackupFlowPage.PasskeyVerify -> !page.isInProgress
-        is BackupFlowPage.NewKeyActive -> page.state.keepingId == null
-        else -> true
-    }
-    // The steps acted on; a result page shows the bar full. The setup's Choose is the 4th
-    // where this phone offers a way to unlock; Replace has no Choose, and New key active's rows are its 4th.
-    val (current, total) = when (page) {
-        is BackupFlowPage.Intro -> page.step to page.setup.stepCount
-        is BackupFlowPage.Key -> page.step to page.setup.stepCount
-        is BackupFlowPage.Confirm -> page.step to page.setup.stepCount
-        is BackupFlowPage.Choose -> page.step to page.setup.stepCount
-        is BackupFlowPage.PasskeyVerify -> 3 to 4
-        is BackupFlowPage.SetupDone -> page.state.stepCount to page.state.stepCount
-        is BackupFlowPage.NewKeyActive -> if (page.state.hasRows) {
-            3 to 4
-        } else {
-            page.state.stepCount to page.state.stepCount
+    // While the window closes, its last page.
+    BackupWindow(livePage) { page ->
+        val isSetupBusy = keySetup != null && (keySetup.isInstalling || keySetup.busyChoice != null)
+        // Setup done's security key: its Name, prefilled with the name it shows by.
+        val doneKey = (page as? BackupFlowPage.SetupDone)?.state?.slot?.takeIf { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }
+        val doneKeyTitle = doneKey?.let { backupSlotTitle(it) }
+        var doneKeyName by rememberSaveable(doneKey?.id) { mutableStateOf(doneKeyTitle) }
+        // The top button, and system Back: one step back until the key is installed,
+        // Done (an X) after it. Nothing is left behind by a step back, so only the
+        // first page asks before the key is lost.
+        val isResult = page is BackupFlowPage.SetupDone || page is BackupFlowPage.NewKeyActive
+        val onClose: () -> Unit = when (page) {
+            is BackupFlowPage.Intro, is BackupFlowPage.Key -> onBack
+            is BackupFlowPage.Confirm, is BackupFlowPage.Choose -> { { if (!isSetupBusy) onBack() } }
+            is BackupFlowPage.PasskeyVerify -> { { if (!page.isInProgress) onLeavePasskeyVerify() } }
+            is BackupFlowPage.SetupDone -> { { onSetupDone(doneKeyName) } }
+            is BackupFlowPage.NewKeyActive -> onLeaveNewKeyActive
         }
-    }
-    val density = LocalDensity.current
-    val layoutDirection = LocalLayoutDirection.current
-    // The key page and Confirm, while either is on screen: from the moment one is the page
-    // until it has slid out.
-    var keyPagesShown by remember { mutableIntStateOf(0) }
-    BackupSecureWindow(
-        onBack = onClose,
-        isSecure = page is BackupFlowPage.Key || page is BackupFlowPage.Confirm || keyPagesShown > 0,
-        overlay = {
-            if (keySetup?.isDiscardShown == true) {
-                HrtConfirmSheet(
-                    title = stringResource(R.string.settings_backup_key_discard_title),
-                    confirmLabel = stringResource(R.string.unsaved_changes_discard),
-                    isDestructive = true,
-                    // "Go back", as on the flow's other sheets.
-                    dismissLabel = stringResource(R.string.settings_backup_choose_go_back),
-                    onConfirm = onCancelSetup,
-                    onDismiss = onKeepKey,
-                ) {
-                    HrtSheetLine(stringResource(R.string.settings_backup_key_discard_message))
-                }
+        val closeEnabled = when (page) {
+            is BackupFlowPage.Confirm, is BackupFlowPage.Choose -> !isSetupBusy
+            is BackupFlowPage.PasskeyVerify -> !page.isInProgress
+            is BackupFlowPage.NewKeyActive -> page.state.keepingId == null
+            else -> true
+        }
+        // The steps acted on; a result page shows the bar full. The setup's Choose is the 4th
+        // where this phone offers a way to unlock; Replace has no Choose, and New key active's rows are its 4th.
+        val (current, total) = when (page) {
+            is BackupFlowPage.Intro -> page.step to page.setup.stepCount
+            is BackupFlowPage.Key -> page.step to page.setup.stepCount
+            is BackupFlowPage.Confirm -> page.step to page.setup.stepCount
+            is BackupFlowPage.Choose -> page.step to page.setup.stepCount
+            is BackupFlowPage.PasskeyVerify -> 3 to 4
+            is BackupFlowPage.SetupDone -> page.state.stepCount to page.state.stepCount
+            is BackupFlowPage.NewKeyActive -> if (page.state.hasRows) {
+                3 to 4
+            } else {
+                page.state.stepCount to page.state.stepCount
             }
-            if (keySetup?.isNotNowShown == true) {
-                HrtConfirmSheet(
-                    title = stringResource(R.string.settings_backup_choose_not_now_title),
-                    confirmLabel = stringResource(R.string.settings_backup_choose_not_now_confirm),
-                    dismissLabel = stringResource(R.string.settings_backup_choose_go_back),
-                    onConfirm = onNotNow,
-                    onDismiss = onDismissNotNow,
-                ) {
-                    HrtSheetLine(stringResource(R.string.settings_backup_choose_not_now_message))
-                }
-            }
-            if (setupVerify?.isLeaveShown == true) {
-                BackupStopPasskeySheet(onStop = onStopPasskeyVerify, onCancel = onDismissLeavePasskeyVerify)
-            }
-            if (newKeyActive?.isLeaveShown == true) {
-                BackupRemoveKeysSheet(unkept = newKeyActive.unkept, onRemove = onConfirmLeave, onCancel = onDismissLeave)
-            }
-            overlay()
-        },
-    ) { modifier ->
-        BackupPageFrame(
-            onClose = onClose,
-            closeLabel = stringResource(if (isResult) R.string.settings_backup_key_done else R.string.navigate_back),
-            closeIcon = ImageVector.vectorResource(if (isResult) R.drawable.ic_close else R.drawable.ic_arrow_back),
-            closeEnabled = closeEnabled,
-            progress = current to total,
-            modifier = modifier,
-        ) {
-            AnimatedContent(
-                targetState = page,
-                modifier = Modifier.weight(1f),
-                contentKey = { it.step },
-                transitionSpec = {
-                    val forward = targetState.step > initialState.step
-                    sharedAxisXEnterTransition(density, layoutDirection, forward) togetherWith
-                            sharedAxisXExitTransition(density, layoutDirection, forward)
-                },
-                label = "backup-flow-page",
-            ) { shown ->
-                val pageModifier = Modifier.fillMaxSize()
-                if (shown is BackupFlowPage.Key || shown is BackupFlowPage.Confirm) {
-                    DisposableEffect(Unit) {
-                        keyPagesShown++
-                        onDispose { keyPagesShown-- }
+        }
+        val density = LocalDensity.current
+        val layoutDirection = LocalLayoutDirection.current
+        // The key page and Confirm, while either is on screen: from the moment one is the page
+        // until it has slid out.
+        var keyPagesShown by remember { mutableIntStateOf(0) }
+        BackupSecureWindow(
+            onBack = onClose,
+            isSecure = page is BackupFlowPage.Key || page is BackupFlowPage.Confirm || keyPagesShown > 0,
+            overlay = {
+                if (keySetup?.isDiscardShown == true) {
+                    HrtConfirmSheet(
+                        title = stringResource(R.string.settings_backup_key_discard_title),
+                        confirmLabel = stringResource(R.string.unsaved_changes_discard),
+                        isDestructive = true,
+                        // "Go back", as on the flow's other sheets.
+                        dismissLabel = stringResource(R.string.settings_backup_choose_go_back),
+                        onConfirm = onCancelSetup,
+                        onDismiss = onKeepKey,
+                    ) {
+                        HrtSheetLine(stringResource(R.string.settings_backup_key_discard_message))
                     }
                 }
-                when (shown) {
-                    is BackupFlowPage.Intro -> BackupIntroBody(
-                        title = stringResource(
-                            if (shown.setup.isReplace) R.string.settings_backup_replace_key else R.string.settings_backup_intro_title
-                        ),
-                        points = if (shown.setup.isReplace) {
-                            ReplaceIntroPoints.filter { isAutoBackupOn || it !== ReplaceIntroAutoPoint }
-                        } else {
-                            FirstBackupIntroPoints
-                        },
-                        onContinue = onIntroContinue,
-                        modifier = pageModifier,
-                    )
+                if (keySetup?.isNotNowShown == true) {
+                    HrtConfirmSheet(
+                        title = stringResource(R.string.settings_backup_choose_not_now_title),
+                        confirmLabel = stringResource(R.string.settings_backup_choose_not_now_confirm),
+                        dismissLabel = stringResource(R.string.settings_backup_choose_go_back),
+                        onConfirm = onNotNow,
+                        onDismiss = onDismissNotNow,
+                    ) {
+                        HrtSheetLine(stringResource(R.string.settings_backup_choose_not_now_message))
+                    }
+                }
+                if (setupVerify?.isLeaveShown == true) {
+                    BackupStopPasskeySheet(onStop = onStopPasskeyVerify, onCancel = onDismissLeavePasskeyVerify)
+                }
+                if (newKeyActive?.isLeaveShown == true) {
+                    BackupRemoveKeysSheet(unkept = newKeyActive.unkept, onRemove = onConfirmLeave, onCancel = onDismissLeave)
+                }
+                overlay()
+            },
+        ) { modifier ->
+            BackupPageFrame(
+                onClose = onClose,
+                closeLabel = stringResource(if (isResult) R.string.settings_backup_key_done else R.string.navigate_back),
+                closeIcon = ImageVector.vectorResource(if (isResult) R.drawable.ic_close else R.drawable.ic_arrow_back),
+                closeEnabled = closeEnabled,
+                progress = current to total,
+                modifier = modifier,
+            ) {
+                AnimatedContent(
+                    targetState = page,
+                    modifier = Modifier.weight(1f),
+                    contentKey = { it.step },
+                    transitionSpec = {
+                        val forward = targetState.step > initialState.step
+                        sharedAxisXEnterTransition(density, layoutDirection, forward) togetherWith
+                                sharedAxisXExitTransition(density, layoutDirection, forward)
+                    },
+                    label = "backup-flow-page",
+                ) { shown ->
+                    val pageModifier = Modifier.fillMaxSize()
+                    if (shown is BackupFlowPage.Key || shown is BackupFlowPage.Confirm) {
+                        DisposableEffect(Unit) {
+                            keyPagesShown++
+                            onDispose { keyPagesShown-- }
+                        }
+                    }
+                    when (shown) {
+                        is BackupFlowPage.Intro -> BackupIntroBody(
+                            title = stringResource(
+                                if (shown.setup.isReplace) R.string.settings_backup_replace_key else R.string.settings_backup_intro_title
+                            ),
+                            points = if (shown.setup.isReplace) {
+                                ReplaceIntroPoints.filter { isAutoBackupOn || it !== ReplaceIntroAutoPoint }
+                            } else {
+                                FirstBackupIntroPoints
+                            },
+                            onContinue = onIntroContinue,
+                            modifier = pageModifier,
+                        )
 
-                    is BackupFlowPage.Key -> BackupKeyRevealBody(
-                        state = shown.setup,
-                        onSaved = onSaved,
-                        modifier = pageModifier,
-                    )
+                        is BackupFlowPage.Key -> BackupKeyRevealBody(
+                            state = shown.setup,
+                            onSaved = onSaved,
+                            modifier = pageModifier,
+                        )
 
-                    is BackupFlowPage.Confirm -> BackupKeyConfirmBody(
-                        state = shown.confirm,
-                        recoveryKey = shown.setup.recoveryKey,
-                        isInProgress = shown.setup.isInstalling,
-                        onInputChange = onConfirmInputChange,
-                        onConfirm = onConfirm,
-                        onPasteEmpty = onConfirmPasteEmpty,
-                        modifier = pageModifier,
-                    )
+                        is BackupFlowPage.Confirm -> BackupKeyConfirmBody(
+                            state = shown.confirm,
+                            recoveryKey = shown.setup.recoveryKey,
+                            isInProgress = shown.setup.isInstalling,
+                            onInputChange = onConfirmInputChange,
+                            onConfirm = onConfirm,
+                            onPasteEmpty = onConfirmPasteEmpty,
+                            modifier = pageModifier,
+                        )
 
-                    is BackupFlowPage.Choose -> BackupChooseBody(
-                        state = shown.setup,
-                        onChoose = onChoose,
-                        onNotNow = onNotNowRequest,
-                        onChangePasswordManager = onChangePasswordManager,
-                        modifier = pageModifier,
-                    )
+                        is BackupFlowPage.Choose -> BackupChooseBody(
+                            state = shown.setup,
+                            onChoose = onChoose,
+                            onNotNow = onNotNowRequest,
+                            onChangePasswordManager = onChangePasswordManager,
+                            modifier = pageModifier,
+                        )
 
-                    is BackupFlowPage.PasskeyVerify -> BackupPasskeyVerifyBody(
-                        isInProgress = shown.isInProgress,
-                        onUsePasskey = onUsePasskey,
-                        modifier = pageModifier,
-                    )
+                        is BackupFlowPage.PasskeyVerify -> BackupPasskeyVerifyBody(
+                            isInProgress = shown.isInProgress,
+                            onUsePasskey = onUsePasskey,
+                            modifier = pageModifier,
+                        )
 
-                    is BackupFlowPage.SetupDone -> BackupAddedBody(
-                        title = stringResource(R.string.settings_backup_setup_done_title),
-                        // A passkey or security key reads as on the Keys page: its name when known.
-                        rowTitle = shown.state.slot?.let { backupSlotTitle(it) } ?: stringResource(
-                            when (shown.state.choice) {
-                                SetupChoice.PASSKEY -> R.string.settings_backup_passkey
-                                SetupChoice.SECURITY_KEY -> R.string.settings_backup_security_key
-                                else -> R.string.settings_backup_recovery_key
-                            }
-                        ),
-                        rowDetail = shown.state.slot?.let { backupSlotDetail(it) } ?: when (shown.state.choice) {
-                            null -> stringResource(R.string.settings_backup_setup_done_kept)
-                            SetupChoice.PASSWORD_MANAGER -> stringResource(R.string.settings_backup_passkey_added_detail)
-                            // A security key without a model name: its title says it all.
-                            else -> null
-                        },
-                        icon = ImageVector.vectorResource(
-                            when (shown.state.choice) {
-                                null -> R.drawable.ic_key
-                                SetupChoice.PASSWORD_MANAGER -> R.drawable.ic_password
-                                SetupChoice.PASSKEY -> R.drawable.ic_passkey
-                                SetupChoice.SECURITY_KEY -> R.drawable.ic_security_key
-                            }
-                        ),
-                        buttonLabel = stringResource(R.string.settings_backup_key_done),
-                        onButton = { onSetupDone(doneKeyName) },
-                        modifier = pageModifier,
-                        name = doneKeyName,
-                        onNameChange = { doneKeyName = it },
-                    )
-
-                    is BackupFlowPage.NewKeyActive -> if (!shown.state.hasRows) {
-                        BackupAddedBody(
-                            title = stringResource(R.string.settings_backup_new_key_active_title),
-                            rowTitle = stringResource(R.string.settings_backup_recovery_key),
-                            rowDetail = keyCreatedLabel,
-                            icon = ImageVector.vectorResource(R.drawable.ic_key),
+                        is BackupFlowPage.SetupDone -> BackupAddedBody(
+                            title = stringResource(R.string.settings_backup_setup_done_title),
+                            // A passkey or security key reads as on the Keys page: its name when known.
+                            rowTitle = shown.state.slot?.let { backupSlotTitle(it) } ?: stringResource(
+                                when (shown.state.choice) {
+                                    SetupChoice.PASSKEY -> R.string.settings_backup_passkey
+                                    SetupChoice.SECURITY_KEY -> R.string.settings_backup_security_key
+                                    else -> R.string.settings_backup_recovery_key
+                                }
+                            ),
+                            rowDetail = shown.state.slot?.let { backupSlotDetail(it) } ?: when (shown.state.choice) {
+                                null -> stringResource(R.string.settings_backup_setup_done_kept)
+                                SetupChoice.PASSWORD_MANAGER -> stringResource(R.string.settings_backup_passkey_added_detail)
+                                // A security key without a model name: its title says it all.
+                                else -> null
+                            },
+                            icon = ImageVector.vectorResource(
+                                when (shown.state.choice) {
+                                    null -> R.drawable.ic_key
+                                    SetupChoice.PASSWORD_MANAGER -> R.drawable.ic_password
+                                    SetupChoice.PASSKEY -> R.drawable.ic_passkey
+                                    SetupChoice.SECURITY_KEY -> R.drawable.ic_security_key
+                                }
+                            ),
                             buttonLabel = stringResource(R.string.settings_backup_key_done),
-                            onButton = onLeaveNewKeyActive,
+                            onButton = { onSetupDone(doneKeyName) },
                             modifier = pageModifier,
+                            name = doneKeyName,
+                            onNameChange = { doneKeyName = it },
                         )
-                    } else {
-                        BackupNewKeyActiveBody(
-                            state = shown.state,
-                            onKeep = onKeep,
-                            onSaveNewKey = onSaveNewKey,
-                            onDone = onLeaveNewKeyActive,
-                            modifier = pageModifier,
-                        )
+
+                        is BackupFlowPage.NewKeyActive -> if (!shown.state.hasRows) {
+                            BackupAddedBody(
+                                title = stringResource(R.string.settings_backup_new_key_active_title),
+                                rowTitle = stringResource(R.string.settings_backup_recovery_key),
+                                rowDetail = keyCreatedLabel,
+                                icon = ImageVector.vectorResource(R.drawable.ic_key),
+                                buttonLabel = stringResource(R.string.settings_backup_key_done),
+                                onButton = onLeaveNewKeyActive,
+                                modifier = pageModifier,
+                            )
+                        } else {
+                            BackupNewKeyActiveBody(
+                                state = shown.state,
+                                onKeep = onKeep,
+                                onSaveNewKey = onSaveNewKey,
+                                onDone = onLeaveNewKeyActive,
+                                modifier = pageModifier,
+                            )
+                        }
                     }
                 }
             }
@@ -1601,11 +1616,34 @@ private fun BackupFullScreenPage(
     }
 }
 
+// Set by [BackupWindow] for the [BackupSecureWindow] inside: true while open, false while it closes.
+private val LocalBackupWindowTransition = staticCompositionLocalOf<Transition<Boolean>?> { null }
+
+/**
+ * [content] (a [BackupSecureWindow]) while [value] is set, and with the last value while the window
+ * slides out after it goes null: the window opens as a subpage is pushed and closes as one pops.
+ * Opened in its first composition (a recreate, a return), it is just there, as a page is.
+ */
+@Composable
+internal fun <T : Any> BackupWindow(value: T?, content: @Composable (T) -> Unit) {
+    val transition = updateTransition(value != null, label = "backup-window")
+    // Not state: the transition's own state recomposes this when the window has slid out.
+    val last = remember { arrayOfNulls<Any>(1) }
+    if (value != null) last[0] = value else if (!transition.currentState) last[0] = null
+    @Suppress("UNCHECKED_CAST")
+    val shown = (value ?: last[0]) as T? ?: return
+    CompositionLocalProvider(LocalBackupWindowTransition provides transition) { content(shown) }
+}
+
 /**
  * A full-screen window. While [isSecure], screenshots, recording and the recents
  * thumbnail are blocked on this window only; otherwise it takes the activity's own
  * "hide screen content" setting. Hidden, not closed, under the app lock, as the
- * Haze modals are: [page] gets the modifier that hides it. System Back is [onBack].
+ * Haze modals are. System Back is [onBack].
+ *
+ * It moves as a subpage does ([BackupWindow]), not as a dialog: the page slides in and out on
+ * the shared X axis, and the window's own background covers the page below as that page would
+ * fade out, then uncovers it as it would fade back in. While it closes, nothing in it acts.
  */
 @Composable
 private fun BackupSecureWindow(
@@ -1620,30 +1658,75 @@ private fun BackupSecureWindow(
         overlay()
         return
     }
-    if (!rememberModalWindowAllowed(onDismissRequest = onBack)) {
+    // A window outside [BackupWindow] (a test's) is open from its first frame.
+    val transition = LocalBackupWindowTransition.current ?: updateTransition(true, label = "backup-window")
+    val isClosing = !transition.targetState
+    val onBackWhileOpen = if (isClosing) ({}) else onBack
+    if (!rememberModalWindowAllowed(onDismissRequest = onBackWhileOpen)) {
         return
     }
     NavigationLockEffect(active = true)
-    // Applied again on each change, so the flow's window turns secure as its key page comes.
-    Dialog(onDismissRequest = onBack, properties = fullScreenDialogProperties(isSecure)) {
+    // Applied again on each change, so the flow's window turns secure as its key page comes. Kept
+    // while the window slides out: it is secure until it is gone.
+    Dialog(onDismissRequest = onBackWhileOpen, properties = fullScreenDialogProperties(isSecure)) {
         // The dialog window draws behind the bars with its own appearance,
         // which defaults to light icons; match the surface instead.
         val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
         val lightBars = MaterialTheme.colorScheme.surface.luminance() > 0.5f
         SideEffect {
             dialogWindow?.let { window ->
+                // No zoom or fade of the system's: the page moves instead. The content first
+                // composes as the window attaches, before its first layout reaches the window
+                // manager, so the window is shown, and later removed, without one.
+                if (window.attributes.windowAnimations != 0) window.setWindowAnimations(0)
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = lightBars
                     isAppearanceLightNavigationBars = lightBars
                 }
             }
         }
-        EscapeAsBackEffect(onBack)
+        EscapeAsBackEffect(onBackWhileOpen)
+        if (isClosing) {
+            // The keyboard goes as the page does, not after it.
+            val focusManager = LocalFocusManager.current
+            LaunchedEffect(Unit) { focusManager.clearFocus(force = true) }
+        }
+        val density = LocalDensity.current
+        val layoutDirection = LocalLayoutDirection.current
+        val background = MaterialTheme.colorScheme.surface
+        // Opaque by the time the page below would have faded out, clear from when it would fade in.
+        val backgroundAlpha by transition.animateFloat(
+            transitionSpec = {
+                tween(
+                    durationMillis = sharedAxisXTransitionDurationMillis,
+                    easing = if (targetState) sharedAxisXExitFadeEasing else sharedAxisXEnterFadeEasing,
+                )
+            },
+            label = "backup-window-background",
+        ) { open -> if (open) 1f else 0f }
         // Its own haze source: a sheet opened as [overlay] blurs this page, not the one under the window.
         val hazeState = rememberChromeHazeState()
         CompositionLocalProvider(LocalChromeHazeState provides hazeState) {
-            page(Modifier.hiddenUnderAppLock().hazeSourceArea(hazeState))
-            overlay()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hiddenUnderAppLock()
+                    .drawBehind { drawRect(background, alpha = backgroundAlpha) },
+            ) {
+                transition.AnimatedVisibility(
+                    visible = { it },
+                    enter = sharedAxisXEnterTransition(density, layoutDirection, forward = true),
+                    exit = sharedAxisXExitTransition(density, layoutDirection, forward = false),
+                ) {
+                    page(Modifier.hazeSourceArea(hazeState))
+                }
+                if (isClosing) {
+                    // Over the page: a tap lands nowhere.
+                    Box(Modifier.matchParentSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+                }
+            }
+            // Its sheets go with what opened them; none comes back as the window closes.
+            if (!isClosing) overlay()
         }
     }
 }
@@ -2468,6 +2551,8 @@ private fun fullScreenDialogProperties(isSecure: Boolean) = DialogProperties(
     usePlatformDefaultWidth = false,
     // Edge to edge like the activity; the content pads for the bars.
     decorFitsSystemWindows = false,
+    // The page below shows through as the window opens and closes, undimmed.
+    scrimAlpha = 0f,
 )
 
 // ---------------------------------------------------------------------------
