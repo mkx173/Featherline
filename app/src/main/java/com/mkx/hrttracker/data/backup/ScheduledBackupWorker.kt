@@ -296,7 +296,8 @@ internal suspend fun runScheduledBackup(
             encryptBackupSnapshot(snapshot, key.mk, key.keyringJson, backupCrypto, keyringCrypto)
         } catch (error: DamagedKeyringException) {
             // Files made with it couldn't be opened with the recovery key: the key's error, and
-            // nothing written or deleted. Replace recovery key makes a new keyring.
+            // nothing written or deleted. The key store reads such a keyring as no key, so
+            // this is a second guard, at the write.
             diagnosticsLogger.warning(TAG, "scheduled_backup_keyring_damaged", error)
             store.setError(ScheduledBackupError.KEY)
             return@withLock ScheduledBackupOutcome.FAILURE

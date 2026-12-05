@@ -287,7 +287,9 @@ class BackupKeyStore internal constructor(
             throw BackupKeyReadFailedException(error)
         }
         if (mk != null && keyringJson != null) {
-            val keyring = runCatching { keyringCrypto.decode(keyringJson) }.getOrNull()
+            // Not intact (damaged on disk, so a restore would refuse it) is no key either: no
+            // backup is made with it, and the page's Set up is the way to a new one.
+            val keyring = runCatching { keyringCrypto.decode(keyringJson).also(keyringCrypto::requireIntact) }.getOrNull()
             if (keyring == null) {
                 // ponytail: a keyring this build can't decode may be a newer
                 // build's (downgrade). Leave both halves for it; the next

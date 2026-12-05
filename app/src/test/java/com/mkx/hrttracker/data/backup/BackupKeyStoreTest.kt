@@ -128,6 +128,23 @@ class BackupKeyStoreTest {
         assertEquals(keyringJson, store.keyringJson())
     }
 
+    // Damaged on disk, though it decodes and is this key's: a restore would refuse a backup
+    // made with it, and the Recovery key page (the way to Replace) couldn't show its key.
+    @Test
+    fun a_keyring_a_restore_would_refuse_is_no_key_and_set_up_replaces_it() = runTest {
+        newStore().install(mk, RECOVERY_KEY, keyringJson)
+        val damaged = keyringCrypto.encode(keyringCrypto.decode(keyringJson).copy(recoveryKeyWrapped = "AAAA"))
+        keyringFile.writeText(damaged)
+
+        val store = newStore()
+        assertNoKey(store)
+        assertNull(store.masterKey())
+        assertEquals(damaged, keyringFile.readText())
+
+        store.install(mk, RECOVERY_KEY, keyringJson)
+        assertEquals(keyringJson, store.keyringJson())
+    }
+
     @Test
     fun undecodable_keyring_without_mk_is_deleted() = runTest {
         newStore().install(mk, RECOVERY_KEY, keyringJson)
