@@ -1869,21 +1869,22 @@ private fun RecoveryKeyCard(recoveryKey: String) {
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
+        // The same space before the code, between it and the key, and after the key. The
+        // code's quiet zone is space too: the end gets as much again, so what shows is even.
         Row(
-            modifier = Modifier.padding(RECOVERY_KEY_CARD_PADDING),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = RECOVERY_KEY_CARD_PADDING, bottom = RECOVERY_KEY_CARD_PADDING, end = RECOVERY_KEY_QR_QUIET_ZONE),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RecoveryKeyQrCode(
-                recoveryKey = recoveryKey,
-                modifier = Modifier.size(RECOVERY_KEY_CARD_HEIGHT - RECOVERY_KEY_CARD_PADDING * 2),
-            )
-            // The key takes the rest, at Confirm's plate size, smaller only where two groups
-            // wouldn't fit a line (a narrow phone).
-            BoxWithConstraints(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            RecoveryKeyQrCode(recoveryKey = recoveryKey, modifier = Modifier.size(RECOVERY_KEY_QR_SIZE))
+            // The key at Confirm's plate size, smaller only where two groups wouldn't fit a
+            // line with a gap on each side (a narrow phone).
+            BoxWithConstraints(modifier = Modifier.weight(1f, fill = false)) {
                 Text(
                     text = recoveryKeyGrid(recoveryKey),
-                    style = recoveryKeyGridStyle(MaterialTheme.typography.headlineLarge, maxWidth),
+                    style = recoveryKeyGridStyle(MaterialTheme.typography.headlineLarge, maxWidth - RECOVERY_KEY_CARD_PADDING * 2),
                     modifier = Modifier.clearAndSetSemantics { contentDescription = formattedKey },
                 )
             }
@@ -2438,6 +2439,10 @@ internal const val RECOVERY_KEY_CLIP_LABEL = "featherline-recovery-key"
 // The key card: a 112dp QR inside 12dp of padding. Confirm's plate is as tall.
 private val RECOVERY_KEY_CARD_PADDING = 12.dp
 private val RECOVERY_KEY_CARD_HEIGHT = 136.dp
+private val RECOVERY_KEY_QR_SIZE = RECOVERY_KEY_CARD_HEIGHT - RECOVERY_KEY_CARD_PADDING * 2
+
+// The QR's own margin inside [RECOVERY_KEY_QR_SIZE]: 4 of version 1's 29 modules, quiet zone included.
+private val RECOVERY_KEY_QR_QUIET_ZONE = RECOVERY_KEY_QR_SIZE * QR_QUIET_ZONE_MODULES / (21 + 2 * QR_QUIET_ZONE_MODULES)
 
 // The sensitive extra keeps clipboard previews and keyboard clipboard history
 // from showing the key. Below API 33 the constant doesn't exist; the literal
