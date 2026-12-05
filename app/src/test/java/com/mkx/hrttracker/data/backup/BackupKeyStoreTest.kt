@@ -74,7 +74,17 @@ class BackupKeyStoreTest {
         assertFalse(store.isKeyIdFree(keyId))
         // A new process reads it back.
         assertFalse(newStore().isKeyIdFree(keyId))
-        assertTrue(newStore().isKeyIdFree("maple-7ad"))
+        assertTrue(newStore().isKeyIdFree("Maple-7ad"))
+    }
+
+    @Test
+    fun a_used_id_is_matched_case_aside() = runTest {
+        // An ID recorded before IDs were capitalised.
+        newStore()
+        tempFolder.root.resolve("no_backup/used_recovery_key_ids").writeText("maple-7ad\n")
+
+        assertFalse(newStore().isKeyIdFree("Maple-7ad"))
+        assertFalse(newStore().isKeyIdFree("maple-7ad"))
     }
 
     @Test

@@ -1,164 +1,164 @@
 {
   "about": [
-    "Frozen vectors for the recovery key ID (RecoveryKey.id), such as maple-7ad; docs/backup-format.md describes it.",
+    "Frozen vectors for the recovery key ID (RecoveryKey.id), such as Maple-7ad; docs/backup-format.md describes it.",
     "FROZEN: the ID names password manager entries saved on every phone; a change that makes these fail renames them. Fix the code, not this file.",
     "Read by the Android test RecoveryKeyIdVectorsTest and by the iOS app's tests: the same file, unchanged.",
-    "h = SHA-256(the slot id's UTF-8 bytes). The word is wordList's line at h's first 11 bits (big-endian, 0-based); a hyphen; then the next 12 bits as 3 lower-case hex digits.",
+    "h = SHA-256(the slot id's UTF-8 bytes). The word is wordList's line at h's first 11 bits (big-endian, 0-based), its first letter upper-case; a hyphen; then the next 12 bits as 3 lower-case hex digits.",
     "wordList is BIP39's English list, app/src/main/resources/com/mkx/hrttracker/data/backup/bip39-english.txt: 2,048 lines, each ending in LF; wordListSha256 is that file's bytes'."
   ],
   "wordListSha256": "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda",
   "ids": [
     {
       "slotId": "00000000-0000-4000-8000-00000000048b",
-      "id": "abandon-87d"
+      "id": "Abandon-87d"
     },
     {
       "slotId": "00000000-0000-4000-8000-000000000531",
-      "id": "zoo-7bb"
+      "id": "Zoo-7bb"
     },
     {
       "slotId": "00000000-0000-4000-8000-000000000475",
-      "id": "seminar-000"
+      "id": "Seminar-000"
     },
     {
       "slotId": "00000000-0000-4000-8000-0000000029e5",
-      "id": "other-fff"
+      "id": "Other-fff"
     },
     {
       "slotId": "00000000-0000-4000-8000-000000000001",
-      "id": "ball-2ca"
+      "id": "Ball-2ca"
     },
     {
       "slotId": "00000000-0000-4000-8000-000000000002",
-      "id": "travel-d66"
+      "id": "Travel-d66"
     },
     {
       "slotId": "00000000-0000-4000-8000-000000000003",
-      "id": "odor-912"
+      "id": "Odor-912"
     },
     {
       "slotId": "3f9a1c2b-7d4e-4a10-9c55-0123456789ab",
-      "id": "iron-898"
+      "id": "Iron-898"
     },
     {
       "slotId": "3F9A1C2B-7D4E-4A10-9C55-0123456789AB",
-      "id": "subject-459"
+      "id": "Subject-459"
     },
     {
       "slotId": "",
-      "id": "together-862"
+      "id": "Together-862"
     },
     {
       "slotId": "a",
-      "id": "skin-bc0"
+      "id": "Skin-bc0"
     },
     {
       "slotId": "slot é 00",
-      "id": "crowd-642"
+      "id": "Crowd-642"
     },
     {
       "slotId": "鍵",
-      "id": "brisk-cab"
+      "id": "Brisk-cab"
     },
     {
       "slotId": "ab-1_2:cd.ef",
-      "id": "door-3e3"
+      "id": "Door-3e3"
     },
     {
       "slotId": "9f8c9a12-6868-44d8-b9ce-12e403b3bd63",
-      "id": "camp-eed"
+      "id": "Camp-eed"
     },
     {
       "slotId": "d20cf633-a2ee-42f9-84db-d1fa05cf8c42",
-      "id": "system-c28"
+      "id": "System-c28"
     },
     {
       "slotId": "91204651-ea8a-40f3-b15c-93b864b7ff1b",
-      "id": "age-7ae"
+      "id": "Age-7ae"
     },
     {
       "slotId": "fb0841de-8637-496c-9b23-22282f35fde6",
-      "id": "shoe-80b"
+      "id": "Shoe-80b"
     },
     {
       "slotId": "aeffb600-a7ee-477b-8e63-2e84d27581af",
-      "id": "bullet-89d"
+      "id": "Bullet-89d"
     },
     {
       "slotId": "f21ecedc-a01b-4d4e-ac34-6bd01367491b",
-      "id": "vital-7c6"
+      "id": "Vital-7c6"
     },
     {
       "slotId": "8d89597b-2429-4f22-828f-02e7affaa018",
-      "id": "tobacco-5d0"
+      "id": "Tobacco-5d0"
     },
     {
       "slotId": "641b5205-6fcc-45ab-a6d8-683206a61500",
-      "id": "dumb-65d"
+      "id": "Dumb-65d"
     },
     {
       "slotId": "ca210d9f-554c-465e-aaee-d2c9e6a87377",
-      "id": "dignity-7b6"
+      "id": "Dignity-7b6"
     },
     {
       "slotId": "0b23de3c-18aa-4fb1-9739-6b303a8f878f",
-      "id": "bracket-fe2"
+      "id": "Bracket-fe2"
     },
     {
       "slotId": "475b6ea1-d469-490f-b000-936efb129435",
-      "id": "tired-470"
+      "id": "Tired-470"
     },
     {
       "slotId": "d961c7fd-86af-4553-9356-f42ebd45b4d5",
-      "id": "design-f44"
+      "id": "Design-f44"
     },
     {
       "slotId": "eafb771b-30d5-4753-92d2-061ce0784fb0",
-      "id": "industry-4c2"
+      "id": "Industry-4c2"
     },
     {
       "slotId": "6192246c-ac30-4a02-8300-ae52a8538bd0",
-      "id": "buzz-3f6"
+      "id": "Buzz-3f6"
     },
     {
       "slotId": "6e27d4bf-7b2b-43f1-975b-760ff6626411",
-      "id": "near-04f"
+      "id": "Near-04f"
     },
     {
       "slotId": "0285e614-9089-4b2e-9970-bbe7173bcf6d",
-      "id": "egg-3e8"
+      "id": "Egg-3e8"
     },
     {
       "slotId": "d749a494-534b-48f6-bf1b-2927804436d6",
-      "id": "woman-71b"
+      "id": "Woman-71b"
     },
     {
       "slotId": "869c8fa0-9a12-49be-acc1-f961c2ced082",
-      "id": "federal-801"
+      "id": "Federal-801"
     },
     {
       "slotId": "826ee55b-c3bc-4856-ab35-a02e9cdca22a",
-      "id": "wonder-4f2"
+      "id": "Wonder-4f2"
     },
     {
       "slotId": "0cf98bbc-11f8-4d7b-be39-df6f74636a1b",
-      "id": "enhance-d15"
+      "id": "Enhance-d15"
     },
     {
       "slotId": "0ecaed9b-687c-46bb-bd23-c9cf5a2c75d1",
-      "id": "another-edb"
+      "id": "Another-edb"
     },
     {
       "slotId": "8458198e-1d16-476a-a275-e8d0327c952a",
-      "id": "decade-710"
+      "id": "Decade-710"
     },
     {
       "slotId": "18eacb13-e6a9-4c28-8bb3-9c6bc1843bf8",
-      "id": "smooth-bb1"
+      "id": "Smooth-bb1"
     },
     {
       "slotId": "5f09f32f-9705-4414-b368-6697dc9781d5",
-      "id": "cup-c81"
+      "id": "Cup-c81"
     }
   ]
 }

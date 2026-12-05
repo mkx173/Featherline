@@ -36,8 +36,8 @@ class RecoveryKeyTest {
     @Test
     fun id_is_a_word_and_three_hex_digits_of_the_slot_ids_hash() {
         // recovery-key-id-vectors.json freezes the values; this only reads the shape.
-        assertEquals("ball-2ca", RecoveryKey.id("00000000-0000-4000-8000-000000000001"))
-        assertTrue(RecoveryKey.id("").matches(Regex("[a-z]+-[0-9a-f]{3}")))
+        assertEquals("Ball-2ca", RecoveryKey.id("00000000-0000-4000-8000-000000000001"))
+        assertTrue(RecoveryKey.id("").matches(Regex("[A-Z][a-z]*-[0-9a-f]{3}")))
         // Case is not folded: another slot id, another ID.
         assertNotEquals(
             RecoveryKey.id("3f9a1c2b-7d4e-4a10-9c55-0123456789ab"),
@@ -47,7 +47,7 @@ class RecoveryKeyTest {
 
     @Test
     fun entry_name_is_the_app_name_with_the_key_id() {
-        assertEquals("Featherline (maple-7ad)", RecoveryKey.entryName("Featherline", "maple-7ad"))
+        assertEquals("Featherline (Maple-7ad)", RecoveryKey.entryName("Featherline", "Maple-7ad"))
         assertEquals("Featherline", RecoveryKey.entryName("Featherline", null))
     }
 

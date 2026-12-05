@@ -22,15 +22,15 @@ object RecoveryKey {
         }.also { check(it.size == 2048) { "The word list has ${it.size} words." } }
     }
 
-    // The key's public name, such as `maple-7ad`: of h = SHA-256(the slot id's UTF-8),
-    // the word at h's first 11 bits and the next 12 as three hex digits. From its keyring
+    // The key's public name, such as `Maple-7ad`: of h = SHA-256(the slot id's UTF-8),
+    // the word at h's first 11 bits, capitalised, and the next 12 as three hex digits. From its keyring
     // slot's id, not the key: every backup file's header carries the slot id, so Unlock
     // can show it before the file opens. English in every language: it names the
     // password manager entry, which reads the same on another phone.
     fun id(recoverySlotId: String): String {
         val h = MessageDigest.getInstance("SHA-256").digest(recoverySlotId.toByteArray(Charsets.UTF_8))
         val bits = (h[0].toInt() and 0xFF shl 16) or (h[1].toInt() and 0xFF shl 8) or (h[2].toInt() and 0xFF)
-        return words[bits ushr 13] + "-" + (bits ushr 1 and 0xFFF).toString(16).padStart(3, '0')
+        return words[bits ushr 13].replaceFirstChar(Char::uppercaseChar) + "-" + (bits ushr 1 and 0xFFF).toString(16).padStart(3, '0')
     }
 
     // The password manager entry a key is saved under: one per key, so a second device's
