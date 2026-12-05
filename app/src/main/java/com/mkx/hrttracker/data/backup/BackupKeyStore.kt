@@ -25,6 +25,12 @@ import javax.inject.Singleton
 sealed interface BackupKeyState {
     data object NoKey : BackupKeyState
 
+    /**
+     * A key is stored but the Keystore can't open it, and won't again
+     * ([BackupKeyUnreadableException]). Nothing is cleared; the page offers Set up, as at NoKey.
+     */
+    data object Lost : BackupKeyState
+
     // Null only if the keyring has no recovery slot, which this build never writes.
     // Slots carry their AAGUID, opened from their meta with MK.
     data class Key(
@@ -108,11 +114,29 @@ class BackupKeyStore internal constructor(
      * off the main thread; every call below also refreshes it.
      */
     val keyState: StateFlow<BackupKeyState?> by lazy {
-        appScope.launch {
-            // ponytail: a Keystore failure leaves the state null; the next call retries.
-            runCatching { withStored { } }
-        }
+        readKeyState()
         state.asStateFlow()
+    }
+
+    /** Reads again while the state is still null: the first read failed, or hasn't finished. */
+    fun retryKeyState() {
+        if (state.value == null) readKeyState()
+    }
+
+    private val readFailed = MutableStateFlow(false)
+
+    /**
+     * The read behind a null [keyState] failed (a Keystore that isn't answering), not
+     * one still running: the Backup page stops waiting for it and shows what needs no key.
+     */
+    val keyReadFailed: StateFlow<Boolean> = readFailed.asStateFlow()
+
+    private fun readKeyState() {
+        appScope.launch {
+            // ponytail: a Keystore failure that may pass leaves the state null; the next
+            // call or retryKeyState reads again. A key lost for good reads as Lost.
+            readFailed.value = runCatching { withStored { } }.isFailure
+        }
     }
 
     /** A copy of MK, or null at NoKey. The caller zeroes it. */
@@ -257,12 +281,15 @@ class BackupKeyStore internal constructor(
         val mk = try {
             masterKeySecret.read()
         } catch (error: WrappedSecretLostException) {
+            state.value = BackupKeyState.Lost
             throw BackupKeyUnreadableException(error)
         } catch (error: Exception) {
             throw BackupKeyReadFailedException(error)
         }
         if (mk != null && keyringJson != null) {
-            val keyring = runCatching { keyringCrypto.decode(keyringJson) }.getOrNull()
+            // Not intact (damaged on disk, so a restore would refuse it) is no key either: no
+            // backup is made with it, and the page's Set up is the way to a new one.
+            val keyring = runCatching { keyringCrypto.decode(keyringJson).also(keyringCrypto::requireIntact) }.getOrNull()
             if (keyring == null) {
                 // ponytail: a keyring this build can't decode may be a newer
                 // build's (downgrade). Leave both halves for it; the next

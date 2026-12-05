@@ -278,14 +278,20 @@ class BackupRestoreService @Inject constructor(
         )
     }
 
-    private suspend fun restoreSnapshotJson(json: String): BackupRestoreOutcome {
+    /**
+     * Decodes [json] and validates it as a restore would, writing nothing. Throws
+     * [NewerBackupVersionException], [IllegalArgumentException] for a snapshot this app
+     * refuses, or [IOException] for one it can't decode. Restore and the scheduled
+     * backup's verify step share it.
+     */
+    internal fun validateSnapshotJson(json: String): ValidatedBackupSnapshot {
         // The snapshot decode + structural validation below throws
         // IllegalArgumentException (via require) for anything it considers
         // malformed; the UI maps every such failure to the generic
         // "incompatible backup" toast, hiding which specific invariant
         // tripped. Log the exact reason so a successfully-exported file that
         // is still rejected can be traced to its failing require().
-        val validatedSnapshot = try {
+        return try {
             val snapshotVersion = BackupSnapshotJsonCodec.peekSnapshotVersion(json)
                 ?: throw IOException("Unable to decode the selected backup file.")
             diagnosticsLogger.info(
@@ -315,6 +321,10 @@ class BackupRestoreService @Inject constructor(
         } catch (error: OutOfMemoryError) {
             throw tooLargeForTheHeap("restore_backup_decode", error)
         }
+    }
+
+    private suspend fun restoreSnapshotJson(json: String): BackupRestoreOutcome {
+        val validatedSnapshot = validateSnapshotJson(json)
 
         // Reminders on screen stay for rescheduleAll below to reconcile with the
         // restored data: one still due stays, the rest go or are refreshed.
@@ -510,12 +520,6 @@ class BackupRestoreService @Inject constructor(
 
     private companion object {
         private const val TAG = "BackupRestoreService"
-
-        // The encrypted container is a gzip-compressed JSON snapshot whose
-        // uncompressed size BackupCrypto already caps at 128 MiB. This upper
-        // bound on the on-disk container leaves headroom while still rejecting
-        // an absurd selection before it is pulled into memory.
-        private const val MAX_ENCRYPTED_BACKUP_BYTES = 192L * 1024L * 1024L
     }
 
     private fun readEncryptedBackupBytes(
@@ -569,6 +573,12 @@ class BackupRestoreService @Inject constructor(
  * Throws [IncompatibleBackupFileException] for input that isn't a backup, and a
  * plain [IOException] for one over the cap, which the app can't restore.
  */
+// The encrypted container is a gzip-compressed JSON snapshot whose
+// uncompressed size BackupCrypto already caps at 128 MiB. This upper
+// bound on the on-disk container leaves headroom while still rejecting
+// an absurd file before it is pulled into memory.
+internal const val MAX_ENCRYPTED_BACKUP_BYTES = 192L * 1024L * 1024L
+
 internal fun readBoundedBytes(
     inputStream: InputStream,
     maxBytes: Long,

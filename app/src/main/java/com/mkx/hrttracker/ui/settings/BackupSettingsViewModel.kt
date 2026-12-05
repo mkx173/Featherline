@@ -11,15 +11,23 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.AutoBackupFolder
+import com.mkx.hrttracker.data.backup.AutoBackupRepository
+import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.BackupDecryptionException
 import com.mkx.hrttracker.data.backup.abandonableIo
 import com.mkx.hrttracker.data.backup.BackupDevice
 import com.mkx.hrttracker.data.backup.BackupExportService
+import com.mkx.hrttracker.data.backup.BackupFolders
+import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.BackupKeyStore
-import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
 import com.mkx.hrttracker.data.backup.BackupKeyUnreadableException
+import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
+import com.mkx.hrttracker.data.backup.BackupRestoreService
 import com.mkx.hrttracker.data.backup.CreatedPasskey
+import com.mkx.hrttracker.data.backup.DamagedBackupFileException
+import com.mkx.hrttracker.data.backup.IncompatibleBackupFileException
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
 import com.mkx.hrttracker.data.backup.PasskeyCancelledException
@@ -27,6 +35,15 @@ import com.mkx.hrttracker.data.backup.PasskeyPrfUnsupportedException
 import com.mkx.hrttracker.data.backup.PasskeyNotFoundException
 import com.mkx.hrttracker.data.backup.PasskeyProviderUnavailableException
 import com.mkx.hrttracker.data.backup.PasskeySlots
+import com.mkx.hrttracker.data.backup.PreparedBackupExport
+import com.mkx.hrttracker.data.backup.RecoveryKey
+import com.mkx.hrttracker.data.backup.RecoveryKeyPasswordManager
+import com.mkx.hrttracker.data.backup.SavedKeyCancelledException
+import com.mkx.hrttracker.data.backup.SavedKeyUnavailableException
+import com.mkx.hrttracker.data.backup.ScheduledBackupError
+import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
+import com.mkx.hrttracker.data.backup.ScheduledBackupState
+import com.mkx.hrttracker.data.backup.ScheduledBackupStore
 import com.mkx.hrttracker.data.backup.SecurityKeyException
 import com.mkx.hrttracker.data.backup.SecurityKeyNotLinkedException
 import com.mkx.hrttracker.data.backup.SecurityKeyPinBlockedException
@@ -36,26 +53,29 @@ import com.mkx.hrttracker.data.backup.SecurityKeyStatus
 import com.mkx.hrttracker.data.backup.SecurityKeyUnavailableException
 import com.mkx.hrttracker.data.backup.SecurityKeyUnsupportedException
 import com.mkx.hrttracker.data.backup.SecurityKeyWrongPinException
-import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
-import com.mkx.hrttracker.data.backup.BackupRestoreService
-import com.mkx.hrttracker.data.backup.DamagedBackupFileException
-import com.mkx.hrttracker.data.backup.IncompatibleBackupFileException
 import com.mkx.hrttracker.data.backup.NewerBackupVersionException
+import com.mkx.hrttracker.data.backup.StoredBackup
 import com.mkx.hrttracker.data.backup.WrongRecoveryKeyException
-import com.mkx.hrttracker.data.backup.PreparedBackupExport
-import com.mkx.hrttracker.data.backup.RecoveryKey
-import com.mkx.hrttracker.data.backup.RecoveryKeyPasswordManager
+import com.mkx.hrttracker.data.backup.isInternalStorageTree
 import com.mkx.hrttracker.data.backup.recoveryKeyId
-import com.mkx.hrttracker.data.backup.SavedKeyCancelledException
-import com.mkx.hrttracker.data.backup.SavedKeyUnavailableException
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportService
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.util.AppLockSecurityManager
+import com.mkx.hrttracker.util.AppTimeSnapshot
+import com.mkx.hrttracker.util.AppTimeSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.security.SecureRandom
+import java.time.Instant
+import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,16 +91,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.IOException
-import java.io.InputStream
-import java.security.SecureRandom
-import javax.inject.Inject
 
 @HiltViewModel
 class BackupSettingsViewModel @Inject constructor(
@@ -95,9 +113,17 @@ class BackupSettingsViewModel @Inject constructor(
     private val recoveryKeyPasswordManager: RecoveryKeyPasswordManager,
     private val appLockSecurityManager: AppLockSecurityManager,
     private val backupDevice: BackupDevice,
+    private val autoBackupRepository: AutoBackupRepository,
+    private val scheduledBackupScheduler: ScheduledBackupScheduler,
+    private val scheduledBackupStore: ScheduledBackupStore,
+    private val backupFolders: BackupFolders,
+    appTimeSource: AppTimeSource,
     // Where a read or write the user gave up on runs to its end ([abandonableIo]).
     @param:AppScope private val appScope: CoroutineScope,
 ) : ViewModel() {
+    // The app's clock: "Last backed up …" moves on with each minute while the page is open.
+    val timeSnapshot: StateFlow<AppTimeSnapshot> = appTimeSource.currentSnapshot
+
     private val pendingPreparedBackupExport = MutableStateFlow<PendingPreparedBackupExport?>(null)
     private val pendingRestoreRequest = MutableStateFlow<PendingBackupRestoreRequest?>(null)
     private val pendingExternalImportPreview = MutableStateFlow<ExternalImportPreview?>(null)
@@ -233,8 +259,201 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
+    // Automatic backup: its rows, and the Manage backups page's list. The folder is listed again
+    // on each backup, on a folder change and when the page asks (it resumed).
+    private val autoBackupMessage = MutableStateFlow<Int?>(null)
+    private val isDeletingBackups = MutableStateFlow(false)
+
+    val autoBackup: StateFlow<AutoBackupUiState> = combine(
+        // Read ahead from Settings and kept live (AutoBackupRepository), as calibration's data;
+        // no placeholder first, so the switch and the count never show a default that flips.
+        autoBackupRepository.loaded.filterNotNull(),
+        autoBackupMessage,
+        isDeletingBackups,
+    ) { loaded, messageRes, isDeleting ->
+        autoBackupUiState(loaded.state, loaded.folder, messageRes, isDeleting)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        // Already read when the page opens, so its first frame has it.
+        initialValue = autoBackupRepository.loaded.value?.let { autoBackupUiState(it.state, it.folder, null, false) }
+            ?: AutoBackupUiState(),
+    )
+
+    private fun autoBackupUiState(
+        state: ScheduledBackupState,
+        folder: AutoBackupFolder?,
+        messageRes: Int?,
+        isDeleting: Boolean,
+    ): AutoBackupUiState =
+        AutoBackupUiState(
+            isLoaded = true,
+            isOn = state.isOn,
+            folderUri = state.folderUri,
+            folderName = folder?.name,
+            lastSuccessAt = state.lastSuccessAt,
+            onSince = state.onSince,
+            // A folder the page can't list says so before a backup has tried it.
+            error = state.error ?: ScheduledBackupError.FOLDER.takeIf { state.isOn && folder?.isUnreachable == true },
+            files = folder?.files,
+            deviceId = folder?.deviceId,
+            isDeleting = isDeleting,
+            messageRes = messageRes,
+        )
+
+    fun refreshAutoBackup() {
+        autoBackupRepository.refresh()
+    }
+
+    /**
+     * The folder picker's answer, turning automatic backup on or moving it: the new
+     * folder's grant, the old one's released, and a backup now. Null (cancelled)
+     * changes nothing.
+     */
+    fun onAutoBackupFolderChosen(folderUri: Uri?) {
+        val uri = folderUri?.toString() ?: return
+        // Local only: an SD card or another app's folder is refused before any grant.
+        if (!isInternalStorageTree(uri)) {
+            autoBackupMessage.value = R.string.settings_backup_auto_error_internal_only
+            return
+        }
+        viewModelScope.launch {
+            try {
+                backupFolders.takeGrant(uri)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                autoBackupMessage.value = R.string.settings_backup_auto_error_folder
+                return@launch
+            }
+            val oldUri = scheduledBackupStore.current().folderUri
+            // ponytail: after a failed write (disk full) the grant just taken stays; picking the
+            // folder again uses it.
+            if (!saveAutoBackupFolder(uri)) return@launch
+            if (oldUri != null && oldUri != uri) backupFolders.releaseGrant(oldUri)
+            scheduledBackupScheduler.queueDaily()
+            backUpNowRunId.value = scheduledBackupScheduler.queueNow()
+        }
+    }
+
+    /** The files stay in the folder; the daily work stays for the reminders. */
+    fun turnOffAutoBackup() {
+        viewModelScope.launch {
+            val oldUri = scheduledBackupStore.current().folderUri ?: return@launch
+            if (!saveAutoBackupFolder(null)) return@launch
+            scheduledBackupScheduler.cancelNow()
+            backupFolders.releaseGrant(oldUri)
+        }
+    }
+
+    // False when the write failed: said so, and automatic backup stays as it was.
+    private suspend fun saveAutoBackupFolder(folderUri: String?): Boolean = try {
+        scheduledBackupStore.setFolder(folderUri)
+        true
+    } catch (_: IOException) {
+        autoBackupMessage.value = R.string.settings_update_failed
+        false
+    }
+
+    // Automatic backup stopped at a key error runs again under the new key. Best effort: the
+    // daily work or the next app start catches it up.
+    private suspend fun notifyKeyInstalled() {
+        try {
+            scheduledBackupScheduler.onKeyInstalled()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+        }
+    }
+
+    // The run Back up now (or turning automatic backup on) started, which its line follows
+    // until the page is left. Never a daily or app-open run.
+    private val backUpNowRunId = MutableStateFlow<UUID?>(null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val backUpNowStatus: StateFlow<BackUpNowStatus?> = backUpNowRunId
+        .flatMapLatest { id -> id?.let(scheduledBackupScheduler::runStatus) ?: flowOf(null) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun backUpNow() {
+        if (backUpNowStatus.value == BackUpNowStatus.RUNNING) return
+        backUpNowRunId.value = scheduledBackupScheduler.backUpNow()
+    }
+
+    /** The page was left: Back up now's line goes back to when the last backup was. */
+    fun clearBackUpNowStatus() {
+        backUpNowRunId.value = null
+    }
+
+    /** A row on the Manage backups page: its bytes, then the restore as for a picked file. */
+    fun openStoredBackup(file: StoredBackup) {
+        if (isBackupRestoreInProgress.value || pendingRestoreRequest.value != null) return
+        setBackupRestoreInProgress(true)
+        viewModelScope.launch {
+            try {
+                val folderUri = scheduledBackupStore.current().folderUri ?: return@launch
+                val encryptedBytes = backupFolders.storage(folderUri).get(file)
+                var transferred = false
+                try {
+                    backupRestoreService.validateBackupBytes(encryptedBytes)
+                    setPendingRestoreRequest(backupFolders.documentUri(folderUri, file), file.name, encryptedBytes)
+                    transferred = true
+                } finally {
+                    if (!transferred) encryptedBytes.fill(0)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // A file that is gone leaves the list too.
+                refreshAutoBackup()
+                restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
+            } finally {
+                setBackupRestoreInProgress(false)
+            }
+        }
+    }
+
+    /** Delete on the Manage backups page. The list is read again after, whatever was deleted. */
+    fun deleteStoredBackups(files: List<StoredBackup>, onDone: () -> Unit) {
+        if (isDeletingBackups.value) return
+        isDeletingBackups.value = true
+        viewModelScope.launch {
+            try {
+                val folderUri = scheduledBackupStore.current().folderUri ?: return@launch
+                val storage = backupFolders.storage(folderUri)
+                var failed = 0
+                for (file in files) {
+                    try {
+                        storage.delete(file)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        failed++
+                    }
+                }
+                if (failed > 0) autoBackupMessage.value = R.string.settings_backup_files_delete_failed
+            } finally {
+                isDeletingBackups.value = false
+                refreshAutoBackup()
+                onDone()
+            }
+        }
+    }
+
+    fun consumeAutoBackupMessage() {
+        autoBackupMessage.value = null
+    }
+
     // Null until the store's first read; the footer treats that as unknown.
     val backupKeyState: StateFlow<BackupKeyState?> = backupKeyStore.keyState
+
+    /** That read failed: the page shows without the key's rows, in place of its spinner. */
+    val backupKeyReadFailed: StateFlow<Boolean> = backupKeyStore.keyReadFailed
+
+    /** The page came back: a first read that failed (it is read ahead, at launch) is tried again. */
+    fun retryBackupKeyRead() {
+        backupKeyStore.retryKeyState()
+    }
 
     /**
      * The Backup page comes to the front, at first or back from another app. A password
@@ -736,7 +955,16 @@ class BackupSettingsViewModel @Inject constructor(
                             ),
                         )
                     }
+                    try {
+                        scheduledBackupScheduler.onKeyReplaced()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // The key is in. Unqueued, the backup runs at the next app start or daily
+                        // run, but the old files stay until another Replace.
+                    }
                 } else {
+                    notifyKeyInstalled()
                     encryptionKey.update {
                         it.copy(setupDone = SetupDoneUiState(
                                 choice = choice,
@@ -1735,7 +1963,7 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Restore from backup's picked file: read once, while the picker's grant is fresh, and
+     * Restore from file's picked file: read once, while the picker's grant is fresh, and
      * checked, then its dialog ([setPendingRestoreRequest]); the password step decrypts from
      * memory. The read runs here so that it outlives a recreation and can be given up
      * ([cancelSlowIo]). A failure is a restore failure, said as one.
@@ -2181,6 +2409,7 @@ class BackupSettingsViewModel @Inject constructor(
                 // one-off Keystore failure reads as No key, and install would overwrite a real one.
                 if (state.adopt && !hasOwnKey()) {
                     backupKeyStore.install(key.mk, key.recoveryKey, key.keyringJson)
+                    notifyKeyInstalled()
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -2257,6 +2486,28 @@ class BackupSettingsViewModel @Inject constructor(
             ?: throw IOException("Unable to open the selected external import file.")
     }
 }
+
+// Automatic backup's rows and the Manage backups page.
+data class AutoBackupUiState(
+    // The stored state and, when on, the folder have been read once: until then the page loads.
+    val isLoaded: Boolean = false,
+    val isOn: Boolean = false,
+    // The folder's tree URI, where Manage backups' Folder row opens the picker; null when off.
+    val folderUri: String? = null,
+    // The folder's name as Files shows it; null until read, or when it can't be.
+    val folderName: String? = null,
+    val lastSuccessAt: Instant? = null,
+    // When automatic backup was turned on: with no backup yet, the stale warning counts from it.
+    val onSince: Instant? = null,
+    val error: ScheduledBackupError? = null,
+    // Every backup file in the folder (.flbackup or an older .hrtbackup); null until listed, or when it can't be.
+    val files: List<StoredBackup>? = null,
+    // This device's id, which its automatic backups carry; read with the list.
+    val deviceId: String? = null,
+    val isDeleting: Boolean = false,
+    // A message for the snackbar, then consumed.
+    @param:StringRes val messageRes: Int? = null,
+)
 
 data class BackupSettingsUiState(
     val pendingPreparedBackupExport: PendingPreparedBackupExport? = null,

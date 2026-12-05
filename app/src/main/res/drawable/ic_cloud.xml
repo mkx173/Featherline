@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols Rounded cloud, filled: Back up now's still cloud, which the glyphs are cut from (built by the script in ICONS.md) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="?attr/colorControlNormal">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M260,800c-60.67,0 -112.5,-21 -155.5,-63c-43,-42 -64.5,-93.33 -64.5,-154c0,-52 15.67,-98.33 47,-139c31.33,-40.67 72.33,-66.67 123,-78c16.67,-61.33 50,-111 100,-149c50,-38 106.67,-57 170,-57c78,0 144.17,27.17 198.5,81.5c54.33,54.33 81.5,120.5 81.5,198.5v0v0c46,5.33 84.17,25.17 114.5,59.5c30.33,34.33 45.5,74.5 45.5,120.5c0,50 -17.5,92.5 -52.5,127.5c-35,35 -77.5,52.5 -127.5,52.5z"/>
+</vector>

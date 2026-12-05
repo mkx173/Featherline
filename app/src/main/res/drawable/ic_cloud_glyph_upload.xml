@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The upload arrow that Material Symbols Rounded backup cuts from the cloud, as a shape of its own (ICONS.md) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="?attr/colorControlNormal">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M440,514l-36,35c-8,7.33 -17.5,10.83 -28.5,10.5c-11,-0.33 -20.17,-4.17 -27.5,-11.5c-8,-8 -11.83,-17.5 -11.5,-28.5c0.33,-11 4.17,-20.17 11.5,-27.5l104,-104c8,-8 17.33,-12 28,-12c10.67,0 20,4 28,12l104,104c7.33,7.33 11,16.67 11,28c0,11.33 -3.67,20.67 -11,28c-8,8 -17.5,12 -28.5,12c-11,0 -20.17,-3.67 -27.5,-11l-36,-35v286h-80z"/>
+</vector>

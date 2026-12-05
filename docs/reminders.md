@@ -333,6 +333,15 @@ clock set hours forward, nothing posts for doses whose alerts are spent.
 The time receivers also refresh `AppTimeSource` and ask Home for a
 rebuild.
 
+The daily work (`ScheduledBackupWorker`, the same WorkManager job as
+automatic backup, queued at every app start) runs the forced reconcile
+too, whether or not automatic backup is on. Android cancels every exact
+alarm when exact-alarm access is revoked, without telling the app, and
+a delivery whose reschedule failed leaves its plan unarmed: either way
+the plan is armed again within about a day, or sooner when the app is
+opened. A phone maker that never starts background work gets the pass
+at app start only.
+
 ## Edge cases
 
 - **Exact-alarm permission denied.** Alarms are inexact, so Doze can
@@ -398,5 +407,6 @@ rebuild.
 - **A failed delivery.** `scheduleGroupReminder` does its reads before
   it cancels, so a failed reschedule leaves the plan's alarm and key as
   they were; the delivered plan's own alarm was the one consumed, so it
-  has none until the next full pass (app start, boot, time change). A
-  pass stores its plans before it arms them.
+  has none until the next full pass (app start, boot, time change, or
+  the daily work, within a day). A pass stores its plans before it arms
+  them.

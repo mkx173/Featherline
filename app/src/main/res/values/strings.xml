@@ -778,7 +778,7 @@
     </plurals>
     <string name="settings_data">Data</string>
     <string name="settings_backup_to_file">Backup to file</string>
-    <string name="settings_restore_from_file">Restore from backup</string>
+    <string name="settings_restore_from_file">Restore from file</string>
     <string name="settings_import_external_tracker_json">Import external data</string>
     <string name="settings_backup_export_failed">Unable to save backup</string>
     <string name="settings_backup_saving">Saving backup…</string>
@@ -823,8 +823,46 @@
     <string name="settings_backup_restore_adopt_key_failed">Unable to use the same recovery key on this device</string>
     <string name="settings_backup_restore_damaged">This backup is corrupted</string>
     <string name="settings_backup_encryption_key">Unlocking</string>
-    <string name="settings_backup_section_backups">Backups</string>
+    <string name="settings_backup_section_backups">Manual backup</string>
     <string name="settings_backup_section_import">Import</string>
+    <string name="settings_backup_auto_section">Automatic backup</string>
+    <string name="settings_backup_auto">Back up automatically</string>
+    <string name="settings_backup_auto_summary_off">Daily, to a folder you choose</string>
+    <string name="settings_backup_auto_summary_on">Daily</string>
+    <string name="settings_backup_auto_now">Back up now</string>
+    <string name="settings_backup_auto_last">Last backed up %1$s</string>
+    <string name="settings_backup_auto_now_running">Backing up…</string>
+    <string name="settings_backup_auto_now_done">Backed up</string>
+    <string name="settings_backup_auto_now_failed">Unable to back up</string>
+    <string name="settings_backup_auto_just_now">just now</string>
+    <string name="settings_backup_auto_list">Manage backups</string>
+    <string name="settings_backup_auto_folder">Folder</string>
+    <string name="settings_backup_auto_error_folder">Unable to reach the backup folder. Choose it again.</string>
+    <string name="settings_backup_auto_error_internal_only">Choose a folder on this device’s internal storage</string>
+    <string name="settings_backup_auto_error_key">Unable to read your recovery key. Set up encrypted backups again.</string>
+    <string name="settings_backup_auto_background">Allow background activity</string>
+    <string name="settings_backup_auto_background_detail">Your device may be stopping daily backups while the app is closed</string>
+    <string name="settings_backup_auto_turned_off">Your backups stay in the folder</string>
+    <string name="settings_backup_files_auto_section">Saved automatically</string>
+    <string name="settings_backup_files_manual">Saved manually</string>
+    <string name="settings_backup_files_auto_empty">No automatic backups yet</string>
+    <string name="settings_backup_files_manual_empty">No backups saved manually</string>
+    <string name="settings_backup_files_this_device">This device</string>
+    <string name="settings_backup_files_select">Select backup</string>
+    <string name="settings_backup_files_selected">Backup selected</string>
+    <string name="settings_backup_files_delete_fab">Delete selected backups</string>
+    <string name="settings_backup_files_delete_message">You can’t undo this.</string>
+    <string name="settings_backup_files_delete_failed">Unable to delete the backup</string>
+    <string name="settings_backup_replace_auto_note">This device’s automatic backups made with the old key are deleted after the next one</string>
+    <string name="settings_backup_files_model_id" translatable="false">%1$s (%2$s)</string>
+    <plurals name="settings_backup_auto_count">
+        <item quantity="one">%1$d backup</item>
+        <item quantity="other">%1$d backups</item>
+    </plurals>
+    <plurals name="settings_backup_files_delete_title">
+        <item quantity="one">Delete this backup?</item>
+        <item quantity="other">Delete %1$d backups?</item>
+    </plurals>
     <string name="settings_backup_intro_title">Encrypted backups</string>
     <string name="settings_backup_intro_key_title">A recovery key opens them</string>
     <string name="settings_backup_intro_key_detail">On a new device, or if this one is lost</string>

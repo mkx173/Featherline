@@ -4,6 +4,10 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.AutoBackupRepository
+import com.mkx.hrttracker.data.backup.BackupKeyStore
+import com.mkx.hrttracker.data.backup.ScheduledBackupState
+import com.mkx.hrttracker.data.backup.ScheduledBackupStore
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
@@ -25,9 +29,12 @@ import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.util.AppDiagnosticsExportService
 import com.mkx.hrttracker.util.AppDiagnosticsExportedFile
 import com.mkx.hrttracker.util.AppLockSecurityManager
+import com.mkx.hrttracker.util.AppTimeSnapshot
+import com.mkx.hrttracker.util.AppTimeSource
 import com.mkx.hrttracker.widget.WidgetAppearance
 import com.mkx.hrttracker.widget.WidgetAppearanceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -35,17 +42,16 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import javax.inject.Inject
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -59,7 +65,21 @@ class SettingsViewModel @Inject constructor(
     e2EstimateRepository: E2EstimateRepository,
     private val weightSyncCoordinator: WeightSyncCoordinator,
     private val healthConnectCapabilityReconciler: HealthConnectCapabilityReconciler,
+    scheduledBackupStore: ScheduledBackupStore,
+    appTimeSource: AppTimeSource,
+    private val backupKeyStore: BackupKeyStore,
+    private val autoBackupRepository: AutoBackupRepository,
 ) : ViewModel() {
+    // The app's clock, for the Backup & restore row's "Last backed up …".
+    val timeSnapshot: StateFlow<AppTimeSnapshot> = appTimeSource.currentSnapshot
+
+    // The Backup & restore row says how automatic backup is doing.
+    val scheduledBackup: StateFlow<ScheduledBackupState> = scheduledBackupStore.state.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ScheduledBackupState(),
+    )
+
     private val pendingPrompt = MutableStateFlow<AuthenticationPromptRequest?>(null)
 
     // Tracks the intent of pendingPrompt so the success handler knows whether the
@@ -120,6 +140,7 @@ class SettingsViewModel @Inject constructor(
 
     init {
         preloadCalibrationData()
+        preloadBackupPage()
     }
 
     val healthConnectState: StateFlow<HealthConnectCapabilityState> =
@@ -422,6 +443,13 @@ class SettingsViewModel @Inject constructor(
                 bloodTestRepository.preloadActiveCustomAnalytes()
             }
         }
+    }
+
+    // As calibration's: starts the reads the Backup & restore page waits on (the key, and
+    // automatic backup's state and folder), so it opens with no spinner.
+    private fun preloadBackupPage() {
+        backupKeyStore.keyState
+        autoBackupRepository.loaded
     }
 
     private fun launchSettingsMutation(block: suspend () -> Unit) {

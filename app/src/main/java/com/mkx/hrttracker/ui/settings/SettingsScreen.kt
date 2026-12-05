@@ -83,6 +83,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.BuildConfig
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityState
 import com.mkx.hrttracker.healthconnect.ReadingProblem
 import com.mkx.hrttracker.model.personalization.UserProfile
@@ -98,9 +99,8 @@ import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.ui.components.AccessDenial
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.AppContentContainer
-import com.mkx.hrttracker.ui.components.FollowAccessDenial
-import com.mkx.hrttracker.ui.components.rememberAccessDenials
 import com.mkx.hrttracker.ui.components.ExactAlarmAccessDialog
+import com.mkx.hrttracker.ui.components.FollowAccessDenial
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtDropdownMenu
@@ -114,21 +114,23 @@ import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.isHazeBlurSupported
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
+import com.mkx.hrttracker.ui.components.rememberAccessDenials
 import com.mkx.hrttracker.ui.components.shortLabelRes
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
 import com.mkx.hrttracker.ui.security.AppLockViewModel
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.rememberAppLocale
-import com.mkx.hrttracker.widget.WidgetAppearance
 import com.mkx.hrttracker.widget.TrackSlider
+import com.mkx.hrttracker.widget.WidgetAppearance
 import com.mkx.hrttracker.widget.WidgetCenteredSliderTrack
 import com.mkx.hrttracker.widget.WidgetHueSpectrumTrack
 import com.mkx.hrttracker.widget.centeredOffsetReadout
 import com.mkx.hrttracker.widget.defaultSeedHue
 import com.mkx.hrttracker.widget.hueSwatchColor
-import kotlinx.coroutines.launch
+import java.time.Instant
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -143,6 +145,8 @@ fun SettingsScreen(
     ),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val scheduledBackup by viewModel.scheduledBackup.collectAsStateWithLifecycle()
+    val timeSnapshot by viewModel.timeSnapshot.collectAsStateWithLifecycle()
     val settingsState = uiState.settingsState
     val widgetAppearance by viewModel.widgetAppearance.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -377,6 +381,8 @@ fun SettingsScreen(
         onHideMedicationDetailsChange = viewModel::setHideMedicationDetails,
         onWidgetAppearanceChange = viewModel::setWidgetAppearance,
         onBackupRestoreClick = onBackupRestoreClick,
+        scheduledBackup = scheduledBackup,
+        now = timeSnapshot.instant(),
         showDiagnosticsExport = BuildConfig.DEBUG,
         onExportDiagnosticLogsClick = {
             if (!isDiagnosticsExportInProgress && BuildConfig.DEBUG) {
@@ -677,6 +683,9 @@ internal fun SettingsScreenContent(
     onHideMedicationDetailsChange: (Boolean) -> Unit,
     onWidgetAppearanceChange: (WidgetAppearance) -> Unit,
     onBackupRestoreClick: () -> Unit,
+    // Automatic backup's state, for the Backup & restore row's line.
+    scheduledBackup: ScheduledBackupState = ScheduledBackupState(),
+    now: Instant = Instant.now(),
     showDiagnosticsExport: Boolean,
     onExportDiagnosticLogsClick: () -> Unit,
     onCalibrationClick: () -> Unit,
@@ -1298,9 +1307,16 @@ internal fun SettingsScreenContent(
 
                 HrtSection(title = stringResource(R.string.settings_data)) {
                     item {
+                        // While automatic backup is on: when the last one was, or why none comes.
+                        val backupStatus = autoBackupStatus(scheduledBackup.lastSuccessAt, scheduledBackup.onSince, scheduledBackup.error, now)
+                            .takeIf { scheduledBackup.isOn }
                         SettingsSegmentedListItem(
                             title = stringResource(R.string.settings_backup_restore),
-                            supportingText = stringResource(R.string.settings_backup_restore_summary),
+                            supportingText = when {
+                                backupStatus == null -> stringResource(R.string.settings_backup_restore_summary)
+                                else -> backupStatus.line ?: stringResource(R.string.settings_backup_auto_summary_on)
+                            },
+                            supportingTextColor = MaterialTheme.colorScheme.error.takeIf { backupStatus?.isError == true },
                             onClick = onBackupRestoreClick,
                             leadingContent = {
                                 SettingsLeadingIconSlot(

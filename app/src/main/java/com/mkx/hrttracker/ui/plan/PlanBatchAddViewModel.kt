@@ -26,6 +26,7 @@ import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.medication.isActive
 import com.mkx.hrttracker.model.medication.isScheduledAt
 import com.mkx.hrttracker.model.medication.ownsUnloggedOccurrence
+import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.PostLogStockWarning
@@ -37,6 +38,13 @@ import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.medicationDay
 import com.mkx.hrttracker.util.systemLocale
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,13 +55,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.DayOfWeek
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.util.UUID
-import javax.inject.Inject
 
 @HiltViewModel
 class PlanBatchAddViewModel @Inject constructor(
@@ -93,6 +94,30 @@ class PlanBatchAddViewModel @Inject constructor(
         currentDateTime,
     ) { groupsOrNull, entriesOrNull, settingsState, selectionWithProjections, now ->
         val (selection, projections) = selectionWithProjections
+        buildUiState(groupsOrNull, entriesOrNull, settingsState, selection, projections, now)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        // Seeded from the repositories' hot caches (Eagerly-shared, loaded at app start), as
+        // Plan's: a bare loading default flashed the spinner on every open.
+        initialValue = buildUiState(
+            groupsOrNull = medicationGroupRepository.getCachedGroups(),
+            entriesOrNull = medicationLogRepository.getCachedEntries(),
+            settingsState = settingsRepository.settingsState.value,
+            selection = selectionState.value,
+            projections = stockProjections.value,
+            now = currentDateTime.value,
+        ),
+    )
+
+    private fun buildUiState(
+        groupsOrNull: List<MedicationGroup>?,
+        entriesOrNull: List<MedicationLogEntry>?,
+        settingsState: SettingsState,
+        selection: PlanBatchAddSelectionState,
+        projections: List<MedicineStockProjection>,
+        now: LocalDateTime,
+    ): PlanBatchAddUiState {
         val groups =
             sortPlanMedicationGroups(groupsOrNull.orEmpty().filter(MedicationGroup::isActive))
         val entries = entriesOrNull.orEmpty()
@@ -142,7 +167,7 @@ class PlanBatchAddViewModel @Inject constructor(
             else -> DeductStockAvailability.AVAILABLE
         }
 
-        PlanBatchAddUiState(
+        return PlanBatchAddUiState(
             isLoading = groupsOrNull == null || entriesOrNull == null,
             groups = groups,
             selectedGroupUuid = selectedGroup?.uuid,
@@ -173,11 +198,7 @@ class PlanBatchAddViewModel @Inject constructor(
             postLogStockWarning = selection.postLogStockWarning,
             saveResult = selection.saveResult,
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = PlanBatchAddUiState(today = currentDateTime.value.toLocalDate()),
-    )
+    }
 
     init {
         freezeDefaultRangeWhenSelectable()

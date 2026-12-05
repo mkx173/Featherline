@@ -150,6 +150,7 @@ import com.mkx.hrttracker.ui.plan.toDraftGroupReferences
 import com.mkx.hrttracker.ui.plan.PlanScreen
 import com.mkx.hrttracker.ui.postLogStockWarningDestination
 import com.mkx.hrttracker.ui.postLogStockWarningSnackbarMessage
+import com.mkx.hrttracker.ui.settings.BackupFilesScreen
 import com.mkx.hrttracker.ui.settings.BackupKeysScreen
 import com.mkx.hrttracker.ui.settings.BackupSettingsScreen
 import com.mkx.hrttracker.ui.settings.SettingsScreen
@@ -241,6 +242,19 @@ sealed class Screen(val route: String, @get:StringRes val label: Int) {
         R.string.settings_backup_restore
     ) {
         const val baseRoute = "settings_backup"
+
+        fun createRoute(
+            topLevelParentRoute: String,
+        ): String {
+            return "$baseRoute?$TOP_LEVEL_PARENT_ARG=$topLevelParentRoute"
+        }
+    }
+
+    data object SettingsBackupFiles : Screen(
+        "settings_backup_files?$TOP_LEVEL_PARENT_ARG={$TOP_LEVEL_PARENT_ARG}",
+        R.string.settings_backup_auto_list
+    ) {
+        const val baseRoute = "settings_backup_files"
 
         fun createRoute(
             topLevelParentRoute: String,
@@ -827,13 +841,19 @@ fun HrtTrackerNavHost(
     val showErrorMessage: (String) -> Unit = { message ->
         snackbarScope.launch { snackbarHostState.showSnackbar(ErrorMessageVisuals(message)) }
     }
+    // Information, with no icon (Your backups stay in the folder).
+    val showInfoMessage: (String) -> Unit = { message ->
+        snackbarScope.launch {
+            snackbarHostState.showSnackbar(message = message, withDismissAction = true, duration = SnackbarDuration.Indefinite)
+        }
+    }
     // Such a message ends when a sheet, page or mutation starts over it: under that window's
     // scrim it can't be read, and it would come back after. The stock snackbars, with their
-    // action or dismiss button, are left as they were.
+    // action or counted dismiss, are left as they were.
     LaunchedEffect(navigationLock.isLocked) {
         if (!navigationLock.isLocked) return@LaunchedEffect
         snackbarHostState.currentSnackbarData
-            ?.takeIf { it.visuals.actionLabel == null && !it.visuals.withDismissAction }
+            ?.takeIf { it.visuals.actionLabel == null && it.visuals !is StockNudgeVisuals }
             ?.dismiss()
     }
 
@@ -1538,6 +1558,37 @@ fun HrtTrackerNavHost(
                                     Screen.SettingsBackupKeys.createRoute(Screen.Settings.route)
                                 )
                             },
+                            onBackupsClick = {
+                                navController.navigate(
+                                    Screen.SettingsBackupFiles.createRoute(Screen.Settings.route)
+                                )
+                            },
+                            onErrorMessage = showErrorMessage,
+                            onDoneMessage = showDoneMessage,
+                            onInfoMessage = showInfoMessage,
+                            viewModel = hiltViewModel(settingsEntry),
+                        )
+                    }
+                }
+                composable(
+                    route = Screen.SettingsBackupFiles.route,
+                    arguments = listOf(
+                        navArgument(TOP_LEVEL_PARENT_ARG) {
+                            type = NavType.StringType
+                            defaultValue = Screen.Settings.route
+                        }
+                    )
+                ) { backStackEntry ->
+                    // The Backup page's ViewModel, scoped as there: a restore opened here
+                    // runs in it, as from the Backup page.
+                    val settingsEntry = remember(backStackEntry) {
+                        runCatching { navController.getBackStackEntry(Screen.Main.route) }
+                            .getOrNull() ?: backStackEntry
+                    }
+                    RoutedTopChromeHazeProvider(navController, backStackEntry) {
+                        BackupFilesScreen(
+                            modifier = modifier,
+                            onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
                             onErrorMessage = showErrorMessage,
                             onDoneMessage = showDoneMessage,
                             viewModel = hiltViewModel(settingsEntry),

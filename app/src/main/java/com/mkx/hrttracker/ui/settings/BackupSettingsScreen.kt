@@ -3,19 +3,33 @@
 
 package com.mkx.hrttracker.ui.settings
 
+import android.content.Context
+import android.content.Intent
+import android.icu.text.RelativeDateTimeFormatter
+import android.icu.util.ULocale
 import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,17 +47,32 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -53,7 +82,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -61,35 +89,42 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mkx.hrttracker.ui.components.NavigationLockEffect
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import com.mkx.hrttracker.util.SLOW_IO_SHEET_DELAY_MILLIS
-import com.mkx.hrttracker.ui.components.rememberShownAtLeast
-import com.mkx.hrttracker.ui.components.rememberShownAfter
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.BackupKeyState
+import com.mkx.hrttracker.data.backup.OpenBackupFolder
+import com.mkx.hrttracker.data.backup.ScheduledBackupError
+import com.mkx.hrttracker.data.backup.internalStorageRootUri
+import com.mkx.hrttracker.data.backup.isScheduledBackupStale
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.NavigationLockEffect
+import com.mkx.hrttracker.ui.components.STATUS_LINE_MIN_MILLIS
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
+import com.mkx.hrttracker.ui.components.rememberShownAfter
+import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
 import com.mkx.hrttracker.ui.security.AppLockViewModel
 import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
+import com.mkx.hrttracker.util.AppTimeSnapshot
+import com.mkx.hrttracker.util.SLOW_IO_SHEET_DELAY_MILLIS
 import com.mkx.hrttracker.util.dateLabelFormatter
 import com.mkx.hrttracker.util.rememberAppLocale
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -146,6 +181,9 @@ internal fun BackupKeyCredentialPromptEffect(
 fun BackupSettingsScreen(
     onNavigateBack: () -> Unit,
     onPasskeysClick: () -> Unit,
+    onBackupsClick: () -> Unit,
+    // Information with no icon, as Automatic backup turned off.
+    onInfoMessage: (String) -> Unit,
     // Posts a failure to the app's snackbar, led by the error icon; it outlives this page.
     onErrorMessage: (String) -> Unit,
     // The same for something done, led by a check.
@@ -155,6 +193,7 @@ fun BackupSettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val backupKeyState by viewModel.backupKeyState.collectAsStateWithLifecycle()
+    val backupKeyReadFailed by viewModel.backupKeyReadFailed.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // The long-lived LaunchedEffect(viewModel) collectors below never
     // restart, so they read the latest localized context at emit time (see
@@ -224,18 +263,6 @@ fun BackupSettingsScreen(
     val backupRestoreUnableMessage = stringResource(R.string.settings_backup_restore_unable)
     val externalImportFailedMessage = stringResource(R.string.external_import_failed)
 
-    // Restore runs in viewModelScope so it survives an activity recreate
-    // (the restored app locale applies in place, without one). Results come
-    // back through this replaying SharedFlow so the new composition still
-    // shows the message.
-    LaunchedEffect(viewModel) {
-        viewModel.backupRestoreEvents.collect { event ->
-            // A restore that went through leads with the check, as Backup saved does.
-            val post = if (event == BackupRestoreEvent.Success) latestOnDoneMessage else latestOnErrorMessage
-            post(latestContext.getString(event.messageRes()))
-            viewModel.consumeBackupRestoreEvent()
-        }
-    }
     LaunchedEffect(viewModel) {
         viewModel.externalImportEvents.collect { event ->
             val messageRes = when (event) {
@@ -286,6 +313,35 @@ fun BackupSettingsScreen(
         },
     ).joinToString(" · ").ifEmpty { stringResource(R.string.settings_backup_passkeys_none) }
     val securityKeyStatus by viewModel.securityKeyStatus.collectAsStateWithLifecycle()
+    val autoBackup by viewModel.autoBackup.collectAsStateWithLifecycle()
+    val timeSnapshot by viewModel.timeSnapshot.collectAsStateWithLifecycle()
+    val backUpNowStatus by viewModel.backUpNowStatus.collectAsStateWithLifecycle()
+    // Leaving the page ends what Back up now's line says about its run.
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.clearBackUpNowStatus() }
+    }
+    val autoBackupFolderLauncher = rememberLauncherForActivityResult(
+        contract = OpenBackupFolder()
+    ) { folderUri ->
+        // Cancelled: the switch stays off.
+        viewModel.onAutoBackupFolderChosen(folderUri)
+    }
+    // Read again on each return: the folder may have changed in Files, the exemption in Settings.
+    var isBatteryOptimizationExempt by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.refreshAutoBackup()
+        viewModel.retryBackupKeyRead()
+        isBatteryOptimizationExempt = context.isIgnoringBatteryOptimizations()
+        onPauseOrDispose {}
+    }
+    val autoBackupMessageRes = autoBackup.messageRes
+    LaunchedEffect(autoBackupMessageRes) {
+        autoBackupMessageRes ?: return@LaunchedEffect
+        latestOnErrorMessage(latestContext.getString(autoBackupMessageRes))
+        viewModel.consumeAutoBackupMessage()
+    }
+    val autoBackupTurnedOffMessage = stringResource(R.string.settings_backup_auto_turned_off)
+    val autoBackupFolderErrorMessage = stringResource(R.string.settings_backup_auto_error_folder)
     val backupDirectoryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { directoryUri ->
@@ -327,19 +383,6 @@ fun BackupSettingsScreen(
         }
         viewModel.openRestoreFile(fileUri)
     }
-    // C1 Scan. The library asks for the camera; back returns no contents,
-    // which leaves C1 as it was.
-    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val intent = result.originalIntent
-        when {
-            // Camera denied, in its dialog or for good: the scanner closes without its own dialog; say why here.
-            intent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true ->
-                Toast.makeText(latestContext, R.string.settings_backup_scan_no_camera, Toast.LENGTH_SHORT).show()
-            intent?.getBooleanExtra(RecoveryKeyScanActivity.EXTRA_CAMERA_FAILED, false) == true ->
-                viewModel.onUnlockScanFailed()
-            else -> viewModel.onUnlockScanned(result.contents)
-        }
-    }
     val externalImportFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { fileUri ->
@@ -356,8 +399,9 @@ fun BackupSettingsScreen(
     BackupSettingsScreenContent(
         keyRows = when (backupKeyState) {
             null -> BackupKeyRows.LOADING
-            BackupKeyState.NoKey -> BackupKeyRows.NO_KEY
-            else -> BackupKeyRows.KEY
+            // Lost for good: Set up again, as with no key.
+            BackupKeyState.NoKey, BackupKeyState.Lost -> BackupKeyRows.NO_KEY
+            is BackupKeyState.Key -> BackupKeyRows.KEY
         },
         keyCreatedLabel = keyCreatedLabel,
         passkeysLabel = passkeysLabel,
@@ -365,6 +409,31 @@ fun BackupSettingsScreen(
         // Where neither kind works on this phone, only for keys kept from another one.
         isPasskeysRowShown = viewModel.addKeyChoice != null || passkeyCount + securityKeyCount > 0,
         isBlocked = isBackupActionBlocked,
+        autoBackup = autoBackupRows(autoBackup, backUpNowStatus, isBatteryOptimizationExempt, timeSnapshot.instant()),
+        // A key read that failed isn't waited for: Restore from file needs no key on this device.
+        isLoading = (backupKeyState == null && !backupKeyReadFailed) || !autoBackup.isLoaded,
+        onAutoBackupChange = { on ->
+            if (isBackupActionBlocked) return@BackupSettingsScreenContent
+            if (on) {
+                try {
+                    autoBackupFolderLauncher.launch(internalStorageRootUri())
+                } catch (_: Exception) {
+                    onErrorMessage(autoBackupFolderErrorMessage)
+                }
+            } else {
+                viewModel.turnOffAutoBackup()
+                onInfoMessage(autoBackupTurnedOffMessage)
+            }
+        },
+        onBackUpNowClick = { if (!isBackupActionBlocked) viewModel.backUpNow() },
+        onBackupsClick = { if (!isBackupActionBlocked) onBackupsClick() },
+        onBackgroundActivityClick = {
+            try {
+                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                // No such screen on this phone: the row stays, and the catch-up on app open still runs.
+            }
+        },
         onPasskeysClick = {
             if (!isBackupActionBlocked) onPasskeysClick()
         },
@@ -428,10 +497,6 @@ fun BackupSettingsScreen(
     val isPasswordManagerMissingOnPage =
         encryptionKey.shownRecoveryKeySaveErrorRes == R.string.settings_backup_password_manager_unavailable
     val passwordManagerActivity = activity.takeIf { uiState.isPasswordManagerOffered || isPasswordManagerMissingOnPage }
-    // Null where Credential Manager can't reach one at all; otherwise it stays and
-    // answers No saved key found when there is none.
-    val useSavedKey: (() -> Unit)? = activity.takeIf { viewModel.isSavedKeyOffered }?.let { { viewModel.useSavedRecoveryKey(it) } }
-
     // The setup and E2 Replace, in one window from the intro to its last page.
     BackupKeyFlow(
         keySetup = keySetup,
@@ -472,6 +537,7 @@ fun BackupSettingsScreen(
         onConfirmLeave = viewModel::confirmLeaveNewKeyActive,
         onSaveNewKey = { activity?.let { viewModel.saveNewKeyToPasswordManager(it) } },
         onChangePasswordManager = viewModel::onChangePasswordManager,
+        replaceNote = stringResource(R.string.settings_backup_replace_auto_note).takeIf { autoBackup.isOn },
         onDismissLeave = viewModel::dismissLeaveNewKeyActive,
         overlay = { if (encryptionKey.newKeyActive != null || keySetup?.isChoosing == true) securityKeySheet() },
     )
@@ -490,6 +556,73 @@ fun BackupSettingsScreen(
             onReplace = viewModel::onReplaceKeyClick,
         )
     }
+
+    BackupRestorePages(
+        viewModel = viewModel,
+        onErrorMessage = onErrorMessage,
+        onDoneMessage = onDoneMessage,
+    )
+}
+
+/**
+ * The restore once a file is chosen, from the main page or a row of the Manage
+ * backups page: Unlock (or the v2/v3 password page), the confirm sheet, "Backup restored",
+ * and the restore's message.
+ */
+@Composable
+internal fun BackupRestorePages(
+    viewModel: BackupSettingsViewModel,
+    onErrorMessage: (String) -> Unit,
+    onDoneMessage: (String) -> Unit,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val latestContext by rememberUpdatedState(LocalContext.current)
+    val latestOnErrorMessage by rememberUpdatedState(onErrorMessage)
+    val latestOnDoneMessage by rememberUpdatedState(onDoneMessage)
+    val activity = LocalActivity.current
+    val encryptionKey = uiState.encryptionKey
+    val isBackupRestoreInProgress = uiState.isBackupRestoreInProgress
+    val pendingRestoreRequest = uiState.pendingRestoreRequest
+    val securityKeyStatus by viewModel.securityKeyStatus.collectAsStateWithLifecycle()
+    // Restore runs in viewModelScope so it survives an activity recreate
+    // (the restored app locale applies in place, without one). Results come
+    // back through this replaying SharedFlow so the new composition still
+    // shows the message.
+    LaunchedEffect(viewModel) {
+        viewModel.backupRestoreEvents.collect { event ->
+            // A restore that went through leads with the check, as Backup saved does.
+            val post = if (event == BackupRestoreEvent.Success) latestOnDoneMessage else latestOnErrorMessage
+            post(latestContext.getString(event.messageRes()))
+            viewModel.consumeBackupRestoreEvent()
+        }
+    }
+    // C1 Scan. The library asks for the camera; back returns no contents,
+    // which leaves C1 as it was.
+    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val intent = result.originalIntent
+        when {
+            // Camera denied, in its dialog or for good: the scanner closes without its own dialog; say why here.
+            intent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true ->
+                Toast.makeText(latestContext, R.string.settings_backup_scan_no_camera, Toast.LENGTH_SHORT).show()
+            intent?.getBooleanExtra(RecoveryKeyScanActivity.EXTRA_CAMERA_FAILED, false) == true ->
+                viewModel.onUnlockScanFailed()
+            else -> viewModel.onUnlockScanned(result.contents)
+        }
+    }
+    // E4, over Unlock.
+    val securityKeySheet: @Composable () -> Unit = {
+        encryptionKey.securityKeyPrompt?.let { prompt ->
+            BackupSecurityKeySheet(
+                status = securityKeyStatus,
+                prompt = prompt,
+                onSubmitPin = { pin -> activity?.let { viewModel.submitSecurityKeyPin(it, pin) } },
+                onCancel = viewModel::cancelSecurityKey,
+            )
+        }
+    }
+    // Null where Credential Manager can't reach one at all; otherwise it stays and
+    // answers No saved key found when there is none.
+    val useSavedKey: (() -> Unit)? = activity.takeIf { viewModel.isSavedKeyOffered }?.let { { viewModel.useSavedRecoveryKey(it) } }
 
     uiState.restored?.let { restored ->
         BackupRestoredPage(
@@ -607,6 +740,12 @@ internal fun BackupSettingsScreenContent(
     onPasskeysClick: () -> Unit = {},
     onRecoveryKeyClick: () -> Unit = {},
     onSetUpClick: () -> Unit = {},
+    autoBackup: AutoBackupRows = AutoBackupRows(),
+    isLoading: Boolean = keyRows == BackupKeyRows.LOADING,
+    onAutoBackupChange: (Boolean) -> Unit = {},
+    onBackUpNowClick: () -> Unit = {},
+    onBackupsClick: () -> Unit = {},
+    onBackgroundActivityClick: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     val scrollBehavior = pinnedTopAppBarScrollBehavior(
@@ -634,6 +773,14 @@ internal fun BackupSettingsScreenContent(
         }
     ) { innerPadding ->
         AppContentContainer(modifier = Modifier.paddingBehindTopAppBar(innerPadding)) {
+            // As the calibration page: a spinner until the key and automatic backup have both
+            // been read, so no row shows a default that then flips.
+            if (rememberShownAtLeast(isLoading)) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    LoadingIndicator()
+                }
+                return@AppContentContainer
+            }
             Column(
                 modifier = Modifier
                     .verticalScroll(scrollState)
@@ -644,7 +791,19 @@ internal fun BackupSettingsScreenContent(
                 if (hasNoKey) {
                     BackupSetUpCard(isBlocked = isBlocked, onSetUp = onSetUpClick)
                 }
-                HrtSection(title = stringResource(R.string.settings_backup_section_backups), topPadding = false) {
+                AutoBackupSection(
+                    rows = autoBackup,
+                    hasNoKey = hasNoKey,
+                    isBlocked = isBlocked,
+                    onAutoBackupChange = onAutoBackupChange,
+                    onBackUpNowClick = onBackUpNowClick,
+                    onBackupsClick = onBackupsClick,
+                    onBackgroundActivityClick = onBackgroundActivityClick,
+                )
+
+                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+
+                HrtSection(title = stringResource(R.string.settings_backup_section_backups)) {
                     item {
                         BackupActionRow(
                             title = stringResource(R.string.settings_backup_to_file),
@@ -667,19 +826,14 @@ internal fun BackupSettingsScreenContent(
                     }
                 }
 
-                // Before the first backup there is no key, and no group for it.
-                if (keyRows != BackupKeyRows.NO_KEY) {
+                // Before the first backup there is no key, and no group for it; nor when its read failed.
+                if (keyRows == BackupKeyRows.KEY) {
                     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
 
                     HrtSection(title = stringResource(R.string.settings_backup_encryption_key)) {
                         when (keyRows) {
-                            // Not read yet: placeholders, so the key's rows never flash.
-                            // As many as the key's rows (Recovery key, Passkeys), each with its line.
-                            BackupKeyRows.LOADING -> repeat(2) {
-                                item { BackupSkeletonRow(hasSubtitle = true) }
-                            }
-
-                            BackupKeyRows.NO_KEY -> Unit
+                            // Not read yet: the page shows its spinner instead (isLoading).
+                            BackupKeyRows.LOADING, BackupKeyRows.NO_KEY -> Unit
 
                             BackupKeyRows.KEY -> {
                                 item {
@@ -721,6 +875,255 @@ internal fun BackupSettingsScreenContent(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Back up now's icon: one cloud that stays still, with a glyph cut out of it: the upload
+ * arrow; the sync arrows, turning, while its run is at work; the check once it wrote its
+ * copy (ICONS.md). Only the glyph changes: the old one fills back in as the new one opens.
+ */
+@Composable
+private fun BackUpNowIcon(isRunning: Boolean, isDone: Boolean, tint: Color?) {
+    val spec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val upload by animateFloatAsState(if (!isRunning && !isDone) 1f else 0f, spec, label = "backUpNowUpload")
+    val sync by animateFloatAsState(if (isRunning) 1f else 0f, spec, label = "backUpNowSync")
+    val done by animateFloatAsState(if (!isRunning && isDone) 1f else 0f, spec, label = "backUpNowDone")
+    // Turns while it shows, fading out included; read only when drawing.
+    val rotation = if (sync > 0f) {
+        rememberInfiniteTransition(label = "backUpNow").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                // One turn per shortest "Backing up…", as Health Connect's sync.
+                animation = tween(durationMillis = STATUS_LINE_MIN_MILLIS.toInt(), easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "backUpNowRotation",
+        )
+    } else {
+        null
+    }
+    val uploadGlyph = painterResource(R.drawable.ic_cloud_glyph_upload)
+    val syncGlyph = painterResource(R.drawable.ic_cloud_glyph_sync)
+    val doneGlyph = painterResource(R.drawable.ic_cloud_glyph_done)
+    SettingsLeadingIconSlot(
+        painter = painterResource(R.drawable.ic_cloud),
+        tint = tint,
+        modifier = Modifier
+            // Its own layer, so a cut clears the cloud and not the row behind it.
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithContent {
+                drawContent()
+                cutOut(uploadGlyph, upload)
+                // About the glyph's center, (480, 512) of 960; counter-clockwise, like its arrows.
+                cutOut(syncGlyph, sync, degrees = -(rotation?.value ?: 0f))
+                cutOut(doneGlyph, done)
+            },
+    )
+}
+
+// Clears [glyph] out of what is drawn, by [amount]: 0 leaves it whole, 1 cuts the glyph clean.
+private fun DrawScope.cutOut(glyph: Painter, amount: Float, degrees: Float = 0f) {
+    if (amount <= 0f) return
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(size.toRect(), Paint().apply { blendMode = BlendMode.DstOut; alpha = amount })
+        rotate(degrees, pivot = Offset(size.width * SYNC_GLYPH_CENTER_X, size.height * SYNC_GLYPH_CENTER_Y)) {
+            // Opaque, whatever tint the vector carries: the cut is as deep as [amount] says.
+            with(glyph) { draw(size, colorFilter = ColorFilter.tint(Color.Black)) }
+        }
+        canvas.restore()
+    }
+}
+
+private const val SYNC_GLYPH_CENTER_X = 480f / 960f
+private const val SYNC_GLYPH_CENTER_Y = 512f / 960f
+
+/** What the Automatic backup rows show, resolved for this screen. */
+internal data class AutoBackupRows(
+    val isOn: Boolean = false,
+    // Back up now's line: the key's error, or when the last backup was.
+    val statusLine: String? = null,
+    // An error, or backups that stopped running: the line in the error colour.
+    val isStatusError: Boolean = false,
+    // Manage backups' line: the folder's name and how many backups, or the folder's error.
+    val listLine: String? = null,
+    // Back up now's own run is at work: its icon's sync badge spins.
+    val isRunning: Boolean = false,
+    // Back up now's own run wrote its copy: its icon is a cloud with a check.
+    val isDone: Boolean = false,
+    val showBackgroundRow: Boolean = false,
+    // The folder can't be reached: Manage backups' line is the error, in the error colour.
+    val isFolderUnreachable: Boolean = false,
+)
+
+/** Automatic backup's line while on: an error, or when the last backup was, and whether it is in the error colour. */
+internal class AutoBackupStatus(val line: String?, val isError: Boolean, val isStale: Boolean)
+
+/** Back up now's line, and the Settings row's while automatic backup is on. */
+@Composable
+internal fun autoBackupStatus(
+    lastSuccessAt: Instant?,
+    onSince: Instant?,
+    error: ScheduledBackupError?,
+    // The app's clock (AppTimeSource), so the line moves on with each minute.
+    now: Instant,
+    // Back up now leaves the folder's error to Manage backups, and shows when the last backup was.
+    withFolderError: Boolean = true,
+): AutoBackupStatus {
+    val isStale = isScheduledBackupStale(lastSuccessAt, onSince, error != null, now)
+    val errorLine = when (error) {
+        ScheduledBackupError.FOLDER -> stringResource(R.string.settings_backup_auto_error_folder).takeIf { withFolderError }
+        ScheduledBackupError.KEY -> stringResource(R.string.settings_backup_auto_error_key)
+        null -> null
+    }
+    val lastLine = lastSuccessAt?.let { stringResource(R.string.settings_backup_auto_last, backupRelativeTime(it, now)) }
+    return AutoBackupStatus(line = errorLine ?: lastLine, isError = errorLine != null || isStale, isStale = isStale)
+}
+
+@Composable
+internal fun autoBackupRows(
+    state: AutoBackupUiState,
+    backUpNow: BackUpNowStatus?,
+    isBatteryOptimizationExempt: Boolean,
+    now: Instant,
+): AutoBackupRows {
+    val status = autoBackupStatus(state.lastSuccessAt, state.onSince, state.error, now, withFolderError = false)
+    val isFolderUnreachable = state.error == ScheduledBackupError.FOLDER
+    val isStale = state.isOn && status.isStale
+    // Back up now's own run, as Health Connect's Sync now: "Backing up…" held as long as
+    // "Syncing…", then what it did, until the page is left.
+    val isRunningShown = rememberShownAtLeast(backUpNow == BackUpNowStatus.RUNNING, STATUS_LINE_MIN_MILLIS)
+    val (line, isError) = when {
+        isRunningShown -> stringResource(R.string.settings_backup_auto_now_running) to false
+        backUpNow == BackUpNowStatus.WRITTEN -> stringResource(R.string.settings_backup_auto_now_done) to false
+        // The key's error when one was recorded, else that it didn't go through: the
+        // Manage backups row says when the folder is why.
+        backUpNow == BackUpNowStatus.FAILED ->
+            (status.line.takeIf { state.error == ScheduledBackupError.KEY }
+                ?: stringResource(R.string.settings_backup_auto_now_failed)) to true
+        else -> status.line to status.isError
+    }
+    return AutoBackupRows(
+        isOn = state.isOn,
+        statusLine = line,
+        isStatusError = isError,
+        listLine = if (isFolderUnreachable) {
+            stringResource(R.string.settings_backup_auto_error_folder)
+        } else {
+            // "Featherline · 10 backups"; the name alone until the folder is listed.
+            listOfNotNull(
+                state.folderName,
+                state.files?.size?.let { pluralStringResource(R.plurals.settings_backup_auto_count, it, it) },
+            ).joinToString(" · ").ifEmpty { null }
+        },
+        isRunning = isRunningShown,
+        isDone = !isRunningShown && backUpNow == BackUpNowStatus.WRITTEN,
+        showBackgroundRow = isStale && !isBatteryOptimizationExempt,
+        isFolderUnreachable = isFolderUnreachable,
+    )
+}
+
+// "just now", "2 hours ago", in the app's language. Under a minute, or after the clock
+// went back, is "just now" rather than "1 minute ago".
+@Composable
+private fun backupRelativeTime(at: Instant, now: Instant): String {
+    val formatter = RelativeDateTimeFormatter.getInstance(ULocale.forLocale(rememberAppLocale()))
+    val minutes = Duration.between(at, now).toMinutes()
+    return when {
+        minutes < 1 -> stringResource(R.string.settings_backup_auto_just_now)
+        minutes < 60 -> formatter.format(minutes.toDouble(), RelativeDateTimeFormatter.Direction.LAST, RelativeDateTimeFormatter.RelativeUnit.MINUTES)
+        minutes < 24 * 60 -> formatter.format((minutes / 60).toDouble(), RelativeDateTimeFormatter.Direction.LAST, RelativeDateTimeFormatter.RelativeUnit.HOURS)
+        else -> formatter.format((minutes / (24 * 60)).toDouble(), RelativeDateTimeFormatter.Direction.LAST, RelativeDateTimeFormatter.RelativeUnit.DAYS)
+    }
+}
+
+/** The app clock's minute as an instant, for "how long ago". */
+internal fun AppTimeSnapshot.instant(): Instant = minute.atZone(zone).toInstant()
+
+private fun Context.isIgnoringBatteryOptimizations(): Boolean =
+    getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) != false
+
+/**
+ * Automatic backup, above Manual backup: the switch; once on, Back up now with its line
+ * and the Manage backups page; Allow background activity while backups have stopped.
+ * Before the first key it waits like Back up, but a switch left on can be turned off.
+ */
+@Composable
+private fun AutoBackupSection(
+    rows: AutoBackupRows,
+    hasNoKey: Boolean,
+    isBlocked: Boolean,
+    onAutoBackupChange: (Boolean) -> Unit,
+    onBackUpNowClick: () -> Unit,
+    onBackupsClick: () -> Unit,
+    onBackgroundActivityClick: () -> Unit,
+) {
+    HrtSection(title = stringResource(R.string.settings_backup_auto_section), topPadding = false) {
+        item {
+            // Before the first key it can't be turned on, and looks it; while something
+            // else runs it keeps its look and its taps do nothing.
+            val isUnavailable = hasNoKey && !rows.isOn
+            SettingsSegmentedListItem(
+                title = stringResource(R.string.settings_backup_auto),
+                supportingText = when {
+                    hasNoKey && !rows.isOn -> stringResource(R.string.settings_backup_set_up_first)
+                    rows.isOn -> stringResource(R.string.settings_backup_auto_summary_on)
+                    else -> stringResource(R.string.settings_backup_auto_summary_off)
+                },
+                enabled = !isUnavailable,
+                onClick = { if (!isBlocked) onAutoBackupChange(!rows.isOn) },
+                modifier = Modifier.backupRowDimmed(isUnavailable),
+                leadingContent = {
+                    SettingsLeadingIconSlot(
+                        painter = painterResource(R.drawable.ic_autorenew),
+                        tint = MaterialTheme.colorScheme.primary.takeIf { !hasNoKey },
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = rows.isOn,
+                        onCheckedChange = { if (!isBlocked) onAutoBackupChange(it) },
+                        enabled = !isUnavailable,
+                    )
+                },
+            )
+        }
+        // On opens these rows below the switch and off folds them away, so the sections
+        // under them slide instead of jumping.
+        animatedItem(visible = rows.isOn) {
+            BackupActionRow(
+                title = stringResource(R.string.settings_backup_auto_now),
+                supportingText = rows.statusLine,
+                supportingTextColor = MaterialTheme.colorScheme.error.takeIf { rows.isStatusError },
+                accent = !hasNoKey,
+                isBlocked = isBlocked,
+                isUnavailable = hasNoKey,
+                onClick = onBackUpNowClick,
+                leadingContent = { tint -> BackUpNowIcon(rows.isRunning, rows.isDone, tint) },
+            )
+        }
+        animatedItem(visible = rows.isOn) {
+            // A folder out of reach keeps it tappable: its page is where the folder is chosen again.
+            BackupActionRow(
+                title = stringResource(R.string.settings_backup_auto_list),
+                supportingText = rows.listLine,
+                supportingTextColor = MaterialTheme.colorScheme.error.takeIf { rows.isFolderUnreachable },
+                painter = painterResource(R.drawable.ic_history),
+                accent = true,
+                isBlocked = isBlocked,
+                onClick = onBackupsClick,
+            )
+        }
+        animatedItem(visible = rows.isOn && rows.showBackgroundRow) {
+            BackupActionRow(
+                title = stringResource(R.string.settings_backup_auto_background),
+                supportingText = stringResource(R.string.settings_backup_auto_background_detail),
+                painter = painterResource(R.drawable.ic_smartphone),
+                isBlocked = isBlocked,
+                onClick = onBackgroundActivityClick,
+            )
         }
     }
 }
@@ -797,57 +1200,29 @@ private fun BackupActionRow(
     painter: Painter? = null,
     iconSize: Dp? = null,
     accent: Boolean = false,
+    supportingTextColor: Color? = null,
     isUnavailable: Boolean = false,
+    // In place of [icon] or [painter], given the row's tint.
+    leadingContent: (@Composable (tint: Color?) -> Unit)? = null,
 ) {
+    val tint = if (accent) MaterialTheme.colorScheme.primary else null
     SettingsSegmentedListItem(
         title = title,
         supportingText = supportingText,
+        supportingTextColor = supportingTextColor,
         enabled = !isUnavailable,
         onClick = { if (!isBlocked) onClick() },
         modifier = Modifier.backupRowDimmed(isUnavailable),
         leadingContent = {
-            SettingsLeadingIconSlot(
-                icon = icon,
-                painter = painter,
-                iconSize = iconSize,
-                tint = if (accent) MaterialTheme.colorScheme.primary else null,
-            )
+            if (leadingContent != null) {
+                leadingContent(tint)
+            } else {
+                SettingsLeadingIconSlot(icon = icon, painter = painter, iconSize = iconSize, tint = tint)
+            }
         },
         // A chevron like the rest of Settings.
         trailingContent = { SettingsChevronTrailingIcon() },
     )
-}
-
-@Composable
-private fun BackupSkeletonRow(hasSubtitle: Boolean) {
-    val placeholder = MaterialTheme.colorScheme.surfaceContainerHighest
-    EditorSegmentedListItem(modifier = Modifier.clearAndSetSemantics {}) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(placeholder),
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 140.dp, height = 12.dp)
-                        .clip(CircleShape)
-                        .background(placeholder),
-                )
-                if (hasSubtitle) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 96.dp, height = 10.dp)
-                            .clip(CircleShape)
-                            .background(placeholder),
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Preview(

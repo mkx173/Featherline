@@ -1,7 +1,6 @@
 package com.mkx.hrttracker.data.backup
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.mkx.hrttracker.data.local.DatabaseHolder
@@ -80,18 +79,8 @@ class BackupExportService @Inject constructor(
         var createdFile: File? = null
         try {
             return withContext(Dispatchers.IO) {
-                // The caller read the two apart, and a Replace elsewhere may have
-                // come between: a file whose keyring isn't its key's opens with nothing.
-                require(keyringCrypto.mkCheckMatches(mk, keyringCrypto.decode(keyringJson))) {
-                    "The keyring does not belong to this master key."
-                }
                 val displayName = buildBackupFileName(exportedAt)
-                val json = buildBackupSnapshotJson(exportedAt).toByteArray(Charsets.UTF_8)
-                val payload = try {
-                    backupCrypto.encryptWithKey(json, mk, keyringJson)
-                } finally {
-                    json.fill(0)
-                }
+                val payload = encryptBackupSnapshot(buildSnapshot(exportedAt), mk, keyringJson, backupCrypto, keyringCrypto)
                 val tempFile = synchronized(preparedThisProcess) {
                     File.createTempFile(
                         PREPARED_BACKUP_FILE_PREFIX,
@@ -130,7 +119,8 @@ class BackupExportService @Inject constructor(
         directoryUri: Uri,
         preparedBackupExport: PreparedBackupExport,
     ): BackupExportedFile = withContext(Dispatchers.IO) {
-        persistDirectoryAccess(directoryUri)
+        // The picker's grant lasts for this write; a persisted one would stay until
+        // Android's cap, and scheduled backups take their folder's grant themselves.
         val tempFile = File(preparedBackupExport.tempFilePath)
         if (!tempFile.exists()) {
             throw IOException("Prepared backup payload is no longer available.")
@@ -194,7 +184,7 @@ class BackupExportService @Inject constructor(
         }
     }
 
-    private suspend fun buildSnapshot(
+    internal suspend fun buildSnapshot(
         exportedAt: Instant,
     ): BackupSnapshot {
         val settings = settingsRepository.getCurrentSettings()
@@ -594,15 +584,6 @@ class BackupExportService @Inject constructor(
             createdAtEpochMillis = createdAtEpochMillis,
             updatedAtEpochMillis = updatedAtEpochMillis,
         )
-    }
-
-    private fun persistDirectoryAccess(directoryUri: Uri) {
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(
-                directoryUri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-        }
     }
 
     // The picked folder's name, for "Saved to Documents". Null where the provider gives none.

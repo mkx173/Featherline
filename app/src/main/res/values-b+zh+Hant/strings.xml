@@ -751,7 +751,7 @@
     </plurals>
     <string name="settings_data">資料</string>
     <string name="settings_backup_to_file">備份到檔案</string>
-    <string name="settings_restore_from_file">從備份還原</string>
+    <string name="settings_restore_from_file">從檔案還原</string>
     <string name="settings_import_external_tracker_json">匯入外部資料</string>
     <string name="settings_backup_export_failed">無法儲存備份</string>
     <string name="settings_backup_saving">正在儲存備份……</string>
@@ -796,8 +796,43 @@
     <string name="settings_backup_restore_adopt_key_failed">無法在此裝置上使用同一組復原金鑰</string>
     <string name="settings_backup_restore_damaged">此備份檔案已損壞</string>
     <string name="settings_backup_encryption_key">解鎖方式</string>
-    <string name="settings_backup_section_backups">備份</string>
+    <string name="settings_backup_section_backups">手動備份</string>
     <string name="settings_backup_section_import">匯入</string>
+    <string name="settings_backup_auto_section">自動備份</string>
+    <string name="settings_backup_auto">自動備份</string>
+    <string name="settings_backup_auto_summary_off">每天備份到你選擇的資料夾</string>
+    <string name="settings_backup_auto_summary_on">每天</string>
+    <string name="settings_backup_auto_now">立即備份</string>
+    <string name="settings_backup_auto_last">上次備份：%1$s</string>
+    <string name="settings_backup_auto_now_running">正在備份……</string>
+    <string name="settings_backup_auto_now_done">已備份</string>
+    <string name="settings_backup_auto_now_failed">無法備份</string>
+    <string name="settings_backup_auto_just_now">剛剛</string>
+    <string name="settings_backup_auto_list">管理備份</string>
+    <string name="settings_backup_auto_folder">資料夾</string>
+    <string name="settings_backup_auto_error_folder">無法存取備份資料夾，請重新選擇</string>
+    <string name="settings_backup_auto_error_internal_only">請選擇此裝置內部儲存空間中的資料夾</string>
+    <string name="settings_backup_auto_error_key">無法讀取復原金鑰，請重新設定加密備份</string>
+    <string name="settings_backup_auto_background">允許背景活動</string>
+    <string name="settings_backup_auto_background_detail">應用程式關閉時，你的裝置可能會停止每日備份</string>
+    <string name="settings_backup_auto_turned_off">你的備份仍保留在資料夾中</string>
+    <string name="settings_backup_files_auto_section">自動儲存</string>
+    <string name="settings_backup_files_manual">手動儲存</string>
+    <string name="settings_backup_files_auto_empty">還沒有自動備份</string>
+    <string name="settings_backup_files_manual_empty">沒有手動儲存的備份</string>
+    <string name="settings_backup_files_this_device">此裝置</string>
+    <string name="settings_backup_files_select">選擇備份</string>
+    <string name="settings_backup_files_selected">已選擇備份</string>
+    <string name="settings_backup_files_delete_fab">刪除所選備份</string>
+    <string name="settings_backup_files_delete_message">此操作無法撤銷</string>
+    <string name="settings_backup_files_delete_failed">無法刪除備份</string>
+    <string name="settings_backup_replace_auto_note">此裝置用舊金鑰製作的自動備份會在下次自動備份後刪除</string>
+    <plurals name="settings_backup_auto_count">
+        <item quantity="other">%1$d 個備份</item>
+    </plurals>
+    <plurals name="settings_backup_files_delete_title">
+        <item quantity="other">刪除 %1$d 個備份？</item>
+    </plurals>
     <string name="settings_backup_intro_title">加密備份</string>
     <string name="settings_backup_intro_key_title">復原金鑰可以開啟備份</string>
     <string name="settings_backup_intro_key_detail">在新裝置上，或此裝置遺失時</string>

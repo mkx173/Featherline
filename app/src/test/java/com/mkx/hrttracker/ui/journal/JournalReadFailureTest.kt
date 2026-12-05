@@ -189,9 +189,9 @@ class JournalReadFailureTest {
         val journal = JournalViewModel(repository, timeSource).closedAtTheEnd()
         val allNotes = AllNotesViewModel(repository, timeSource).closedAtTheEnd()
 
-        // The timeline keeps the seed's notes, and All Notes keeps loading rather than show none.
+        // The timeline and All Notes keep the notes already read rather than show none.
         assertEquals(listOf("Morning"), journal.uiState.value.recentNotes.map { it.text })
-        assertTrue(allNotes.uiState.value.isLoading)
+        assertEquals(listOf("Morning"), allNotes.uiState.value.monthGroups.flatMap { group -> group.notes.map { it.text } })
 
         queryRuns.value = 1
         advanceRetry()

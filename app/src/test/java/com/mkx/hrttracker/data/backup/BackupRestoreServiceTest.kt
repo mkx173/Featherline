@@ -2397,6 +2397,27 @@ class BackupRestoreServiceTest {
         )
     }
 
+    // databaseHolder is a strict mock, so either test would fail on any database call.
+    @Test
+    fun validateSnapshotJson_passesARestorableSnapshot_withoutTouchingTheDatabase() {
+        val validated = service.validateSnapshotJson(BackupSnapshotJsonCodec.encode(emptySnapshot()))
+
+        assertTrue(validated.medicines.isEmpty())
+    }
+
+    @Test
+    fun validateSnapshotJson_refusesAnotherAppsSnapshot_withoutTouchingTheDatabase() {
+        val json = BackupSnapshotJsonCodec.encode(
+            emptySnapshot().copy(app = BackupAppSnapshot(packageName = "com.example.other")),
+        )
+
+        try {
+            service.validateSnapshotJson(json)
+            fail("Another app's snapshot passed validation.")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
     private fun emptySnapshot(): BackupSnapshot {
         return BackupSnapshot(
             exportedAtEpochMillis = 1_777_777_777_000L,

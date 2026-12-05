@@ -7,6 +7,11 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.io.IOException
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,11 +28,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.IOException
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.YearMonth
-import java.time.ZoneId
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AllNotesViewModelTest {
@@ -38,6 +38,8 @@ class AllNotesViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
+        // A cold cache: the ViewModel starts loading, then each test's flow fills it.
+        every { repository.getCachedNotes() } returns null
         appTimeSource = FakeAppTimeSource(
             initialMinute = LocalDateTime.of(2026, 6, 16, 12, 0),
             initialZone = ZoneId.of("Asia/Tokyo"),
@@ -47,6 +49,20 @@ class AllNotesViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun withTheNotesAlreadyRead_thePageOpensLoaded() = runTest {
+        val notes = listOf(note(id = "june-15", date = LocalDate.of(2026, 6, 15), text = "June 15"))
+        every { repository.getCachedNotes() } returns notes
+        every { repository.observeNotesOnOrAfter(LocalDate.MIN) } returns flowOf(notes)
+
+        val viewModel = AllNotesViewModel(repository, appTimeSource)
+
+        // Its first value, before anything has run.
+        val first = viewModel.uiState.value
+        assertFalse(first.isLoading)
+        assertEquals(listOf(YearMonth.of(2026, 6)), first.monthGroups.map { it.month })
     }
 
     @Test

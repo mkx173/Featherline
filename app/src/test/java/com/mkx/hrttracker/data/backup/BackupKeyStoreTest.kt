@@ -128,6 +128,23 @@ class BackupKeyStoreTest {
         assertEquals(keyringJson, store.keyringJson())
     }
 
+    // Damaged on disk, though it decodes and is this key's: a restore would refuse a backup
+    // made with it, and the Recovery key page (the way to Replace) couldn't show its key.
+    @Test
+    fun a_keyring_a_restore_would_refuse_is_no_key_and_set_up_replaces_it() = runTest {
+        newStore().install(mk, RECOVERY_KEY, keyringJson)
+        val damaged = keyringCrypto.encode(keyringCrypto.decode(keyringJson).copy(recoveryKeyWrapped = "AAAA"))
+        keyringFile.writeText(damaged)
+
+        val store = newStore()
+        assertNoKey(store)
+        assertNull(store.masterKey())
+        assertEquals(damaged, keyringFile.readText())
+
+        store.install(mk, RECOVERY_KEY, keyringJson)
+        assertEquals(keyringJson, store.keyringJson())
+    }
+
     @Test
     fun undecodable_keyring_without_mk_is_deleted() = runTest {
         newStore().install(mk, RECOVERY_KEY, keyringJson)
@@ -211,6 +228,39 @@ class BackupKeyStoreTest {
         masterKeySecret.readError = null
         assertArrayEquals(mk, store.masterKey())
         assertEquals(RECOVERY_KEY, store.recoveryKey())
+    }
+
+    @Test
+    fun a_lost_keystore_key_reads_as_lost_until_a_new_key_is_installed() = runTest {
+        newStore().install(mk, RECOVERY_KEY, keyringJson)
+        masterKeySecret.readError = WrappedSecretLostException("Keystore")
+        val store = newStore()
+        val keyState = store.keyState
+        testScheduler.runCurrent()
+
+        // Not null: the page would wait on it for good.
+        assertEquals(BackupKeyState.Lost, keyState.value)
+
+        // Set up again installs over it.
+        masterKeySecret.readError = null
+        store.install(mk, RECOVERY_KEY, keyringJson)
+        assertEquals(BackupKeyState.Key(recoveryCreatedAt = CREATED_AT, recoveryKeyId = keyringCrypto.decode(keyringJson).recoveryKeyId), keyState.value)
+    }
+
+    @Test
+    fun a_first_read_that_failed_is_read_again_on_retry() = runTest {
+        newStore().install(mk, RECOVERY_KEY, keyringJson)
+        val store = newStore()
+        masterKeySecret.readError = IllegalStateException("Keystore")
+        val keyState = store.keyState
+        testScheduler.runCurrent()
+        assertNull(keyState.value)
+
+        masterKeySecret.readError = null
+        store.retryKeyState()
+        testScheduler.runCurrent()
+
+        assertEquals(BackupKeyState.Key(recoveryCreatedAt = CREATED_AT, recoveryKeyId = keyringCrypto.decode(keyringJson).recoveryKeyId), keyState.value)
     }
 
     @Test

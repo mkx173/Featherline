@@ -34,14 +34,14 @@ private const val SNACKBAR_DURATION_MS = 5_000
 /** A message for something done (Backup saved): a check leads it. */
 class DoneMessageVisuals(override val message: String) : SnackbarVisuals {
     override val actionLabel: String? = null
-    override val withDismissAction: Boolean = false
+    override val withDismissAction: Boolean = true
     override val duration: SnackbarDuration = SnackbarDuration.Indefinite
 }
 
 /** A message for something that failed (Unable to save backup): the error icon leads it. */
 class ErrorMessageVisuals(override val message: String) : SnackbarVisuals {
     override val actionLabel: String? = null
-    override val withDismissAction: Boolean = false
+    override val withDismissAction: Boolean = true
     override val duration: SnackbarDuration = SnackbarDuration.Indefinite
 }
 

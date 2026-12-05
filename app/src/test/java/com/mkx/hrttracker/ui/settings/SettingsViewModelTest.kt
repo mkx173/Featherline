@@ -2,12 +2,15 @@ package com.mkx.hrttracker.ui.settings
 
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
+import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
 import com.mkx.hrttracker.data.repository.HomeE2Estimate
 import com.mkx.hrttracker.data.repository.HomePkCalibrationRecord
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.UserProfileRepository
+import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityReconciler
+import com.mkx.hrttracker.healthconnect.WeightSyncCoordinator
 import com.mkx.hrttracker.model.personalization.WeightUnit
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
@@ -19,10 +22,9 @@ import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.util.AppDiagnosticsExportService
 import com.mkx.hrttracker.util.AppDiagnosticsExportedFile
 import com.mkx.hrttracker.util.AppLockSecurityManager
+import com.mkx.hrttracker.util.FakeAppTimeSource
 import com.mkx.hrttracker.widget.WidgetAppearance
 import com.mkx.hrttracker.widget.WidgetAppearanceRepository
-import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityReconciler
-import com.mkx.hrttracker.healthconnect.WeightSyncCoordinator
 import io.mockk.Runs
 import io.mockk.clearMocks
 import io.mockk.coEvery
@@ -32,6 +34,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
+import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -561,6 +564,10 @@ class SettingsViewModelTest {
             e2EstimateRepository = e2EstimateRepository,
             weightSyncCoordinator = weightSyncCoordinator,
             healthConnectCapabilityReconciler = healthConnectCapabilityReconciler,
+            scheduledBackupStore = mockk { every { state } returns flowOf(ScheduledBackupState()) },
+            appTimeSource = FakeAppTimeSource(LocalDateTime.of(2026, 12, 2, 12, 0)),
+            backupKeyStore = mockk(relaxed = true),
+            autoBackupRepository = mockk(relaxed = true),
         )
     }
 
