@@ -747,7 +747,6 @@
     <string name="settings_backup_new_key_kept">已保留</string>
     <string name="settings_backup_remove_keys_message">之前建立的備份仍能用它們開啟</string>
     <string name="settings_backup_remove_key_message">之前建立的備份仍能用它開啟</string>
-    <string name="settings_backup_choice_security_key_detail_with_pin">USB 或 NFC，搭配 PIN 使用</string>
     <string name="settings_backup_security_key_nfc_off_message">請開啟 NFC，或插入你的金鑰</string>
     <string name="external_import_source">來自 %1$s</string>
     <string name="external_import_featherline_confirm_title">匯入此檔案？</string>
@@ -915,8 +914,6 @@
     <plurals name="settings_backup_security_keys_count">
         <item quantity="other">%1$d 個安全金鑰</item>
     </plurals>
-    <string name="settings_backup_choice_passkey_detail">儲存在你的密碼管理工具中</string>
-    <string name="settings_backup_choice_security_key_detail">USB 或 NFC</string>
     <string name="settings_backup_security_key_prompt_title">使用你的安全金鑰</string>
     <string name="settings_backup_security_key_prompt_message">將它貼在裝置背面，或插入裝置</string>
     <string name="settings_backup_security_key_waiting">正在等待你的金鑰……</string>

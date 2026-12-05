@@ -773,7 +773,6 @@
     <string name="settings_backup_new_key_kept">Kept</string>
     <string name="settings_backup_remove_keys_message">Backups made before now still open with them.</string>
     <string name="settings_backup_remove_key_message">Backups made before now still open with it.</string>
-    <string name="settings_backup_choice_security_key_detail_with_pin">USB or NFC, with its PIN</string>
     <string name="settings_backup_security_key_nfc_off_message">Turn it on, or plug in your key.</string>
     <string name="external_import_source">From %1$s</string>
     <string name="external_import_featherline_confirm_title">Import this file?</string>
@@ -947,8 +946,6 @@
         <item quantity="one">%1$d security key</item>
         <item quantity="other">%1$d security keys</item>
     </plurals>
-    <string name="settings_backup_choice_passkey_detail">Saved in your password manager</string>
-    <string name="settings_backup_choice_security_key_detail">USB or NFC</string>
     <string name="settings_backup_security_key_prompt_title">Use your security key</string>
     <string name="settings_backup_security_key_prompt_message">Hold it to the back of your device, or plug it in.</string>
     <string name="settings_backup_security_key_waiting">Waiting for your key…</string>

@@ -10,7 +10,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.res.dimensionResource
+import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberTopAppBarState
@@ -96,7 +97,6 @@ fun BackupKeysScreen(
     if (encryptionKey.isKeyChoiceShown) {
         BackupKeyChoiceSheet(
             title = stringResource(R.string.settings_backup_add_passkey_or_security_key),
-            securityKeyDetail = stringResource(R.string.settings_backup_choice_security_key_detail_with_pin),
             onPasskey = viewModel::onAddPasskeyClick,
             onSecurityKey = { viewModel.onAddSecurityKeyClick() },
             onDismiss = viewModel::dismissKeyChoice,
@@ -253,16 +253,15 @@ private fun BackupKeysScreenContent(
                                 )
                             }
                         }
-                        if (addTitle != null) item {
-                            SettingsSegmentedListItem(
-                                title = addTitle,
-                                onClick = { if (!isInProgress) onAddClick() },
-                                titleColor = MaterialTheme.colorScheme.primary,
-                                leadingContent = {
-                                    SettingsLeadingIconSlot(icon = ImageVector.vectorResource(R.drawable.ic_add), tint = MaterialTheme.colorScheme.primary)
-                                },
-                            )
-                        }
+                    }
+                    // Under the list: "+ Add", the page's one action.
+                    if (addTitle != null) {
+                        HrtFilledTonalButton(
+                            text = stringResource(R.string.add),
+                            onClick = { if (!isInProgress) onAddClick() },
+                            icon = ImageVector.vectorResource(R.drawable.ic_add),
+                            modifier = Modifier.padding(top = dimensionResource(R.dimen.padding_medium)),
+                        )
                     }
                 }
             }

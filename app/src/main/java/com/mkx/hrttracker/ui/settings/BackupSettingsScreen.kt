@@ -746,7 +746,6 @@ internal fun BackupRestorePages(
                 if (encryptionKey.isKeyChoiceShown) {
                     BackupKeyChoiceSheet(
                         title = stringResource(R.string.settings_backup_use_passkey_or_security_key),
-                        securityKeyDetail = stringResource(R.string.settings_backup_choice_security_key_detail),
                         onPasskey = { activity?.let(viewModel::unlockBackupRestoreWithPasskey) },
                         onSecurityKey = viewModel::unlockBackupRestoreWithSecurityKey,
                         onDismiss = viewModel::dismissKeyChoice,

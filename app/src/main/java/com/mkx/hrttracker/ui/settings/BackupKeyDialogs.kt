@@ -2929,12 +2929,11 @@ private fun RestoredKeyFigure() {
     }
 }
 
-/** E3 Add or C1, when both kinds can work: Passkey or Security key. */
+/** E3 Add or C1, when both kinds can work: Passkey or Security key, by name only. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BackupKeyChoiceSheet(
     title: String,
-    securityKeyDetail: String,
     onPasskey: () -> Unit,
     onSecurityKey: () -> Unit,
     onDismiss: () -> Unit,
@@ -2948,18 +2947,17 @@ internal fun BackupKeyChoiceSheet(
             modifier = Modifier.padding(bottom = dimensionResource(R.dimen.padding_medium)),
         )
         val choices = listOf(
-            Triple(ImageVector.vectorResource(R.drawable.ic_passkey), R.string.settings_backup_passkey, stringResource(R.string.settings_backup_choice_passkey_detail)) to onPasskey,
-            Triple(ImageVector.vectorResource(R.drawable.ic_security_key), R.string.settings_backup_security_key, securityKeyDetail) to onSecurityKey,
+            Triple(R.drawable.ic_passkey, R.string.settings_backup_passkey, onPasskey),
+            Triple(R.drawable.ic_security_key, R.string.settings_backup_security_key, onSecurityKey),
         )
         HrtSection(title = null, topPadding = false) {
-            choices.forEach { (labels, onClick) ->
+            choices.forEach { (icon, label, onClick) ->
                 item {
                     SettingsSegmentedListItem(
-                        title = stringResource(labels.second),
-                        supportingText = labels.third,
+                        title = stringResource(label),
                         onClick = { hideBottomSheet(scope, sheetState, onClick) },
                         leadingContent = {
-                            SettingsLeadingIconSlot(icon = labels.first, tint = MaterialTheme.colorScheme.primary)
+                            SettingsLeadingIconSlot(icon = ImageVector.vectorResource(icon), tint = MaterialTheme.colorScheme.primary)
                         },
                     )
                 }
@@ -3542,7 +3540,6 @@ private fun BackupKeyChoiceSheetPreview() {
     HrtTrackerTheme(dynamicColor = false) {
         BackupKeyChoiceSheet(
             title = stringResource(R.string.settings_backup_add_passkey_or_security_key),
-            securityKeyDetail = stringResource(R.string.settings_backup_choice_security_key_detail_with_pin),
             onPasskey = {},
             onSecurityKey = {},
             onDismiss = {},
