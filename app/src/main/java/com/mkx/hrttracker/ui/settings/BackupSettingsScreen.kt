@@ -10,7 +10,6 @@ import android.icu.util.ULocale
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -136,20 +135,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.launch
-
-/**
- * The key actions' toast, on the Backup page: over a key page
- * a snackbar would sit behind that window.
- */
-@Composable
-internal fun BackupKeyToastEffect(@StringRes toastRes: Int?, onShown: () -> Unit) {
-    val latestContext by rememberUpdatedState(LocalContext.current)
-    LaunchedEffect(toastRes) {
-        toastRes ?: return@LaunchedEffect
-        Toast.makeText(latestContext, toastRes, Toast.LENGTH_SHORT).show()
-        onShown()
-    }
-}
 
 /** The key actions' device credential, on the Backup page or E3. */
 @Composable
@@ -293,7 +278,6 @@ fun BackupSettingsScreen(
         onStopOrDispose { }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onSecurityKeyWaitStopped() }
-    BackupKeyToastEffect(encryptionKey.toastRes, viewModel::consumeEncryptionKeyToast)
     val keyMessageRes = encryptionKey.messageRes
     LaunchedEffect(keyMessageRes) {
         keyMessageRes ?: return@LaunchedEffect
@@ -547,7 +531,6 @@ fun BackupSettingsScreen(
         ExternalImportReviewSheet(
             preview = preview,
             isImporting = uiState.isExternalImportInProgress,
-            isFailed = uiState.isExternalImportFailed,
             onDismissRequest = viewModel::clearPendingExternalImportPreview,
             onImportClick = viewModel::requestExternalImport,
         )
@@ -566,10 +549,10 @@ fun BackupSettingsScreen(
     }
 
     // Save to password manager: shown where one can be offered, and kept, dimmed, on the page
-    // whose save just found none, with the reason under it.
-    val isPasswordManagerMissingOnPage =
-        encryptionKey.shownRecoveryKeySaveErrorRes == R.string.settings_backup_password_manager_unavailable
-    val passwordManagerActivity = activity.takeIf { uiState.isPasswordManagerOffered || isPasswordManagerMissingOnPage }
+    // whose save just found none.
+    val passwordManagerActivity = activity.takeIf {
+        uiState.isPasswordManagerOffered || encryptionKey.isShownRecoveryKeyPasswordManagerMissing
+    }
     // The setup and E2 Replace, in one window from the intro to its last page.
     BackupKeyFlow(
         keySetup = keySetup,
@@ -622,7 +605,6 @@ fun BackupSettingsScreen(
             onDone = viewModel::dismissShownRecoveryKey,
             isSavedToPasswordManager = encryptionKey.isShownRecoveryKeySaved,
             isSaveToPasswordManagerEnabled = uiState.isPasswordManagerOffered,
-            saveToPasswordManagerError = encryptionKey.shownRecoveryKeySaveErrorRes?.let { stringResource(it) },
             onSaveToPasswordManager = passwordManagerActivity?.let {
                 { viewModel.saveRecoveryKeyToPasswordManager(it) }
             },
@@ -674,9 +656,10 @@ internal fun BackupRestorePages(
     val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
         val intent = result.originalIntent
         when {
-            // Camera denied, in its dialog or for good: the scanner closes without its own dialog; say why here.
+            // Camera denied, in its dialog or for good: the scanner closes without its own dialog; the
+            // snackbar over Unlock says why.
             intent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true ->
-                Toast.makeText(latestContext, R.string.settings_backup_scan_no_camera, Toast.LENGTH_SHORT).show()
+                latestOnErrorMessage(latestContext.getString(R.string.settings_backup_scan_no_camera))
             intent?.getBooleanExtra(RecoveryKeyScanActivity.EXTRA_CAMERA_FAILED, false) == true ->
                 viewModel.onUnlockScanFailed()
             else -> viewModel.onUnlockScanned(result.contents)

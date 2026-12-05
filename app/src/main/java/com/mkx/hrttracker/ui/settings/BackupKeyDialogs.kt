@@ -442,7 +442,6 @@ internal fun BackupKeyFlow(
 
                     is BackupFlowPage.PasskeyVerify -> BackupPasskeyVerifyBody(
                         isInProgress = shown.isInProgress,
-                        messageRes = shown.state.messageRes,
                         onUsePasskey = onUsePasskey,
                         modifier = pageModifier,
                     )
@@ -694,9 +693,8 @@ private fun BackupKeyConfirmBody(
  * The setup's last choice: how the backups open besides the recovery key.
  * A row this phone can't use ([BackupKeySetupUiState.unavailable]) is dimmed,
  * with why in place of its detail. A row's tap starts it; while its system
- * sheet runs it spins and the others wait. Not now ([onNotNow] asks first)
- * installs the key with the recovery key only. [BackupKeySetupUiState.chooseMessageRes]: why the last
- * one failed, under the rows.
+ * sheet runs the others wait. Not now ([onNotNow] asks first)
+ * installs the key with the recovery key only. Why the last one failed is the snackbar's.
  */
 @Composable
 private fun BackupChooseBody(
@@ -775,7 +773,6 @@ private fun BackupChooseBody(
                 }
             }
         }
-        state.chooseMessageRes?.let { messageRes -> BackupErrorLine(stringResource(messageRes)) }
         // A password manager without PRF dimmed the passkey row: switching it makes the row usable again.
         if (state.unavailable[SetupChoice.PASSKEY] == R.string.settings_backup_passkey_no_prf) {
             ChangePasswordManagerChip(blocked = isBusy, onOpened = onChangePasswordManager)
@@ -786,12 +783,10 @@ private fun BackupChooseBody(
 /**
  * The setup's "One more step": the password manager saved the passkey without
  * a PRF result, so Use passkey asks it once more (the second system sheet).
- * [messageRes]: why the last try failed.
  */
 @Composable
 private fun BackupPasskeyVerifyBody(
     isInProgress: Boolean,
-    messageRes: Int?,
     onUsePasskey: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -817,7 +812,6 @@ private fun BackupPasskeyVerifyBody(
             }
         }
         HrtSheetLine(stringResource(R.string.settings_backup_passkey_verify_message))
-        messageRes?.let { BackupErrorLine(stringResource(it)) }
     }
 }
 
@@ -944,7 +938,6 @@ private fun BackupNewKeyActiveBody(
                         isDone = state.isPasswordManagerSaved,
                         isWorking = state.keepingId == rowId,
                         isEnabled = !isBusy,
-                        errorRes = state.failedMessageRes.takeIf { state.failedId == rowId },
                         onAction = onSaveNewKey,
                     )
                 }
@@ -967,7 +960,6 @@ private fun BackupNewKeyActiveBody(
                             isKept = slot.id in state.keptIds,
                             isKeeping = slot.id == state.keepingId,
                             isEnabled = !isBusy,
-                            errorRes = state.failedMessageRes.takeIf { slot.id == state.failedId },
                             onKeep = { onKeep(slot) },
                         )
                     }
@@ -1151,7 +1143,6 @@ private fun NewKeyActiveSlotRow(
     isKept: Boolean,
     isKeeping: Boolean,
     isEnabled: Boolean,
-    errorRes: Int?,
     onKeep: () -> Unit,
 ) {
     NewKeyActiveRow(
@@ -1163,7 +1154,6 @@ private fun NewKeyActiveSlotRow(
         isDone = isKept,
         isWorking = isKeeping,
         isEnabled = isEnabled,
-        errorRes = errorRes,
         onAction = onKeep,
     )
 }
@@ -1179,14 +1169,11 @@ private fun NewKeyActiveRow(
     isDone: Boolean,
     isWorking: Boolean,
     isEnabled: Boolean,
-    errorRes: Int?,
     onAction: () -> Unit,
 ) {
     PreferenceSegmentedListItem(
         title = title,
-        // A failure says why in the detail's place.
-        supportingText = errorRes?.let { stringResource(it) } ?: detail,
-        supportingTextColor = if (errorRes != null) MaterialTheme.colorScheme.error else null,
+        supportingText = detail,
         leadingContent = { SettingsLeadingIconSlot(icon = ImageVector.vectorResource(icon)) },
         trailingContent = {
             // Done: the chip gives way to the check, and the row's end narrows with it.
@@ -1269,8 +1256,6 @@ internal fun BackupRecoveryKeyPage(
     isSavedToPasswordManager: Boolean = false,
     // False once a save found no password manager: the button stays, dimmed.
     isSaveToPasswordManagerEnabled: Boolean = true,
-    // Why the last save failed, under the button.
-    saveToPasswordManagerError: String? = null,
     // Null: no password manager, no button.
     onSaveToPasswordManager: (() -> Unit)? = null,
     // Replace recovery key, for a key someone else saw. Null: no row.
@@ -1328,8 +1313,6 @@ internal fun BackupRecoveryKeyPage(
                 }
             }
         }
-        // Last on the page, so nothing above moves when it shows.
-        saveToPasswordManagerError?.let { BackupErrorLine(it) }
     }
 }
 
@@ -1421,26 +1404,14 @@ internal fun BackupUnlockPage(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            // A failed passkey or security key says so in "or recovery key"'s line, held at
-            // its height, so the field and chips below stay put.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }),
-                contentAlignment = Alignment.Center,
-            ) {
-                val keyError = state.keyErrorRes
-                if (keyError != null) {
-                    BackupErrorLine(stringResource(keyError))
-                } else {
-                    Text(
-                        text = stringResource(R.string.settings_backup_unlock_or_recovery_key),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
+            // A failed passkey or security key is the snackbar's.
+            Text(
+                text = stringResource(R.string.settings_backup_unlock_or_recovery_key),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         RecoveryKeyField(
             value = state.input,
@@ -1578,7 +1549,7 @@ internal fun BackupRestorePasswordPage(
             // Read-only while it restores, keeping its look.
             readOnly = isInProgress,
             isError = errorMessage != null,
-            // No helper line: an error adds its own, last on the page, so nothing moves.
+            // No helper line: an error adds its own, last on the page.
             supportingText = errorMessage?.let { message -> { BackupErrorText(message) } },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
@@ -2269,17 +2240,6 @@ private fun BackupErrorLine(text: String, modifier: Modifier = Modifier) {
     BackupErrorText(text = text, modifier = modifier.padding(horizontal = 16.dp))
 }
 
-/**
- * An error line held open while there is none, for a place where one appearing would
- * push what follows: a sheet's line above its buttons.
- */
-@Composable
-internal fun BackupErrorSlot(text: String?) {
-    Box(modifier = Modifier.heightIn(min = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() })) {
-        text?.let { BackupErrorLine(it) }
-    }
-}
-
 /** The error icon and text: [BackupErrorLine]'s, and a text field's supporting line when it errs. */
 @Composable
 private fun BackupErrorText(text: String, modifier: Modifier = Modifier) {
@@ -2484,7 +2444,7 @@ private val SecureFullScreenDialogProperties = DialogProperties(
 
 // ---------------------------------------------------------------------------
 // Sheets: a one-tap question; closing one is Cancel and loses nothing. While
-// its action runs, its button spins and the sheet doesn't close.
+// its action runs, its button looks disabled and the sheet doesn't close.
 // ---------------------------------------------------------------------------
 
 /** E3 Add passkey: who else can open the backups. */
@@ -2562,7 +2522,6 @@ internal fun BackupPasskeyVerifySheet(
                 title = stringResource(R.string.settings_backup_passkey_verify_title)
             )
             HrtSheetLine(stringResource(R.string.settings_backup_passkey_verify_sheet_message))
-            BackupErrorSlot(state.messageRes?.let { stringResource(it) })
             HrtSheetButtons {
                 HrtActionButton(
                     text = stringResource(R.string.cancel),
@@ -2940,17 +2899,17 @@ internal fun BackupSecurityKeySheet(
                 label = { Text(text = stringResource(R.string.settings_backup_security_key_pin_label)) },
                 singleLine = true,
                 isError = prompt.isWrongPin,
-                // Held open, so a wrong PIN's line doesn't grow the sheet.
-                supportingText = {
-                    if (prompt.isWrongPin) {
+                // A wrong PIN adds its line, and the sheet grows upward.
+                supportingText = if (prompt.isWrongPin) {
+                    {
                         BackupErrorText(
                             prompt.pinRetries?.let { retries ->
                                 pluralStringResource(R.plurals.settings_backup_security_key_wrong_pin, retries, retries)
                             } ?: stringResource(R.string.settings_backup_security_key_pin_failed)
                         )
-                    } else {
-                        Text(text = "")
                     }
+                } else {
+                    null
                 },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -3083,7 +3042,7 @@ private fun BackupSheetState(icon: ImageVector, line: String, detail: String? = 
     }
 }
 
-/** A main-page row at work is the one that spins; the rest wait, dimmed. */
+/** A row that can't be used at all looks disabled: 38% alpha. */
 internal fun Modifier.backupRowDimmed(dimmed: Boolean): Modifier = if (dimmed) alpha(0.38f) else this
 
 // ---------------------------------------------------------------------------
@@ -3300,19 +3259,6 @@ private fun BackupUnlockPageBothPreview() {
             input = PREVIEW_RECOVERY_KEY,
             passkeySlots = listOf(previewKeyringSlot(KeyringCrypto.SLOT_TYPE_PASSKEY)),
             securityKeySlots = listOf(previewKeyringSlot(KeyringCrypto.SLOT_TYPE_SECURITY_KEY)),
-        )
-    )
-}
-
-@Preview(name = "Unlock (C1) · use passkey, failed", showBackground = true, widthDp = 390, heightDp = 844)
-@Composable
-private fun BackupUnlockPagePasskeyFailedPreview() {
-    BackupUnlockPagePreviewContent(
-        BackupRestoreKeyUiState(
-            isUnlocked = false,
-            canAdopt = false,
-            passkeySlots = listOf(previewKeyringSlot(KeyringCrypto.SLOT_TYPE_PASSKEY)),
-            keyErrorRes = R.string.settings_backup_passkey_no_provider,
         )
     )
 }
