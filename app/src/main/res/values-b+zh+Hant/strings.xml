@@ -707,7 +707,6 @@
     <string name="settings_calibration_target_ranges_title">目標範圍</string>
     <string name="settings_calibration_target_range_line">%1$s：%2$s</string>
     <string name="settings_backup_restore">備份與還原</string>
-    <string name="settings_backup_restore_summary">備份檔案、復原金鑰</string>
     <string name="settings_backup_saved">備份已儲存</string>
     <string name="settings_backup_saved_to">已儲存到 %1$s</string>
     <string name="settings_backup_export_json">匯出為 JSON</string>

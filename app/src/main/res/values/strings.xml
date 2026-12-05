@@ -733,7 +733,6 @@
     <string name="settings_calibration_target_ranges_title">Target range</string>
     <string name="settings_calibration_target_range_line">%1$s: %2$s</string>
     <string name="settings_backup_restore">Backup &amp; restore</string>
-    <string name="settings_backup_restore_summary">Backup files, recovery key</string>
     <string name="settings_backup_saved">Backup saved</string>
     <string name="settings_backup_saved_to">Saved to %1$s</string>
     <string name="settings_backup_export_json">Export as JSON</string>

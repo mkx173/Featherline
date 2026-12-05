@@ -1312,10 +1312,8 @@ internal fun SettingsScreenContent(
                             .takeIf { scheduledBackup.isOn }
                         SettingsSegmentedListItem(
                             title = stringResource(R.string.settings_backup_restore),
-                            supportingText = when {
-                                backupStatus == null -> stringResource(R.string.settings_backup_restore_summary)
-                                else -> backupStatus.line ?: stringResource(R.string.settings_backup_auto_summary_on)
-                            },
+                            // No line while automatic backup is off.
+                            supportingText = backupStatus?.let { it.line ?: stringResource(R.string.settings_backup_auto_summary_on) },
                             supportingTextColor = MaterialTheme.colorScheme.error.takeIf { backupStatus?.isError == true },
                             onClick = onBackupRestoreClick,
                             leadingContent = {
