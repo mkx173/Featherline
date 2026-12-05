@@ -58,7 +58,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -132,7 +131,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -218,12 +216,9 @@ fun BackupSettingsScreen(
     val isBackupFlowPending = uiState.pendingPreparedBackupExport != null || keySetup != null ||
             encryptionKey.setupDone != null || encryptionKey.newKeyActive != null ||
             encryptionKey.passkeyVerify?.isSetup == true
-    // Export as JSON's row spins while its file is written, held a moment past quick work.
-    val isExportingJson = rememberShownAtLeast(uiState.jsonExport == JsonExportStep.WRITING)
-    val latestIsExportingJson by rememberUpdatedState(isExportingJson)
     val isBackupActionBlocked = isBackupExportInProgress || isBackupRestoreInProgress ||
             isBackupFlowPending || uiState.isExternalImportInProgress ||
-            uiState.jsonExport != null || isExportingJson
+            uiState.jsonExport != null
     // A picked folder or file still being read or written after a second gets its sheet, with
     // Cancel; it stays at least a moment, and the last one's words stay with it meanwhile.
     val slowIo = uiState.slowIo
@@ -399,17 +394,12 @@ fun BackupSettingsScreen(
                     latestContext.getString(R.string.settings_backup_export_json_failed)
                 }
 
-                // As Back up: the folder, never the file.
-                is BackupExportEvent.JsonSaved ->
-                    event.folderName?.let { latestContext.getString(R.string.settings_backup_saved_to, it) }
-                        ?: latestContext.getString(R.string.settings_backup_export_json_done)
+                // The save dialog's document says nothing reliable about its folder, so none is named.
+                BackupExportEvent.JsonSaved ->
+                    latestContext.getString(R.string.settings_backup_export_json_done)
 
                 BackupExportEvent.JsonFailure ->
                     latestContext.getString(R.string.settings_backup_export_json_failed)
-            }
-            // The row's spinner first, then what it did.
-            if (event is BackupExportEvent.JsonSaved || event is BackupExportEvent.JsonFailure) {
-                snapshotFlow { latestIsExportingJson }.first { !it }
             }
             val isDone = event is BackupExportEvent.Success || event is BackupExportEvent.JsonSaved
             message?.let(if (isDone) latestOnDoneMessage else latestOnErrorMessage)

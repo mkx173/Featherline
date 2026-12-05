@@ -85,6 +85,7 @@ import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -2485,6 +2486,36 @@ class BackupRestoreServiceTest {
             fail("A write with no stream passed.")
         } catch (_: IOException) {
         }
+    }
+
+    // A cancelled export writes on and deletes its file when it ends: a second export to the
+    // same document is refused meanwhile, and deleting leaves a document a write has claimed.
+    @Test
+    fun plainExport_aDocumentStillBeingWrittenRefusesASecondExport() = runTest {
+        val exportService = backupExportServiceFor(medicines = emptyList(), medicationLogs = emptyList())
+        val fileUri: Uri = mockk()
+        val opened = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        every { contentResolver.openOutputStream(fileUri, "wt") } answers {
+            opened.countDown()
+            release.await()
+            java.io.ByteArrayOutputStream()
+        }
+        val first = async(Dispatchers.IO) { exportService.writePlainExport(fileUri) }
+        opened.await()
+
+        try {
+            exportService.writePlainExport(fileUri)
+            fail("A second export to a document still being written passed.")
+        } catch (_: IOException) {
+        }
+        verify(exactly = 1) { contentResolver.openOutputStream(fileUri, "wt") }
+
+        release.countDown()
+        first.await()
+        // The first has ended: the document can be chosen again.
+        exportService.writePlainExport(fileUri)
+        verify(exactly = 2) { contentResolver.openOutputStream(fileUri, "wt") }
     }
 
     // Restore and the import accept a snapshot without the device and lock fields at all.

@@ -19,20 +19,3 @@ fun BackupSnapshot.forPlainExport(): BackupSnapshot = copy(
 /** `featherline-export-<yyyy-MM-dd_HH-mm-ss>.json`, with the backup file's timestamp. */
 fun plainExportFileName(exportedAt: Instant, zoneId: ZoneId = ZoneId.systemDefault()): String =
     "featherline-export-${backupFileNameTimestampFormatter().format(exportedAt.atZone(zoneId))}.json"
-
-/**
- * The folder a document picked in the save dialog went into, from its provider's
- * [authority] and its [documentId], for "Saved to Documents". Null where the id says none:
- * then the caller asks the provider, or says only that it was exported.
- */
-fun exportFolderName(authority: String?, documentId: String?): String? {
-    if (authority != EXTERNAL_STORAGE_AUTHORITY || documentId == null) return null
-    // "primary:Documents/Health/x.json": the path after the volume, its last folder.
-    val path = documentId.substringAfter(':', missingDelimiterValue = "")
-    return path.substringBeforeLast('/', missingDelimiterValue = "")
-        .substringAfterLast('/')
-        .takeIf { it.isNotBlank() }
-}
-
-const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
-const val DOWNLOADS_AUTHORITY = "com.android.providers.downloads.documents"

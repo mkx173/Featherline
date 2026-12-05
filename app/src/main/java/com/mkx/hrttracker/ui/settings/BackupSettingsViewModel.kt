@@ -1233,11 +1233,10 @@ class BackupSettingsViewModel @Inject constructor(
             val event = try {
                 slowIo.value = BackupSlowIo.EXPORTING_DATA
                 // Given up: the write ends on its own time, and its file goes then.
-                BackupExportEvent.JsonSaved(
-                    abandonableIo(appScope, onAbandoned = { backupExportService.deletePlainExport(fileUri) }) {
-                        backupExportService.writePlainExport(fileUri)
-                    }
-                )
+                abandonableIo(appScope, onAbandoned = { backupExportService.deletePlainExport(fileUri) }) {
+                    backupExportService.writePlainExport(fileUri)
+                }
+                BackupExportEvent.JsonSaved
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -2107,7 +2106,7 @@ class BackupSettingsViewModel @Inject constructor(
         // capped at 32 MiB and read straight after the picker. Pass the text on if that shows.
         val isFeatherline = try {
             abandonableIo(appScope) {
-                withContext(Dispatchers.IO) { isFeatherlineSnapshot(readExternalImportText(fileUri)) }
+                importIo { isFeatherlineSnapshot(readExternalImportText(fileUri)) }
             }
         } catch (error: CancellationException) {
             throw error
@@ -2133,7 +2132,7 @@ class BackupSettingsViewModel @Inject constructor(
     ): ExternalImportPreview {
         return try {
             val preview = abandonableIo(appScope) {
-                withContext(Dispatchers.IO) {
+                importIo {
                     val json = readExternalImportText(fileUri)
                     externalImportService.buildPreview(json)
                 }
@@ -2157,7 +2156,7 @@ class BackupSettingsViewModel @Inject constructor(
     suspend fun loadFeatherlineImport(fileUri: Uri, displayName: String?) {
         try {
             val snapshot = abandonableIo(appScope) {
-                withContext(Dispatchers.IO) {
+                importIo {
                     val json = readExternalImportText(fileUri)
                     backupRestoreService.validateSnapshotJson(json)
                 }
@@ -2626,6 +2625,16 @@ class BackupSettingsViewModel @Inject constructor(
         isExternalImportInProgress.value = inProgress
     }
 
+    // A file this device's heap can't hold fails as an unreadable one does; the buffers that
+    // ran out are garbage once the error unwinds, so the app carries on.
+    private suspend fun <T> importIo(block: suspend () -> T): T = withContext(Dispatchers.IO) {
+        try {
+            block()
+        } catch (error: OutOfMemoryError) {
+            throw IOException("Selected import file is too large to read on this device.", error)
+        }
+    }
+
     private fun readExternalImportText(fileUri: Uri): String {
         return applicationContext.contentResolver.openInputStream(fileUri)
             ?.use { inputStream -> readBoundedExternalImportBytes(inputStream) }
@@ -2939,7 +2948,7 @@ sealed interface BackupExportEvent {
 
     /** Export as JSON was verified: the save dialog, offering [fileName]. */
     data class ChooseJsonFile(val fileName: String) : BackupExportEvent
-    data class JsonSaved(val folderName: String?) : BackupExportEvent
+    data object JsonSaved : BackupExportEvent
     data object JsonFailure : BackupExportEvent
 }
 

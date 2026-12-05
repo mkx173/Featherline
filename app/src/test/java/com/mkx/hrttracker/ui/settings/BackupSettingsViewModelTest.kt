@@ -1029,7 +1029,7 @@ class BackupSettingsViewModelTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         val fileUri: Uri = mockk()
-        val write = CompletableDeferred<String?>()
+        val write = CompletableDeferred<Unit>()
         coEvery { backupExportService.writePlainExport(fileUri, any()) } coAnswers { write.await() }
         coEvery { backupExportService.deletePlainExport(fileUri) } just Runs
 
@@ -1043,7 +1043,7 @@ class BackupSettingsViewModelTest {
         assertNull(viewModel.uiState.value.jsonExport)
         coVerify(exactly = 0) { backupExportService.deletePlainExport(any()) }
 
-        write.complete("Drive")
+        write.complete(Unit)
         advanceUntilIdle()
         coVerify(exactly = 1) { backupExportService.deletePlainExport(fileUri) }
         assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
@@ -1060,18 +1060,18 @@ class BackupSettingsViewModelTest {
         coVerify(exactly = 0) { backupExportService.writePlainExport(any(), any()) }
         assertTrue(viewModel.backupExportEvents.replayCache.isEmpty())
 
-        val write = CompletableDeferred<String?>()
+        val write = CompletableDeferred<Unit>()
         coEvery { backupExportService.writePlainExport(fileUri, any()) } coAnswers { write.await() }
         viewModel.onExportJsonFileChosen(fileUri)
         runCurrent()
         assertEquals(JsonExportStep.WRITING, viewModel.uiState.value.jsonExport)
         // A second answer while it writes starts nothing.
         viewModel.onExportJsonFileChosen(fileUri)
-        write.complete("Documents")
+        write.complete(Unit)
         advanceUntilIdle()
         coVerify(exactly = 1) { backupExportService.writePlainExport(fileUri, any()) }
         assertNull(viewModel.uiState.value.jsonExport)
-        assertEquals(listOf(BackupExportEvent.JsonSaved("Documents")), viewModel.backupExportEvents.replayCache)
+        assertEquals(listOf(BackupExportEvent.JsonSaved), viewModel.backupExportEvents.replayCache)
 
         coEvery { backupExportService.writePlainExport(fileUri, any()) } throws IOException("disk full")
         viewModel.onExportJsonFileChosen(fileUri)

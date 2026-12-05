@@ -42,19 +42,4 @@ class PlainExportTest {
             plainExportFileName(Instant.parse("2026-12-03T10:42:07Z"), ZoneId.of("Asia/Tokyo")),
         )
     }
-
-    @Test
-    fun exportFolderName_isTheLastFolderOfAnExternalStoragePath() {
-        assertEquals("Documents", exportFolderName(EXTERNAL_STORAGE_AUTHORITY, "primary:Documents/x.json"))
-        assertEquals("Health", exportFolderName(EXTERNAL_STORAGE_AUTHORITY, "primary:Documents/Health/x.json"))
-        assertEquals("Backups", exportFolderName(EXTERNAL_STORAGE_AUTHORITY, "1A2B-3C4D:Backups/x.json"))
-        // The volume's top: no folder to name.
-        assertNull(exportFolderName(EXTERNAL_STORAGE_AUTHORITY, "primary:x.json"))
-        assertNull(exportFolderName(EXTERNAL_STORAGE_AUTHORITY, "nonsense"))
-        assertNull(exportFolderName(EXTERNAL_STORAGE_AUTHORITY, null))
-        // Other providers' ids say nothing about folders.
-        assertNull(exportFolderName(DOWNLOADS_AUTHORITY, "msf:31"))
-        assertNull(exportFolderName("com.google.android.apps.docs.storage", "doc=encoded=abc/def"))
-        assertNull(exportFolderName(null, "primary:Documents/x.json"))
-    }
 }
