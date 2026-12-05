@@ -742,6 +742,7 @@
     <string name="settings_backup_export_json_confirm">Export</string>
     <string name="settings_backup_export_json_done">Data exported</string>
     <string name="settings_backup_export_json_failed">Unable to export data</string>
+    <string name="settings_backup_file_exists">A file with that name already exists, choose another name</string>
     <string name="settings_backup_export_json_saving">Exporting data…</string>
     <string name="settings_backup_set_up_title">Set up encrypted backups</string>
     <string name="settings_backup_set_up_detail">Needed once before your first backup</string>

@@ -402,6 +402,10 @@ fun BackupSettingsScreen(
 
                 BackupExportEvent.JsonFailure ->
                     latestContext.getString(R.string.settings_backup_export_json_failed)
+
+                // Picked in the save dialog, and left as it was: the user names a new file.
+                BackupExportEvent.FileExists ->
+                    latestContext.getString(R.string.settings_backup_file_exists)
             }
             val isDone = event is BackupExportEvent.Success || event is BackupExportEvent.JsonSaved
             message?.let(if (isDone) latestOnDoneMessage else latestOnErrorMessage)

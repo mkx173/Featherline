@@ -43,7 +43,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -72,12 +71,6 @@ class BackupExportService @Inject constructor(
     // to the same document waits its turn by failing; the save dialog offers that file again.
     private val documentsBeingWritten = ConcurrentHashMap.newKeySet<Uri>()
 
-    // Each document's newest save. A cancelled save's cleanup deletes only while it is still the
-    // newest, so a retry that finished before the cleanup ran keeps its file.
-    // ponytail: one entry per document saved to in this process; never pruned, it stays tiny.
-    private val newestSave = ConcurrentHashMap<Uri, Long>()
-    private val saveIds = AtomicLong()
-
     internal suspend fun buildBackupSnapshotJson(
         exportedAt: Instant = Instant.now(),
     ): String = withContext(Dispatchers.IO) {
@@ -86,73 +79,73 @@ class BackupExportService @Inject constructor(
 
     /**
      * Export as JSON: the snapshot, unencrypted, written to [fileUri], the document the save
-     * dialog made or the file the user chose to write over. Built in memory before the
-     * document is opened, and written straight there, never through cacheDir.
+     * dialog made. Built in memory before the document is opened, and written straight
+     * there, never through cacheDir.
      */
     suspend fun writePlainExport(
         fileUri: Uri,
         exportedAt: Instant = Instant.now(),
-    ): ChosenDocumentSave = writeChosenDocument(
+    ) = writeChosenDocument(
         fileUri,
         build = { BackupSnapshotJsonCodec.encode(buildSnapshot(exportedAt).forPlainExport()).toByteArray(Charsets.UTF_8) },
         write = { bytes, outputStream -> outputStream.write(bytes) },
     )
 
     /**
-     * Writes [fileUri], from a save dialog: a document it just made, empty, or an existing
-     * file the user chose to write over, whose URI it hands back as it is. [build] runs
-     * first, so a failure there leaves the document as it was. A failure deletes only what
-     * no one would want: a document this save opened, which "wt" emptied, or an empty one.
+     * Writes [fileUri], from a save dialog. The dialog also hands back an existing file the
+     * user chose to replace, by the same kind of URI: one whose size is stated and not 0 is
+     * refused ([ChosenFileExistsException]) and left as it is, so a save never writes over,
+     * or loses, a file the user had. [build] runs before the document is opened. A failure
+     * deletes the document only if this save opened it or it was empty, the dialog's new one;
+     * one of unknown size that was never opened stays.
      */
     private suspend fun <T> writeChosenDocument(
         fileUri: Uri,
         build: suspend () -> T,
         write: (T, OutputStream) -> Unit,
-    ): ChosenDocumentSave {
+    ) {
         // Refused without touching the document: it is the earlier save's until that ends.
         if (!documentsBeingWritten.add(fileUri)) {
             throw IOException("An earlier save to the chosen file is still being written.")
         }
         try {
-            val save = ChosenDocumentSave(fileUri, saveIds.incrementAndGet())
-            newestSave[fileUri] = save.id
             withContext(Dispatchers.IO) {
+                val size = documentSize(fileUri)
+                if (size != null && size > 0L) throw ChosenFileExistsException()
                 var opened = false
                 try {
                     val content = build()
-                    // "wt": a document chosen again is written over, not appended to or left
-                    // with the longer old file's tail.
+                    // "wt": a file the provider sized as unknown is written over, not appended to.
                     context.contentResolver.openOutputStream(fileUri, "wt")?.use { outputStream ->
                         opened = true
                         write(content, outputStream)
                     } ?: throw IOException("Unable to open the chosen file.")
                 } catch (error: Exception) {
-                    if (opened || isEmptyDocument(fileUri)) {
+                    if (opened || size == 0L) {
                         runCatching { DocumentsContract.deleteDocument(context.contentResolver, fileUri) }
                     }
                     throw error
                 }
             }
-            return save
         } finally {
             documentsBeingWritten.remove(fileUri)
         }
     }
 
     /**
-     * Deletes the file of a save that was cancelled while it was still being written, unless
-     * a later save to the same document has started since: that one's file stays. The delete
-     * holds the document as a write does, so a save chosen meanwhile is refused.
+     * Deletes the file of a save that was cancelled while it was still being written. Not one
+     * a later save is writing by now. The delete holds the document as a write does, so a save
+     * chosen meanwhile is refused; once the cancelled write has landed, its file isn't empty,
+     * so a save choosing it is refused as an existing file.
      */
-    suspend fun deleteAbandonedExport(save: ChosenDocumentSave) {
-        if (!documentsBeingWritten.add(save.fileUri)) return
+    suspend fun deleteAbandonedExport(fileUri: Uri) {
+        if (!documentsBeingWritten.add(fileUri)) return
         try {
-            if (newestSave[save.fileUri] != save.id) return
             withContext(Dispatchers.IO + NonCancellable) {
-                runCatching { DocumentsContract.deleteDocument(context.contentResolver, save.fileUri) }
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, fileUri) }
             }
         } finally {
-            documentsBeingWritten.remove(save.fileUri)
+            documentsBeingWritten.remove(fileUri)
         }
     }
 
@@ -164,7 +157,7 @@ class BackupExportService @Inject constructor(
         if (!documentsBeingWritten.add(fileUri)) return
         try {
             withContext(Dispatchers.IO + NonCancellable) {
-                if (isEmptyDocument(fileUri)) {
+                if (documentSize(fileUri) == 0L) {
                     runCatching { DocumentsContract.deleteDocument(context.contentResolver, fileUri) }
                 }
             }
@@ -173,12 +166,11 @@ class BackupExportService @Inject constructor(
         }
     }
 
-    // Only a size the provider states as 0: an unknown size keeps the file, as losing a
-    // user's file is worse than leaving an empty one.
-    private fun isEmptyDocument(fileUri: Uri): Boolean = runCatching {
+    // The size the provider states, or null where it gives none or can't be asked.
+    private fun documentSize(fileUri: Uri): Long? = runCatching {
         context.contentResolver.query(fileUri, arrayOf(DocumentsContract.Document.COLUMN_SIZE), null, null, null)
-            ?.use { it.moveToFirst() && !it.isNull(0) && it.getLong(0) == 0L }
-    }.getOrNull() == true
+            ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+    }.getOrNull()
 
     /** Encrypts with the backup master key [mk] (container v4) and embeds [keyringJson]. */
     suspend fun prepareBackupExport(
@@ -227,15 +219,14 @@ class BackupExportService @Inject constructor(
 
     /**
      * Backup to file: the prepared backup copied into [fileUri], the document the save
-     * dialog made or the file the user chose to write over. The dialog's grant lasts for
-     * this write.
+     * dialog made. The dialog's grant lasts for this write.
      */
     suspend fun exportPreparedBackup(
         fileUri: Uri,
         preparedBackupExport: PreparedBackupExport,
-    ): ChosenDocumentSave {
+    ) {
         try {
-            return writeChosenDocument(
+            writeChosenDocument(
                 fileUri,
                 // A prepared file that is gone fails here, before the document is opened.
                 build = {
@@ -694,8 +685,8 @@ class BackupExportService @Inject constructor(
     }
 }
 
-/** One save to a save dialog's document; a cancelled one's cleanup takes it. */
-data class ChosenDocumentSave(val fileUri: Uri, val id: Long)
+/** The save dialog handed back a file that already has contents: nothing was written. */
+class ChosenFileExistsException : IOException("The chosen file already exists.")
 
 data class PreparedBackupExport(
     val displayName: String,

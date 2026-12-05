@@ -73,7 +73,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -1152,11 +1151,11 @@ class BackupExportServiceTest {
         )
     }
 
-    // The save dialog hands back an existing file the user chose to write over as it is. A
-    // save that fails before writing, or a dialog answered with nothing left to write, leaves
-    // that file; only an empty document, the one the dialog just made, is deleted.
+    // The save dialog hands back an existing file the user chose to replace as it is: a save
+    // refuses it without opening or deleting it. A new, empty document that can't be written,
+    // or one a dialog answered with nothing left to write, is deleted.
     @Test
-    fun aSaveThatCannotStart_deletesOnlyAnEmptyDocument() = runTest {
+    fun aChosenFileThatExists_isRefusedAndLeft_anEmptyOneThatFailsIsDeleted() = runTest {
         stubEmptyData()
         val existing: Uri = mockk()
         val made: Uri = mockk()
@@ -1166,35 +1165,19 @@ class BackupExportServiceTest {
         mockkStatic(DocumentsContract::class)
         try {
             every { DocumentsContract.deleteDocument(any(), any()) } returns true
-            for (uri in listOf(existing, made)) {
-                assertTrue(runCatching { service.writePlainExport(uri) }.isFailure)
-                service.discardUnwrittenDocument(uri)
-            }
+
+            assertTrue(runCatching { service.writePlainExport(existing) }.exceptionOrNull() is ChosenFileExistsException)
+            val prepared = prepareV4Export()
+            assertTrue(runCatching { service.exportPreparedBackup(existing, prepared) }.exceptionOrNull() is ChosenFileExistsException)
+            assertFalse("the refused backup's prepared file", File(prepared.tempFilePath).exists())
+            service.discardUnwrittenDocument(existing)
+            val resolver = context.contentResolver
+            verify(exactly = 0) { resolver.openOutputStream(existing, any()) }
             verify(exactly = 0) { DocumentsContract.deleteDocument(any(), existing) }
+
+            assertTrue(runCatching { service.writePlainExport(made) }.exceptionOrNull() is FileNotFoundException)
+            service.discardUnwrittenDocument(made)
             verify(exactly = 2) { DocumentsContract.deleteDocument(any(), made) }
-        } finally {
-            unmockkStatic(DocumentsContract::class)
-        }
-    }
-
-    // A cancelled save's cleanup runs after its write ends; a retry to the same file that
-    // finished in between keeps its file.
-    @Test
-    fun aCancelledSavesCleanup_keepsTheFileOfALaterSave() = runTest {
-        stubEmptyData()
-        val fileUri: Uri = mockk()
-        every { context.contentResolver.openOutputStream(fileUri, "wt") } answers { ByteArrayOutputStream() }
-        mockkStatic(DocumentsContract::class)
-        try {
-            every { DocumentsContract.deleteDocument(any(), any()) } returns true
-            val cancelled = service.writePlainExport(fileUri)
-            val retry = service.writePlainExport(fileUri)
-
-            service.deleteAbandonedExport(cancelled)
-            verify(exactly = 0) { DocumentsContract.deleteDocument(any(), fileUri) }
-            // The newest save's own cleanup still deletes.
-            service.deleteAbandonedExport(retry)
-            verify(exactly = 1) { DocumentsContract.deleteDocument(any(), fileUri) }
         } finally {
             unmockkStatic(DocumentsContract::class)
         }

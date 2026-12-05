@@ -23,6 +23,7 @@ import com.mkx.hrttracker.data.backup.BackupKeyReadFailedException
 import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.BackupKeyStore
 import com.mkx.hrttracker.data.backup.BackupKeyUnreadableException
+import com.mkx.hrttracker.data.backup.ChosenFileExistsException
 import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
 import com.mkx.hrttracker.data.backup.BackupRestoreService
 import com.mkx.hrttracker.data.backup.CreatedPasskey
@@ -1233,12 +1234,14 @@ class BackupSettingsViewModel @Inject constructor(
             val event = try {
                 slowIo.value = BackupSlowIo.EXPORTING_DATA
                 // Given up: the write ends on its own time, and its file goes then.
-                abandonableIo(appScope, onAbandoned = backupExportService::deleteAbandonedExport) {
+                abandonableIo(appScope, onAbandoned = { backupExportService.deleteAbandonedExport(fileUri) }) {
                     backupExportService.writePlainExport(fileUri)
                 }
                 BackupExportEvent.JsonSaved
             } catch (error: CancellationException) {
                 throw error
+            } catch (_: ChosenFileExistsException) {
+                BackupExportEvent.FileExists
             } catch (_: Exception) {
                 BackupExportEvent.JsonFailure
             } finally {
@@ -1872,13 +1875,15 @@ class BackupSettingsViewModel @Inject constructor(
                 } else {
                     slowIo.value = BackupSlowIo.SAVING_BACKUP
                     // Given up: the write ends on its own time, and its file goes then.
-                    abandonableIo(appScope, onAbandoned = backupExportService::deleteAbandonedExport) {
+                    abandonableIo(appScope, onAbandoned = { backupExportService.deleteAbandonedExport(fileUri) }) {
                         backupExportService.exportPreparedBackup(fileUri = fileUri, preparedBackupExport = prepared)
                     }
                     exportEvents.tryEmit(BackupExportEvent.Success)
                 }
             } catch (error: CancellationException) {
                 throw error
+            } catch (_: ChosenFileExistsException) {
+                exportEvents.tryEmit(BackupExportEvent.FileExists)
             } catch (_: Exception) {
                 exportEvents.tryEmit(BackupExportEvent.Failure)
             } finally {
@@ -2943,6 +2948,8 @@ sealed interface BackupExportEvent {
     data class ChooseBackupFile(val fileName: String) : BackupExportEvent
     data object Success : BackupExportEvent
     data object Failure : BackupExportEvent
+    // The save dialog handed back a file that already exists; it was left as it was.
+    data object FileExists : BackupExportEvent
 
     /** The Keystore failed to read this phone's key; nothing was replaced. */
     data object KeyReadFailed : BackupExportEvent
