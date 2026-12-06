@@ -1402,7 +1402,9 @@ internal fun BackupUnlockPage(
     onPasteEmpty: () -> Unit = {},
     overlay: @Composable () -> Unit = {},
 ) {
-    val isBusy = state.isUnlocking || isRestoring
+    // The button's hold, for the whole page: a wrong key shows as the button comes back, not before it.
+    val isUnlocking = rememberShownAtLeast(state.isUnlocking)
+    val isBusy = isUnlocking || isRestoring
     val canUnlock = RecoveryKey.isFull(state.input) && !isBusy
     val cancel = { if (!isBusy) onCancel() }
     BackupFullScreenPage(
@@ -1413,8 +1415,8 @@ internal fun BackupUnlockPage(
             HrtActionButton(
                 text = stringResource(R.string.settings_backup_unlock),
                 onClick = onUnlock,
-                enabled = canUnlock || state.isUnlocking,
-                isInProgress = state.isUnlocking,
+                enabled = canUnlock || isUnlocking,
+                isInProgress = isUnlocking,
                 modifier = Modifier.weight(1f),
             )
         },
@@ -1481,6 +1483,7 @@ internal fun BackupUnlockPage(
             showLabel = !hasKeys,
             // At most one is set, the latest.
             errorMessage = when {
+                isUnlocking -> null
                 state.isNotAKey -> stringResource(R.string.settings_backup_key_not_a_key)
                 // Not "the key created <date>": after a same-day Replace that date names this phone's key too.
                 state.isWrongKey -> stringResource(R.string.settings_backup_unlock_wrong_key)
@@ -1561,27 +1564,29 @@ internal fun BackupRestorePasswordPage(
     isWrongPassword: Boolean = false,
     onPasswordEdited: () -> Unit = {},
 ) {
+    // The button's hold, for the whole page: a wrong password shows as the button comes back.
+    val isWorking = rememberShownAtLeast(isInProgress)
     // Not saveable: a password never goes into the saved-state bundle.
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var showValidationError by remember { mutableStateOf(false) }
     val validationError = validateBackupPasswordInput(password, minimumPasswordLength)
     val submit = {
-        if (!isInProgress) {
+        if (!isWorking) {
             if (validationError == null) onRestore(password) else showValidationError = true
         }
     }
-    val cancel = { if (!isInProgress) onCancel() }
+    val cancel = { if (!isWorking) onCancel() }
     BackupFullScreenPage(
         onBack = cancel,
         closeLabel = stringResource(R.string.cancel),
-        closeEnabled = !isInProgress,
+        closeEnabled = !isWorking,
         isSecure = false,
         bottomBar = {
             HrtActionButton(
                 text = stringResource(R.string.settings_backup_restore_confirm),
                 onClick = submit,
-                isInProgress = isInProgress,
+                isInProgress = isWorking,
                 modifier = Modifier.weight(1f),
             )
         },
@@ -1597,7 +1602,7 @@ internal fun BackupRestorePasswordPage(
             BackupPasswordValidationError.REQUIRED -> stringResource(R.string.settings_backup_password_required)
             BackupPasswordValidationError.TOO_SHORT ->
                 stringResource(R.string.settings_backup_password_min_length, minimumPasswordLength)
-            null -> if (isWrongPassword) stringResource(R.string.settings_backup_restore_failed) else null
+            null -> if (isWrongPassword && !isWorking) stringResource(R.string.settings_backup_restore_failed) else null
         }
         HrtTextField(
             value = password,
@@ -1614,7 +1619,7 @@ internal fun BackupRestorePasswordPage(
             label = stringResource(R.string.settings_backup_password_label),
             singleLine = true,
             // Read-only while it restores, keeping its look.
-            readOnly = isInProgress,
+            readOnly = isWorking,
             isError = errorMessage != null,
             // No helper line: an error adds its own, last on the page.
             supportingText = errorMessage?.let { message -> { BackupErrorText(message) } },
@@ -2792,8 +2797,8 @@ internal fun backupSlotTitle(slot: KeyringSlot): String = slot.name ?: Authentic
     if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) R.string.settings_backup_security_key else R.string.settings_backup_passkey
 )
 
-// Under [backupSlotTitle]: the kind under a name, then a passkey's ID. "Passkey · River-2b9"
-// or "River-2b9"; "Security key" under a model or a name, nothing under the kind.
+// Under [backupSlotTitle]: the kind under a name, then a passkey's ID. "Passkey · 7ad3f1"
+// or "7ad3f1"; "Security key" under a model or a name, nothing under the kind.
 @Composable
 internal fun backupSlotDetail(slot: KeyringSlot): String? {
     val kind = stringResource(
