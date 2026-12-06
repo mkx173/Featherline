@@ -29,8 +29,8 @@ import kotlin.math.roundToInt
 
 /**
  * C1 Scan: zxing's camera and decoding (CaptureManager, inverted codes too)
- * in this app's own layout: the camera full screen, four white corners for the
- * frame, the title below it, and a round X. Kept out of screenshots and
+ * in this app's own layout: the camera full screen, dimmed outside the frame, four
+ * white corners for the frame, the title below it, and a round X at the bottom. Kept out of screenshots and
  * recordings whatever Hide screen content says. Back, the X and a camera
  * denial return no result; a camera that won't open returns [EXTRA_CAMERA_FAILED].
  */
@@ -62,7 +62,7 @@ class RecoveryKeyScanActivity : CaptureActivity() {
         close.setOnClickListener { finish() }
         val text = findViewById<View>(R.id.recovery_key_scan_text)
         val textPadding = text.paddingLeft
-        val closeMargin = dp(8)
+        val closeMargin = dp(32)
 
         // The layout is edge to edge: the X and the title keep clear of the bars.
         ViewCompat.setOnApplyWindowInsetsListener(findViewById<ViewGroup>(android.R.id.content)) { _, insets ->
@@ -71,8 +71,7 @@ class RecoveryKeyScanActivity : CaptureActivity() {
             )
             text.updatePadding(left = bars.left + textPadding, right = bars.right + textPadding, bottom = bars.bottom)
             close.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                topMargin = bars.top + closeMargin
-                marginStart = maxOf(bars.left, bars.right) + closeMargin
+                bottomMargin = bars.bottom + closeMargin
             }
             insets
         }
@@ -105,8 +104,8 @@ class RecoveryKeyScanActivity : CaptureActivity() {
 }
 
 /**
- * The scan frame as four rounded white corners, in place of zxing's mask,
- * laser line and result points.
+ * The scan frame as four rounded white corners over a dim outside it, in place of
+ * zxing's mask, laser line and result points.
  */
 class RecoveryKeyViewfinderView(context: Context, attrs: AttributeSet?) : ViewfinderView(context, attrs) {
     private val density = resources.displayMetrics.density
@@ -114,18 +113,27 @@ class RecoveryKeyViewfinderView(context: Context, attrs: AttributeSet?) : Viewfi
         style = Paint.Style.STROKE
         color = Color.WHITE
         strokeWidth = 4 * density
+        strokeCap = Paint.Cap.ROUND
     }
     private val corner = Path()
+    // Outside the frame: the view, less the frame to the middle of the corners' stroke.
+    private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(0x99, 0, 0, 0) }
+    private val mask = Path().apply { fillType = Path.FillType.EVEN_ODD }
 
     override fun onDraw(canvas: Canvas) {
         refreshSizes()
         val frame = framingRect ?: return
-        // The stroke inside the frame, as a CSS border: 52dp arms, a 24dp outer radius.
+        // The stroke inside the frame, as a CSS border: 52dp arms, a 24dp outer radius. The
+        // arms' round ends reach half the stroke past where they stop.
         val inset = cornerPaint.strokeWidth / 2
         val left = frame.left + inset
         val top = frame.top + inset
-        val arm = 52 * density - inset
+        val arm = 52 * density - 2 * inset
         val radius = 24 * density - inset
+        mask.rewind()
+        mask.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
+        mask.addRoundRect(left, top, frame.right - inset, frame.bottom - inset, radius, radius, Path.Direction.CW)
+        canvas.drawPath(mask, maskPaint)
         corner.rewind()
         corner.moveTo(left, top + arm)
         corner.lineTo(left, top + radius)
