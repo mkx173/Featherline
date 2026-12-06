@@ -209,17 +209,18 @@ one way of unlocking it. The phone keeps its copy in
   freezes the list's SHA-256 and the IDs of a few dozen slot ids. It is not
   derived from the key, so the header gives nothing away with it. A phone
   makes a new key's slot id again until the ID differs, case aside, from
-  every ID it has installed, a passkey's included. The app shows it on the Recovery key page and on Unlock,
+  every recovery key's ID it has installed. The app shows it on the Recovery key page and on Unlock,
   and saves the key to a password manager under the entry
   `Featherline (<ID>)`: each key has its own entry, and the same key saved
   from a second device lands on the same one.
-- A passkey has an ID too, made the same way from its `passkey` slot's
-  `id`, which the app chooses before the passkey is created. The passkey's
-  user name and display name are `Featherline backup (<ID>)`, so the row on
-  the Passkeys & security keys page finds its password manager entry.
-  Passkeys and recovery keys share one list of used IDs: a phone makes a new
-  passkey's slot id again until its ID differs from every recovery key's
-  and passkey's it has installed. Keeping an old passkey for a replaced key
+- A passkey has an ID too, six lower-case hex digits with no word, such as
+  `7ad3f1`, so it never reads as a recovery key's: `h`'s first 24 bits, of
+  `h` as above from its `passkey` slot's `id`, which the app chooses before
+  the passkey is created. `recovery-key-id-vectors.json` freezes these as
+  well. The passkey's user name and display name are
+  `Featherline backup (<ID>)`, so the row on the Passkeys & security keys
+  page finds its password manager entry. A phone makes a new passkey's slot
+  id again until its ID differs from every passkey's it has installed. Keeping an old passkey for a replaced key
   keeps its slot `id`, so its ID stays. A passkey made before passkeys had
   IDs is named `Featherline backup`; the app still shows the ID of its
   slot. A security key has no ID: it stores no name.

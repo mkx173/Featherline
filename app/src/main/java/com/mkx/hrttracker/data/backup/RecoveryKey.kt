@@ -22,7 +22,7 @@ object RecoveryKey {
         }.also { check(it.size == 2048) { "The word list has ${it.size} words." } }
     }
 
-    // A recovery key's or passkey's public name, such as `Maple-7ad`: of h = SHA-256(the slot id's UTF-8),
+    // A recovery key's public name, such as `Maple-7ad`: of h = SHA-256(the slot id's UTF-8),
     // the word at h's first 11 bits, capitalised, and the next 12 as three hex digits. From its keyring
     // slot's id, not the key: every backup file's header carries the slot id, so Unlock
     // can show it before the file opens. English in every language: it names the
@@ -32,6 +32,12 @@ object RecoveryKey {
         val bits = (h[0].toInt() and 0xFF shl 16) or (h[1].toInt() and 0xFF shl 8) or (h[2].toInt() and 0xFF)
         return words[bits ushr 13].replaceFirstChar(Char::uppercaseChar) + "-" + (bits ushr 1 and 0xFFF).toString(16).padStart(3, '0')
     }
+
+    // A passkey's ID, such as `7ad3f1`: h's first 24 bits as six lower-case hex digits, of h as in [id].
+    // No word, so it never reads as a recovery key's ID. It names the passkey's password manager entry,
+    // and its row shows it so the two can be matched.
+    fun passkeyId(slotId: String): String = MessageDigest.getInstance("SHA-256").digest(slotId.toByteArray(Charsets.UTF_8))
+        .take(3).joinToString("") { "%02x".format(it) }
 
     // The password manager entry a key is saved under: one per key, so a second device's
     // key or a replaced one never overwrites the entry of a key that still opens backups.

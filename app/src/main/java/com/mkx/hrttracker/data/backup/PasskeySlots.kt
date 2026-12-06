@@ -105,8 +105,8 @@ class PasskeySlots @Inject constructor(
         val random = SecureRandom()
         // The line a password manager shows under the site: the app's own name
         // and the slot's ID, so a debug build's passkey reads "Featherline Debug
-        // backup (River-2b9)", and the app's row finds its entry.
-        val userName = RecoveryKey.entryName("${activity.getString(R.string.app_name)} backup", RecoveryKey.id(slotId))
+        // backup (7ad3f1)", and the app's row finds its entry.
+        val userName = RecoveryKey.entryName("${activity.getString(R.string.app_name)} backup", RecoveryKey.passkeyId(slotId))
         // An adopted keyring's salt that isn't one this build would write is not shared.
         val prfSalt = sharedPrfSalt
             ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }

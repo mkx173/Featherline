@@ -46,6 +46,13 @@ class RecoveryKeyTest {
     }
 
     @Test
+    fun passkey_id_is_six_hex_digits_of_the_slot_ids_hash() {
+        // recovery-key-id-vectors.json freezes the values; this only reads the shape.
+        assertEquals("11e594", RecoveryKey.passkeyId("00000000-0000-4000-8000-000000000001"))
+        assertTrue(RecoveryKey.passkeyId("").matches(Regex("[0-9a-f]{6}")))
+    }
+
+    @Test
     fun entry_name_is_the_app_name_with_the_key_id() {
         assertEquals("Featherline (Maple-7ad)", RecoveryKey.entryName("Featherline", "Maple-7ad"))
         assertEquals("Featherline", RecoveryKey.entryName("Featherline", null))

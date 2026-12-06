@@ -48,9 +48,9 @@ class PasskeyNameTest {
         val slot = passkeySlots.finish(activity, created, ByteArray(32) { 3 })
 
         val user = JSONObject((request.captured as CreatePublicKeyCredentialRequest).requestJson).getJSONObject("user")
-        assertEquals("Featherline backup (Ball-2ca)", user.getString("name"))
-        assertEquals("Featherline backup (Ball-2ca)", user.getString("displayName"))
+        assertEquals("Featherline backup (11e594)", user.getString("name"))
+        assertEquals("Featherline backup (11e594)", user.getString("displayName"))
         assertEquals("00000000-0000-4000-8000-000000000001", slot.id)
-        assertEquals("Ball-2ca", slot.keyId)
+        assertEquals("11e594", slot.keyId)
     }
 }

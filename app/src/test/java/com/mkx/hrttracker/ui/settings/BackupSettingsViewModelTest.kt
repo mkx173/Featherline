@@ -2236,7 +2236,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(2, asked.size)
-        assertEquals(asked[1], RecoveryKey.id(slotIds.single()))
+        assertEquals(asked[1], RecoveryKey.passkeyId(slotIds.single()))
     }
 
     @Test

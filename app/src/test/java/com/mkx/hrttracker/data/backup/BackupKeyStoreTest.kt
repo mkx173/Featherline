@@ -87,18 +87,20 @@ class BackupKeyStoreTest {
             mk, ByteArray(32) { 2 }, "example.com", "Y3JlZA", "c2FsdA==", now = 7L, slotId = "passkey-slot",
         )
         val securityKey = keyringCrypto.wrapSecurityKeySlot(mk, ByteArray(32) { 3 }, "example.com", "a2V5", "c2FsdA==", now = 8L)
-        assertTrue(store.isKeyIdFree(RecoveryKey.id("passkey-slot")))
+        assertTrue(store.isKeyIdFree(RecoveryKey.passkeyId("passkey-slot")))
 
         store.replaceKeyring(keyringCrypto.addSlot(keyringCrypto.addSlot(keyringJson, passkey), securityKey))
 
-        assertFalse(newStore().isKeyIdFree(RecoveryKey.id("passkey-slot")))
+        assertFalse(newStore().isKeyIdFree(RecoveryKey.passkeyId("passkey-slot")))
         // A security key has no ID, so its slot's takes nothing.
         assertNull(securityKey.keyId)
         assertTrue(newStore().isKeyIdFree(RecoveryKey.id(securityKey.id)))
-        // A new recovery key or passkey skips both the recovery key's ID and the passkey's.
-        val slotIds = listOf(recoverySlotId, "passkey-slot", "free-slot").iterator()
+        assertTrue(newStore().isKeyIdFree(RecoveryKey.passkeyId(securityKey.id)))
+        // A new recovery key skips the recovery key's ID, a new passkey the passkey's.
+        val slotIds = listOf(recoverySlotId, "free-slot", "passkey-slot", "free-slot").iterator()
         val crypto = KeyringCrypto(BackupCrypto(TestBackupArgon2KeyDeriver()), ::SecureRandom, slotIds::next)
-        assertEquals("free-slot", crypto.freshSlotId(newStore()::isKeyIdFree))
+        assertEquals("free-slot", crypto.freshSlotId(isFree = newStore()::isKeyIdFree))
+        assertEquals("free-slot", crypto.freshSlotId(RecoveryKey::passkeyId, newStore()::isKeyIdFree))
     }
 
     @Test

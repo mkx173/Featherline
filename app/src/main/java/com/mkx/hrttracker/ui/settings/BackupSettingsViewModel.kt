@@ -558,7 +558,7 @@ class BackupSettingsViewModel @Inject constructor(
         val choices = if (!isReplace && unavailable.size < SetupChoice.entries.size) SetupChoice.entries else emptyList()
         keySetup.value = BackupKeySetupUiState(
             recoveryKey = RecoveryKey.generate(secureRandom),
-            recoverySlotId = keyringCrypto.freshSlotId(backupKeyStore::isKeyIdFree),
+            recoverySlotId = keyringCrypto.freshSlotId(isFree = backupKeyStore::isKeyIdFree),
             isReplace = isReplace,
             choices = choices,
             unavailable = if (choices.isEmpty()) emptyMap() else unavailable,
@@ -778,8 +778,8 @@ class BackupSettingsViewModel @Inject constructor(
         val mk = heldMk.copyOf()
         viewModelScope.launch {
             val slot = try {
-                // Not the ID the setup's recovery key will have either: that one isn't recorded until the install.
-                val slotId = keyringCrypto.freshSlotId { backupKeyStore.isKeyIdFree(it) && it != RecoveryKey.id(setup.recoverySlotId) }
+                // A passkey's ID has no word, so it can't be the setup's recovery key's either.
+                val slotId = keyringCrypto.freshSlotId(RecoveryKey::passkeyId, backupKeyStore::isKeyIdFree)
                 val created = passkeySlots.create(activity, slotId)
                 if (created.prfOutput == null) {
                     pendingPasskey = created
@@ -905,7 +905,7 @@ class BackupSettingsViewModel @Inject constructor(
                         setup.recoveryKey,
                         now = System.currentTimeMillis(),
                         // The id a save to the password manager at Choose already named the key by.
-                        recoverySlotId = setup.recoverySlotId.ifEmpty { keyringCrypto.freshSlotId(backupKeyStore::isKeyIdFree) },
+                        recoverySlotId = setup.recoverySlotId.ifEmpty { keyringCrypto.freshSlotId(isFree = backupKeyStore::isKeyIdFree) },
                     )
                 }
                 // A new keyring for a new MK, so the model's encode loses nothing.
@@ -1506,7 +1506,7 @@ class BackupSettingsViewModel @Inject constructor(
             // all of them in one sheet.
             val passkey = created ?: passkeySlots.create(
                 activity,
-                slotId = keyringCrypto.freshSlotId(backupKeyStore::isKeyIdFree),
+                slotId = keyringCrypto.freshSlotId(RecoveryKey::passkeyId, backupKeyStore::isKeyIdFree),
                 sharedPrfSalt = keyring.slots.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }?.prfSalt,
             )
             if (passkey.prfOutput == null && created == null) {

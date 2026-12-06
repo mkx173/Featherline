@@ -65,9 +65,16 @@ internal data class KeyringSlotMeta(val aaguid: String? = null, val name: String
 val Keyring.recoveryKeyId: String?
     get() = slots.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_RECOVERY }?.keyId
 
-/** [RecoveryKey.id] of a recovery or passkey slot. A security key's slot has none: the key stores no name. */
+/**
+ * A recovery slot's [RecoveryKey.id], a passkey slot's [RecoveryKey.passkeyId]. A security key's
+ * slot has none: the key stores no name.
+ */
 val KeyringSlot.keyId: String?
-    get() = if (type == KeyringCrypto.SLOT_TYPE_RECOVERY || type == KeyringCrypto.SLOT_TYPE_PASSKEY) RecoveryKey.id(id) else null
+    get() = when (type) {
+        KeyringCrypto.SLOT_TYPE_RECOVERY -> RecoveryKey.id(id)
+        KeyringCrypto.SLOT_TYPE_PASSKEY -> RecoveryKey.passkeyId(id)
+        else -> null
+    }
 
 // The recovery slot's GCM tag failed: the key was typed wrong, not a corrupt file.
 class WrongRecoveryKeyException(cause: Throwable) :
@@ -103,16 +110,17 @@ class KeyringCrypto internal constructor(
     )
 
     /**
-     * An id for a recovery or passkey slot not made yet: the setup names its recovery key,
-     * and a passkey its password manager entry, by [RecoveryKey.id] before the slot exists.
-     * Made again until [isFree] takes its key ID, so one phone's keys never share one.
+     * An id for a recovery or passkey slot not made yet: the setup names its recovery key by
+     * [RecoveryKey.id], and a passkey its password manager entry by [RecoveryKey.passkeyId]
+     * ([keyId]), before the slot exists. Made again until [isFree] takes its key ID, so one
+     * phone's keys never share one.
      */
-    fun freshSlotId(isFree: (keyId: String) -> Boolean): String {
+    fun freshSlotId(keyId: (slotId: String) -> String = RecoveryKey::id, isFree: (keyId: String) -> Boolean): String {
         // ponytail: 100 tries, then the last is taken. Of 8.4 million IDs, 100 misses in
         // a row need nearly all of them used on one phone.
         var slotId = newSlotId()
         repeat(MAX_SLOT_ID_TRIES - 1) {
-            if (isFree(RecoveryKey.id(slotId))) return slotId
+            if (isFree(keyId(slotId))) return slotId
             slotId = newSlotId()
         }
         return slotId
@@ -201,7 +209,7 @@ class KeyringCrypto internal constructor(
         prfSalt: String,
         now: Long,
         aaguid: String? = null,
-        // From [freshSlotId] before the passkey was made: its [RecoveryKey.id] is in the passkey's name.
+        // From [freshSlotId] before the passkey was made: its [RecoveryKey.passkeyId] is in the passkey's name.
         slotId: String = newSlotId(),
     ): KeyringSlot = wrapSlot(SLOT_TYPE_PASSKEY, mk, prfOutput, now, slotId).copy(
         rpId = rpId,

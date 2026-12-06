@@ -7,7 +7,7 @@ import org.junit.Test
 import java.security.MessageDigest
 
 /**
- * Checks [RecoveryKey.id] and its word list against the frozen
+ * Checks [RecoveryKey.id], its word list and [RecoveryKey.passkeyId] against the frozen
  * `src/test/resources/backup/recovery-key-id-vectors.json`, which the iOS app
  * reads too. Never regenerate the file to make this pass.
  */
@@ -38,5 +38,13 @@ class RecoveryKeyIdVectorsTest {
         val ids = vectors["ids"] as List<Map<String, String>>
 
         for (case in ids) assertEquals(case["slotId"], case["id"], RecoveryKey.id(checkNotNull(case["slotId"])))
+    }
+
+    @Test
+    fun each_slot_id_gives_its_frozen_passkey_id() {
+        @Suppress("UNCHECKED_CAST")
+        val ids = vectors["passkeyIds"] as List<Map<String, String>>
+
+        for (case in ids) assertEquals(case["slotId"], case["id"], RecoveryKey.passkeyId(checkNotNull(case["slotId"])))
     }
 }
