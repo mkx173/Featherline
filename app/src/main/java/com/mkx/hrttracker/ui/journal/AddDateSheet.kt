@@ -68,7 +68,6 @@ import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.ui.components.DatePickerModal
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
-import com.mkx.hrttracker.ui.components.hazeSheetBlurActive
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
@@ -401,12 +400,10 @@ private fun AnchorIconTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Tiles stay neutral (haze-aware); only the selected tile is filled in the chosen colour, with
+    // Tiles stay neutral; only the selected tile is filled in the chosen colour, with
     // the scheme's onPrimaryContainer as its surface and the theme's surface as its glyph.
     val containerColor = if (selected) {
         scheme.onPrimaryContainer
-    } else if (hazeSheetBlurActive()) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         MaterialTheme.colorScheme.surfaceContainer
     }

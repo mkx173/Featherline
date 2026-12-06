@@ -30,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalView
@@ -49,9 +48,6 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.home.HomeCardLayout
 import com.mkx.hrttracker.model.home.HomeCardType
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
-import com.mkx.hrttracker.ui.components.LocalChromeHazeState
-import com.mkx.hrttracker.ui.components.LocalHazeBlurEnabled
-import com.mkx.hrttracker.ui.components.hazeSheetSurface
 import kotlinx.coroutines.delay
 import sh.calvin.reorderable.ReorderableColumn
 
@@ -205,20 +201,11 @@ private fun HomeCardLayoutRow(
         },
         label = "homeCardRowContent",
     )
-    // On a haze dialog the row keeps its container color as the tint of a thick
-    // blur and draws its actual container transparent so the blur shows through,
-    // mirroring EditorSegmentedListItem on haze sheets.
-    val hazeBlur = LocalHazeBlurEnabled.current && LocalChromeHazeState.current != null
-    val shape = MaterialTheme.shapes.large
     Surface(
         onClick = onToggleHidden,
-        modifier = modifier.hazeSheetSurface(
-            containerColor = containerColor,
-            shape = shape,
-            active = hazeBlur,
-        ),
-        shape = shape,
-        color = if (hazeBlur) Color.Transparent else containerColor,
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = containerColor,
         contentColor = contentColor,
     ) {
         Row(

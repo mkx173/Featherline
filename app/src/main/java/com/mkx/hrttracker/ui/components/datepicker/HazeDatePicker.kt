@@ -10,16 +10,14 @@
 package com.mkx.hrttracker.ui.components.datepicker
 
 /*
- * Vendored, minimal fork of Material3's private DatePicker rendering chain so the
- * year-selection overlay can paint a real haze blur instead of bleeding through the
- * translucent dialog container color. Synced to `androidx.compose.material3`
+ * Vendored, minimal fork of Material3's private DatePicker rendering chain, for the
+ * month navigation and the tooltips below. Synced to `androidx.compose.material3`
  * 1.5.0-beta02 (pinned in libs.versions.toml). Only the `private` functions on the
  * DatePicker -> YearPicker path are copied; every `internal` Material3 symbol is
  * referenced in place via the file-level @Suppress above (Kotlin warns this is
  * "UNSPECIFIED and WILL NOT BE PRESERVED" — re-sync on every Material3 bump).
  *
- * Changes vs upstream: `YearPicker`'s LazyVerticalGrid background (see the `ponytail:`
- * comment there), month navigation/labelling via `headingMonthIndex` (see there), and
+ * Changes vs upstream: month navigation/labelling via `headingMonthIndex` (see there), and
  * the arrows' tooltips through `HrtTooltipBox`, so a back swipe started while one shows
  * still closes the picker. Everything else is a verbatim copy.
  */
@@ -85,7 +83,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Month
 import androidx.compose.material3.MonthYearHeight
 import androidx.compose.material3.PlainTooltipInternal
@@ -159,24 +156,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.mkx.hrttracker.ui.components.AppBlurRadius
 import com.mkx.hrttracker.ui.components.HrtTooltipBox
-import com.mkx.hrttracker.ui.components.LocalHazeBlurEnabled
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
 /**
- * Haze-enabled fork of Material3's [androidx.compose.material3.DatePicker].
- *
- * Identical to the upstream picker except for a [hazeState] parameter that is threaded
- * down to the year-selection overlay so it can blur the app behind the dialog and
- * opaquely cover the calendar (see [YearPicker]). Pass `null` to get the stock
- * opaque-container behavior.
+ * Fork of Material3's [androidx.compose.material3.DatePicker], with the changes the
+ * file header lists.
  */
 @Composable
 fun HazeDatePicker(
@@ -202,7 +189,6 @@ fun HazeDatePicker(
     },
     showModeToggle: Boolean = true,
     focusRequester: FocusRequester? = remember { FocusRequester() },
-    hazeState: HazeState? = null,
 ) {
     val calendarModel =
         remember(state.locale) {
@@ -247,7 +233,6 @@ fun HazeDatePicker(
             selectableDates = state.selectableDates,
             colors = colors,
             focusRequester = focusRequester,
-            hazeState = hazeState,
         )
     }
 }
@@ -265,7 +250,6 @@ private fun SwitchableDateEntryContent(
     selectableDates: SelectableDates,
     colors: DatePickerColors,
     focusRequester: FocusRequester?,
-    hazeState: HazeState?,
 ) {
     // Parallax effect offset that will slightly scroll in and out the navigation part of the picker
     // when the display mode changes.
@@ -333,7 +317,6 @@ private fun SwitchableDateEntryContent(
                     dateFormatter = dateFormatter,
                     selectableDates = selectableDates,
                     colors = colors,
-                    hazeState = hazeState,
                 )
             DisplayMode.Input ->
                 DateInputContent(
@@ -361,7 +344,6 @@ private fun DatePickerContent(
     dateFormatter: DatePickerFormatter,
     selectableDates: SelectableDates,
     colors: DatePickerColors,
-    hazeState: HazeState?,
 ) {
     val displayedMonth = calendarModel.getMonth(displayedMonthMillis)
     val monthIndex = displayedMonth.indexIn(yearRange).coerceAtLeast(0)
@@ -517,7 +499,6 @@ private fun DatePickerContent(
                             dividerFocusRequester.requestFocus()
                             focusManager.moveFocus(FocusDirection.Next)
                         },
-                        hazeState = hazeState,
                     )
                     // Make the divider a focus target so that we can properly move keyboard focus
                     // to dismiss/confirm buttons, which we don't have access to from DatePicker.
@@ -659,7 +640,6 @@ private fun YearPicker(
     currentYearFocusRequester: FocusRequester,
     onYearShiftTabPressed: () -> Unit,
     onYearTabPressed: () -> Unit,
-    hazeState: HazeState?,
 ) {
     ProvideTextStyle(value = DatePickerModalTokens.SelectionYearLabelTextFont.value) {
         val currentYear = calendarModel.getMonth(calendarModel.today).year
@@ -670,24 +650,9 @@ private fun YearPicker(
                 // selection of previous years.
                 initialFirstVisibleItemIndex = max(0, displayedYear - yearRange.first - YearsInRow)
             )
-        // ponytail: THE one real change vs the vendored upstream copy. Material3 paints the
-        // year overlay with `colors.containerColor` — the same (translucent, for haze) color
-        // as the dialog surface — so it bleeds through and the calendar shows behind it. When a
-        // haze state is supplied and blur is active, give the grid a real haze blur instead:
-        // it blurs the app behind the dialog and opaquely covers the calendar. Falls back to the
-        // stock opaque background when blur is unsupported/disabled. Mirrors HazeChrome.hazeDialog.
-        val blurEnabled = LocalHazeBlurEnabled.current
-        val yearOverlayBlurStyle =
-            HazeMaterials.regular(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh).then(AppBlurRadius)
-        val yearGridBackground =
-            if (hazeState != null && blurEnabled) {
-                Modifier.hazeBlur(HazeInput.Sources(hazeState), style = yearOverlayBlurStyle)
-            } else {
-                Modifier.background(colors.containerColor)
-            }
         LazyVerticalGrid(
             columns = GridCells.Fixed(YearsInRow),
-            modifier = modifier.then(yearGridBackground),
+            modifier = modifier.background(colors.containerColor),
             state = lazyGridState,
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalArrangement = Arrangement.spacedBy(YearsVerticalPadding),

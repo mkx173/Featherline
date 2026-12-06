@@ -85,21 +85,7 @@ fun EditorSegmentedListItem(
         pressedShape = pressedShape,
         fullyRounded = fullyRounded,
     )
-    // On a haze bottom sheet the row keeps its container color as the tint of a
-    // thick blur (clipped to the resting segmented shape) and draws its actual
-    // container transparent so the blur shows through.
-    val hazeSheet = hazeSheetBlurActive()
-    val taggedModifier = modifier
-        .then(
-            if (hazeSheet) {
-                Modifier.hazeSheetSurface(containerColor = containerColor, shape = shapes.shape)
-            } else {
-                Modifier
-            }
-        )
-        .segmentPositionSemantics(position)
-    val resolvedContainerColor = if (hazeSheet) Color.Transparent else containerColor
-    val resolvedDisabledContainerColor = if (hazeSheet) Color.Transparent else disabledContainerColor
+    val taggedModifier = modifier.segmentPositionSemantics(position)
 
     // A null onClick is a static, non-interactive row. Route it through the same
     // SegmentedListItem as clickable rows — but disabled, so it never ripples —
@@ -110,13 +96,13 @@ fun EditorSegmentedListItem(
     val isClickable = onClick != null
     val colors = if (isClickable) {
         ListItemDefaults.colors(
-            containerColor = resolvedContainerColor,
-            disabledContainerColor = resolvedDisabledContainerColor,
+            containerColor = containerColor,
+            disabledContainerColor = disabledContainerColor,
         )
     } else {
         ListItemDefaults.colors(
-            containerColor = resolvedContainerColor,
-            disabledContainerColor = resolvedContainerColor,
+            containerColor = containerColor,
+            disabledContainerColor = containerColor,
             disabledContentColor = MaterialTheme.colorScheme.onSurface,
             disabledLeadingContentColor = MaterialTheme.colorScheme.onSurface,
             disabledTrailingContentColor = MaterialTheme.colorScheme.onSurface,

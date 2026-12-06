@@ -209,7 +209,7 @@ Depth is tonal. Canvas, plate and plate-subtle are three steps of the same blue-
 ### Shadow Vocabulary
 - **Floating pill** (`0 4px 24px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.05)`; dark `0 8px 28px rgba(0,0,0,0.45)`; AMOLED 0.65): the navigation pill, with a 24px backdrop blur and a hairline edge.
 - **Popover** (`0 10px 28px rgba(0,0,0,0.14)`): the in-range popover above the hero card, with a hairline edge on canvas.
-- **Sheet**: no shadow; a scrim (light `rgba(16,18,28,0.28)`, dark 0.55, AMOLED 0.68) and a 28px backdrop blur set it apart.
+- **Sheet**: no shadow and no blur; a scrim (light `rgba(16,18,28,0.28)`, dark 0.55, AMOLED 0.68) sets it apart. Dialogs have no blur either; only the top app bar and the navigation pill blur what scrolls under them.
 
 ### Named Rules
 **The Flat Page Rule.** If it scrolls, it is flat. Shadows belong only to the nav pill, popovers and sheets.
@@ -271,7 +271,7 @@ Set by the backup flow redesign (Dec 2026) for the whole app. Screens adopt them
 ### Navigation
 - **Phone:** a floating glass pill, 20dp above the bottom edge, 344dp wide, four items at 56dp. Icon 21dp over a Caption label. The active item is Ink Blue on a subtle ink indicator (8% in light, 11–12% in dark).
 - **Tablet / foldable:** the same pill turned vertical on the leading edge; 52dp circular items; the active one on Ink Blue Soft.
-- **Sheets:** rise from the bottom, 28dp top corners, a 36 × 4dp handle, the sheet surface at 92% over a blur.
+- **Sheets:** rise from the bottom, 28dp top corners, a 36 × 4dp handle, the sheet surface opaque, no blur.
 
 ### Dose row (signature)
 A row of a route icon tinted with the medication group's accent (outlined when pending, filled when logged), the medicine name in Body, and status text at the end in Caption: `✓ 08:05` in Ink Blue when logged, `in 20m` in Rose when due soon, `due 1h ago` in bold Ink when overdue, nothing when later. Tapping a row for today or earlier opens the log sheet (time and actual amount; Skip or Save, or Delete record or Save once logged). Tomorrow's rows are lighter: 10dp vertical padding, name in Ink Secondary, time in Ink Tertiary, no tap.

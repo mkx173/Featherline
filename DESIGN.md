@@ -147,7 +147,7 @@ Rules:
 Elevation:
 - Floating pill: 0 4px 24px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.05)
 - Popover: 0 10px 28px rgba(0,0,0,0.14)
-- Sheet: no shadow; a scrim (light rgba(16,18,28,0.28), dark 0.55, AMOLED 0.68) and a 28px backdrop blur set it apart.
+- Sheet: no shadow and no blur; a scrim (light rgba(16,18,28,0.28), dark 0.55, AMOLED 0.68) sets it apart.
 Don't:
 - Don't use red, green or a warning icon for dose status.
 - Don't add helper text, counters, chips or status lines under section heads; low stock is Rose eyebrow text on Home, not a chip.

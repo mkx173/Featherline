@@ -59,7 +59,6 @@ fun DatePickerModal(
 
     HazeDatePickerDialog(
         onDismissRequest = onDismiss,
-        colors = hazeDatePickerDialogColors(),
         confirmButton = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -103,11 +102,9 @@ fun DatePickerModal(
     ) {
         HazeDatePicker(
             state = datePickerState,
-            colors = hazeDatePickerColors(),
             modifier = Modifier.verticalScroll(
                 rememberScrollState()
             ),
-            hazeState = LocalChromeHazeState.current,
         )
     }
 }
