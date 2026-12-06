@@ -607,13 +607,13 @@ private fun BackupIntroBody(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = ImageVector.vectorResource(point.icon),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -1085,7 +1085,7 @@ private fun NewKeyActiveFigureSide(
 ) {
     val colors = MaterialTheme.colorScheme
     val (circle, tint) = if (isNew) {
-        colors.primaryContainer to colors.onPrimaryContainer
+        colors.secondaryContainer to colors.onSecondaryContainer
     } else {
         colors.surfaceContainerHighest to colors.onSurfaceVariant
     }
@@ -1962,7 +1962,7 @@ private fun BackupStateIcon(icon: ImageVector, isWaiting: Boolean = false) {
         modifier = Modifier
             .size(64.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer),
+            .background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         // A new face, the check above all, fades in and grows from 80% while the old one fades
@@ -1983,7 +1983,7 @@ private fun BackupStateIcon(icon: ImageVector, isWaiting: Boolean = false) {
                 Icon(
                     imageVector = shownIcon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.size(32.dp),
                 )
             }

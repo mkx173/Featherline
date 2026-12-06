@@ -173,7 +173,7 @@ Medication group accents (plum, indigo, violet and the rest) come from `Medicati
 
 **The Red Means Loss Rule.** The theme's error color (Material's `error`, iOS's destructive red) is not an accent. It marks only an error message and a button that deletes something (Discard, Remove); one that only overwrites or stops (Restore, Stop) stays the normal fill. It never marks dose status.
 
-**The Quiet Icon Rule.** A normal icon, a row's, a card's or a sheet's choice's, is plain onSurfaceVariant (Ink Secondary), as every Settings row draws it; never primary. A highlight, such as the icon circle of a set-up card (Backup's "Set up encrypted backups", the Passkeys page's first Add) or a call to action, is secondaryContainer with onSecondaryContainer. primaryContainer is never used on these.
+**The Quiet Icon Rule.** A normal icon, a row's, a card's or a sheet's choice's, is plain onSurfaceVariant (Ink Secondary), as every Settings row draws it; never primary. A highlighted icon, the circle behind it on a set-up card (Backup's "Set up encrypted backups", the Passkeys page's first Add), an intro's points, a page's state icon (Passkey added, Security key added) or New key active's new key, is secondaryContainer with onSecondaryContainer. primaryContainer is never used on these. A call-to-action button stays the filled primary button.
 
 ## Typography
 
