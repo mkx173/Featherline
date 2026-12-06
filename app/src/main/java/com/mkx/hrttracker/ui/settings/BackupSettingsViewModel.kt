@@ -72,6 +72,7 @@ import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.util.AppLockSecurityManager
 import com.mkx.hrttracker.util.AppTimeSnapshot
 import com.mkx.hrttracker.util.AppTimeSource
+import com.mkx.hrttracker.util.withAppLanguage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
@@ -1556,7 +1557,7 @@ class BackupSettingsViewModel @Inject constructor(
 
     // A security key as the app shows it: its name, its model's, or "Security key".
     private fun securityKeyTitle(slot: KeyringSlot): String = slot.name ?: AuthenticatorNames.of(slot.aaguid)
-        ?: applicationContext.getString(R.string.settings_backup_security_key)
+        ?: applicationContext.withAppLanguage().getString(R.string.settings_backup_security_key)
 
     // [typed] trimmed (empty, for a new key: the model's name or "Security key"), numbered where another
     // of the keyring's security keys has it.

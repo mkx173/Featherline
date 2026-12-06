@@ -56,15 +56,21 @@
                 android:text="@string/settings_backup_key_scan_hint"
                 android:textColor="#B8FFFFFF"
                 android:textSize="14sp" />
+
+            <!-- The X at the bottom, and under the hint where the window is short. -->
+            <Space
+                android:id="@+id/recovery_key_scan_room"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <ImageButton
+                android:id="@+id/recovery_key_scan_close"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/recovery_key_scan_close_background"
+                android:contentDescription="@string/cancel"
+                android:src="@drawable/ic_close" />
         </LinearLayout>
     </LinearLayout>
-
-    <ImageButton
-        android:id="@+id/recovery_key_scan_close"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_gravity="bottom|center_horizontal"
-        android:background="@drawable/recovery_key_scan_close_background"
-        android:contentDescription="@string/cancel"
-        android:src="@drawable/ic_close" />
 </FrameLayout>

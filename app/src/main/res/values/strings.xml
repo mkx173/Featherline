@@ -872,7 +872,7 @@
     <string name="settings_backup_intro_title">Encrypted backups</string>
     <string name="settings_backup_intro_key_title">A recovery key opens your backups</string>
     <string name="settings_backup_intro_replace_title">You can replace the key at any time</string>
-    <string name="settings_backup_intro_lost_title">If the key is lost, backups can\'t be recovered</string>
+    <string name="settings_backup_intro_lost_title">If the key is lost, backups can’t be recovered</string>
     <string name="settings_backup_replace_intro_key_title">You get a new recovery key</string>
     <string name="settings_backup_replace_intro_old_title">Older backups still need the old key</string>
     <string name="settings_backup_replace_intro_old_detail">Keep it to open them, or delete them if it leaked</string>

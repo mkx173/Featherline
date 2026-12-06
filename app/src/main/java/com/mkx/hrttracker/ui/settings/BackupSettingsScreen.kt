@@ -545,6 +545,27 @@ fun BackupSettingsScreen(
         }
     }
 
+    // Before the flow, whose Replace intro opens over this page: a recreated activity shows
+    // them again in this order. While it closes, as it was: Done clears the key and what was said of its save together.
+    BackupWindow(encryptionKey.takeIf { it.shownRecoveryKey != null }) { shown ->
+        // Save to password manager: shown where one can be offered, and kept, dimmed, on the page
+        // whose save just found none.
+        val passwordManagerActivity = activity.takeIf {
+            uiState.isPasswordManagerOffered || shown.isShownRecoveryKeyPasswordManagerMissing
+        }
+        BackupRecoveryKeyPage(
+            recoveryKey = checkNotNull(shown.shownRecoveryKey),
+            createdLabel = keyPageLabel,
+            onDone = viewModel::dismissShownRecoveryKey,
+            isSavedToPasswordManager = shown.isShownRecoveryKeySaved,
+            isSaveToPasswordManagerEnabled = uiState.isPasswordManagerOffered,
+            onSaveToPasswordManager = passwordManagerActivity?.let {
+                { viewModel.saveRecoveryKeyToPasswordManager(it) }
+            },
+            onReplace = viewModel::onReplaceKeyClick,
+        )
+    }
+
     // The setup and E2 Replace, in one window from the intro to its last page.
     BackupKeyFlow(
         keySetup = keySetup,
@@ -594,26 +615,6 @@ fun BackupSettingsScreen(
             }
         },
     )
-
-    // While it closes, as it was: Done clears the key and what was said of its save together.
-    BackupWindow(encryptionKey.takeIf { it.shownRecoveryKey != null }) { shown ->
-        // Save to password manager: shown where one can be offered, and kept, dimmed, on the page
-        // whose save just found none.
-        val passwordManagerActivity = activity.takeIf {
-            uiState.isPasswordManagerOffered || shown.isShownRecoveryKeyPasswordManagerMissing
-        }
-        BackupRecoveryKeyPage(
-            recoveryKey = checkNotNull(shown.shownRecoveryKey),
-            createdLabel = keyPageLabel,
-            onDone = viewModel::dismissShownRecoveryKey,
-            isSavedToPasswordManager = shown.isShownRecoveryKeySaved,
-            isSaveToPasswordManagerEnabled = uiState.isPasswordManagerOffered,
-            onSaveToPasswordManager = passwordManagerActivity?.let {
-                { viewModel.saveRecoveryKeyToPasswordManager(it) }
-            },
-            onReplace = viewModel::onReplaceKeyClick,
-        )
-    }
 
     BackupRestorePages(
         viewModel = viewModel,

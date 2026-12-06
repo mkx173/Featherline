@@ -17,7 +17,8 @@ import androidx.core.graphics.withScale
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updateLayoutParams
+import androidx.core.view.children
+import androidx.core.view.marginTop
 import androidx.core.view.updatePadding
 import com.journeyapps.barcodescanner.CameraPreview
 import com.journeyapps.barcodescanner.CaptureActivity
@@ -60,19 +61,33 @@ class RecoveryKeyScanActivity : CaptureActivity() {
         val close = findViewById<View>(R.id.recovery_key_scan_close)
         // No result, as Back: the unlock page stays as it was.
         close.setOnClickListener { finish() }
-        val text = findViewById<View>(R.id.recovery_key_scan_text)
+        val text = findViewById<ViewGroup>(R.id.recovery_key_scan_text)
+        val room = findViewById<View>(R.id.recovery_key_scan_room)
         val textPadding = text.paddingLeft
+        val titleTop = text.paddingTop
         val closeMargin = dp(32)
+        val minGap = dp(8)
+        var barsBottom = 0
+        // A window too short for the column (about 740dp with a 3-button bar) takes the X's
+        // bottom margin down to 8dp, then the gap over the title.
+        // ponytail: under about 650dp the X still runs into the bar; hide the hint there if it matters.
+        fun fit() {
+            val content = text.children.filter { it !== room }.sumOf { it.height + it.marginTop }
+            val short = (titleTop + content + closeMargin + barsBottom - text.height).coerceAtLeast(0)
+            val fromMargin = short.coerceAtMost(closeMargin - minGap)
+            val fromGap = (short - fromMargin).coerceAtMost(dp(42) - minGap)
+            text.updatePadding(top = titleTop - fromGap, bottom = barsBottom + closeMargin - fromMargin)
+        }
+        text.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> text.post(::fit) }
 
         // The layout is edge to edge: the X and the title keep clear of the bars.
         ViewCompat.setOnApplyWindowInsetsListener(findViewById<ViewGroup>(android.R.id.content)) { _, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            text.updatePadding(left = bars.left + textPadding, right = bars.right + textPadding, bottom = bars.bottom)
-            close.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                bottomMargin = bars.bottom + closeMargin
-            }
+            text.updatePadding(left = bars.left + textPadding, right = bars.right + textPadding)
+            barsBottom = bars.bottom
+            fit()
             insets
         }
     }
@@ -130,7 +145,8 @@ class RecoveryKeyViewfinderView(context: Context, attrs: AttributeSet?) : Viewfi
         val top = frame.top + inset
         val arm = 52 * density - 2 * inset
         val radius = 24 * density - inset
-        mask.rewind()
+        // Not rewind(), which puts the fill type back to WINDING and dims the frame too.
+        mask.reset()
         mask.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
         mask.addRoundRect(left, top, frame.right - inset, frame.bottom - inset, radius, radius, Path.Direction.CW)
         canvas.drawPath(mask, maskPaint)

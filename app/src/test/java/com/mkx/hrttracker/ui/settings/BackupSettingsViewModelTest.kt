@@ -69,6 +69,7 @@ import com.mkx.hrttracker.data.importer.ExternalImportService
 import com.mkx.hrttracker.data.importer.ExternalTrackerSourceApp
 import com.mkx.hrttracker.util.AppLockSecurityManager
 import com.mkx.hrttracker.util.FakeAppTimeSource
+import com.mkx.hrttracker.util.withAppLanguage
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -76,6 +77,8 @@ import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -152,6 +155,8 @@ class BackupSettingsViewModelTest {
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         every { applicationContext.contentResolver } returns contentResolver
+        mockkStatic("com.mkx.hrttracker.util.LocalizationKt")
+        every { applicationContext.withAppLanguage() } returns applicationContext
         every { applicationContext.getString(R.string.settings_backup_security_key) } returns "Security key"
         every { backupKeyStore.keyState } returns MutableStateFlow(null)
         every { backupKeyStore.keyReadFailed } returns MutableStateFlow(false)
@@ -186,6 +191,7 @@ class BackupSettingsViewModelTest {
     fun tearDown() {
         repositoryScope.cancel()
         Dispatchers.resetMain()
+        unmockkStatic("com.mkx.hrttracker.util.LocalizationKt")
     }
 
     // The key message the snackbar would show, consumed as the page does.

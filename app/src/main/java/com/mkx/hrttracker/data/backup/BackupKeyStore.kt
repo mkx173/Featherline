@@ -112,8 +112,8 @@ class BackupKeyStore internal constructor(
 
     private val mutex = Mutex()
 
-    // ponytail: read on the first ask, on the caller's thread: a few bytes once per
-    // process. A list that can't be read counts nothing used. Lower-cased: an ID
+    // ponytail: read on the first ask, on the caller's thread (after [readKeyState], which
+    // asks off the main thread, it is loaded): a few bytes once per process. A list that can't be read counts nothing used. Lower-cased: an ID
     // recorded before IDs were capitalised (maple-7ad) still counts for Maple-7ad.
     private val usedKeyIds: MutableSet<String> by lazy {
         ConcurrentHashMap.newKeySet<String>().apply {
@@ -165,6 +165,8 @@ class BackupKeyStore internal constructor(
             // ponytail: a Keystore failure that may pass leaves the state null; the next
             // call or retryKeyState reads again. A key lost for good reads as Lost.
             readFailed.value = runCatching { withStored { } }.isFailure
+            // The used IDs and the word list, read here so Set up's tap finds both loaded.
+            withContext(ioDispatcher) { isKeyIdFree(RecoveryKey.id("")) }
         }
     }
 
