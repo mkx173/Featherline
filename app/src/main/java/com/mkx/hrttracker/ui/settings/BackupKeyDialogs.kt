@@ -2065,9 +2065,10 @@ private fun BackupFileCard(@DrawableRes icon: Int, content: @Composable () -> Un
 @Composable
 private fun RecoveryKeyCard(recoveryKey: String) {
     val formattedKey = RecoveryKey.format(recoveryKey)
+    // The rows' colour, as every card on these pages.
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = segmentedRowContainerColor(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         // The same space before the code, between it and the key, and after the key. The
@@ -2104,7 +2105,7 @@ private fun RecoveryKeyPlate(
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = segmentedRowContainerColor(),
         modifier = modifier.fillMaxWidth(),
     ) {
         BoxWithConstraints(
@@ -3131,7 +3132,7 @@ internal fun BackupRestoredPage(onFinish: (adopt: Boolean) -> Unit) {
 @Composable
 private fun RestoredKeyFigure() {
     val description = stringResource(R.string.settings_backup_restore_adopt_figure_description)
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(shape = RoundedCornerShape(24.dp), color = segmentedRowContainerColor()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
