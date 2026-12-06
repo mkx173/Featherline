@@ -1268,22 +1268,13 @@ internal fun BackupRemoveKeysSheet(
 ) {
     val single = unkept.singleOrNull()
     val passkeys = unkept.count { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }
-    val securityKeys = unkept.size - passkeys
     HrtConfirmSheet(
         title = when {
             single == null -> pluralStringResource(R.plurals.settings_backup_remove_keys_title, unkept.size, unkept.size)
             single.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY -> stringResource(R.string.settings_backup_remove_security_key_title)
             else -> stringResource(R.string.settings_backup_remove_passkey_title)
         },
-        // One key shows as its row below, as Remove on the keys page: a security key has no key ID.
-        subtitle = if (single != null) {
-            null
-        } else {
-            listOfNotNull(
-                passkeys.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.settings_backup_passkeys_count, it, it) },
-                securityKeys.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.settings_backup_security_keys_count, it, it) },
-            ).joinToString(" · ")
-        },
+        // No subtitle: the title already counts them, and one key shows as its row below.
         confirmLabel = stringResource(R.string.remove),
         isDestructive = true,
         dismissLabel = stringResource(R.string.settings_backup_choose_go_back),
