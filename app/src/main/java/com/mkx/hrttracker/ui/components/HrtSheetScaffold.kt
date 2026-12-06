@@ -36,7 +36,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 
 /**
@@ -145,9 +144,8 @@ internal fun HrtSheetScaffold(
             )
 
             if (title != null || onCloseClick != null) {
-                // As tall as the Cancel button whether or not it is shown, so
-                // the title sits at the same height (and the same 14 dp above
-                // the content) in every sheet.
+                // As tall as the Cancel button whether or not it is shown, so the
+                // title sits at the same height in every sheet (HrtSheetHead too).
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -165,7 +163,7 @@ internal fun HrtSheetScaffold(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
+                Spacer(modifier = Modifier.height(SheetTitleGap))
             }
 
             CompositionLocalProvider(LocalSheetDismissFocusRequester provides dismissFocusAnchor) {
@@ -178,7 +176,7 @@ internal fun HrtSheetScaffold(
             }
 
             if (confirmButtonText != null) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(SheetButtonsGap))
 
                 // Buttons stay visually enabled while a save is in flight; the
                 // click handlers no-op so a second tap can't fire a duplicate save
@@ -188,14 +186,7 @@ internal fun HrtSheetScaffold(
                     destructiveButtonText != null && onDestructiveAction != null
                 if (hasDestructiveAction) {
                     val destructiveAction = checkNotNull(onDestructiveAction)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = dimensionResource(R.dimen.padding_xsmall)),
-                        horizontalArrangement = Arrangement.spacedBy(
-                            dimensionResource(R.dimen.padding_small),
-                        ),
-                    ) {
+                    HrtSheetButtons {
                         HrtFilledTonalButton(
                             text = destructiveButtonText,
                             onClick = { if (!isSaving) destructiveAction() },
@@ -213,9 +204,7 @@ internal fun HrtSheetScaffold(
                         text = confirmButtonText,
                         onClick = { if (!isSaving) onConfirm() },
                         enabled = confirmEnabled,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = dimensionResource(R.dimen.padding_xsmall)),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }

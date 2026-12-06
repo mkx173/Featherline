@@ -181,9 +181,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.mkx.hrttracker.ui.components.HrtConfirmSheet
 import com.mkx.hrttracker.ui.components.HrtSheetFrame
-import com.mkx.hrttracker.ui.components.HrtSheetHead
 import com.mkx.hrttracker.ui.components.HrtSheetLine
-import com.mkx.hrttracker.ui.components.HrtSheetButtons
 import com.mkx.hrttracker.ui.components.HrtActionButton
 import com.mkx.hrttracker.ui.components.EscapeAsBackEffect
 import com.mkx.hrttracker.R
@@ -2722,14 +2720,14 @@ internal fun BackupPasskeyVerifySheet(
         skipPartiallyExpanded = true,
         confirmValueChange = { value -> (value != SheetValue.Hidden).also { if (!it) close() } },
     )
-    HrtSheetFrame(sheetState = sheetState, onDismiss = { close() }) {
-        if (state.isLeaveShown) {
-            HrtSheetHead(
-                title = stringResource(R.string.settings_backup_passkey_stop_title)
-            )
-            HrtSheetLine(stringResource(R.string.settings_backup_passkey_stop_message))
-            AppSnackbarHost()
-            HrtSheetButtons {
+    HrtSheetFrame(
+        sheetState = sheetState,
+        onDismiss = { close() },
+        title = stringResource(
+            if (state.isLeaveShown) R.string.settings_backup_passkey_stop_title else R.string.settings_backup_passkey_verify_title
+        ),
+        buttons = {
+            if (state.isLeaveShown) {
                 HrtActionButton(
                     text = stringResource(R.string.settings_backup_choose_go_back),
                     onClick = onDismissLeave,
@@ -2741,15 +2739,7 @@ internal fun BackupPasskeyVerifySheet(
                     onClick = onStop,
                     modifier = Modifier.weight(1f),
                 )
-            }
-        } else {
-            HrtSheetHead(
-                title = stringResource(R.string.settings_backup_passkey_verify_title)
-            )
-            HrtSheetLine(stringResource(R.string.settings_backup_passkey_verify_sheet_message))
-            // Use passkey's failure is the snackbar's, which this sheet's window would hide.
-            AppSnackbarHost()
-            HrtSheetButtons {
+            } else {
                 HrtActionButton(
                     text = stringResource(R.string.cancel),
                     onClick = onLeave,
@@ -2764,6 +2754,18 @@ internal fun BackupPasskeyVerifySheet(
                     modifier = Modifier.weight(1f),
                 )
             }
+        },
+    ) {
+        // One block, so the empty snackbar host adds no 16dp gap above the buttons.
+        Column {
+            HrtSheetLine(
+                stringResource(
+                    if (state.isLeaveShown) R.string.settings_backup_passkey_stop_message
+                    else R.string.settings_backup_passkey_verify_sheet_message
+                )
+            )
+            // Use passkey's failure is the snackbar's, which this sheet's window would hide.
+            AppSnackbarHost()
         }
     }
 }
@@ -3001,8 +3003,11 @@ internal fun FeatherlineImportConfirmSheet(
 internal fun ImportSourceSheet(onPick: (ImportSource) -> Unit, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    HrtSheetFrame(sheetState = sheetState, onDismiss = onDismiss) {
-        HrtSheetHead(title = stringResource(R.string.external_import_source_title))
+    HrtSheetFrame(
+        sheetState = sheetState,
+        onDismiss = onDismiss,
+        title = stringResource(R.string.external_import_source_title),
+    ) {
         HrtSection(title = null, topPadding = false) {
             ImportSource.entries.forEach { source ->
                 item {
@@ -3133,12 +3138,7 @@ internal fun BackupKeyChoiceSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    HrtSheetFrame(sheetState = sheetState, onDismiss = onDismiss) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(bottom = dimensionResource(R.dimen.padding_medium)),
-        )
+    HrtSheetFrame(sheetState = sheetState, onDismiss = onDismiss, title = title) {
         val choices = listOf(
             Triple(R.drawable.ic_passkey, R.string.settings_backup_passkey, onPasskey),
             Triple(R.drawable.ic_security_key, R.string.settings_backup_security_key, onSecurityKey),
@@ -3193,10 +3193,44 @@ internal fun BackupSecurityKeySheet(
     // Prefilled with the name the key was added under: its model's or "Security key", numbered.
     val addedTitle = added?.let { backupSlotTitle(it) }.orEmpty()
     var name by rememberSaveable(added?.id) { mutableStateOf(addedTitle) }
-    HrtSheetFrame(sheetState = sheetState, onDismiss = { if (added != null) onAddedDone(name) else if (!locked) onCancel() }) {
-        // Not saveable: a PIN never goes into the saved-state bundle.
-        // Cleared each time the PIN step comes back (a wrong PIN).
-        var pin by remember(prompt.needsPin) { mutableStateOf("") }
+    // Not saveable: a PIN never goes into the saved-state bundle.
+    // Cleared each time the PIN step comes back (a wrong PIN).
+    var pin by remember(prompt.needsPin) { mutableStateOf("") }
+    HrtSheetFrame(
+        sheetState = sheetState,
+        onDismiss = { if (added != null) onAddedDone(name) else if (!locked) onCancel() },
+        title = if (added == null) stringResource(R.string.settings_backup_security_key_prompt_title) else null,
+        buttons = when {
+            added != null -> null
+            prompt.needsPin -> {
+                {
+                    HrtActionButton(
+                        text = stringResource(R.string.cancel),
+                        onClick = onCancel,
+                        tonal = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    HrtActionButton(
+                        text = stringResource(R.string.settings_backup_add_passkey_continue),
+                        onClick = { onSubmitPin(pin) },
+                        enabled = pin.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            status != SecurityKeyStatus.DONE -> {
+                {
+                    HrtActionButton(
+                        text = stringResource(R.string.cancel),
+                        onClick = onCancel,
+                        tonal = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            else -> null
+        },
+    ) {
         if (added != null) {
             val scope = rememberCoroutineScope()
             BackupKeyAddedContent(
@@ -3206,7 +3240,6 @@ internal fun BackupSecurityKeySheet(
                 onNameChange = { name = it },
             )
         } else if (prompt.needsPin) {
-            HrtSheetHead(title = stringResource(R.string.settings_backup_security_key_prompt_title))
             HrtTextField(
                 value = pin,
                 onValueChange = { pin = it },
@@ -3235,36 +3268,8 @@ internal fun BackupSecurityKeySheet(
                     .fillMaxWidth()
                     .semantics { contentDataType = ContentDataType.None },
             )
-            HrtSheetButtons {
-                HrtActionButton(
-                    text = stringResource(R.string.cancel),
-                    onClick = onCancel,
-                    tonal = true,
-                    modifier = Modifier.weight(1f),
-                )
-                HrtActionButton(
-                    text = stringResource(R.string.settings_backup_add_passkey_continue),
-                    onClick = { onSubmitPin(pin) },
-                    enabled = pin.isNotEmpty(),
-                    modifier = Modifier.weight(1f),
-                )
-            }
         } else {
-            Text(
-                text = stringResource(R.string.settings_backup_security_key_prompt_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
             SecurityKeyStatusBlock(status)
-            if (status != SecurityKeyStatus.DONE) {
-                HrtSheetButtons {
-                    HrtActionButton(
-                        text = stringResource(R.string.cancel),
-                        onClick = onCancel,
-                        tonal = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
         }
     }
 }
@@ -3311,13 +3316,10 @@ internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit, onClo
     // ponytail: Back, a tap outside and a drag still give the work up once the sheet has
     // slid away. confirmValueChange would come sooner, but a drag calls it halfway down too,
     // and one pulled back up would have cancelled.
-    HrtSheetFrame(sheetState = sheetState, onDismiss = { onCancel(); onClosed() }) {
-        BackupSheetState(
-            icon = ImageVector.vectorResource(iconRes),
-            line = stringResource(lineRes),
-            hasSpinner = true,
-        )
-        HrtSheetButtons {
+    HrtSheetFrame(
+        sheetState = sheetState,
+        onDismiss = { onCancel(); onClosed() },
+        buttons = {
             HrtActionButton(
                 text = stringResource(R.string.cancel),
                 // Given up at the tap, then the sheet slides away: a save or read that ends
@@ -3329,7 +3331,13 @@ internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit, onClo
                 tonal = true,
                 modifier = Modifier.weight(1f),
             )
-        }
+        },
+    ) {
+        BackupSheetState(
+            icon = ImageVector.vectorResource(iconRes),
+            line = stringResource(lineRes),
+            hasSpinner = true,
+        )
     }
 }
 

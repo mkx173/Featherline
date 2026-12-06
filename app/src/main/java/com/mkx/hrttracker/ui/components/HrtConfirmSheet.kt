@@ -3,6 +3,10 @@ package com.mkx.hrttracker.ui.components
 import android.view.KeyEvent
 import android.view.Window
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -28,6 +32,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
@@ -66,10 +71,12 @@ internal fun HrtConfirmSheet(
     )
     val scope = rememberCoroutineScope()
     val dismiss = { if (!locked) onDismiss() }
-    HrtSheetFrame(sheetState = sheetState, onDismiss = dismiss) {
-        HrtSheetHead(title = title, subtitle = subtitle)
-        content()
-        HrtSheetButtons {
+    HrtSheetFrame(
+        sheetState = sheetState,
+        onDismiss = dismiss,
+        title = title,
+        subtitle = subtitle,
+        buttons = {
             HrtActionButton(
                 text = dismissLabel,
                 // Slides away as Back and a scrim tap do, then cancels.
@@ -86,19 +93,26 @@ internal fun HrtConfirmSheet(
                 destructive = isDestructive,
                 modifier = Modifier.weight(1f),
             )
-        }
-    }
+        },
+        content = content,
+    )
 }
 
 /**
  * The frame [HrtConfirmSheet] is built on, for a sheet in its family that isn't a question
- * (a wait, a result): padding, a scrolling column with 16dp gaps, Esc as Back.
+ * (a wait, a result): padding, Esc as Back, and in a scrolling column the [title] (with
+ * [subtitle]), the [content] with 16dp gaps, then the [buttons] side by side. The title and
+ * the buttons keep HrtSheetScaffold's gaps: [SheetTitleGap] under the title, [SheetButtonsGap]
+ * above the buttons.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HrtSheetFrame(
     sheetState: SheetState,
     onDismiss: () -> Unit,
+    title: String? = null,
+    subtitle: String? = null,
+    buttons: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     HazeModalBottomSheet(
@@ -116,17 +130,39 @@ internal fun HrtSheetFrame(
                     end = dimensionResource(R.dimen.padding_large),
                     bottom = sheetBottomPadding(),
                 ),
-            verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
-            content = content,
-        )
+        ) {
+            if (title != null) {
+                HrtSheetHead(title = title, subtitle = subtitle)
+                Spacer(modifier = Modifier.height(SheetTitleGap))
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
+                content = content,
+            )
+            if (buttons != null) {
+                Spacer(modifier = Modifier.height(SheetButtonsGap))
+                HrtSheetButtons(content = buttons)
+            }
+        }
     }
 }
 
+/** Under a sheet's title row, then above its buttons: HrtSheetScaffold's gaps, in every sheet. */
+internal val SheetTitleGap = 8.dp
+internal val SheetButtonsGap = 14.dp
+
 @Composable
-internal fun HrtSheetHead(title: String, subtitle: String? = null) {
-    // No icon: every sheet opens on its question, the same way.
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(text = title, style = MaterialTheme.typography.titleLarge)
+private fun HrtSheetHead(title: String, subtitle: String? = null) {
+    // No icon: every sheet opens on its question, the same way. The title sits in a row as
+    // tall as HrtSheetScaffold's Cancel, so it is at the same height in every sheet.
+    Column {
+        Box(
+            modifier = Modifier.heightIn(min = ButtonDefaults.MinHeight),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleLarge)
+        }
         subtitle?.let {
             Text(
                 text = it,
@@ -150,9 +186,7 @@ internal fun HrtSheetLine(text: String) {
 @Composable
 internal fun HrtSheetButtons(content: @Composable RowScope.() -> Unit) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = dimensionResource(R.dimen.padding_small)),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_small)),
         content = content,
     )
