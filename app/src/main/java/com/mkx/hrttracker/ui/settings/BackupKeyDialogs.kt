@@ -198,6 +198,7 @@ import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSnackbar
 import com.mkx.hrttracker.ui.components.bottomEdgePadding
 import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
+import com.mkx.hrttracker.ui.components.LocalNavigationLock
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.hazeSourceArea
 import com.mkx.hrttracker.ui.components.rememberChromeHazeState
@@ -1743,6 +1744,14 @@ internal fun <T : Any> BackupWindow(value: T?, content: @Composable (T) -> Unit)
     @Suppress("UNCHECKED_CAST")
     val shown = (value ?: last[0]) as T? ?: return
     val motion = remember(back, isOpen) { BackupWindowMotion(back, isClosing = !isOpen) }
+    if (!isOpen) {
+        // Messages wait while it slides out (NavigationLockState.awaitWindowsClosed).
+        val lock = LocalNavigationLock.current
+        DisposableEffect(lock) {
+            lock.closingStarted()
+            onDispose { lock.closingEnded() }
+        }
+    }
     CompositionLocalProvider(LocalBackupWindowMotion provides motion) { content(shown) }
 }
 

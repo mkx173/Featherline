@@ -834,17 +834,24 @@ fun HrtTrackerNavHost(
 
     // How a page posts to this host: the message, resolved by the page in the current language,
     // shown for HrtSnackbar's five seconds. In this scope, so it outlives the page. Led by a
-    // check for something done.
+    // check for something done. Each waits for a page closing with it to have gone.
     val showDoneMessage: (String) -> Unit = { message ->
-        snackbarScope.launch { snackbarHostState.showSnackbar(DoneMessageVisuals(message)) }
+        snackbarScope.launch {
+            navigationLock.awaitWindowsClosed()
+            snackbarHostState.showSnackbar(DoneMessageVisuals(message))
+        }
     }
     // The same, led by the error icon for something that failed.
     val showErrorMessage: (String) -> Unit = { message ->
-        snackbarScope.launch { snackbarHostState.showSnackbar(ErrorMessageVisuals(message)) }
+        snackbarScope.launch {
+            navigationLock.awaitWindowsClosed()
+            snackbarHostState.showSnackbar(ErrorMessageVisuals(message))
+        }
     }
     // Information, with no icon (Your backups stay in the folder).
     val showInfoMessage: (String) -> Unit = { message ->
         snackbarScope.launch {
+            navigationLock.awaitWindowsClosed()
             snackbarHostState.showSnackbar(message = message, withDismissAction = true, duration = SnackbarDuration.Indefinite)
         }
     }
