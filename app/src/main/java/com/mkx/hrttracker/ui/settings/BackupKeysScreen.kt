@@ -288,12 +288,10 @@ private fun BackupSlotMenu(
                 HrtDropdownMenuItem(
                     text = stringResource(R.string.rename),
                     onClick = { onRenameClick(slot) },
-                    leadingIcon = { Icon(ImageVector.vectorResource(R.drawable.ic_edit), contentDescription = null) },
                 ).takeIf { slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY },
                 HrtDropdownMenuItem(
                     text = stringResource(R.string.remove),
                     onClick = { onRemoveClick(slot) },
-                    leadingIcon = { Icon(ImageVector.vectorResource(R.drawable.ic_delete), contentDescription = null) },
                 ),
             ),
         )

@@ -1558,7 +1558,7 @@ class BackupSettingsViewModel @Inject constructor(
     private fun securityKeyTitle(slot: KeyringSlot): String = slot.name ?: AuthenticatorNames.of(slot.aaguid)
         ?: applicationContext.getString(R.string.settings_backup_security_key)
 
-    // [typed] trimmed (empty: the model's name or "Security key"), numbered where another
+    // [typed] trimmed (empty, for a new key: the model's name or "Security key"), numbered where another
     // of the keyring's security keys has it.
     private fun securityKeyName(slot: KeyringSlot, typed: String): String {
         val others = (backupKeyStore.keyState.value as? BackupKeyState.Key)?.securityKeySlots.orEmpty().filter { it.id != slot.id }
@@ -1572,6 +1572,8 @@ class BackupSettingsViewModel @Inject constructor(
      * or "Security key" is stored as none, so the latter follows the app's language.
      */
     private fun saveSecurityKeyName(slot: KeyringSlot, typed: String) {
+        // Blank is no name: the key keeps the one it has (Back from a cleared field).
+        if (typed.isBlank()) return
         // As stored now: the slot on screen may be older than the last write.
         val current = (backupKeyStore.keyState.value as? BackupKeyState.Key)
             ?.securityKeySlots?.firstOrNull { it.id == slot.id } ?: return

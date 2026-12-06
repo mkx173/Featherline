@@ -4006,7 +4006,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun renameSecurityKey_writesThatSlotOnly_numberedAgainstTheOthers_anEmptyNameIsTheModels() = runTest {
+    fun renameSecurityKey_writesThatSlotOnly_numberedAgainstTheOthers_aBlankNameChangesNothing() = runTest {
         val phoneKeyring = keyringCrypto.newKeyring(fileMk, fileRecoveryKey, now = 1L)
         val first = securityKeySlot(fileMk, "Zmlyc3Q", aaguid = YUBIKEY_5_NFC)
         val second = securityKeySlot(fileMk, "c2Vjb25k")
@@ -4042,12 +4042,12 @@ class BackupSettingsViewModelTest {
         assertEquals("desk KEY-2", keyringCrypto.withOpenedMeta(after, fileMk).single { it.id == first.id }.name)
         assertArrayEquals(fileMk, keyringCrypto.unwrapSecurityKeySlot(after.single { it.id == first.id }, hmacOutput))
 
-        // Empty: its model's name, which no other key has, stored as none.
+        // Blank: no name, so nothing is written and the key keeps "Desk key".
         written.clear()
         viewModel.onRenameSlotClick(second)
         viewModel.confirmRenameSlot(" ")
         advanceUntilIdle()
-        assertNull(keyringCrypto.withOpenedMeta(keyringCrypto.decode(written.single()).slots, fileMk).single { it.id == second.id }.name)
+        assertTrue(written.isEmpty())
         assertFalse(viewModel.uiState.value.encryptionKey.isPasskeyInProgress)
     }
 

@@ -41,7 +41,6 @@ data class HrtDropdownMenuItem(
     val onClick: () -> Unit,
     val enabled: Boolean = true,
     val supportingText: String? = null,
-    val leadingIcon: (@Composable () -> Unit)? = null,
     val trailingIcon: (@Composable () -> Unit)? = null,
 )
 
@@ -106,7 +105,6 @@ fun HrtDropdownMenu(
                             )
                         }
                     },
-                    leadingIcon = item.leadingIcon,
                     trailingContent = item.trailingIcon,
                 )
             }

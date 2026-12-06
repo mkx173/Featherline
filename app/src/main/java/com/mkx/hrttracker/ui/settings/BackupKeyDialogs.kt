@@ -2812,6 +2812,8 @@ internal fun BackupRenameSlotSheet(slot: KeyringSlot, onSave: (String) -> Unit, 
         confirmLabel = stringResource(R.string.save),
         onConfirm = { onSave(name) },
         onDismiss = onCancel,
+        // A key always has a name: Save waits for one.
+        confirmEnabled = name.isNotBlank(),
     ) {
         SecurityKeyNameField(value = name, onValueChange = { name = it })
     }
@@ -2917,6 +2919,8 @@ private fun BackupKeyAddedContent(
     HrtActionButton(
         text = stringResource(R.string.settings_backup_key_done),
         onClick = onDone,
+        // A key always has a name: Done waits for one. Back keeps the name it was added under.
+        enabled = name == null || name.isNotBlank(),
         modifier = Modifier.fillMaxWidth(),
     )
 }
