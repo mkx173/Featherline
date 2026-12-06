@@ -2423,7 +2423,13 @@ class BackupSettingsViewModel @Inject constructor(
         val keyringJson = request.keyringJson ?: return
         val state = restoreKey.value ?: return
         if (state.isUnlocked || state.isUnlocking) return
-        val recoveryKey = RecoveryKey.parse(state.input) ?: return
+        if (!RecoveryKey.isFull(state.input)) return
+        val recoveryKey = RecoveryKey.parse(state.input)
+        if (recoveryKey == null) {
+            // A full key with a symbol no key has: wrong, as any other.
+            restoreKey.value = state.copy(isWrongKey = true, isNotAKey = false, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = false)
+            return
+        }
         restoreKey.value = state.copy(
             isUnlocking = true,
             isWrongKey = false,

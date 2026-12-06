@@ -145,11 +145,13 @@ fun HrtTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onKeyboardAction: KeyboardActionHandler? = null,
     lineLimits: TextFieldLineLimits = TextFieldLineLimits.Default,
+    readOnly: Boolean = false,
 ) {
     HrtTextFieldFrame(label, true, isError, modifier) { fieldModifier, colors, interactionSource ->
         TextField(
             state = state,
             modifier = fieldModifier,
+            readOnly = readOnly,
             textStyle = textStyle,
             placeholder = placeholder?.let { { Text(text = it, style = textStyle) } },
             supportingText = supportingText,

@@ -68,6 +68,10 @@ object RecoveryKey {
         return symbols.takeIf { it.length == SYMBOL_COUNT && it.all { symbol -> symbol in ALPHABET } }
     }
 
+    // Whether [input] has a whole key's worth of symbols, valid or not: Unlock and Confirm
+    // wait for this only, and a symbol outside the alphabet reads as a wrong key.
+    fun isFull(input: String): Boolean = symbols(input).length == SYMBOL_COUNT
+
     // What the recovery key field holds for [input]: the first [SYMBOL_COUNT]
     // [symbols] of its start. A key with its dashes is 19 characters, so the
     // rest of a long paste is never normalized or laid out.

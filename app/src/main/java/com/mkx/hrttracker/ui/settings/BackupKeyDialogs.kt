@@ -104,7 +104,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentDataType
-import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -140,7 +139,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.editableText
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
@@ -690,7 +688,7 @@ private fun BackupKeyConfirmBody(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val canConfirm = RecoveryKey.parse(state.input) != null && !isInProgress
+    val canConfirm = RecoveryKey.isFull(state.input) && !isInProgress
     val isPasteEmpty = state.errorRes == R.string.settings_backup_key_clipboard_empty
     // Under the plate: not the key shown. Paste's own is under Paste.
     val errorMessage = state.errorRes?.takeUnless { isPasteEmpty }?.let { stringResource(it) }
@@ -1273,8 +1271,9 @@ internal fun BackupRemoveKeysSheet(
             single.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY -> stringResource(R.string.settings_backup_remove_security_key_title)
             else -> stringResource(R.string.settings_backup_remove_passkey_title)
         },
+        // One key shows as its row below, as Remove on the keys page: a security key has no key ID.
         subtitle = if (single != null) {
-            single.keyId
+            null
         } else {
             listOfNotNull(
                 passkeys.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.settings_backup_passkeys_count, it, it) },
@@ -1287,6 +1286,11 @@ internal fun BackupRemoveKeysSheet(
         onConfirm = onRemove,
         onDismiss = onCancel,
     ) {
+        if (single != null) {
+            HrtSection(title = null, topPadding = false) {
+                item { BackupSlotListItem(single) }
+            }
+        }
         // A passkey also stays in the password manager.
         HrtSheetLine(
             stringResource(
@@ -1399,7 +1403,7 @@ internal fun BackupUnlockPage(
     overlay: @Composable () -> Unit = {},
 ) {
     val isBusy = state.isUnlocking || isRestoring
-    val canUnlock = RecoveryKey.parse(state.input) != null && !isBusy
+    val canUnlock = RecoveryKey.isFull(state.input) && !isBusy
     val cancel = { if (!isBusy) onCancel() }
     BackupFullScreenPage(
         onBack = cancel,
@@ -1486,6 +1490,7 @@ internal fun BackupUnlockPage(
                 state.isScanFailed -> stringResource(R.string.settings_backup_scan_failed)
                 else -> null
             },
+            readOnly = isBusy,
             onDone = { if (canUnlock) onUnlock() },
         )
         RecoveryKeyFieldChips(
@@ -1601,7 +1606,11 @@ internal fun BackupRestorePasswordPage(
                 showValidationError = false
                 onPasswordEdited()
             },
-            modifier = Modifier.fillMaxWidth(),
+            // Not autofillable: the password manager would open over the page on its own,
+            // offering the saved recovery key, and offer to save what was typed.
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDataType = ContentDataType.None },
             label = stringResource(R.string.settings_backup_password_label),
             singleLine = true,
             // Read-only while it restores, keeping its look.
@@ -2553,6 +2562,8 @@ internal fun RecoveryKeyField(
     modifier: Modifier = Modifier,
     showLabel: Boolean = true,
     errorMessage: String? = null,
+    // Read-only while it unlocks, keeping its look: the result answers the key it was given.
+    readOnly: Boolean = false,
     onDone: () -> Unit = {},
 ) {
     val label = stringResource(R.string.settings_backup_key_field_label)
@@ -2572,7 +2583,9 @@ internal fun RecoveryKeyField(
         modifier = modifier
             .fillMaxWidth()
             .semantics {
-                contentType = ContentType.Password
+                // Not autofillable, as the plate: the password manager would open over the
+                // page on its own. Use saved key reads it through Credential Manager.
+                contentDataType = ContentDataType.None
                 if (!showLabel) contentDescription = label
             },
         label = label.takeIf { showLabel },
@@ -2592,6 +2605,7 @@ internal fun RecoveryKeyField(
         onKeyboardAction = { onDone() },
         inputTransformation = RecoveryKeyInputTransformation,
         outputTransformation = RecoveryKeyOutputTransformation,
+        readOnly = readOnly,
     )
 }
 

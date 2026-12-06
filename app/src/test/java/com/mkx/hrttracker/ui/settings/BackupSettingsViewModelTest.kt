@@ -2888,6 +2888,19 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun restoreV4_keyWithSymbolOutsideAlphabet_saysWrongKey() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openV4Restore(viewModel, phoneMk = null)
+
+        val state = unlock(viewModel, "U" + fileRecoveryKey.drop(1))
+
+        assertFalse(state.isUnlocked)
+        assertTrue(state.isWrongKey)
+        assertTrue(unlock(viewModel, fileRecoveryKey).isUnlocked)
+    }
+
+    @Test
     fun restoreV4_failedRestore_installsNothingAndZeroesTheKey() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()

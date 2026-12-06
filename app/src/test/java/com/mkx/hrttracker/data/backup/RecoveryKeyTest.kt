@@ -82,6 +82,14 @@ class RecoveryKeyTest {
     }
 
     @Test
+    fun is_full_counts_symbols_valid_or_not() {
+        assertTrue(RecoveryKey.isFull("U7QM-3XRT-9F2B-HW4D"))
+        assertTrue(RecoveryKey.isFull("K7QM-3XRT-9F2B-HW4!"))
+        assertTrue(!RecoveryKey.isFull("K7QM-3XRT-9F2B-HW4"))
+        assertTrue(!RecoveryKey.isFull(""))
+    }
+
+    @Test
     fun parse_folds_full_width_symbols_and_skips_unicode_dashes_and_format_characters() {
         // Full-width letters and digits from a CJK keyboard.
         assertEquals("K7QM3XRT9F2BHW4D", RecoveryKey.parse("\uFF2B\uFF17\uFF31\uFF2D-3XRT-9F2B-HW4D"))
