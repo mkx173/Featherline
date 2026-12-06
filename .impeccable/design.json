@@ -225,6 +225,11 @@
         "section": "colors"
       },
       {
+        "name": "The Quiet Icon Rule",
+        "body": "A normal icon, a row's, a card's or a sheet's choice's, is plain onSurfaceVariant (Ink Secondary), never primary. A highlight, such as a set-up card's icon circle or a call to action, is secondaryContainer with onSecondaryContainer. primaryContainer is never used on these.",
+        "section": "colors"
+      },
+      {
         "name": "The Five Sizes Rule",
         "body": "Only 46, 32, 22, 16 and 13sp exist. A new level of hierarchy is made with weight or ink, not a sixth size.",
         "section": "typography"

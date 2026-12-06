@@ -173,6 +173,8 @@ Medication group accents (plum, indigo, violet and the rest) come from `Medicati
 
 **The Red Means Loss Rule.** The theme's error color (Material's `error`, iOS's destructive red) is not an accent. It marks only an error message and a button that deletes something (Discard, Remove); one that only overwrites or stops (Restore, Stop) stays the normal fill. It never marks dose status.
 
+**The Quiet Icon Rule.** A normal icon, a row's, a card's or a sheet's choice's, is plain onSurfaceVariant (Ink Secondary), as every Settings row draws it; never primary. A highlight, such as the icon circle of a set-up card (Backup's "Set up encrypted backups", the Passkeys page's first Add) or a call to action, is secondaryContainer with onSecondaryContainer. primaryContainer is never used on these.
+
 ## Typography
 
 **Display Font:** Google Sans Flex (with Google Sans fallback) on Android; SF Pro with SF Pro Rounded for the hero number on iOS.
