@@ -279,8 +279,12 @@ fun BackupSettingsScreen(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onSecurityKeyWaitStopped() }
     val keyMessageRes = encryptionKey.messageRes
-    LaunchedEffect(keyMessageRes) {
+    // Confirm's or Not now's install, as their button holds it: a fast failure's message
+    // comes as the button comes back, not before. A Choose row's has no hold.
+    val isInstallHeld = rememberShownAtLeast(keySetup?.let { it.isInstalling && it.busyChoice == null } == true)
+    LaunchedEffect(keyMessageRes, isInstallHeld) {
         keyMessageRes ?: return@LaunchedEffect
+        if (isInstallHeld) return@LaunchedEffect
         latestOnErrorMessage(latestContext.getString(keyMessageRes))
         viewModel.consumeEncryptionKeyMessage()
     }
