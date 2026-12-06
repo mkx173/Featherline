@@ -3319,9 +3319,12 @@ internal fun BackupSecurityKeySheet(
 private fun SecurityKeyStatusBlock(status: SecurityKeyStatus?) {
     val (lineRes, detailRes) = when (status) {
         SecurityKeyStatus.DONE -> R.string.settings_backup_key_done to null
-        SecurityKeyStatus.TOUCH -> R.string.settings_backup_security_key_touch to null
-        SecurityKeyStatus.TOUCH_AGAIN -> R.string.settings_backup_security_key_touch_again to null
-        // The hold instruction stays under it: only the line says the key was found.
+        // The hold instruction stays under each: only the line says the key was found.
+        // TOUCH and TOUCH_AGAIN are a plugged-in key's.
+        SecurityKeyStatus.TOUCH -> R.string.settings_backup_security_key_touch to
+            R.string.settings_backup_security_key_prompt_message
+        SecurityKeyStatus.TOUCH_AGAIN -> R.string.settings_backup_security_key_touch_again to
+            R.string.settings_backup_security_key_prompt_message
         SecurityKeyStatus.KEEP_HOLDING -> R.string.settings_backup_security_key_keep_holding to
             R.string.settings_backup_security_key_prompt_message
         SecurityKeyStatus.NFC_OFF -> R.string.settings_backup_security_key_nfc_off to
