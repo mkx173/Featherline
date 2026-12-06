@@ -126,6 +126,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -1615,6 +1616,7 @@ internal fun BackupRestorePasswordPage(
             // offering the saved recovery key, and offer to save what was typed.
             modifier = Modifier
                 .fillMaxWidth()
+                .releaseFocusWhile(isWorking)
                 .semantics { contentDataType = ContentDataType.None },
             label = stringResource(R.string.settings_backup_password_label),
             singleLine = true,
@@ -2584,6 +2586,7 @@ internal fun RecoveryKeyField(
         state = state,
         modifier = modifier
             .fillMaxWidth()
+            .releaseFocusWhile(readOnly)
             .semantics {
                 // Not autofillable, as the plate: the password manager would open over the
                 // page on its own. Use saved key reads it through Credential Manager.
@@ -2610,6 +2613,12 @@ internal fun RecoveryKeyField(
         readOnly = readOnly,
     )
 }
+
+/**
+ * A key or password field gives up focus as its work starts, and nothing hands it back: still
+ * focused, it would bring the keyboard back as it turns editable again, a wrong key's error under it.
+ */
+private fun Modifier.releaseFocusWhile(readOnly: Boolean): Modifier = focusProperties { canFocus = !readOnly }
 
 private const val RECOVERY_KEY_PLACEHOLDER = "XXXX-XXXX-XXXX-XXXX"
 private const val RECOVERY_KEY_GROUP_LENGTH = 4
