@@ -161,7 +161,6 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -1990,28 +1989,17 @@ private fun AnimatedContentTransitionScope<*>.checkInTransition(motion: MotionSc
         fadeOut(motion.fastEffectsSpec()) using
         SizeTransform(clip = false) { _, _ -> motion.fastSpatialSpec() }
 
-// One line: the name shortens in its middle, the extension stays whole.
+// The whole name, wrapping onto more lines rather than shortened: a name shortened
+// in its middle can't tell two backups of one day apart.
 @Composable
 private fun BackupFileName(displayName: String) {
-    val dot = displayName.lastIndexOf('.').takeIf { it > 0 } ?: displayName.length
     BackupFileCard(icon = R.drawable.ic_description) {
-        Row(modifier = Modifier.clearAndSetSemantics { contentDescription = displayName }) {
-            listOf(displayName.substring(0, dot), displayName.substring(dot)).forEachIndexed { index, part ->
-                Text(
-                    text = part,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = if (index == 0) TextOverflow.MiddleEllipsis else TextOverflow.Clip,
-                    // Shortened, the name is a little narrower than its room: at the end it
-                    // meets the extension, the slack going before it.
-                    textAlign = if (index == 0) TextAlign.End else TextAlign.Unspecified,
-                    modifier = if (index == 0) Modifier.weight(1f, fill = false) else Modifier,
-                )
-            }
-        }
+        Text(
+            text = displayName,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
