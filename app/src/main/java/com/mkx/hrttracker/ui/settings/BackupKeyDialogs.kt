@@ -1087,9 +1087,6 @@ private fun NewKeyActiveFigureSide(
     } else {
         colors.surfaceContainerHighest to colors.onSurfaceVariant
     }
-    // A kept key's small circle: the tonal colour of its row's checked Keep, lighter than the
-    // New key circle above it.
-    val (slotCircle, slotTint) = if (isNew) colors.secondaryContainer to colors.onSecondaryContainer else circle to tint
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1140,19 +1137,19 @@ private fun NewKeyActiveFigureSide(
                 userScrollEnabled = false,
             ) {
                 items(shown, key = { "slot:${it.id}" }) { slot ->
-                    FigureSlotCircle(color = slotCircle, modifier = itemModifier()) {
+                    FigureSlotCircle(color = circle, modifier = itemModifier()) {
                         Icon(
                             imageVector = ImageVector.vectorResource(figureSlotIcon(slot)),
                             contentDescription = null,
-                            tint = slotTint,
+                            tint = tint,
                             modifier = Modifier.size(18.dp),
                         )
                     }
                 }
                 if (more > 0) {
                     item(key = "more") {
-                        FigureSlotCircle(color = slotCircle, modifier = itemModifier()) {
-                            Text(text = "+$more", style = MaterialTheme.typography.labelMedium, color = slotTint)
+                        FigureSlotCircle(color = circle, modifier = itemModifier()) {
+                            Text(text = "+$more", style = MaterialTheme.typography.labelMedium, color = tint)
                         }
                     }
                 }
