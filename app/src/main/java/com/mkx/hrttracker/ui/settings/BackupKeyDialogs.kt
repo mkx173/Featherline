@@ -211,6 +211,7 @@ import com.mkx.hrttracker.ui.components.SegmentedProgress
 import com.mkx.hrttracker.ui.components.hiddenUnderAppLock
 import com.mkx.hrttracker.ui.components.rememberModalWindowAllowed
 import com.mkx.hrttracker.ui.components.rememberShownAtLeast
+import com.mkx.hrttracker.ui.components.segmentedRowContainerColor
 import com.mkx.hrttracker.ui.components.validateBackupPasswordInput
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterFadeEasing
@@ -1030,9 +1031,10 @@ private fun NewKeyActiveFigure(state: NewKeyActiveUiState) {
     // A kept key still opens the old backups: it stays under Old key and shows under New key too.
     val oldSlots = state.slots
     val newSlots = state.slots.filter { it.id in state.keptIds }
+    // The rows' colour, above and below it, so it reads as one more block of the page.
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = segmentedRowContainerColor(),
     ) {
         Row(
             modifier = Modifier
