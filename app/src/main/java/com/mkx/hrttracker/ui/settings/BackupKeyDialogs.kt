@@ -2787,9 +2787,22 @@ internal fun backupSlotDetail(slot: KeyringSlot): String? {
     return listOfNotNull(kind, slot.keyId).joinToString(" · ").ifEmpty { null }
 }
 
-// "Google Password Manager · River-2b9", "River-2b9" without a name; a security key's name or model alone, or null.
-private fun backupSlotNameAndId(slot: KeyringSlot): String? =
-    listOfNotNull(slot.name ?: AuthenticatorNames.of(slot.aaguid), slot.keyId).joinToString(" · ").ifEmpty { null }
+// A key's row, as Passkeys & security keys lists it and Remove shows it: its kind's icon, its
+// title and detail, then [trailingContent].
+@Composable
+internal fun BackupSlotListItem(slot: KeyringSlot, trailingContent: (@Composable () -> Unit)? = null) {
+    val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
+    PreferenceSegmentedListItem(
+        title = backupSlotTitle(slot),
+        supportingText = backupSlotDetail(slot),
+        leadingContent = {
+            SettingsLeadingIconSlot(
+                icon = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_security_key else R.drawable.ic_passkey)
+            )
+        },
+        trailingContent = trailingContent,
+    )
+}
 
 // A security key's Name: "Security key added" and Rename.
 @Composable
@@ -2836,12 +2849,14 @@ internal fun BackupRemoveSlotSheet(
                 R.string.settings_backup_remove_passkey_title
             }
         ),
-        subtitle = backupSlotNameAndId(slot),
         confirmLabel = stringResource(R.string.remove),
         isDestructive = true,
         onConfirm = onRemove,
         onDismiss = onCancel,
     ) {
+        HrtSection(title = null, topPadding = false) {
+            item { BackupSlotListItem(slot) }
+        }
         // A passkey also stays in the password manager, named when known.
         val name = AuthenticatorNames.of(slot.aaguid)
         HrtSheetLine(

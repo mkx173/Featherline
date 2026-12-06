@@ -45,7 +45,6 @@ import com.mkx.hrttracker.ui.components.HrtDropdownMenu
 import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
-import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
@@ -224,25 +223,15 @@ internal fun BackupKeysScreenContent(
                 } else {
                     HrtSection(title = null, topPadding = false) {
                         slots.forEach { slot ->
-                            val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
                             item {
-                                PreferenceSegmentedListItem(
-                                    title = backupSlotTitle(slot),
-                                    supportingText = backupSlotDetail(slot),
-                                    leadingContent = {
-                                        SettingsLeadingIconSlot(
-                                            icon = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_security_key else R.drawable.ic_passkey)
-                                        )
-                                    },
-                                    trailingContent = {
-                                        BackupSlotMenu(
-                                            slot = slot,
-                                            isBlocked = isInProgress,
-                                            onRenameClick = onRenameSlotClick,
-                                            onRemoveClick = onRemoveSlotClick,
-                                        )
-                                    }
-                                )
+                                BackupSlotListItem(slot) {
+                                    BackupSlotMenu(
+                                        slot = slot,
+                                        isBlocked = isInProgress,
+                                        onRenameClick = onRenameSlotClick,
+                                        onRemoveClick = onRemoveSlotClick,
+                                    )
+                                }
                             }
                         }
                     }
