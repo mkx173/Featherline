@@ -205,8 +205,6 @@ internal fun CalibrationNotesCard(
                     }
                 },
             label = stringResource(R.string.settings_calibration_notes_label),
-            // On the card's plate.
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             minLines = 3,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(
@@ -338,8 +336,6 @@ internal fun CalibrationAnalyteCard(
                     .focusProperties(focusPropertiesScope),
                 isError = isError,
                 label = stringResource(R.string.settings_calibration_value_label),
-                // On the card's plate.
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 supportingText = if (isError) {
                     {
                         Text(text = stringResource(R.string.settings_calibration_error_invalid_number))
@@ -521,8 +517,6 @@ internal fun CalibrationCustomAnalyteCard(
                     .focusProperties(focusPropertiesScope),
                 isError = isError,
                 label = stringResource(R.string.settings_calibration_value_label),
-                // On the card's plate.
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 supportingText = if (isError) {
                     {
                         Text(text = stringResource(R.string.settings_calibration_error_invalid_number))

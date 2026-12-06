@@ -36,14 +36,14 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
 /**
- * The app's text field, a tonal plate as a list row is ([segmentedRowContainerColor]: one step
- * up on a sheet), with 16dp corners and no outline or indicator line in any state. Its [label]
+ * The app's text field, a tonal plate one step above what it sits on ([LocalContainerTone]:
+ * surfaceContainerLow on a page, surfaceContainer on a sheet or a page's card, surfaceContainerHighest
+ * on a dialog), with 16dp corners and no outline or indicator line in any state. Its [label]
  * sits above the plate and never moves: primary while focused, the error colour on an error.
  * Focus tints the plate with 8% primary. The error line is [supportingText]. Disabled fades the
  * whole field to 38%, together; read-only (blocked by other work) keeps its look.
  *
- * [modifier] is the plate's (focus, test tags, semantics). [containerColor] is for a field on a
- * plate already, a card or a dialog: one step up from it.
+ * [modifier] is the plate's (focus, test tags, semantics).
  */
 // ponytail: M3 puts a label above (TextFieldLabelPosition.Above) on its TextFieldState overload
 // only; drawn here instead, so the value overloads look the same. The label's text is the
@@ -68,9 +68,8 @@ fun HrtTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     singleLine: Boolean = false,
     minLines: Int = 1,
-    containerColor: Color = segmentedRowContainerColor(),
 ) {
-    HrtTextFieldFrame(label, enabled, isError, containerColor, modifier) { fieldModifier, colors, interactionSource ->
+    HrtTextFieldFrame(label, enabled, isError, modifier) { fieldModifier, colors, interactionSource ->
         TextField(
             value = value,
             onValueChange = onValueChange,
@@ -111,7 +110,7 @@ fun HrtTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     singleLine: Boolean = false,
 ) {
-    HrtTextFieldFrame(label, true, isError, segmentedRowContainerColor(), modifier) { fieldModifier, colors, interactionSource ->
+    HrtTextFieldFrame(label, true, isError, modifier) { fieldModifier, colors, interactionSource ->
         TextField(
             value = value,
             onValueChange = onValueChange,
@@ -147,7 +146,7 @@ fun HrtTextField(
     onKeyboardAction: KeyboardActionHandler? = null,
     lineLimits: TextFieldLineLimits = TextFieldLineLimits.Default,
 ) {
-    HrtTextFieldFrame(label, true, isError, segmentedRowContainerColor(), modifier) { fieldModifier, colors, interactionSource ->
+    HrtTextFieldFrame(label, true, isError, modifier) { fieldModifier, colors, interactionSource ->
         TextField(
             state = state,
             modifier = fieldModifier,
@@ -172,7 +171,6 @@ private fun HrtTextFieldFrame(
     label: String?,
     enabled: Boolean,
     isError: Boolean,
-    containerColor: Color,
     modifier: Modifier,
     field: @Composable (Modifier, TextFieldColors, MutableInteractionSource) -> Unit,
 ) {
@@ -182,6 +180,7 @@ private fun HrtTextFieldFrame(
     // and snaps others, so they would finish apart.
     val fade by animateFloatAsState(targetValue = if (enabled) 0f else 1f, label = "hrtTextFieldDisabled")
     val scheme = MaterialTheme.colorScheme
+    val containerColor = scheme.toneAbove(LocalContainerTone.current)
     fun Color.faded() = lerp(this, copy(alpha = alpha * DISABLED_ALPHA), fade)
     val text = scheme.onSurface.faded()
     val muted = scheme.onSurfaceVariant.faded()

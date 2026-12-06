@@ -819,7 +819,10 @@ private fun HazeBottomSheetSurface(
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    CompositionLocalProvider(LocalHazeBottomSheet provides true) {
+    CompositionLocalProvider(
+        LocalHazeBottomSheet provides true,
+        LocalContainerTone provides BottomSheetDefaults.ContainerColor,
+    ) {
         Column(
             modifier = modifier
                 .fillMaxWidth()
@@ -927,7 +930,8 @@ fun HazeAlertDialog(
         dismissButton = dismissButton,
         icon = icon,
         title = title,
-        text = text,
+        // Opaque: the haze container is a translucent copy of the dialog's tone.
+        text = text?.let { { CompositionLocalProvider(LocalContainerTone provides containerColor.copy(alpha = 1f)) { it() } } },
         shape = shape,
         containerColor = containerColor,
         iconContentColor = iconContentColor,
@@ -978,8 +982,9 @@ fun HazeDialogSurface(
         color = color,
         contentColor = contentColor,
         tonalElevation = tonalElevation,
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalContainerTone provides color.copy(alpha = 1f), content = content)
+    }
 }
 
 @Composable

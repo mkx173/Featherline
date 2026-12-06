@@ -2,14 +2,18 @@ package com.mkx.hrttracker.ui.components
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.takeOrElse
 
 /**
  * A segmented row's default container: surfaceContainerLow on a page, one step
@@ -21,6 +25,24 @@ fun segmentedRowContainerColor(): Color = if (LocalHazeBottomSheet.current) {
     MaterialTheme.colorScheme.surfaceContainer
 } else {
     MaterialTheme.colorScheme.surfaceContainerLow
+}
+
+/**
+ * The tone the content sits on, as a [HrtTextField] reads it to go one step up: a sheet's
+ * surfaceContainerLow, a dialog's container, a row's. Unspecified is a page, whose tone is surface.
+ */
+val LocalContainerTone = staticCompositionLocalOf { Color.Unspecified }
+
+/**
+ * One step up the surface ladder from [tone]: surface → surfaceContainerLow → surfaceContainer
+ * → surfaceContainerHigh → surfaceContainerHighest. Unspecified reads as surface; a tone off the
+ * ladder, or the top of it, gets the top.
+ */
+fun ColorScheme.toneAbove(tone: Color): Color = when (tone.takeOrElse { surface }) {
+    surface, background, surfaceContainerLowest -> surfaceContainerLow
+    surfaceContainerLow -> surfaceContainer
+    surfaceContainer -> surfaceContainerHigh
+    else -> surfaceContainerHighest
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -102,18 +124,21 @@ fun EditorSegmentedListItem(
             disabledSupportingContentColor = MaterialTheme.colorScheme.onSurface,
         )
     }
-    SegmentedListItem(
-        modifier = taggedModifier,
-        enabled = isClickable && enabled,
-        onClick = onClick ?: {},
-        onLongClick = onLongClick,
-        colors = colors,
-        shapes = shapes,
-        leadingContent = leadingContent,
-        trailingContent = trailingContent,
-        supportingContent = supportingContent,
-        overlineContent = overlineContent,
-        contentPadding = contentPadding,
-        content = content,
-    )
+    // A field in the row goes one step above the row.
+    CompositionLocalProvider(LocalContainerTone provides containerColor) {
+        SegmentedListItem(
+            modifier = taggedModifier,
+            enabled = isClickable && enabled,
+            onClick = onClick ?: {},
+            onLongClick = onLongClick,
+            colors = colors,
+            shapes = shapes,
+            leadingContent = leadingContent,
+            trailingContent = trailingContent,
+            supportingContent = supportingContent,
+            overlineContent = overlineContent,
+            contentPadding = contentPadding,
+            content = content,
+        )
+    }
 }

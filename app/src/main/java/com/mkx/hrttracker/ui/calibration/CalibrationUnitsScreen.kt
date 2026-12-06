@@ -482,7 +482,6 @@ private fun CalibrationCustomAnalyteDialog(
                         },
                         label = stringResource(R.string.settings_calibration_custom_analyte_name_label),
                         singleLine = true,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         isError = isNameErrorVisible,
                         supportingText = if (isNameErrorVisible) {
                             {
@@ -511,7 +510,6 @@ private fun CalibrationCustomAnalyteDialog(
                         },
                         label = stringResource(R.string.settings_calibration_custom_analyte_abbreviation_label),
                         singleLine = true,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         isError = isAbbreviationErrorVisible,
                         supportingText = if (isAbbreviationErrorVisible) {
                             {
@@ -549,7 +547,6 @@ private fun CalibrationCustomAnalyteDialog(
                             enabled = !isUnitLocked,
                             label = stringResource(R.string.settings_calibration_unit_label),
                             singleLine = true,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             isError = isUnitErrorVisible,
                             supportingText = if (isUnitErrorVisible) {
                                 {

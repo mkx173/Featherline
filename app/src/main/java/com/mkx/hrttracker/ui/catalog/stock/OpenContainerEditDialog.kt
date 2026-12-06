@@ -101,8 +101,6 @@ fun OpenContainerEditDialog(
                         { Text(stringResource(R.string.stock_current_edit_dialog_invalid)) }
                     } else null,
                     modifier = Modifier.fillMaxWidth(),
-                    // On the dialog's own surface.
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 )
             }
         },
