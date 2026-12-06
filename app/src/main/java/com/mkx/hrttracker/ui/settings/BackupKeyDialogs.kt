@@ -799,7 +799,7 @@ private fun BackupChooseBody(
                                         SetupChoice.SECURITY_KEY -> R.drawable.ic_security_key
                                     }
                                 ),
-                                tint = if (unavailableRes != null) disabledColor else MaterialTheme.colorScheme.primary,
+                                tint = disabledColor.takeIf { unavailableRes != null },
                             )
                         },
                         // A chevron as on the other rows that go somewhere; none on a disabled row.
@@ -3067,7 +3067,6 @@ internal fun ImportSourceSheet(onPick: (ImportSource) -> Unit, onDismiss: () -> 
                                 painter = painterResource(
                                     if (source == ImportSource.FEATHERLINE) R.drawable.ic_data_object else R.drawable.ic_language,
                                 ),
-                                tint = MaterialTheme.colorScheme.primary,
                             )
                         },
                     )
@@ -3195,7 +3194,7 @@ internal fun BackupKeyChoiceSheet(
                         title = stringResource(label),
                         onClick = { hideBottomSheet(scope, sheetState, onClick) },
                         leadingContent = {
-                            SettingsLeadingIconSlot(icon = ImageVector.vectorResource(icon), tint = MaterialTheme.colorScheme.primary)
+                            SettingsLeadingIconSlot(icon = ImageVector.vectorResource(icon))
                         },
                     )
                 }

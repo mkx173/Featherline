@@ -307,7 +307,6 @@ fun BackupFilesScreen(
                             leadingContent = {
                                 SettingsLeadingIconSlot(
                                     painter = painterResource(R.drawable.ic_folder_open),
-                                    tint = MaterialTheme.colorScheme.primary,
                                 )
                             },
                             trailingContent = { SettingsChevronTrailingIcon() },

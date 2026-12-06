@@ -879,7 +879,6 @@ internal fun BackupSettingsScreenContent(
                             title = stringResource(R.string.settings_backup_to_file),
                             supportingText = stringResource(R.string.settings_backup_set_up_first).takeIf { hasNoKey },
                             painter = painterResource(R.drawable.ic_file_export),
-                            accent = !hasNoKey,
                             isBlocked = isBlocked,
                             isUnavailable = hasNoKey,
                             onClick = onBackupToFileClick,
@@ -889,7 +888,6 @@ internal fun BackupSettingsScreenContent(
                         BackupActionRow(
                             title = stringResource(R.string.settings_restore_from_file),
                             painter = painterResource(R.drawable.ic_settings_backup_restore),
-                            accent = true,
                             isBlocked = isBlocked,
                             onClick = onRestoreFromFileClick,
                         )
@@ -964,7 +962,7 @@ internal fun BackupSettingsScreenContent(
  * copy (ICONS.md). Only the glyph changes: the old one fills back in as the new one opens.
  */
 @Composable
-private fun BackUpNowIcon(isRunning: Boolean, isDone: Boolean, tint: Color?) {
+private fun BackUpNowIcon(isRunning: Boolean, isDone: Boolean) {
     val spec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val upload by animateFloatAsState(if (!isRunning && !isDone) 1f else 0f, spec, label = "backUpNowUpload")
     val sync by animateFloatAsState(if (isRunning) 1f else 0f, spec, label = "backUpNowSync")
@@ -989,7 +987,6 @@ private fun BackUpNowIcon(isRunning: Boolean, isDone: Boolean, tint: Color?) {
     val doneGlyph = painterResource(R.drawable.ic_cloud_glyph_done)
     SettingsLeadingIconSlot(
         painter = painterResource(R.drawable.ic_cloud),
-        tint = tint,
         modifier = Modifier
             // Its own layer, so a cut clears the cloud and not the row behind it.
             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
@@ -1166,7 +1163,6 @@ private fun AutoBackupSection(
                 leadingContent = {
                     SettingsLeadingIconSlot(
                         painter = painterResource(R.drawable.ic_autorenew),
-                        tint = MaterialTheme.colorScheme.primary.takeIf { !hasNoKey },
                     )
                 },
                 trailingContent = {
@@ -1186,11 +1182,10 @@ private fun AutoBackupSection(
                 supportingText = rows.statusLine,
                 supportingTextColor = MaterialTheme.colorScheme.error.takeIf { rows.isStatusError },
                 supportingTextStyle = staleStatusStyle().takeIf { rows.isStatusStale },
-                accent = !hasNoKey,
                 isBlocked = isBlocked,
                 isUnavailable = hasNoKey,
                 onClick = onBackUpNowClick,
-                leadingContent = { tint -> BackUpNowIcon(rows.isRunning, rows.isDone, tint) },
+                leadingContent = { BackUpNowIcon(rows.isRunning, rows.isDone) },
             )
         }
         animatedItem(visible = rows.isOn) {
@@ -1200,7 +1195,6 @@ private fun AutoBackupSection(
                 supportingText = rows.listLine,
                 supportingTextColor = MaterialTheme.colorScheme.error.takeIf { rows.isFolderUnreachable },
                 painter = painterResource(R.drawable.ic_history),
-                accent = true,
                 isBlocked = isBlocked,
                 onClick = onBackupsClick,
             )
@@ -1297,14 +1291,12 @@ private fun BackupActionRow(
     supportingText: String? = null,
     icon: ImageVector? = null,
     painter: Painter? = null,
-    accent: Boolean = false,
     supportingTextColor: Color? = null,
     supportingTextStyle: TextStyle? = null,
     isUnavailable: Boolean = false,
-    // In place of [icon] or [painter], given the row's tint.
-    leadingContent: (@Composable (tint: Color?) -> Unit)? = null,
+    // In place of [icon] or [painter].
+    leadingContent: (@Composable () -> Unit)? = null,
 ) {
-    val tint = if (accent) MaterialTheme.colorScheme.primary else null
     SettingsSegmentedListItem(
         title = title,
         supportingText = supportingText,
@@ -1313,9 +1305,9 @@ private fun BackupActionRow(
         onClick = if (isUnavailable) null else { { if (!isBlocked) onClick() } },
         leadingContent = {
             if (leadingContent != null) {
-                leadingContent(tint)
+                leadingContent()
             } else {
-                SettingsLeadingIconSlot(icon = icon, painter = painter, tint = tint)
+                SettingsLeadingIconSlot(icon = icon, painter = painter)
             }
         },
         // A chevron like the rest of Settings.
