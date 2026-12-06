@@ -12,7 +12,7 @@ package com.mkx.hrttracker.ui.components.datepicker
 /*
  * Vendored, minimal fork of Material3's private DatePicker rendering chain, for the
  * month navigation and the tooltips below. Synced to `androidx.compose.material3`
- * 1.5.0-beta02 (pinned in libs.versions.toml). Only the `private` functions on the
+ * 1.5.0 (from the Compose BOM in libs.versions.toml). Only the `private` functions on the
  * DatePicker -> YearPicker path are copied; every `internal` Material3 symbol is
  * referenced in place via the file-level @Suppress above (Kotlin warns this is
  * "UNSPECIFIED and WILL NOT BE PRESERVED" — re-sync on every Material3 bump).
@@ -652,6 +652,8 @@ private fun YearPicker(
             )
         LazyVerticalGrid(
             columns = GridCells.Fixed(YearsInRow),
+            // Match the years container color to any elevated surface color that is composed under
+            // it.
             modifier = modifier.background(colors.containerColor),
             state = lazyGridState,
             horizontalArrangement = Arrangement.SpaceEvenly,
