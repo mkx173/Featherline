@@ -160,6 +160,8 @@ Do:
 - Do show done as Ink Blue `✓ HH:mm`, due soon as Rose, and overdue or missed as bold Ink.
 - Do keep lists as segmented plates on Android (2dp gaps, 16dp outer and 4dp inner corners) and inset grouped plates with inset hairlines on iOS.
 - Do draw a text field as a tonal plate one step above what it sits on, with its label above (`HrtTextField`): surfaceContainerLow on a page, surfaceContainer on a sheet or a page's card, surfaceContainerHighest on a dialog; no outline or underline in any state.
+- Do step up, never down: a control inside a plate (a field, a tile, a stepper's buttons) is one step above that plate, never Lowest and never two steps. Lowest would vanish on AMOLED's black page and go darker than the page in dark; M3's own filled field also sits above its surface. If the plates' tone moves (the redesign puts cards on surfaceContainer), the fields move with them through `LocalContainerTone`; don't set a field's colour by hand.
+- Do give a short value (a date, a time, an amount) as the row's value, as the redesign's sheets do: the row's title on the left, the value in Ink Blue on the right, no field. Keep `HrtTextField` for what is typed: names, notes, passwords, the recovery key, a PIN, search.
 - (+4 more)
 Map: app/src/main/java/com/mkx/hrttracker/ui/theme/AppColorScheme.kt
 Full: .impeccable/design-full.md (read a section when you need its detail)
