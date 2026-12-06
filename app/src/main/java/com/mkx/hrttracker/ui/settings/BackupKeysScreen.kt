@@ -3,7 +3,7 @@ package com.mkx.hrttracker.ui.settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,12 +13,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -37,6 +41,8 @@ import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
+import com.mkx.hrttracker.ui.components.HrtDropdownMenu
+import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
@@ -151,7 +157,7 @@ fun BackupKeysScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BackupKeysScreenContent(
+internal fun BackupKeysScreenContent(
     slots: List<KeyringSlot>,
     // Null: neither kind can be added on this phone, so no Add row.
     addKeyChoice: AddKeyChoice?,
@@ -229,27 +235,12 @@ private fun BackupKeysScreenContent(
                                         )
                                     },
                                     trailingContent = {
-                                        Row {
-                                            if (isSecurityKey) IconButton(
-                                                onClick = { if (!isInProgress) onRenameSlotClick(slot) },
-                                            ) {
-                                                Icon(
-                                                    imageVector = ImageVector.vectorResource(R.drawable.ic_edit),
-                                                    contentDescription = stringResource(R.string.settings_backup_rename_security_key),
-                                                )
-                                            }
-                                            IconButton(
-                                                // Blocked while a key is added: keeps its look, does nothing.
-                                                onClick = { if (!isInProgress) onRemoveSlotClick(slot) },
-                                            ) {
-                                                Icon(
-                                                    imageVector = ImageVector.vectorResource(R.drawable.ic_delete),
-                                                    contentDescription = stringResource(
-                                                        if (isSecurityKey) R.string.settings_backup_remove_security_key else R.string.settings_backup_remove_passkey
-                                                    ),
-                                                )
-                                            }
-                                        }
+                                        BackupSlotMenu(
+                                            slot = slot,
+                                            isBlocked = isInProgress,
+                                            onRenameClick = onRenameSlotClick,
+                                            onRemoveClick = onRemoveSlotClick,
+                                        )
                                     }
                                 )
                             }
@@ -270,6 +261,42 @@ private fun BackupKeysScreenContent(
                 }
             }
         }
+    }
+}
+
+/** A key row's ⋮: Rename (a security key's only) and Remove. Blocked, it keeps its look and does nothing. */
+@Composable
+private fun BackupSlotMenu(
+    slot: KeyringSlot,
+    isBlocked: Boolean,
+    onRenameClick: (KeyringSlot) -> Unit,
+    onRemoveClick: (KeyringSlot) -> Unit,
+) {
+    var isExpanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { if (!isBlocked) isExpanded = true }) {
+            Icon(
+                imageVector = ImageVector.vectorResource(R.drawable.ic_more_vert),
+                contentDescription = stringResource(R.string.settings_backup_key_more_options, backupSlotTitle(slot)),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        HrtDropdownMenu(
+            expanded = isExpanded,
+            onDismissRequest = { isExpanded = false },
+            items = listOfNotNull(
+                HrtDropdownMenuItem(
+                    text = stringResource(R.string.rename),
+                    onClick = { onRenameClick(slot) },
+                    leadingIcon = { Icon(ImageVector.vectorResource(R.drawable.ic_edit), contentDescription = null) },
+                ).takeIf { slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY },
+                HrtDropdownMenuItem(
+                    text = stringResource(R.string.remove),
+                    onClick = { onRemoveClick(slot) },
+                    leadingIcon = { Icon(ImageVector.vectorResource(R.drawable.ic_delete), contentDescription = null) },
+                ),
+            ),
+        )
     }
 }
 

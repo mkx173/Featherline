@@ -446,6 +446,7 @@
     <string name="decrease_medication_count">減少藥物數量</string>
     <string name="remove_medication_from_group">移除藥物</string>
     <string name="remove">移除</string>
+    <string name="rename">重新命名</string>
     <string name="remove_time">移除</string>
     <string name="quick_add_group_planned_slot_today">今天</string>
     <string name="cancel">取消</string>
@@ -909,6 +910,7 @@
     <string name="settings_backup_remove_security_key">移除安全金鑰</string>
     <string name="settings_backup_remove_security_key_title">移除安全金鑰？</string>
     <string name="settings_backup_rename_security_key">重新命名安全金鑰</string>
+    <string name="settings_backup_key_more_options">%1$s的更多選項</string>
     <string name="settings_backup_security_key_name_label">名稱</string>
     <plurals name="settings_backup_security_keys_count">
         <item quantity="other">%1$d 個安全金鑰</item>
