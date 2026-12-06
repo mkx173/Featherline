@@ -585,7 +585,14 @@ fun BackupSettingsScreen(
         onChangePasswordManager = viewModel::onChangePasswordManager,
         isAutoBackupOn = autoBackup.isOn,
         onDismissLeave = viewModel::dismissLeaveNewKeyActive,
-        overlay = { if (encryptionKey.newKeyActive != null || keySetup?.isChoosing == true) securityKeySheet() },
+        onRenameSetupKey = viewModel::onRenameSlotClick,
+        overlay = {
+            if (encryptionKey.newKeyActive != null || keySetup?.isChoosing == true) securityKeySheet()
+            // Setup done's edit button; the Passkeys page shows its own.
+            if (encryptionKey.setupDone != null) encryptionKey.renameSlot?.let { slot ->
+                BackupRenameSlotSheet(slot = slot, onSave = viewModel::confirmRenameSlot, onCancel = viewModel::dismissRenameSlot)
+            }
+        },
     )
 
     // While it closes, as it was: Done clears the key and what was said of its save together.

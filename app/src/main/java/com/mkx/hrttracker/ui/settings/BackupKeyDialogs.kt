@@ -300,8 +300,8 @@ internal fun BackupKeyFlow(
     onDismissNotNow: () -> Unit,
     // That sheet's Not now.
     onNotNow: () -> Unit,
-    // Setup done's Done, X or Back; a security key's Name field, else null.
-    onSetupDone: (name: String?) -> Unit,
+    // Setup done's Done, X or Back.
+    onSetupDone: () -> Unit,
     onUsePasskey: () -> Unit,
     onLeavePasskeyVerify: () -> Unit,
     onStopPasskeyVerify: () -> Unit,
@@ -318,6 +318,8 @@ internal fun BackupKeyFlow(
     isAutoBackupOn: Boolean = false,
     // Confirm's Paste found no key on the clipboard.
     onConfirmPasteEmpty: () -> Unit = {},
+    // Setup done's edit button, on the security key it added.
+    onRenameSetupKey: (KeyringSlot) -> Unit = {},
     overlay: @Composable () -> Unit = {},
 ) {
     val setupVerify = passkeyVerify?.takeIf { it.isSetup }
@@ -337,10 +339,6 @@ internal fun BackupKeyFlow(
     // While the window closes, its last page.
     BackupWindow(livePage) { page ->
         val isSetupBusy = keySetup != null && (keySetup.isInstalling || keySetup.busyChoice != null)
-        // Setup done's security key: its Name, prefilled with the name it shows by.
-        val doneKey = (page as? BackupFlowPage.SetupDone)?.state?.slot?.takeIf { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }
-        val doneKeyTitle = doneKey?.let { backupSlotTitle(it) }
-        var doneKeyName by rememberSaveable(doneKey?.id) { mutableStateOf(doneKeyTitle) }
         // The top button, and system Back: one step back until the key is installed,
         // Done (an X) after it. Nothing is left behind by a step back, so only the
         // first page asks before the key is lost.
@@ -349,7 +347,7 @@ internal fun BackupKeyFlow(
             is BackupFlowPage.Intro, is BackupFlowPage.Key -> onBack
             is BackupFlowPage.Confirm, is BackupFlowPage.Choose -> { { if (!isSetupBusy) onBack() } }
             is BackupFlowPage.PasskeyVerify -> { { if (!page.isInProgress) onLeavePasskeyVerify() } }
-            is BackupFlowPage.SetupDone -> { { onSetupDone(doneKeyName) } }
+            is BackupFlowPage.SetupDone -> onSetupDone
             is BackupFlowPage.NewKeyActive -> onLeaveNewKeyActive
         }
         val closeEnabled = when (page) {
@@ -527,10 +525,10 @@ internal fun BackupKeyFlow(
                                 }
                             ),
                             buttonLabel = stringResource(R.string.settings_backup_key_done),
-                            onButton = { onSetupDone(doneKeyName) },
+                            onButton = onSetupDone,
                             modifier = pageModifier,
-                            name = doneKeyName,
-                            onNameChange = { doneKeyName = it },
+                            onRename = shown.state.slot?.takeIf { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }
+                                ?.let { slot -> { onRenameSetupKey(slot) } },
                         )
 
                         is BackupFlowPage.NewKeyActive -> if (!shown.state.hasRows) {
@@ -910,9 +908,8 @@ private fun BackupAddedBody(
     buttonLabel: String,
     onButton: () -> Unit,
     modifier: Modifier = Modifier,
-    // A security key's Name field under its row; null: none.
-    name: String? = null,
-    onNameChange: (String) -> Unit = {},
+    // A security key's edit button, in place of the check: opens Rename security key.
+    onRename: (() -> Unit)? = null,
 ) {
     BackupPageBody(
         modifier = modifier,
@@ -928,17 +925,26 @@ private fun BackupAddedBody(
                     supportingText = rowDetail,
                     leadingContent = { SettingsLeadingIconSlot(icon = icon) },
                     trailingContent = {
-                        Icon(
-                            imageVector = ImageVector.vectorResource(R.drawable.ic_check_circle_filled),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = 2.dp),
-                        )
+                        if (onRename != null) {
+                            IconButton(onClick = onRename) {
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_edit),
+                                    contentDescription = stringResource(R.string.settings_backup_rename_security_key),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_check_circle_filled),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(end = 2.dp),
+                            )
+                        }
                     },
                 )
             }
         }
-        if (name != null) SecurityKeyNameField(value = name, onValueChange = onNameChange, modifier = Modifier.padding(top = 16.dp))
     }
 }
 
@@ -2783,16 +2789,16 @@ internal fun backupSlotDetail(slot: KeyringSlot): String? {
 private fun backupSlotNameAndId(slot: KeyringSlot): String? =
     listOfNotNull(slot.name ?: AuthenticatorNames.of(slot.aaguid), slot.keyId).joinToString(" · ").ifEmpty { null }
 
-// A security key's Name: "Security key added", Setup done and Rename.
+// A security key's Name: "Security key added" and Rename.
 @Composable
-private fun SecurityKeyNameField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun SecurityKeyNameField(value: String, onValueChange: (String) -> Unit) {
     HrtTextField(
         value = value,
         onValueChange = { onValueChange(it.take(SECURITY_KEY_NAME_MAX_LENGTH)) },
         label = stringResource(R.string.settings_backup_security_key_name_label),
         singleLine = true,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
     )
 }
 
@@ -2890,7 +2896,7 @@ private fun BackupKeyAddedContent(
             provider != null -> stringResource(R.string.settings_backup_passkey_saved_to, provider)
             else -> stringResource(R.string.settings_backup_passkey_added_detail)
         }
-        if (name != null) SecurityKeyNameField(value = name, onValueChange = onNameChange, modifier = Modifier.padding(top = 6.dp))
+        if (name != null) SecurityKeyNameField(value = name, onValueChange = onNameChange)
         if (line != null) Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,

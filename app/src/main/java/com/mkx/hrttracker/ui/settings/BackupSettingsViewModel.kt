@@ -962,11 +962,9 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** Setup done's Done, X or Back: the main page, a security key's Name field as [name]. */
-    fun dismissSetupDone(name: String? = null) {
-        val slot = encryptionKey.value.setupDone?.slot
+    /** Setup done's Done, X or Back: the main page. */
+    fun dismissSetupDone() {
         encryptionKey.update { it.copy(setupDone = null) }
-        if (slot != null && name != null) saveSecurityKeyName(slot, name)
     }
 
     /**
@@ -1592,6 +1590,11 @@ class BackupSettingsViewModel @Inject constructor(
                     }
                 } finally {
                     mk.fill(0)
+                }
+                // Setup done's row shows the key as it was added: now by this name.
+                encryptionKey.update { state ->
+                    val done = state.setupDone?.takeIf { it.slot?.id == slot.id }
+                    state.copy(setupDone = done?.copy(slot = current.copy(name = stored)) ?: state.setupDone)
                 }
                 endPasskeyAction(null)
             } catch (error: CancellationException) {
