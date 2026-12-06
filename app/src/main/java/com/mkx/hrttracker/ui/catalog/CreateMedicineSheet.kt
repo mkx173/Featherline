@@ -11,9 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -21,18 +18,14 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -48,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.medication.MedicationCatalog
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationDoseAssistPreset
@@ -255,14 +249,14 @@ internal fun CreateMedicineForm(
 
     if (medicineDraft.requiresCustomName()) {
         val customNameIme = imeActionFor(editableFields, CreateMedicineField.CUSTOM_NAME)
-        OutlinedTextField(
+        HrtTextField(
             value = medicineDraft.customMedicationName,
             onValueChange = { value ->
                 onMedicineDraftChange { it.copy(customMedicationName = value) }
             },
             readOnly = readOnly,
             isError = errorMessageRes == R.string.validation_name_required,
-            label = { Text(text = stringResource(R.string.field_medication_name)) },
+            label = stringResource(R.string.field_medication_name),
             leadingIcon = {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Label,
@@ -324,39 +318,17 @@ private fun DisplayNameField(
     val dismissKeyboard: () -> Unit = {
         dismissFocusAnchor?.requestFocus() ?: focusManager.clearFocus()
     }
-    val displayNameState = rememberTextFieldState(initialText = medicineDraft.displayName)
-    val currentDisplayName by rememberUpdatedState(medicineDraft.displayName)
-    val currentOnMedicineDraftChange by rememberUpdatedState(onMedicineDraftChange)
-
-    LaunchedEffect(displayNameState, medicineDraft.displayName) {
-        if (displayNameState.text.toString() != medicineDraft.displayName) {
-            displayNameState.setTextAndPlaceCursorAtEnd(medicineDraft.displayName)
-        }
-    }
-
-    LaunchedEffect(displayNameState) {
-        snapshotFlow { displayNameState.text.toString() }.collect { value ->
-            if (value != currentDisplayName) {
-                currentOnMedicineDraftChange { it.copy(displayName = value) }
-            }
-        }
-    }
-
     // Catalog medicines only: the placeholder shows the catalog key label so
     // an empty input keeps the medicine using that name everywhere it appears.
     val defaultName = medicineDraft.medicationKey
         ?.let { stringResource(it.labelRes) }
         .orEmpty()
-    OutlinedTextField(
-        state = displayNameState,
+    HrtTextField(
+        value = medicineDraft.displayName,
+        onValueChange = { value -> onMedicineDraftChange { it.copy(displayName = value) } },
         readOnly = readOnly,
-        labelPosition = displayNameFieldLabelPosition(),
-        label = { Text(text = stringResource(R.string.medicine_display_name)) },
-        placeholder = if (defaultName.isNotEmpty()) {
-            { Text(text = defaultName) }
-        } else {
-            null
-        },
+        label = stringResource(R.string.medicine_display_name),
+        placeholder = defaultName.ifEmpty { null },
         leadingIcon = {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Label,
@@ -366,20 +338,13 @@ private fun DisplayNameField(
         modifier = Modifier
             .fillMaxWidth()
             .focusRequester(focusRequester),
-        lineLimits = TextFieldLineLimits.SingleLine,
+        singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = imeAction),
-        onKeyboardAction = {
-            if (imeAction == ImeAction.Next) {
-                onImeNext?.invoke() ?: dismissKeyboard()
-            } else {
-                dismissKeyboard()
-            }
-        },
+        keyboardActions = KeyboardActions(
+            onNext = { onImeNext?.invoke() ?: dismissKeyboard() },
+            onDone = { dismissKeyboard() },
+        ),
     )
-}
-
-internal fun displayNameFieldLabelPosition(): TextFieldLabelPosition {
-    return TextFieldLabelPosition.Attached(alwaysMinimize = true)
 }
 
 @Composable

@@ -32,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.bloodtest.CustomBloodAnalyte
@@ -473,21 +473,16 @@ private fun CalibrationCustomAnalyteDialog(
                         dimensionResource(R.dimen.padding_small)
                     )
                 ) {
-                    OutlinedTextField(
+                    HrtTextField(
                         modifier = Modifier.fillMaxWidth(),
                         value = nameText,
                         onValueChange = { value ->
                             nameText = value
                             isNameErrorVisible = false
                         },
-                        label = {
-                            Text(
-                                text = stringResource(
-                                    R.string.settings_calibration_custom_analyte_name_label
-                                )
-                            )
-                        },
+                        label = stringResource(R.string.settings_calibration_custom_analyte_name_label),
                         singleLine = true,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         isError = isNameErrorVisible,
                         supportingText = if (isNameErrorVisible) {
                             {
@@ -505,7 +500,7 @@ private fun CalibrationCustomAnalyteDialog(
                             onNext = { abbreviationFocusRequester.requestFocus() },
                         ),
                     )
-                    OutlinedTextField(
+                    HrtTextField(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(abbreviationFocusRequester),
@@ -514,14 +509,9 @@ private fun CalibrationCustomAnalyteDialog(
                             abbreviationText = value
                             isAbbreviationErrorVisible = false
                         },
-                        label = {
-                            Text(
-                                text = stringResource(
-                                    R.string.settings_calibration_custom_analyte_abbreviation_label
-                                )
-                            )
-                        },
+                        label = stringResource(R.string.settings_calibration_custom_analyte_abbreviation_label),
                         singleLine = true,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         isError = isAbbreviationErrorVisible,
                         supportingText = if (isAbbreviationErrorVisible) {
                             {
@@ -547,7 +537,7 @@ private fun CalibrationCustomAnalyteDialog(
                         ),
                     )
                     Box(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
+                        HrtTextField(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(unitFocusRequester),
@@ -557,10 +547,9 @@ private fun CalibrationCustomAnalyteDialog(
                                 isUnitErrorVisible = false
                             },
                             enabled = !isUnitLocked,
-                            label = {
-                                Text(text = stringResource(R.string.settings_calibration_unit_label))
-                            },
+                            label = stringResource(R.string.settings_calibration_unit_label),
                             singleLine = true,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             isError = isUnitErrorVisible,
                             supportingText = if (isUnitErrorVisible) {
                                 {

@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButtonDefaults
@@ -48,6 +47,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -548,7 +548,7 @@ internal fun MedicationCountTextField(
             TextFieldValue(text = value, selection = TextRange(value.length)),
         )
     }
-    OutlinedTextField(
+    HrtTextField(
         value = textFieldValue,
         onValueChange = { updatedValue ->
             val sanitizedValue = sanitizeMedicationCountText(updatedValue.text)
@@ -559,7 +559,7 @@ internal fun MedicationCountTextField(
             textFieldValue = updatedValue.copy(text = sanitizedValue, selection = selection)
             onValueChange(sanitizedValue)
         },
-        label = { Text(text = stringResource(R.string.field_count)) },
+        label = stringResource(R.string.field_count),
         leadingIcon = {
             Icon(imageVector = Icons.Rounded.Tag, contentDescription = null)
         },

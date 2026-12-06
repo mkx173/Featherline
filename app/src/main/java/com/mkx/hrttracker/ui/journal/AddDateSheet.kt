@@ -29,7 +29,6 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +62,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.journal.AnchorIcon
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.ui.components.DatePickerModal
@@ -218,13 +218,13 @@ private fun AddDateSheetContent(
     }
 
     Column {
-        OutlinedTextField(
+        HrtTextField(
             value = name,
             onValueChange = onNameChange,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(AddDateNameFieldTestTag),
-            label = { Text(text = stringResource(R.string.journal_date_name_label)) },
+            label = stringResource(R.string.journal_date_name_label),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { dismissKeyboard() }),
             // The leading icon previews the selected anchor icon, tinted with the
@@ -294,11 +294,11 @@ private fun DateSelectorField(
 ) {
     val appLocale = rememberAppLocale()
     val dateFormatter = remember(appLocale, today) { dateLabelFormatter(appLocale, today) }
-    OutlinedTextField(
+    HrtTextField(
         value = dateFormatter(date),
         onValueChange = {},
         readOnly = true,
-        label = { Text(text = stringResource(R.string.journal_date_date_label)) },
+        label = stringResource(R.string.journal_date_date_label),
         modifier = Modifier
             .fillMaxWidth()
             .pointerInput(date) {

@@ -80,7 +80,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
@@ -188,6 +187,7 @@ import com.mkx.hrttracker.ui.components.HrtSheetButtons
 import com.mkx.hrttracker.ui.components.HrtActionButton
 import com.mkx.hrttracker.ui.components.EscapeAsBackEffect
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.data.importer.ImportSource
 import com.mkx.hrttracker.data.backup.AuthenticatorNames
 import com.mkx.hrttracker.data.backup.KeyringCrypto
@@ -1586,7 +1586,7 @@ internal fun BackupRestorePasswordPage(
                 stringResource(R.string.settings_backup_password_min_length, minimumPasswordLength)
             null -> if (isWrongPassword) stringResource(R.string.settings_backup_restore_failed) else null
         }
-        OutlinedTextField(
+        HrtTextField(
             value = password,
             onValueChange = {
                 password = it
@@ -1594,7 +1594,7 @@ internal fun BackupRestorePasswordPage(
                 onPasswordEdited()
             },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text(text = stringResource(R.string.settings_backup_password_label)) },
+            label = stringResource(R.string.settings_backup_password_label),
             singleLine = true,
             // Read-only while it restores, keeping its look.
             readOnly = isInProgress,
@@ -2559,7 +2559,7 @@ internal fun RecoveryKeyField(
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }.collect { if (it != latestValue) latestOnValueChange(it) }
     }
-    OutlinedTextField(
+    HrtTextField(
         state = state,
         modifier = modifier
             .fillMaxWidth()
@@ -2567,12 +2567,8 @@ internal fun RecoveryKeyField(
                 contentType = ContentType.Password
                 if (!showLabel) contentDescription = label
             },
-        label = if (showLabel) {
-            { Text(text = label) }
-        } else {
-            null
-        },
-        placeholder = { Text(text = RECOVERY_KEY_PLACEHOLDER, style = monospace) },
+        label = label.takeIf { showLabel },
+        placeholder = RECOVERY_KEY_PLACEHOLDER,
         textStyle = monospace,
         lineLimits = TextFieldLineLimits.SingleLine,
         isError = errorMessage != null,
@@ -2790,10 +2786,10 @@ private fun backupSlotNameAndId(slot: KeyringSlot): String? =
 // A security key's Name: "Security key added", Setup done and Rename.
 @Composable
 private fun SecurityKeyNameField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    OutlinedTextField(
+    HrtTextField(
         value = value,
         onValueChange = { onValueChange(it.take(SECURITY_KEY_NAME_MAX_LENGTH)) },
-        label = { Text(text = stringResource(R.string.settings_backup_security_key_name_label)) },
+        label = stringResource(R.string.settings_backup_security_key_name_label),
         singleLine = true,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
         modifier = modifier.fillMaxWidth(),
@@ -3201,10 +3197,10 @@ internal fun BackupSecurityKeySheet(
             )
         } else if (prompt.needsPin) {
             HrtSheetHead(title = stringResource(R.string.settings_backup_security_key_prompt_title))
-            OutlinedTextField(
+            HrtTextField(
                 value = pin,
                 onValueChange = { pin = it },
-                label = { Text(text = stringResource(R.string.settings_backup_security_key_pin_label)) },
+                label = stringResource(R.string.settings_backup_security_key_pin_label),
                 singleLine = true,
                 isError = prompt.isWrongPin,
                 // A wrong PIN adds its line, and the sheet grows upward.

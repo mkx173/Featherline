@@ -18,9 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -32,7 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RichTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetState
@@ -50,9 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -71,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.data.repository.StockReceived
 import com.mkx.hrttracker.data.repository.StockRecount
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -958,29 +953,11 @@ private fun EditDisplayNameField(
     val dismissKeyboard: () -> Unit = {
         dismissFocusAnchor?.requestFocus() ?: focusManager.clearFocus()
     }
-    val displayNameState = rememberTextFieldState(initialText = displayName)
-    val currentDisplayName by rememberUpdatedState(displayName)
-    val currentOnDisplayNameChange by rememberUpdatedState(onDisplayNameChange)
-
-    LaunchedEffect(displayNameState, displayName) {
-        if (displayNameState.text.toString() != displayName) {
-            displayNameState.setTextAndPlaceCursorAtEnd(displayName)
-        }
-    }
-
-    LaunchedEffect(displayNameState) {
-        snapshotFlow { displayNameState.text.toString() }.collect { value ->
-            if (value != currentDisplayName) {
-                currentOnDisplayNameChange(value)
-            }
-        }
-    }
-
-    OutlinedTextField(
-        state = displayNameState,
-        labelPosition = displayNameFieldLabelPosition(),
-        label = { Text(text = stringResource(R.string.medicine_display_name)) },
-        placeholder = { Text(text = defaultName) },
+    HrtTextField(
+        value = displayName,
+        onValueChange = onDisplayNameChange,
+        label = stringResource(R.string.medicine_display_name),
+        placeholder = defaultName,
         leadingIcon = {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Label,
@@ -990,11 +967,9 @@ private fun EditDisplayNameField(
         modifier = Modifier
             .fillMaxWidth()
             .focusRequester(focusRequester),
-        lineLimits = TextFieldLineLimits.SingleLine,
+        singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = imeAction),
-        onKeyboardAction = {
-            if (imeAction == ImeAction.Next) onImeNext() else dismissKeyboard()
-        },
+        keyboardActions = KeyboardActions(onNext = { onImeNext() }, onDone = { dismissKeyboard() }),
     )
 }
 
@@ -1378,14 +1353,14 @@ private fun NumericInputField(
     val dismissKeyboard: () -> Unit = {
         dismissFocusAnchor?.requestFocus() ?: focusManager.clearFocus()
     }
-    OutlinedTextField(
+    HrtTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = Modifier
             .fillMaxWidth()
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it },
-        label = { Text(text = label) },
-        suffix = suffix?.let { { Text(text = it) } },
+        label = label,
+        suffix = suffix,
         leadingIcon = leadingIconRes?.let { iconRes ->
             {
                 Icon(

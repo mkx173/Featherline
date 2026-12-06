@@ -113,6 +113,12 @@ components:
     textColor: "{colors.ink}"
     rounded: "{rounded.full}"
     size: "38dp"
+  text-field:
+    backgroundColor: "{colors.plate}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.large}"
+    height: "56dp"
 ---
 
 # Design System: Featherline
@@ -239,6 +245,7 @@ Soft and quiet throughout: tonal fills, round shapes, no outlines or shadows on 
 
 ### Inputs / Fields
 - **Sheet fields:** rows on Plate, label left in Body, value right in Body 600 Ink Blue (time, amount). Steppers use 36dp Plate Subtle circles around a tabular value.
+- **Text fields** (`HrtTextField`, on M3's filled `TextField`): a plate as a list row is, the row's container (one step up on a sheet, and on a card or a dialog the step above it), 16dp corners, 56dp tall, no outline and no indicator line in any state. The label sits above the plate in Caption 600 and never moves: Ink Secondary, Ink Blue while focused, the error colour on an error. Focus tints the plate with 8% Ink Blue. Typed text is Body (16sp); a placeholder is Ink Secondary. What was typed wrong is the error line under the plate (see Messages). Read-only, blocked by other work, keeps the look; disabled fades the whole field to 38%. iOS: the same plate and label above, on a `TextField` with the plain style.
 - **Error:** see Messages.
 - **Disabled vs blocked.** A control looks disabled (M3 defaults, or 38% for a row) only when it can't be used at all: a missing setup step, a phone without the feature, an empty required field. A control blocked only because another action is running keeps its normal look and its taps do nothing; the running action shows its own progress. The rest of the app already works this way.
 - **Progress.** Once shown, a spinner stays at least 400 ms (`UPDATING_MIN_HOLD_MILLIS`) and a "…ing" status line ("Syncing…", "Backing up…") with its spinner at least 900 ms (`STATUS_LINE_MIN_MILLIS`, one turn of the sync icon), both through `rememberShownAtLeast`, so quick work doesn't flash; taps on the control stay blocked while it shows. An action that ends on a visible result says so in place of the progress, as Health Connect's "Syncing…" becomes "Synced". An action whose own screen answers it at once (a picker opening) shows no spinner.

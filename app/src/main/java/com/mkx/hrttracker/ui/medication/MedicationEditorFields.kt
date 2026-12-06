@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -23,6 +22,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
 
 /** Section header used across medicine-creation and dose-instruction sections. */
@@ -81,15 +81,15 @@ internal fun MedicationNumericField(
     val dismissKeyboard: () -> Unit = {
         dismissFocusAnchor?.requestFocus() ?: focusManager.clearFocus()
     }
-    OutlinedTextField(
+    HrtTextField(
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
         readOnly = readOnly,
         isError = isError,
-        label = { Text(text = label) },
-        placeholder = placeholder?.let { placeholderText -> { Text(text = placeholderText) } },
-        suffix = suffix?.let { suffixText -> { Text(text = suffixText) } },
+        label = label,
+        placeholder = placeholder,
+        suffix = suffix,
         leadingIcon = leadingIconRes?.let { iconRes ->
             { Icon(painter = painterResource(iconRes), contentDescription = null) }
         },

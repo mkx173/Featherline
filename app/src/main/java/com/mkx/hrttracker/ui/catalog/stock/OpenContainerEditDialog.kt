@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,7 +18,9 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material3.MaterialTheme
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import java.math.BigDecimal
@@ -81,14 +82,14 @@ fun OpenContainerEditDialog(
                     valueRange = 0f..containerSize.toFloat(),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                HrtTextField(
                     value = valueText,
                     onValueChange = {
                         valueText = it
                         showError = false
                     },
-                    label = { Text(stringResource(R.string.stock_current_edit_dialog_field)) },
-                    suffix = { Text(stringResource(unitRes)) },
+                    label = stringResource(R.string.stock_current_edit_dialog_field),
+                    suffix = stringResource(unitRes),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Decimal,
@@ -100,6 +101,8 @@ fun OpenContainerEditDialog(
                         { Text(stringResource(R.string.stock_current_edit_dialog_invalid)) }
                     } else null,
                     modifier = Modifier.fillMaxWidth(),
+                    // On the dialog's own surface.
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 )
             }
         },

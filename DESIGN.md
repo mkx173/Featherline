@@ -113,6 +113,12 @@ components:
     textColor: "{colors.ink}"
     rounded: "{rounded.full}"
     size: "38dp"
+  text-field:
+    backgroundColor: "{colors.plate}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.large}"
+    height: "56dp"
 ---
 
 # Design System: Featherline
@@ -153,6 +159,7 @@ Do:
 - Do use the seeded scheme from `DefaultSeedColor` when dynamic color is off and on iOS, and the system's dynamic scheme on Android when it is on.
 - Do show done as Ink Blue `✓ HH:mm`, due soon as Rose, and overdue or missed as bold Ink.
 - Do keep lists as segmented plates on Android (2dp gaps, 16dp outer and 4dp inner corners) and inset grouped plates with inset hairlines on iOS.
+- Do draw a text field as a tonal plate with its label above (`HrtTextField`): no outline or underline in any state.
 - (+4 more)
 Map: app/src/main/java/com/mkx/hrttracker/ui/theme/AppColorScheme.kt
 Full: .impeccable/design-full.md (read a section when you need its detail)

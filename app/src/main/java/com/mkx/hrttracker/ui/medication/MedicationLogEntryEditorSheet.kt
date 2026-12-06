@@ -26,7 +26,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
@@ -431,11 +431,11 @@ internal fun MedicationLogAppliedAtFields(
         )
     }
 
-    OutlinedTextField(
+    HrtTextField(
         value = appliedDateText,
         onValueChange = {},
         readOnly = true,
-        label = { Text(stringResource(R.string.field_date_of_application)) },
+        label = stringResource(R.string.field_date_of_application),
         modifier = Modifier
             .fillMaxWidth()
             .pointerInput(appliedDate) {
@@ -473,11 +473,11 @@ internal fun MedicationLogAppliedAtFields(
         )
     }
 
-    OutlinedTextField(
+    HrtTextField(
         value = appliedTimeText,
         onValueChange = {},
         readOnly = true,
-        label = { Text(stringResource(R.string.field_time_of_application)) },
+        label = stringResource(R.string.field_time_of_application),
         modifier = Modifier
             .fillMaxWidth()
             .pointerInput(appliedTime) {
