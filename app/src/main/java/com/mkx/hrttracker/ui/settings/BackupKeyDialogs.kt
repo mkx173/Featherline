@@ -116,6 +116,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -1162,14 +1163,17 @@ private fun NewKeyActiveFigureSide(
                             drawCircle(color = fill)
                             val stroke = 1.5.dp.toPx()
                             val radius = (size.minDimension - stroke) / 2f
-                            // Whole dashes round the circle, so the seam doesn't show: about 4dp on, 3dp off.
+                            // Whole dashes round the circle, so the seam doesn't show: about 4dp on, 3dp off,
+                            // with round ends; each end's cap adds half the stroke, so the dash is drawn that
+                            // much shorter.
                             val circumference = 2f * PI.toFloat() * radius
                             val period = circumference / (circumference / 7.dp.toPx()).roundToInt().coerceAtLeast(1)
+                            val dash = floatArrayOf(period * 4f / 7f - stroke, period * 3f / 7f + stroke)
                             drawCircle(
                                 color = outline,
                                 radius = radius,
                                 alpha = 0.6f,
-                                style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(period * 4f / 7f, period * 3f / 7f))),
+                                style = Stroke(width = stroke, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(dash)),
                             )
                         }
                     }
@@ -2806,13 +2810,19 @@ internal fun BackupSlotListItem(slot: KeyringSlot, trailingContent: (@Composable
 
 // A security key's Name: "Security key added" and Rename.
 @Composable
-private fun SecurityKeyNameField(value: String, onValueChange: (String) -> Unit) {
+private fun SecurityKeyNameField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    // The keyboard's Done; null: it only closes the keyboard.
+    onDone: (() -> Unit)? = null,
+) {
     HrtTextField(
         value = value,
         onValueChange = { onValueChange(it.take(SECURITY_KEY_NAME_MAX_LENGTH)) },
         label = stringResource(R.string.settings_backup_security_key_name_label),
         singleLine = true,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+        keyboardActions = onDone?.let { KeyboardActions(onDone = { it() }) } ?: KeyboardActions.Default,
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -2830,7 +2840,8 @@ internal fun BackupRenameSlotSheet(slot: KeyringSlot, onSave: (String) -> Unit, 
         // A key always has a name: Save waits for one.
         confirmEnabled = name.isNotBlank(),
     ) {
-        SecurityKeyNameField(value = name, onValueChange = { name = it })
+        // Done saves, as Save does: not while the name is blank.
+        SecurityKeyNameField(value = name, onValueChange = { name = it }, onDone = { if (name.isNotBlank()) onSave(name) })
     }
 }
 
