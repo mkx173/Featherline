@@ -1,5 +1,37 @@
 package com.mkx.hrttracker.ui.history
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ripple
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.graphics.lerp
+import kotlin.math.abs
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButton
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.animation.animateColorAsState
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -149,9 +181,6 @@ import com.mkx.hrttracker.util.appliedAtAsLocalDateTime
 import com.mkx.hrttracker.util.MedicationDayTimeLabel
 import com.mkx.hrttracker.util.isPastMidnight
 import com.mkx.hrttracker.util.medicationDayTimeText
-import com.swmansion.kmpwheelpicker.WheelPicker
-import com.swmansion.kmpwheelpicker.WheelPickerState
-import com.swmansion.kmpwheelpicker.rememberWheelPickerState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1297,6 +1326,25 @@ private fun HistoryMonthCalendar(
     var navigationRequestId by remember(calendarState) { mutableIntStateOf(0) }
     var navigationJob by remember(calendarState) { mutableStateOf<Job?>(null) }
     val navigationMonth = navigationTargetMonth ?: displayedMonth
+    var selectionFrom by remember(calendarState) { mutableStateOf<YearMonth?>(null) }
+    var selectionTo by remember(calendarState) { mutableStateOf<YearMonth?>(null) }
+    val selectionFade = remember(calendarState) { Animatable(1f) }
+    val selectionFadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    // How selected the strip shows a month (by ordinal): faded between two months while a
+    // button moves the calendar, else from the calendar's position, so a swipe blends the two
+    // months it is between.
+    val selectionWeight: (Int) -> Float = { ordinal ->
+        val to = selectionTo
+        if (to != null && (selectionFade.isRunning || navigationTargetMonth != null)) {
+            val t = selectionFade.value
+            (if (ordinal == to.monthOrdinal()) t else 0f) +
+                (if (ordinal == selectionFrom?.monthOrdinal()) 1f - t else 0f)
+        } else {
+            val position = calendarState.layoutInfo.fractionalMonthOrdinal()
+                ?: displayedMonth.monthOrdinal().toFloat()
+            (1f - abs(position - ordinal)).coerceIn(0f, 1f)
+        }
+    }
 
     LaunchedEffect(displayedMonth, navigationTargetMonth) {
         if (navigationTargetMonth == null) {
@@ -1337,6 +1385,14 @@ private fun HistoryMonthCalendar(
         val targetMonth = month.coerceIn(calendarState.startMonth, calendarState.endMonth)
         if (navigationTargetMonth == targetMonth && navigationJob?.isActive == true) {
             return
+        }
+
+        // The strip's selection fades from the month it shows to the target, past none between.
+        selectionFrom = if (selectionFade.isRunning) selectionTo else navigationTargetMonth ?: displayedMonth
+        selectionTo = targetMonth
+        coroutineScope.launch {
+            selectionFade.snapTo(0f)
+            selectionFade.animateTo(1f, selectionFadeSpec)
         }
 
         navigationTargetMonth = targetMonth
@@ -1388,7 +1444,10 @@ private fun HistoryMonthCalendar(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             HistoryCalendarTitle(
-                titleMonth = displayedMonth,
+                // Where the calendar is going, so a button that moves it shows its destination
+                // at once rather than each month it passes.
+                titleMonth = navigationMonth,
+                selectionWeight = selectionWeight,
                 currentMonth = YearMonth.from(today),
                 calendarStartMonth = calendarState.startMonth,
                 calendarEndMonth = calendarState.endMonth,
@@ -1566,6 +1625,8 @@ private fun HistoryMonthHeader(
 @Composable
 private fun HistoryCalendarTitle(
     titleMonth: YearMonth,
+    /** How selected the strip shows a month, by ordinal; see [HistoryMonthStrip]. */
+    selectionWeight: (Int) -> Float,
     currentMonth: YearMonth,
     calendarStartMonth: YearMonth,
     calendarEndMonth: YearMonth,
@@ -1579,6 +1640,8 @@ private fun HistoryCalendarTitle(
     onGoToNext: () -> Unit
 ) {
     var isMonthPickerVisible by remember { mutableStateOf(false) }
+    // Counts the reset button's taps, so the open strip scrolls back to the current month.
+    var resetRequests by remember { mutableIntStateOf(0) }
     val monthFormatter = remember(appLocale, currentMonth) {
         calendarMonthTitleFormatter(
             locale = appLocale,
@@ -1586,20 +1649,8 @@ private fun HistoryCalendarTitle(
         )
     }
 
-    if (isMonthPickerVisible) {
-        HistoryMonthPickerDialog(
-            selectedMonth = titleMonth,
-            calendarStartMonth = calendarStartMonth,
-            calendarEndMonth = calendarEndMonth,
-            appLocale = appLocale,
-            onDismiss = { isMonthPickerVisible = false },
-            onConfirm = { month ->
-                isMonthPickerVisible = false
-                onGoToMonth(month)
-            }
-        )
-    }
-
+    // The title opens a strip of months under this row, and the calendar follows its buttons.
+    Column(modifier = Modifier.fillMaxWidth()) {
     Box(modifier = Modifier
         .fillMaxWidth()
         .padding(vertical = 8.dp)) {
@@ -1624,7 +1675,10 @@ private fun HistoryCalendarTitle(
                     painter = painterResource(R.drawable.ic_restart_alt),
                     enabled = canGoToCurrent,
                     contentDescription = stringResource(R.string.history_current_month),
-                    onClick = onGoToCurrent,
+                    onClick = {
+                        onGoToCurrent()
+                        resetRequests++
+                    },
                     modifier = Modifier.offset(x = 8.dp),
                     iconSize = 22.dp
                 )
@@ -1640,215 +1694,234 @@ private fun HistoryCalendarTitle(
         }
 
         val dateLabel = monthFormatter(titleMonth.atDay(1))
-        Text(
-            text = dateLabel,
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp),
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
+        val chevronRotation by animateFloatAsState(
+            targetValue = if (isMonthPickerVisible) 180f else 0f,
+            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            label = "historyMonthChevron",
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .align(Alignment.Center)
                 .clip(MaterialTheme.shapes.small)
                 .combinedClickable(
                     onClickLabel = stringResource(R.string.history_select_month),
-                    onClick = { isMonthPickerVisible = true }
+                    onClick = { isMonthPickerVisible = !isMonthPickerVisible }
                 )
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+        ) {
+            Text(
+                text = dateLabel,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp),
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .size(22.dp)
+                    .graphicsLayer { rotationZ = chevronRotation },
+            )
+        }
+    }
+    AnimatedVisibility(
+        visible = isMonthPickerVisible,
+        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+    ) {
+        HistoryMonthStrip(
+            selectedMonth = titleMonth,
+            selectionWeight = selectionWeight,
+            currentMonth = currentMonth,
+            calendarStartMonth = calendarStartMonth,
+            calendarEndMonth = calendarEndMonth,
+            appLocale = appLocale,
+            resetRequests = resetRequests,
+            onGoToMonth = onGoToMonth,
         )
+    }
     }
 }
 
+private sealed interface HistoryMonthStripItem {
+    data class Year(val year: Int, val isFirst: Boolean) : HistoryMonthStripItem
+    data class Month(val month: YearMonth, val indexInYear: Int, val countInYear: Int) : HistoryMonthStripItem
+}
+
+/**
+ * Every month the calendar reaches, in one row that scrolls sideways: each year's label, then its
+ * months as one connected button group. A month's button goes to it; the row stays open and where
+ * it is, so months can be tried one after another. It opens with the selected month near its
+ * start, one item before it in view, and the reset button ([resetRequests]) scrolls it back to the
+ * current month, centred if later months allow, else at the end. Each month shows itself as
+ * selected as far as [selectionWeight] says, so a swipe of the calendar carries the selection.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun HistoryMonthPickerDialog(
+private fun HistoryMonthStrip(
     selectedMonth: YearMonth,
+    selectionWeight: (Int) -> Float,
+    currentMonth: YearMonth,
     calendarStartMonth: YearMonth,
     calendarEndMonth: YearMonth,
     appLocale: Locale,
-    onDismiss: () -> Unit,
-    onConfirm: (YearMonth) -> Unit,
+    resetRequests: Int,
+    onGoToMonth: (YearMonth) -> Unit,
 ) {
-    var pickerMonth by remember(selectedMonth, calendarStartMonth, calendarEndMonth) {
-        mutableStateOf(selectedMonth.coerceIn(calendarStartMonth, calendarEndMonth))
-    }
-    val wheelState = remember(pickerMonth, calendarStartMonth, calendarEndMonth) {
-        historyMonthPickerWheelState(
-            selectedMonth = pickerMonth,
-            calendarStartMonth = calendarStartMonth,
-            calendarEndMonth = calendarEndMonth
-        )
-    }
-    val yearWheelState = rememberWheelPickerState(
-        itemCount = wheelState.yearOptions.size,
-        initialIndex = wheelState.selectedYearIndex
-    )
-
-    LaunchedEffect(wheelState.selectedYearIndex) {
-        if (yearWheelState.index != wheelState.selectedYearIndex) {
-            yearWheelState.scrollTo(wheelState.selectedYearIndex)
+    val items = remember(calendarStartMonth, calendarEndMonth) {
+        val years = historyMonthPickerYearOptions(calendarStartMonth, calendarEndMonth)
+        buildList {
+            years.forEachIndexed { yearIndex, year ->
+                val months = historyMonthPickerMonthOptions(year, calendarStartMonth, calendarEndMonth)
+                if (months.isEmpty()) return@forEachIndexed
+                add(HistoryMonthStripItem.Year(year, isFirst = yearIndex == 0))
+                months.forEachIndexed { i, month ->
+                    add(HistoryMonthStripItem.Month(YearMonth.of(year, month), i, months.size))
+                }
+            }
         }
     }
-
-    LaunchedEffect(yearWheelState, pickerMonth, calendarStartMonth, calendarEndMonth) {
-        snapshotFlow { yearWheelState.index }
-            .distinctUntilChanged()
-            .collect { selectedYearIndex ->
-                val updatedMonth = historyMonthPickerSelectionForYearIndex(
-                    selectedYearIndex = selectedYearIndex,
-                    currentMonthValue = pickerMonth.monthValue,
-                    calendarStartMonth = calendarStartMonth,
-                    calendarEndMonth = calendarEndMonth
+    val selectedIndex = items.indexOfFirst { it is HistoryMonthStripItem.Month && it.month == selectedMonth }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - 1).coerceAtLeast(0))
+    val currentIndex = items.indexOfFirst { it is HistoryMonthStripItem.Month && it.month == currentMonth }
+    // The reset taps when the strip opens are already behind it.
+    val resetsAtOpen = remember { resetRequests }
+    LaunchedEffect(resetRequests) {
+        if (resetRequests == resetsAtOpen || currentIndex < 0) return@LaunchedEffect
+        val info = listState.layoutInfo
+        // A month's width, from the button itself if on screen, else from one that is.
+        val size = info.visibleItemsInfo.firstOrNull { it.index == currentIndex }?.size
+            ?: info.visibleItemsInfo.filter { items[it.index] is HistoryMonthStripItem.Month }.maxOfOrNull { it.size }
+            ?: 0
+        val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
+        // One scroll, to where the month sits centred; the row stops at its end if it can't.
+        listState.animateScrollToItem(currentIndex, scrollOffset = size / 2 - center)
+    }
+    // Read out with its year, as the title reads a month of another year.
+    val fullLabel = remember(appLocale) { calendarMonthTitleFormatter(appLocale, currentYear = Int.MIN_VALUE) }
+    LazyRow(
+        state = listState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .selectableGroup(),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(
+            items = items,
+            key = { item ->
+                when (item) {
+                    is HistoryMonthStripItem.Year -> "year-${item.year}"
+                    is HistoryMonthStripItem.Month -> item.month.toString()
+                }
+            },
+        ) { item ->
+            when (item) {
+                is HistoryMonthStripItem.Year -> Text(
+                    text = item.year.toString(),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = if (item.isFirst) 0.dp else 16.dp, end = 10.dp),
                 )
-                if (updatedMonth != pickerMonth) {
-                    pickerMonth = updatedMonth
-                }
-            }
-    }
-
-    HazeAlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(text = stringResource(R.string.history_month_picker_title))
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.history_month_picker_month),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = stringResource(R.string.history_month_picker_year),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    key(wheelState.monthOptions) {
-                        val monthWheelState = rememberWheelPickerState(
-                            itemCount = wheelState.monthOptions.size,
-                            initialIndex = wheelState.selectedMonthIndex
-                        )
-
-                        LaunchedEffect(wheelState.selectedMonthIndex) {
-                            if (monthWheelState.index != wheelState.selectedMonthIndex) {
-                                monthWheelState.scrollTo(wheelState.selectedMonthIndex)
-                            }
-                        }
-
-                        LaunchedEffect(
-                            monthWheelState,
-                            wheelState.selectedMonth.year,
-                            calendarStartMonth,
-                            calendarEndMonth
-                        ) {
-                            snapshotFlow { monthWheelState.index }
-                                .distinctUntilChanged()
-                                .collect { selectedMonthIndex ->
-                                    val updatedMonth = historyMonthPickerSelectionForMonthIndex(
-                                        selectedYear = wheelState.selectedMonth.year,
-                                        selectedMonthIndex = selectedMonthIndex,
-                                        calendarStartMonth = calendarStartMonth,
-                                        calendarEndMonth = calendarEndMonth
-                                    )
-                                    if (updatedMonth != pickerMonth) {
-                                        pickerMonth = updatedMonth
-                                    }
-                                }
-                        }
-
-                        HistoryMonthPickerWheel(
-                            options = wheelState.monthOptions.map { monthValue ->
-                                historyMonthPickerMonthLabel(monthValue, appLocale)
-                            },
-                            state = monthWheelState,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    HistoryMonthPickerWheel(
-                        options = wheelState.yearOptions.map(Int::toString),
-                        state = yearWheelState,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(pickerMonth) }) {
-                Text(text = stringResource(R.string.confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.cancel))
+                is HistoryMonthStripItem.Month -> HistoryMonthButton(
+                    label = historyMonthPickerMonthLabel(item.month.monthValue, appLocale),
+                    description = fullLabel(item.month.atDay(1)),
+                    selected = item.month == selectedMonth,
+                    selection = { selectionWeight(item.month.monthOrdinal()) },
+                    roundStart = item.indexInYear == 0,
+                    roundEnd = item.indexInYear == item.countInYear - 1,
+                    onClick = { onGoToMonth(item.month) },
+                    modifier = Modifier.padding(
+                        start = if (item.indexInYear == 0) 0.dp else ButtonGroupDefaults.ConnectedSpaceBetween
+                    ),
+                )
             }
         }
-    )
+    }
 }
 
+/**
+ * A month in the strip: surfaceContainer, secondaryContainer when selected, and a connected
+ * group's shape (round outer ends, 8 dp inner corners, 4 dp while pressed), blended toward the
+ * selected look, round all over, by [selection], 0 to 1. Read only while drawing, so a swipe or a
+ * fade redraws the buttons without recomposing them.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun HistoryMonthPickerWheel(
-    options: List<String>,
-    state: WheelPickerState,
+private fun HistoryMonthButton(
+    label: String,
+    description: String,
+    selected: Boolean,
+    selection: () -> Float,
+    roundStart: Boolean,
+    roundEnd: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        WheelPicker(
-            state = state,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 12.dp),
-            bufferSize = 1,
-            window = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                )
-            },
-            animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
-        ) { index ->
-            val isSelected = state.index == index
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = options[index],
-                    style = if (isSelected) {
-                        MaterialTheme.typography.titleMedium
-                    } else {
-                        MaterialTheme.typography.bodyLarge
-                    },
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .alpha(if (isSelected) 1f else 0.72f)
-                        .padding(vertical = 8.dp)
-                )
+    val container = MaterialTheme.colorScheme.surfaceContainer
+    val selectedContainer = MaterialTheme.colorScheme.secondaryContainer
+    val content = MaterialTheme.colorScheme.onSurface
+    val selectedContent = MaterialTheme.colorScheme.onSecondaryContainer
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val press = animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "historyMonthPress",
+    )
+    val density = LocalDensity.current
+    val height = ButtonDefaults.MinHeight
+    val full = with(density) { height.toPx() / 2 }
+    val inner = with(density) { 8.dp.toPx() }
+    val innerPressed = with(density) { 4.dp.toPx() }
+    fun corner(round: Boolean, selection: Float, press: Float) =
+        if (round) full else lerp(lerp(inner, innerPressed, press), full, selection)
+
+    Box(
+        modifier = modifier
+            .height(height)
+            .widthIn(min = 48.dp)
+            .graphicsLayer {
+                val weight = selection()
+                val start = corner(roundStart, weight, press.value)
+                val end = corner(roundEnd, weight, press.value)
+                shape = RoundedCornerShape(topStart = start, topEnd = end, bottomEnd = end, bottomStart = start)
+                clip = true
             }
-        }
+            .drawBehind { drawRect(lerp(container, selectedContainer, selection())) }
+            .selectable(
+                selected = selected,
+                interactionSource = interactions,
+                indication = ripple(),
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = description }
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = { lerp(content, selectedContent, selection()) },
+        )
     }
+}
+
+/** Months counted from year 0, so adjacent months are 1 apart across a year's end. */
+private fun YearMonth.monthOrdinal(): Int = year * 12 + monthValue - 1
+
+/**
+ * The calendar's month as a fraction while a swipe is between two: the first visible month, plus
+ * how far it has moved out of view.
+ */
+private fun CalendarLayoutInfo.fractionalMonthOrdinal(): Float? {
+    val first = visibleMonthsInfo.firstOrNull() ?: return null
+    if (first.size <= 0) return null
+    return first.month.yearMonth.monthOrdinal() + (viewportStartOffset - first.offset).toFloat() / first.size
 }
 
 private fun historyMonthPickerMonthLabel(
