@@ -284,7 +284,10 @@ private fun TimeScroll(
     }
     val minuteLabel = { option: Int -> "%02d".format(locale, option) }
     // M3 TimeScroll's tokens: 100 × 120 dp fields, a 16 dp colon slot, a 56 dp toggle 8 dp away.
-    val fieldSize = Modifier.size(width = 100.dp, height = ScrollFieldDefaults.FieldHeight)
+    val fieldSize = Modifier.size(
+        width = ScrollFieldDefaults.ContainerMinWidth2Digits,
+        height = ScrollFieldDefaults.ContainerMinHeight,
+    )
 
     // Digits read left to right in every locale.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -323,7 +326,7 @@ private fun TimeScroll(
                     onIsPmChange = onIsPmChange,
                     modifier = Modifier
                         .padding(start = 8.dp)
-                        .size(width = 56.dp, height = ScrollFieldDefaults.FieldHeight),
+                        .size(width = 56.dp, height = ScrollFieldDefaults.ContainerMinHeight),
                 )
             }
         }

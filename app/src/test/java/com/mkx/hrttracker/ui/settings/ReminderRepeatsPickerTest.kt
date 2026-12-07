@@ -1,21 +1,35 @@
 package com.mkx.hrttracker.ui.settings
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.test.swipeUp
+import kotlin.math.abs
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.settings.ReminderRepeats
+import com.mkx.hrttracker.ui.components.ScrollFieldDefaults
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -33,262 +47,175 @@ class ReminderRepeatsPickerTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private val confirm get() = RuntimeEnvironment.getApplication().getString(R.string.confirm)
+    private val countWheel get() = wheel(R.string.settings_reminder_repeats_count)
+    private val intervalWheel get() = wheel(R.string.settings_reminder_repeats_interval)
 
-    // Reopened after Confirm, before that save reached settingsState: the wheels follow it.
+    // A tap on the row under the center turns the wheel to it, and once it rests that's saved.
     @Test
-    fun aPickerOpenedBeforeTheLastSaveLanded_untouched_confirmsTheSavedValue() {
-        var repeats by mutableStateOf(ReminderRepeats(count = 3, intervalMinutes = 15))
-        var confirmed: ReminderRepeats? = null
+    fun aTurnedWheel_savesOnceItRests() {
+        val saved = mutableListOf<ReminderRepeats>()
         composeRule.setContent {
-            ReminderRepeatsPickerDialog(repeats = repeats, onDismiss = {}, onConfirm = { confirmed = it })
+            ReminderRepeatsWheels(countWhenOff = 3, repeats = ReminderRepeats(count = 3, intervalMinutes = 15), onRepeatsChange = { saved += it })
+        }
+        composeRule.waitForIdle()
+
+        countWheel.tapRowBelow()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(ReminderRepeats(count = 4, intervalMinutes = 15)), saved)
+        assertEquals("4", countWheel.state())
+    }
+
+    // Opening writes nothing, and a save landing late, from a turn a moment ago, is no turn.
+    @Test
+    fun untouchedWheels_writeNothing_evenWhenASaveLandsLate() {
+        var repeats by mutableStateOf(ReminderRepeats(count = 3, intervalMinutes = 15))
+        val saved = mutableListOf<ReminderRepeats>()
+        composeRule.setContent {
+            ReminderRepeatsWheels(countWhenOff = 3, repeats = repeats, onRepeatsChange = { saved += it })
         }
         composeRule.waitForIdle()
 
         repeats = ReminderRepeats(count = 1, intervalMinutes = 30)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(confirm).performClick()
 
-        assertEquals(ReminderRepeats(count = 1, intervalMinutes = 30), confirmed)
+        assertEquals(emptyList<ReminderRepeats>(), saved)
     }
 
-    // With repeats Off the interval wheel is disabled in semantics and ignores taps and drags.
+    // While off, the count wheel shows the count the switch would bring back, opening writes
+    // nothing, and a turn turns repeats on with what the wheels show.
     @Test
-    fun withRepeatsOff_theIntervalWheelIsDisabledAndIgnoresTapsAndDrags() {
-        var confirmed: ReminderRepeats? = null
+    fun whileOff_aTurnTurnsRepeatsOn() {
+        val saved = mutableListOf<ReminderRepeats>()
         composeRule.setContent {
-            ReminderRepeatsPickerDialog(
-                repeats = ReminderRepeats(count = 0, intervalMinutes = 15),
-                onDismiss = {},
-                onConfirm = { confirmed = it },
-            )
+            ReminderRepeatsWheels(countWhenOff = 2, repeats = ReminderRepeats(count = 0, intervalMinutes = 15), onRepeatsChange = { saved += it })
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(intervalLabel(15)).assertIsNotEnabled()
-        composeRule.onNodeWithText(intervalLabel(20)).assertDoesNotExist()
+        assertEquals("2", countWheel.state())
+        assertEquals(emptyList<ReminderRepeats>(), saved)
 
-        composeRule.onNodeWithText(intervalLabel(20), useUnmergedTree = true).performClick()
+        intervalWheel.tapRowBelow()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(intervalLabel(15)).performTouchInput {
+
+        assertEquals(listOf(ReminderRepeats(count = 2, intervalMinutes = 20)), saved)
+    }
+
+    // A drag of 1.3 rows and a release turns the wheel one row, from 3 to 4.
+    @Test
+    fun aDragPastARow_turnsTheWheel() {
+        val saved = mutableListOf<ReminderRepeats>()
+        composeRule.setContent {
+            ReminderRepeatsWheels(countWhenOff = 3, repeats = ReminderRepeats(count = 3, intervalMinutes = 15), onRepeatsChange = { saved += it })
+        }
+        composeRule.waitForIdle()
+        val row = rowPx()
+        countWheel.performTouchInput {
             down(center)
-            repeat(10) { moveBy(Offset(0f, -height * 0.5f / 10)) }
+            repeat(10) { moveBy(Offset(0f, -row * 1.3f / 10)) }
             up()
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(confirm).performClick()
 
-        assertEquals(ReminderRepeats(count = 0, intervalMinutes = 15), confirmed)
+        assertEquals(ReminderRepeats(count = 4, intervalMinutes = 15), saved.last())
     }
 
-    // Switching count from Off to 1 re-enables the interval wheel so taps work again.
+    // After a process death Settings composes the default repeats first, then the stored ones:
+    // the wheels come back as they were, and the default is never written.
     @Test
-    fun switchingCountFromOffToOne_reenablesTheIntervalWheel() {
-        var confirmed: ReminderRepeats? = null
-        composeRule.setContent {
-            ReminderRepeatsPickerDialog(
-                repeats = ReminderRepeats(count = 0, intervalMinutes = 15),
-                onDismiss = {},
-                onConfirm = { confirmed = it },
-            )
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(intervalLabel(15)).assertIsNotEnabled()
-
-        composeRule.onNodeWithText("1").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(intervalLabel(20)).assertIsEnabled().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(confirm).performClick()
-
-        assertEquals(ReminderRepeats(count = 1, intervalMinutes = 20), confirmed)
-    }
-
-    // Reopened on the old value, the count wheel turned to 4, then the earlier save lands: the
-    // turned wheel keeps 4 and the untouched interval wheel keeps what it showed.
-    @Test
-    fun aWheelTurnedBeforeTheLastSaveLanded_keepsTheNewSelection() {
-        var repeats by mutableStateOf(ReminderRepeats(count = 3, intervalMinutes = 15))
-        var confirmed: ReminderRepeats? = null
-        composeRule.setContent {
-            ReminderRepeatsPickerDialog(repeats = repeats, onDismiss = {}, onConfirm = { confirmed = it })
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("4").performClick()
-        composeRule.waitForIdle()
-
-        repeats = ReminderRepeats(count = 1, intervalMinutes = 30)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(confirm).performClick()
-
-        assertEquals(ReminderRepeats(count = 4, intervalMinutes = 15), confirmed)
-    }
-
-    // After a process death Settings composes the default repeats first, then the stored ones;
-    // the wheels still come back as they were on screen.
-    @Test
-    fun aTurnedWheel_survivesRestoration_whenTheDefaultComposesFirst() {
+    fun aTurnedWheel_survivesRestoration_andTheDefaultIsNotWritten() {
         val stored = ReminderRepeats(count = 2, intervalMinutes = 30)
-        var confirmed: ReminderRepeats? = null
+        val saved = mutableListOf<ReminderRepeats>()
         var defaultsComposed = 0
         val restorationTester = StateRestorationTester(composeRule)
         restorationTester.setContent {
             var loaded by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { loaded = true }
             if (!loaded) defaultsComposed++
-            ReminderRepeatsPickerDialog(
+            ReminderRepeatsWheels(
+                countWhenOff = 3,
                 repeats = if (loaded) stored else ReminderRepeats(),
-                onDismiss = {},
-                onConfirm = { confirmed = it },
+                onRepeatsChange = { saved += it },
             )
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("3").performClick() // a tap on the next row turns the wheel to it
+        countWheel.tapRowBelow()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(confirm).performClick()
-        assertEquals(ReminderRepeats(count = 3, intervalMinutes = 30), confirmed)
+        assertEquals(listOf(ReminderRepeats(count = 3, intervalMinutes = 30)), saved)
         val before = defaultsComposed
 
         restorationTester.emulateSavedInstanceStateRestore()
         composeRule.waitForIdle()
-        confirmed = null
-        composeRule.onNodeWithText(confirm).performClick()
 
         assertTrue("the default composed first after the restore", defaultsComposed > before)
-        assertEquals(ReminderRepeats(count = 3, intervalMinutes = 30), confirmed)
+        assertEquals("3", countWheel.state())
+        assertEquals(intervalLabel(30), intervalWheel.state())
+        assertTrue("nothing but the turn was written", saved.all { it == ReminderRepeats(count = 3, intervalMinutes = 30) })
     }
 
-    // The same restore with no wheel turned: the wheels end on the stored value, not the default.
+    // Dragged past its last item, the wheel stretches; the page around it stays where it was.
     @Test
-    fun untouchedWheels_afterRestoration_endOnTheStoredValue() {
-        val stored = ReminderRepeats(count = 2, intervalMinutes = 30)
-        var confirmed: ReminderRepeats? = null
-        val restorationTester = StateRestorationTester(composeRule)
-        restorationTester.setContent {
-            var loaded by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) { loaded = true }
-            ReminderRepeatsPickerDialog(
-                repeats = if (loaded) stored else ReminderRepeats(),
-                onDismiss = {},
-                onConfirm = { confirmed = it },
-            )
-        }
-        composeRule.waitForIdle()
-
-        restorationTester.emulateSavedInstanceStateRestore()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(confirm).performClick()
-
-        assertEquals(stored, confirmed)
-    }
-
-    // Only the interval wheel turned: it still counts as touched, so the late save moves nothing.
-    @Test
-    fun anIntervalWheelTurnedBeforeTheLastSaveLanded_keepsTheNewSelection() {
-        var repeats by mutableStateOf(ReminderRepeats(count = 3, intervalMinutes = 15))
-        var confirmed: ReminderRepeats? = null
+    fun aDragPastTheEnd_leavesThePageBehindStill() {
+        val page = ScrollState(0)
         composeRule.setContent {
-            ReminderRepeatsPickerDialog(repeats = repeats, onDismiss = {}, onConfirm = { confirmed = it })
+            Column(Modifier.height(300.dp).verticalScroll(page)) {
+                ReminderRepeatsWheels(
+                    countWhenOff = 3,
+                    repeats = ReminderRepeats(count = 4, intervalMinutes = 15),
+                    onRepeatsChange = {},
+                )
+                Spacer(Modifier.height(1000.dp))
+            }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(intervalLabel(20)).performClick()
-        composeRule.waitForIdle()
-
-        repeats = ReminderRepeats(count = 1, intervalMinutes = 30)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(confirm).performClick()
-
-        assertEquals(ReminderRepeats(count = 3, intervalMinutes = 20), confirmed)
-    }
-
-    // Control for the next test: a drag of 1.3 rows and a release turns the wheel from 3 to 4.
-    @Test
-    fun aDragPastARow_turnsTheWheel() {
-        var confirmed: ReminderRepeats? = null
-        composeRule.setContent {
-            ReminderRepeatsPickerDialog(
-                repeats = ReminderRepeats(count = 3, intervalMinutes = 15),
-                onDismiss = {},
-                onConfirm = { confirmed = it },
-            )
-        }
-        composeRule.waitForIdle()
-        val row = rowHeightPx()
-        composeRule.onNodeWithText("3").performTouchInput {
+        val row = rowPx()
+        countWheel.performTouchInput {
             down(center)
-            repeat(10) { moveBy(Offset(0f, -row * 1.3f / 10)) }
+            repeat(10) { moveBy(Offset(0f, -row * 2f / 10)) }
             up()
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(confirm).performClick()
 
-        assertEquals(ReminderRepeats(count = 4, intervalMinutes = 15), confirmed)
+        assertEquals(0, page.value)
     }
 
-    // The late save lands while the finger is still down: the drag is kept.
+    // A top app bar colors itself by how far its content reports scrolling: a turned wheel reports
+    // nothing, by drag or by fling.
     @Test
-    fun aLateSaveLandingMidDrag_keepsTheDrag() {
-        var repeats by mutableStateOf(ReminderRepeats(count = 3, intervalMinutes = 15))
-        var confirmed: ReminderRepeats? = null
+    fun turningAWheel_reportsNoScrollToTheScreenAbove() {
+        var reported = 0f
+        val above = object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                reported += abs(consumed.y) + abs(available.y)
+                return Offset.Zero
+            }
+        }
+        val saved = mutableListOf<ReminderRepeats>()
         composeRule.setContent {
-            ReminderRepeatsPickerDialog(repeats = repeats, onDismiss = {}, onConfirm = { confirmed = it })
+            Box(Modifier.nestedScroll(above)) {
+                ReminderRepeatsWheels(countWhenOff = 3, repeats = ReminderRepeats(count = 3, intervalMinutes = 15), onRepeatsChange = { saved += it })
+            }
         }
         composeRule.waitForIdle()
-        val row = rowHeightPx()
-        composeRule.onNodeWithText("3").performTouchInput {
-            down(center)
-            repeat(10) { moveBy(Offset(0f, -row * 1.3f / 10)) }
-        }
+        val row = rowPx()
+        countWheel.performTouchInput { swipeUp(startY = centerY, endY = centerY - row * 1.3f, durationMillis = 100) }
         composeRule.waitForIdle()
 
-        repeats = ReminderRepeats(count = 1, intervalMinutes = 30)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("3").performTouchInput { up() }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(confirm).performClick()
-
-        assertEquals(ReminderRepeats(count = 4, intervalMinutes = 15), confirmed)
+        assertEquals(0f, reported)
+        assertTrue("the wheel turned", saved.isNotEmpty())
     }
 
-    // A wheel turned before the late save, then a process death in which the default composes
-    // first: the turn survives (the seed is saved with the wheels).
-    @Test
-    fun aWheelTurnedBeforeTheLastSaveLanded_thenProcessDeath_keepsTheTurn() {
-        val old = ReminderRepeats(count = 2, intervalMinutes = 20)
-        val saved = ReminderRepeats(count = 1, intervalMinutes = 30)
-        var late by mutableStateOf(false)
-        var confirmed: ReminderRepeats? = null
-        val restorationTester = StateRestorationTester(composeRule)
-        restorationTester.setContent {
-            var loaded by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) { loaded = true }
-            ReminderRepeatsPickerDialog(
-                repeats = if (!loaded) ReminderRepeats() else if (late) saved else old,
-                onDismiss = {},
-                onConfirm = { confirmed = it },
-            )
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("3").performClick()
-        composeRule.waitForIdle()
-        late = true
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(confirm).performClick()
-        assertEquals(ReminderRepeats(count = 3, intervalMinutes = 20), confirmed)
+    private fun wheel(label: Int): SemanticsNodeInteraction =
+        composeRule.onNodeWithContentDescription(RuntimeEnvironment.getApplication().getString(label))
 
-        restorationTester.emulateSavedInstanceStateRestore()
-        composeRule.waitForIdle()
-        confirmed = null
-        composeRule.onNodeWithText(confirm).performClick()
+    private fun SemanticsNodeInteraction.state(): String? =
+        fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
 
-        assertEquals(ReminderRepeats(count = 3, intervalMinutes = 20), confirmed)
+    private fun SemanticsNodeInteraction.tapRowBelow() = performTouchInput {
+        click(center + Offset(0f, rowPx()))
     }
+
+    private fun rowPx(): Float = with(composeRule.density) { ScrollFieldDefaults.ItemHeight.toPx() }
 
     private fun intervalLabel(minutes: Int): String = RuntimeEnvironment.getApplication()
         .getString(R.string.settings_reminder_repeats_interval_value, minutes)
-
-    private fun rowHeightPx(): Float {
-        val three = composeRule.onNodeWithText("3").getUnclippedBoundsInRoot()
-        val four = composeRule.onNodeWithText("4").getUnclippedBoundsInRoot()
-        return with(composeRule.density) { (four.top - three.top).toPx() }
-    }
 }

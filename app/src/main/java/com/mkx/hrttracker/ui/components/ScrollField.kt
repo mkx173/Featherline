@@ -24,13 +24,14 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -60,6 +61,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
@@ -70,21 +75,18 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.node.DelegatableNode
-import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -92,6 +94,7 @@ import androidx.compose.ui.util.lerp
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -106,6 +109,9 @@ private const val WrappingFlingItems = 1_000
 
 /** How hard the content resists a pull past a wheel's ends; iOS's rubber-band constant. */
 private const val RubberBand = 0.55f
+
+/** selection-transition: the color change as an item reaches the center. */
+private val SelectionTransition = spring<Color>(dampingRatio = 0.9f, stiffness = 1400f)
 
 /**
  * A wheel's position. A wheel that wraps sits on a long run of pages and shows page % itemCount;
@@ -182,13 +188,28 @@ fun rememberScrollFieldState(
     return remember(pagerState, itemCount, wraps) { ScrollFieldState(pagerState, itemCount, wraps) }
 }
 
-/** Material 3 1.5.0's ScrollField tokens. */
+/** The M3 scroll field tokens, md.comp.scroll-field.* (m3.material.io, scroll fields › specs). */
 object ScrollFieldDefaults {
-    /** The selected item with the ones above and below partly showing. */
-    val FieldHeight: Dp = 120.dp
+    /** container.height */
+    val ContainerHeight: Dp = 200.dp
 
-    /** An item's slot, and the distance between item centers. */
+    /** container.min-height; M3's time picker sets its fields to it. */
+    val ContainerMinHeight: Dp = 120.dp
+
+    /** container.2-digits-min-width; 3 digits are 120 dp, 4 digits 186 dp. */
+    val ContainerMinWidth2Digits: Dp = 100.dp
+    val ContainerMinWidth3Digits: Dp = 120.dp
+    val ContainerMinWidth4Digits: Dp = 186.dp
+
+    /**
+     * An item's slot, and the distance between item centers: the unselected item's 52 sp line,
+     * which with the selected item's larger text leaves about items.gap (16 dp) between them.
+     */
     val ItemHeight: Dp = 52.dp
+
+    /** focus-indicator: thickness, and outline offset outside the container. */
+    val FocusIndicatorThickness: Dp = 3.dp
+    val FocusIndicatorOffset: Dp = 2.dp
 }
 
 /**
@@ -207,7 +228,8 @@ fun ScrollField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     itemHeight: Dp = ScrollFieldDefaults.ItemHeight,
-    // A step above a dialog's surfaceContainerHigh, where the wheels sit.
+    // One step above what the field sits on, rather than M3's surfaceContainerLowest: here a
+    // dialog's surfaceContainerHigh. Elsewhere, pass the step above that surface.
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     item: @Composable (option: Int) -> Unit,
 ) {
@@ -224,7 +246,7 @@ fun ScrollField(
     val neighborScale = MaterialTheme.typography.let {
         it.displayMedium.fontSize.value / it.displayLargeEmphasized.fontSize.value
     }
-    val overscroll = if (state.wraps) null else rememberRubberBandOverscroll(spring)
+    val rubberBand = rememberRubberBand(pagerState, spring)
 
     // A tick as each item reaches the center under a drag or the fling after it, as the
     // ruler in ActualAmountCard does; a move made by code stays quiet.
@@ -240,6 +262,7 @@ fun ScrollField(
 
     BoxWithConstraints(
         modifier = modifier
+            .focusIndicator(interactionSource, shape)
             .clip(shape)
             .background(containerColor, shape)
             .indication(interactionSource, ripple())
@@ -255,6 +278,8 @@ fun ScrollField(
                 true
             }
             .focusable(enabled = enabled, interactionSource = interactionSource)
+            // Its own stop for TalkBack, even in a card that merges what it holds.
+            .semantics(mergeDescendants = true) {}
             .clearAndSetSemantics {
                 contentDescription?.let { this.contentDescription = it }
                 stateDescription = optionDescription(state.targetOption)
@@ -278,9 +303,13 @@ fun ScrollField(
         // Padding of half the leftover height on each side puts any page, the first and last
         // included, in the middle when it snaps.
         val padding = ((maxHeight - itemHeight) / 2).coerceAtLeast(0.dp)
+        rubberBand.height = constraints.maxHeight.toFloat()
         VerticalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(rubberBand)
+                .graphicsLayer { translationY = rubberBand.shown },
             contentPadding = PaddingValues(vertical = padding),
             pageSize = PageSize.Fixed(itemHeight),
             beyondViewportPageCount = 1,
@@ -293,7 +322,8 @@ fun ScrollField(
                 ),
                 snapAnimationSpec = spring,
             ),
-            overscrollEffect = overscroll,
+            // The rubber band above stands in for it, and keeps the page behind still.
+            overscrollEffect = null,
             userScrollEnabled = enabled,
             horizontalAlignment = Alignment.CenterHorizontally,
             snapPosition = SnapPosition.Center,
@@ -321,7 +351,7 @@ fun ScrollField(
                 // M3's colors: onSurface when selected, outline otherwise, eased between.
                 val color by animateColorAsState(
                     targetValue = if (pagerState.currentPage == page) selectedColor else unselectedColor,
-                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    animationSpec = SelectionTransition,
                 )
                 CompositionLocalProvider(LocalContentColor provides color) {
                     item(page % state.itemCount)
@@ -332,22 +362,28 @@ fun ScrollField(
 }
 
 @Composable
-private fun rememberRubberBandOverscroll(springBack: AnimationSpec<Float>): RubberBandOverscroll =
-    remember { RubberBandOverscroll() }.also { it.springBack = springBack }
+private fun rememberRubberBand(pagerState: PagerState, springBack: AnimationSpec<Float>): WheelRubberBand {
+    val scope = rememberCoroutineScope()
+    return remember(scope, pagerState) { WheelRubberBand(scope, pagerState) }.also { it.springBack = springBack }
+}
 
 /**
- * Past a wheel's end the content follows the finger less the further it goes, and on release it
- * springs back. The spring runs in the node's scope, not the fling's, so a tap that cancels the
- * fling does not leave the content stretched.
+ * Keeps a wheel's drags and flings to itself. It takes each one before the pager does and moves
+ * the pager itself, so nothing reaches the screen above as scrolled: the page behind stays still
+ * and a top app bar that colors itself by how far its content scrolled doesn't change. Past an
+ * end the drag becomes a stretch: the content follows the finger less the further it goes, and
+ * springs back on release. The spring runs in the wheel's scope, not the fling's, so a tap that
+ * cancels the fling does not leave the content stretched.
  */
-private class RubberBandOverscroll : OverscrollEffect {
+private class WheelRubberBand(
+    private val scope: CoroutineScope,
+    private val pagerState: PagerState,
+) : NestedScrollConnection {
     var springBack: AnimationSpec<Float> = spring()
-    private var shown by mutableFloatStateOf(0f)
-    private var height = 0f
+    var height = 0f
+    var shown by mutableFloatStateOf(0f)
+        private set
     private var springJob: Job? = null
-
-    override val isInProgress: Boolean
-        get() = shown != 0f
 
     /** Finger travel past the end to the distance the content is drawn, and back. */
     private fun band(pull: Float): Float =
@@ -356,47 +392,61 @@ private class RubberBandOverscroll : OverscrollEffect {
     private fun unband(drawn: Float): Float =
         if (height <= 0f) 0f else drawn * height / (RubberBand * (height - abs(drawn)))
 
-    override fun applyToScroll(
-        delta: Offset,
-        source: NestedScrollSource,
-        performScroll: (Offset) -> Offset,
-    ): Offset {
-        if (source != NestedScrollSource.UserInput) return performScroll(delta)
-        springJob?.cancel()
-        var rest = delta.y
-        var pull = unband(shown)
-        // A drag back toward the content undoes the stretch before it scrolls anything.
-        if (pull != 0f && sign(rest) != sign(pull)) {
-            val undo = if (abs(rest) >= abs(pull)) -pull else rest
-            pull += undo
-            rest -= undo
-        }
-        val scrolled = if (rest != 0f) performScroll(Offset(0f, rest)).y else 0f
-        shown = band(pull + rest - scrolled)
-        return delta
-    }
-
-    override suspend fun applyToFling(velocity: Velocity, performFling: suspend (Velocity) -> Velocity) {
-        if (shown == 0f) {
-            performFling(velocity)
-            return
-        }
-        // Stretched means the content already rests on its first or last item: nothing to fling.
-        springJob = drawNode.coroutineScope.launch {
-            animate(shown, 0f, animationSpec = springBack) { value, _ -> shown = value }
-        }
-    }
-
-    private val drawNode = object : Modifier.Node(), LayoutModifierNode {
-        override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-            val placeable = measurable.measure(constraints)
-            height = placeable.height.toFloat()
-            return layout(placeable.width, placeable.height) {
-                placeable.placeWithLayer(0, 0) { translationY = shown }
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        val byFinger = source == NestedScrollSource.UserInput
+        var rest = available.y
+        if (byFinger) {
+            springJob?.cancel()
+            // Back toward the content, the drag undoes the stretch before the wheel scrolls.
+            val pull = unband(shown)
+            if (pull != 0f && sign(rest) != sign(pull)) {
+                val undo = if (abs(rest) >= abs(pull)) -pull else rest
+                shown = band(pull + undo)
+                rest -= undo
             }
         }
+        // Deltas here run with the finger, down positive; the pager's scroll runs the other way.
+        if (rest != 0f && shown == 0f) rest += pagerState.dispatchRawDelta(-rest)
+        // What the wheel couldn't take, at an end, a finger turns into stretch; a fling drops.
+        if (byFinger && rest != 0f) shown = band(unband(shown) + rest)
+        return available
     }
 
-    override val node: DelegatableNode
-        get() = drawNode
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        available
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        if (shown == 0f) return Velocity.Zero
+        springJob = scope.launch {
+            animate(shown, 0f, animationSpec = springBack) { value, _ -> shown = value }
+        }
+        // Stretched means the wheel rests on its end: nothing to fling.
+        return available
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = available
+}
+
+/**
+ * focus-indicator: a secondary outline, 3 dp thick and 2 dp outside the container, while the field
+ * has keyboard focus. Drawn before the clip, so it isn't cut off.
+ */
+@Composable
+private fun Modifier.focusIndicator(interactionSource: MutableInteractionSource, shape: CornerBasedShape): Modifier {
+    val focused by interactionSource.collectIsFocusedAsState()
+    val color = MaterialTheme.colorScheme.secondary
+    return drawWithContent {
+        drawContent()
+        if (!focused) return@drawWithContent
+        val thickness = ScrollFieldDefaults.FocusIndicatorThickness.toPx()
+        val inset = ScrollFieldDefaults.FocusIndicatorOffset.toPx() + thickness / 2
+        val radius = shape.topStart.toPx(size, this) + inset
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(-inset, -inset),
+            size = Size(size.width + inset * 2, size.height + inset * 2),
+            cornerRadius = CornerRadius(radius),
+            style = Stroke(width = thickness),
+        )
+    }
 }

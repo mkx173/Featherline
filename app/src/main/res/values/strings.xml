@@ -655,7 +655,7 @@
     <string name="settings_reminder_repeats_value">%1$d × %2$d min</string>
     <string name="settings_reminder_repeats_off">Off</string>
     <string name="settings_reminder_repeats_count">Repeats</string>
-    <string name="settings_reminder_repeats_interval">Every</string>
+    <string name="settings_reminder_repeats_interval">Interval (min)</string>
     <string name="settings_reminder_repeats_interval_value">%1$d min</string>
     <string name="settings_reminders_permission_off_summary">Notifications are off for this app.</string>
     <string name="settings_reminders_notifications_unavailable">Enable app notifications in system settings.</string>

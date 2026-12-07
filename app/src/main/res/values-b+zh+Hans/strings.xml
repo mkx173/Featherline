@@ -629,7 +629,7 @@
     <string name="settings_reminder_repeats_value">%1$d 次 × %2$d 分钟</string>
     <string name="settings_reminder_repeats_off">关闭</string>
     <string name="settings_reminder_repeats_count">重复次数</string>
-    <string name="settings_reminder_repeats_interval">间隔</string>
+    <string name="settings_reminder_repeats_interval">间隔（分钟）</string>
     <string name="settings_reminder_repeats_interval_value">%1$d 分钟</string>
     <string name="settings_reminders_permission_off_summary">此应用的通知已关闭</string>
     <string name="settings_reminders_notifications_unavailable">请在系统设置中开启应用通知</string>

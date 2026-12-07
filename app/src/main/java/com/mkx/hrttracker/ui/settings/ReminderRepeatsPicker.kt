@@ -4,27 +4,33 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.settings.ReminderRepeats
-import com.mkx.hrttracker.ui.components.HazeAlertDialog
-import com.mkx.hrttracker.ui.components.PickerWheel
-import com.swmansion.kmpwheelpicker.rememberWheelPickerState
+import com.mkx.hrttracker.ui.components.ScrollField
+import com.mkx.hrttracker.ui.components.ScrollFieldDefaults
+import com.mkx.hrttracker.ui.components.ScrollFieldState
+import com.mkx.hrttracker.ui.components.rememberScrollFieldState
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 
 /** The Repeat reminders row's value: "Off", or "3 × 15 min". */
 @Composable
@@ -35,103 +41,129 @@ internal fun reminderRepeatsLabel(repeats: ReminderRepeats): String =
         stringResource(R.string.settings_reminder_repeats_value, repeats.count, repeats.intervalMinutes)
     }
 
-/** Two wheels, in the month picker's design: how many repeats, and how far apart. */
+/** The count wheel's options: the switch beside the row is Off, so the wheel has no 0. */
+private val RepeatCounts = ReminderRepeats.COUNTS.filter { it > 0 }
+
+/**
+ * The Repeat reminders row's wheels, shown under it while it's open: how many repeats, and how
+ * far apart, each labeled under its wheel. Nothing to confirm: once both wheels rest after a turn,
+ * the setting takes what they show, which turns repeats on if they were off. While off, the count
+ * wheel shows [countWhenOff], the count the switch turns them back on with.
+ */
 @Composable
-internal fun ReminderRepeatsPickerDialog(
+internal fun ReminderRepeatsWheels(
     repeats: ReminderRepeats,
-    onDismiss: () -> Unit,
-    onConfirm: (ReminderRepeats) -> Unit,
+    countWhenOff: Int,
+    onRepeatsChange: (ReminderRepeats) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val counts = ReminderRepeats.COUNTS
     val intervals = ReminderRepeats.INTERVALS_MINUTES
-    // Keyed on a saved seed that follows repeats only while both wheels still show it: a save
-    // confirmed a moment ago can land after the picker reopened, and untouched wheels move to it,
-    // while a turned wheel keeps the user's choice. The seed is saveable, so after a process death
-    // turned wheels come back as they were and untouched ones follow the default, then the stored
-    // repeats once it loads.
-    // ponytail: "untouched" means "rests on the seed", so a wheel turned away and back follows a
-    // late save again; track touches on the wheel if that matters.
-    var seedCount by rememberSaveable { mutableIntStateOf(repeats.count) }
-    var seedInterval by rememberSaveable { mutableIntStateOf(repeats.intervalMinutes) }
-    val seedCountIndex = counts.indexOf(seedCount).coerceAtLeast(0)
-    val seedIntervalIndex = intervals.indexOf(seedInterval).coerceAtLeast(0)
-    val (countState, intervalState) = key(seedCount, seedInterval) {
-        rememberWheelPickerState(itemCount = counts.size, initialIndex = seedCountIndex) to
-            rememberWheelPickerState(itemCount = intervals.size, initialIndex = seedIntervalIndex)
+    val shown = { stored: ReminderRepeats, offCount: Int ->
+        if (stored.count == 0) stored.copy(count = offCount) else stored
     }
-    // A drag moves only value and a tap sets index first, so both are checked: a wheel counts as
-    // touched from the first pixel. Derived, so a drag doesn't recompose the dialog per frame.
-    val untouched by remember(countState, intervalState, seedCountIndex, seedIntervalIndex) {
-        derivedStateOf {
-            countState.index == seedCountIndex && countState.value == seedCountIndex.toFloat() &&
-                intervalState.index == seedIntervalIndex && intervalState.value == seedIntervalIndex.toFloat()
-        }
-    }
-    if (untouched && (seedCount != repeats.count || seedInterval != repeats.intervalMinutes)) {
-        SideEffect {
-            seedCount = repeats.count
-            seedInterval = repeats.intervalMinutes
-        }
-    }
-    val off = stringResource(R.string.settings_reminder_repeats_off)
-    val countLabels = counts.map { count -> if (count == 0) off else count.toString() }
-    val intervalLabels = intervals.map { minutes ->
+    val seed = shown(repeats, countWhenOff)
+    val countState = rememberScrollFieldState(
+        itemCount = RepeatCounts.size,
+        initialOption = RepeatCounts.indexOf(seed.count).coerceAtLeast(0),
+    )
+    val intervalState = rememberScrollFieldState(
+        itemCount = intervals.size,
+        initialOption = intervals.indexOf(seed.intervalMinutes).coerceAtLeast(0),
+    )
+    val countLabels = RepeatCounts.map(Int::toString)
+    // The unit is in the wheel's label; TalkBack still reads it with each value.
+    val intervalLabels = intervals.map(Int::toString)
+    val intervalDescriptions = intervals.map { minutes ->
         stringResource(R.string.settings_reminder_repeats_interval_value, minutes)
     }
 
-    HazeAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(R.string.settings_reminder_repeats)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    listOf(R.string.settings_reminder_repeats_count, R.string.settings_reminder_repeats_interval)
-                        .forEach { label ->
-                            Text(
-                                text = stringResource(label),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PickerWheel(options = countLabels, state = countState, modifier = Modifier.weight(1f))
-                    // With repeats off there is nothing to space apart.
-                    PickerWheel(
-                        options = intervalLabels,
-                        state = intervalState,
-                        modifier = Modifier.weight(1f),
-                        enabled = counts[countState.index] != 0,
-                    )
+    // Until the wheels save something, they show the stored repeats, which can arrive after the
+    // first frame (Settings composes the default first). After that they're the user's; saved, so
+    // a process death doesn't hand them back.
+    var hasSaved by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(repeats, countWhenOff) {
+        if (hasSaved || countState.isScrollInProgress || intervalState.isScrollInProgress) return@LaunchedEffect
+        val follow = shown(repeats, countWhenOff)
+        countState.scrollToOption(RepeatCounts.indexOf(follow.count).coerceAtLeast(0))
+        intervalState.scrollToOption(intervals.indexOf(follow.intervalMinutes).coerceAtLeast(0))
+    }
+    val currentRepeats by rememberUpdatedState(repeats)
+    val currentCountWhenOff by rememberUpdatedState(countWhenOff)
+    val currentOnRepeatsChange by rememberUpdatedState(onRepeatsChange)
+    LaunchedEffect(countState, intervalState) {
+        snapshotFlow {
+            if (countState.isScrollInProgress || intervalState.isScrollInProgress) {
+                null
+            } else {
+                ReminderRepeats(
+                    count = RepeatCounts[countState.selectedOption],
+                    intervalMinutes = intervals[intervalState.selectedOption],
+                )
+            }
+        }
+            .filterNotNull()
+            .distinctUntilChanged()
+            // Against what the wheels show for the stored value, so opening them while off
+            // doesn't turn repeats on.
+            .collect { picked ->
+                if (picked != shown(currentRepeats, currentCountWhenOff)) {
+                    hasSaved = true
+                    currentOnRepeatsChange(picked)
                 }
             }
+    }
+
+    Row(
+        modifier = modifier.pointerInput(Unit) {
+            // A touch here is the wheels': consumed after they have seen it, so a card around
+            // them that is a button doesn't press.
+            awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() }
         },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onConfirm(
-                        ReminderRepeats(
-                            count = counts[countState.index],
-                            intervalMinutes = intervals[intervalState.index],
-                        )
-                    )
-                }
-            ) {
-                Text(text = stringResource(R.string.confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.cancel))
-            }
-        },
-    )
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        LabeledWheel(
+            state = countState,
+            labels = countLabels,
+            label = stringResource(R.string.settings_reminder_repeats_count),
+            modifier = Modifier.weight(1f),
+        )
+        LabeledWheel(
+            state = intervalState,
+            labels = intervalLabels,
+            descriptions = intervalDescriptions,
+            label = stringResource(R.string.settings_reminder_repeats_interval),
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
+
+@Composable
+private fun LabeledWheel(
+    state: ScrollFieldState,
+    labels: List<String>,
+    label: String,
+    modifier: Modifier = Modifier,
+    descriptions: List<String> = labels,
+) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        ScrollField(
+            state = state,
+            contentDescription = label,
+            optionDescription = descriptions::get,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(ScrollFieldDefaults.ContainerMinHeight),
+            // One step above the Settings segment it sits in, surfaceContainerLow.
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ) { option ->
+            Text(text = labels[option], style = MaterialTheme.typography.displayLargeEmphasized)
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+}
+

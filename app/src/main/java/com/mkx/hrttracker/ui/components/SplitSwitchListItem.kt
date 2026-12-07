@@ -33,7 +33,8 @@ import androidx.compose.ui.unit.dp
 /**
  * A segmented row split in two: the text side opens something ([onClick]), the switch side only
  * toggles. A hairline divides them. Blocked by another action, the caller drops the taps and the
- * row keeps its look; [enabled] false is for a row that can't be used at all.
+ * row keeps its look; [enabled] false is for a row that can't be used at all. [belowContent] goes
+ * under both, inside the card, at the row's side insets: for a row that opens in place.
  */
 @Composable
 fun SplitSwitchListItem(
@@ -47,6 +48,7 @@ fun SplitSwitchListItem(
     enabled: Boolean = true,
     supportingText: String? = null,
     leadingContent: (@Composable () -> Unit)? = null,
+    belowContent: (@Composable () -> Unit)? = null,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val padding = ListItemDefaults.ContentPadding
@@ -60,6 +62,7 @@ fun SplitSwitchListItem(
         modifier = modifier,
         contentPadding = PaddingValues(0.dp),
     ) {
+        Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -104,6 +107,10 @@ fun SplitSwitchListItem(
                 // The side's toggleable holds the click and the semantics; the switch only draws.
                 Switch(checked = checked, onCheckedChange = null, enabled = enabled)
             }
+        }
+        belowContent?.let { below ->
+            Box(modifier = Modifier.padding(start = start, end = end)) { below() }
+        }
         }
     }
 }
