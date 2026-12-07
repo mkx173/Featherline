@@ -30,8 +30,9 @@ import com.mkx.hrttracker.ui.components.SplitSwitchListItem
 import com.swmansion.kmpwheelpicker.rememberWheelPickerState
 
 /**
- * A patch's wear time: a split row. The switch turns removal at the wear time on or off; the text
- * side opens day and hour wheels, and a time picked there turns it on. Off is until removed.
+ * A patch's wear time: a split row, Remove automatically. The switch turns removal at the wear
+ * time on or off; the text side opens day and hour wheels, and a time picked there turns it on.
+ * Off is until removed.
  */
 @Composable
 internal fun PatchWearCard(
@@ -43,11 +44,11 @@ internal fun PatchWearCard(
     var isPickerOpen by rememberSaveable { mutableStateOf(false) }
     SplitSwitchListItem(
         modifier = modifier,
-        title = stringResource(R.string.patch_wear_time),
+        title = stringResource(R.string.patch_wear_remove_automatically),
         supportingText = if (draft.isOn) {
-            patchWearDurationText(draft.pickedHours)
+            stringResource(R.string.patch_wear_remove_after, patchWearDurationText(draft.pickedHours))
         } else {
-            stringResource(R.string.patch_wear_until_removed)
+            stringResource(R.string.patch_wear_until_manually_removed)
         },
         leadingContent = {
             Icon(
@@ -97,8 +98,10 @@ private fun PatchWearPickerDialog(
     val (seedDays, seedHours) = patchWearPickerDaysAndHours(hours)
     val daysState = rememberWheelPickerState(itemCount = maxDays + 1, initialIndex = seedDays)
     val hoursState = rememberWheelPickerState(itemCount = 24, initialIndex = seedHours)
-    // At ten days the hours wheel has nothing left to add; it counts as 0.
+    // At ten days the hours wheel has nothing left to add: it holds only 0. The hour
+    // picked before stays in hoursState and comes back when the days go below ten.
     val atMax = daysState.index == maxDays
+    val zeroHourState = rememberWheelPickerState(itemCount = 1, initialIndex = 0)
     val total = daysState.index * 24 + if (atMax) 0 else hoursState.index
 
     HazeAlertDialog(
@@ -129,12 +132,19 @@ private fun PatchWearPickerDialog(
                         state = daysState,
                         modifier = Modifier.weight(1f),
                     )
-                    PickerWheel(
-                        options = (0..23).map(Int::toString),
-                        state = hoursState,
-                        modifier = Modifier.weight(1f),
-                        enabled = !atMax,
-                    )
+                    if (atMax) {
+                        PickerWheel(
+                            options = listOf("0"),
+                            state = zeroHourState,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        PickerWheel(
+                            options = (0..23).map(Int::toString),
+                            state = hoursState,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         },
