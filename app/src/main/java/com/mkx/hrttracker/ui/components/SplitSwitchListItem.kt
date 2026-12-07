@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -21,6 +22,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -94,10 +96,20 @@ fun SplitSwitchListItem(
                 }
             }
             VerticalDivider(modifier = Modifier.height(32.dp))
+            // A tap anywhere on this side presses the switch itself: its thumb shows the press,
+            // not a ripple over the side's background.
+            val switchInteractions = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+                    .toggleable(
+                        value = checked,
+                        interactionSource = switchInteractions,
+                        indication = null,
+                        enabled = enabled,
+                        role = Role.Switch,
+                        onValueChange = onCheckedChange,
+                    )
                     // Read out on its own, the switch needs the row's name.
                     .semantics { contentDescription = title }
                     // The row's end inset on both sides, so the switch sits centred in its half.
@@ -105,7 +117,12 @@ fun SplitSwitchListItem(
                 contentAlignment = Alignment.Center,
             ) {
                 // The side's toggleable holds the click and the semantics; the switch only draws.
-                Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+                Switch(
+                    checked = checked,
+                    onCheckedChange = null,
+                    enabled = enabled,
+                    interactionSource = switchInteractions,
+                )
             }
         }
         belowContent?.let { below ->

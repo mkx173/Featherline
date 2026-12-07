@@ -78,42 +78,20 @@ fun segmentedListItemShape(
     index: Int,
     count: Int,
     cornerShape: CornerBasedShape = MaterialTheme.shapes.large,
+    fullyRounded: Boolean = false,
 ): Shape {
     val defaultShape = ListItemDefaults.shapes().shape
     if (defaultShape !is CornerBasedShape) return defaultShape
-    return animatedSegmentedCornerShape(index, count, cornerShape, defaultShape)
+    return animatedSegmentedCornerShape(index, count, cornerShape, defaultShape, fullyRounded)
 }
 
+/**
+ * The interaction shapes SegmentedListItem morphs between: M3's own, which never change. The
+ * segment corners are a clip around the item ([segmentedListItemShape]) instead of its base
+ * shape: SegmentedListItem keys its shape animation and its ripple on these shapes, so animating
+ * corners through them dropped the ripple of a row whose tap shows or hides a sibling.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun segmentedListItemShapes(
-    index: Int,
-    count: Int,
-    cornerShape: CornerBasedShape = MaterialTheme.shapes.large,
-    pressedShape: Shape? = null,
-    fullyRounded: Boolean = false,
-): ListItemShapes {
-    val defaultShapes = if (pressedShape != null) {
-        ListItemDefaults.shapes(pressedShape = pressedShape)
-    } else {
-        ListItemDefaults.shapes()
-    }
-
-    val defaultBaseShape = defaultShapes.shape
-    if (defaultBaseShape !is CornerBasedShape) return defaultShapes
-
-    // The base shape carries the segmented (and now animated) corners; the other
-    // interaction shapes stay at their defaults so SegmentedListItem keeps its own
-    // pressed/hovered/focused morph. While the corners are settled the returned
-    // ListItemShapes is value-equal across recompositions, so that interaction morph
-    // is preserved; only an index/count change drives the corner animation.
-    return defaultShapes.copy(
-        shape = animatedSegmentedCornerShape(
-            index = index,
-            count = count,
-            cornerShape = cornerShape,
-            middleShape = defaultBaseShape,
-            fullyRounded = fullyRounded,
-        ),
-    )
-}
+fun segmentedListItemShapes(pressedShape: Shape? = null): ListItemShapes =
+    if (pressedShape != null) ListItemDefaults.shapes(pressedShape = pressedShape) else ListItemDefaults.shapes()
