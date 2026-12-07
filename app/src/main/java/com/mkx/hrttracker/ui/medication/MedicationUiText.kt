@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.medication
 
+import androidx.compose.ui.res.pluralStringResource
+import com.mkx.hrttracker.model.medication.patchWearDaysText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -181,6 +183,9 @@ fun medicationEntrySupportingText(
     count: Int,
     extraSupportingText: String? = null,
     doseAmountDelta: Double? = null,
+    // Surfaces for a dose (a record, a plan item) show a patch's wear time; null is "Until removed".
+    showsPatchWear: Boolean = false,
+    patchWearHours: Double? = null,
 ): String {
     val applicationTypeLabel = medicationRouteLabel(medicine, applicationType).takeIf {
         shouldIncludeApplicationTypeInSupportingText(
@@ -196,9 +201,11 @@ fun medicationEntrySupportingText(
             doseAmountDelta = doseAmountDelta,
         )
     }
+    val wearText = if (showsPatchWear) patchWearText(applicationType, patchWearHours) else null
     return listOfNotNull(
         applicationTypeLabel,
         doseText,
+        wearText,
         extraSupportingText?.takeIf(String::isNotBlank),
     ).joinToString(separator = " · ")
 }
@@ -215,4 +222,13 @@ internal fun shouldIncludeApplicationTypeInSupportingText(
     applicationType: MedicationApplicationType,
 ): Boolean {
     return hasMedicine || applicationType == MedicationApplicationType.PATCH_OFF
+}
+
+/** A patch's wear time for a dose line: "Until removed", "2 days", "3.5 days"; null for other routes. */
+@Composable
+fun patchWearText(applicationType: MedicationApplicationType, patchWearHours: Double?): String? {
+    if (applicationType != MedicationApplicationType.PATCH_ON) return null
+    return patchWearHours?.let { hours ->
+        pluralStringResource(R.plurals.patch_wear_days, if (hours == 24.0) 1 else 2, patchWearDaysText(hours))
+    } ?: stringResource(R.string.patch_wear_until_removed)
 }

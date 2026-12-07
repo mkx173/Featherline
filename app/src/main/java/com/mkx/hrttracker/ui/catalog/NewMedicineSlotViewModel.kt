@@ -88,6 +88,12 @@ class NewMedicineSlotViewModel @Inject constructor(
         )
     }
 
+    fun setPatchWearHours(hours: Double?) {
+        _uiState.update { state ->
+            if (state.isLockedForUpdates()) state else state.copy(patchWearHours = hours)
+        }
+    }
+
     fun reset() {
         saveGeneration += 1
         pendingManualLogCreatedMedicineUuid = null
@@ -250,6 +256,8 @@ class NewMedicineSlotViewModel @Inject constructor(
                                     countText = currentState.countText,
                                     preparationType = resolvedPreparationType(currentState),
                                 ),
+                                patchWearHours = currentState.patchWearHours
+                                    .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
                             ),
                         )
                     }
@@ -315,6 +323,7 @@ class NewMedicineSlotViewModel @Inject constructor(
                         ),
                         doseAmountDelta = currentState.doseAmountDelta
                             ?.takeIf { currentState.allowsActualDoseDelta },
+                        patchWearHours = currentState.patchWearHours,
                         appliedDate = currentState.appliedDate,
                         appliedTime = currentState.appliedTime,
                         appliedZoneId = currentState.appliedZoneId,
@@ -475,6 +484,8 @@ data class NewMedicineSlotUiState(
     val appliedZoneId: ZoneId,
     val appliedOffset: ZoneOffset?,
     val doseAmountDelta: Double? = null,
+    // Null = until a removal.
+    val patchWearHours: Double? = null,
     val isSaving: Boolean = false,
     val isSaved: Boolean = false,
     @param:StringRes val errorMessageRes: Int? = null,

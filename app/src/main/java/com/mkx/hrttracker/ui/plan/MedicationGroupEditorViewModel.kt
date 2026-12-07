@@ -649,6 +649,11 @@ class MedicationGroupEditorViewModel @Inject constructor(
         }
     }
 
+    fun updateEditingMedicationPatchWearHours(hours: Double?) {
+        if (_uiState.value.areMedicationsLocked) return
+        updateEditingMedication { medication -> medication.copy(patchWearHours = hours) }
+    }
+
     fun decreaseEditingMedicationCount() {
         updateEditingMedication { medication ->
             medication.copy(
@@ -841,6 +846,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
                     count = slot.count,
                     preparationType = medicine.preparation.type,
                 ),
+                patchWearHours = slot.patchWearHours
+                    .takeIf { slot.applicationType == MedicationApplicationType.PATCH_ON },
             )
             val upsertResult = upsertMedication(
                 medications = state.medications,
@@ -982,7 +989,9 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 applicationType = applicationType,
                 countText = editingMedication.countText,
                 preparationType = preparationType,
-            )
+            ),
+            patchWearHours = editingMedication.patchWearHours
+                .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
         )
 
         _uiState.update {
@@ -1016,6 +1025,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
             applicationType = applicationType,
             doseInstruction = doseInstruction,
             count = count,
+            patchWearHours = patchWearHours.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
         )
     }
 
@@ -2772,6 +2782,7 @@ data class MedicationGroupMedicationItemUiState(
     val applicationType: MedicationApplicationType = medicineDraft.catalogFilterApplicationType,
     val doseInstruction: DoseInstruction = DoseInstruction.Noop,
     val count: Int = 1,
+    val patchWearHours: Double? = null,
 ) {
     val medicineUuid: UUID?
         get() = resolvedMedicine?.uuid ?: medicineDraft.selectedMedicineUuid
@@ -2784,6 +2795,7 @@ data class MedicationGroupMedicationItemUiState(
             medicineDraft = medicineDraft,
             doseInstructionDraft = doseInstructionDraft,
             countText = normalizeMedicationCount(applicationType, count).toString(),
+            patchWearHours = patchWearHours,
         )
     }
 }
@@ -2796,6 +2808,8 @@ data class MedicationGroupMedicationEditorUiState(
     val doseInstructionDraft: DoseInstructionDraftUiState =
         defaultMedicineDraft().toDoseInstructionDraft(),
     val countText: String = "1",
+    // Kept whatever the route; saved only on a PATCH_ON. Null = until a removal.
+    val patchWearHours: Double? = null,
 ) {
     val count: Int
         get() = parseMedicationCountText(countText)
@@ -2848,6 +2862,7 @@ internal fun MedicationGroupMedication.toItemUiState(): MedicationGroupMedicatio
             count = count,
             preparationType = medicine?.preparation?.type,
         ),
+        patchWearHours = patchWearHours,
     )
 }
 

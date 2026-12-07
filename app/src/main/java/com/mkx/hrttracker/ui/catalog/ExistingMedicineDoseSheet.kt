@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.catalog
 
+import com.mkx.hrttracker.ui.medication.PatchWearCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -127,6 +128,7 @@ fun ExistingMedicineDoseSheet(
     }
     var countText by remember(medicine.uuid) { mutableStateOf("1") }
     var doseAmountDelta: Double? by remember(medicine.uuid) { mutableStateOf(null) }
+    var patchWearHours: Double? by remember(medicine.uuid) { mutableStateOf(null) }
     var errorMessageRes: Int? by remember(medicine.uuid) { mutableStateOf(null) }
     val resolvedApplicationType = resolvedApplicationTypeForDose(
         preparationType = medicine.preparation.type,
@@ -237,6 +239,8 @@ fun ExistingMedicineDoseSheet(
                 applicationType = applicationType,
                 doseInstruction = resolvedDose,
                 count = resolvedCount,
+                patchWearHours = patchWearHours
+                    .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
             )
             when (mode) {
                 MedicineSlotDraftMode.GROUP_SLOT -> onConfirm(slotResult)
@@ -250,6 +254,7 @@ fun ExistingMedicineDoseSheet(
                         doseInstruction = resolvedDose,
                         count = resolvedCount,
                         doseAmountDelta = doseAmountDelta.takeIf { allowsActualDoseDelta },
+                        patchWearHours = patchWearHours,
                     )
                 }
             }
@@ -330,6 +335,15 @@ fun ExistingMedicineDoseSheet(
             errorMessageRes = errorMessageRes,
             isSaving = isSaving,
         )
+
+        if (resolvedApplicationType == MedicationApplicationType.PATCH_ON) {
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
+            PatchWearCard(
+                patchWearHours = patchWearHours,
+                isSaving = isSaving,
+                onPatchWearHoursChange = { patchWearHours = it },
+            )
+        }
 
         if (isManualLogMode) {
             if (allowsActualDoseDelta && effectiveActualAmount != null) {

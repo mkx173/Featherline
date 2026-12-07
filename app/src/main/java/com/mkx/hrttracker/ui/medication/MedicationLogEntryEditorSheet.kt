@@ -136,6 +136,9 @@ fun MedicationLogEntryEditorSheet(
     onDoseAmountDeltaChange: (Double?) -> Unit = { },
     onLiveActualAmountChange: (Double) -> Unit = { },
     onScrollingChange: (Boolean) -> Unit = { },
+    showsPatchWear: Boolean = false,
+    patchWearHours: Double? = null,
+    onPatchWearHoursChange: (Double?) -> Unit = { },
     isSaving: Boolean = false,
     destructiveButtonText: String? = null,
     onDestructiveAction: (() -> Unit)? = null,
@@ -240,6 +243,16 @@ fun MedicationLogEntryEditorSheet(
         val showsActualAmountSection = (allowsActualDoseDelta || showActualDoseDeltaReadOnly) &&
                 effectiveActualAmount != null
         if (showsActualAmountSection) {
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
+        }
+
+        if (showsPatchWear) {
+            PatchWearCard(
+                modifier = Modifier.padding(top = 8.dp),
+                patchWearHours = patchWearHours,
+                isSaving = isSaving,
+                onPatchWearHoursChange = onPatchWearHoursChange,
+            )
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
         }
 

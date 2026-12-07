@@ -477,6 +477,8 @@ flattened into the parent's JSON.
   reconstruct from `schedule.weeklyDaysOfWeek`. The group's
   `dayEndsAtFourAm` (added in v8) is the plan's own day ending, true
   for night owl; a backup without it restores the plan at midnight.
+  An item's nullable `patchWearHours` (also v8) is a PATCH_ON item's
+  planned wear time in hours; null keeps each patch on until a removal.
 - `BackupMedicationLogSnapshot` →
   [`MedicationLogEntryEntity`](data-model.md#medicationlogentryentity);
   carries the historical `category` (preserved so logs stay
@@ -494,7 +496,9 @@ flattened into the parent's JSON.
   (`sourceGroupUuid` / `scheduleTimeUuid` / `scheduledForIso`),
   applied time + zone, `count`, and the nullable `doseAmountDelta`
   (the actual-vs-scheduled amount difference; null when taken as
-  planned), plus nullable `importSourceApp` / `importExternalId`
+  planned), the nullable `patchWearHours` (a PATCH_ON record's planned
+  wear time in hours, v8; restore rejects it on any other route or when
+  it is not a positive number), plus nullable `importSourceApp` / `importExternalId`
   provenance for imported external rows. The pre-refactor denormalized
   identity fields (`selectionKind`, `medicationKey`,
   `customMedicationName`, `doseKind`, `doseValueMg`, `customDoseUnit`,
@@ -915,7 +919,9 @@ corrupting imported medicine semantics. The v5 → v6 bump added
 backgrounds are preserved across backup restore. The v7 → v8 bump added
 `BackupMedicationGroupSnapshot.dayEndsAtFourAm`, a plan's own night owl
 day ending; an older app would ignore it and silently move the plan's
-doses before 04:00 to the next day. The validator gates
+doses before 04:00 to the next day. The same unreleased bump carries
+`patchWearHours` on plan items and records, which an older app would drop,
+keeping timed patches on until a removal. The validator gates
 on `snapshotVersion in MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION..CURRENT_BACKUP_SNAPSHOT_VERSION`,
 so bumping `MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION` is how we drop
 support for a version when carrying its reader logic is no longer

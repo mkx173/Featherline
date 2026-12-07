@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.main
 
+import com.mkx.hrttracker.ui.medication.patchWearText
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
@@ -3191,6 +3192,7 @@ private fun MainAntiandrogenMedicationSubCard(
     }
     val summaryText = listOfNotNull(
         doseSummary,
+        card.lastDose?.let { lastDose -> patchWearText(displayedApplicationType, lastDose.patchWearHours) },
     ).joinToString(separator = " · ")
     val supportingText = listOfNotNull(
         routeLabel,
@@ -3709,6 +3711,7 @@ private fun MainTodayDoseRow(
     val supportingText = listOfNotNull(
         routeLabel,
         doseText,
+        patchWearText(medication.applicationType, row.patchWearHours),
     ).joinToString(separator = " · ")
     val entryEditorIds = mainTodayEntryEditorIds(row)
     val hasOnlyOutsideScheduleWindowLog = row.loggedAt == null &&

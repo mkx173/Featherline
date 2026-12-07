@@ -109,16 +109,6 @@ internal fun MedicationEditorContent(
             stockMutationPreviewDoseMagnitude = stockMutationPreviewDoseMagnitude,
             previewPostMutationState = previewPostMutationState,
         )
-
-        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
-        MedicationNumericField(
-            value = "",
-            label = stringResource(R.string.medication_editor_patch_off_hint),
-            leadingIconRes = medicationApplicationOutlinedIconRes(MedicationApplicationType.PATCH_OFF),
-            enabled = false,
-            readOnly = true,
-            onValueChange = {},
-        )
         return
     }
 

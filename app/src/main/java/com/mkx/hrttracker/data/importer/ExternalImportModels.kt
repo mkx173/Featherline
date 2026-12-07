@@ -39,6 +39,8 @@ sealed interface ExternalImportCandidate {
         val doseInstruction: DoseInstruction,
         val medicineIdentity: ImportedMedicineIdentity?,
         val equivalentE2Mg: Double?,
+        // PATCH_ON only: hours the patch stays on (hrt.mahiro.uk's extras.patchWearH).
+        val patchWearHours: Double? = null,
     ) : ExternalImportCandidate
 
     data class LabResult(

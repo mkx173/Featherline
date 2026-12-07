@@ -312,6 +312,8 @@ private fun SelectedDayRow(
         applicationType = row.applicationType,
         count = row.medicationCount,
         doseAmountDelta = row.doseAmountDelta,
+        showsPatchWear = true,
+        patchWearHours = row.patchWearHours,
     )
     val timeLabel = when (row) {
         is SelectedDayRowModel.Scheduled -> if (displayedLoggedAt != null) {
@@ -1055,6 +1057,7 @@ internal sealed interface SelectedDayRowModel {
     val medicine: com.mkx.hrttracker.model.medication.Medicine?
     val doseInstruction: com.mkx.hrttracker.model.medication.DoseInstruction
     val doseAmountDelta: Double?
+    val patchWearHours: Double?
     val applicationType: MedicationApplicationType
     val medicationCount: Int
     val groupColorKey: MedicationGroupColorKey?
@@ -1069,6 +1072,7 @@ internal sealed interface SelectedDayRowModel {
         override val medicine = entry.medication.medicine
         override val doseInstruction = entry.medication.doseInstruction
         override val doseAmountDelta: Double? = entry.doseAmountDelta
+        override val patchWearHours: Double? = entry.patchWearHours
         override val applicationType = entry.medication.applicationType
         override val medicationCount: Int = entry.medication.count
         override val groupColorKey: MedicationGroupColorKey = entry.groupColorKey
@@ -1083,6 +1087,7 @@ internal sealed interface SelectedDayRowModel {
         override val medicine = entry.medicine
         override val doseInstruction = entry.doseInstruction
         override val doseAmountDelta: Double? = entry.doseAmountDelta
+        override val patchWearHours: Double? = entry.patchWearHours
         override val applicationType = entry.applicationType
         override val medicationCount: Int = entry.count
         override val groupColorKey: MedicationGroupColorKey? = null

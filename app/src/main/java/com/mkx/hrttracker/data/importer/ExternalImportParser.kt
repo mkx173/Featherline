@@ -72,6 +72,7 @@ class ExternalImportParser @Inject constructor() {
         return ExternalImportParseResult(
             sourceApp = sourceApp,
             exportVersion = text(root["exportVersion"]) ?: text(root["version"])
+                ?: text(root["formatVersion"])
                 ?: metadataValue(root, "version") ?: text(content["exportVersion"])
                 ?: text(content["version"]) ?: metadataValue(content, "version"),
             exportedAt = text(root["exportedAt"]) ?: metadataValue(root, "exportedAt")
@@ -575,6 +576,9 @@ class ExternalImportParser @Inject constructor() {
         val releaseRateMcgPerDay = extras.numberByKey("releaseRateUGPerDay")
             ?: extras.numberByKey("releaseRateMcgPerDay")
             ?: extras.numberByKey("releaseRate")
+        // A planned wear time that is not a positive number is dropped: the patch stays on
+        // until a removal, as the source itself treats it.
+        val patchWearHours = extras.numberByKey("patchWearH")?.takeIf { it.isFinite() && it > 0.0 }
         val doseMg = number(fields["doseMG"])
             ?: number(fields["doseMg"])
             ?: number(fields["dose"])
@@ -599,6 +603,7 @@ class ExternalImportParser @Inject constructor() {
                 specification = MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(
                     releaseRateMcgPerDay,
                 ),
+                patchWearHours = patchWearHours,
             )
         }
 
@@ -659,6 +664,7 @@ class ExternalImportParser @Inject constructor() {
                 externalId = externalId,
                 timeH = timeH,
                 specification = MedicinePreparation.PatchSpecification.TotalMg(doseMg),
+                patchWearHours = patchWearHours,
             )
 
             ExternalRoute.PATCH_REMOVE -> patchRemoveCandidate(sourceApp, externalId, timeH)
@@ -782,6 +788,7 @@ class ExternalImportParser @Inject constructor() {
         externalId: String,
         timeH: Double,
         specification: MedicinePreparation.PatchSpecification,
+        patchWearHours: Double?,
     ): ExternalImportCandidate.MedicationDose {
         val doseInstruction = DoseInstruction.WholeUnit
         val preparation = MedicinePreparation.Patch(specification)
@@ -807,7 +814,7 @@ class ExternalImportParser @Inject constructor() {
             doseInstruction = doseInstruction,
             medicineIdentity = identity,
             equivalentE2Mg = null,
-        )
+        ).copy(patchWearHours = patchWearHours)
     }
 
     private fun patchRemoveCandidate(

@@ -138,6 +138,7 @@ private fun MedicationGroup.virtualEntriesForOccurrence(
             appliedAtTimeZoneId = zoneId.id,
             scheduledFor = occurrence.scheduledFor,
             count = remaining,
+            patchWearHours = templateMedication.patchWearHours,
             scheduleTimeUuid = occurrence.scheduleTimeUuid,
         )
     }

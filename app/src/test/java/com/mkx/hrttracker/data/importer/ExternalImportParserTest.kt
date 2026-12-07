@@ -1183,4 +1183,35 @@ class ExternalImportParserTest {
         assertTrue("Expected ${T::class.java.name}, got ${value?.javaClass?.name}", value is T)
         return value as T
     }
+
+    @Test
+    fun oyamaCompleteBundleCarriesPatchWearTime() {
+        val result = parser.parse(
+            """
+            {
+              "format": "oyama-hrt-complete-backup",
+              "formatVersion": 1,
+              "mode": "transfem",
+              "modes": {
+                "transfem": {
+                  "events": [
+                    {"id": "on", "route": "patchApply", "timeH": 490000, "doseMG": 0, "ester": "E2",
+                     "extras": {"releaseRateUGPerDay": 100, "patchWearH": 84}},
+                    {"id": "bad", "route": "patchApply", "timeH": 490100, "doseMG": 0, "ester": "E2",
+                     "extras": {"releaseRateUGPerDay": 100, "patchWearH": -3}},
+                    {"id": "off", "route": "patchRemove", "timeH": 490084, "doseMG": 0, "ester": "E2", "extras": {}}
+                  ],
+                  "labResults": []
+                },
+                "transmasc": {"events": [], "labResults": []}
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(ExternalTrackerSourceApp.OYAMA, result.sourceApp)
+        assertEquals("1", result.exportVersion)
+        val wearById = result.medicationDoses.associate { it.provenance.externalId to it.patchWearHours }
+        assertEquals(mapOf("on" to 84.0, "bad" to null, "off" to null), wearById)
+    }
 }

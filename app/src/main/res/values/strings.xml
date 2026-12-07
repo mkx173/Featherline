@@ -359,6 +359,16 @@
     <string name="medication_editor_schedule_offset_hours_earlier">-%1$dh</string>
     <string name="medication_editor_schedule_offset_days_later">+%1$dd</string>
     <string name="medication_editor_schedule_offset_days_earlier">-%1$dd</string>
+    <string name="patch_wear_until_removed">Until removed</string>
+    <plurals name="patch_wear_days_unit">
+        <item quantity="one">day</item>
+        <item quantity="other">days</item>
+    </plurals>
+    <string name="patch_wear_time">Wear time</string>
+    <plurals name="patch_wear_days">
+        <item quantity="one">%1$s day</item>
+        <item quantity="other">%1$s days</item>
+    </plurals>
     <string name="medication_log_actual_amount">Actual amount</string>
     <string name="medication_log_actual_amount_decrease">Decrease actual amount</string>
     <string name="medication_log_actual_amount_increase">Increase actual amount</string>
@@ -512,7 +522,6 @@
     <string name="medicine_open_container_exceeds_size">The current vial or container holds more than the new size. Edit its remaining amount first.</string>
     <string name="medicine_already_exists">Medication already exists</string>
     <string name="database_key_unavailable">The database is corrupted. Clear app data to continue.</string>
-    <string name="medication_editor_patch_off_hint">Not required for patch removal</string>
     <string name="validation_name_required">Enter a medication name</string>
     <string name="validation_medication_selection_required">Select a medication</string>
     <string name="validation_patch_release_rate_required">Enter a valid release rate</string>

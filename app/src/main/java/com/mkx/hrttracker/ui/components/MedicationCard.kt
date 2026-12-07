@@ -251,6 +251,9 @@ internal fun MedicationCard(
     // Actual administered amount adjustment for measured-form logs; the dose
     // summary renders the actual (scheduled + delta) when present.
     doseAmountDelta: Double? = null,
+    // Dose cards (a record, a plan item) show a patch's wear time after the dose.
+    showsPatchWear: Boolean = false,
+    patchWearHours: Double? = null,
     // Null onClick renders a non-clickable static card (no ripple, no
     // disabled gray-out) — used for purely informational summary cards
     // such as the locked medicine on existing log entries.
@@ -296,6 +299,8 @@ internal fun MedicationCard(
             count = medicationCount,
             extraSupportingText = extraSupportingText,
             doseAmountDelta = doseAmountDelta,
+            showsPatchWear = showsPatchWear,
+            patchWearHours = patchWearHours,
         )
     val useGroupPalette = medicationCardUsesGroupPalette(
         groupColorKey = groupColorKey,

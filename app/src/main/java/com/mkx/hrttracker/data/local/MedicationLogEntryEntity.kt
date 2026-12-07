@@ -34,6 +34,7 @@ data class MedicationLogEntryEntity(
     val count: Int = 1,
     val gelApplicationArea: String = "DEFAULT",
     val doseAmountDelta: Double? = null,
+    val patchWearHours: Double? = null,
     val importSourceApp: String? = null,
     val importExternalId: String? = null,
 )

@@ -55,7 +55,9 @@ import java.util.UUID
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MedicationLogEntryFallBackHourTest {
-    private val medicationLogRepository: MedicationLogRepository = mockk()
+    private val medicationLogRepository: MedicationLogRepository = mockk {
+        every { getCachedEntries() } returns null
+    }
     private val medicationGroupRepository: MedicationGroupRepository = mockk()
     private val medicineStockRepository: MedicineStockRepository = mockk()
     private val medicationReminderScheduler: MedicationReminderScheduler = mockk()

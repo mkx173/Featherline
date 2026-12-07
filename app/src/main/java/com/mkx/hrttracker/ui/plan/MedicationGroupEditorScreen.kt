@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.plan
 
+import com.mkx.hrttracker.ui.medication.PatchWearCard
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -444,6 +445,7 @@ fun MedicationGroupEditorScreen(
         onEditingMedicationCountTextChange = viewModel::updateEditingMedicationCountText,
         onDecreaseEditingMedicationCount = viewModel::decreaseEditingMedicationCount,
         onIncreaseEditingMedicationCount = viewModel::increaseEditingMedicationCount,
+        onEditingMedicationPatchWearHoursChange = viewModel::updateEditingMedicationPatchWearHours,
         onSaveMedicationClick = viewModel::saveEditingMedication,
         onSaveClick = {
             viewModel.saveGroup(
@@ -522,6 +524,7 @@ private fun MedicationGroupEditorScreenContent(
     onEditingMedicationCountTextChange: (String) -> Unit,
     onDecreaseEditingMedicationCount: () -> Unit,
     onIncreaseEditingMedicationCount: () -> Unit,
+    onEditingMedicationPatchWearHoursChange: (Double?) -> Unit = { },
     onSaveMedicationClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveMedicationGroupResultConsumed: () -> Unit,
@@ -1447,6 +1450,8 @@ private fun MedicationGroupEditorScreenContent(
                                             applicationType = medication.applicationType,
                                             medicationCount = medication.count,
                                             groupColorKey = uiState.groupColorKey,
+                                            showsPatchWear = true,
+                                            patchWearHours = medication.patchWearHours,
                                             // Null onClick drops the ripple on
                                             // medication cards while the group is
                                             // archived / locked, since tapping does
@@ -1853,6 +1858,19 @@ private fun MedicationGroupEditorScreenContent(
             onCountTextChange = onEditingMedicationCountTextChange,
             onDecreaseCountClick = onDecreaseEditingMedicationCount,
             onIncreaseCountClick = onIncreaseEditingMedicationCount,
+            extraContent = {
+                // A locked plan's items keep their wear time: a new one takes a new plan.
+                if (!areFieldsRenderedLocked &&
+                    medication.resolvedApplicationType() == MedicationApplicationType.PATCH_ON
+                ) {
+                    PatchWearCard(
+                        modifier = Modifier.padding(top = 16.dp),
+                        patchWearHours = medication.patchWearHours,
+                        isSaving = false,
+                        onPatchWearHoursChange = onEditingMedicationPatchWearHoursChange,
+                    )
+                }
+            },
             errorMessageRes = uiState.medicationEditorErrorMessageRes,
             destructiveButtonText = if (canRemoveMedication) {
                 stringResource(R.string.remove)

@@ -67,7 +67,9 @@ import java.util.UUID
 @OptIn(ExperimentalCoroutinesApi::class)
 class MedicationGroupEditorDeleteRecordsTest {
     private val medicationGroupRepository: MedicationGroupRepository = mockk()
-    private val medicationLogRepository: MedicationLogRepository = mockk()
+    private val medicationLogRepository: MedicationLogRepository = mockk {
+        every { getCachedEntries() } returns null
+    }
     private val medicineRepository: MedicineRepository = mockk(relaxed = true)
     private val settingsRepository: SettingsRepository = mockk()
     private val medicationReminderScheduler: MedicationReminderScheduler = mockk()

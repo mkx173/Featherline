@@ -27,6 +27,8 @@ data class PlanDayScheduleEntry(
     // Actual administered-amount delta of the last fulfilling log, so fulfilled
     // schedule rows can render the actual dose rather than the planned one.
     val doseAmountDelta: Double? = null,
+    // A patch's wear time: the last fulfilling record's once logged, else the plan item's.
+    val patchWearHours: Double? = medication.patchWearHours,
     val outsideScheduleWindowEntryUuids: List<UUID> = emptyList(),
     val loggedAt: LocalDateTime? = null,
     val isLastFulfillingEntryCrossZone: Boolean = false,
@@ -143,6 +145,11 @@ fun buildPlanDaySchedule(
                         medicationSortOrder = medicationSortOrder,
                         fulfillingEntryUuids = matchingLogs.map { it.uuid },
                         doseAmountDelta = lastFulfillingEntry?.doseAmountDelta,
+                        patchWearHours = if (lastFulfillingEntry != null) {
+                            lastFulfillingEntry.patchWearHours
+                        } else {
+                            indexedMedicationsForSignature.first().value.patchWearHours
+                        },
                         outsideScheduleWindowEntryUuids = outsideWindowLogs.map { it.uuid },
                         loggedAt = lastFulfillingEntry?.let {
                             appliedAtAsLocalDateTime(

@@ -497,6 +497,7 @@ class BackupExportService @Inject constructor(
             doseVolumeMl = instructionFields.doseVolumeMl,
             doseWeightGrams = instructionFields.doseWeightGrams,
             gelApplicationArea = "DEFAULT",
+            patchWearHours = patchWearHours,
         )
     }
 
@@ -515,6 +516,7 @@ class BackupExportService @Inject constructor(
             gelApplicationArea = "DEFAULT",
             equivalentE2Mg = equivalentE2Mg,
             doseAmountDelta = doseAmountDelta,
+            patchWearHours = patchWearHours,
             sourceGroupUuid = sourceGroupUuid?.toString(),
             scheduleTimeUuid = scheduleTimeUuid?.toString(),
             appliedAtEpochMillis = appliedAt.toEpochMilli(),

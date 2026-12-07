@@ -17,6 +17,7 @@ import com.mkx.hrttracker.ui.medication.changeForm
 import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.CompletableDeferred
@@ -48,7 +49,9 @@ import kotlin.math.abs
 @OptIn(ExperimentalCoroutinesApi::class)
 class NewMedicineSlotViewModelTest {
     private val medicineRepository: MedicineRepository = mockk()
-    private val medicationLogRepository: MedicationLogRepository = mockk()
+    private val medicationLogRepository: MedicationLogRepository = mockk {
+        every { getCachedEntries() } returns null
+    }
     private val medicineStockRepository: MedicineStockRepository = mockk()
     private val medicationReminderScheduler: MedicationReminderScheduler = mockk()
     private val dispatcher = StandardTestDispatcher()

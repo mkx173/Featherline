@@ -192,6 +192,7 @@ fun MedicationLogEntryScreen(
         onAppliedDateChange = viewModel::updateAppliedDate,
         onAppliedTimeChange = viewModel::updateAppliedTime,
         onDoseAmountDeltaChange = viewModel::setDoseAmountDelta,
+        onPatchWearHoursChange = viewModel::setPatchWearHours,
         onDeleteClick = viewModel::deleteEntry,
         onSaveClick = viewModel::saveEntry,
         onSaveAfterFulfillmentWarningClick = viewModel::saveEntryAfterFulfillmentWarning,
@@ -213,6 +214,7 @@ private fun MedicationLogEntryScreenBody(
     onAppliedDateChange: (LocalDate) -> Unit,
     onAppliedTimeChange: (LocalTime) -> Unit,
     onDoseAmountDeltaChange: (Double?) -> Unit,
+    onPatchWearHoursChange: (Double?) -> Unit = { },
     onDeleteClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveAfterFulfillmentWarningClick: () -> Unit,
@@ -298,6 +300,13 @@ private fun MedicationLogEntryScreenBody(
         },
         onLiveActualAmountChange = { liveActualAmount = it },
         onScrollingChange = { isActualAmountRulerScrolling = it },
+        showsPatchWear = uiState.showsPatchWear,
+        patchWearHours = uiState.patchWearHours,
+        onPatchWearHoursChange = { hours ->
+            if (!uiState.isSaving && !uiState.isDeleting && !uiState.isSaved) {
+                onPatchWearHoursChange(hours)
+            }
+        },
         plannedDoseAmount = uiState.scheduledNativeAmount,
         isSaving = uiState.isSaving || uiState.isDeleting || uiState.isSaved,
         destructiveButtonText = if (uiState.canDelete) {

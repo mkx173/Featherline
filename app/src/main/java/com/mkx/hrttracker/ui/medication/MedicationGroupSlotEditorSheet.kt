@@ -67,6 +67,8 @@ fun MedicationGroupSlotEditorSheet(
     // group" action. Null when adding a new slot (nothing to remove yet).
     destructiveButtonText: String? = null,
     onDestructiveAction: (() -> Unit)? = null,
+    // Below the dose form, e.g. a patch's wear time.
+    extraContent: @Composable () -> Unit = { },
     onConfirm: () -> Unit,
 ) {
     HrtSheetScaffold(
@@ -104,6 +106,7 @@ fun MedicationGroupSlotEditorSheet(
             errorMessageRes = errorMessageRes,
             isSaving = isSaving,
         )
+        extraContent()
     }
 }
 

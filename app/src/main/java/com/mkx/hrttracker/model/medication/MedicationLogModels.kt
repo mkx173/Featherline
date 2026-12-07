@@ -19,6 +19,8 @@ data class MedicationLogEntry(
     val count: Int = 1,
     val scheduleTimeUuid: UUID? = null,
     val doseAmountDelta: Double? = null,
+    // Hours a PATCH_ON is planned to stay on; null = until a PATCH_OFF.
+    val patchWearHours: Double? = null,
     val importSourceApp: String? = null,
     val importExternalId: String? = null,
 ) {
@@ -33,8 +35,20 @@ data class MedicationLogEntry(
         require(doseInstruction.isCompatibleWith(medicine?.preparation?.type)) {
             "doseInstruction=${doseInstruction.kind} is not compatible with preparation=${medicine?.preparation?.type}"
         }
+        requireValidPatchWearHours(applicationType, patchWearHours)
     }
 
     val medicineUuid: UUID?
         get() = medicine?.uuid
+}
+
+/** Hours a patch may be planned to stay on: a positive, finite value on a PATCH_ON only. */
+fun isValidPatchWearHours(applicationType: MedicationApplicationType, patchWearHours: Double?): Boolean =
+    patchWearHours == null ||
+        (applicationType == MedicationApplicationType.PATCH_ON && patchWearHours.isFinite() && patchWearHours > 0.0)
+
+internal fun requireValidPatchWearHours(applicationType: MedicationApplicationType, patchWearHours: Double?) {
+    require(isValidPatchWearHours(applicationType, patchWearHours)) {
+        "patchWearHours=$patchWearHours is not valid for applicationType=$applicationType"
+    }
 }
