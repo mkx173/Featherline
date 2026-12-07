@@ -1206,18 +1206,21 @@ internal const val PATCH_MAX_OVERWEAR_H = 240.0
  *   the planned end. A later one moves the end later only for the newest patch put on
  *   before it, up to [PATCH_MAX_OVERWEAR_H] past the plan; an older patch was replaced
  *   by the newer one and ends on plan.
+ * - A scheduled removal ([PkDoseEvent.isPlanned]) can end it early but never later than
+ *   the plan: only a recorded removal says the patch stayed on longer.
  */
 internal fun resolvePatchWearH(apply: PkDoseEvent, allEvents: List<PkDoseEvent>): Double {
     fun samePatch(candidate: PkDoseEvent) =
         candidate.hormone == apply.hormone && candidate.compound == apply.compound
-    val removalWearH = allEvents
+    val removal = allEvents
         .asSequence()
         .filter { samePatch(it) && it.route == PkRoute.PATCH_REMOVE && it.timeH > apply.timeH }
-        .minOfOrNull(PkDoseEvent::timeH)
-        ?.minus(apply.timeH)
+        .minByOrNull(PkDoseEvent::timeH)
+    val removalWearH = removal?.timeH?.minus(apply.timeH)
     val planned = apply.plannedWearH?.takeIf { it.isFinite() && it > 0.0 }
         ?: return removalWearH ?: Double.POSITIVE_INFINITY
     if (removalWearH == null) return planned
+    if (removal.isPlanned) return minOf(removalWearH, planned)
     if (removalWearH <= planned + PATCH_REMOVAL_GRACE_H) return removalWearH
     val replaced = allEvents.any {
         samePatch(it) && it.route == PkRoute.PATCH_APPLY &&
