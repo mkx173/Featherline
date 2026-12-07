@@ -77,7 +77,7 @@ fun HrtTextField(
             enabled = enabled,
             readOnly = readOnly,
             textStyle = textStyle,
-            placeholder = placeholder?.let { { Text(text = it, style = textStyle) } },
+            placeholder = placeholderSlot(placeholder, textStyle),
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
             suffix = suffix?.let { { Text(text = it) } },
@@ -153,7 +153,7 @@ fun HrtTextField(
             modifier = fieldModifier,
             readOnly = readOnly,
             textStyle = textStyle,
-            placeholder = placeholder?.let { { Text(text = it, style = textStyle) } },
+            placeholder = placeholderSlot(placeholder, textStyle),
             supportingText = supportingText,
             isError = isError,
             inputTransformation = inputTransformation,
@@ -166,6 +166,13 @@ fun HrtTextField(
             colors = colors,
         )
     }
+}
+
+// ponytail: always a slot, never null. M3 1.5.0 (TextFieldImpl) remembers whether a placeholder
+// can show without a key, so one that starts null stays hidden after it arrives until the field
+// leaves composition. Drop this when M3 keys that remember.
+private fun placeholderSlot(placeholder: String?, textStyle: TextStyle): @Composable () -> Unit = {
+    if (placeholder != null) Text(text = placeholder, style = textStyle)
 }
 
 @Composable
