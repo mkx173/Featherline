@@ -24,6 +24,14 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -228,9 +236,9 @@ fun ScrollField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     itemHeight: Dp = ScrollFieldDefaults.ItemHeight,
-    // One step above what the field sits on, rather than M3's surfaceContainerLowest: here a
-    // dialog's surfaceContainerHigh. Elsewhere, pass the step above that surface.
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    // One step above what the field sits on (a dialog, a segmented row), as HrtTextField, rather
+    // than M3's surfaceContainerLowest.
+    containerColor: Color = MaterialTheme.colorScheme.toneAbove(LocalContainerTone.current),
     item: @Composable (option: Int) -> Unit,
 ) {
     val pagerState = state.pagerState
@@ -449,4 +457,41 @@ private fun Modifier.focusIndicator(interactionSource: MutableInteractionSource,
             style = Stroke(width = thickness),
         )
     }
+}
+
+/** A [ScrollField] with its label under the wheel, filling the width it's given. */
+@Composable
+fun LabeledScrollField(
+    state: ScrollFieldState,
+    labels: List<String>,
+    label: String,
+    modifier: Modifier = Modifier,
+    descriptions: List<String> = labels,
+) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        ScrollField(
+            state = state,
+            contentDescription = label,
+            optionDescription = descriptions::get,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(ScrollFieldDefaults.ContainerMinHeight),
+        ) { option ->
+            Text(text = labels[option], style = MaterialTheme.typography.displayLargeEmphasized)
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+}
+
+/**
+ * Keeps touches on wheels to them: consumed after the wheels have seen them (Main pass, from the
+ * inside out), so a card around them that is a button doesn't press.
+ */
+fun Modifier.keepsWheelTouches(): Modifier = pointerInput(Unit) {
+    awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() }
 }

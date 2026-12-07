@@ -1,15 +1,9 @@
 package com.mkx.hrttracker.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,14 +14,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.settings.ReminderRepeats
-import com.mkx.hrttracker.ui.components.ScrollField
-import com.mkx.hrttracker.ui.components.ScrollFieldDefaults
-import com.mkx.hrttracker.ui.components.ScrollFieldState
+import com.mkx.hrttracker.ui.components.LabeledScrollField
+import com.mkx.hrttracker.ui.components.keepsWheelTouches
 import com.mkx.hrttracker.ui.components.rememberScrollFieldState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -114,20 +106,16 @@ internal fun ReminderRepeatsWheels(
     }
 
     Row(
-        modifier = modifier.pointerInput(Unit) {
-            // A touch here is the wheels': consumed after they have seen it, so a card around
-            // them that is a button doesn't press.
-            awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() }
-        },
+        modifier = modifier.keepsWheelTouches(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        LabeledWheel(
+        LabeledScrollField(
             state = countState,
             labels = countLabels,
             label = stringResource(R.string.settings_reminder_repeats_count),
             modifier = Modifier.weight(1f),
         )
-        LabeledWheel(
+        LabeledScrollField(
             state = intervalState,
             labels = intervalLabels,
             descriptions = intervalDescriptions,
@@ -136,34 +124,3 @@ internal fun ReminderRepeatsWheels(
         )
     }
 }
-
-@Composable
-private fun LabeledWheel(
-    state: ScrollFieldState,
-    labels: List<String>,
-    label: String,
-    modifier: Modifier = Modifier,
-    descriptions: List<String> = labels,
-) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        ScrollField(
-            state = state,
-            contentDescription = label,
-            optionDescription = descriptions::get,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(ScrollFieldDefaults.ContainerMinHeight),
-            // One step above the Settings segment it sits in, surfaceContainerLow.
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ) { option ->
-            Text(text = labels[option], style = MaterialTheme.typography.displayLargeEmphasized)
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-    }
-}
-

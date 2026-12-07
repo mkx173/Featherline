@@ -1,15 +1,21 @@
 package com.mkx.hrttracker.ui.medication
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -24,15 +30,17 @@ import com.mkx.hrttracker.model.medication.PATCH_WEAR_MAX_HOURS
 import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.patchWearDaysAndHours
 import com.mkx.hrttracker.model.medication.patchWearPickerDaysAndHours
-import com.mkx.hrttracker.ui.components.HazeAlertDialog
-import com.mkx.hrttracker.ui.components.PickerWheel
+import com.mkx.hrttracker.ui.components.LabeledScrollField
 import com.mkx.hrttracker.ui.components.SplitSwitchListItem
-import com.swmansion.kmpwheelpicker.rememberWheelPickerState
+import com.mkx.hrttracker.ui.components.keepsWheelTouches
+import com.mkx.hrttracker.ui.components.rememberScrollFieldState
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 
 /**
  * A patch's wear time: a split row, Remove automatically. The switch turns removal at the wear
- * time on or off; the text side opens day and hour wheels, and a time picked there turns it on.
- * Off is until removed.
+ * time on or off; the text side opens day and hour wheels in the card, and a turn there turns it
+ * on. Off is until removed.
  */
 @Composable
 internal fun PatchWearCard(
@@ -41,7 +49,7 @@ internal fun PatchWearCard(
     onDraftChange: (PatchWearDraft) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var isPickerOpen by rememberSaveable { mutableStateOf(false) }
+    var isOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier) {
         MedicationEditorSectionLabel(stringResource(R.string.patch_wear_time))
         SplitSwitchListItem(
@@ -61,16 +69,20 @@ internal fun PatchWearCard(
             // Saving blocks both sides without greying them.
             checked = draft.isOn,
             onCheckedChange = { on -> if (!isSaving) onDraftChange(draft.switched(on)) },
-            onClick = { if (!isSaving) isPickerOpen = true },
-        )
-    }
-    if (isPickerOpen) {
-        PatchWearPickerDialog(
-            hours = draft.pickedHours,
-            onDismiss = { isPickerOpen = false },
-            onConfirm = { hours ->
-                isPickerOpen = false
-                if (!isSaving) onDraftChange(draft.picked(hours))
+            onClick = { if (!isSaving) isOpen = !isOpen },
+            belowContent = {
+                AnimatedVisibility(
+                    visible = isOpen,
+                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                ) {
+                    PatchWearWheels(
+                        draft = draft,
+                        isSaving = isSaving,
+                        onDraftChange = onDraftChange,
+                        modifier = Modifier.padding(bottom = 16.dp),
+                    )
+                }
             },
         )
     }
@@ -89,77 +101,79 @@ internal fun patchWearDurationText(hours: Double): String {
     }
 }
 
-/** Two wheels, as the reminder repeats picker: days 0–10, hours 0–23, together 1 h to 10 days. */
+/**
+ * Day and hour wheels, 0–10 days and 0–23 hours, as the reminder repeats row: nothing to confirm,
+ * once both rest after a turn the draft takes them, which turns removal on if it was off. While
+ * off they show the time the switch brings back.
+ */
 @Composable
-private fun PatchWearPickerDialog(
-    hours: Double,
-    onDismiss: () -> Unit,
-    onConfirm: (Double) -> Unit,
+internal fun PatchWearWheels(
+    draft: PatchWearDraft,
+    isSaving: Boolean,
+    onDraftChange: (PatchWearDraft) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val maxDays = PATCH_WEAR_MAX_HOURS / 24
-    val (seedDays, seedHours) = patchWearPickerDaysAndHours(hours)
-    val daysState = rememberWheelPickerState(itemCount = maxDays + 1, initialIndex = seedDays)
-    val hoursState = rememberWheelPickerState(itemCount = 24, initialIndex = seedHours)
-    // At ten days the hours wheel has nothing left to add: it holds only 0. The hour
-    // picked before stays in hoursState and comes back when the days go below ten.
-    val atMax = daysState.index == maxDays
-    val zeroHourState = rememberWheelPickerState(itemCount = 1, initialIndex = 0)
-    val total = daysState.index * 24 + if (atMax) 0 else hoursState.index
+    val (seedDays, seedHours) = patchWearPickerDaysAndHours(draft.pickedHours)
+    val daysState = rememberScrollFieldState(itemCount = maxDays + 1, initialOption = seedDays)
+    val hoursState = rememberScrollFieldState(itemCount = 24, initialOption = seedHours)
+    val shownHours = { shown: PatchWearDraft ->
+        patchWearPickerDaysAndHours(shown.pickedHours).let { (days, hours) -> days * 24 + hours }
+    }
 
-    HazeAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(R.string.patch_wear_time)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    listOf(R.string.patch_wear_picker_days, R.string.patch_wear_picker_hours).forEach { label ->
-                        Text(
-                            text = stringResource(label),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+    // Until the wheels change the draft, they follow it; after that they're the user's.
+    var hasChanged by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(draft.pickedHours) {
+        if (hasChanged || daysState.isScrollInProgress || hoursState.isScrollInProgress) return@LaunchedEffect
+        val (days, hours) = patchWearPickerDaysAndHours(draft.pickedHours)
+        daysState.scrollToOption(days)
+        hoursState.scrollToOption(hours)
+    }
+    val currentDraft by rememberUpdatedState(draft)
+    val currentIsSaving by rememberUpdatedState(isSaving)
+    val currentOnDraftChange by rememberUpdatedState(onDraftChange)
+    LaunchedEffect(daysState, hoursState) {
+        snapshotFlow {
+            if (daysState.isScrollInProgress || hoursState.isScrollInProgress) {
+                null
+            } else {
+                daysState.selectedOption to hoursState.selectedOption
+            }
+        }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .collect { (days, hours) ->
+                // 0 is no wear time, the switch's Off, and ten days is the most: a pair past
+                // either turns to the nearest that isn't, and that's what's taken.
+                val total = (days * 24 + hours).coerceIn(1, PATCH_WEAR_MAX_HOURS)
+                if (total / 24 != days || total % 24 != hours) {
+                    daysState.animateScrollToOption(total / 24)
+                    hoursState.animateScrollToOption(total % 24)
+                    return@collect
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PickerWheel(
-                        options = (0..maxDays).map(Int::toString),
-                        state = daysState,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (atMax) {
-                        PickerWheel(
-                            options = listOf("0"),
-                            state = zeroHourState,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        PickerWheel(
-                            options = (0..23).map(Int::toString),
-                            state = hoursState,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                // Saving blocks the change, as it does the switch; the wheels show the turn.
+                if (total != shownHours(currentDraft) && !currentIsSaving) {
+                    hasChanged = true
+                    currentOnDraftChange(currentDraft.picked(total.toDouble()))
                 }
             }
-        },
-        confirmButton = {
-            // 0 days 0 hours is no wear time: the switch is how to turn it off.
-            TextButton(onClick = { onConfirm(total.toDouble()) }, enabled = total > 0) {
-                Text(text = stringResource(R.string.confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.cancel))
-            }
-        },
-    )
+    }
+
+    Row(
+        modifier = modifier.keepsWheelTouches(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        LabeledScrollField(
+            state = daysState,
+            labels = (0..maxDays).map(Int::toString),
+            label = stringResource(R.string.patch_wear_picker_days),
+            modifier = Modifier.weight(1f),
+        )
+        LabeledScrollField(
+            state = hoursState,
+            labels = (0..23).map(Int::toString),
+            label = stringResource(R.string.patch_wear_picker_hours),
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
