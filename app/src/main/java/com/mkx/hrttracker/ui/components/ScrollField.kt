@@ -95,6 +95,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -467,6 +468,8 @@ fun LabeledScrollField(
     label: String,
     modifier: Modifier = Modifier,
     descriptions: List<String> = labels,
+    // M3's selected style: 57 sp, for numbers. Words or four digits in a dialog need smaller.
+    textStyle: TextStyle = MaterialTheme.typography.displayLargeEmphasized,
 ) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         ScrollField(
@@ -477,7 +480,7 @@ fun LabeledScrollField(
                 .fillMaxWidth()
                 .height(ScrollFieldDefaults.ContainerMinHeight),
         ) { option ->
-            Text(text = labels[option], style = MaterialTheme.typography.displayLargeEmphasized)
+            Text(text = labels[option], style = textStyle)
         }
         Text(
             text = label,

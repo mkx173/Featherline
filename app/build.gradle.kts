@@ -262,7 +262,6 @@ dependencies {
     implementation(libs.kizitonwose.calendar)
     implementation(libs.vico.compose.m3)
     implementation(libs.material.kolor)
-    implementation(libs.swmansion.kmp.wheel.picker)
     implementation(libs.androidx.health.connect.client)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
