@@ -34,9 +34,12 @@ data class MedicationGroupMedication(
     val applicationType: MedicationApplicationType,
     val doseInstruction: DoseInstruction,
     val count: Int = 1,
+    // Hours each patch of a PATCH_ON slot stays on; a record logged for the slot copies it.
+    val patchWearHours: Double? = null,
 ) {
     init {
         require(count > 0) { "Medication count must be at least 1." }
+        requireValidPatchWearHours(applicationType, patchWearHours)
         require(medicine != null || applicationType == MedicationApplicationType.PATCH_OFF) {
             "Only a PATCH_OFF slot may omit its medicine."
         }

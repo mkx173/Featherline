@@ -31,6 +31,7 @@ import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.DoseInstructionKind
 import com.mkx.hrttracker.model.medication.IMPORTED_INJECTION_ESTER_KEYS
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
+import com.mkx.hrttracker.model.medication.isValidPatchWearHours
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGelApplicationArea
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
@@ -890,6 +891,10 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                 doseVolumeMl = validatedMedication.doseVolumeMl,
                 doseWeightGrams = validatedMedication.doseWeightGrams,
                 gelApplicationArea = validatedMedication.gelApplicationArea.name,
+                patchWearHours = medication.patchWearHours.requireValidPatchWear(
+                    validatedMedication.applicationType,
+                    "medication group item $itemUuid",
+                ),
             )
         }
     }
@@ -988,6 +993,10 @@ internal fun BackupSnapshot.toValidatedSnapshot(
             doseWeightGrams = validatedMedication.doseWeightGrams,
             equivalentE2Mg = log.equivalentE2Mg,
             doseAmountDelta = log.doseAmountDelta,
+            patchWearHours = log.patchWearHours.requireValidPatchWear(
+                validatedMedication.applicationType,
+                "medication log ${log.uuid}",
+            ),
             sourceGroupUuid = sourceGroupUuid,
             scheduleTimeUuid = resolvedScheduleTimeUuid,
             appliedAtEpochMillis = log.appliedAtEpochMillis,
@@ -2259,3 +2268,8 @@ private val IMPORTED_ANTIANDROGEN_PILL_KEYS = setOf(
     MedicationKey.SPIRONOLACTONE,
     MedicationKey.BICALUTAMIDE,
 )
+
+private fun Double?.requireValidPatchWear(applicationType: MedicationApplicationType, owner: String): Double? {
+    require(isValidPatchWearHours(applicationType, this)) { "$owner has an invalid patch wear time." }
+    return this
+}

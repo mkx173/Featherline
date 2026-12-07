@@ -9,6 +9,7 @@ import com.mkx.hrttracker.data.repository.MedicineStockRepository
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.PostLogStockWarning
@@ -86,6 +87,10 @@ class NewMedicineSlotViewModel @Inject constructor(
             appliedZoneId = zoneId,
             appliedOffset = now.offset,
         )
+    }
+
+    fun setPatchWear(patchWear: PatchWearDraft) {
+        _uiState.update { state -> if (state.isLockedForUpdates()) state else state.copy(patchWear = patchWear) }
     }
 
     fun reset() {
@@ -250,6 +255,8 @@ class NewMedicineSlotViewModel @Inject constructor(
                                     countText = currentState.countText,
                                     preparationType = resolvedPreparationType(currentState),
                                 ),
+                                patchWearHours = currentState.patchWear.hours
+                                    .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
                             ),
                         )
                     }
@@ -315,6 +322,7 @@ class NewMedicineSlotViewModel @Inject constructor(
                         ),
                         doseAmountDelta = currentState.doseAmountDelta
                             ?.takeIf { currentState.allowsActualDoseDelta },
+                        patchWearHours = currentState.patchWear.hours,
                         appliedDate = currentState.appliedDate,
                         appliedTime = currentState.appliedTime,
                         appliedZoneId = currentState.appliedZoneId,
@@ -475,6 +483,8 @@ data class NewMedicineSlotUiState(
     val appliedZoneId: ZoneId,
     val appliedOffset: ZoneOffset?,
     val doseAmountDelta: Double? = null,
+    // Null = until a removal.
+    val patchWear: PatchWearDraft = PatchWearDraft(),
     val isSaving: Boolean = false,
     val isSaved: Boolean = false,
     @param:StringRes val errorMessageRes: Int? = null,

@@ -34,6 +34,8 @@ import com.mkx.hrttracker.ui.medication.MedicationLogRecordIndicator
 import com.mkx.hrttracker.ui.medication.MedicinePickerUiState
 import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import com.mkx.hrttracker.ui.medication.doseAmountDeltaForActual
+import com.mkx.hrttracker.model.medication.PatchWearDraft
+import com.mkx.hrttracker.model.medication.patchWearHoursFor
 import com.mkx.hrttracker.ui.medication.doseInstructionDraftFromInstruction
 import com.mkx.hrttracker.ui.medication.effectiveActualDoseAmount
 import com.mkx.hrttracker.ui.medication.medicationLogRecordIndicator
@@ -156,6 +158,7 @@ class MedicationLogEntryViewModel @Inject constructor(
         applicationType: MedicationApplicationType,
         doseInstruction: DoseInstruction,
         medicationCount: Int,
+        patchWearHours: Double? = null,
         sourceGroupName: String? = null,
         sourceGroupColorKey: MedicationGroupColorKey? = null,
         sourceGroupIsArchived: Boolean = false,
@@ -188,6 +191,7 @@ class MedicationLogEntryViewModel @Inject constructor(
             applicationType = applicationType,
             doseInstruction = doseInstruction,
             medicationCount = medicationCount,
+            patchWearHours = patchWearHours,
             sourceGroupName = sourceGroupName,
             sourceGroupColorKey = sourceGroupColorKey,
             sourceGroupIsArchived = sourceGroupIsArchived,
@@ -229,7 +233,13 @@ class MedicationLogEntryViewModel @Inject constructor(
                 if (currentState.sourceGroupUuid == groupId &&
                     currentState.scheduledFor == scheduledFor
                 ) {
+                    val planWearHours = group.patchWearHoursFor(medicine?.uuid, applicationType, doseInstruction)
                     currentState.copy(
+                        patchWear = if (currentState.isPatchWearEdited) {
+                            currentState.patchWear
+                        } else {
+                            PatchWearDraft.of(planWearHours)
+                        },
                         sourceGroupName = group.name,
                         sourceGroupColorKey = group.colorKey,
                         sourceGroupIsArchived = group.isArchived(),
@@ -280,6 +290,10 @@ class MedicationLogEntryViewModel @Inject constructor(
         _uiState.update {
             it.copy(isScheduleFulfillmentWarningVisible = false)
         }
+    }
+
+    fun setPatchWear(patchWear: PatchWearDraft) {
+        _uiState.update { it.copy(patchWear = patchWear, isPatchWearEdited = true) }
     }
 
     fun setDoseAmountDelta(delta: Double?) {
@@ -372,6 +386,8 @@ class MedicationLogEntryViewModel @Inject constructor(
             ),
             doseAmountDelta = currentState.doseAmountDelta
                 ?.takeIf { currentState.allowsActualDoseDelta },
+            patchWearHours = currentState.patchWear.hours
+                ?.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
         )
 
         _uiState.update {
@@ -443,6 +459,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                         appliedAtTimeZoneId = request.appliedAtTimeZoneId,
                         doseAmountDelta = request.doseAmountDelta
                             ?.takeIf { !request.isEditing && request.editingEntryUuids.isEmpty() },
+                        patchWearHours = request.patchWearHours,
                     )
                 }
             }.fold(
@@ -653,6 +670,8 @@ class MedicationLogEntryViewModel @Inject constructor(
                 performDelete(drainedDelete)
                 return@launch
             }
+            // A wear time changed on the snapshot while Room was read stays, as on the quick-log path.
+            val shownState = _uiState.value
             _uiState.value = buildEditingUiState(
                 entries = entries,
                 sourceGroup = sourceGroup,
@@ -665,6 +684,9 @@ class MedicationLogEntryViewModel @Inject constructor(
                 ?.toEditingUiState()
                 ?.copy(isLoading = false)
                     ?: MedicationLogEntryUiState()
+            if (shownState.isPatchWearEdited) {
+                _uiState.update { it.copy(patchWear = shownState.patchWear, isPatchWearEdited = true) }
+            }
             _uiState.value = _uiState.value.withSelectedStockProjection()
         }
     }
@@ -696,6 +718,10 @@ data class MedicationLogEntryUiState(
     val resolvedMedicine: Medicine? = null,
     val selectedStockProjection: MedicineStockProjection? = null,
     val doseAmountDelta: Double? = null,
+    // PATCH_ON only: the wear-time row. Off = the patch stays on until a removal is recorded.
+    val patchWear: PatchWearDraft = PatchWearDraft(),
+    // Set once the user changes the row, so a late plan load does not overwrite it.
+    val isPatchWearEdited: Boolean = false,
     val sourceGroupUuid: UUID? = null,
     val scheduleTimeUuid: UUID? = null,
     val sourceGroupName: String? = null,
@@ -736,6 +762,14 @@ data class MedicationLogEntryUiState(
 
     val canDelete: Boolean
         get() = isEditing
+
+    // A bulk edit changes only the time, so it leaves each record's wear time alone.
+    val showsPatchWear: Boolean
+        get() = !isBulkEditing && resolvedApplicationTypeForDose(
+            preparationType = resolvedMedicine?.preparation?.type
+                ?: doseInstructionDraft.preparationType,
+            doseInstructionDraft = doseInstructionDraft,
+        ) == MedicationApplicationType.PATCH_ON
 
     private val isActualDoseDeltaCapableForm: Boolean
         get() = isActualDoseDeltaForm(
@@ -863,6 +897,8 @@ data class MedicationLogEntryQuickLogRequest(
     val sourceGroupIsArchived: Boolean = false,
     val sourceGroupPreviousScheduledFor: LocalDateTime? = null,
     val sourceGroupNextScheduledFor: LocalDateTime? = null,
+    // The plan item's wear time as the caller showed it: a Save can come before the plan loads.
+    val patchWearHours: Double? = null,
 )
 
 data class MedicationLogEntryEditSnapshot(
@@ -890,6 +926,7 @@ private data class PendingSaveRequest(
     val scheduledFor: LocalDateTime?,
     val count: Int,
     val doseAmountDelta: Double?,
+    val patchWearHours: Double?,
 )
 
 private data class PendingDeleteRequest(
@@ -991,6 +1028,7 @@ internal fun buildEditingUiState(
         // entries with differing deltas, so the read-only line is suppressed.
         doseAmountDelta = representativeEntry.doseAmountDelta
             .takeIf { editableEntries.size == 1 },
+        patchWear = PatchWearDraft.of(representativeEntry.patchWearHours),
         appliedZoneId = appliedZoneId,
         appliedOffset = appliedAtZoned.offset,
         appliedDate = appliedAtLocal.toLocalDate(),
@@ -1067,6 +1105,7 @@ internal fun buildQuickLogUiState(
     applicationType: MedicationApplicationType,
     doseInstruction: DoseInstruction,
     medicationCount: Int,
+    patchWearHours: Double? = null,
     sourceGroupName: String? = null,
     sourceGroupColorKey: MedicationGroupColorKey? = null,
     sourceGroupIsArchived: Boolean = false,
@@ -1075,7 +1114,14 @@ internal fun buildQuickLogUiState(
     appliedAt: ZonedDateTime,
     isLoading: Boolean = false,
 ): MedicationLogEntryUiState {
+    // The caller's copy stands in until the plan is here.
+    val planWearHours = if (group != null) {
+        group.patchWearHoursFor(medicine?.uuid, applicationType, doseInstruction)
+    } else {
+        patchWearHours
+    }
     return MedicationLogEntryUiState(
+        patchWear = PatchWearDraft.of(planWearHours),
         medicineDraft = medicineDraftForQuickLog(medicine, applicationType),
         doseInstructionDraft = doseInstructionDraftFromInstruction(
             applicationType = applicationType,

@@ -174,7 +174,7 @@ entities stay inside `data/`.
 [`data/local`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/local)
 holds the Room database, the 13 `@Entity` data classes, the 8 DAOs,
 the migration objects, and the SQLCipher passphrase provider. The
-current schema is version 12 (the medicine-identity refactor reset the
+current schema is version 13 (the medicine-identity refactor reset the
 schema and dropped the legacy v1–v29 migration chain; `MIGRATION_2_3`
 and `MIGRATION_3_4` then added the stock columns on `medicines`,
 `MIGRATION_4_5` added the `doseAmountDelta` column,
@@ -186,7 +186,8 @@ index, `MIGRATION_6_7` added external-import provenance,
 `e2_calibration_metadata` table, `MIGRATION_10_11` added the Health
 Connect `weightMeasuredAtEpochMillis` column on `user_profile`, and
 `MIGRATION_11_12` added each plan's `dayEndsAtFourAm` night-owl column
-on `medication_groups`).
+on `medication_groups`, and `MIGRATION_12_13` added `patchWearHours`, a
+patch's planned wear time, on plan items and records).
 See
 [data-model.md](data-model.md) for the per-entity breakdown.
 

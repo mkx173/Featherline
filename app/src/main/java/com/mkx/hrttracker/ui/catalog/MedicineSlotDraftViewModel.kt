@@ -104,6 +104,7 @@ class MedicineSlotDraftViewModel @Inject constructor(
         doseInstruction: DoseInstruction,
         count: Int,
         doseAmountDelta: Double? = null,
+        patchWearHours: Double? = null,
     ) {
         val currentState = _uiState.value
         if (currentState.isSaving || currentState.isSaved) {
@@ -127,6 +128,7 @@ class MedicineSlotDraftViewModel @Inject constructor(
                     doseInstruction = doseInstruction,
                     count = count,
                     doseAmountDelta = doseAmountDelta,
+                    patchWearHours = patchWearHours,
                     appliedDate = currentState.appliedDate,
                     appliedTime = currentState.appliedTime,
                     appliedZoneId = currentState.appliedZoneId,

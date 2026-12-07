@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.catalog
 
+import com.mkx.hrttracker.model.medication.MedicationApplicationType
+import com.mkx.hrttracker.ui.medication.PatchWearCard
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
@@ -228,6 +230,15 @@ fun CreateMedicineThenDoseSheet(
                 },
                 errorMessageRes = uiState.errorMessageRes
                     ?.takeIf { it == R.string.validation_count_required },
+            )
+        }
+
+        if (applicationType == MedicationApplicationType.PATCH_ON) {
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
+            PatchWearCard(
+                draft = uiState.patchWear,
+                isSaving = isSheetLocked,
+                onDraftChange = viewModel::setPatchWear,
             )
         }
 

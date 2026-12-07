@@ -712,6 +712,7 @@ internal object HomeSnapshotCodec {
             writeNullableDouble(event.releaseRateMcgPerDay)
             writeNullableDouble(event.areaCm2)
             writeNullableDouble(event.sublingualTheta)
+            writeNullableDouble(event.plannedWearH)
             writeBoolean(event.isPlanned)
         }
     }
@@ -794,6 +795,7 @@ internal object HomeSnapshotCodec {
         writeString(medication.applicationType.name)
         writeDoseInstruction(medication.doseInstruction)
         writeInt(medication.count)
+        writeNullableDouble(medication.patchWearHours)
     }
 
     private fun DataInputStream.readMedicationGroupMedication(): MedicationGroupMedication {
@@ -803,6 +805,7 @@ internal object HomeSnapshotCodec {
             applicationType = MedicationApplicationType.fromStorageValue(readString()),
             doseInstruction = readDoseInstruction(),
             count = readInt(),
+            patchWearHours = readNullableDouble(),
         )
     }
 
@@ -889,6 +892,7 @@ internal object HomeSnapshotCodec {
         writeNullableString(entry.scheduledFor?.toString())
         writeInt(entry.count)
         writeNullableDouble(entry.doseAmountDelta)
+        writeNullableDouble(entry.patchWearHours)
         writeNullableString(entry.importSourceApp)
         writeNullableString(entry.importExternalId)
     }
@@ -911,6 +915,7 @@ internal object HomeSnapshotCodec {
             scheduledFor = readNullableString()?.let(LocalDateTime::parse),
             count = readInt(),
             doseAmountDelta = readNullableDouble(),
+            patchWearHours = readNullableDouble(),
             importSourceApp = readNullableString(),
             importExternalId = readNullableString(),
         )
@@ -1384,11 +1389,13 @@ private const val TAG = "HomeSnapshotStore"
 // v30 appends the profile's Health Connect measured time.
 // v31 appends each plan's own day ending (night owl) to its schedule.
 // v32 adds the metadata epoch after the generation.
-private const val SNAPSHOT_CODEC_VERSION = 32
+// v33 appends a patch's wear time to each record and plan item.
+private const val SNAPSHOT_CODEC_VERSION = 33
 // The E2 inputs record's own version, separate from the snapshot's. A bump
 // drops the inputs part, fit included, so the next run re-solves.
 // v5 adds the metadata epoch after the generation.
-private const val E2_INPUTS_CODEC_VERSION = 5
+// v6 appends a patch's wear time to each record.
+private const val E2_INPUTS_CODEC_VERSION = 6
 // The Home E2 estimate record's own version, separate from the snapshot's.
 private const val HOME_E2_ESTIMATE_CODEC_VERSION = 1
 private const val FIT_OUTCOME_SOLVED = 0

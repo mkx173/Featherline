@@ -613,6 +613,7 @@ class ExternalImportService @Inject constructor(
             count = 1,
             gelApplicationArea = MedicationGelApplicationArea.DEFAULT.name,
             doseAmountDelta = null,
+            patchWearHours = patchWearHours,
             importSourceApp = sourceApp,
             importExternalId = provenance.externalId,
         )

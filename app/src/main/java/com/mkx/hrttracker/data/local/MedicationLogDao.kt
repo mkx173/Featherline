@@ -213,7 +213,8 @@ interface MedicationLogDao {
         UPDATE medication_log_entries
         SET appliedAtEpochMillis = :appliedAtEpochMillis,
             appliedAtTimeZoneId = :appliedAtTimeZoneId,
-            scheduledForIso = :scheduledForIso
+            scheduledForIso = :scheduledForIso,
+            patchWearHours = :patchWearHours
         WHERE uuid = :uuid
         """
     )
@@ -222,6 +223,7 @@ interface MedicationLogDao {
         appliedAtEpochMillis: Long,
         appliedAtTimeZoneId: String,
         scheduledForIso: String?,
+        patchWearHours: Double?,
     )
 
     @Query(

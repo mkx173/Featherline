@@ -219,7 +219,8 @@ fun HrtSectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = 10.dp, top = if (topPadding) 4.dp else 0.dp),
+            // Start inset as HrtTextField's and MedicationEditorSectionLabel's labels.
+            .padding(start = 4.dp, bottom = 10.dp, top = if (topPadding) 4.dp else 0.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         Text(

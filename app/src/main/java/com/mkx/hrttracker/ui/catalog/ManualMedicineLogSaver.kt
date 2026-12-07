@@ -29,6 +29,7 @@ internal suspend fun saveManualMedicineLog(
     doseInstruction: DoseInstruction,
     count: Int,
     doseAmountDelta: Double? = null,
+    patchWearHours: Double? = null,
     appliedDate: LocalDate,
     appliedTime: LocalTime,
     appliedZoneId: ZoneId,
@@ -65,6 +66,8 @@ internal suspend fun saveManualMedicineLog(
             count = count.coerceAtLeast(1),
             appliedAtTimeZoneId = appliedZoneId.id,
             doseAmountDelta = doseAmountDelta,
+            patchWearHours = patchWearHours
+                .takeIf { resolvedApplicationType == MedicationApplicationType.PATCH_ON },
         )
         null
     } catch (exception: CancellationException) {

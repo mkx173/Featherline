@@ -76,6 +76,8 @@ data class PkDoseEvent(
     val releaseRateMcgPerDay: Double? = null,
     val areaCm2: Double? = null,
     val sublingualTheta: Double? = null,
+    // PATCH_APPLY only: hours the patch is planned to stay on (see resolvePatchWearH).
+    val plannedWearH: Double? = null,
     // True when this event came from a synthesized future-schedule slot rather
     // than a user-logged entry. Drives the dose marker color in the UI.
     val isPlanned: Boolean = false,
@@ -746,21 +748,7 @@ internal class PkForwardEventModel(
         }
 
         PkRoute.PATCH_APPLY -> {
-            // PATCH_OFF means "remove all currently-on patches of this compound",
-            // independent of the group that scheduled the apply. The strict `>`
-            // filter ensures a remove logged at the same instant as an apply is
-            // ordered before the apply — it pairs with the previous patch, not
-            // the one being applied right now.
-            val removeEvent = allEvents
-                .asSequence()
-                .filter { candidate ->
-                    candidate.hormone == event.hormone &&
-                            candidate.compound == event.compound &&
-                            candidate.route == PkRoute.PATCH_REMOVE &&
-                            candidate.timeH > startTime
-                }
-                .minByOrNull(PkDoseEvent::timeH)
-            val wearH = (removeEvent?.timeH ?: Double.POSITIVE_INFINITY) - startTime
+            val wearH = resolvePatchWearH(event, allEvents);
             { timeH ->
                 val tau = timeH - startTime
                 if (tau < 0.0) {
@@ -1195,8 +1183,30 @@ internal fun MedicationLogEntry.buildEstradiolPkDoseEvent(
         compound = compound,
         releaseRateMcgPerDay = amounts.releaseRateMcgPerDay,
         areaCm2 = DefaultGelAreaCm2,
+        plannedWearH = patchWearHours,
         isPlanned = isPlanned,
     )
+}
+
+/**
+ * Hours [apply] stays on: until its wear time or the first removal after it, whichever
+ * comes first, recorded or scheduled. A removal only ever ends a patch, from its own time:
+ * one after the wear time changes nothing, so a patch worn longer has its wear time
+ * extended on its record. A PATCH_OFF removes every patch of the compound on at the time;
+ * one logged at the same instant as an apply is ordered before it and ends the previous patch.
+ */
+internal fun resolvePatchWearH(apply: PkDoseEvent, allEvents: List<PkDoseEvent>): Double {
+    val removalWearH = allEvents
+        .asSequence()
+        .filter {
+            it.hormone == apply.hormone && it.compound == apply.compound &&
+                it.route == PkRoute.PATCH_REMOVE && it.timeH > apply.timeH
+        }
+        .minOfOrNull(PkDoseEvent::timeH)
+        ?.minus(apply.timeH)
+        ?: Double.POSITIVE_INFINITY
+    val plannedWearH = apply.plannedWearH?.takeIf { it.isFinite() && it > 0.0 } ?: Double.POSITIVE_INFINITY
+    return minOf(removalWearH, plannedWearH)
 }
 
 private fun PkDoseEvent.isDoseMarkerCandidate(): Boolean {

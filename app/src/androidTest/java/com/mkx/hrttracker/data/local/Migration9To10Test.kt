@@ -71,7 +71,7 @@ class Migration9To10Test {
             testDb,
         )
             .openHelperFactory(cipherFactory())
-            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+            .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
             .allowMainThreadQueries()
             .build()
         migrationHelper.closeWhenFinished(roomDatabase)

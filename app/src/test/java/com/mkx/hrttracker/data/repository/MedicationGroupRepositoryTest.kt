@@ -2259,6 +2259,69 @@ class MedicationGroupRepositoryTest {
         )
     }
 
+    @Test
+    fun saveRefusal_keepsARecordedPlansWearTime() {
+        val patch = com.mkx.hrttracker.model.medication.testMedicine(
+            key = MedicationKey.ESTRADIOL_PATCH,
+            preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.TotalMg(valueMg = 4.0)),
+        )
+        val schedule = com.mkx.hrttracker.model.medication.MedicationGroupSchedule(
+            type = MedicationGroupScheduleType.DAILY,
+            interval = 1,
+            since = LocalDate.of(2026, 4, 1),
+            weeklyDaysOfWeek = emptySet(),
+            times = listOf(LocalTime.of(8, 0)),
+        )
+        val item = com.mkx.hrttracker.model.medication.MedicationGroupMedication(
+            uuid = UUID.fromString("dddddddd-0000-0000-0000-000000000000"),
+            medicine = patch,
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = DoseInstruction.WholeUnit,
+            patchWearHours = 84.0,
+        )
+        val saved = MedicationGroup(
+            uuid = UUID.fromString("cccccccc-0000-0000-0000-000000000000"),
+            name = "Group",
+            schedule = schedule,
+            medications = listOf(item),
+            createdAt = Instant.EPOCH,
+            updatedAt = Instant.EPOCH,
+        )
+        fun refusal(wearHours: Double?) = saveRefusal(
+            isEditing = true,
+            saved = saved,
+            schedule = MedicationGroupScheduleInput(
+                type = schedule.type,
+                interval = schedule.interval,
+                since = schedule.since,
+                weeklyDaysOfWeek = emptySet(),
+                times = schedule.times,
+                timeSlots = schedule.timeSlots.map { slot -> MedicationGroupScheduleTimeInput(slot.uuid, slot.time) },
+            ),
+            medications = listOf(
+                MedicationGroupMedicationInput(
+                    uuid = item.uuid,
+                    medicineUuid = patch.uuid,
+                    applicationType = item.applicationType,
+                    doseInstruction = item.doseInstruction,
+                    patchWearHours = wearHours,
+                ),
+            ),
+            includePastScheduledSlots = saved.includePastScheduledSlots,
+            hasRecords = true,
+            records = listOf(
+                com.mkx.hrttracker.model.medication.MedicationGroupSlotKey(
+                    scheduleTimeUuid = schedule.timeSlots.first().uuid,
+                    scheduledFor = LocalDateTime.of(2026, 4, 2, 8, 0),
+                ),
+            ),
+        )
+
+        assertNull(refusal(84.0))
+        assertEquals(SaveRefusal.LOCKED_BY_RECORDS, refusal(168.0))
+        assertEquals(SaveRefusal.LOCKED_BY_RECORDS, refusal(null))
+    }
+
     private fun testGroupEntity(
         groupUuid: UUID,
         times: List<LocalTime>,

@@ -62,6 +62,7 @@ data class MedicationGroupItemEntity(
     val doseVolumeMl: Double?,
     val doseWeightGrams: Double?,
     val gelApplicationArea: String = "DEFAULT",
+    val patchWearHours: Double? = null,
 )
 
 @Entity(

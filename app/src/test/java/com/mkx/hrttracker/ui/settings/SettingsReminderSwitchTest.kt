@@ -64,7 +64,7 @@ class SettingsReminderSwitchTest {
     private var shown by mutableStateOf(true)
     private val enables = mutableListOf<Boolean>()
     private val message = "Enable app notifications in system settings."
-    private val healthConnectMessage = "Access denied. Tap to allow it in Health Connect."
+    private val healthConnectMessage = "Access denied. Tap to grant access in Health Connect."
 
     /** Settings with its reminders switch, as SettingsScreen wires it to [denial]. */
     private fun setSettings(denial: AccessDenial) {

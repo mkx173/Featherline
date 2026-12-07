@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.components.HrtTextField
@@ -136,6 +137,9 @@ fun MedicationLogEntryEditorSheet(
     onDoseAmountDeltaChange: (Double?) -> Unit = { },
     onLiveActualAmountChange: (Double) -> Unit = { },
     onScrollingChange: (Boolean) -> Unit = { },
+    showsPatchWear: Boolean = false,
+    patchWear: PatchWearDraft = PatchWearDraft(),
+    onPatchWearChange: (PatchWearDraft) -> Unit = { },
     isSaving: Boolean = false,
     destructiveButtonText: String? = null,
     onDestructiveAction: (() -> Unit)? = null,
@@ -240,6 +244,16 @@ fun MedicationLogEntryEditorSheet(
         val showsActualAmountSection = (allowsActualDoseDelta || showActualDoseDeltaReadOnly) &&
                 effectiveActualAmount != null
         if (showsActualAmountSection) {
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
+        }
+
+        if (showsPatchWear) {
+            PatchWearCard(
+                modifier = Modifier.padding(top = 8.dp),
+                draft = patchWear,
+                isSaving = isSaving,
+                onDraftChange = onPatchWearChange,
+            )
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
         }
 

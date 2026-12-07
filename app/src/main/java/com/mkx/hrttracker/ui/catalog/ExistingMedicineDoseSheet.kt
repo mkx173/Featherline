@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.catalog
 
+import com.mkx.hrttracker.ui.medication.PatchWearCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -22,6 +23,7 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.MedicineStock
@@ -127,6 +129,7 @@ fun ExistingMedicineDoseSheet(
     }
     var countText by remember(medicine.uuid) { mutableStateOf("1") }
     var doseAmountDelta: Double? by remember(medicine.uuid) { mutableStateOf(null) }
+    var patchWear by remember(medicine.uuid) { mutableStateOf(PatchWearDraft()) }
     var errorMessageRes: Int? by remember(medicine.uuid) { mutableStateOf(null) }
     val resolvedApplicationType = resolvedApplicationTypeForDose(
         preparationType = medicine.preparation.type,
@@ -237,6 +240,8 @@ fun ExistingMedicineDoseSheet(
                 applicationType = applicationType,
                 doseInstruction = resolvedDose,
                 count = resolvedCount,
+                patchWearHours = patchWear.hours
+                    .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
             )
             when (mode) {
                 MedicineSlotDraftMode.GROUP_SLOT -> onConfirm(slotResult)
@@ -250,6 +255,7 @@ fun ExistingMedicineDoseSheet(
                         doseInstruction = resolvedDose,
                         count = resolvedCount,
                         doseAmountDelta = doseAmountDelta.takeIf { allowsActualDoseDelta },
+                        patchWearHours = patchWear.hours,
                     )
                 }
             }
@@ -330,6 +336,15 @@ fun ExistingMedicineDoseSheet(
             errorMessageRes = errorMessageRes,
             isSaving = isSaving,
         )
+
+        if (resolvedApplicationType == MedicationApplicationType.PATCH_ON) {
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
+            PatchWearCard(
+                draft = patchWear,
+                isSaving = isSaving,
+                onDraftChange = { patchWear = it },
+            )
+        }
 
         if (isManualLogMode) {
             if (allowsActualDoseDelta && effectiveActualAmount != null) {

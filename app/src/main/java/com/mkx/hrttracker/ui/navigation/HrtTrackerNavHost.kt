@@ -1333,6 +1333,7 @@ fun HrtTrackerNavHost(
                                                     applicationType = request.applicationType,
                                                     doseInstruction = request.doseInstruction,
                                                     medicationCount = request.medicationCount,
+                                                    patchWearHours = request.patchWearHours,
                                                     sourceGroupName = request.sourceGroupName,
                                                     sourceGroupColorKey = request.sourceGroupColorKey,
                                                     sourceGroupIsArchived = request.sourceGroupIsArchived,
@@ -1374,7 +1375,8 @@ fun HrtTrackerNavHost(
                                                     medicine = medication.medicine,
                                                     applicationType = medication.applicationType,
                                                     doseInstruction = medication.doseInstruction,
-                                                    medicationCount = medicationCount
+                                                    medicationCount = medicationCount,
+                                                    patchWearHours = medication.patchWearHours,
                                                 )
                                             )
                                         }
@@ -2175,6 +2177,7 @@ private fun saveQuickLogRequest(request: MedicationLogEntryQuickLogRequest): Arr
         request.sourceGroupPreviousScheduledFor?.toString(),
         request.sourceGroupNextScheduledFor?.toString(),
         request.sourceGroupIsArchived,
+        request.patchWearHours,
     )
 }
 
@@ -2194,6 +2197,7 @@ private fun restoreQuickLogRequest(saved: Any): MedicationLogEntryQuickLogReques
         sourceGroupPreviousScheduledFor = (list.getOrNull(9) as? String)?.let(LocalDateTime::parse),
         sourceGroupNextScheduledFor = (list.getOrNull(10) as? String)?.let(LocalDateTime::parse),
         sourceGroupIsArchived = (list.getOrNull(11) as? Boolean) ?: false,
+        patchWearHours = list.getOrNull(12) as? Double,
     )
 }
 
@@ -2241,6 +2245,7 @@ private fun saveMedicationLogEntry(entry: MedicationLogEntry): ArrayList<Any?> {
         entry.scheduledFor?.toString(),
         entry.count,
         entry.scheduleTimeUuid?.toString(),
+        entry.patchWearHours,
     )
 }
 
@@ -2260,6 +2265,7 @@ private fun restoreMedicationLogEntry(saved: Any): MedicationLogEntry {
         scheduledFor = (list[9] as? String)?.let(LocalDateTime::parse),
         count = list[10] as Int,
         scheduleTimeUuid = (list[11] as? String)?.let(UUID::fromString),
+        patchWearHours = list.getOrNull(12) as? Double,
     )
 }
 

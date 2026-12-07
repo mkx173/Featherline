@@ -185,6 +185,8 @@ data class BackupMedicationGroupItemSnapshot(
     val doseVolumeMl: Double?,
     val doseWeightGrams: Double?,
     val gelApplicationArea: String,
+    // PATCH_ON only: hours each patch stays on. Null = until a PATCH_OFF.
+    val patchWearHours: Double? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -207,6 +209,8 @@ data class BackupMedicationLogSnapshot(
     // estradiol equivalence is unknown.
     val equivalentE2Mg: Double?,
     val doseAmountDelta: Double? = null,
+    // PATCH_ON only: hours the patch stays on. Null = until a PATCH_OFF.
+    val patchWearHours: Double? = null,
     val sourceGroupUuid: String?,
     val scheduleTimeUuid: String? = null,
     val appliedAtEpochMillis: Long,
@@ -317,7 +321,9 @@ data class BackupNoteSnapshot(
 //
 // The 7→8 bump added BackupMedicationGroupSnapshot.dayEndsAtFourAm (a plan's
 // own night owl day ending). A pre-v8 app would ignore it and silently move a
-// night owl plan's doses before 04:00 to the next day.
+// night owl plan's doses before 04:00 to the next day. The same unreleased bump
+// carries patchWearHours on plan items and records: a pre-v8 app would drop it and
+// keep timed patches on until a removal.
 //
 const val CURRENT_BACKUP_SNAPSHOT_VERSION = 8
 

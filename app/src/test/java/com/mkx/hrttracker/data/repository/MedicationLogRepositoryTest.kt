@@ -269,6 +269,7 @@ class MedicationLogRepositoryTest {
                 appliedAtEpochMillis = appliedAt.toEpochMilli(),
                 appliedAtTimeZoneId = "Asia/Tokyo",
                 scheduledForIso = null,
+                patchWearHours = null,
             )
         } returns Unit
 
@@ -289,6 +290,7 @@ class MedicationLogRepositoryTest {
                 appliedAtEpochMillis = appliedAt.toEpochMilli(),
                 appliedAtTimeZoneId = "Asia/Tokyo",
                 scheduledForIso = null,
+                patchWearHours = null,
             )
         }
         coVerify(exactly = 0) { dao.insertEntry(any()) }

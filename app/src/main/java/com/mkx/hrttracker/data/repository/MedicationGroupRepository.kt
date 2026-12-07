@@ -12,6 +12,7 @@ import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGelApplicationArea
+import com.mkx.hrttracker.model.medication.requireValidPatchWearHours
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
@@ -462,6 +463,7 @@ class MedicationGroupRepository @Inject constructor(
                             doseVolumeMl = doseInstructionFields.doseVolumeMl,
                             doseWeightGrams = doseInstructionFields.doseWeightGrams,
                             gelApplicationArea = MedicationGelApplicationArea.DEFAULT.name,
+                            patchWearHours = medication.patchWearHours,
                         )
                     },
                     scheduleTimes = schedule.timeSlots.mapIndexed { index, scheduleTime ->
@@ -640,9 +642,11 @@ data class MedicationGroupMedicationInput(
     val applicationType: MedicationApplicationType,
     val doseInstruction: DoseInstruction,
     val count: Int = 1,
+    val patchWearHours: Double? = null,
 ) {
     init {
         require(count > 0) { "Medication count must be at least 1." }
+        requireValidPatchWearHours(applicationType, patchWearHours)
         require(medicineUuid != null || applicationType == MedicationApplicationType.PATCH_OFF) {
             "Only a PATCH_OFF slot may omit its medicine."
         }
@@ -715,6 +719,7 @@ internal fun saveRefusal(
                         savedItem.medicineUuid == medication.medicineUuid &&
                         savedItem.applicationType == medication.applicationType &&
                         savedItem.doseInstruction == medication.doseInstruction &&
+                        savedItem.patchWearHours == medication.patchWearHours &&
                         // As the editor shows it: a count it can't edit shows as 1.
                         medication.count == normalizeMedicationCount(
                             applicationType = savedItem.applicationType,

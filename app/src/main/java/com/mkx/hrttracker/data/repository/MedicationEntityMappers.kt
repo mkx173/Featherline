@@ -92,6 +92,7 @@ internal fun MedicationGroupItemEntity.toMedicationGroupMedicationModel(
         applicationType = MedicationApplicationType.fromStorageValue(applicationType),
         doseInstruction = doseInstruction,
         count = count.coerceAtLeast(1),
+        patchWearHours = patchWearHours,
     )
 }
 
@@ -120,6 +121,7 @@ internal fun MedicationLogEntryEntity.toMedicationLogEntryModel(
         scheduledFor = scheduledForIso?.let(LocalDateTime::parse),
         count = count.coerceAtLeast(1),
         doseAmountDelta = doseAmountDelta,
+        patchWearHours = patchWearHours,
         importSourceApp = importSourceApp,
         importExternalId = importExternalId,
     )

@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.plan
 
+import com.mkx.hrttracker.ui.medication.PatchWearCard
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -67,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
+import com.mkx.hrttracker.model.medication.PatchWearDraft
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -444,6 +446,7 @@ fun MedicationGroupEditorScreen(
         onEditingMedicationCountTextChange = viewModel::updateEditingMedicationCountText,
         onDecreaseEditingMedicationCount = viewModel::decreaseEditingMedicationCount,
         onIncreaseEditingMedicationCount = viewModel::increaseEditingMedicationCount,
+        onEditingMedicationPatchWearChange = viewModel::updateEditingMedicationPatchWear,
         onSaveMedicationClick = viewModel::saveEditingMedication,
         onSaveClick = {
             viewModel.saveGroup(
@@ -522,6 +525,7 @@ private fun MedicationGroupEditorScreenContent(
     onEditingMedicationCountTextChange: (String) -> Unit,
     onDecreaseEditingMedicationCount: () -> Unit,
     onIncreaseEditingMedicationCount: () -> Unit,
+    onEditingMedicationPatchWearChange: (PatchWearDraft) -> Unit = { },
     onSaveMedicationClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveMedicationGroupResultConsumed: () -> Unit,
@@ -1447,6 +1451,8 @@ private fun MedicationGroupEditorScreenContent(
                                             applicationType = medication.applicationType,
                                             medicationCount = medication.count,
                                             groupColorKey = uiState.groupColorKey,
+                                            showsPatchWear = true,
+                                            patchWearHours = medication.patchWearHours,
                                             // Null onClick drops the ripple on
                                             // medication cards while the group is
                                             // archived / locked, since tapping does
@@ -1823,6 +1829,8 @@ private fun MedicationGroupEditorScreenContent(
             resolvedMedicine,
             medication.resolvedApplicationType(),
         )
+        val showsPatchWear = !areFieldsRenderedLocked &&
+                medication.resolvedApplicationType() == MedicationApplicationType.PATCH_ON
         MedicationGroupSlotEditorSheet(
             modifier = Modifier,
             title = stringResource(
@@ -1853,6 +1861,17 @@ private fun MedicationGroupEditorScreenContent(
             onCountTextChange = onEditingMedicationCountTextChange,
             onDecreaseCountClick = onDecreaseEditingMedicationCount,
             onIncreaseCountClick = onIncreaseEditingMedicationCount,
+            extraContent = {
+                // A locked plan's items keep their wear time: a new one takes a new plan.
+                if (showsPatchWear) {
+                    PatchWearCard(
+                        modifier = Modifier.padding(top = 16.dp),
+                        draft = medication.patchWear,
+                        isSaving = false,
+                        onDraftChange = onEditingMedicationPatchWearChange,
+                    )
+                }
+            },
             errorMessageRes = uiState.medicationEditorErrorMessageRes,
             destructiveButtonText = if (canRemoveMedication) {
                 stringResource(R.string.remove)

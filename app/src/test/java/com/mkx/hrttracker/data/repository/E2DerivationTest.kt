@@ -429,6 +429,8 @@ class E2DerivationTest {
             input.copy(labs = input.labs.dropLast(1)),
             input.copy(labs = input.labs.map { lab -> lab.copy(valuePgml = lab.valuePgml + 1.0) }),
             input.copy(doseEvents = input.doseEvents.drop(1)),
+            // A patch's wear time: the simulation ends the patch by it.
+            input.copy(doseEvents = input.doseEvents.map { event -> event.copy(plannedWearH = 84.0) }),
             review(E2CalibrationDisposition.REVIEWED),
             review(E2CalibrationDisposition.EXCLUDED),
             input.copy(config = PkCalibrationConfig(drugMinInformativePgml = 5.0, rLog = 0.03)),

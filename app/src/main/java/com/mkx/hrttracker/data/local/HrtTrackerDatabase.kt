@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TrackedDateEntity::class,
         NoteEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 abstract class HrtTrackerDatabase : RoomDatabase() {
@@ -235,5 +235,14 @@ internal val MIGRATION_10_11: Migration = object : Migration(10, 11) {
 internal val MIGRATION_11_12: Migration = object : Migration(11, 12) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE medication_groups ADD COLUMN dayEndsAtFourAm INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+// v12 -> v13: a patch's planned wear time, on a plan's patch item and on each patch record.
+// Existing patches have none and stay on until a removal, as before.
+internal val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE medication_group_items ADD COLUMN patchWearHours REAL")
+        db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN patchWearHours REAL")
     }
 }

@@ -17,9 +17,12 @@ data class MedicineSlotResult(
     val applicationType: MedicationApplicationType,
     val doseInstruction: DoseInstruction,
     val count: Int,
+    // PATCH_ON only: hours each patch stays on; null = until a removal.
+    val patchWearHours: Double? = null,
 ) {
     fun toBundle(): Bundle = Bundle().apply {
         putString(KEY_MEDICINE_UUID, medicineUuid.toString())
+        patchWearHours?.let { putDouble(KEY_PATCH_WEAR_HOURS, it) }
         putString(KEY_APPLICATION_TYPE, applicationType.name)
         putInt(KEY_COUNT, count)
         when (val instruction = doseInstruction) {
@@ -78,12 +81,18 @@ data class MedicineSlotResult(
                 applicationType = applicationType,
                 doseInstruction = doseInstruction,
                 count = count,
+                patchWearHours = if (bundle.containsKey(KEY_PATCH_WEAR_HOURS)) {
+                    bundle.getDouble(KEY_PATCH_WEAR_HOURS)
+                } else {
+                    null
+                },
             )
         }
 
         private const val KEY_MEDICINE_UUID = "medicineUuid"
         private const val KEY_APPLICATION_TYPE = "applicationType"
         private const val KEY_COUNT = "count"
+        private const val KEY_PATCH_WEAR_HOURS = "patchWearHours"
         private const val KEY_DOSE_KIND = "doseKind"
         private const val KEY_TABLET_NUMERATOR = "tabletNumerator"
         private const val KEY_TABLET_DENOMINATOR = "tabletDenominator"

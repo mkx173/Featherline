@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.main
 
+import com.mkx.hrttracker.ui.medication.patchWearText
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
@@ -3191,6 +3192,11 @@ private fun MainAntiandrogenMedicationSubCard(
     }
     val summaryText = listOfNotNull(
         doseSummary,
+        // The record's own wear time; before the first record, the plan item's.
+        patchWearText(
+            displayedApplicationType,
+            if (card.lastDose != null) card.lastDose.patchWearHours else card.medication.patchWearHours,
+        ),
     ).joinToString(separator = " · ")
     val supportingText = listOfNotNull(
         routeLabel,
@@ -3709,6 +3715,7 @@ private fun MainTodayDoseRow(
     val supportingText = listOfNotNull(
         routeLabel,
         doseText,
+        patchWearText(medication.applicationType, row.patchWearHours),
     ).joinToString(separator = " · ")
     val entryEditorIds = mainTodayEntryEditorIds(row)
     val hasOnlyOutsideScheduleWindowLog = row.loggedAt == null &&
@@ -3730,6 +3737,7 @@ private fun MainTodayDoseRow(
                         totalCount = row.medication.count,
                         fulfilledCount = row.loggedCount
                     ),
+                    patchWearHours = row.medication.patchWearHours,
                     sourceGroupName = row.groupName,
                     sourceGroupColorKey = row.groupColorKey,
                     sourceGroupIsArchived = row.isFromArchivedGroup,
@@ -3872,6 +3880,7 @@ private fun MainUpcomingDoseRow(
     val supportingText = listOfNotNull(
         routeLabel,
         doseText,
+        patchWearText(medication.applicationType, medication.patchWearHours),
     ).joinToString(separator = " · ")
     // Rows sit on their own plan's day; when a night-owl plan's isn't the calendar tomorrow, Tomorrow shows no date.
     val boundary = row.dayBoundary

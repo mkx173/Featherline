@@ -28,6 +28,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.nextAvailableMedicationGroupColor
 import com.mkx.hrttracker.model.medication.planCalendarDate
@@ -649,6 +650,11 @@ class MedicationGroupEditorViewModel @Inject constructor(
         }
     }
 
+    fun updateEditingMedicationPatchWear(patchWear: PatchWearDraft) {
+        if (_uiState.value.areMedicationsLocked) return
+        updateEditingMedication { medication -> medication.copy(patchWear = patchWear) }
+    }
+
     fun decreaseEditingMedicationCount() {
         updateEditingMedication { medication ->
             medication.copy(
@@ -841,6 +847,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
                     count = slot.count,
                     preparationType = medicine.preparation.type,
                 ),
+                patchWearHours = slot.patchWearHours
+                    .takeIf { slot.applicationType == MedicationApplicationType.PATCH_ON },
             )
             val upsertResult = upsertMedication(
                 medications = state.medications,
@@ -982,7 +990,9 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 applicationType = applicationType,
                 countText = editingMedication.countText,
                 preparationType = preparationType,
-            )
+            ),
+            patchWearHours = editingMedication.patchWear.hours
+                .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
         )
 
         _uiState.update {
@@ -1016,6 +1026,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
             applicationType = applicationType,
             doseInstruction = doseInstruction,
             count = count,
+            patchWearHours = patchWearHours.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
         )
     }
 
@@ -2246,6 +2257,7 @@ internal data class MedicationGroupEditedSlot(
     val applicationType: MedicationApplicationType,
     val doseInstruction: DoseInstruction,
     val count: Int,
+    val patchWearHours: Double?,
 )
 
 // What the saved plan would be, not how the form got there: the weekday flag stays set after a
@@ -2281,6 +2293,7 @@ internal fun MedicationGroupEditorUiState.toEditedDraft(
                 applicationType = slot.applicationType,
                 doseInstruction = slot.doseInstruction,
                 count = slot.count,
+                patchWearHours = slot.patchWearHours,
             )
         },
         includePastScheduledSlots = includePastScheduledSlots,
@@ -2772,6 +2785,7 @@ data class MedicationGroupMedicationItemUiState(
     val applicationType: MedicationApplicationType = medicineDraft.catalogFilterApplicationType,
     val doseInstruction: DoseInstruction = DoseInstruction.Noop,
     val count: Int = 1,
+    val patchWearHours: Double? = null,
 ) {
     val medicineUuid: UUID?
         get() = resolvedMedicine?.uuid ?: medicineDraft.selectedMedicineUuid
@@ -2784,6 +2798,7 @@ data class MedicationGroupMedicationItemUiState(
             medicineDraft = medicineDraft,
             doseInstructionDraft = doseInstructionDraft,
             countText = normalizeMedicationCount(applicationType, count).toString(),
+            patchWear = PatchWearDraft.of(patchWearHours),
         )
     }
 }
@@ -2796,6 +2811,8 @@ data class MedicationGroupMedicationEditorUiState(
     val doseInstructionDraft: DoseInstructionDraftUiState =
         defaultMedicineDraft().toDoseInstructionDraft(),
     val countText: String = "1",
+    // Kept whatever the route; saved only on a PATCH_ON. Blank = until a removal.
+    val patchWear: PatchWearDraft = PatchWearDraft(),
 ) {
     val count: Int
         get() = parseMedicationCountText(countText)
@@ -2848,6 +2865,7 @@ internal fun MedicationGroupMedication.toItemUiState(): MedicationGroupMedicatio
             count = count,
             preparationType = medicine?.preparation?.type,
         ),
+        patchWearHours = patchWearHours,
     )
 }
 

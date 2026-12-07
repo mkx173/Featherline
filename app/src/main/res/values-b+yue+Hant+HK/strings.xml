@@ -340,6 +340,20 @@
     <string name="medication_editor_schedule_offset_hours_earlier">-%1$d 小時</string>
     <string name="medication_editor_schedule_offset_days_later">+%1$d 天</string>
     <string name="medication_editor_schedule_offset_days_earlier">-%1$d 天</string>
+    <string name="patch_wear_until_removed">手動移除</string>
+    <string name="patch_wear_time">佩戴時長</string>
+    <string name="patch_wear_remove_automatically">自動移除</string>
+    <string name="patch_wear_off">關閉</string>
+    <string name="patch_wear_remove_after">%1$s後</string>
+    <plurals name="patch_wear_days">
+        <item quantity="other">%1$d 天</item>
+    </plurals>
+    <plurals name="patch_wear_hours">
+        <item quantity="other">%1$d 小時</item>
+    </plurals>
+    <string name="patch_wear_days_hours">%1$s %2$s</string>
+    <string name="patch_wear_picker_days">天數</string>
+    <string name="patch_wear_picker_hours">小時數</string>
     <string name="medication_log_actual_amount">實際用量</string>
     <string name="medication_log_actual_amount_decrease">減少實際用量</string>
     <string name="medication_log_actual_amount_increase">增加實際用量</string>
@@ -499,7 +513,6 @@
     <string name="preparation_type_gel_container">容器</string>
     <string name="preparation_type_patch">貼片</string>
     <string name="medicine_picker_select_medicine">選擇藥物</string>
-    <string name="medication_editor_patch_off_hint">移除貼片唔使填寫</string>
     <string name="validation_name_required">請輸入藥物名稱</string>
     <string name="validation_medication_selection_required">請選擇藥物</string>
     <string name="validation_patch_release_rate_required">請輸入有效嘅釋放速率</string>

@@ -25,6 +25,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockState
@@ -73,6 +74,7 @@ fun MedicationLogEntryScreen(
                 applicationType = quickLogRequest.applicationType,
                 doseInstruction = quickLogRequest.doseInstruction,
                 medicationCount = quickLogRequest.medicationCount,
+                patchWearHours = quickLogRequest.patchWearHours,
                 sourceGroupName = quickLogRequest.sourceGroupName,
                 sourceGroupColorKey = quickLogRequest.sourceGroupColorKey,
                 sourceGroupIsArchived = quickLogRequest.sourceGroupIsArchived,
@@ -192,6 +194,7 @@ fun MedicationLogEntryScreen(
         onAppliedDateChange = viewModel::updateAppliedDate,
         onAppliedTimeChange = viewModel::updateAppliedTime,
         onDoseAmountDeltaChange = viewModel::setDoseAmountDelta,
+        onPatchWearChange = viewModel::setPatchWear,
         onDeleteClick = viewModel::deleteEntry,
         onSaveClick = viewModel::saveEntry,
         onSaveAfterFulfillmentWarningClick = viewModel::saveEntryAfterFulfillmentWarning,
@@ -213,6 +216,7 @@ private fun MedicationLogEntryScreenBody(
     onAppliedDateChange: (LocalDate) -> Unit,
     onAppliedTimeChange: (LocalTime) -> Unit,
     onDoseAmountDeltaChange: (Double?) -> Unit,
+    onPatchWearChange: (PatchWearDraft) -> Unit = { },
     onDeleteClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveAfterFulfillmentWarningClick: () -> Unit,
@@ -298,6 +302,13 @@ private fun MedicationLogEntryScreenBody(
         },
         onLiveActualAmountChange = { liveActualAmount = it },
         onScrollingChange = { isActualAmountRulerScrolling = it },
+        showsPatchWear = uiState.showsPatchWear,
+        patchWear = uiState.patchWear,
+        onPatchWearChange = { patchWear ->
+            if (!uiState.isSaving && !uiState.isDeleting && !uiState.isSaved) {
+                onPatchWearChange(patchWear)
+            }
+        },
         plannedDoseAmount = uiState.scheduledNativeAmount,
         isSaving = uiState.isSaving || uiState.isDeleting || uiState.isSaved,
         destructiveButtonText = if (uiState.canDelete) {

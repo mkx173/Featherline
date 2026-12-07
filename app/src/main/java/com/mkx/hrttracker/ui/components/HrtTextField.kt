@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -77,10 +76,10 @@ fun HrtTextField(
             enabled = enabled,
             readOnly = readOnly,
             textStyle = textStyle,
-            placeholder = placeholder?.let { { Text(text = it, style = textStyle) } },
+            placeholder = placeholderSlot(placeholder, textStyle),
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
-            suffix = suffix?.let { { Text(text = it) } },
+            suffix = suffixSlot(suffix),
             supportingText = supportingText,
             isError = isError,
             visualTransformation = visualTransformation,
@@ -153,7 +152,7 @@ fun HrtTextField(
             modifier = fieldModifier,
             readOnly = readOnly,
             textStyle = textStyle,
-            placeholder = placeholder?.let { { Text(text = it, style = textStyle) } },
+            placeholder = placeholderSlot(placeholder, textStyle),
             supportingText = supportingText,
             isError = isError,
             inputTransformation = inputTransformation,
@@ -166,6 +165,21 @@ fun HrtTextField(
             colors = colors,
         )
     }
+}
+
+// ponytail: always a slot, never null. M3 1.5.0 (TextFieldImpl) remembers whether a placeholder
+// can show without a key, so one that starts null stays hidden after it arrives until the field
+// leaves composition. Drop this when M3 keys that remember.
+private fun placeholderSlot(placeholder: String?, textStyle: TextStyle): @Composable () -> Unit = {
+    if (placeholder != null) Text(text = placeholder, style = textStyle)
+}
+
+// ponytail: always a slot, never null, for the same M3 1.5.0 bug as placeholderSlot: whether a
+// prefix or suffix shows is remembered without a key, so a unit that arrives after the first frame
+// (typed into an empty field) stays hidden. An empty slot costs the input 2dp of width.
+// Drop this with placeholderSlot.
+private fun suffixSlot(suffix: String?): @Composable () -> Unit = {
+    if (suffix != null) Text(text = suffix)
 }
 
 @Composable
@@ -215,7 +229,8 @@ private fun HrtTextFieldFrame(
         if (label != null) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                // As MedicationEditorSectionLabel, so a field's label and a section's read alike.
+                style = MaterialTheme.typography.titleSmall,
                 color = when {
                     isError -> scheme.error
                     focused -> scheme.primary

@@ -134,6 +134,7 @@ data class LastDoseDisplay(
     val doseInstruction: com.mkx.hrttracker.model.medication.DoseInstruction,
     val count: Int = 1,
     val doseAmountDelta: Double? = null,
+    val patchWearHours: Double? = null,
 )
 
 data class MainE2HeroUiState(
@@ -202,6 +203,8 @@ data class MainTodayDoseRowUiState(
     // Actual administered-amount delta of the fulfilling/manual log, so done
     // rows render the actual dose rather than the planned one.
     val doseAmountDelta: Double? = null,
+    // A patch's wear time: the fulfilling or manual record's once logged, else the plan item's.
+    val patchWearHours: Double? = null,
     val loggedAt: LocalDateTime? = null,
     val outsideScheduleWindowLoggedAt: LocalDateTime? = null,
     /** Real minutes from the slot to its log, or to now while unlogged: the trailing "late" text. */
@@ -258,6 +261,8 @@ data class MainQuickLogDoseRequest(
     val applicationType: com.mkx.hrttracker.model.medication.MedicationApplicationType,
     val doseInstruction: com.mkx.hrttracker.model.medication.DoseInstruction,
     val medicationCount: Int,
+    // The plan item's wear time, which the record copies.
+    val patchWearHours: Double?,
     val sourceGroupName: String,
     val sourceGroupColorKey: MedicationGroupColorKey?,
     val sourceGroupIsArchived: Boolean,
@@ -1032,6 +1037,7 @@ private fun buildMainTodayRows(
                 ?.let { entry -> scheduleOffsetMinutes(scheduledAt, entry, zoneId) }
                 ?: scheduleOffsetMinutes(scheduledAt, now, zoneId),
             doseAmountDelta = lastFulfillingEntry?.doseAmountDelta,
+            patchWearHours = scheduledEntry.patchWearHours,
             loggedAt = lastFulfillingEntry?.let { appliedAtAsLocalDateTime(it, zoneId) },
             outsideScheduleWindowLoggedAt = scheduledEntry.outsideScheduleWindowLoggedAt,
             fulfillingEntryUuids = fulfillingEntries.map { it.uuid },
@@ -1062,6 +1068,7 @@ private fun buildMainTodayRows(
             ),
             status = MainTodayDoseStatus.DONE,
             doseAmountDelta = entry.doseAmountDelta,
+            patchWearHours = entry.patchWearHours,
             loggedAt = appliedAt,
             fulfillingEntryUuids = listOf(entry.uuid),
             loggedCount = entry.count,
@@ -1250,6 +1257,7 @@ private fun MedicationLogEntry.toLastDoseDisplay(): LastDoseDisplay {
         doseInstruction = doseInstruction,
         count = count,
         doseAmountDelta = doseAmountDelta,
+        patchWearHours = patchWearHours,
     )
 }
 

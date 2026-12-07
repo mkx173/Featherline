@@ -181,6 +181,9 @@ fun medicationEntrySupportingText(
     count: Int,
     extraSupportingText: String? = null,
     doseAmountDelta: Double? = null,
+    // Surfaces for a dose (a record, a plan item) show a patch's wear time; null is "Until removed".
+    showsPatchWear: Boolean = false,
+    patchWearHours: Double? = null,
 ): String {
     val applicationTypeLabel = medicationRouteLabel(medicine, applicationType).takeIf {
         shouldIncludeApplicationTypeInSupportingText(
@@ -196,9 +199,11 @@ fun medicationEntrySupportingText(
             doseAmountDelta = doseAmountDelta,
         )
     }
+    val wearText = if (showsPatchWear) patchWearText(applicationType, patchWearHours) else null
     return listOfNotNull(
         applicationTypeLabel,
         doseText,
+        wearText,
         extraSupportingText?.takeIf(String::isNotBlank),
     ).joinToString(separator = " · ")
 }
@@ -215,4 +220,12 @@ internal fun shouldIncludeApplicationTypeInSupportingText(
     applicationType: MedicationApplicationType,
 ): Boolean {
     return hasMedicine || applicationType == MedicationApplicationType.PATCH_OFF
+}
+
+/** A patch's wear time for a dose line: "Until removed", "2 days", "3 days 12 hours"; null for other routes. */
+@Composable
+fun patchWearText(applicationType: MedicationApplicationType, patchWearHours: Double?): String? {
+    if (applicationType != MedicationApplicationType.PATCH_ON) return null
+    return patchWearHours?.let { hours -> patchWearDurationText(hours) }
+        ?: stringResource(R.string.patch_wear_until_removed)
 }

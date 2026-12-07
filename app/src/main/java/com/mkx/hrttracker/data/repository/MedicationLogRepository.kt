@@ -12,6 +12,7 @@ import com.mkx.hrttracker.model.medication.MedicationGelApplicationArea
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
+import com.mkx.hrttracker.model.medication.requireValidPatchWearHours
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
@@ -308,10 +309,12 @@ class MedicationLogRepository @Inject internal constructor(
         count: Int = 1,
         appliedAtTimeZoneId: String = ZoneId.systemDefault().id,
         doseAmountDelta: Double? = null,
+        patchWearHours: Double? = null,
     ) {
+        requireValidPatchWearHours(applicationType, patchWearHours)
         if (uuid != null) {
             // Editing an existing log: medication identity is immutable; only
-            // the date/time may change. The sheet has no count editor, and its
+            // the date/time and a patch's wear time may change. The sheet has no count editor, and its
             // count is 1 for a vial or gel container, so the stored count stays.
             homeSnapshotRepository.runHomeDataMutation {
                 databaseHolder.get().medicationLogDao().updateEditableLogFields(
@@ -319,6 +322,7 @@ class MedicationLogRepository @Inject internal constructor(
                     appliedAtEpochMillis = appliedAt.toEpochMilli(),
                     appliedAtTimeZoneId = appliedAtTimeZoneId,
                     scheduledForIso = scheduledFor?.toString(),
+                    patchWearHours = patchWearHours,
                 )
             }
             return
@@ -388,6 +392,7 @@ class MedicationLogRepository @Inject internal constructor(
                         count = writeCount.coerceAtLeast(1),
                         appliedAtTimeZoneId = appliedAtTimeZoneId,
                         doseAmountDelta = doseAmountDelta,
+                        patchWearHours = patchWearHours,
                     )
                 )
             }
@@ -521,6 +526,7 @@ class MedicationLogRepository @Inject internal constructor(
                         scheduledFor = entry.scheduledFor,
                         count = entry.count.coerceAtLeast(1),
                         appliedAtTimeZoneId = entry.appliedAtTimeZoneId,
+                        patchWearHours = entry.patchWearHours,
                     )
                 }
                 database.medicationLogDao().insertEntries(entities)
@@ -581,7 +587,11 @@ class MedicationLogRepository @Inject internal constructor(
                 return@mapNotNull null
             }
             missing[signature] = missing.getValue(signature) - count
-            entry.copy(count = count)
+            // A patch logged for a plan slot comes off when the plan says, unless the caller set it.
+            val planWearHours = groups[slot.groupUuid]?.medications
+                ?.firstOrNull { medication -> MedicationSignature.fromGroupMedication(medication) == signature }
+                ?.patchWearHours
+            entry.copy(count = count, patchWearHours = entry.patchWearHours ?: planWearHours)
         }
     }
 
@@ -616,6 +626,7 @@ class MedicationLogRepository @Inject internal constructor(
         count: Int,
         appliedAtTimeZoneId: String,
         doseAmountDelta: Double? = null,
+        patchWearHours: Double? = null,
     ): MedicationLogEntryEntity {
         validateMedicationCompatibility(
             fieldPrefix = "medication log",
@@ -651,6 +662,7 @@ class MedicationLogRepository @Inject internal constructor(
             count = count.coerceAtLeast(1),
             gelApplicationArea = MedicationGelApplicationArea.DEFAULT.name,
             doseAmountDelta = doseAmountDelta,
+            patchWearHours = patchWearHours,
         )
     }
 }
@@ -740,11 +752,14 @@ data class MedicationLogEntryInput(
     val scheduledFor: LocalDateTime? = null,
     val count: Int = 1,
     val appliedAtTimeZoneId: String = ZoneId.systemDefault().id,
+    // Null on a plan slot's record takes the plan item's wear time.
+    val patchWearHours: Double? = null,
 ) {
     init {
         require(medicineUuid != null || applicationType == MedicationApplicationType.PATCH_OFF) {
             "Only a PATCH_OFF log may omit its medicine."
         }
+        requireValidPatchWearHours(applicationType, patchWearHours)
     }
 }
 
