@@ -23,15 +23,12 @@ class WrongImportSourceException(val source: ImportSource) : Exception("Not an e
 enum class ImportFailure {
     // A Featherline file from a newer version of the app.
     NEWER_VERSION,
-    // "Not an export from …": not a file of the source picked.
-    WRONG_SOURCE,
-    // "Unable to import this file": anything else.
+    // "Unable to import this file": anything else, a file of another source too.
     FAILED,
 }
 
 fun importFailureOf(error: Throwable): ImportFailure = when (error) {
     is NewerBackupVersionException -> ImportFailure.NEWER_VERSION
-    is WrongImportSourceException -> ImportFailure.WRONG_SOURCE
     else -> ImportFailure.FAILED
 }
 

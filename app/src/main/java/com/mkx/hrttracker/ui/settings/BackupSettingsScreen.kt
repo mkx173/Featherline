@@ -104,7 +104,6 @@ import com.mkx.hrttracker.data.backup.BackupKeyState
 import com.mkx.hrttracker.data.backup.BackupRestoreOutcome
 import com.mkx.hrttracker.data.importer.ImportFailure
 import com.mkx.hrttracker.data.importer.ImportSource
-import com.mkx.hrttracker.data.importer.WrongImportSourceException
 import com.mkx.hrttracker.data.importer.importFailureOf
 import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
@@ -1409,10 +1408,6 @@ private const val MINIMUM_BACKUP_PASSWORD_LENGTH = 6
 private fun externalImportFailureMessage(context: Context, event: ExternalImportEvent.Failure): String =
     when (importFailureOf(event.error)) {
         ImportFailure.NEWER_VERSION -> context.getString(R.string.external_import_newer_version)
-        ImportFailure.WRONG_SOURCE -> context.getString(
-            R.string.external_import_wrong_source,
-            importSourceName((event.error as WrongImportSourceException).source),
-        )
         ImportFailure.FAILED -> context.getString(R.string.external_import_failed)
     }
 private const val PLAIN_EXPORT_MIME_TYPE = "application/json"

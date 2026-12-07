@@ -590,7 +590,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
 
         val failure = viewModel.externalImportEvents.replayCache.single() as ExternalImportEvent.Failure
-        assertEquals(ImportFailure.WRONG_SOURCE, importFailureOf(failure.error))
+        assertEquals(ImportFailure.FAILED, importFailureOf(failure.error))
         assertEquals(ImportSource.FEATHERLINE, (failure.error as WrongImportSourceException).source)
         verify(exactly = 0) { backupRestoreService.validateSnapshotJson(any()) }
         coVerify(exactly = 0) { externalImportService.buildPreview(any(), any(), any()) }

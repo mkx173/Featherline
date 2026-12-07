@@ -512,9 +512,8 @@ internal fun BackupKeyFlow(
                                 }
                             ),
                             rowDetail = shown.state.slot?.let { backupSlotDetail(it) } ?: when (shown.state.choice) {
-                                null -> stringResource(R.string.settings_backup_setup_done_kept)
                                 SetupChoice.PASSWORD_MANAGER -> stringResource(R.string.settings_backup_passkey_added_detail)
-                                // A security key without a model name: its title says it all.
+                                // The recovery key, or a security key without a model name: its title says it all.
                                 else -> null
                             },
                             icon = ImageVector.vectorResource(
@@ -1356,10 +1355,6 @@ internal fun BackupRecoveryKeyPage(
                 }
             }
         }
-        BackupKeyNote(
-            painter = painterResource(R.drawable.ic_qr_code_scanner),
-            text = stringResource(R.string.settings_backup_key_show_hint),
-        )
         BackupKeyNote(
             painter = painterResource(R.drawable.ic_visibility_off),
             text = stringResource(R.string.settings_backup_key_screenshots_off),
