@@ -77,7 +77,7 @@ class PatchWearTest {
                 startTimeH = 0.0,
                 endTimeH = 168.0,
                 numberOfSteps = 2,
-            ).run(sampleTimeH = listOf(hour)).concentrationAt(hour)
+            ).run(sampleTimeH = listOf(0.0, hour)).concentrationAt(hour)
         )
         val without = estimateAt(120.0, patch)
         val with = estimateAt(120.0, patch, remove(168.0, isPlanned = true))
