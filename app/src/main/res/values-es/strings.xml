@@ -548,7 +548,6 @@
     <string name="medicine_preparation">Preparación</string>
     <string name="medicine_patch_off_name">Quitar el parche</string>
     <string name="medicine_patch_off_detail_summary">Al registrar esta entrada se quita cualquer parche aplicado actualmente.</string>
-    <string name="medication_editor_patch_off_hint">No requerido para quitar el parche</string>
     <string name="validation_patch_release_rate_required">Ingresa una velocidad de liberación válida.</string>
     <string name="validation_count_required">Ingresa una cantidad válida.</string>
     <string name="validation_preparation_type_required">Selecciona un tipo de preparación.</string>

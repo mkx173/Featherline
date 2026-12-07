@@ -461,7 +461,6 @@
     <string name="medicine_patch_off_detail_summary">このエントリを記録すると、現在貼られているエストラジオールパッチはすべて削除されます。</string>
     <string name="medicine_save_failure">このお薬のアーカイブに失敗しました。</string>
     <string name="medicine_already_exists">既に存在するお薬です。</string>
-    <string name="medication_editor_patch_off_hint">パッチを剥がす際に使用する必要はありません</string>
     <string name="validation_name_required">お薬の名前を入力</string>
     <string name="validation_medication_selection_required">お薬を選択</string>
     <string name="validation_patch_release_rate_required">有効なリリース率を入力してください。</string>

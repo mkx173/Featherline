@@ -503,7 +503,6 @@
     <string name="medicine_patch_off_detail_summary">Zaznamenáním této položky se odebere právě aplikovaná estradiolová náplast.</string>
     <string name="medicine_save_failure">Tento lék se nepodařilo uložit.</string>
     <string name="medicine_already_exists">Tento lék už existuje.</string>
-    <string name="medication_editor_patch_off_hint">Pro odebrání náplasti není třeba</string>
     <string name="validation_name_required">Zadejte název léku.</string>
     <string name="validation_medication_selection_required">Vyberte lék.</string>
     <string name="validation_patch_release_rate_required">Zadejte platnou rychlost uvolňování.</string>
