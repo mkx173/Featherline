@@ -4,14 +4,24 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -67,6 +77,61 @@ class ScrollFieldTest {
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetProgress))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
+    }
+
+    // The caption below LabeledScrollField is hidden from semantics so it neither duplicates the
+    // wheel's contentDescription nor merges into a disabled parent card in SplitSwitchListItem.
+    @Test
+    fun labeledScrollField_captionDoesNotLeakIntoSemantics() {
+        composeRule.setContent {
+            SplitSwitchListItem(
+                title = "Repeat reminders",
+                checked = true,
+                onCheckedChange = {},
+                onClick = {},
+                belowContent = {
+                    LabeledScrollField(
+                        state = rememberScrollFieldState(itemCount = 3, initialOption = 1),
+                        labels = listOf("1", "2", "3"),
+                        label = "Repeats",
+                    )
+                },
+            )
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, composeRule.onAllNodesWithContentDescription("Repeats").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("Repeats").fetchSemanticsNodes().size)
+    }
+
+    // At 200% accessibility font scale, wheel items stay clamped so they do not grow past the slot.
+    @Test
+    fun scrollField_clampsItemFontScaleAtLargeFontScale() {
+        var observedFontScale = 0f
+        composeRule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2.0f)) {
+                ScrollField(
+                    state = rememberScrollFieldState(itemCount = 3, initialOption = 1),
+                    contentDescription = "Hour",
+                    optionDescription = { "%02d".format(it) },
+                    modifier = Modifier
+                        .width(ScrollFieldDefaults.ContainerMinWidth2Digits)
+                        .height(ScrollFieldDefaults.ContainerMinHeight),
+                ) { option ->
+                    observedFontScale = LocalDensity.current.fontScale
+                    Text(
+                        text = "%02d".format(option),
+                        style = MaterialTheme.typography.displayLargeEmphasized,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertTrue("wheel fontScale should be clamped (was $observedFontScale)", observedFontScale <= ScrollFieldDefaults.MaxFontScale)
     }
 
     private fun state(): String? = composeRule.onNodeWithContentDescription("Month")

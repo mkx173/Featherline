@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -233,6 +234,7 @@ private fun MonthStripButton(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             color = { lerp(content, selectedContent, selection()) },
+            modifier = Modifier.clearAndSetSemantics {},
         )
     }
 }

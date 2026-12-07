@@ -318,12 +318,12 @@ fun TimePickerModal(
                     TextButton(onClick = onDismiss) {
                         Text(stringResource(R.string.cancel))
                     }
-                    TextButton(onClick = confirmTime) {
+                    TextButton(onClick = confirmTime, enabled = !typedInvalid) {
                         Text(stringResource(R.string.confirm))
                     }
                 }
             } else {
-                TextButton(onClick = confirmTime) {
+                TextButton(onClick = confirmTime, enabled = !typedInvalid) {
                     Text(stringResource(R.string.confirm))
                 }
             }
@@ -411,6 +411,18 @@ private fun TimeScroll(
                 ScrollFieldDefaults.ContainerMinWidth2Digits,
                 (maxWidth - 16.dp - 8.dp - sideWidth) / 2,
             ).coerceAtLeast(48.dp)
+            val wheelDensity = density.clampedForWheel()
+            val twoDigitsWidth = measurer.measure("00", digitStyle, softWrap = false, density = wheelDensity).size.width
+            val availableDigitPx = with(density) { (wheelWidth - 12.dp).coerceAtLeast(24.dp).toPx() }
+            val fittedDigitStyle = if (twoDigitsWidth > availableDigitPx && twoDigitsWidth > 0) {
+                val ratio = availableDigitPx / twoDigitsWidth
+                digitStyle.copy(
+                    fontSize = digitStyle.fontSize * ratio,
+                    lineHeight = digitStyle.lineHeight * ratio,
+                )
+            } else {
+                digitStyle
+            }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TypableWheel(
@@ -419,19 +431,19 @@ private fun TimeScroll(
                         description = stringResource(R.string.time_scroll_hour),
                         width = wheelWidth,
                         height = fieldHeight,
-                        digitStyle = digitStyle,
+                        digitStyle = fittedDigitStyle,
                         othersAlpha = { othersAlpha.value },
                         field = typing?.hour,
                         invalid = hourInvalid,
                     )
-                    TimeColon(digitStyle)
+                    TimeColon(fittedDigitStyle)
                     TypableWheel(
                         state = minuteState,
                         label = minuteLabel,
                         description = stringResource(R.string.time_scroll_minute),
                         width = wheelWidth,
                         height = fieldHeight,
-                        digitStyle = digitStyle,
+                        digitStyle = fittedDigitStyle,
                         othersAlpha = { othersAlpha.value },
                         field = typing?.minute,
                         invalid = minuteInvalid,
@@ -456,7 +468,11 @@ private fun TimeScroll(
                                     .fillMaxWidth(),
                             )
                         }
-                        IconButton(onClick = onToggleTyping, modifier = Modifier.size(40.dp)) {
+                        IconButton(
+                            onClick = onToggleTyping,
+                            enabled = !(hourInvalid || minuteInvalid),
+                            modifier = Modifier.size(40.dp),
+                        ) {
                             Icon(
                                 painter = painterResource(
                                     if (isTyping) R.drawable.ic_schedule_filled else R.drawable.ic_keyboard
@@ -475,13 +491,23 @@ private fun TimeScroll(
 
 @Composable
 private fun TimeColon(digitStyle: TextStyle) {
-    Box(modifier = Modifier.width(16.dp), contentAlignment = Alignment.Center) {
-        Text(
-            text = ":",
-            style = digitStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.wrapContentWidth(unbounded = true),
-        )
+    val wheelDensity = LocalDensity.current.clampedForWheel()
+    Box(
+        modifier = Modifier
+            .width(16.dp)
+            .clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalDensity provides wheelDensity) {
+            Text(
+                text = ":",
+                style = digitStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.wrapContentWidth(unbounded = true),
+            )
+        }
     }
 }
 
@@ -519,7 +545,7 @@ private fun TypableWheel(
             // settled on the wheels, it keeps the wheel's own easing between options.
             val fade = if (option == state.selectedOption) othersAlpha() else 1f
             val color = if (fade < 1f) valueColor(fade) else Color.Unspecified
-            Text(text = label(option), style = digitStyle, color = color)
+            Text(text = label(option), style = digitStyle, color = color, maxLines = 1, softWrap = false)
         }
         if (field != null) {
             // The time it starts from reads as a placeholder; each digit typed over it as typed.
@@ -531,49 +557,59 @@ private fun TypableWheel(
             val errorDescription = stringResource(R.string.validation_time_required)
             val shown = buildAnnotatedString {
                 field.state.text.forEachIndexed { index, digit ->
-                    withStyle(SpanStyle(color = if (index < field.typed.intValue) typedColor else placeholderColor)) {
+                    val isDigitTyped = (field.typed.intValue and (1 shl index)) != 0
+                    withStyle(SpanStyle(color = if (isDigitTyped) typedColor else placeholderColor)) {
                         append(digit)
                     }
                 }
             }
-            BasicTextField(
-                state = field.state,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(field.focus)
-                    .onPreviewKeyEvent { event ->
-                        val atStart = field.state.selection == TextRange(0)
-                        if (field.back == null || !atStart || event.key != Key.Backspace) return@onPreviewKeyEvent false
-                        if (event.type == KeyEventType.KeyDown) field.back.invoke()
-                        true
-                    }
-                    .semantics {
-                        contentDescription = description
-                        if (invalid) error(errorDescription)
+            val wheelDensity = LocalDensity.current.clampedForWheel()
+            CompositionLocalProvider(LocalDensity provides wheelDensity) {
+                BasicTextField(
+                    state = field.state,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(field.focus)
+                        .onPreviewKeyEvent { event ->
+                            val atStart = field.state.selection == TextRange(0)
+                            if (field.back == null || !atStart || event.key != Key.Backspace) return@onPreviewKeyEvent false
+                            if (event.type == KeyEventType.KeyDown) field.back.invoke()
+                            true
+                        }
+                        .semantics {
+                            contentDescription = description
+                            if (invalid) error(errorDescription)
+                        },
+                    inputTransformation = field.input,
+                    textStyle = digitStyle.copy(color = Color.Transparent),
+                    decorator = { innerTextField ->
+                        Box(contentAlignment = Alignment.Center) {
+                            // The field itself is what TalkBack reads.
+                            Text(
+                                text = shown,
+                                style = digitStyle,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+                            )
+                            innerTextField()
+                        }
                     },
-                inputTransformation = field.input,
-                textStyle = digitStyle.copy(color = Color.Transparent),
-                decorator = { innerTextField ->
-                    Box(contentAlignment = Alignment.Center) {
-                        // The field itself is what TalkBack reads.
-                        Text(text = shown, style = digitStyle, modifier = Modifier.fillMaxWidth().clearAndSetSemantics {})
-                        innerTextField()
-                    }
-                },
-                lineLimits = TextFieldLineLimits.SingleLine,
-                // Number, not NumberPassword: that makes it a password field for autofill.
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Number,
-                    imeAction = if (field.next != null) ImeAction.Next else ImeAction.Done,
-                ),
-                onKeyboardAction = field.next?.let { next -> KeyboardActionHandler { next.requestFocus() } },
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            )
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    // Number, not NumberPassword: that makes it a password field for autofill.
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = if (field.next != null) ImeAction.Next else ImeAction.Done,
+                    ),
+                    onKeyboardAction = field.next?.let { next -> KeyboardActionHandler { next.requestFocus() } },
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                )
+            }
         }
     }
 }
 
-/** A typed field; [typed] counts its leading digits typed over the time it started from. */
+/** A typed field; [typed] is a 2-bit mask of which digits were typed over the starting placeholder. */
 private class TypingField(
     val state: TextFieldState,
     val input: InputTransformation,
@@ -621,8 +657,7 @@ private fun rememberTimeTyping(
         overtypeInput(
             firstDigitMax = if (is24Hour) 2 else 1,
             placeholder = hourPlaceholder,
-            onTyped = { cursor -> hourTyped.intValue = maxOf(hourTyped.intValue, cursor) },
-            onDeleted = { at -> hourTyped.intValue = minOf(hourTyped.intValue, at) },
+            typed = hourTyped,
             onFull = { carry -> toMinute = carry },
         )
     }
@@ -630,8 +665,7 @@ private fun rememberTimeTyping(
         overtypeInput(
             firstDigitMax = 5,
             placeholder = minutePlaceholder,
-            onTyped = { cursor -> minuteTyped.intValue = maxOf(minuteTyped.intValue, cursor) },
-            onDeleted = { at -> minuteTyped.intValue = minOf(minuteTyped.intValue, at) },
+            typed = minuteTyped,
         )
     }
     LaunchedEffect(Unit) {
@@ -642,11 +676,22 @@ private fun rememberTimeTyping(
         val carry = toMinute ?: return@LaunchedEffect
         toMinute = null
         minuteField.edit {
-            val start = TextFieldValue(toString(), TextRange(0))
-            val (value, _) = overtypeTimeDigits(start, TextFieldValue(carry + toString(), TextRange(carry.length)), 5, minutePlaceholder)
-            if (carry.isNotEmpty()) replace(0, length, value.text)
-            selection = if (carry.isNotEmpty()) value.selection else TextRange(0)
-            if (carry.isNotEmpty()) minuteTyped.intValue = maxOf(minuteTyped.intValue, value.selection.start)
+            if (carry.isNotEmpty()) {
+                val result = overtypeTimeDigits(
+                    oldText = toString(),
+                    oldSelection = TextRange(0),
+                    replacedRange = TextRange(0, 0),
+                    insertedText = carry,
+                    firstDigitMax = 5,
+                    placeholder = minutePlaceholder,
+                    typedMask = minuteTyped.intValue,
+                )
+                replace(0, length, result.value.text)
+                selection = result.value.selection
+                minuteTyped.intValue = result.typedMask
+            } else {
+                selection = TextRange(0)
+            }
         }
         minuteFocus.requestFocus()
     }
@@ -658,7 +703,7 @@ private fun rememberTimeTyping(
             replace(1, 2, hourPlaceholder.padEnd(2, '0').substring(1, 2))
             selection = TextRange(1)
         }
-        hourTyped.intValue = minOf(hourTyped.intValue, 1)
+        hourTyped.intValue = hourTyped.intValue and (1 shl 1).inv()
         hourFocus.requestFocus()
     }
     val currentOnHourChange by rememberUpdatedState(onHourChange)
@@ -673,75 +718,152 @@ private fun rememberTimeTyping(
     }
 }
 
+internal data class TimeOvertypeResult(
+    val value: TextFieldValue,
+    val carry: String,
+    val typedMask: Int,
+)
+
 /**
- * Edits as overtyping ([overtypeTimeDigits]) over [placeholder]; typing calls [onTyped] with
- * where the cursor ends and deleting [onDeleted] with where the digit put back was, and a
- * field filled by typing calls [onFull] with the digits it couldn't hold.
+ * Edits as overtyping ([overtypeTimeDigits]) over [placeholder], tracking typed slots in [typed]
+ * and calling [onFull] with any overflow digits once typing fills both slots.
  */
 private fun overtypeInput(
     firstDigitMax: Int,
     placeholder: String,
-    onTyped: (cursor: Int) -> Unit,
-    onDeleted: (at: Int) -> Unit,
+    typed: MutableIntState,
     onFull: (carry: String) -> Unit = {},
 ) = InputTransformation {
-    val old = TextFieldValue(originalText.toString(), originalSelection)
-    val new = TextFieldValue(toString(), selection)
-    val (value, carry) = overtypeTimeDigits(old, new, firstDigitMax, placeholder)
-    if (value.text != toString()) replace(0, length, value.text)
-    selection = value.selection
-    if (new.text.length > old.text.length) {
-        onTyped(value.selection.start)
-        if (value.selection.start == 2) onFull(carry)
-    } else if (new.text.length < old.text.length) {
-        onDeleted(value.selection.start)
+    if (changes.changeCount == 0) {
+        selection = TextRange(
+            selection.start.coerceIn(0, length),
+            selection.end.coerceIn(0, length),
+        )
+        return@InputTransformation
+    }
+    val old = originalText.toString()
+    val current = toString()
+    val replacedRange = if (changes.changeCount == 1) {
+        changes.getOriginalRange(0)
+    } else {
+        TextRange(0, old.length)
+    }
+    val insertedRange = if (changes.changeCount == 1) {
+        changes.getRange(0)
+    } else {
+        TextRange(0, current.length)
+    }
+    val insertedText = current.substring(insertedRange.min, insertedRange.max)
+    val result = overtypeTimeDigits(
+        oldText = old,
+        oldSelection = originalSelection,
+        replacedRange = replacedRange,
+        insertedText = insertedText,
+        firstDigitMax = firstDigitMax,
+        placeholder = placeholder,
+        typedMask = typed.intValue,
+    )
+    if (result.value.text != current) replace(0, length, result.value.text)
+    selection = result.value.selection
+    typed.intValue = result.typedMask
+    if (insertedText.any(Char::isDigit) && result.value.selection.start == 2) {
+        onFull(result.carry)
     }
 }
 
 /**
- * One two-digit field's edit as overtyping: typed digits replace the characters after the cursor
- * and move it on; what doesn't fit comes back as the carry, for the next field. A first digit
- * above [firstDigitMax] can't start a valid value, so it becomes 0 and that digit (7 → 07).
- * Deleting puts back the [placeholder]'s digit, the one the field started with: backspace the
- * one before the cursor, stepping back, and forward delete the one after it, staying. Anything
- * else only moves the cursor.
+ * Applies an edit that replaced [replacedRange] in [oldText] (whose prior selection was
+ * [oldSelection]) with [insertedText], overtyping a two-digit time field seeded with
+ * [placeholder] and returning the updated text/cursor, any overflow digit [carry] for the next
+ * field, and the updated per-digit [typedMask] (bit 0 = first digit typed, bit 1 = second).
  */
 internal fun overtypeTimeDigits(
-    old: TextFieldValue,
-    new: TextFieldValue,
+    oldText: String,
+    oldSelection: TextRange,
+    replacedRange: TextRange,
+    insertedText: String,
     firstDigitMax: Int,
     placeholder: String,
-): Pair<TextFieldValue, String> {
-    val added = new.text.length - old.text.length
-    if (added < 0) {
-        val chars = old.text.padEnd(2, '0').toCharArray()
-        val backspace = new.selection.min < old.selection.min
-        val at = if (backspace) old.selection.min - 1 else old.selection.min
-        if (at !in 0..1) return old.copy(selection = TextRange(old.selection.min.coerceIn(0, 2))) to ""
-        chars[at] = placeholder.padEnd(2, '0')[at]
-        return TextFieldValue(String(chars), TextRange(at)) to ""
+    typedMask: Int = 0,
+): TimeOvertypeResult {
+    val oldChars = oldText.padEnd(2, '0').take(2)
+    val placeholderChars = placeholder.padEnd(2, '0')
+    val clampedReplaced = TextRange(
+        replacedRange.min.coerceIn(0, 2),
+        replacedRange.max.coerceIn(0, 2),
+    )
+    val digits = insertedText.filter(Char::isDigit)
+
+    // Non-digit text typed/pasted (e.g. ":" or letters): reject the edit and keep old state.
+    if (insertedText.isNotEmpty() && digits.isEmpty()) {
+        val cursor = oldSelection.min.coerceIn(0, 2)
+        return TimeOvertypeResult(TextFieldValue(oldChars, TextRange(cursor)), "", typedMask)
     }
-    if (added == 0) {
-        return old.copy(selection = TextRange(new.selection.min.coerceIn(0, old.text.length))) to ""
+
+    val chars = oldChars.toCharArray()
+    var mask = typedMask
+
+    // Pure deletion (Backspace, Forward-Delete, Delete over selection, or SetText("")):
+    // restore placeholder digits across the deleted span and clear their typed bits.
+    if (insertedText.isEmpty()) {
+        if (clampedReplaced.collapsed) {
+            return TimeOvertypeResult(
+                TextFieldValue(oldChars, TextRange(oldSelection.min.coerceIn(0, 2))),
+                "",
+                mask,
+            )
+        }
+        for (i in clampedReplaced.min until clampedReplaced.max) {
+            chars[i] = placeholderChars[i]
+            mask = mask and (1 shl i).inv()
+        }
+        return TimeOvertypeResult(
+            TextFieldValue(String(chars), TextRange(clampedReplaced.min)),
+            "",
+            mask,
+        )
     }
-    val start = old.selection.min.coerceIn(0, old.text.length)
-    val typed = new.text.substring(start, start + added).filter(Char::isDigit)
-    val chars = old.text.padEnd(2, '0').toCharArray()
-    var cursor = start
+
+    // Semantics SetText("1") calls replaceAll("1") while oldSelection was collapsed: pad a
+    // single digit to "01" rather than leaving placeholder[1] behind. By contrast, typing "1"
+    // over an explicit 0..2 selection leaves cursor at 1 so the user can type the second digit.
+    val effectiveDigits = if (
+        clampedReplaced == TextRange(0, 2) &&
+        oldSelection != TextRange(0, 2) &&
+        digits.length == 1
+    ) {
+        "0$digits"
+    } else {
+        digits
+    }
+
+    // Reset any explicitly replaced selection slots to placeholder before overtyping.
+    for (i in clampedReplaced.min until clampedReplaced.max) {
+        chars[i] = placeholderChars[i]
+        mask = mask and (1 shl i).inv()
+    }
+
+    var cursor = clampedReplaced.min
     var used = 0
-    for (digit in typed) {
+    for (digit in effectiveDigits) {
         if (cursor >= 2) break
         if (cursor == 0 && digit.digitToInt() > firstDigitMax) {
             chars[0] = '0'
             chars[1] = digit
+            mask = mask or 0b11
             cursor = 2
         } else {
             chars[cursor] = digit
+            mask = mask or (1 shl cursor)
             cursor++
         }
         used++
     }
-    return TextFieldValue(String(chars), TextRange(cursor)) to typed.drop(used)
+    return TimeOvertypeResult(
+        value = TextFieldValue(String(chars), TextRange(cursor)),
+        carry = effectiveDigits.drop(used),
+        typedMask = mask,
+    )
 }
 
 /** Whether the typed fields are a time on the clock: 0–23 or 1–12 hours, 0–59 minutes. */

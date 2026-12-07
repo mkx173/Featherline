@@ -1,6 +1,9 @@
 package com.mkx.hrttracker.ui.components
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -80,5 +83,33 @@ class SplitSwitchListItemTest {
         composeRule.onNodeWithText("Repeat").assertIsFocused()
         composeRule.onRoot().performKeyInput { pressKey(Key.Tab) }
         composeRule.onNodeWithText("Repeat").assertIsFocused()
+    }
+
+    // Toggling off -> on -> off keeps Role.Switch on the same SemanticsNode id so TalkBack keeps
+    // accessibility focus and dispatches CONTENT_CHANGE_TYPE_CHECKED in both directions.
+    @Test
+    fun toggling_keepsTheSameSwitchSemanticsNodeId() {
+        var checked by mutableStateOf(false)
+        composeRule.setContent {
+            SplitSwitchListItem(
+                title = "Repeat",
+                supportingText = if (checked) "3 × 15 min" else "Off",
+                checked = checked,
+                onCheckedChange = { checked = it },
+                onClick = {},
+            )
+        }
+        composeRule.waitForIdle()
+        val offId = composeRule.onNode(switches).fetchSemanticsNode().id
+
+        checked = true
+        composeRule.waitForIdle()
+        val onId = composeRule.onNode(switches).fetchSemanticsNode().id
+        assertEquals(offId, onId)
+
+        checked = false
+        composeRule.waitForIdle()
+        val offAgainId = composeRule.onNode(switches).fetchSemanticsNode().id
+        assertEquals(offId, offAgainId)
     }
 }

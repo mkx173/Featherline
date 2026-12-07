@@ -87,6 +87,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -97,6 +98,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -220,7 +222,13 @@ object ScrollFieldDefaults {
     /** focus-indicator: thickness, and outline offset outside the container. */
     val FocusIndicatorThickness: Dp = 3.dp
     val FocusIndicatorOffset: Dp = 2.dp
+
+    /** Cap on font scaling inside fixed-height wheel slots so display-sized items never overlap neighbors. */
+    const val MaxFontScale: Float = 1.15f
 }
+
+internal fun Density.clampedForWheel(): Density =
+    if (fontScale <= ScrollFieldDefaults.MaxFontScale) this else Density(density, fontScale = ScrollFieldDefaults.MaxFontScale)
 
 /**
  * A vertical wheel of [ScrollFieldState.itemCount] options. [item] draws an option as selected,
@@ -379,7 +387,11 @@ fun ScrollField(
                     targetValue = if (pagerState.currentPage == page) selectedColor else unselectedColor,
                     animationSpec = SelectionTransition,
                 )
-                CompositionLocalProvider(LocalContentColor provides color) {
+                val wheelDensity = LocalDensity.current.clampedForWheel()
+                CompositionLocalProvider(
+                    LocalContentColor provides color,
+                    LocalDensity provides wheelDensity,
+                ) {
                     item(page % state.itemCount)
                 }
             }
@@ -497,13 +509,15 @@ fun LabeledScrollField(
                 .fillMaxWidth()
                 .height(ScrollFieldDefaults.ContainerMinHeight),
         ) { option ->
-            Text(text = labels[option], style = textStyle)
+            Text(text = labels[option], style = textStyle, maxLines = 1, softWrap = false)
         }
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .clearAndSetSemantics {},
         )
     }
 }

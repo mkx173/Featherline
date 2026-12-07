@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
-import android.text.format.DateFormat
 import java.text.DateFormatSymbols
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -993,7 +992,7 @@ class MedicationDayE2eTest {
 
     /** Turns the time wheels to [hour]:[minute], and in 12-hour time taps AM or PM. */
     private fun pickTime(hour: Int, minute: Int) {
-        val is24Hour = DateFormat.is24HourFormat(context)
+        val is24Hour = context.uses24HourTimeFormat()
         val wheels = buildList {
             add(Triple(R.string.time_scroll_hour, if (is24Hour) hour else hour % 12, if (is24Hour) 24 else 12))
             add(Triple(R.string.time_scroll_minute, minute, 60))
@@ -1009,8 +1008,7 @@ class MedicationDayE2eTest {
             }
         }
         if (!is24Hour) {
-            val locale = context.resources.configuration.locales[0]
-            val period = DateFormatSymbols.getInstance(locale).amPmStrings[hour / 12]
+            val period = DateFormatSymbols.getInstance(Locale.ENGLISH).amPmStrings[hour / 12]
             compose.onNode(hasText(period) and hasAnyAncestor(hasTestTag("time_picker"))).performClick()
         }
         compose.waitForIdle()

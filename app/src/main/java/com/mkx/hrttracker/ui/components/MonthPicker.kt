@@ -62,7 +62,15 @@ fun MonthPickerDialog(
         )
     }
 
-    LaunchedEffect(yearWheelState, availableMonths) {
+    LaunchedEffect(selectedMonth, availableMonths) {
+        if (!yearWheelState.isScrollInProgress && yearWheelState.selectedOption != wheelState.selectedYearIndex) {
+            yearWheelState.scrollToOption(wheelState.selectedYearIndex)
+        }
+        if (!monthWheelState.isScrollInProgress && monthWheelState.selectedOption != wheelState.selectedMonthIndex) {
+            monthWheelState.scrollToOption(wheelState.selectedMonthIndex)
+        }
+    }
+    LaunchedEffect(yearWheelState, selectedMonth, availableMonths) {
         snapshotFlow { yearWheelState.selectedOption }
             .distinctUntilChanged()
             .collect { selectedYearIndex ->
@@ -73,7 +81,7 @@ fun MonthPickerDialog(
                 )
             }
     }
-    LaunchedEffect(monthWheelState, wheelState.selectedMonth.year, availableMonths) {
+    LaunchedEffect(monthWheelState, wheelState.selectedMonth.year, selectedMonth, availableMonths) {
         val year = wheelState.selectedMonth.year
         snapshotFlow { monthWheelState.selectedOption }
             .distinctUntilChanged()
@@ -113,7 +121,29 @@ fun MonthPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(pickerMonth) }) {
+            // targetOption, so OK during a fling takes where the wheels are going to stop.
+            val confirmedMonth = {
+                val targetYear = wheelState.yearOptions.getOrElse(yearWheelState.targetOption) {
+                    wheelState.selectedMonth.year
+                }
+                if (targetYear == wheelState.selectedMonth.year) {
+                    monthPickerSelectionForMonthIndex(
+                        available = availableMonths,
+                        selectedYear = targetYear,
+                        selectedMonthIndex = monthWheelState.targetOption,
+                    )
+                } else {
+                    val targetMonthValue = wheelState.monthOptions.getOrElse(monthWheelState.targetOption) {
+                        pickerMonth.monthValue
+                    }
+                    monthPickerSelectionForYearIndex(
+                        available = availableMonths,
+                        selectedYearIndex = yearWheelState.targetOption,
+                        currentMonthValue = targetMonthValue,
+                    )
+                }
+            }
+            TextButton(onClick = { onConfirm(confirmedMonth()) }) {
                 Text(text = stringResource(R.string.confirm))
             }
         },
