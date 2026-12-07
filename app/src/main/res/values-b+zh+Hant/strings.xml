@@ -841,8 +841,13 @@
     </plurals>
     <string name="settings_backup_intro_title">加密備份</string>
     <string name="settings_backup_intro_key_title">復原金鑰可以開啟你的備份</string>
-    <string name="settings_backup_intro_replace_title">你可以隨時更換金鑰</string>
+    <string name="settings_backup_intro_replace_title">金鑰可以隨時更換</string>
     <string name="settings_backup_intro_lost_title">如果金鑰遺失，備份將無法復原</string>
+    <string name="settings_backup_intro_add_title">你也可以之後新增密碼金鑰或安全金鑰</string>
+    <string name="settings_backup_intro_add_passkey_title">你也可以之後新增密碼金鑰</string>
+    <string name="settings_backup_intro_add_security_key_title">你也可以之後新增安全金鑰</string>
+    <string name="settings_backup_intro_lost_passkey_title">如果金鑰和所有密碼金鑰都遺失，備份將無法復原</string>
+    <string name="settings_backup_intro_lost_security_key_title">如果金鑰和所有安全金鑰都遺失，備份將無法復原</string>
     <string name="settings_backup_replace_intro_key_title">你會取得新的復原金鑰</string>
     <string name="settings_backup_replace_intro_old_title">之前的備份仍需舊金鑰</string>
     <string name="settings_backup_replace_intro_old_detail">留著舊金鑰才能開啟它們，如果舊金鑰已外洩，請刪除這些備份</string>

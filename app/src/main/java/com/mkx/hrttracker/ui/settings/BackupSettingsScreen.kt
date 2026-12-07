@@ -609,6 +609,7 @@ fun BackupSettingsScreen(
         onSaveNewKey = { activity?.let { viewModel.saveNewKeyToPasswordManager(it) } },
         onChangePasswordManager = viewModel::onChangePasswordManager,
         isAutoBackupOn = autoBackup.isOn,
+        addKeyChoice = viewModel.addKeyChoice,
         onDismissLeave = viewModel::dismissLeaveNewKeyActive,
         onRenameSetupKey = viewModel::onRenameSlotClick,
         overlay = {

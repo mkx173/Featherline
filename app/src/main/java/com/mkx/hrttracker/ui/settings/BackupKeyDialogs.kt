@@ -315,6 +315,8 @@ internal fun BackupKeyFlow(
     onChangePasswordManager: () -> Unit = {},
     // Replace's intro adds "Old automatic backups are deleted" while they're on.
     isAutoBackupOn: Boolean = false,
+    // The first backup's intro names what this phone can add.
+    addKeyChoice: AddKeyChoice? = null,
     // Confirm's Paste found no key on the clipboard.
     onConfirmPasteEmpty: () -> Unit = {},
     // Setup done's edit button, on the security key it added.
@@ -463,7 +465,7 @@ internal fun BackupKeyFlow(
                             points = if (shown.setup.isReplace) {
                                 ReplaceIntroPoints.filter { isAutoBackupOn || it !== ReplaceIntroAutoPoint }
                             } else {
-                                FirstBackupIntroPoints
+                                firstBackupIntroPoints(addKeyChoice)
                             },
                             onContinue = onIntroContinue,
                             modifier = pageModifier,
@@ -559,10 +561,25 @@ internal fun BackupKeyFlow(
 /** An intro point: icon and bold line, a grey line under it only where it warns of something. */
 private class BackupIntroPoint(@DrawableRes val icon: Int, @StringRes val title: Int, @StringRes val detail: Int? = null)
 
-private val FirstBackupIntroPoints = listOf(
+// The add line and the warning name what this phone can add: a passkey, a security key or
+// both, and none where it can add neither.
+private fun firstBackupIntroPoints(addKeyChoice: AddKeyChoice?) = listOfNotNull(
     BackupIntroPoint(R.drawable.ic_key, R.string.settings_backup_intro_key_title),
     BackupIntroPoint(R.drawable.ic_lock_reset, R.string.settings_backup_intro_replace_title),
-    BackupIntroPoint(R.drawable.ic_warning, R.string.settings_backup_intro_lost_title),
+    when (addKeyChoice) {
+        AddKeyChoice.BOTH -> R.string.settings_backup_intro_add_title
+        AddKeyChoice.PASSKEY -> R.string.settings_backup_intro_add_passkey_title
+        AddKeyChoice.SECURITY_KEY -> R.string.settings_backup_intro_add_security_key_title
+        null -> null
+    }?.let { BackupIntroPoint(R.drawable.ic_fingerprint, it) },
+    BackupIntroPoint(
+        R.drawable.ic_warning,
+        when (addKeyChoice) {
+            AddKeyChoice.BOTH, AddKeyChoice.PASSKEY -> R.string.settings_backup_intro_lost_passkey_title
+            AddKeyChoice.SECURITY_KEY -> R.string.settings_backup_intro_lost_security_key_title
+            null -> R.string.settings_backup_intro_lost_title
+        },
+    ),
 )
 
 // Only while automatic backup is on.
