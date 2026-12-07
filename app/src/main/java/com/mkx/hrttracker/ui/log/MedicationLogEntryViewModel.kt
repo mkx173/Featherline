@@ -670,6 +670,8 @@ class MedicationLogEntryViewModel @Inject constructor(
                 performDelete(drainedDelete)
                 return@launch
             }
+            // A wear time changed on the snapshot while Room was read stays, as on the quick-log path.
+            val shownState = _uiState.value
             _uiState.value = buildEditingUiState(
                 entries = entries,
                 sourceGroup = sourceGroup,
@@ -682,6 +684,9 @@ class MedicationLogEntryViewModel @Inject constructor(
                 ?.toEditingUiState()
                 ?.copy(isLoading = false)
                     ?: MedicationLogEntryUiState()
+            if (shownState.isPatchWearEdited) {
+                _uiState.update { it.copy(patchWear = shownState.patchWear, isPatchWearEdited = true) }
+            }
             _uiState.value = _uiState.value.withSelectedStockProjection()
         }
     }

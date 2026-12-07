@@ -1132,6 +1132,43 @@ class MedicationLogEntryViewModelTest {
         assertEquals(groupId, fallbackState.sourceGroupUuid)
     }
 
+    // Home opens the editor from a snapshot: a wear time changed before Room answers is the one saved.
+    @Test
+    fun initialize_keepsAWearTimeChangedBeforeTheRecordLoads() = runTest {
+        val entryId = UUID.fromString("0d4f6a43-37c1-4d55-9d8c-53a8b1d3f0e1")
+        val patch = testMedicine(
+            key = MedicationKey.ESTRADIOL_PATCH,
+            preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.TotalMg(valueMg = 4.0)),
+        )
+        val entry = testMedicationLogEntry(
+            uuid = entryId,
+            medicine = patch,
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = DoseInstruction.WholeUnit,
+            sourceGroupUuid = null,
+            appliedAt = testInstant(LocalDateTime.of(2026, 4, 22, 21, 0)),
+        ).copy(patchWearHours = 84.0)
+        coEvery { medicationLogRepository.getEntries(listOf(entryId)) } returns listOf(entry)
+
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            medicineStockRepository = medicineStockRepository,
+        )
+        viewModel.initialize(
+            entryIds = listOf(entryId.toString()),
+            editSnapshot = MedicationLogEntryEditSnapshot(entries = listOf(entry)),
+        )
+        assertEquals(84.0, viewModel.uiState.value.patchWear.hours)
+        viewModel.setPatchWear(viewModel.uiState.value.patchWear.picked(168.0))
+
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertEquals(168.0, viewModel.uiState.value.patchWear.hours)
+    }
+
     @Test
     fun initializeQuickLog_uses_snapshot_group_metadata_beforeRepositoryGroupLoads() = runTest {
         val groupId = UUID.fromString("b6a391e2-c448-4d08-95a1-3451c7bf4060")
