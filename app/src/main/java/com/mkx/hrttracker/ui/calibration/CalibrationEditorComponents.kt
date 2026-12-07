@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +55,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroup
@@ -190,7 +190,7 @@ internal fun CalibrationNotesCard(
     CalibrationEditorCard(
         modifier = Modifier.padding(bottom = 8.dp)
     ) {
-        OutlinedTextField(
+        HrtTextField(
             value = notes,
             onValueChange = onNotesChange,
             modifier = Modifier
@@ -204,9 +204,7 @@ internal fun CalibrationNotesCard(
                         onNotesCommit()
                     }
                 },
-            label = {
-                Text(text = stringResource(R.string.settings_calibration_notes_label))
-            },
+            label = stringResource(R.string.settings_calibration_notes_label),
             minLines = 3,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(
@@ -322,7 +320,7 @@ internal fun CalibrationAnalyteCard(
                         }
                     }
                 }
-            OutlinedTextField(
+            HrtTextField(
                 value = valueText,
                 onValueChange = onValueChange,
                 modifier = Modifier
@@ -337,9 +335,7 @@ internal fun CalibrationAnalyteCard(
                     )
                     .focusProperties(focusPropertiesScope),
                 isError = isError,
-                label = {
-                    Text(text = stringResource(R.string.settings_calibration_value_label))
-                },
+                label = stringResource(R.string.settings_calibration_value_label),
                 supportingText = if (isError) {
                     {
                         Text(text = stringResource(R.string.settings_calibration_error_invalid_number))
@@ -347,9 +343,7 @@ internal fun CalibrationAnalyteCard(
                 } else {
                     null
                 },
-                suffix = {
-                    Text(text = calibrationUnitLabel(unit))
-                },
+                suffix = calibrationUnitLabel(unit),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Decimal,
@@ -507,7 +501,7 @@ internal fun CalibrationCustomAnalyteCard(
                 }
             }
 
-            OutlinedTextField(
+            HrtTextField(
                 value = valueText,
                 onValueChange = onValueChange,
                 modifier = Modifier
@@ -522,9 +516,7 @@ internal fun CalibrationCustomAnalyteCard(
                     )
                     .focusProperties(focusPropertiesScope),
                 isError = isError,
-                label = {
-                    Text(text = stringResource(R.string.settings_calibration_value_label))
-                },
+                label = stringResource(R.string.settings_calibration_value_label),
                 supportingText = if (isError) {
                     {
                         Text(text = stringResource(R.string.settings_calibration_error_invalid_number))
@@ -532,9 +524,7 @@ internal fun CalibrationCustomAnalyteCard(
                 } else {
                     null
                 },
-                suffix = {
-                    Text(text = unitLabel)
-                },
+                suffix = unitLabel,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Decimal,

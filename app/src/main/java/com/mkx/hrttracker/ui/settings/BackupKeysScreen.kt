@@ -3,12 +3,16 @@ package com.mkx.hrttracker.ui.settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.unit.dp
+import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -16,6 +20,9 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -34,9 +41,10 @@ import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
+import com.mkx.hrttracker.ui.components.HrtDropdownMenu
+import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
-import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
@@ -88,13 +96,13 @@ fun BackupKeysScreen(
         onNavigateBack = onNavigateBack,
         onAddClick = { viewModel.onAddKeyClick() },
         onRemoveSlotClick = viewModel::onRemoveSlotClick,
+        onRenameSlotClick = viewModel::onRenameSlotClick,
         modifier = modifier,
     )
 
     if (encryptionKey.isKeyChoiceShown) {
         BackupKeyChoiceSheet(
             title = stringResource(R.string.settings_backup_add_passkey_or_security_key),
-            securityKeyDetail = stringResource(R.string.settings_backup_choice_security_key_detail_with_pin),
             onPasskey = viewModel::onAddPasskeyClick,
             onSecurityKey = { viewModel.onAddSecurityKeyClick() },
             onDismiss = viewModel::dismissKeyChoice,
@@ -108,8 +116,9 @@ fun BackupKeysScreen(
             status = securityKeyStatus,
             prompt = securityKeyPrompt,
             onSubmitPin = { pin -> viewModel.submitSecurityKeyPin(activity, pin) },
-            onCancel = if (addedSlot != null) viewModel::dismissAddedSlot else viewModel::cancelSecurityKey,
+            onCancel = viewModel::cancelSecurityKey,
             added = addedSlot,
+            onAddedDone = viewModel::dismissAddedSlot,
         )
     } else if (addedSlot != null) {
         BackupKeyAddedSheet(slot = addedSlot, onDone = viewModel::dismissAddedSlot)
@@ -120,6 +129,7 @@ fun BackupKeysScreen(
             isProviderFailed = encryptionKey.isPasskeyProviderFailed,
             onContinue = { viewModel.confirmAddPasskey(activity) },
             onCancel = viewModel::dismissAddPasskeyNotice,
+            onChangePasswordManager = viewModel::onChangePasswordManager,
         )
     }
     encryptionKey.passkeyVerify?.takeIf { !it.isSetup }?.let { verify ->
@@ -132,6 +142,9 @@ fun BackupKeysScreen(
             onDismissLeave = viewModel::dismissLeavePasskeyVerify,
         )
     }
+    encryptionKey.renameSlot?.let { slot ->
+        BackupRenameSlotSheet(slot = slot, onSave = viewModel::confirmRenameSlot, onCancel = viewModel::dismissRenameSlot)
+    }
     encryptionKey.removeSlot?.let { slot ->
         BackupRemoveSlotSheet(
             slot = slot,
@@ -143,7 +156,7 @@ fun BackupKeysScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BackupKeysScreenContent(
+internal fun BackupKeysScreenContent(
     slots: List<KeyringSlot>,
     // Null: neither kind can be added on this phone, so no Add row.
     addKeyChoice: AddKeyChoice?,
@@ -151,6 +164,8 @@ private fun BackupKeysScreenContent(
     onNavigateBack: () -> Unit,
     onAddClick: () -> Unit,
     onRemoveSlotClick: (KeyringSlot) -> Unit,
+    // A security key's; a passkey keeps the name its password manager gave it.
+    onRenameSlotClick: (KeyringSlot) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
@@ -182,55 +197,93 @@ private fun BackupKeysScreenContent(
                     .verticalScroll(scrollState)
                     .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
             ) {
-                HrtSection(title = null, topPadding = false) {
-                    slots.forEach { slot ->
-                        val isSecurityKey = slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY
-                        item {
-                            PreferenceSegmentedListItem(
-                                title = backupSlotTitle(slot),
-                                supportingText = backupSlotDetail(slot),
-                                leadingContent = {
-                                    SettingsLeadingIconSlot(
-                                        icon = ImageVector.vectorResource(if (isSecurityKey) R.drawable.ic_security_key else R.drawable.ic_passkey)
+                val addTitle = addKeyChoice?.let {
+                    stringResource(
+                        when (it) {
+                            AddKeyChoice.BOTH -> R.string.settings_backup_add_passkey_or_security_key
+                            AddKeyChoice.SECURITY_KEY -> R.string.settings_backup_add_security_key
+                            AddKeyChoice.PASSKEY -> R.string.settings_backup_add_passkey
+                        }
+                    )
+                }
+                // None yet: Add as the page's card, with what one is for here.
+                if (slots.isEmpty()) {
+                    addTitle?.let { title ->
+                        BackupActionCard(
+                            icon = ImageVector.vectorResource(
+                                if (addKeyChoice == AddKeyChoice.SECURITY_KEY) R.drawable.ic_security_key else R.drawable.ic_passkey
+                            ),
+                            title = title,
+                            detail = stringResource(R.string.settings_backup_add_key_detail),
+                            buttonLabel = stringResource(R.string.add),
+                            isBlocked = isInProgress,
+                            onClick = onAddClick,
+                        )
+                    }
+                } else {
+                    HrtSection(title = null, topPadding = false) {
+                        slots.forEach { slot ->
+                            item {
+                                BackupSlotListItem(slot) {
+                                    BackupSlotMenu(
+                                        slot = slot,
+                                        isBlocked = isInProgress,
+                                        onRenameClick = onRenameSlotClick,
+                                        onRemoveClick = onRemoveSlotClick,
                                     )
-                                },
-                                trailingContent = {
-                                    IconButton(
-                                        // Blocked while a key is added: keeps its look, does nothing.
-                                        onClick = { if (!isInProgress) onRemoveSlotClick(slot) },
-                                    ) {
-                                        Icon(
-                                            imageVector = ImageVector.vectorResource(R.drawable.ic_delete),
-                                            contentDescription = stringResource(
-                                                if (isSecurityKey) R.string.settings_backup_remove_security_key else R.string.settings_backup_remove_passkey
-                                            ),
-                                        )
-                                    }
                                 }
-                            )
+                            }
                         }
                     }
-                    if (addKeyChoice != null) item {
-                        SettingsSegmentedListItem(
-                            title = stringResource(
-                                when (addKeyChoice) {
-                                    AddKeyChoice.BOTH -> R.string.settings_backup_add_passkey_or_security_key
-                                    AddKeyChoice.SECURITY_KEY -> R.string.settings_backup_add_security_key
-                                    AddKeyChoice.PASSKEY -> R.string.settings_backup_add_passkey
-                                }
-                            ),
-                            // With none added yet, the row says what one is for here.
-                            supportingText = stringResource(R.string.settings_backup_add_key_detail).takeIf { slots.isEmpty() },
+                    // Under the list: "+ Add", the page's one action.
+                    if (addTitle != null) {
+                        HrtFilledTonalButton(
+                            text = stringResource(R.string.add),
                             onClick = { if (!isInProgress) onAddClick() },
-                            titleColor = MaterialTheme.colorScheme.primary,
-                            leadingContent = {
-                                SettingsLeadingIconSlot(icon = ImageVector.vectorResource(R.drawable.ic_add), tint = MaterialTheme.colorScheme.primary)
-                            },
+                            icon = ImageVector.vectorResource(R.drawable.ic_add),
+                            // As the plan editor's Add: full width, 8dp under the list.
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
                         )
                     }
                 }
             }
         }
+    }
+}
+
+/** A key row's ⋮: Rename (a security key's only) and Remove. Blocked, it keeps its look and does nothing. */
+@Composable
+private fun BackupSlotMenu(
+    slot: KeyringSlot,
+    isBlocked: Boolean,
+    onRenameClick: (KeyringSlot) -> Unit,
+    onRemoveClick: (KeyringSlot) -> Unit,
+) {
+    var isExpanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { if (!isBlocked) isExpanded = true }) {
+            Icon(
+                imageVector = ImageVector.vectorResource(R.drawable.ic_more_vert),
+                contentDescription = stringResource(R.string.settings_backup_key_more_options, backupSlotTitle(slot)),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        HrtDropdownMenu(
+            expanded = isExpanded,
+            onDismissRequest = { isExpanded = false },
+            items = listOfNotNull(
+                HrtDropdownMenuItem(
+                    text = stringResource(R.string.rename),
+                    onClick = { onRenameClick(slot) },
+                ).takeIf { slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY },
+                HrtDropdownMenuItem(
+                    text = stringResource(R.string.remove),
+                    onClick = { onRemoveClick(slot) },
+                ),
+            ),
+        )
     }
 }
 
@@ -247,6 +300,7 @@ private fun BackupKeysScreenPreviewContent(
             onNavigateBack = {},
             onAddClick = {},
             onRemoveSlotClick = {},
+            onRenameSlotClick = {},
         )
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -25,6 +26,7 @@ class NavigationLockState {
     private val lockCount = mutableIntStateOf(0)
     private val busyCount = mutableIntStateOf(0)
     private val modalDismissSignal = mutableIntStateOf(0)
+    private val closingCount = mutableIntStateOf(0)
 
     val isLocked: Boolean
         get() = lockCount.intValue > 0
@@ -50,6 +52,28 @@ class NavigationLockState {
         }
         lockCount.intValue -= 1
         if (busy) busyCount.intValue -= 1
+    }
+
+    /** A window sliding out holds this from its first closing frame until it has gone. */
+    fun closingStarted() {
+        closingCount.intValue += 1
+    }
+
+    fun closingEnded() {
+        check(closingCount.intValue > 0) { "NavigationLockState.closingEnded() called without closingStarted()" }
+        closingCount.intValue -= 1
+    }
+
+    /**
+     * Waits for the page to settle after a change: a window that the same change closes has slid
+     * out. A message posted with a page closing then shows on the page left, not first in the
+     * closing page and then jumping down.
+     */
+    suspend fun awaitWindowsClosed() {
+        // ponytail: two frames, so the change that closes a window has been composed and its
+        // closing counted before the count is read.
+        repeat(2) { withFrameNanos { } }
+        snapshotFlow { closingCount.intValue }.first { it == 0 }
     }
 
     /** Closes every open modal window, for a deep link taking the user elsewhere. */

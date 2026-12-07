@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.data.backup
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,20 +34,27 @@ class RecoveryKeyTest {
     }
 
     @Test
-    fun id_is_the_first_six_letters_and_digits_of_the_slot_id_in_lower_case() {
-        assertEquals("3f9a1c", RecoveryKey.id("3f9a1c2b-7d4e-4a10-9c55-0123456789ab"))
-        assertEquals("3f9a1c", RecoveryKey.id("3F9A1C2B-7D4E-4A10-9C55-0123456789AB"))
-        // Another writer's id: separators and other characters don't count.
-        assertEquals("ab12cd", RecoveryKey.id("ab-1_2:cd.ef"))
-        assertEquals("slot00", RecoveryKey.id("slot é 00"))
-        // Too short to name a key.
-        assertNull(RecoveryKey.id("ab-12"))
-        assertNull(RecoveryKey.id(""))
+    fun id_is_a_word_and_three_hex_digits_of_the_slot_ids_hash() {
+        // recovery-key-id-vectors.json freezes the values; this only reads the shape.
+        assertEquals("Ball-2ca", RecoveryKey.id("00000000-0000-4000-8000-000000000001"))
+        assertTrue(RecoveryKey.id("").matches(Regex("[A-Z][a-z]*-[0-9a-f]{3}")))
+        // Case is not folded: another slot id, another ID.
+        assertNotEquals(
+            RecoveryKey.id("3f9a1c2b-7d4e-4a10-9c55-0123456789ab"),
+            RecoveryKey.id("3F9A1C2B-7D4E-4A10-9C55-0123456789AB"),
+        )
+    }
+
+    @Test
+    fun passkey_id_is_six_hex_digits_of_the_slot_ids_hash() {
+        // recovery-key-id-vectors.json freezes the values; this only reads the shape.
+        assertEquals("11e594", RecoveryKey.passkeyId("00000000-0000-4000-8000-000000000001"))
+        assertTrue(RecoveryKey.passkeyId("").matches(Regex("[0-9a-f]{6}")))
     }
 
     @Test
     fun entry_name_is_the_app_name_with_the_key_id() {
-        assertEquals("Featherline (3f9a1c)", RecoveryKey.entryName("Featherline", "3f9a1c"))
+        assertEquals("Featherline (Maple-7ad)", RecoveryKey.entryName("Featherline", "Maple-7ad"))
         assertEquals("Featherline", RecoveryKey.entryName("Featherline", null))
     }
 
@@ -78,6 +86,14 @@ class RecoveryKeyTest {
         assertNull(RecoveryKey.parse("K7QM-3XRT-9F2B-HW4!"))
         assertNull(RecoveryKey.parse("ı7QM-3XRT-9F2B-HW4D"))
         assertNull(RecoveryKey.parse(""))
+    }
+
+    @Test
+    fun is_full_counts_symbols_valid_or_not() {
+        assertTrue(RecoveryKey.isFull("U7QM-3XRT-9F2B-HW4D"))
+        assertTrue(RecoveryKey.isFull("K7QM-3XRT-9F2B-HW4!"))
+        assertTrue(!RecoveryKey.isFull("K7QM-3XRT-9F2B-HW4"))
+        assertTrue(!RecoveryKey.isFull(""))
     }
 
     @Test

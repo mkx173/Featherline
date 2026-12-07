@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.data.backup
 
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.text.Normalizer
 
@@ -12,17 +13,31 @@ object RecoveryKey {
     const val SYMBOL_COUNT = 16
     private const val GROUP_LENGTH = 4
     private const val MAX_FIELD_INPUT_LENGTH = 64
-    private const val ID_LENGTH = 6
 
-    // The key's public name: the first 6 letters and digits of its keyring slot's id,
-    // lower-case. It is not derived from the key, and every backup file's header carries
-    // the slot id, so Unlock can show it before the file opens. Null for a slot id too
-    // short to give one.
-    fun id(recoverySlotId: String): String? = recoverySlotId
-        .filter { it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' }
-        .take(ID_LENGTH)
-        .lowercase()
-        .takeIf { it.length == ID_LENGTH }
+    // BIP39's English list (2,048 words, MIT), read once. The same file serves iOS;
+    // recovery-key-id-vectors.json freezes its SHA-256.
+    private val words: List<String> by lazy {
+        checkNotNull(RecoveryKey::class.java.getResourceAsStream("/com/mkx/hrttracker/data/backup/bip39-english.txt")).use {
+            it.readBytes().toString(Charsets.UTF_8).lines().filter(String::isNotEmpty)
+        }.also { check(it.size == 2048) { "The word list has ${it.size} words." } }
+    }
+
+    // A recovery key's public name, such as `Maple-7ad`: of h = SHA-256(the slot id's UTF-8),
+    // the word at h's first 11 bits, capitalised, and the next 12 as three hex digits. From its keyring
+    // slot's id, not the key: every backup file's header carries the slot id, so Unlock
+    // can show it before the file opens. English in every language: it names the
+    // password manager entry, which reads the same on another phone.
+    fun id(slotId: String): String {
+        val h = MessageDigest.getInstance("SHA-256").digest(slotId.toByteArray(Charsets.UTF_8))
+        val bits = (h[0].toInt() and 0xFF shl 16) or (h[1].toInt() and 0xFF shl 8) or (h[2].toInt() and 0xFF)
+        return words[bits ushr 13].replaceFirstChar(Char::uppercaseChar) + "-" + (bits ushr 1 and 0xFFF).toString(16).padStart(3, '0')
+    }
+
+    // A passkey's ID, such as `7ad3f1`: h's first 24 bits as six lower-case hex digits, of h as in [id].
+    // No word, so it never reads as a recovery key's ID. It names the passkey's password manager entry,
+    // and its row shows it so the two can be matched.
+    fun passkeyId(slotId: String): String = MessageDigest.getInstance("SHA-256").digest(slotId.toByteArray(Charsets.UTF_8))
+        .take(3).joinToString("") { "%02x".format(it) }
 
     // The password manager entry a key is saved under: one per key, so a second device's
     // key or a replaced one never overwrites the entry of a key that still opens backups.
@@ -58,6 +73,10 @@ object RecoveryKey {
         val symbols = symbols(input)
         return symbols.takeIf { it.length == SYMBOL_COUNT && it.all { symbol -> symbol in ALPHABET } }
     }
+
+    // Whether [input] has a whole key's worth of symbols, valid or not: Unlock and Confirm
+    // wait for this only, and a symbol outside the alphabet reads as a wrong key.
+    fun isFull(input: String): Boolean = symbols(input).length == SYMBOL_COUNT
 
     // What the recovery key field holds for [input]: the first [SYMBOL_COUNT]
     // [symbols] of its start. A key with its dashes is 19 characters, so the

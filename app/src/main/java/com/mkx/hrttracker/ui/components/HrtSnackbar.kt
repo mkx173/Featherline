@@ -14,11 +14,13 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +46,12 @@ class ErrorMessageVisuals(override val message: String) : SnackbarVisuals {
     override val withDismissAction: Boolean = true
     override val duration: SnackbarDuration = SnackbarDuration.Indefinite
 }
+
+/**
+ * The app's snackbar host, for a full-screen window over the activity (the backup key pages) that
+ * hides it: the window draws the same snackbar over itself. Null where none is provided.
+ */
+val LocalAppSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
 
 private val SnackbarIconSize = 20.dp
 

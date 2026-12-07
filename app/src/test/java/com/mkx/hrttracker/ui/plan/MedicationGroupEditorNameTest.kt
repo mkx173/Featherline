@@ -1,6 +1,5 @@
 package com.mkx.hrttracker.ui.plan
 
-import androidx.compose.material3.TextFieldLabelPosition
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationKey
@@ -147,14 +146,6 @@ class MedicationGroupEditorNameTest {
                 isFinishingAfterSave = true,
             )
         )
-    }
-
-    @Test
-    fun medicationGroupNameFieldLabelPosition_keepsPlaceholderVisibleWhenEmpty() {
-        val position = medicationGroupNameFieldLabelPosition()
-
-        assertTrue(position is TextFieldLabelPosition.Attached)
-        assertTrue((position as TextFieldLabelPosition.Attached).alwaysMinimize)
     }
 
     @Test

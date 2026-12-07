@@ -67,7 +67,7 @@ import com.mkx.hrttracker.ui.components.HazeModalBottomSheet
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerKind
-import com.mkx.hrttracker.ui.medication.MedicationEditorSheetScaffold
+import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.labelRes
@@ -76,7 +76,7 @@ import kotlinx.coroutines.flow.first
 
 /*
  * The calibration sheets (routes detail, review queue, how-it-works). All
- * ride MedicationEditorSheetScaffold, matching every other sheet in the app.
+ * ride HrtSheetScaffold, matching every other sheet in the app.
  */
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,7 +96,7 @@ internal fun PkCalibrationSheet(
 ) {
     val scope: CoroutineScope = rememberCoroutineScope()
     val dismiss = { hideBottomSheet(scope, sheetState, onDismissRequest) }
-    MedicationEditorSheetScaffold(
+    HrtSheetScaffold(
         title = title,
         sheetState = sheetState,
         confirmButtonText = confirmButtonText,

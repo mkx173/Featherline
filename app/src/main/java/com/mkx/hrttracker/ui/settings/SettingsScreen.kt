@@ -1312,11 +1312,11 @@ internal fun SettingsScreenContent(
                             .takeIf { scheduledBackup.isOn }
                         SettingsSegmentedListItem(
                             title = stringResource(R.string.settings_backup_restore),
-                            supportingText = when {
-                                backupStatus == null -> stringResource(R.string.settings_backup_restore_summary)
-                                else -> backupStatus.line ?: stringResource(R.string.settings_backup_auto_summary_on)
-                            },
+                            // No line while automatic backup is off.
+                            supportingText = backupStatus?.let { it.line ?: stringResource(R.string.settings_backup_auto_summary_on) },
                             supportingTextColor = MaterialTheme.colorScheme.error.takeIf { backupStatus?.isError == true },
+                            // Stale: when the last one was, in bold, as on Back up now.
+                            supportingTextStyle = staleStatusStyle().takeIf { backupStatus?.isStale == true && backupStatus.line != null },
                             onClick = onBackupRestoreClick,
                             leadingContent = {
                                 SettingsLeadingIconSlot(
@@ -1756,7 +1756,8 @@ internal fun SettingsSegmentedListItem(
     title: String,
     index: Int? = null,
     count: Int? = null,
-    onClick: () -> Unit,
+    // Null: a static row, no ripple.
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     supportingText: String? = null,

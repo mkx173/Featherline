@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,7 +33,7 @@ sealed interface BackupKeyState {
     data object Lost : BackupKeyState
 
     // Null only if the keyring has no recovery slot, which this build never writes.
-    // Slots carry their AAGUID, opened from their meta with MK.
+    // Slots carry their AAGUID and a security key its name, opened from their meta with MK.
     data class Key(
         val recoveryCreatedAt: Long?,
         // [RecoveryKey.id]: names the key on its page and in its password manager entry.
@@ -78,6 +79,8 @@ class BackupKeyStore internal constructor(
     private val keyringFile: File,
     // Must be on the same filesystem as [keyringFile] for the rename.
     private val keyringTempFile: File,
+    // Every recovery key ID installed on this phone, one a line. Kept past [clear].
+    private val usedKeyIdsFile: File,
     private val keyringCrypto: KeyringCrypto,
     private val appScope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher,
@@ -101,12 +104,38 @@ class BackupKeyStore internal constructor(
         // no_backup is never backed up or transferred, so the temp needs no
         // exclusion rule, and it sits beside files/ in the app's data dir.
         keyringTempFile = File(context.noBackupFilesDir, "$KEYRING_FILE_NAME.tmp"),
+        usedKeyIdsFile = File(context.noBackupFilesDir, "used_recovery_key_ids"),
         keyringCrypto = keyringCrypto,
         appScope = appScope,
         ioDispatcher = Dispatchers.IO,
     )
 
     private val mutex = Mutex()
+
+    // ponytail: read on the first ask, on the caller's thread (after [readKeyState], which
+    // asks off the main thread, it is loaded): a few bytes once per process. A list that can't be read counts nothing used. Lower-cased: an ID
+    // recorded before IDs were capitalised (maple-7ad) still counts for Maple-7ad.
+    private val usedKeyIds: MutableSet<String> by lazy {
+        ConcurrentHashMap.newKeySet<String>().apply {
+            runCatching { if (usedKeyIdsFile.isFile) addAll(usedKeyIdsFile.readLines().filter(String::isNotEmpty).map(String::lowercase)) }
+        }
+    }
+
+    /**
+     * Whether no recovery key or passkey installed on this phone had [keyId]
+     * ([RecoveryKey.id]): a new one's must be. One list for both kinds.
+     */
+    fun isKeyIdFree(keyId: String): Boolean = keyId.lowercase() !in usedKeyIds
+
+    // ponytail: a record that fails leaves the key in; only a later key's [isKeyIdFree] misses it.
+    // Recorded as a keyring is written: passkeys this phone held before IDs were recorded count
+    // once their keyring is written again.
+    private fun recordKeyIds(keyring: Keyring) {
+        for (id in keyring.slots.mapNotNull { it.keyId }) {
+            if (usedKeyIds.add(id.lowercase())) runCatching { usedKeyIdsFile.appendText("$id\n") }
+        }
+    }
+
     private val state = MutableStateFlow<BackupKeyState?>(null)
 
     /**
@@ -136,6 +165,8 @@ class BackupKeyStore internal constructor(
             // ponytail: a Keystore failure that may pass leaves the state null; the next
             // call or retryKeyState reads again. A key lost for good reads as Lost.
             readFailed.value = runCatching { withStored { } }.isFailure
+            // The used IDs and the word list, read here so Set up's tap finds both loaded.
+            withContext(ioDispatcher) { isKeyIdFree(RecoveryKey.id("")) }
         }
     }
 
@@ -230,6 +261,7 @@ class BackupKeyStore internal constructor(
                     oldMk?.fill(0)
                 }
                 state.value = keyStateOf(keyring, mk)
+                recordKeyIds(keyring)
             }
         }
     }
@@ -248,6 +280,7 @@ class BackupKeyStore internal constructor(
                     require(keyringCrypto.mkCheckMatches(stored.mk, keyring)) { "The keyring does not belong to this master key." }
                     writeKeyringFile(keyringJson)
                     state.value = keyStateOf(keyring, stored.mk)
+                    recordKeyIds(keyring)
                 } finally {
                     stored.mk.fill(0)
                 }
@@ -345,8 +378,8 @@ class BackupKeyStore internal constructor(
     private fun keyStateOf(keyring: Keyring, mk: ByteArray) = BackupKeyState.Key(
         recoveryCreatedAt = keyring.slots.firstOrNull { it.type == RECOVERY_SLOT_TYPE }?.createdAt,
         recoveryKeyId = keyring.recoveryKeyId,
-        passkeySlots = keyringCrypto.withAaguids(keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }, mk),
-        securityKeySlots = keyringCrypto.withAaguids(keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }, mk),
+        passkeySlots = keyringCrypto.withOpenedMeta(keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_PASSKEY }, mk),
+        securityKeySlots = keyringCrypto.withOpenedMeta(keyring.slots.filter { it.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY }, mk),
     )
 
     private class Stored(val mk: ByteArray, val keyringJson: String, val keyring: Keyring)

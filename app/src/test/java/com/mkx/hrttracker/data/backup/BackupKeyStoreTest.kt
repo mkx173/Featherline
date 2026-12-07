@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.security.SecureRandom
 
 class BackupKeyStoreTest {
     @get:Rule
@@ -38,6 +39,7 @@ class BackupKeyStoreTest {
             recoveryKeySecret = recoveryKeySecret,
             keyringFile = keyringFile,
             keyringTempFile = tempFolder.root.resolve("no_backup/keyring.json.tmp"),
+            usedKeyIdsFile = tempFolder.root.resolve("no_backup/used_recovery_key_ids"),
             keyringCrypto = keyringCrypto,
             appScope = backgroundScope,
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
@@ -59,6 +61,56 @@ class BackupKeyStoreTest {
         assertEquals(RECOVERY_KEY, store.recoveryKey())
         assertEquals(keyringJson, store.keyringJson())
         assertArrayEquals(keyringJson.toByteArray(Charsets.UTF_8), keyringFile.readBytes())
+    }
+
+    @Test
+    fun an_installed_keys_id_stays_used_after_the_key_goes() = runTest {
+        val keyId = checkNotNull(keyringCrypto.decode(keyringJson).recoveryKeyId)
+        val store = newStore()
+        assertTrue(store.isKeyIdFree(keyId))
+
+        store.install(mk, RECOVERY_KEY, keyringJson)
+        store.clear()
+
+        assertFalse(store.isKeyIdFree(keyId))
+        // A new process reads it back.
+        assertFalse(newStore().isKeyIdFree(keyId))
+        assertTrue(newStore().isKeyIdFree("Maple-7ad"))
+    }
+
+    @Test
+    fun recovery_keys_and_passkeys_share_one_list_of_used_ids() = runTest {
+        val store = newStore()
+        store.install(mk, RECOVERY_KEY, keyringJson)
+        val recoverySlotId = keyringCrypto.decode(keyringJson).slots.single().id
+        val passkey = keyringCrypto.wrapPasskeySlot(
+            mk, ByteArray(32) { 2 }, "example.com", "Y3JlZA", "c2FsdA==", now = 7L, slotId = "passkey-slot",
+        )
+        val securityKey = keyringCrypto.wrapSecurityKeySlot(mk, ByteArray(32) { 3 }, "example.com", "a2V5", "c2FsdA==", now = 8L)
+        assertTrue(store.isKeyIdFree(RecoveryKey.passkeyId("passkey-slot")))
+
+        store.replaceKeyring(keyringCrypto.addSlot(keyringCrypto.addSlot(keyringJson, passkey), securityKey))
+
+        assertFalse(newStore().isKeyIdFree(RecoveryKey.passkeyId("passkey-slot")))
+        // A security key has no ID, so its slot's takes nothing.
+        assertNull(securityKey.keyId)
+        assertTrue(newStore().isKeyIdFree(RecoveryKey.id(securityKey.id)))
+        assertTrue(newStore().isKeyIdFree(RecoveryKey.passkeyId(securityKey.id)))
+        // A new recovery key skips the recovery key's ID, a new passkey the passkey's.
+        val slotIds = listOf(recoverySlotId, "free-slot", "passkey-slot", "free-slot").iterator()
+        val crypto = KeyringCrypto(BackupCrypto(TestBackupArgon2KeyDeriver()), ::SecureRandom, slotIds::next)
+        assertEquals("free-slot", crypto.freshSlotId(isFree = newStore()::isKeyIdFree))
+        assertEquals("free-slot", crypto.freshSlotId(RecoveryKey::passkeyId, newStore()::isKeyIdFree))
+    }
+
+    @Test
+    fun a_used_id_is_matched_case_aside() = runTest {
+        // An ID recorded before IDs were capitalised.
+        newStore()
+        tempFolder.root.resolve("no_backup/used_recovery_key_ids").writeText("maple-7ad\n")
+
+        assertFalse(newStore().isKeyIdFree("Maple-7ad"))
+        assertFalse(newStore().isKeyIdFree("maple-7ad"))
     }
 
     @Test

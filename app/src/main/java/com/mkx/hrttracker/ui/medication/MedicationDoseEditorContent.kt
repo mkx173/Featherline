@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.medication
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,14 +18,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Tag
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButtonDefaults
@@ -47,6 +47,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
+import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCatalog
@@ -430,7 +432,7 @@ private fun medicationSummaryTrailingContent(
         MedicationSummaryTrailingIndicator.DOSE_WARNING -> {
             {
                 Icon(
-                    imageVector = Icons.Rounded.WarningAmber,
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_warning_outline),
                     contentDescription = stringResource(R.string.medication_editor_dose_warning),
                     tint = MaterialTheme.colorScheme.error,
                 )
@@ -546,7 +548,7 @@ internal fun MedicationCountTextField(
             TextFieldValue(text = value, selection = TextRange(value.length)),
         )
     }
-    OutlinedTextField(
+    HrtTextField(
         value = textFieldValue,
         onValueChange = { updatedValue ->
             val sanitizedValue = sanitizeMedicationCountText(updatedValue.text)
@@ -557,7 +559,7 @@ internal fun MedicationCountTextField(
             textFieldValue = updatedValue.copy(text = sanitizedValue, selection = selection)
             onValueChange(sanitizedValue)
         },
-        label = { Text(text = stringResource(R.string.field_count)) },
+        label = stringResource(R.string.field_count),
         leadingIcon = {
             Icon(imageVector = Icons.Rounded.Tag, contentDescription = null)
         },

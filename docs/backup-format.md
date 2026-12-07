@@ -187,19 +187,43 @@ one way of unlocking it. The phone keeps its copy in
   with the UTF-8 bytes of `recoveryKeyWrapped` as AAD, so a phone that
   unlocked with a passkey or security key can still show it.
 - `meta`, on passkey and security-key slots, is the JSON
-  `{"aaguid": "<uuid>"}` (the authenticator's model id) under
-  AES-256-GCM, keyed by `HMAC-SHA256(MK, "featherline-slot-meta-v1")`
-  with the slot id's UTF-8 bytes as AAD. The app names the password
-  manager or key from it; the header, readable without a key, names
-  none. Absent in older slots and where the AAGUID is unknown or all
-  zeros.
-- The recovery key's ID is the first 6 ASCII letters and digits of its
-  `recovery` slot's `id`, lower-cased: the slot `3f9a1c2b-…` gives
-  `3f9a1c`. It is not derived from the key, so the header gives nothing
-  away with it. The app shows it on the Recovery key page and on Unlock,
+  `{"aaguid": "<uuid>", "name": "<text>"}` under AES-256-GCM, keyed by
+  `HMAC-SHA256(MK, "featherline-slot-meta-v1")` with the slot id's
+  UTF-8 bytes as AAD. `aaguid` is the authenticator's model id, from
+  which the app names the password manager or key; `name`, on a
+  security key only, is the name the user gave it, absent where it goes
+  by its model's name or "Security key". Either may be absent; the
+  header, readable without a key, names neither. A reader skips members
+  it doesn't know, so a build from before `name` still reads the AAGUID,
+  and a rename keeps every other member of the meta. `meta` is absent in
+  older slots and where there is neither (an unknown or all-zero AAGUID
+  and no name).
+- The recovery key's ID is a word, a hyphen and three hex digits, such
+  as `Maple-7ad`, made from its `recovery` slot's `id`: of
+  `h = SHA-256(the id's UTF-8 bytes)`, the word is the line of BIP39's
+  English list
+  (`app/src/main/resources/com/mkx/hrttracker/data/backup/bip39-english.txt`)
+  numbered from 0 by `h`'s first 11 bits, big-endian, its first letter
+  upper-case, and the digits are the next 12 bits, lower-case. The word is English in
+  every language. `recovery-key-id-vectors.json` in the test resources
+  freezes the list's SHA-256 and the IDs of a few dozen slot ids. It is not
+  derived from the key, so the header gives nothing away with it. A phone
+  makes a new key's slot id again until the ID differs, case aside, from
+  every recovery key's ID it has installed. The app shows it on the Recovery key page and on Unlock,
   and saves the key to a password manager under the entry
   `Featherline (<ID>)`: each key has its own entry, and the same key saved
   from a second device lands on the same one.
+- A passkey has an ID too, six lower-case hex digits with no word, such as
+  `7ad3f1`, so it never reads as a recovery key's: `h`'s first 24 bits, of
+  `h` as above from its `passkey` slot's `id`, which the app chooses before
+  the passkey is created. `recovery-key-id-vectors.json` freezes these as
+  well. The passkey's user name and display name are
+  `Featherline backup (<ID>)`, so the row on the Passkeys & security keys
+  page finds its password manager entry. A phone makes a new passkey's slot
+  id again until its ID differs from every passkey's it has installed. Keeping an old passkey for a replaced key
+  keeps its slot `id`, so its ID stays. A passkey made before passkeys had
+  IDs is named `Featherline backup`; the app still shows the ID of its
+  slot. A security key has no ID: it stores no name.
 
 **Forward compatibility. These rules are permanent: every reader and
 writer, on every platform, keeps them.**

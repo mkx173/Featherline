@@ -33,8 +33,9 @@ class ExternalImportService @Inject constructor(
     suspend fun buildPreview(
         json: String,
         now: Instant = Instant.now(),
+        source: ImportSource? = null,
     ): ExternalImportPreview {
-        val parseResult = parser.parse(json)
+        val parseResult = parser.parse(json, source)
         val database = databaseHolder.get()
         val sourceApp = parseResult.sourceApp.storageValue
         val medicationDao = database.medicationLogDao()

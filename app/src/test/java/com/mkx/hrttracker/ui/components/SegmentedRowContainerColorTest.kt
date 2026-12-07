@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.components
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -42,5 +43,23 @@ class SegmentedRowContainerColorTest {
         assertEquals(sheet, onPage)
         assertEquals(lifted, onSheet)
         assertNotEquals(sheet, onSheet)
+    }
+
+    @Test
+    fun toneAboveGoesOneStepUpTheLadder() {
+        val s = darkColorScheme(
+            surface = Color(0xFF000000),
+            surfaceContainerLowest = Color(0xFF000000),
+            surfaceContainerLow = Color(0xFF111111),
+            surfaceContainer = Color(0xFF222222),
+            surfaceContainerHigh = Color(0xFF333333),
+            surfaceContainerHighest = Color(0xFF444444),
+        )
+        assertEquals(s.surfaceContainerLow, s.toneAbove(Color.Unspecified))
+        assertEquals(s.surfaceContainerLow, s.toneAbove(s.surface))
+        assertEquals(s.surfaceContainer, s.toneAbove(s.surfaceContainerLow))
+        assertEquals(s.surfaceContainerHigh, s.toneAbove(s.surfaceContainer))
+        assertEquals(s.surfaceContainerHighest, s.toneAbove(s.surfaceContainerHigh))
+        assertEquals(s.surfaceContainerHighest, s.toneAbove(s.surfaceContainerHighest))
     }
 }

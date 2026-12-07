@@ -1,5 +1,6 @@
-package com.mkx.hrttracker.ui.medication
+package com.mkx.hrttracker.ui.components
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.focusable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -34,13 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
-import com.mkx.hrttracker.ui.components.HazeModalBottomSheet
-import com.mkx.hrttracker.ui.components.HrtButton
-import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
-import com.mkx.hrttracker.ui.components.MedicalDisclaimerKind
-import com.mkx.hrttracker.ui.components.MedicalDisclaimerText
 
 /**
  * Non-text focus anchor for the current editor sheet, used to dismiss the IME.
@@ -53,18 +49,47 @@ import com.mkx.hrttracker.ui.components.MedicalDisclaimerText
  */
 internal val LocalSheetDismissFocusRequester = compositionLocalOf<FocusRequester?> { null }
 
-// ---------------------------------------------------------------------------
-// Scaffold
-// ---------------------------------------------------------------------------
+/**
+ * A sheet's bottom padding, by the navigation pill's rule: on a gesture handle or a 3-button
+ * bar the content sits right on it, with the bar's inset alone; with no bar it keeps
+ * padding_large off the edge. The keyboard is an edge too ([bottomEdgePadding]).
+ */
+@Composable
+internal fun sheetBottomPadding(): Dp {
+    val bar = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+    return with(LocalDensity.current) { bar.toDp() } + bottomEdgePadding(bar)
+}
 
+/**
+ * What goes above the navigation bar's inset at the bottom of a sheet or a full-screen page:
+ * nothing on a bar, padding_large with no bar; and as the keyboard rises over the bar,
+ * padding_large above it, growing with the keyboard (a sheet's or page's own keyboard
+ * padding leaves out the bar's inset, so without this the content would touch it).
+ * [bar]: the bar's inset, in px, that the caller pads below this.
+ */
+@Composable
+internal fun bottomEdgePadding(bar: Int): Dp {
+    val density = LocalDensity.current
+    val edge = dimensionResource(R.dimen.padding_large)
+    if (bar == 0) return edge
+    val keyboardOverBar = (WindowInsets.ime.getBottom(density) - bar).coerceIn(0, with(density) { edge.roundToPx() })
+    return with(density) { keyboardOverBar.toDp() }
+}
+
+/**
+ * The app's sheet for editing or choosing something: a title with Cancel, the content, then
+ * the confirm (with [destructiveButtonText] beside it). A sheet that asks one question is
+ * [HrtConfirmSheet] instead. Without [confirmButtonText] there is no bottom button: a picker,
+ * whose rows choose, or content that holds its own.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MedicationEditorSheetScaffold(
+internal fun HrtSheetScaffold(
     modifier: Modifier = Modifier,
     // Null drops the header so the content can draw (and animate) its own title.
     title: String?,
     sheetState: SheetState,
-    confirmButtonText: String,
+    confirmButtonText: String?,
     onDismissRequest: () -> Unit,
     // Null hides the header Cancel button (read-only sheets have nothing to cancel).
     onCloseClick: (() -> Unit)?,
@@ -74,14 +99,9 @@ internal fun MedicationEditorSheetScaffold(
     destructiveButtonText: String? = null,
     onDestructiveAction: (() -> Unit)? = null,
     disclaimerKinds: List<MedicalDisclaimerKind> = emptyList(),
-    onConfirm: () -> Unit,
+    onConfirm: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val density = LocalDensity.current
-    val navigationBarBottomPadding = with(density) {
-        WindowInsets.navigationBars.getBottom(this).toDp()
-    }
-
     HazeModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier.consumeWindowInsets(WindowInsets.navigationBars),
@@ -109,7 +129,7 @@ internal fun MedicationEditorSheetScaffold(
                 .padding(
                     start = dimensionResource(R.dimen.padding_large),
                     end = dimensionResource(R.dimen.padding_large),
-                    bottom = dimensionResource(R.dimen.padding_large) + navigationBarBottomPadding,
+                    bottom = sheetBottomPadding(),
                 ),
         ) {
             val columnScope = this
@@ -124,9 +144,8 @@ internal fun MedicationEditorSheetScaffold(
             )
 
             if (title != null || onCloseClick != null) {
-                // As tall as the Cancel button whether or not it is shown, so
-                // the title sits at the same height (and the same 14 dp above
-                // the content) in every sheet.
+                // As tall as the Cancel button whether or not it is shown, so the
+                // title sits at the same height in every sheet (HrtSheetHead too).
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -144,7 +163,7 @@ internal fun MedicationEditorSheetScaffold(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
+                Spacer(modifier = Modifier.height(SheetTitleGap))
             }
 
             CompositionLocalProvider(LocalSheetDismissFocusRequester provides dismissFocusAnchor) {
@@ -156,45 +175,38 @@ internal fun MedicationEditorSheetScaffold(
                 MedicalDisclaimerText(kinds = disclaimerKinds)
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            if (confirmButtonText != null) {
+                Spacer(modifier = Modifier.height(SheetButtonsGap))
 
-            // Buttons stay visually enabled while a save is in flight; the
-            // click handlers no-op so a second tap can't fire a duplicate save
-            // / delete. The sheet dismissal lock keeps the buttons in view
-            // until ROOM finishes.
-            val hasDestructiveAction =
-                destructiveButtonText != null && onDestructiveAction != null
-            if (hasDestructiveAction) {
-                val destructiveAction = checkNotNull(onDestructiveAction)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = dimensionResource(R.dimen.padding_xsmall)),
-                    horizontalArrangement = Arrangement.spacedBy(
-                        dimensionResource(R.dimen.padding_small),
-                    ),
-                ) {
-                    HrtFilledTonalButton(
-                        text = destructiveButtonText,
-                        onClick = { if (!isSaving) destructiveAction() },
-                        modifier = Modifier.weight(1f),
-                    )
+                // Buttons stay visually enabled while a save is in flight; the
+                // click handlers no-op so a second tap can't fire a duplicate save
+                // / delete. The sheet dismissal lock keeps the buttons in view
+                // until ROOM finishes.
+                val hasDestructiveAction =
+                    destructiveButtonText != null && onDestructiveAction != null
+                if (hasDestructiveAction) {
+                    val destructiveAction = checkNotNull(onDestructiveAction)
+                    HrtSheetButtons {
+                        HrtFilledTonalButton(
+                            text = destructiveButtonText,
+                            onClick = { if (!isSaving) destructiveAction() },
+                            modifier = Modifier.weight(1f),
+                        )
+                        HrtButton(
+                            text = confirmButtonText,
+                            onClick = { if (!isSaving) onConfirm() },
+                            enabled = confirmEnabled,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
                     HrtButton(
                         text = confirmButtonText,
                         onClick = { if (!isSaving) onConfirm() },
                         enabled = confirmEnabled,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            } else {
-                HrtButton(
-                    text = confirmButtonText,
-                    onClick = { if (!isSaving) onConfirm() },
-                    enabled = confirmEnabled,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = dimensionResource(R.dimen.padding_xsmall)),
-                )
             }
         }
     }

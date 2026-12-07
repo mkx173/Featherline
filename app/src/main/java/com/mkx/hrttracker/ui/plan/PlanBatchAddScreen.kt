@@ -86,8 +86,6 @@ import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.SupportMessageListItem
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.datePickerSelectableDates
-import com.mkx.hrttracker.ui.components.hazeDatePickerColors
-import com.mkx.hrttracker.ui.components.hazeDatePickerDialogColors
 import com.mkx.hrttracker.ui.components.hrtSection
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
@@ -636,7 +634,6 @@ private fun PlanBatchDateRangePickerDialog(
 
     HazeDatePickerDialog(
         onDismissRequest = onDismiss,
-        colors = hazeDatePickerDialogColors(),
         confirmButton = {
             TextButton(
                 enabled = state.getSelectedStartDate() != null &&
@@ -671,7 +668,6 @@ private fun PlanBatchDateRangePickerDialog(
             DateRangePicker(
                 state = state,
                 modifier = Modifier.fillMaxWidth(),
-                colors = hazeDatePickerColors(),
                 dateFormatter = dateFormatter,
                 title = {
                     DateRangePickerDefaults.DateRangePickerTitle(

@@ -29,7 +29,6 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,15 +62,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.journal.AnchorIcon
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.ui.components.DatePickerModal
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
-import com.mkx.hrttracker.ui.components.hazeSheetBlurActive
 import com.mkx.hrttracker.ui.hideBottomSheet
-import com.mkx.hrttracker.ui.medication.LocalSheetDismissFocusRequester
-import com.mkx.hrttracker.ui.medication.MedicationEditorSheetScaffold
+import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
+import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.ui.theme.rememberMedicationGroupColorScheme
 import com.mkx.hrttracker.util.dateLabelFormatter
@@ -139,7 +138,7 @@ fun AddDateSheet(
         )
     }
 
-    MedicationEditorSheetScaffold(
+    HrtSheetScaffold(
         modifier = modifier,
         title = stringResource(
             if (anchor == null) {
@@ -218,13 +217,13 @@ private fun AddDateSheetContent(
     }
 
     Column {
-        OutlinedTextField(
+        HrtTextField(
             value = name,
             onValueChange = onNameChange,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(AddDateNameFieldTestTag),
-            label = { Text(text = stringResource(R.string.journal_date_name_label)) },
+            label = stringResource(R.string.journal_date_name_label),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { dismissKeyboard() }),
             // The leading icon previews the selected anchor icon, tinted with the
@@ -294,11 +293,11 @@ private fun DateSelectorField(
 ) {
     val appLocale = rememberAppLocale()
     val dateFormatter = remember(appLocale, today) { dateLabelFormatter(appLocale, today) }
-    OutlinedTextField(
+    HrtTextField(
         value = dateFormatter(date),
         onValueChange = {},
         readOnly = true,
-        label = { Text(text = stringResource(R.string.journal_date_date_label)) },
+        label = stringResource(R.string.journal_date_date_label),
         modifier = Modifier
             .fillMaxWidth()
             .pointerInput(date) {
@@ -401,12 +400,10 @@ private fun AnchorIconTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Tiles stay neutral (haze-aware); only the selected tile is filled in the chosen colour, with
+    // Tiles stay neutral; only the selected tile is filled in the chosen colour, with
     // the scheme's onPrimaryContainer as its surface and the theme's surface as its glyph.
     val containerColor = if (selected) {
         scheme.onPrimaryContainer
-    } else if (hazeSheetBlurActive()) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         MaterialTheme.colorScheme.surfaceContainer
     }

@@ -19,6 +19,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.mkx.hrttracker.ui.components.HrtConfirmSheet
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.importer.ExternalImportParseResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
@@ -32,8 +33,8 @@ import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 
 /**
- * Import's review: where the file is from and what it adds. Its Import spins
- * and the sheet stays until the import is done; a failed import says so here.
+ * Import's review: where the file is from and what it adds. The sheet stays
+ * until the import is done; a failed import closes it, and the snackbar says so.
  */
 @Composable
 fun ExternalImportReviewSheet(
@@ -41,9 +42,8 @@ fun ExternalImportReviewSheet(
     isImporting: Boolean,
     onDismissRequest: () -> Unit,
     onImportClick: () -> Unit,
-    isFailed: Boolean = false,
 ) {
-    BackupConfirmSheet(
+    HrtConfirmSheet(
         title = stringResource(R.string.external_import_review_title),
         subtitle = stringResource(R.string.external_import_source, preview.sourceAppLabel),
         confirmLabel = stringResource(R.string.external_import_confirm),
@@ -52,8 +52,6 @@ fun ExternalImportReviewSheet(
         onDismiss = onDismissRequest,
     ) {
         ExternalImportReviewSheetContent(preview = preview)
-        // Held open, with the backup pages' error look, so a failure doesn't grow the sheet.
-        BackupErrorSlot(stringResource(R.string.external_import_failed).takeIf { isFailed })
     }
 }
 
@@ -124,7 +122,7 @@ private fun ExternalImportSkippedRowsItem(skippedWarnings: List<ExternalImportWa
         ),
         supportingText = if (copied) stringResource(R.string.external_import_skipped_rows_copied) else null,
         leadingContent = {
-            SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_error), iconSize = 22.dp)
+            SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_info_filled), iconSize = 22.dp)
         },
         trailingContent = {
             IconButton(

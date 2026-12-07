@@ -42,6 +42,16 @@ Featherline's medication group color palettes adapt selected scale values from
 - Copyright: Copyright (c) 2021-2022 Modulz; Copyright (c) 2022-Present WorkOS
 - Local license text: [MIT.txt](licenses/MIT.txt)
 
+### BIP39 English word list
+
+Featherline names each recovery key with a word from the BIP39 English word
+list (`bip39-english.txt`), taken unchanged from Trezor's
+[python-mnemonic](https://github.com/trezor/python-mnemonic).
+
+- License: MIT License
+- Copyright: Copyright (c) 2013-2016 Pavol Rusnak
+- Local license text: [MIT.txt](licenses/MIT.txt)
+
 ### Material Symbols
 
 Featherline includes Material Symbols vector icons from Google.

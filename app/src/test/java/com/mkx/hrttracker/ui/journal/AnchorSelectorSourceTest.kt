@@ -7,29 +7,19 @@ import java.io.File
 
 class AnchorSelectorSourceTest {
     @Test
-    fun anchorSelectorSheet_usesCalibrationStyleHeaderAndPadding() {
+    fun anchorSelectorSheet_usesTheSheetScaffold() {
         val source = source("app/src/main/java/com/mkx/hrttracker/ui/journal/AnchorSelectorList.kt")
         val sheet = source.substringAfter("fun AnchorSelectorSheet(")
-            .substringBefore("\n// Shared anchor picker content.")
-        val content = source.substringAfter("fun AnchorSelectorSheetContent(")
-            .substringBefore("\n// Shared anchor picker content.")
+            .substringBefore("\nfun AnchorSelectorList(")
         val list = source.substringAfter("fun AnchorSelectorList(")
 
         assertTrue(
-            "The sheet should delegate to a content composable with title/cancel chrome, " +
-                "matching CalibrationAddAnalyteSheetContent.",
-            sheet.contains("AnchorSelectorSheetContent(") &&
-                content.contains("title: String") &&
-                content.contains("HrtFilledTonalButton(") &&
-                content.contains("text = stringResource(R.string.cancel)") &&
-                content.contains("Arrangement.SpaceBetween") &&
-                content.contains("navigationBarsPadding()") &&
-                content.contains("R.dimen.padding_large") &&
-                content.contains("R.dimen.padding_xsmall"),
+            "The sheet's title, Cancel and padding should come from HrtSheetScaffold.",
+            sheet.contains("HrtSheetScaffold("),
         )
         assertFalse(
-            "Raw selector list content should not own sheet-level navigation-bar padding.",
-            list.contains("navigationBarsPadding()"),
+            "The list sits in the scaffold's scrolling column: no LazyColumn, no sheet padding of its own.",
+            list.contains("LazyColumn(") || list.contains("navigationBarsPadding()"),
         )
     }
 

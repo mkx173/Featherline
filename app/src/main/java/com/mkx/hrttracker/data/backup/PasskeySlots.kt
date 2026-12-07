@@ -53,6 +53,8 @@ class PasskeyPrfUnsupportedException(
  * [PasskeySlots.finish] then asks for it with a second sheet.
  */
 class CreatedPasskey(
+    // The id its keyring slot gets, chosen before: the passkey's name carries its [RecoveryKey.id].
+    val slotId: String,
     val credentialId: String,
     val prfSalt: ByteArray,
     val aaguid: String?,
@@ -94,15 +96,17 @@ class PasskeySlots @Inject constructor(
      * Creates a passkey: the first system sheet. [sharedPrfSalt] is the base64
      * salt of the keyring's other passkey slots, null for its first: with one
      * salt, [unlock] offers every passkey in one sheet. Each passkey's PRF
-     * output differs whatever the salt. [finish] then wraps the MK under it.
+     * output differs whatever the salt. [finish] then wraps the MK under it,
+     * in a slot of [slotId] ([KeyringCrypto.freshSlotId]).
      */
-    suspend fun create(activity: Activity, sharedPrfSalt: String? = null): CreatedPasskey {
+    suspend fun create(activity: Activity, slotId: String, sharedPrfSalt: String? = null): CreatedPasskey {
         // Credential Manager has no passkeys below Android 9.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw PasskeyProviderUnavailableException(null)
         val random = SecureRandom()
-        // The line a password manager shows under the site: the app's own
-        // name, so a debug build's passkey reads "Featherline Debug backup".
-        val userName = "${activity.getString(R.string.app_name)} backup"
+        // The line a password manager shows under the site: the app's own name
+        // and the slot's ID, so a debug build's passkey reads "Featherline Debug
+        // backup (7ad3f1)", and the app's row finds its entry.
+        val userName = RecoveryKey.entryName("${activity.getString(R.string.app_name)} backup", RecoveryKey.passkeyId(slotId))
         // An adopted keyring's salt that isn't one this build would write is not shared.
         val prfSalt = sharedPrfSalt
             ?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
@@ -157,6 +161,7 @@ class PasskeySlots @Inject constructor(
             "passkey_created aaguid=${aaguidOf(registrationJson)} prfKeys=${registrationExtensions?.optJSONObject("prf")?.keys()?.asSequence()?.toList()}",
         )
         return CreatedPasskey(
+            slotId = slotId,
             credentialId = JSONObject(registrationJson).getString("id"),
             prfSalt = prfSalt,
             aaguid = aaguidOf(registrationJson),
@@ -180,6 +185,7 @@ class PasskeySlots @Inject constructor(
                 prfSalt = Base64.getEncoder().encodeToString(created.prfSalt),
                 now = System.currentTimeMillis(),
                 aaguid = created.aaguid,
+                slotId = created.slotId,
             )
         } finally {
             prfOutput.fill(0)
@@ -238,6 +244,8 @@ class PasskeySlots @Inject constructor(
                 prfSalt = prfSalt,
                 now = System.currentTimeMillis(),
                 aaguid = aaguid,
+                // The same id, so the passkey keeps the ID its name carries.
+                slotId = slot.id,
             )
         } finally {
             prfOutput.fill(0)

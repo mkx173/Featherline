@@ -1,16 +1,15 @@
 package com.mkx.hrttracker.ui.medication
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -23,6 +22,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
+import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
 
 /** Section header used across medicine-creation and dose-instruction sections. */
 @Composable
@@ -80,22 +81,22 @@ internal fun MedicationNumericField(
     val dismissKeyboard: () -> Unit = {
         dismissFocusAnchor?.requestFocus() ?: focusManager.clearFocus()
     }
-    OutlinedTextField(
+    HrtTextField(
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
         readOnly = readOnly,
         isError = isError,
-        label = { Text(text = label) },
-        placeholder = placeholder?.let { placeholderText -> { Text(text = placeholderText) } },
-        suffix = suffix?.let { suffixText -> { Text(text = suffixText) } },
+        label = label,
+        placeholder = placeholder,
+        suffix = suffix,
         leadingIcon = leadingIconRes?.let { iconRes ->
             { Icon(painter = painterResource(iconRes), contentDescription = null) }
         },
         trailingIcon = if (showWarningIcon) {
             {
                 Icon(
-                    imageVector = Icons.Rounded.WarningAmber,
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_warning_outline),
                     contentDescription = stringResource(R.string.medication_editor_dose_warning),
                     tint = MaterialTheme.colorScheme.error,
                 )

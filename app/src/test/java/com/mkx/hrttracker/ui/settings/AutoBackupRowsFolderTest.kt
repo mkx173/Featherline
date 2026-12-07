@@ -63,6 +63,29 @@ class AutoBackupRowsFolderTest {
     }
 
     @Test
+    fun staleLastBackedUp_isStatusInBold_notAnError() {
+        val stale = state.copy(error = null, lastSuccessAt = now.minusSeconds(86_400 * 4L))
+        lateinit var rows: AutoBackupRows
+        lateinit var status: AutoBackupStatus
+        lateinit var running: AutoBackupRows
+        composeRule.setContent {
+            rows = autoBackupRows(stale, backUpNow = null, isBatteryOptimizationExempt = false, now = now)
+            status = autoBackupStatus(stale.lastSuccessAt, stale.onSince, stale.error, now)
+            running = autoBackupRows(stale, BackUpNowStatus.RUNNING, isBatteryOptimizationExempt = false, now = now)
+        }
+        composeRule.waitForIdle()
+
+        assertEquals("Last backed up 4 days ago", rows.statusLine)
+        assertFalse(rows.isStatusError)
+        assertTrue(rows.isStatusStale)
+        assertTrue(rows.showBackgroundRow)
+        assertFalse(status.isError)
+        assertTrue(status.isStale)
+        // "Backing up…" is not the stale line.
+        assertFalse(running.isStatusStale)
+    }
+
+    @Test
     fun manageBackupsLine_isNameAndCount_orWhicheverIsKnown() {
         val reachable = state.copy(error = null)
         lateinit var both: AutoBackupRows

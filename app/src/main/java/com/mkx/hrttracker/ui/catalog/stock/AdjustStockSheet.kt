@@ -4,19 +4,14 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -27,12 +22,10 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
@@ -44,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,13 +48,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -82,15 +72,14 @@ import com.mkx.hrttracker.ui.catalog.AdjustSheetTab
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroup
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroupLayout
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
-import com.mkx.hrttracker.ui.components.HazeModalBottomSheet
 import com.mkx.hrttracker.ui.components.HrtButton
-import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.stockCountPluralQuantity
 import com.mkx.hrttracker.ui.components.stockRateUnitRes
 import com.mkx.hrttracker.ui.components.stockUnitNounPluralRes
 import com.mkx.hrttracker.ui.hideBottomSheet
-import com.mkx.hrttracker.ui.medication.LocalSheetDismissFocusRequester
+import com.mkx.hrttracker.ui.components.HrtSheetScaffold
+import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
 import com.mkx.hrttracker.util.rememberAppLocale
 import java.math.BigDecimal
 import java.util.Locale
@@ -119,104 +108,49 @@ fun AdjustStockSheet(
         hideBottomSheet(scope, sheetState, onDismissRequest)
     }
 
-    val density = LocalDensity.current
-    val navigationBarBottomPadding = with(density) {
-        WindowInsets.navigationBars.getBottom(this).toDp()
-    }
-
-    HazeModalBottomSheet(
+    // The forms hold their own buttons: no confirm at the bottom.
+    HrtSheetScaffold(
+        title = stringResource(R.string.stock_adjust_title),
         sheetState = sheetState,
+        confirmButtonText = null,
         onDismissRequest = onDismissRequest,
-        modifier = Modifier.consumeWindowInsets(WindowInsets.navigationBars),
+        onCloseClick = resolvedOnCloseClick,
+        fillAvailableHeight = false,
+        isSaving = false,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = dimensionResource(R.dimen.padding_large),
-                    end = dimensionResource(R.dimen.padding_large),
-                    bottom =
-                        dimensionResource(R.dimen.padding_large) + navigationBarBottomPadding,
-                ),
+        CompositionLocalProvider(
+            LocalMinimumInteractiveComponentSize provides Dp.Unspecified
         ) {
-            // On API 26 the ModalBottomSheet window auto-focuses the first text
-            // field, opening the IME on entry; a field's IME action then clears
-            // focus and the window re-grants it to that same field, so the
-            // keyboard won't dismiss. Parking focus on this non-text anchor —
-            // requested on entry, and reused for IME dismissal via
-            // LocalSheetDismissFocusRequester — avoids both.
-            val dismissFocusAnchor = remember { FocusRequester() }
-            LaunchedEffect(Unit) { dismissFocusAnchor.requestFocus() }
-            Spacer(
-                // Decorative dismiss anchor: focusable for the IME workaround
-                // but kept out of the a11y/traversal tree so TalkBack and
-                // keyboard navigation don't land on an empty stop.
-                modifier = Modifier
-                    .clearAndSetSemantics {}
-                    .focusRequester(dismissFocusAnchor)
-                    .focusable(),
+            ConnectedButtonGroup(
+                modifier = Modifier.fillMaxWidth(),
+                options = AdjustSheetTab.entries,
+                selectedOption = activeTab,
+                optionLabel = { tab -> stringResource(tab.labelRes) },
+                onOptionSelected = { tab -> activeTab = tab },
+                enabled = !receivedOnly,
+                layout = ConnectedButtonGroupLayout.ROW,
+                expandOptions = true,
+            )
+        }
+
+        Spacer(Modifier.height(dimensionResource(R.dimen.padding_small)))
+
+        when (activeTab) {
+            AdjustSheetTab.RECOUNT -> RecountForm(
+                projection = projection,
+                isContainer = isContainer,
+                locale = appLocale,
+                previewRunway = previewRunway,
+                onSubmit = onRecount,
             )
 
-            // Same header box as MedicationEditorSheetScaffold: 40 dp tall, 8 dp gap below.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = ButtonDefaults.MinHeight),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.stock_adjust_title),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                HrtFilledTonalButton(
-                    text = stringResource(R.string.stock_cancel),
-                    onClick = resolvedOnCloseClick,
-                    compact = true,
-                )
-            }
-
-            Spacer(Modifier.height(dimensionResource(R.dimen.padding_small)))
-
-            CompositionLocalProvider(
-                LocalMinimumInteractiveComponentSize provides Dp.Unspecified
-            ) {
-                ConnectedButtonGroup(
-                    modifier = Modifier.fillMaxWidth(),
-                    options = AdjustSheetTab.entries,
-                    selectedOption = activeTab,
-                    optionLabel = { tab -> stringResource(tab.labelRes) },
-                    onOptionSelected = { tab -> activeTab = tab },
-                    enabled = !receivedOnly,
-                    layout = ConnectedButtonGroupLayout.ROW,
-                    expandOptions = true,
-                )
-            }
-
-            Spacer(Modifier.height(dimensionResource(R.dimen.padding_small)))
-
-            CompositionLocalProvider(
-                LocalSheetDismissFocusRequester provides dismissFocusAnchor,
-            ) {
-                when (activeTab) {
-                    AdjustSheetTab.RECOUNT -> RecountForm(
-                        projection = projection,
-                        isContainer = isContainer,
-                        locale = appLocale,
-                        previewRunway = previewRunway,
-                        onSubmit = onRecount,
-                    )
-
-                    AdjustSheetTab.RECEIVED -> ReceivedForm(
-                        projection = projection,
-                        isContainer = isContainer,
-                        locale = appLocale,
-                        previewRunway = previewRunway,
-                        onSubmit = onReceived,
-                    )
-                }
-            }
+            AdjustSheetTab.RECEIVED -> ReceivedForm(
+                projection = projection,
+                isContainer = isContainer,
+                locale = appLocale,
+                previewRunway = previewRunway,
+                onSubmit = onReceived,
+            )
         }
     }
 }

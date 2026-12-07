@@ -27,10 +27,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -44,14 +42,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RichTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -64,10 +60,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,6 +89,7 @@ import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.data.repository.SaveRefusal
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -2264,23 +2259,6 @@ internal fun MedicationGroupNameField(
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
-    val groupNameState = rememberTextFieldState(initialText = groupName)
-    val currentGroupName by rememberUpdatedState(groupName)
-    val currentOnGroupNameChange by rememberUpdatedState(onGroupNameChange)
-
-    LaunchedEffect(groupNameState, groupName) {
-        if (groupNameState.text.toString() != groupName) {
-            groupNameState.setTextAndPlaceCursorAtEnd(groupName)
-        }
-    }
-
-    LaunchedEffect(groupNameState) {
-        snapshotFlow { groupNameState.text.toString() }.collect { value ->
-            if (value != currentGroupName) {
-                currentOnGroupNameChange(value)
-            }
-        }
-    }
 
     val groupNamePlaceholder = medicationGroupNamePlaceholder(
         defaultGroupName = defaultGroupName,
@@ -2291,15 +2269,11 @@ internal fun MedicationGroupNameField(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        OutlinedTextField(
-            state = groupNameState,
-            labelPosition = medicationGroupNameFieldLabelPosition(),
-            label = { Text(text = stringResource(R.string.field_medication_group_name)) },
-            placeholder = {
-                if (groupNamePlaceholder != null) {
-                    Text(text = groupNamePlaceholder)
-                }
-            },
+        HrtTextField(
+            value = groupName,
+            onValueChange = onGroupNameChange,
+            label = stringResource(R.string.field_medication_group_name),
+            placeholder = groupNamePlaceholder,
             leadingIcon = {
                 MedicationGroupColorPickerLeadingIcon(
                     selectedColorKey = selectedColorKey,
@@ -2311,9 +2285,9 @@ internal fun MedicationGroupNameField(
                 .fillMaxWidth()
                 .focusRequester(focusRequester),
             enabled = enabled,
-            lineLimits = TextFieldLineLimits.SingleLine,
+            singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            onKeyboardAction = { focusManager.clearFocus() },
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
         )
     }
 }
@@ -2328,10 +2302,6 @@ internal fun medicationGroupNamePlaceholder(
     // resolved groupName yet, which would otherwise flash an empty field.
     val suppress = isEditing && !isFinishingAfterSave
     return defaultGroupName.takeIf { !suppress && it.isNotBlank() }
-}
-
-internal fun medicationGroupNameFieldLabelPosition(): TextFieldLabelPosition {
-    return TextFieldLabelPosition.Attached(alwaysMinimize = true)
 }
 
 private fun maybeRequestExactAlarmAccess(

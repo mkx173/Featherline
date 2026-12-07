@@ -36,19 +36,26 @@ internal class KeyringJson private constructor(
     fun member(name: String): String? = members.firstOrNull { it.first == name }?.second
 
     /** This keyring with [slots] in place of its slots, everything else unchanged. */
-    fun withSlots(slots: List<String>): String {
+    fun withSlots(slots: List<String>): String = withMember(SLOTS, slots.joinToString(",", "[", "]"))
+
+    /**
+     * This object with member [name]'s raw JSON [raw] in its place, or last where it
+     * had none; null leaves it out. Every other member unchanged. Also for a slot or
+     * a meta, parsed with [parseMembers].
+     */
+    fun withMember(name: String, raw: String?): String {
+        val edited = if (members.none { it.first == name }) {
+            members + (name to raw)
+        } else {
+            members.map { if (it.first == name) name to raw else it }
+        }
         val buffer = Buffer()
         JsonWriter.of(buffer).use { writer ->
             writer.beginObject()
-            for ((name, raw) in members) {
-                writer.name(name)
-                if (name == SLOTS) {
-                    writer.beginArray()
-                    slots.forEach { slot -> writer.raw(slot) }
-                    writer.endArray()
-                } else {
-                    writer.raw(raw)
-                }
+            for ((member, value) in edited) {
+                if (value == null) continue
+                writer.name(member)
+                writer.raw(value)
             }
             writer.endObject()
         }

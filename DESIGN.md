@@ -113,6 +113,12 @@ components:
     textColor: "{colors.ink}"
     rounded: "{rounded.full}"
     size: "38dp"
+  text-field:
+    backgroundColor: "{colors.plate}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.large}"
+    height: "56dp"
 ---
 
 # Design System: Featherline
@@ -136,11 +142,13 @@ Rules:
 - The No Flash Rule. A spinner stays at least 400 ms, a "…ing" status line at least 900 ms, then the result shows in its place.
 - The Working Button Rule. A button whose own work is running looks disabled and keeps its label until the work ends: no spinner in a button or at a row's end. A spinner belongs to a sheet that waits, in its state circle at 48dp, or to a page that is loading; never beside a line, never under 24dp.
 - The Labeled Icon Rule. A button with both an icon and a label is `HrtButton`, `HrtFilledTonalButton` or `HrtPill`, never a raw Material button or a hand-built `Surface` or `clickable` row; these hold the optical centering, less padding on the icon's side: 2dp in a button, which also puts the icon in a 24dp box, and 1dp in a pill, whose icon is half the size. A button with only an icon is outside it, and so is a text toggle (7D/30D, Day N), which has no pill.
+- The Where A Message Goes Rule. What was typed wrong is a line under its field until it is edited; an action that ended, done or failed, is the snackbar, which a full-screen key page shows above its bottom button, and which waits for a page that closes with it to have gone; a state that lasts is its row's line. An error may add a line and push down what is below; nothing is held empty for one. A cancel says nothing.
+- The Quiet Icon Rule. A normal icon (a row's, a card's, a sheet's choices) is plain onSurfaceVariant, never primary. A highlighted icon, the circle behind it on a set-up card, an intro's points, a page's state icon or a figure's new key, is secondaryContainer with onSecondaryContainer; primaryContainer is never used on these. A call-to-action button stays the filled primary button.
 - The Slow Folder Rule. Reading or writing a file the user picked may hang on a cloud provider: after 1 s it shows a sheet that says what it is doing, with Cancel.
 Elevation:
 - Floating pill: 0 4px 24px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.05)
 - Popover: 0 10px 28px rgba(0,0,0,0.14)
-- Sheet: no shadow; a scrim (light rgba(16,18,28,0.28), dark 0.55, AMOLED 0.68) and a 28px backdrop blur set it apart.
+- Sheet: no shadow and no blur; a scrim (light rgba(16,18,28,0.28), dark 0.55, AMOLED 0.68) sets it apart.
 Don't:
 - Don't use red, green or a warning icon for dose status.
 - Don't add helper text, counters, chips or status lines under section heads; low stock is Rose eyebrow text on Home, not a chip.
@@ -152,6 +160,9 @@ Do:
 - Do use the seeded scheme from `DefaultSeedColor` when dynamic color is off and on iOS, and the system's dynamic scheme on Android when it is on.
 - Do show done as Ink Blue `✓ HH:mm`, due soon as Rose, and overdue or missed as bold Ink.
 - Do keep lists as segmented plates on Android (2dp gaps, 16dp outer and 4dp inner corners) and inset grouped plates with inset hairlines on iOS.
+- Do draw a text field as a tonal plate one step above what it sits on, with its label above (`HrtTextField`): surfaceContainerLow on a page, surfaceContainer on a sheet or a page's card, surfaceContainerHighest on a dialog; no outline or underline in any state.
+- Do step up, never down: a control inside a plate (a field, a tile, a stepper's buttons) is one step above that plate, never Lowest and never two steps. Lowest would vanish on AMOLED's black page and go darker than the page in dark; M3's own filled field also sits above its surface. If the plates' tone moves (the redesign puts cards on surfaceContainer), the fields move with them through `LocalContainerTone`; don't set a field's colour by hand.
+- Do give a short value (a date, a time, an amount) as the row's value, as the redesign's sheets do: the row's title on the left, the value in Ink Blue on the right, no field. Keep `HrtTextField` for what is typed: names, notes, passwords, the recovery key, a PIN, search.
 - (+4 more)
 Map: app/src/main/java/com/mkx/hrttracker/ui/theme/AppColorScheme.kt
 Full: .impeccable/design-full.md (read a section when you need its detail)

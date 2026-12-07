@@ -50,44 +50,17 @@ class HazeChromeIntegrationTest {
     }
 
     @Test
-    fun haze_chrome_keeps_wrapper_building_blocks() {
+    fun sheets_and_dialogs_are_opaque_without_blur() {
         val hazeChromeText = hazeChromeText()
 
         assertTrue(
-            "Haze wrappers should keep the shared building blocks so one " +
-                    "LocalHazeBlurEnabled switch controls all chrome.",
-            hazeChromeText.contains("fun HazeTopAppBar(") &&
-                    hazeChromeText.contains("fun HazeCenterAlignedTopAppBar(") &&
-                    hazeChromeText.contains("fun HazeModalBottomSheet(") &&
-                    hazeChromeText.contains("fun Modifier.hazeBottomSheet(") &&
-                    hazeChromeText.contains("fun HazeBottomSheetSurface(") &&
-                    hazeChromeText.contains("fun hazeBottomSheetContainerColor(") &&
-                    hazeChromeText.contains("LocalHazeBlurEnabled.current") &&
-                    hazeChromeText.contains("BottomSheetDefaults.ContainerColor") &&
-                    hazeChromeText.contains("copy(alpha = 0f)"),
-        )
-
-        assertTrue(
-            "Sheet and dialog containers must only go transparent when a haze state is " +
-                    "actually present; a transparent container without a blur behind it " +
-                    "renders the surface invisible.",
-            hazeChromeText.contains("LocalChromeHazeState.current != null"),
-        )
-
-        assertTrue(
-            "Dialog Haze should be provided by shared helpers so LocalHazeBlurEnabled " +
-                    "controls dialog blur and disabled blur falls back to Material3 colors.",
-            hazeChromeText.contains("fun HazeAlertDialog(") &&
-                    hazeChromeText.contains("fun HazeBasicAlertDialog(") &&
-                    hazeChromeText.contains("fun HazeDatePickerDialog(") &&
-                    hazeChromeText.contains("fun HazeTimePickerDialog(") &&
-                    hazeChromeText.contains("fun Modifier.hazeDialog(") &&
-                    hazeChromeText.contains(".clip(shape)") &&
-                    hazeChromeText.contains("blurredEdgeTreatment(BlurredEdgeTreatment(shape))") &&
-                    hazeChromeText.contains("fun hazeDialogContainerColor(") &&
-                    hazeChromeText.contains("fun hazeDatePickerColors(") &&
-                    hazeChromeText.contains("copy(alpha = 0.2f)") &&
-                    hazeChromeText.contains("AlertDialogDefaults.containerColor"),
+            "Sheets and dialogs draw their Material container with no blur behind them; " +
+                    "only the top app bar and the navigation bar blur.",
+            !hazeChromeText.contains("fun Modifier.hazeBottomSheet(") &&
+                    !hazeChromeText.contains("fun Modifier.hazeDialog(") &&
+                    !hazeChromeText.contains("fun hazeSheetSurface(") &&
+                    hazeChromeText.contains("containerColor = BottomSheetDefaults.ContainerColor") &&
+                    hazeChromeText.contains("containerColor: Color = AlertDialogDefaults.containerColor"),
         )
     }
 
@@ -336,24 +309,6 @@ class HazeChromeIntegrationTest {
             settingsScreenText.contains("if (isHazeBlurSupported())") &&
                     settingsScreenText.contains("onHazeBlurEnabledChange") &&
                     settingsScreenText.contains("settingsState.hazeBlurEnabled"),
-        )
-    }
-
-    @Test
-    fun date_pickers_receive_translucent_haze_colors() {
-        val materialPickerText =
-            File("src/main/java/com/mkx/hrttracker/ui/components/MaterialPickerDialogs.kt")
-                .readText()
-        val planBatchAddText =
-            File("src/main/java/com/mkx/hrttracker/ui/plan/PlanBatchAddScreen.kt").readText()
-
-        assertTrue(
-            "DatePicker and DateRangePicker draw their own container background, so picker " +
-                    "content must receive the dedicated Haze date picker colors.",
-            materialPickerText.contains("HazeDatePicker(") &&
-                    materialPickerText.contains("colors = hazeDatePickerColors()") &&
-                    planBatchAddText.contains("DateRangePicker(") &&
-                    planBatchAddText.contains("colors = hazeDatePickerColors()"),
         )
     }
 

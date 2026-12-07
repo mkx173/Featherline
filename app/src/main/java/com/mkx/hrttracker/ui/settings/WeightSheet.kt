@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.settings
 
+import com.mkx.hrttracker.ui.components.sheetBottomPadding
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.core.LinearEasing
@@ -34,14 +35,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,10 +56,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -75,6 +71,7 @@ import androidx.core.net.toUri
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.data.repository.roundWeightToTenth
 import com.mkx.hrttracker.healthconnect.HEALTH_CONNECT_READ_WEIGHT_PERMISSION
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityState
@@ -198,9 +195,6 @@ internal fun WeightSheet(
     // sheet's content stretches edge to edge.
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     val close = { hideBottomSheet(scope, sheetState, onDismissRequest) }
-    val navigationBarBottomPadding = with(LocalDensity.current) {
-        WindowInsets.navigationBars.getBottom(this).toDp()
-    }
     HazeModalBottomSheet(
         sheetState = sheetState,
         // Not guarded by isInProgress: the sheet has already animated to hidden
@@ -233,7 +227,7 @@ internal fun WeightSheet(
             modifier = Modifier.padding(
                 start = dimensionResource(R.dimen.padding_large),
                 end = dimensionResource(R.dimen.padding_large),
-                bottom = dimensionResource(R.dimen.padding_large) + navigationBarBottomPadding,
+                bottom = sheetBottomPadding(),
             ),
         )
     }
@@ -349,19 +343,17 @@ internal fun WeightSheetContent(
             )
         }
 
-        OutlinedTextField(
+        HrtTextField(
             modifier = Modifier.fillMaxWidth(),
             value = valueText,
             onValueChange = {
-                if (isInProgress) return@OutlinedTextField
+                if (isInProgress) return@HrtTextField
                 valueText = it
                 isDirty = true
                 showValidationError = false
             },
             enabled = !syncOn,
-            label = {
-                Text(text = stringResource(R.string.personalization_weight_dialog_value_label))
-            },
+            label = stringResource(R.string.personalization_weight_dialog_value_label),
             trailingIcon = {
                 // HC stores a mass with no unit, so with sync on the stored weight
                 // switches unit and a sync rewrites it from HC's own value; the
@@ -418,7 +410,6 @@ internal fun WeightSheetContent(
                     }
                 )
             },
-            colors = readOnlyFadeColors(readOnly = syncOn),
         )
 
         HealthConnectSection(
@@ -473,37 +464,6 @@ internal fun WeightSheetContent(
             )
         }
     }
-}
-
-/**
- * Material 3 animates a disabled field's label but snaps its outline, so they
- * finish at different times. One shared fraction drives every color instead,
- * and the enabled and disabled slots get the same value, so the whole field
- * fades together into the standard disabled colors.
- */
-@Composable
-private fun readOnlyFadeColors(readOnly: Boolean): TextFieldColors {
-    val fraction by animateFloatAsState(
-        targetValue = if (readOnly) 1f else 0f,
-        label = "weightFieldReadOnly",
-    )
-    val scheme = MaterialTheme.colorScheme
-    val faded = scheme.onSurface.copy(alpha = 0.38f)
-    val text = lerp(scheme.onSurface, faded, fraction)
-    val muted = lerp(scheme.onSurfaceVariant, faded, fraction)
-    val border = lerp(scheme.outline, scheme.onSurface.copy(alpha = 0.12f), fraction)
-    return OutlinedTextFieldDefaults.colors(
-        unfocusedTextColor = text,
-        disabledTextColor = text,
-        unfocusedBorderColor = border,
-        disabledBorderColor = border,
-        unfocusedLabelColor = muted,
-        disabledLabelColor = muted,
-        unfocusedTrailingIconColor = muted,
-        disabledTrailingIconColor = muted,
-        unfocusedSupportingTextColor = muted,
-        disabledSupportingTextColor = muted,
-    )
 }
 
 /** Fills the incoming width, but never measures narrower than its content wants. */

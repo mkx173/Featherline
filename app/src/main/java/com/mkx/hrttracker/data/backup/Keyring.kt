@@ -47,20 +47,34 @@ data class KeyringSlot(
     val nonce: String? = null,
     val hmacSalt: String? = null,
     // Passkey and security-key slots made from 1.7b: base64 nonce || AES-256-GCM
-    // under a key derived from MK (aad = slot id) of {"aaguid": "..."}, so the
-    // keyring, readable in every backup file, names no password manager or key
-    // model. Null in older slots and where the AAGUID was unknown or all zeros.
+    // under a key derived from MK (aad = slot id) of {"aaguid": "...", "name": "..."},
+    // so the keyring, readable in every backup file, names no password manager, key
+    // model or key. Null in older slots and where there is neither.
     val meta: String? = null,
-    // [meta]'s AAGUID once opened with MK. Never written: only this process sees it.
+    // [meta]'s AAGUID and a security key's name once opened with MK. Never written:
+    // only this process sees them.
     @Transient val aaguid: String? = null,
+    @Transient val name: String? = null,
 )
 
+// Moshi's generated adapter skips names it doesn't know, so a build before `name` reads its AAGUID.
 @JsonClass(generateAdapter = true)
-internal data class KeyringSlotMeta(val aaguid: String? = null)
+internal data class KeyringSlotMeta(val aaguid: String? = null, val name: String? = null)
 
 /** [RecoveryKey.id] of the keyring's recovery key: from the first recovery slot, the one that key opens. */
 val Keyring.recoveryKeyId: String?
-    get() = slots.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_RECOVERY }?.let { RecoveryKey.id(it.id) }
+    get() = slots.firstOrNull { it.type == KeyringCrypto.SLOT_TYPE_RECOVERY }?.keyId
+
+/**
+ * A recovery slot's [RecoveryKey.id], a passkey slot's [RecoveryKey.passkeyId]. A security key's
+ * slot has none: the key stores no name.
+ */
+val KeyringSlot.keyId: String?
+    get() = when (type) {
+        KeyringCrypto.SLOT_TYPE_RECOVERY -> RecoveryKey.id(id)
+        KeyringCrypto.SLOT_TYPE_PASSKEY -> RecoveryKey.passkeyId(id)
+        else -> null
+    }
 
 // The recovery slot's GCM tag failed: the key was typed wrong, not a corrupt file.
 class WrongRecoveryKeyException(cause: Throwable) :
@@ -95,8 +109,22 @@ class KeyringCrypto internal constructor(
         keyring.mkCheck.toByteArray(Charsets.UTF_8),
     )
 
-    /** An id for a slot not made yet: the setup names its recovery key ([RecoveryKey.id]) before the keyring exists. */
-    fun freshSlotId(): String = newSlotId()
+    /**
+     * An id for a recovery or passkey slot not made yet: the setup names its recovery key by
+     * [RecoveryKey.id], and a passkey its password manager entry by [RecoveryKey.passkeyId]
+     * ([keyId]), before the slot exists. Made again until [isFree] takes its key ID, so one
+     * phone's keys never share one.
+     */
+    fun freshSlotId(keyId: (slotId: String) -> String = RecoveryKey::id, isFree: (keyId: String) -> Boolean): String {
+        // ponytail: 100 tries, then the last is taken. Of 8.4 million IDs, 100 misses in
+        // a row need nearly all of them used on one phone.
+        var slotId = newSlotId()
+        repeat(MAX_SLOT_ID_TRIES - 1) {
+            if (isFree(keyId(slotId))) return slotId
+            slotId = newSlotId()
+        }
+        return slotId
+    }
 
     // [recoveryKey] is the canonical form from [RecoveryKey.parse] or [RecoveryKey.generate].
     fun newKeyring(
@@ -181,7 +209,9 @@ class KeyringCrypto internal constructor(
         prfSalt: String,
         now: Long,
         aaguid: String? = null,
-    ): KeyringSlot = wrapSlot(SLOT_TYPE_PASSKEY, mk, prfOutput, now).copy(
+        // From [freshSlotId] before the passkey was made: its [RecoveryKey.passkeyId] is in the passkey's name.
+        slotId: String = newSlotId(),
+    ): KeyringSlot = wrapSlot(SLOT_TYPE_PASSKEY, mk, prfOutput, now, slotId).copy(
         rpId = rpId,
         credentialId = credentialId,
         prfSalt = prfSalt,
@@ -202,11 +232,12 @@ class KeyringCrypto internal constructor(
         hmacSalt: String,
         now: Long,
         aaguid: String? = null,
+        name: String? = null,
     ): KeyringSlot = wrapSlot(SLOT_TYPE_SECURITY_KEY, mk, hmacOutput, now).copy(
         rpId = rpId,
         credentialId = credentialId,
         hmacSalt = hmacSalt,
-    ).withMeta(mk, aaguid)
+    ).withMeta(mk, aaguid, name)
 
     /** MK from a security-key slot; a wrong hmac-secret output fails the GCM tag. The caller zeroes it. */
     fun unwrapSecurityKeySlot(slot: KeyringSlot, hmacOutput: ByteArray): ByteArray {
@@ -215,43 +246,72 @@ class KeyringCrypto internal constructor(
     }
 
     /**
-     * The AAGUID in [slot]'s meta, opened with [mk]; null when it has none or
-     * it doesn't open (another MK's, damaged, a newer build's shape).
+     * [slot]'s meta, opened with [mk]; null when it has none or it doesn't
+     * open (another MK's, damaged, a newer build's shape).
      */
-    fun slotAaguid(slot: KeyringSlot, mk: ByteArray): String? {
+    internal fun slotMeta(slot: KeyringSlot, mk: ByteArray): KeyringSlotMeta? {
         val sealed = slot.meta ?: return null
-        return runCatching {
-            val bytes = Base64.getDecoder().decode(sealed)
-            require(bytes.size > GCM_NONCE_LENGTH_BYTES) { "meta is too short." }
-            val key = metaKey(mk)
-            val json = try {
-                gcm(
-                    Cipher.DECRYPT_MODE, key, bytes.copyOf(GCM_NONCE_LENGTH_BYTES), slot.id.toByteArray(Charsets.UTF_8),
-                    bytes.copyOfRange(GCM_NONCE_LENGTH_BYTES, bytes.size),
-                )
-            } finally {
-                key.fill(0)
-            }
-            metaAdapter.fromJson(String(json, Charsets.UTF_8))?.aaguid
-        }.getOrNull()
+        return runCatching { metaAdapter.fromJson(openMeta(sealed, slot.id, mk)) }.getOrNull()
     }
 
-    /** [slots] with each one's [KeyringSlot.aaguid] filled from its meta. */
-    fun withAaguids(slots: List<KeyringSlot>, mk: ByteArray): List<KeyringSlot> =
-        slots.map { slot -> slot.meta?.let { slot.copy(aaguid = slotAaguid(slot, mk)) } ?: slot }
+    /** The AAGUID in [slot]'s meta ([slotMeta]). */
+    fun slotAaguid(slot: KeyringSlot, mk: ByteArray): String? = slotMeta(slot, mk)?.aaguid
 
-    // [aaguid] sealed into the slot's meta under [mk], bound to the slot id.
-    private fun KeyringSlot.withMeta(mk: ByteArray, aaguid: String?): KeyringSlot {
-        val known = aaguid?.lowercase()?.takeIf { it != ZERO_AAGUID } ?: return this
+    /** [slots] with each one's [KeyringSlot.aaguid] and [KeyringSlot.name] filled from its meta. */
+    fun withOpenedMeta(slots: List<KeyringSlot>, mk: ByteArray): List<KeyringSlot> = slots.map { slot ->
+        slot.meta?.let { slotMeta(slot, mk) }?.let { slot.copy(aaguid = it.aaguid, name = it.name) } ?: slot
+    }
+
+    /**
+     * [keyringJson] with the meta of the slot whose id is [slotId] naming it [name]
+     * (null: no name). Every other byte as stored, the meta's other fields too.
+     * Throws where the slot's meta doesn't open with [mk].
+     */
+    fun renameSlot(keyringJson: String, slotId: String, mk: ByteArray, name: String?): String {
+        val stored = KeyringJson.parse(keyringJson)
+        return stored.withSlots(
+            stored.slots.map { slot ->
+                if (KeyringJson.stringField(slot, "id") != slotId) return@map slot
+                val meta = KeyringJson.stringField(slot, "meta")?.let { openMeta(it, slotId, mk) } ?: "{}"
+                val named = KeyringJson.parseMembers(meta).withMember("name", name?.let(stringAdapter::toJson))
+                KeyringJson.parseMembers(slot).withMember("meta", stringAdapter.toJson(sealMeta(named, slotId, mk)))
+            }
+        )
+    }
+
+    // [aaguid] and [name] sealed into the slot's meta under [mk], bound to the slot id.
+    private fun KeyringSlot.withMeta(mk: ByteArray, aaguid: String?, name: String? = null): KeyringSlot {
+        val known = aaguid?.lowercase()?.takeIf { it != ZERO_AAGUID }
+        if (known == null && name == null) return this
+        val sealed = sealMeta(metaAdapter.toJson(KeyringSlotMeta(known, name)), id, mk)
+        return copy(meta = sealed, aaguid = known, name = name)
+    }
+
+    // A meta's JSON, as base64 nonce || AES-256-GCM under [metaKey], aad = the slot id.
+    private fun sealMeta(json: String, slotId: String, mk: ByteArray): String {
         val key = metaKey(mk)
         val nonce = ByteArray(GCM_NONCE_LENGTH_BYTES).also(newRandom()::nextBytes)
-        val plaintext = metaAdapter.toJson(KeyringSlotMeta(known)).toByteArray(Charsets.UTF_8)
         val sealed = try {
-            gcm(Cipher.ENCRYPT_MODE, key, nonce, id.toByteArray(Charsets.UTF_8), plaintext)
+            gcm(Cipher.ENCRYPT_MODE, key, nonce, slotId.toByteArray(Charsets.UTF_8), json.toByteArray(Charsets.UTF_8))
         } finally {
             key.fill(0)
         }
-        return copy(meta = Base64.getEncoder().encodeToString(nonce + sealed), aaguid = known)
+        return Base64.getEncoder().encodeToString(nonce + sealed)
+    }
+
+    private fun openMeta(sealed: String, slotId: String, mk: ByteArray): String {
+        val bytes = Base64.getDecoder().decode(sealed)
+        require(bytes.size > GCM_NONCE_LENGTH_BYTES) { "meta is too short." }
+        val key = metaKey(mk)
+        val json = try {
+            gcm(
+                Cipher.DECRYPT_MODE, key, bytes.copyOf(GCM_NONCE_LENGTH_BYTES), slotId.toByteArray(Charsets.UTF_8),
+                bytes.copyOfRange(GCM_NONCE_LENGTH_BYTES, bytes.size),
+            )
+        } finally {
+            key.fill(0)
+        }
+        return String(json, Charsets.UTF_8)
     }
 
     private fun metaKey(mk: ByteArray): ByteArray {
@@ -260,10 +320,9 @@ class KeyringCrypto internal constructor(
         return mac.doFinal(SLOT_META_LABEL.toByteArray(Charsets.UTF_8))
     }
 
-    // AES-256-GCM under a 32-byte PRF or hmac-secret output, aad = the new slot id.
-    private fun wrapSlot(type: String, mk: ByteArray, secret: ByteArray, now: Long): KeyringSlot {
+    // AES-256-GCM under a 32-byte PRF or hmac-secret output, aad = the slot id.
+    private fun wrapSlot(type: String, mk: ByteArray, secret: ByteArray, now: Long, id: String = newSlotId()): KeyringSlot {
         require(secret.size == SLOT_SECRET_LENGTH_BYTES) { "Slot secret must be 32 bytes." }
-        val id = newSlotId()
         val nonce = ByteArray(GCM_NONCE_LENGTH_BYTES).also(newRandom()::nextBytes)
         val wrapped = gcm(Cipher.ENCRYPT_MODE, secret, nonce, id.toByteArray(Charsets.UTF_8), mk)
         val encoder = Base64.getEncoder()
@@ -408,6 +467,7 @@ class KeyringCrypto internal constructor(
         const val SLOT_TYPE_PASSKEY = "passkey"
         const val SLOT_TYPE_SECURITY_KEY = "securityKey"
         private const val SLOT_SECRET_LENGTH_BYTES = 32
+        private const val MAX_SLOT_ID_TRIES = 100
         private const val GCM_NONCE_LENGTH_BYTES = 12
         private const val GCM_TAG_LENGTH_BITS = 128
         private const val GCM_TRANSFORMATION = "AES/GCM/NoPadding"
@@ -424,5 +484,6 @@ class KeyringCrypto internal constructor(
         private val versionAdapter: JsonAdapter<Int> = moshi.adapter(Int::class.java)
         private val slotAdapter: JsonAdapter<KeyringSlot> = moshi.adapter(KeyringSlot::class.java)
         private val metaAdapter: JsonAdapter<KeyringSlotMeta> = moshi.adapter(KeyringSlotMeta::class.java)
+        private val stringAdapter: JsonAdapter<String> = moshi.adapter(String::class.java)
     }
 }

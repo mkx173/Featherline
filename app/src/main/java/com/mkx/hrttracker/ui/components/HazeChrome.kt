@@ -13,7 +13,6 @@ import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
 import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import androidx.annotation.RequiresApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +34,6 @@ import androidx.compose.material3.DatePickerColors
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TimePickerDialogDefaults
@@ -70,8 +68,6 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -132,9 +128,8 @@ val LocalHazeBlurEnabled = staticCompositionLocalOf { isHazeBlurSupported() }
 val LocalChromeHazeState = staticCompositionLocalOf<HazeState?> { null }
 
 /**
- * True while composing inside a [HazeBottomSheetSurface]. Components whose default
- * container color blends into the translucent sheet material (e.g. connected button
- * groups) use this to lift their container to a higher-contrast tone.
+ * True while composing inside a [HazeBottomSheetSurface]: a segmented row goes one
+ * tone up from the sheet's surfaceContainerLow ([segmentedRowContainerColor]).
  */
 val LocalHazeBottomSheet = staticCompositionLocalOf { false }
 
@@ -394,118 +389,7 @@ private fun TopAppBarNativeBlur(
     )
 }
 
-@Composable
-fun Modifier.hazeBottomSheet(
-    state: HazeState? = LocalChromeHazeState.current,
-): Modifier {
-    if (!LocalHazeBlurEnabled.current || state == null) return this
-
-    val style = HazeMaterials.regular(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    ).then(AppBlurRadius)
-    return hazeBlur(HazeInput.Sources(state), style = style)
-}
-
-@Composable
-fun Modifier.hazeDialog(
-    state: HazeState? = LocalChromeHazeState.current,
-    shape: Shape = AlertDialogDefaults.shape,
-): Modifier {
-    if (!LocalHazeBlurEnabled.current || state == null) return this
-
-    val style = HazeMaterials.regular(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    ).then(AppBlurRadius)
-    return this.clip(shape)
-        .hazeBlur(
-            HazeInput.Sources(state),
-            style = remember(style, shape) { style.then { blurredEdgeTreatment(BlurredEdgeTreatment(shape)) } },
-        )
-}
-
-/**
- * Whether components inside a [HazeBottomSheetSurface] should swap their opaque
- * containers for a blur treatment: we're composing on a haze sheet and chrome
- * blur is actually active.
- */
-@Composable
-fun hazeSheetBlurActive(): Boolean {
-    return LocalHazeBottomSheet.current &&
-        LocalHazeBlurEnabled.current &&
-        LocalChromeHazeState.current != null
-}
-
-/**
- * Thick blur for a surface sitting on a haze bottom sheet, tinted with the
- * surface's own [containerColor]. The caller draws its actual container
- * transparent so the blur shows through; gate both on [hazeSheetBlurActive].
- */
-@Composable
-fun Modifier.hazeSheetSurface(
-    containerColor: Color,
-    shape: Shape,
-    // Defaults to the bottom-sheet gate; a haze dialog (which has no
-    // LocalHazeBottomSheet) passes its own gate so its rows get the same blur.
-    active: Boolean = hazeSheetBlurActive(),
-    state: HazeState? = LocalChromeHazeState.current,
-): Modifier {
-    if (!active || state == null) return this
-
-    val style = HazeMaterials.thick(containerColor = containerColor).then(AppBlurRadius)
-    return this.clip(shape)
-        .hazeBlur(
-            HazeInput.Sources(state),
-            style = remember(style, shape) { style.then { blurredEdgeTreatment(BlurredEdgeTreatment(shape)) } },
-        )
-}
-
-@Composable
-private fun hazeBottomSheetContainerColor(
-    // Like the dialog gate below, require an actual haze state before going
-    // transparent: hazeBottomSheet() no-ops on a null state, so a transparent
-    // container without it renders the sheet invisible.
-    enabled: Boolean = LocalHazeBlurEnabled.current && LocalChromeHazeState.current != null,
-): Color {
-    val defaultColor = BottomSheetDefaults.ContainerColor
-    if (!enabled) return defaultColor
-
-    return defaultColor.copy(alpha = 0f)
-}
-
 private fun hazeBottomSheetContentWindowInsets(): WindowInsets = WindowInsets(0, 0, 0, 0)
-
-@Composable
-fun hazeDialogContainerColor(
-    enabled: Boolean = LocalHazeBlurEnabled.current && LocalChromeHazeState.current != null,
-    containerColor: Color = AlertDialogDefaults.containerColor,
-): Color {
-    if (!enabled) return containerColor
-
-    return containerColor.copy(alpha = 0.2f)
-}
-
-@Composable
-fun hazeDatePickerDialogColors(
-    colors: DatePickerColors = DatePickerDefaults.colors(),
-): DatePickerColors {
-    return colors.copy(
-        containerColor = hazeDialogContainerColor(
-            containerColor = colors.containerColor,
-        ),
-    )
-}
-
-@Composable
-fun hazeDatePickerColors(
-    enabled: Boolean = LocalHazeBlurEnabled.current && LocalChromeHazeState.current != null,
-    colors: DatePickerColors = DatePickerDefaults.colors(),
-) : DatePickerColors {
-    if (!enabled) return colors
-
-    return colors.copy(
-        containerColor = Color.Transparent,
-    )
-}
 
 // Whether the route hosting a modal is still the current back-stack
 // destination, provided per-route by the NavHost. Must be backed by a live
@@ -700,12 +584,10 @@ internal fun rememberModalWindowAllowed(onDismissRequest: () -> Unit): Boolean {
 }
 
 /**
- * Modal bottom sheet with the haze chrome wiring applied: the Material sheet's
- * own container is transparent and inset-free, and the [HazeBottomSheetSurface]
- * inside draws the blur (or the opaque fallback container), the modal content
- * insets, and an accessible drag handle. Screens must use this wrapper instead
- * of Material3's ModalBottomSheet; hand-assembling the pieces at every call
- * site is how transparent-sheet bugs slip in.
+ * The app's modal bottom sheet: opaque, no blur behind it. The Material sheet is
+ * inset-free, and the [HazeBottomSheetSurface] inside draws the modal content
+ * insets, a status-bar pad that holds under a drag, and an accessible drag handle.
+ * Screens must use this wrapper instead of Material3's ModalBottomSheet.
  */
 @Composable
 fun HazeModalBottomSheet(
@@ -713,8 +595,6 @@ fun HazeModalBottomSheet(
     sheetState: SheetState,
     modifier: Modifier = Modifier,
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
-    // The sheet's window, FLAG_SECURE included; by default it inherits its host's.
-    properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // Previews never resume, and a modal window wouldn't render in one anyway:
@@ -723,7 +603,7 @@ fun HazeModalBottomSheet(
         Surface(
             modifier = modifier,
             shape = BottomSheetDefaults.ExpandedShape,
-            color = hazeBottomSheetContainerColor(),
+            color = BottomSheetDefaults.ContainerColor,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             HazeBottomSheetSurface(
@@ -762,14 +642,10 @@ fun HazeModalBottomSheet(
             onDismissRequest = onDismissRequest,
             modifier = modifier.hiddenUnderAppLock(),
             sheetState = sheetState,
-            containerColor = hazeBottomSheetContainerColor(),
-            // Explicit: contentColorFor(transparent haze container) falls back to
-            // LocalContentColor, which is black where the sheet is composed outside
-            // a Surface (onboarding).
+            containerColor = BottomSheetDefaults.ContainerColor,
             contentColor = MaterialTheme.colorScheme.onSurface,
             dragHandle = null,
             contentWindowInsets = { hazeBottomSheetContentWindowInsets() },
-            properties = properties,
         ) {
             val sheetWindowBackOwner = LocalView.current.findViewTreeNavigationEventDispatcherOwner()
             SideEffect { windowBackOwner = sheetWindowBackOwner }
@@ -823,12 +699,13 @@ private fun HazeBottomSheetSurface(
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    CompositionLocalProvider(LocalHazeBottomSheet provides true) {
+    CompositionLocalProvider(
+        LocalHazeBottomSheet provides true,
+        LocalContainerTone provides BottomSheetDefaults.ContainerColor,
+    ) {
         Column(
             modifier = modifier
                 .fillMaxWidth()
-                .hazeBottomSheet()
-                .background(hazeBottomSheetContainerColor())
                 .windowInsetsPadding(
                     contentWindowInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
                 )
@@ -837,7 +714,7 @@ private fun HazeBottomSheetSurface(
         ) {
             if (dragHandle != null) {
                 // The ModalBottomSheet dragHandle slot stays null (the handle must
-                // render inside this surface, on top of the blur), but Material3 only
+                // render inside this surface), but Material3 only
                 // attaches tap-to-dismiss and the TalkBack dismiss action when that
                 // slot is non-null — so re-add them here. All haze sheets skip the
                 // partially-expanded state, so dismiss is the only M3 handle
@@ -872,7 +749,7 @@ fun HazeAlertDialog(
     title: @Composable (() -> Unit)? = null,
     text: @Composable (() -> Unit)? = null,
     shape: Shape = AlertDialogDefaults.shape,
-    containerColor: Color = hazeDialogContainerColor(),
+    containerColor: Color = AlertDialogDefaults.containerColor,
     iconContentColor: Color = AlertDialogDefaults.iconContentColor,
     titleContentColor: Color = AlertDialogDefaults.titleContentColor,
     textContentColor: Color = AlertDialogDefaults.textContentColor,
@@ -927,11 +804,11 @@ fun HazeAlertDialog(
     MaterialAlertDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = confirmButton,
-        modifier = modifier.hazeDialog(shape = shape).hiddenUnderAppLock(),
+        modifier = modifier.hiddenUnderAppLock(),
         dismissButton = dismissButton,
         icon = icon,
         title = title,
-        text = text,
+        text = text?.let { { CompositionLocalProvider(LocalContainerTone provides containerColor) { it() } } },
         shape = shape,
         containerColor = containerColor,
         iconContentColor = iconContentColor,
@@ -961,7 +838,7 @@ fun HazeBasicAlertDialog(
     NavigationLockEffect(active = true, busy = false)
     MaterialBasicAlertDialog(
         onDismissRequest = onDismissRequest,
-        modifier = modifier.hazeDialog(shape = shape).hiddenUnderAppLock(),
+        modifier = modifier.hiddenUnderAppLock(),
         properties = properties,
         content = content,
     )
@@ -971,7 +848,7 @@ fun HazeBasicAlertDialog(
 fun HazeDialogSurface(
     modifier: Modifier = Modifier,
     shape: Shape = AlertDialogDefaults.shape,
-    color: Color = hazeDialogContainerColor(),
+    color: Color = AlertDialogDefaults.containerColor,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
     content: @Composable () -> Unit,
@@ -982,8 +859,9 @@ fun HazeDialogSurface(
         color = color,
         contentColor = contentColor,
         tonalElevation = tonalElevation,
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalContainerTone provides color, content = content)
+    }
 }
 
 @Composable
@@ -998,8 +876,6 @@ fun HazeDatePickerDialog(
     properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val hazeColors = hazeDatePickerDialogColors(colors)
-
     if (!rememberModalWindowAllowed(onDismissRequest = onDismissRequest)) {
         return
     }
@@ -1007,11 +883,11 @@ fun HazeDatePickerDialog(
     MaterialDatePickerDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = confirmButton,
-        modifier = modifier.hazeDialog(shape = shape).hiddenUnderAppLock(),
+        modifier = modifier.hiddenUnderAppLock(),
         dismissButton = dismissButton,
         shape = shape,
         tonalElevation = tonalElevation,
-        colors = hazeColors,
+        colors = colors,
         properties = properties,
         content = content,
     )
@@ -1038,12 +914,12 @@ fun HazeTimePickerDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = confirmButton,
         title = title,
-        modifier = modifier.hazeDialog(shape = shape).hiddenUnderAppLock(),
+        modifier = modifier.hiddenUnderAppLock(),
         properties = properties,
         modeToggleButton = modeToggleButton,
         dismissButton = dismissButton,
         shape = shape,
-        containerColor = hazeDialogContainerColor(containerColor = containerColor),
+        containerColor = containerColor,
         content = content,
     )
 }
