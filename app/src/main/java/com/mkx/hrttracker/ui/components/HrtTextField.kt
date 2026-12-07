@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -230,7 +229,8 @@ private fun HrtTextFieldFrame(
         if (label != null) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                // As MedicationEditorSectionLabel, so a field's label and a section's read alike.
+                style = MaterialTheme.typography.titleSmall,
                 color = when {
                     isError -> scheme.error
                     focused -> scheme.primary

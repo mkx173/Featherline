@@ -42,26 +42,28 @@ internal fun PatchWearCard(
     modifier: Modifier = Modifier,
 ) {
     var isPickerOpen by rememberSaveable { mutableStateOf(false) }
-    SplitSwitchListItem(
-        modifier = modifier,
-        title = stringResource(R.string.patch_wear_remove_automatically),
-        supportingText = if (draft.isOn) {
-            stringResource(R.string.patch_wear_remove_after, patchWearDurationText(draft.pickedHours))
-        } else {
-            stringResource(R.string.patch_wear_until_manually_removed)
-        },
-        leadingContent = {
-            Icon(
-                painter = painterResource(R.drawable.ic_timer),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-        // Saving blocks both sides without greying them.
-        checked = draft.isOn,
-        onCheckedChange = { on -> if (!isSaving) onDraftChange(draft.switched(on)) },
-        onClick = { if (!isSaving) isPickerOpen = true },
-    )
+    Column(modifier = modifier) {
+        MedicationEditorSectionLabel(stringResource(R.string.patch_wear_time))
+        SplitSwitchListItem(
+            title = stringResource(R.string.patch_wear_remove_automatically),
+            supportingText = if (draft.isOn) {
+                stringResource(R.string.patch_wear_remove_after, patchWearDurationText(draft.pickedHours))
+            } else {
+                stringResource(R.string.patch_wear_until_manually_removed)
+            },
+            leadingContent = {
+                Icon(
+                    painter = painterResource(R.drawable.ic_timer),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            // Saving blocks both sides without greying them.
+            checked = draft.isOn,
+            onCheckedChange = { on -> if (!isSaving) onDraftChange(draft.switched(on)) },
+            onClick = { if (!isSaving) isPickerOpen = true },
+        )
+    }
     if (isPickerOpen) {
         PatchWearPickerDialog(
             hours = draft.pickedHours,

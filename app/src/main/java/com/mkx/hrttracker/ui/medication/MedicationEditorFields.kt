@@ -34,7 +34,8 @@ internal fun MedicationEditorSectionLabel(text: String, topPadding: Boolean = tr
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 4.dp, top = if (topPadding) 4.dp else 0.dp),
+            // Start inset as HrtTextField's label, so a section's label lines up with a field's.
+            .padding(start = 4.dp, bottom = 4.dp, top = if (topPadding) 4.dp else 0.dp),
     )
 }
 
