@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Color
@@ -390,7 +391,8 @@ private fun TimeScroll(
     }
     val othersAlpha = animateFloatAsState(
         targetValue = if (isTyping) 0f else 1f,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        // Slow: the keyboard and the dialog move at the same time, and a quicker fade reads as a cut.
+        animationSpec = MaterialTheme.motionScheme.slowEffectsSpec(),
         label = "timeOthersAlpha",
     )
     // Fresh from the wheels each time typing starts.
@@ -503,6 +505,10 @@ private fun TypableWheel(
     othersAlpha: () -> Float,
     field: TypingField?,
 ) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    // [othersAlpha] 1 with the wheels, 0 typing.
+    val valueColor = { fade: Float -> lerp(onSurfaceVariant, onSurface, fade) }
     Box(modifier = Modifier.size(width = width, height = height), contentAlignment = Alignment.Center) {
         ScrollField(
             state = state,
@@ -513,13 +519,17 @@ private fun TypableWheel(
             othersAlpha = othersAlpha,
             selectedAlpha = { if (field == null) 1f else 0f },
         ) { option ->
-            Text(text = label(option), style = digitStyle)
+            // The value fades with the rows around it, from onSurface to the field's placeholder;
+            // settled on the wheels, it keeps the wheel's own easing between options.
+            val fade = if (option == state.selectedOption) othersAlpha() else 1f
+            val color = if (fade < 1f) valueColor(fade) else Color.Unspecified
+            Text(text = label(option), style = digitStyle, color = color)
         }
         if (field != null) {
             // The time it starts from reads as a placeholder; each digit typed over it as typed.
             // The field's own text is clear, over a coloured copy, as a field can't colour digits.
             val typedColor = MaterialTheme.colorScheme.onSurface
-            val placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant
+            val placeholderColor = valueColor(othersAlpha())
             val shown = buildAnnotatedString {
                 field.state.text.forEachIndexed { index, digit ->
                     withStyle(SpanStyle(color = if (index < field.typed.intValue) typedColor else placeholderColor)) {
