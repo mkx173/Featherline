@@ -702,11 +702,6 @@ internal fun SettingsScreenContent(
     var showWeightDialog by rememberSaveable { mutableStateOf(false) }
     var showExactAlarmRecoveryDialog by rememberSaveable { mutableStateOf(false) }
     var isReminderRepeatsOpen by rememberSaveable { mutableStateOf(false) }
-    // The count the switch turns repeats back on with: the last one they had, 0 being Off.
-    var lastRepeatCount by rememberSaveable { mutableIntStateOf(ReminderRepeats.DEFAULT_COUNT) }
-    LaunchedEffect(settingsState.reminderRepeats.count) {
-        if (settingsState.reminderRepeats.count != 0) lastRepeatCount = settingsState.reminderRepeats.count
-    }
     var pendingExternalUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingExternalLinkTitleRes by rememberSaveable { mutableStateOf<Int?>(null) }
     var showWidgetAppearanceDialog by rememberSaveable { mutableStateOf(false) }
@@ -933,7 +928,7 @@ internal fun SettingsScreenContent(
                             checked = settingsState.reminderRepeats.count != 0,
                             onCheckedChange = { on ->
                                 onReminderRepeatsChange(
-                                    settingsState.reminderRepeats.copy(count = if (on) lastRepeatCount else 0)
+                                    settingsState.reminderRepeats.copy(count = if (on) settingsState.reminderRepeatLastCount else 0)
                                 )
                                 // Off, there is nothing to set: the wheels close.
                                 if (!on) isReminderRepeatsOpen = false
