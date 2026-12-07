@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.catalog
 
+import androidx.compose.ui.focus.FocusRequester
 import com.mkx.hrttracker.ui.medication.PatchWearCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
@@ -129,6 +130,7 @@ fun ExistingMedicineDoseSheet(
     var countText by remember(medicine.uuid) { mutableStateOf("1") }
     var doseAmountDelta: Double? by remember(medicine.uuid) { mutableStateOf(null) }
     var patchWearHours: Double? by remember(medicine.uuid) { mutableStateOf(null) }
+    val patchWearFocusRequester = remember { FocusRequester() }
     var errorMessageRes: Int? by remember(medicine.uuid) { mutableStateOf(null) }
     val resolvedApplicationType = resolvedApplicationTypeForDose(
         preparationType = medicine.preparation.type,
@@ -334,6 +336,8 @@ fun ExistingMedicineDoseSheet(
             },
             errorMessageRes = errorMessageRes,
             isSaving = isSaving,
+            countNextFocusRequester = patchWearFocusRequester
+                .takeIf { resolvedApplicationType == MedicationApplicationType.PATCH_ON },
         )
 
         if (resolvedApplicationType == MedicationApplicationType.PATCH_ON) {
@@ -342,6 +346,7 @@ fun ExistingMedicineDoseSheet(
                 patchWearHours = patchWearHours,
                 isSaving = isSaving,
                 onPatchWearHoursChange = { patchWearHours = it },
+                focusRequester = patchWearFocusRequester,
             )
         }
 

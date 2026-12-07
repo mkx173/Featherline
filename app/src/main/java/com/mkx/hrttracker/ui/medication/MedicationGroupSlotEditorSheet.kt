@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.medication
 
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -69,6 +70,8 @@ fun MedicationGroupSlotEditorSheet(
     onDestructiveAction: (() -> Unit)? = null,
     // Below the dose form, e.g. a patch's wear time.
     extraContent: @Composable () -> Unit = { },
+    // The first field of [extraContent], focused from the count's IME Next.
+    countNextFocusRequester: FocusRequester? = null,
     onConfirm: () -> Unit,
 ) {
     HrtSheetScaffold(
@@ -105,6 +108,7 @@ fun MedicationGroupSlotEditorSheet(
             onIncreaseCountClick = onIncreaseCountClick,
             errorMessageRes = errorMessageRes,
             isSaving = isSaving,
+            countNextFocusRequester = countNextFocusRequester,
         )
         extraContent()
     }

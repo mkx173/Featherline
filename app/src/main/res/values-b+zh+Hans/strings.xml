@@ -344,6 +344,7 @@
     <plurals name="patch_wear_days_unit">
         <item quantity="other">天</item>
     </plurals>
+    <string name="patch_wear_reset">重置佩戴时长</string>
     <string name="patch_wear_time">佩戴时长</string>
     <plurals name="patch_wear_days">
         <item quantity="other">%1$s 天</item>

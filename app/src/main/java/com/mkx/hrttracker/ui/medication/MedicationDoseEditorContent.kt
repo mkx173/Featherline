@@ -90,6 +90,8 @@ internal fun MedicationEditorContent(
     // behavior; the medicine-manager-hosted dose sheet sets this to false
     // since re-tapping a card in the manager itself is the re-pick UI.
     canRepickMedicine: Boolean = canEditMedicationIdentity,
+    // A field below the count (a patch's wear time) that its IME Next moves to.
+    countNextFocusRequester: FocusRequester? = null,
 ) {
     val activePreparationType = resolvedMedicine.preparation.type
     val applicationType = doseInstructionDraft
@@ -158,6 +160,7 @@ internal fun MedicationEditorContent(
     if (applicationType.supportsMedicationCountEditor(activePreparationType)) {
         Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
         MedicationCountTextField(
+            nextFocusRequester = countNextFocusRequester,
             value = countText,
             onValueChange = { if (!isSaving) onCountTextChange(it) },
             onDecreaseClick = { if (!isSaving) onDecreaseCountClick() },
@@ -523,6 +526,8 @@ internal fun MedicationCountTextField(
     onDecreaseClick: () -> Unit,
     onIncreaseClick: () -> Unit,
     @StringRes errorMessageRes: Int? = null,
+    // Set when a field follows the count: IME Next moves there instead of Done.
+    nextFocusRequester: FocusRequester? = null,
 ) {
     val focusManager = LocalFocusManager.current
     // On API 26, clearing focus in a sheet makes the platform jump focus back
@@ -588,8 +593,11 @@ internal fun MedicationCountTextField(
         singleLine = true,
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Number,
-            imeAction = ImeAction.Done,
+            imeAction = if (nextFocusRequester != null) ImeAction.Next else ImeAction.Done,
         ),
-        keyboardActions = KeyboardActions(onDone = { dismissKeyboard() }),
+        keyboardActions = KeyboardActions(
+            onNext = { nextFocusRequester?.requestFocus() ?: dismissKeyboard() },
+            onDone = { dismissKeyboard() },
+        ),
     )
 }

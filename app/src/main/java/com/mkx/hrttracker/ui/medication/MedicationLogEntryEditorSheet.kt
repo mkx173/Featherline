@@ -138,6 +138,8 @@ fun MedicationLogEntryEditorSheet(
     onScrollingChange: (Boolean) -> Unit = { },
     showsPatchWear: Boolean = false,
     patchWearHours: Double? = null,
+    // Where the wear field's reset goes: the plan item's for a record of a plan slot.
+    resetPatchWearHours: Double? = null,
     onPatchWearHoursChange: (Double?) -> Unit = { },
     isSaving: Boolean = false,
     destructiveButtonText: String? = null,
@@ -250,6 +252,7 @@ fun MedicationLogEntryEditorSheet(
             PatchWearCard(
                 modifier = Modifier.padding(top = 8.dp),
                 patchWearHours = patchWearHours,
+                resetHours = resetPatchWearHours,
                 isSaving = isSaving,
                 onPatchWearHoursChange = onPatchWearHoursChange,
             )

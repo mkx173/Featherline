@@ -364,6 +364,7 @@
         <item quantity="one">day</item>
         <item quantity="other">days</item>
     </plurals>
+    <string name="patch_wear_reset">Reset wear time</string>
     <string name="patch_wear_time">Wear time</string>
     <plurals name="patch_wear_days">
         <item quantity="one">%1$s day</item>

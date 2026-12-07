@@ -302,6 +302,7 @@ private fun MedicationLogEntryScreenBody(
         onScrollingChange = { isActualAmountRulerScrolling = it },
         showsPatchWear = uiState.showsPatchWear,
         patchWearHours = uiState.patchWearHours,
+        resetPatchWearHours = uiState.planPatchWearHours,
         onPatchWearHoursChange = { hours ->
             if (!uiState.isSaving && !uiState.isDeleting && !uiState.isSaved) {
                 onPatchWearHoursChange(hours)

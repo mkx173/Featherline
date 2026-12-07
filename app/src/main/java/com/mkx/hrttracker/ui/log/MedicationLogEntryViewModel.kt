@@ -237,6 +237,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                         } else {
                             planWearHours
                         },
+                        planPatchWearHours = planWearHours,
                         sourceGroupName = group.name,
                         sourceGroupColorKey = group.colorKey,
                         sourceGroupIsArchived = group.isArchived(),
@@ -714,6 +715,8 @@ data class MedicationLogEntryUiState(
     val patchWearHours: Double? = null,
     // Set once the user moves the card, so a late plan load does not overwrite it.
     val isPatchWearEdited: Boolean = false,
+    // The plan item's wear time for a record of a plan slot: where the field's reset goes.
+    val planPatchWearHours: Double? = null,
     val sourceGroupUuid: UUID? = null,
     val scheduleTimeUuid: UUID? = null,
     val sourceGroupName: String? = null,
@@ -1019,6 +1022,11 @@ internal fun buildEditingUiState(
         doseAmountDelta = representativeEntry.doseAmountDelta
             .takeIf { editableEntries.size == 1 },
         patchWearHours = representativeEntry.patchWearHours,
+        planPatchWearHours = matchingSourceGroup?.patchWearHoursFor(
+            representativeEntry.medicineUuid,
+            representativeEntry.applicationType,
+            representativeEntry.doseInstruction,
+        ),
         appliedZoneId = appliedZoneId,
         appliedOffset = appliedAtZoned.offset,
         appliedDate = appliedAtLocal.toLocalDate(),
@@ -1103,8 +1111,10 @@ internal fun buildQuickLogUiState(
     appliedAt: ZonedDateTime,
     isLoading: Boolean = false,
 ): MedicationLogEntryUiState {
+    val planWearHours = group?.patchWearHoursFor(medicine?.uuid, applicationType, doseInstruction)
     return MedicationLogEntryUiState(
-        patchWearHours = group?.patchWearHoursFor(medicine?.uuid, applicationType, doseInstruction),
+        patchWearHours = planWearHours,
+        planPatchWearHours = planWearHours,
         medicineDraft = medicineDraftForQuickLog(medicine, applicationType),
         doseInstructionDraft = doseInstructionDraftFromInstruction(
             applicationType = applicationType,

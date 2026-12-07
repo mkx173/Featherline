@@ -1828,6 +1828,9 @@ private fun MedicationGroupEditorScreenContent(
             resolvedMedicine,
             medication.resolvedApplicationType(),
         )
+        val patchWearFocusRequester = remember { FocusRequester() }
+        val showsPatchWear = !areFieldsRenderedLocked &&
+                medication.resolvedApplicationType() == MedicationApplicationType.PATCH_ON
         MedicationGroupSlotEditorSheet(
             modifier = Modifier,
             title = stringResource(
@@ -1858,16 +1861,16 @@ private fun MedicationGroupEditorScreenContent(
             onCountTextChange = onEditingMedicationCountTextChange,
             onDecreaseCountClick = onDecreaseEditingMedicationCount,
             onIncreaseCountClick = onIncreaseEditingMedicationCount,
+            countNextFocusRequester = patchWearFocusRequester.takeIf { showsPatchWear },
             extraContent = {
                 // A locked plan's items keep their wear time: a new one takes a new plan.
-                if (!areFieldsRenderedLocked &&
-                    medication.resolvedApplicationType() == MedicationApplicationType.PATCH_ON
-                ) {
+                if (showsPatchWear) {
                     PatchWearCard(
                         modifier = Modifier.padding(top = 16.dp),
                         patchWearHours = medication.patchWearHours,
                         isSaving = false,
                         onPatchWearHoursChange = onEditingMedicationPatchWearHoursChange,
+                        focusRequester = patchWearFocusRequester,
                     )
                 }
             },
