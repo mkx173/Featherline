@@ -873,11 +873,10 @@
     <string name="settings_backup_intro_key_title">A recovery key opens your backups</string>
     <string name="settings_backup_intro_replace_title">Replace the key at any time</string>
     <string name="settings_backup_intro_lost_title">If the key is lost, backups can’t be recovered</string>
-    <string name="settings_backup_intro_add_title">You can also add a passkey or security key later</string>
-    <string name="settings_backup_intro_add_passkey_title">You can also add a passkey later</string>
-    <string name="settings_backup_intro_add_security_key_title">You can also add a security key later</string>
-    <string name="settings_backup_intro_lost_passkey_title">If you lose the key and every passkey, backups can’t be recovered</string>
-    <string name="settings_backup_intro_lost_security_key_title">If you lose the key and every security key, backups can’t be recovered</string>
+    <string name="settings_backup_intro_add_title">You can also add a passkey or security key to open them</string>
+    <string name="settings_backup_intro_add_passkey_title">You can also add a passkey to open them</string>
+    <string name="settings_backup_intro_add_security_key_title">You can also add a security key to open them</string>
+    <string name="settings_backup_intro_lost_all_title">If you lose all your keys, backups can’t be recovered</string>
     <string name="settings_backup_replace_intro_key_title">You get a new recovery key</string>
     <string name="settings_backup_replace_intro_old_title">Older backups still need the old key</string>
     <string name="settings_backup_replace_intro_old_detail">Keep it to open them, or delete them if it leaked</string>

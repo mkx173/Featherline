@@ -561,8 +561,8 @@ internal fun BackupKeyFlow(
 /** An intro point: icon and bold line, a grey line under it only where it warns of something. */
 private class BackupIntroPoint(@DrawableRes val icon: Int, @StringRes val title: Int, @StringRes val detail: Int? = null)
 
-// The add line and the warning name what this phone can add: a passkey, a security key or
-// both, and none where it can add neither.
+// The add line names what this phone can add: a passkey, a security key or both. Where it
+// can add neither, there's no add line and the warning speaks of the recovery key alone.
 private fun firstBackupIntroPoints(addKeyChoice: AddKeyChoice?) = listOfNotNull(
     BackupIntroPoint(R.drawable.ic_key, R.string.settings_backup_intro_key_title),
     BackupIntroPoint(R.drawable.ic_lock_reset, R.string.settings_backup_intro_replace_title),
@@ -574,11 +574,7 @@ private fun firstBackupIntroPoints(addKeyChoice: AddKeyChoice?) = listOfNotNull(
     }?.let { BackupIntroPoint(R.drawable.ic_fingerprint, it) },
     BackupIntroPoint(
         R.drawable.ic_warning,
-        when (addKeyChoice) {
-            AddKeyChoice.BOTH, AddKeyChoice.PASSKEY -> R.string.settings_backup_intro_lost_passkey_title
-            AddKeyChoice.SECURITY_KEY -> R.string.settings_backup_intro_lost_security_key_title
-            null -> R.string.settings_backup_intro_lost_title
-        },
+        if (addKeyChoice == null) R.string.settings_backup_intro_lost_title else R.string.settings_backup_intro_lost_all_title,
     ),
 )
 

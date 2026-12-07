@@ -843,11 +843,10 @@
     <string name="settings_backup_intro_key_title">復原密鑰可以開啟你嘅備份</string>
     <string name="settings_backup_intro_replace_title">密鑰可以隨時更換</string>
     <string name="settings_backup_intro_lost_title">如果密鑰遺失，備份就無法復原</string>
-    <string name="settings_backup_intro_add_title">你之後亦可以新增通行密鑰或安全密鑰</string>
-    <string name="settings_backup_intro_add_passkey_title">你之後亦可以新增通行密鑰</string>
-    <string name="settings_backup_intro_add_security_key_title">你之後亦可以新增安全密鑰</string>
-    <string name="settings_backup_intro_lost_passkey_title">如果密鑰同所有通行密鑰都遺失，備份就無法復原</string>
-    <string name="settings_backup_intro_lost_security_key_title">如果密鑰同所有安全密鑰都遺失，備份就無法復原</string>
+    <string name="settings_backup_intro_add_title">你亦可以新增通行密鑰或安全密鑰嚟開啟備份</string>
+    <string name="settings_backup_intro_add_passkey_title">你亦可以新增通行密鑰嚟開啟備份</string>
+    <string name="settings_backup_intro_add_security_key_title">你亦可以新增安全密鑰嚟開啟備份</string>
+    <string name="settings_backup_intro_lost_all_title">如果所有密鑰都遺失，備份就無法復原</string>
     <string name="settings_backup_replace_intro_key_title">你會攞到新嘅復原密鑰</string>
     <string name="settings_backup_replace_intro_old_title">之前嘅備份仍然要用舊密鑰</string>
     <string name="settings_backup_replace_intro_old_detail">留住舊密鑰先開到佢哋，如果舊密鑰已經洩漏，請刪除嗰啲備份</string>
