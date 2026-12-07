@@ -1,7 +1,9 @@
 package com.mkx.hrttracker.model.medication
 
-// The wear times offered as chips: every other day, twice a week, once a week.
-val PATCH_WEAR_SUGGESTED_HOURS: List<Double> = listOf(48.0, 84.0, 168.0)
+// The longest wear time the picker offers, and what its switch turns on with before one is picked:
+// twice a week.
+const val PATCH_WEAR_MAX_HOURS: Int = 240
+const val PATCH_WEAR_DEFAULT_HOURS: Double = 84.0
 
 /** The wear time of [group]'s item that a record of this dose is logged for, if any. */
 fun MedicationGroup.patchWearHoursFor(
@@ -16,38 +18,32 @@ fun MedicationGroup.patchWearHoursFor(
 }
 
 /**
- * Hours from the days typed in the wear-time field ("3.5" or "3,5"); null when they are not a wear
- * time: blank, not a number, not positive, or too many to count in hours.
+ * A patch's wear time as a sheet holds it: the switch, and the time picked, kept while the switch
+ * is off so turning it back on brings that time back.
  */
-fun patchWearHoursFromDaysText(text: String): Double? =
-    text.trim().replace(',', '.').toDoubleOrNull()
-        ?.times(24.0)
-        ?.takeIf { hours -> hours.isFinite() && hours > 0.0 }
-
-/**
- * The wear-time field as a sheet holds it: the days as typed. Filled in from stored hours
- * ([of]), it saves those hours themselves while the text still reads as filled in, because the
- * field shows two decimals of a value that may have more.
- */
-data class PatchWearDraft(val daysText: String = "", val filledFrom: Double? = null) {
-    /** Hours to save: null for until removed, and for text Save refuses (see [isValid]). */
+data class PatchWearDraft(val isOn: Boolean = false, val pickedHours: Double = PATCH_WEAR_DEFAULT_HOURS) {
+    /** Hours to save: null for until removed. */
     val hours: Double?
-        get() = filledFrom?.takeIf { patchWearDaysText(it) == daysText } ?: patchWearHoursFromDaysText(daysText)
+        get() = pickedHours.takeIf { isOn }
 
-    /** Blank (until removed) or a wear time; anything else was typed wrong. */
-    val isValid: Boolean
-        get() = daysText.isBlank() || hours != null
+    fun switched(on: Boolean): PatchWearDraft = copy(isOn = on)
 
-    fun typed(text: String): PatchWearDraft = copy(daysText = text)
+    fun picked(hours: Double): PatchWearDraft = PatchWearDraft(isOn = true, pickedHours = hours)
 
     companion object {
-        fun of(hours: Double?): PatchWearDraft = PatchWearDraft(hours?.let(::patchWearDaysText).orEmpty(), hours)
+        fun of(hours: Double?): PatchWearDraft = PatchWearDraft(hours != null, hours ?: PATCH_WEAR_DEFAULT_HOURS)
     }
 }
 
-/** [hours] as days for the field: "3.5", "7", "3.33". */
-fun patchWearDaysText(hours: Double): String =
-    java.math.BigDecimal.valueOf(hours / 24.0)
-        .setScale(2, java.math.RoundingMode.HALF_UP)
-        .stripTrailingZeros()
-        .toPlainString()
+/**
+ * [hours] as whole days and hours, rounded to the hour. A stored time off the picker's range (an
+ * import, a time typed before the picker) shows as it is; [patchWearPickerDaysAndHours] fits it.
+ */
+fun patchWearDaysAndHours(hours: Double): Pair<Int, Int> {
+    val total = Math.round(hours).coerceAtLeast(0L)
+    return (total / 24).toInt() to (total % 24).toInt()
+}
+
+/** The picker's wheels for [hours]: at least an hour, at most [PATCH_WEAR_MAX_HOURS]. */
+fun patchWearPickerDaysAndHours(hours: Double): Pair<Int, Int> =
+    patchWearDaysAndHours(hours.coerceIn(1.0, PATCH_WEAR_MAX_HOURS.toDouble()))

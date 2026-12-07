@@ -203,12 +203,9 @@ fun CreateMedicineThenDoseSheet(
             )
         }
 
-        val patchWearFocusRequester = remember { FocusRequester() }
-        val showsPatchWear = applicationType == MedicationApplicationType.PATCH_ON
         if (applicationType.supportsMedicationCountEditor(activePreparationType)) {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
             MedicationCountTextField(
-                nextFocusRequester = patchWearFocusRequester.takeIf { showsPatchWear },
                 value = uiState.countText,
                 onValueChange = viewModel::updateCountText,
                 onDecreaseClick = {
@@ -236,14 +233,12 @@ fun CreateMedicineThenDoseSheet(
             )
         }
 
-        if (showsPatchWear) {
+        if (applicationType == MedicationApplicationType.PATCH_ON) {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
             PatchWearCard(
-                daysText = uiState.patchWear.daysText,
-                isError = uiState.errorMessageRes == R.string.validation_patch_wear_required,
+                draft = uiState.patchWear,
                 isSaving = isSheetLocked,
-                onDaysTextChange = viewModel::setPatchWearDaysText,
-                focusRequester = patchWearFocusRequester,
+                onDraftChange = viewModel::setPatchWear,
             )
         }
 

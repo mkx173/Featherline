@@ -1,7 +1,5 @@
 package com.mkx.hrttracker.ui.medication
 
-import androidx.compose.ui.res.pluralStringResource
-import com.mkx.hrttracker.model.medication.patchWearDaysText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -224,11 +222,10 @@ internal fun shouldIncludeApplicationTypeInSupportingText(
     return hasMedicine || applicationType == MedicationApplicationType.PATCH_OFF
 }
 
-/** A patch's wear time for a dose line: "Until removed", "2 days", "3.5 days"; null for other routes. */
+/** A patch's wear time for a dose line: "Until removed", "2 days", "3 days 12 hours"; null for other routes. */
 @Composable
 fun patchWearText(applicationType: MedicationApplicationType, patchWearHours: Double?): String? {
     if (applicationType != MedicationApplicationType.PATCH_ON) return null
-    return patchWearHours?.let { hours ->
-        pluralStringResource(R.plurals.patch_wear_days, if (hours == 24.0) 1 else 2, patchWearDaysText(hours))
-    } ?: stringResource(R.string.patch_wear_until_removed)
+    return patchWearHours?.let { hours -> patchWearDurationText(hours) }
+        ?: stringResource(R.string.patch_wear_until_removed)
 }

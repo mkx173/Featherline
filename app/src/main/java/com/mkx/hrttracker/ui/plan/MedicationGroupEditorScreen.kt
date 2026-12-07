@@ -68,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
+import com.mkx.hrttracker.model.medication.PatchWearDraft
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -445,7 +446,7 @@ fun MedicationGroupEditorScreen(
         onEditingMedicationCountTextChange = viewModel::updateEditingMedicationCountText,
         onDecreaseEditingMedicationCount = viewModel::decreaseEditingMedicationCount,
         onIncreaseEditingMedicationCount = viewModel::increaseEditingMedicationCount,
-        onEditingMedicationPatchWearDaysTextChange = viewModel::updateEditingMedicationPatchWearDaysText,
+        onEditingMedicationPatchWearChange = viewModel::updateEditingMedicationPatchWear,
         onSaveMedicationClick = viewModel::saveEditingMedication,
         onSaveClick = {
             viewModel.saveGroup(
@@ -524,7 +525,7 @@ private fun MedicationGroupEditorScreenContent(
     onEditingMedicationCountTextChange: (String) -> Unit,
     onDecreaseEditingMedicationCount: () -> Unit,
     onIncreaseEditingMedicationCount: () -> Unit,
-    onEditingMedicationPatchWearDaysTextChange: (String) -> Unit = { },
+    onEditingMedicationPatchWearChange: (PatchWearDraft) -> Unit = { },
     onSaveMedicationClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveMedicationGroupResultConsumed: () -> Unit,
@@ -1828,7 +1829,6 @@ private fun MedicationGroupEditorScreenContent(
             resolvedMedicine,
             medication.resolvedApplicationType(),
         )
-        val patchWearFocusRequester = remember { FocusRequester() }
         val showsPatchWear = !areFieldsRenderedLocked &&
                 medication.resolvedApplicationType() == MedicationApplicationType.PATCH_ON
         MedicationGroupSlotEditorSheet(
@@ -1861,18 +1861,14 @@ private fun MedicationGroupEditorScreenContent(
             onCountTextChange = onEditingMedicationCountTextChange,
             onDecreaseCountClick = onDecreaseEditingMedicationCount,
             onIncreaseCountClick = onIncreaseEditingMedicationCount,
-            countNextFocusRequester = patchWearFocusRequester.takeIf { showsPatchWear },
             extraContent = {
                 // A locked plan's items keep their wear time: a new one takes a new plan.
                 if (showsPatchWear) {
                     PatchWearCard(
                         modifier = Modifier.padding(top = 16.dp),
-                        daysText = medication.patchWear.daysText,
+                        draft = medication.patchWear,
                         isSaving = false,
-                        isError = uiState.medicationEditorErrorMessageRes ==
-                            R.string.validation_patch_wear_required,
-                        onDaysTextChange = onEditingMedicationPatchWearDaysTextChange,
-                        focusRequester = patchWearFocusRequester,
+                        onDraftChange = onEditingMedicationPatchWearChange,
                     )
                 }
             },

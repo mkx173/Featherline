@@ -170,7 +170,6 @@ class PendingEntrySaveArgumentsTest {
             appliedAt = today.atTime(20, 0).atZone(ZoneOffset.UTC),
         )
         assertEquals(84.0, state(group = null).patchWear.hours)
-        assertEquals(84.0, state(group = null).planPatchWearHours)
         // The plan's own wins, until removed included.
         val item = MedicationGroupMedication(
             uuid = UUID.randomUUID(),

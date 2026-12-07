@@ -1,6 +1,5 @@
 package com.mkx.hrttracker.ui.catalog
 
-import androidx.compose.ui.focus.FocusRequester
 import com.mkx.hrttracker.ui.medication.PatchWearCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
@@ -41,7 +40,6 @@ import com.mkx.hrttracker.ui.medication.MedicationLogAppliedAtFields
 import com.mkx.hrttracker.ui.medication.applyMedicinePicker
 import com.mkx.hrttracker.ui.medication.effectiveActualDoseAmount
 import com.mkx.hrttracker.ui.medication.medicationCountValidationErrorRes
-import com.mkx.hrttracker.ui.medication.patchWearValidationErrorRes
 import com.mkx.hrttracker.ui.medication.medicineDraftFromMedicine
 import com.mkx.hrttracker.ui.medication.resolvedApplicationTypeForDose
 import com.mkx.hrttracker.ui.medication.resolvedMedicationCountForSave
@@ -132,7 +130,6 @@ fun ExistingMedicineDoseSheet(
     var countText by remember(medicine.uuid) { mutableStateOf("1") }
     var doseAmountDelta: Double? by remember(medicine.uuid) { mutableStateOf(null) }
     var patchWear by remember(medicine.uuid) { mutableStateOf(PatchWearDraft()) }
-    val patchWearFocusRequester = remember { FocusRequester() }
     var errorMessageRes: Int? by remember(medicine.uuid) { mutableStateOf(null) }
     val resolvedApplicationType = resolvedApplicationTypeForDose(
         preparationType = medicine.preparation.type,
@@ -223,7 +220,6 @@ fun ExistingMedicineDoseSheet(
                     countText = countText,
                     preparationType = preparationType,
                 )
-                ?: patchWearValidationErrorRes(resolvedApplicationType, patchWear)
             if (error != null) {
                 errorMessageRes = error
                 return@HrtSheetScaffold
@@ -339,21 +335,14 @@ fun ExistingMedicineDoseSheet(
             },
             errorMessageRes = errorMessageRes,
             isSaving = isSaving,
-            countNextFocusRequester = patchWearFocusRequester
-                .takeIf { resolvedApplicationType == MedicationApplicationType.PATCH_ON },
         )
 
         if (resolvedApplicationType == MedicationApplicationType.PATCH_ON) {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
             PatchWearCard(
-                daysText = patchWear.daysText,
+                draft = patchWear,
                 isSaving = isSaving,
-                isError = errorMessageRes == R.string.validation_patch_wear_required,
-                onDaysTextChange = { text ->
-                    patchWear = patchWear.typed(text)
-                    errorMessageRes = null
-                },
-                focusRequester = patchWearFocusRequester,
+                onDraftChange = { patchWear = it },
             )
         }
 

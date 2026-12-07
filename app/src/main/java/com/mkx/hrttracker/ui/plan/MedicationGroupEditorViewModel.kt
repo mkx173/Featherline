@@ -41,7 +41,6 @@ import com.mkx.hrttracker.ui.medication.applyMedicinePicker
 import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import com.mkx.hrttracker.ui.medication.inferredOrSelectedPreparationType
 import com.mkx.hrttracker.ui.medication.medicationCountValidationErrorRes
-import com.mkx.hrttracker.ui.medication.patchWearValidationErrorRes
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
 import com.mkx.hrttracker.ui.medication.parseMedicationCountText
 import com.mkx.hrttracker.ui.medication.requiresCustomName
@@ -651,9 +650,9 @@ class MedicationGroupEditorViewModel @Inject constructor(
         }
     }
 
-    fun updateEditingMedicationPatchWearDaysText(text: String) {
+    fun updateEditingMedicationPatchWear(patchWear: PatchWearDraft) {
         if (_uiState.value.areMedicationsLocked) return
-        updateEditingMedication { medication -> medication.copy(patchWear = medication.patchWear.typed(text)) }
+        updateEditingMedication { medication -> medication.copy(patchWear = patchWear) }
     }
 
     fun decreaseEditingMedicationCount() {
@@ -962,7 +961,6 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 countText = editingMedication.countText,
                 preparationType = preparationType,
             )
-            ?: patchWearValidationErrorRes(applicationType, editingMedication.patchWear)
 
         if (errorRes != null) {
             _uiState.update {

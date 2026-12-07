@@ -360,16 +360,18 @@
     <string name="medication_editor_schedule_offset_days_later">+%1$dd</string>
     <string name="medication_editor_schedule_offset_days_earlier">-%1$dd</string>
     <string name="patch_wear_until_removed">Until removed</string>
-    <plurals name="patch_wear_days_unit">
-        <item quantity="one">day</item>
-        <item quantity="other">days</item>
-    </plurals>
-    <string name="patch_wear_reset">Reset wear time</string>
     <string name="patch_wear_time">Wear time</string>
     <plurals name="patch_wear_days">
-        <item quantity="one">%1$s day</item>
-        <item quantity="other">%1$s days</item>
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
     </plurals>
+    <plurals name="patch_wear_hours">
+        <item quantity="one">%1$d hour</item>
+        <item quantity="other">%1$d hours</item>
+    </plurals>
+    <string name="patch_wear_days_hours">%1$s %2$s</string>
+    <string name="patch_wear_picker_days">Days</string>
+    <string name="patch_wear_picker_hours">Hours</string>
     <string name="medication_log_actual_amount">Actual amount</string>
     <string name="medication_log_actual_amount_decrease">Decrease actual amount</string>
     <string name="medication_log_actual_amount_increase">Increase actual amount</string>
@@ -540,7 +542,6 @@
     <string name="validation_patch_total_required">Enter a valid total patch amount</string>
     <string name="validation_dose_volume_required">Enter a valid volume</string>
     <string name="validation_dose_weight_required">Enter a valid weight</string>
-    <string name="validation_patch_wear_required">Enter a valid wear time</string>
     <string name="validation_dose_tablet_fraction_required">Enter a valid tablet amount</string>
     <string name="field_preparation_form">Preparation form</string>
     <string name="field_preparation_type">Preparation type</string>

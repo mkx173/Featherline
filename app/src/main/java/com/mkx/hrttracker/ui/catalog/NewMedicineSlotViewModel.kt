@@ -17,7 +17,6 @@ import com.mkx.hrttracker.ui.medication.DoseInstructionDraftUiState
 import com.mkx.hrttracker.ui.medication.MedicationDoseDraft
 import com.mkx.hrttracker.ui.medication.MedicinePickerUiState
 import com.mkx.hrttracker.ui.medication.applyMedicinePicker
-import com.mkx.hrttracker.ui.medication.patchWearValidationErrorRes
 import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import com.mkx.hrttracker.ui.medication.doseAmountDeltaForActual
 import com.mkx.hrttracker.ui.medication.effectiveActualDoseAmount
@@ -90,10 +89,8 @@ class NewMedicineSlotViewModel @Inject constructor(
         )
     }
 
-    fun setPatchWearDaysText(text: String) {
-        _uiState.update { state ->
-            if (state.isLockedForUpdates()) state else state.copy(patchWear = state.patchWear.typed(text), errorMessageRes = null)
-        }
+    fun setPatchWear(patchWear: PatchWearDraft) {
+        _uiState.update { state -> if (state.isLockedForUpdates()) state else state.copy(patchWear = patchWear) }
     }
 
     fun reset() {
@@ -424,7 +421,7 @@ class NewMedicineSlotViewModel @Inject constructor(
         ).validatedWith(
             preparationType = resolvedPreparationType(state),
             validateMedicineDraft = ::validateMedicineDraftForCreate,
-        ).errorMessageRes ?: patchWearValidationErrorRes(resolvedApplicationType(state), state.patchWear)
+        ).errorMessageRes
     }
 
     private fun resolvedApplicationType(state: NewMedicineSlotUiState): MedicationApplicationType {

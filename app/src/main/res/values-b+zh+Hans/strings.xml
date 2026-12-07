@@ -341,14 +341,16 @@
     <string name="medication_editor_schedule_offset_days_later">+%1$d 天</string>
     <string name="medication_editor_schedule_offset_days_earlier">-%1$d 天</string>
     <string name="patch_wear_until_removed">手动移除</string>
-    <plurals name="patch_wear_days_unit">
-        <item quantity="other">天</item>
-    </plurals>
-    <string name="patch_wear_reset">重置佩戴时长</string>
     <string name="patch_wear_time">佩戴时长</string>
     <plurals name="patch_wear_days">
-        <item quantity="other">%1$s 天</item>
+        <item quantity="other">%1$d 天</item>
     </plurals>
+    <plurals name="patch_wear_hours">
+        <item quantity="other">%1$d 小时</item>
+    </plurals>
+    <string name="patch_wear_days_hours">%1$s %2$s</string>
+    <string name="patch_wear_picker_days">天数</string>
+    <string name="patch_wear_picker_hours">小时数</string>
     <string name="medication_log_actual_amount">实际用量</string>
     <string name="medication_log_actual_amount_decrease">减少实际用量</string>
     <string name="medication_log_actual_amount_increase">增加实际用量</string>
@@ -525,7 +527,6 @@
     <string name="validation_patch_total_required">请输入有效的贴片总含量</string>
     <string name="validation_dose_volume_required">请输入有效的每剂体积</string>
     <string name="validation_dose_weight_required">请输入有效的重量</string>
-    <string name="validation_patch_wear_required">请输入有效的佩戴时长</string>
     <string name="validation_dose_tablet_fraction_required">请输入有效的每次片数</string>
     <string name="field_preparation_form">剂型</string>
     <string name="field_preparation_type">制剂类型</string>
