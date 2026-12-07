@@ -362,7 +362,7 @@
     <string name="patch_wear_until_removed">Until removed</string>
     <string name="patch_wear_time">Wear time</string>
     <string name="patch_wear_remove_automatically">Remove automatically</string>
-    <string name="patch_wear_until_manually_removed">Wear until manually removed</string>
+    <string name="patch_wear_off">Off</string>
     <string name="patch_wear_remove_after">After %1$s</string>
     <plurals name="patch_wear_days">
         <item quantity="one">%1$d day</item>

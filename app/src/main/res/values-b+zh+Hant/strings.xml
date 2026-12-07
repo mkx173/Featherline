@@ -343,7 +343,7 @@
     <string name="patch_wear_until_removed">手動移除</string>
     <string name="patch_wear_time">佩戴時長</string>
     <string name="patch_wear_remove_automatically">自動移除</string>
-    <string name="patch_wear_until_manually_removed">佩戴至手動移除</string>
+    <string name="patch_wear_off">關閉</string>
     <string name="patch_wear_remove_after">%1$s後</string>
     <plurals name="patch_wear_days">
         <item quantity="other">%1$d 天</item>

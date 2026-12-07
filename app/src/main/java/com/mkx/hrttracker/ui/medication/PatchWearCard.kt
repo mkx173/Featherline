@@ -49,7 +49,7 @@ internal fun PatchWearCard(
             supportingText = if (draft.isOn) {
                 stringResource(R.string.patch_wear_remove_after, patchWearDurationText(draft.pickedHours))
             } else {
-                stringResource(R.string.patch_wear_until_manually_removed)
+                stringResource(R.string.patch_wear_off)
             },
             leadingContent = {
                 Icon(
