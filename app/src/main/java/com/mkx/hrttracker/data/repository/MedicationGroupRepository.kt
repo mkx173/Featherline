@@ -719,6 +719,7 @@ internal fun saveRefusal(
                         savedItem.medicineUuid == medication.medicineUuid &&
                         savedItem.applicationType == medication.applicationType &&
                         savedItem.doseInstruction == medication.doseInstruction &&
+                        savedItem.patchWearHours == medication.patchWearHours &&
                         // As the editor shows it: a count it can't edit shows as 1.
                         medication.count == normalizeMedicationCount(
                             applicationType = savedItem.applicationType,

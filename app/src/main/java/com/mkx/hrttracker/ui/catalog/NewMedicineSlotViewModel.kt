@@ -9,6 +9,7 @@ import com.mkx.hrttracker.data.repository.MedicineStockRepository
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.PostLogStockWarning
@@ -16,6 +17,7 @@ import com.mkx.hrttracker.ui.medication.DoseInstructionDraftUiState
 import com.mkx.hrttracker.ui.medication.MedicationDoseDraft
 import com.mkx.hrttracker.ui.medication.MedicinePickerUiState
 import com.mkx.hrttracker.ui.medication.applyMedicinePicker
+import com.mkx.hrttracker.ui.medication.patchWearValidationErrorRes
 import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import com.mkx.hrttracker.ui.medication.doseAmountDeltaForActual
 import com.mkx.hrttracker.ui.medication.effectiveActualDoseAmount
@@ -88,9 +90,9 @@ class NewMedicineSlotViewModel @Inject constructor(
         )
     }
 
-    fun setPatchWearHours(hours: Double?) {
+    fun setPatchWearDaysText(text: String) {
         _uiState.update { state ->
-            if (state.isLockedForUpdates()) state else state.copy(patchWearHours = hours)
+            if (state.isLockedForUpdates()) state else state.copy(patchWear = state.patchWear.typed(text), errorMessageRes = null)
         }
     }
 
@@ -256,7 +258,7 @@ class NewMedicineSlotViewModel @Inject constructor(
                                     countText = currentState.countText,
                                     preparationType = resolvedPreparationType(currentState),
                                 ),
-                                patchWearHours = currentState.patchWearHours
+                                patchWearHours = currentState.patchWear.hours
                                     .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
                             ),
                         )
@@ -323,7 +325,7 @@ class NewMedicineSlotViewModel @Inject constructor(
                         ),
                         doseAmountDelta = currentState.doseAmountDelta
                             ?.takeIf { currentState.allowsActualDoseDelta },
-                        patchWearHours = currentState.patchWearHours,
+                        patchWearHours = currentState.patchWear.hours,
                         appliedDate = currentState.appliedDate,
                         appliedTime = currentState.appliedTime,
                         appliedZoneId = currentState.appliedZoneId,
@@ -422,7 +424,7 @@ class NewMedicineSlotViewModel @Inject constructor(
         ).validatedWith(
             preparationType = resolvedPreparationType(state),
             validateMedicineDraft = ::validateMedicineDraftForCreate,
-        ).errorMessageRes
+        ).errorMessageRes ?: patchWearValidationErrorRes(resolvedApplicationType(state), state.patchWear)
     }
 
     private fun resolvedApplicationType(state: NewMedicineSlotUiState): MedicationApplicationType {
@@ -485,7 +487,7 @@ data class NewMedicineSlotUiState(
     val appliedOffset: ZoneOffset?,
     val doseAmountDelta: Double? = null,
     // Null = until a removal.
-    val patchWearHours: Double? = null,
+    val patchWear: PatchWearDraft = PatchWearDraft(),
     val isSaving: Boolean = false,
     val isSaved: Boolean = false,
     @param:StringRes val errorMessageRes: Int? = null,

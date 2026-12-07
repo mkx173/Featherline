@@ -73,6 +73,7 @@ fun MedicationLogEntryScreen(
                 applicationType = quickLogRequest.applicationType,
                 doseInstruction = quickLogRequest.doseInstruction,
                 medicationCount = quickLogRequest.medicationCount,
+                patchWearHours = quickLogRequest.patchWearHours,
                 sourceGroupName = quickLogRequest.sourceGroupName,
                 sourceGroupColorKey = quickLogRequest.sourceGroupColorKey,
                 sourceGroupIsArchived = quickLogRequest.sourceGroupIsArchived,
@@ -192,7 +193,7 @@ fun MedicationLogEntryScreen(
         onAppliedDateChange = viewModel::updateAppliedDate,
         onAppliedTimeChange = viewModel::updateAppliedTime,
         onDoseAmountDeltaChange = viewModel::setDoseAmountDelta,
-        onPatchWearHoursChange = viewModel::setPatchWearHours,
+        onPatchWearDaysTextChange = viewModel::setPatchWearDaysText,
         onDeleteClick = viewModel::deleteEntry,
         onSaveClick = viewModel::saveEntry,
         onSaveAfterFulfillmentWarningClick = viewModel::saveEntryAfterFulfillmentWarning,
@@ -214,7 +215,7 @@ private fun MedicationLogEntryScreenBody(
     onAppliedDateChange: (LocalDate) -> Unit,
     onAppliedTimeChange: (LocalTime) -> Unit,
     onDoseAmountDeltaChange: (Double?) -> Unit,
-    onPatchWearHoursChange: (Double?) -> Unit = { },
+    onPatchWearDaysTextChange: (String) -> Unit = { },
     onDeleteClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveAfterFulfillmentWarningClick: () -> Unit,
@@ -301,11 +302,12 @@ private fun MedicationLogEntryScreenBody(
         onLiveActualAmountChange = { liveActualAmount = it },
         onScrollingChange = { isActualAmountRulerScrolling = it },
         showsPatchWear = uiState.showsPatchWear,
-        patchWearHours = uiState.patchWearHours,
+        patchWearDaysText = uiState.patchWear.daysText,
         resetPatchWearHours = uiState.planPatchWearHours,
-        onPatchWearHoursChange = { hours ->
+        isPatchWearError = uiState.errorMessageRes == R.string.validation_patch_wear_required,
+        onPatchWearDaysTextChange = { text ->
             if (!uiState.isSaving && !uiState.isDeleting && !uiState.isSaved) {
-                onPatchWearHoursChange(hours)
+                onPatchWearDaysTextChange(text)
             }
         },
         plannedDoseAmount = uiState.scheduledNativeAmount,

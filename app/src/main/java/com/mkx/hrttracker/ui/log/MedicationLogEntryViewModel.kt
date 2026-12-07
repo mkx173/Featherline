@@ -34,7 +34,9 @@ import com.mkx.hrttracker.ui.medication.MedicationLogRecordIndicator
 import com.mkx.hrttracker.ui.medication.MedicinePickerUiState
 import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import com.mkx.hrttracker.ui.medication.doseAmountDeltaForActual
+import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.patchWearHoursFor
+import com.mkx.hrttracker.ui.medication.patchWearValidationErrorRes
 import com.mkx.hrttracker.ui.medication.doseInstructionDraftFromInstruction
 import com.mkx.hrttracker.ui.medication.effectiveActualDoseAmount
 import com.mkx.hrttracker.ui.medication.medicationLogRecordIndicator
@@ -157,6 +159,7 @@ class MedicationLogEntryViewModel @Inject constructor(
         applicationType: MedicationApplicationType,
         doseInstruction: DoseInstruction,
         medicationCount: Int,
+        patchWearHours: Double? = null,
         sourceGroupName: String? = null,
         sourceGroupColorKey: MedicationGroupColorKey? = null,
         sourceGroupIsArchived: Boolean = false,
@@ -189,6 +192,7 @@ class MedicationLogEntryViewModel @Inject constructor(
             applicationType = applicationType,
             doseInstruction = doseInstruction,
             medicationCount = medicationCount,
+            patchWearHours = patchWearHours,
             sourceGroupName = sourceGroupName,
             sourceGroupColorKey = sourceGroupColorKey,
             sourceGroupIsArchived = sourceGroupIsArchived,
@@ -232,10 +236,10 @@ class MedicationLogEntryViewModel @Inject constructor(
                 ) {
                     val planWearHours = group.patchWearHoursFor(medicine?.uuid, applicationType, doseInstruction)
                     currentState.copy(
-                        patchWearHours = if (currentState.isPatchWearEdited) {
-                            currentState.patchWearHours
+                        patchWear = if (currentState.isPatchWearEdited) {
+                            currentState.patchWear
                         } else {
-                            planWearHours
+                            PatchWearDraft.of(planWearHours)
                         },
                         planPatchWearHours = planWearHours,
                         sourceGroupName = group.name,
@@ -290,8 +294,10 @@ class MedicationLogEntryViewModel @Inject constructor(
         }
     }
 
-    fun setPatchWearHours(hours: Double?) {
-        _uiState.update { it.copy(patchWearHours = hours, isPatchWearEdited = true) }
+    fun setPatchWearDaysText(text: String) {
+        _uiState.update {
+            it.copy(patchWear = it.patchWear.typed(text), isPatchWearEdited = true, errorMessageRes = null)
+        }
     }
 
     fun setDoseAmountDelta(delta: Double?) {
@@ -327,7 +333,7 @@ class MedicationLogEntryViewModel @Inject constructor(
         ).validatedWith(
             preparationType = preparationType,
             validateMedicineDraft = { it.selectedMedicineValidationErrorRes() },
-        ).errorMessageRes
+        ).errorMessageRes ?: patchWearValidationErrorRes(applicationType, currentState.patchWear)
 
         if (errorRes != null) {
             _uiState.update {
@@ -384,7 +390,7 @@ class MedicationLogEntryViewModel @Inject constructor(
             ),
             doseAmountDelta = currentState.doseAmountDelta
                 ?.takeIf { currentState.allowsActualDoseDelta },
-            patchWearHours = currentState.patchWearHours
+            patchWearHours = currentState.patchWear.hours
                 ?.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
         )
 
@@ -711,9 +717,9 @@ data class MedicationLogEntryUiState(
     val resolvedMedicine: Medicine? = null,
     val selectedStockProjection: MedicineStockProjection? = null,
     val doseAmountDelta: Double? = null,
-    // PATCH_ON only: null = the patch stays on until a removal is recorded.
-    val patchWearHours: Double? = null,
-    // Set once the user moves the card, so a late plan load does not overwrite it.
+    // PATCH_ON only: the wear-time field. Blank = the patch stays on until a removal is recorded.
+    val patchWear: PatchWearDraft = PatchWearDraft(),
+    // Set once the user edits the field, so a late plan load does not overwrite it.
     val isPatchWearEdited: Boolean = false,
     // The plan item's wear time for a record of a plan slot: where the field's reset goes.
     val planPatchWearHours: Double? = null,
@@ -892,6 +898,8 @@ data class MedicationLogEntryQuickLogRequest(
     val sourceGroupIsArchived: Boolean = false,
     val sourceGroupPreviousScheduledFor: LocalDateTime? = null,
     val sourceGroupNextScheduledFor: LocalDateTime? = null,
+    // The plan item's wear time as the caller showed it: a Save can come before the plan loads.
+    val patchWearHours: Double? = null,
 )
 
 data class MedicationLogEntryEditSnapshot(
@@ -1021,7 +1029,7 @@ internal fun buildEditingUiState(
         // entries with differing deltas, so the read-only line is suppressed.
         doseAmountDelta = representativeEntry.doseAmountDelta
             .takeIf { editableEntries.size == 1 },
-        patchWearHours = representativeEntry.patchWearHours,
+        patchWear = PatchWearDraft.of(representativeEntry.patchWearHours),
         planPatchWearHours = matchingSourceGroup?.patchWearHoursFor(
             representativeEntry.medicineUuid,
             representativeEntry.applicationType,
@@ -1103,6 +1111,7 @@ internal fun buildQuickLogUiState(
     applicationType: MedicationApplicationType,
     doseInstruction: DoseInstruction,
     medicationCount: Int,
+    patchWearHours: Double? = null,
     sourceGroupName: String? = null,
     sourceGroupColorKey: MedicationGroupColorKey? = null,
     sourceGroupIsArchived: Boolean = false,
@@ -1111,9 +1120,14 @@ internal fun buildQuickLogUiState(
     appliedAt: ZonedDateTime,
     isLoading: Boolean = false,
 ): MedicationLogEntryUiState {
-    val planWearHours = group?.patchWearHoursFor(medicine?.uuid, applicationType, doseInstruction)
+    // The caller's copy stands in until the plan is here.
+    val planWearHours = if (group != null) {
+        group.patchWearHoursFor(medicine?.uuid, applicationType, doseInstruction)
+    } else {
+        patchWearHours
+    }
     return MedicationLogEntryUiState(
-        patchWearHours = planWearHours,
+        patchWear = PatchWearDraft.of(planWearHours),
         planPatchWearHours = planWearHours,
         medicineDraft = medicineDraftForQuickLog(medicine, applicationType),
         doseInstructionDraft = doseInstructionDraftFromInstruction(

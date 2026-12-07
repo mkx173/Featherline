@@ -712,6 +712,7 @@ internal object HomeSnapshotCodec {
             writeNullableDouble(event.releaseRateMcgPerDay)
             writeNullableDouble(event.areaCm2)
             writeNullableDouble(event.sublingualTheta)
+            writeNullableDouble(event.plannedWearH)
             writeBoolean(event.isPlanned)
         }
     }

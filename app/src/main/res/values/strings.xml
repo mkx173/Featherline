@@ -540,6 +540,7 @@
     <string name="validation_patch_total_required">Enter a valid total patch amount</string>
     <string name="validation_dose_volume_required">Enter a valid volume</string>
     <string name="validation_dose_weight_required">Enter a valid weight</string>
+    <string name="validation_patch_wear_required">Enter a valid wear time</string>
     <string name="validation_dose_tablet_fraction_required">Enter a valid tablet amount</string>
     <string name="field_preparation_form">Preparation form</string>
     <string name="field_preparation_type">Preparation type</string>

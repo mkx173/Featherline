@@ -239,9 +239,10 @@ fun CreateMedicineThenDoseSheet(
         if (showsPatchWear) {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
             PatchWearCard(
-                patchWearHours = uiState.patchWearHours,
+                daysText = uiState.patchWear.daysText,
+                isError = uiState.errorMessageRes == R.string.validation_patch_wear_required,
                 isSaving = isSheetLocked,
-                onPatchWearHoursChange = viewModel::setPatchWearHours,
+                onDaysTextChange = viewModel::setPatchWearDaysText,
                 focusRequester = patchWearFocusRequester,
             )
         }

@@ -16,6 +16,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.Dp
@@ -23,11 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -47,40 +43,29 @@ import com.mkx.hrttracker.ui.components.HrtTextField
 @Composable
 internal fun PatchWearCard(
     modifier: Modifier = Modifier,
-    patchWearHours: Double?,
+    daysText: String,
     isSaving: Boolean,
-    onPatchWearHoursChange: (Double?) -> Unit,
+    onDaysTextChange: (String) -> Unit,
     // What reset goes back to: a plan slot's own wear time, else until removed.
     resetHours: Double? = null,
     // The field before it moves focus here on IME Next; this one is last, so Done.
     focusRequester: FocusRequester? = null,
+    // Save refused what the field holds: the line under it says so.
+    isError: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
     // On API 26, clearing focus in a sheet makes the platform jump focus back to the first
     // text field; parking on the sheet's non-text anchor dismisses the IME without the jump.
     val dismissFocusAnchor = LocalSheetDismissFocusRequester.current
-    var text by remember { mutableStateOf(patchWearHours?.let(::patchWearDaysText).orEmpty()) }
-    // Follow a value set from outside (a chip, reset, a plan that loaded late), but leave the
-    // field alone while what is typed already means it ("3." while typing "3.5").
-    LaunchedEffect(patchWearHours) {
-        if (patchWearHoursFromDaysText(text) != patchWearHours) {
-            text = patchWearHours?.let(::patchWearDaysText).orEmpty()
-        }
-    }
     fun select(hours: Double?) {
-        if (isSaving) return
-        text = hours?.let(::patchWearDaysText).orEmpty()
-        onPatchWearHoursChange(hours)
+        if (!isSaving) onDaysTextChange(hours?.let(::patchWearDaysText).orEmpty())
     }
-    val days = patchWearHours?.div(24.0)
+    val typedHours = patchWearHoursFromDaysText(daysText)
+    val resetText = resetHours?.let(::patchWearDaysText).orEmpty()
     Column(modifier = modifier.fillMaxWidth()) {
         HrtTextField(
-            value = text,
-            onValueChange = { value ->
-                if (isSaving) return@HrtTextField
-                text = value
-                onPatchWearHoursChange(patchWearHoursFromDaysText(value))
-            },
+            value = daysText,
+            onValueChange = { value -> if (!isSaving) onDaysTextChange(value) },
             label = stringResource(R.string.patch_wear_time),
             placeholder = stringResource(R.string.patch_wear_until_removed),
             leadingIcon = {
@@ -91,7 +76,8 @@ internal fun PatchWearCard(
             trailingIcon = {
                 IconButton(
                     onClick = { select(resetHours) },
-                    enabled = patchWearHoursFromDaysText(text) != resetHours,
+                    // Not what reset gives, neither as text nor, typed another way ("3.50"), as hours.
+                    enabled = daysText.trim() != resetText && (typedHours == null || typedHours != resetHours),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_restart_alt),
@@ -99,8 +85,19 @@ internal fun PatchWearCard(
                     )
                 }
             },
-            suffix = if (text.isNotBlank()) {
-                pluralStringResource(R.plurals.patch_wear_days_unit, if (days == 1.0) 1 else 2)
+            suffix = if (daysText.isNotBlank()) {
+                pluralStringResource(R.plurals.patch_wear_days_unit, if (typedHours == 24.0) 1 else 2)
+            } else {
+                null
+            },
+            isError = isError,
+            supportingText = if (isError) {
+                {
+                    Text(
+                        text = stringResource(R.string.validation_patch_wear_required),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             } else {
                 null
             },

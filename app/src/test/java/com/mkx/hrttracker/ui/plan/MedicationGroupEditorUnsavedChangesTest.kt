@@ -31,6 +31,12 @@ class MedicationGroupEditorUnsavedChangesTest {
         val loaded = MedicationGroupEditorUiState(groupName = "Morning")
         assertNotEquals(loaded.toEditedDraft(), loaded.copy(groupName = "Evening").toEditedDraft())
         assertNotEquals(loaded.toEditedDraft(), loaded.copy(dailyIntervalDays = "2").toEditedDraft())
+        // A patch item's wear time alone.
+        val withItem = loaded.copy(medications = listOf(MedicationGroupMedicationItemUiState()))
+        assertNotEquals(
+            withItem.toEditedDraft(),
+            withItem.copy(medications = withItem.medications.map { it.copy(patchWearHours = 84.0) }).toEditedDraft(),
+        )
     }
 
     @Test

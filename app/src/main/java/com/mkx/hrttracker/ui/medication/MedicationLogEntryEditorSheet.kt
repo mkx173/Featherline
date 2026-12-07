@@ -137,10 +137,11 @@ fun MedicationLogEntryEditorSheet(
     onLiveActualAmountChange: (Double) -> Unit = { },
     onScrollingChange: (Boolean) -> Unit = { },
     showsPatchWear: Boolean = false,
-    patchWearHours: Double? = null,
+    patchWearDaysText: String = "",
     // Where the wear field's reset goes: the plan item's for a record of a plan slot.
     resetPatchWearHours: Double? = null,
-    onPatchWearHoursChange: (Double?) -> Unit = { },
+    isPatchWearError: Boolean = false,
+    onPatchWearDaysTextChange: (String) -> Unit = { },
     isSaving: Boolean = false,
     destructiveButtonText: String? = null,
     onDestructiveAction: (() -> Unit)? = null,
@@ -251,10 +252,11 @@ fun MedicationLogEntryEditorSheet(
         if (showsPatchWear) {
             PatchWearCard(
                 modifier = Modifier.padding(top = 8.dp),
-                patchWearHours = patchWearHours,
+                daysText = patchWearDaysText,
                 resetHours = resetPatchWearHours,
+                isError = isPatchWearError,
                 isSaving = isSaving,
-                onPatchWearHoursChange = onPatchWearHoursChange,
+                onDaysTextChange = onPatchWearDaysTextChange,
             )
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
         }

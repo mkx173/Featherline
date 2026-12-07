@@ -445,7 +445,7 @@ fun MedicationGroupEditorScreen(
         onEditingMedicationCountTextChange = viewModel::updateEditingMedicationCountText,
         onDecreaseEditingMedicationCount = viewModel::decreaseEditingMedicationCount,
         onIncreaseEditingMedicationCount = viewModel::increaseEditingMedicationCount,
-        onEditingMedicationPatchWearHoursChange = viewModel::updateEditingMedicationPatchWearHours,
+        onEditingMedicationPatchWearDaysTextChange = viewModel::updateEditingMedicationPatchWearDaysText,
         onSaveMedicationClick = viewModel::saveEditingMedication,
         onSaveClick = {
             viewModel.saveGroup(
@@ -524,7 +524,7 @@ private fun MedicationGroupEditorScreenContent(
     onEditingMedicationCountTextChange: (String) -> Unit,
     onDecreaseEditingMedicationCount: () -> Unit,
     onIncreaseEditingMedicationCount: () -> Unit,
-    onEditingMedicationPatchWearHoursChange: (Double?) -> Unit = { },
+    onEditingMedicationPatchWearDaysTextChange: (String) -> Unit = { },
     onSaveMedicationClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveMedicationGroupResultConsumed: () -> Unit,
@@ -1867,9 +1867,11 @@ private fun MedicationGroupEditorScreenContent(
                 if (showsPatchWear) {
                     PatchWearCard(
                         modifier = Modifier.padding(top = 16.dp),
-                        patchWearHours = medication.patchWearHours,
+                        daysText = medication.patchWear.daysText,
                         isSaving = false,
-                        onPatchWearHoursChange = onEditingMedicationPatchWearHoursChange,
+                        isError = uiState.medicationEditorErrorMessageRes ==
+                            R.string.validation_patch_wear_required,
+                        onDaysTextChange = onEditingMedicationPatchWearDaysTextChange,
                         focusRequester = patchWearFocusRequester,
                     )
                 }

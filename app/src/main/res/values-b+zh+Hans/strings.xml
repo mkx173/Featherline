@@ -525,6 +525,7 @@
     <string name="validation_patch_total_required">请输入有效的贴片总含量</string>
     <string name="validation_dose_volume_required">请输入有效的每剂体积</string>
     <string name="validation_dose_weight_required">请输入有效的重量</string>
+    <string name="validation_patch_wear_required">请输入有效的佩戴时长</string>
     <string name="validation_dose_tablet_fraction_required">请输入有效的每次片数</string>
     <string name="field_preparation_form">剂型</string>
     <string name="field_preparation_type">制剂类型</string>

@@ -15,6 +15,7 @@ import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationForm
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.MedicineSelection
+import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.form
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
 import com.mkx.hrttracker.model.medication.preparationForms
@@ -547,6 +548,12 @@ fun resolveMedicationCountTextAfterDraftChange(
         currentCountText
     }
 }
+
+/** The error Save shows under a wear-time field whose text is not a wear time. */
+fun patchWearValidationErrorRes(applicationType: MedicationApplicationType, patchWear: PatchWearDraft): Int? =
+    R.string.validation_patch_wear_required.takeIf {
+        applicationType == MedicationApplicationType.PATCH_ON && !patchWear.isValid
+    }
 
 fun medicationCountValidationErrorRes(
     applicationType: MedicationApplicationType,

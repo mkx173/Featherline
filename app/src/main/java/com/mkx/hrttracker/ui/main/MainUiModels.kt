@@ -261,6 +261,8 @@ data class MainQuickLogDoseRequest(
     val applicationType: com.mkx.hrttracker.model.medication.MedicationApplicationType,
     val doseInstruction: com.mkx.hrttracker.model.medication.DoseInstruction,
     val medicationCount: Int,
+    // The plan item's wear time, which the record copies.
+    val patchWearHours: Double?,
     val sourceGroupName: String,
     val sourceGroupColorKey: MedicationGroupColorKey?,
     val sourceGroupIsArchived: Boolean,

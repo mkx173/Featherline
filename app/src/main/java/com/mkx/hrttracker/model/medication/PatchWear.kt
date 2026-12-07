@@ -16,13 +16,34 @@ fun MedicationGroup.patchWearHoursFor(
 }
 
 /**
- * Hours from the days typed in the wear-time field ("3.5" or "3,5"). Blank, or not a positive
- * number, is no wear time: the patch stays on until a removal.
+ * Hours from the days typed in the wear-time field ("3.5" or "3,5"); null when they are not a wear
+ * time: blank, not a number, not positive, or too many to count in hours.
  */
 fun patchWearHoursFromDaysText(text: String): Double? =
     text.trim().replace(',', '.').toDoubleOrNull()
-        ?.takeIf { days -> days.isFinite() && days > 0.0 }
         ?.times(24.0)
+        ?.takeIf { hours -> hours.isFinite() && hours > 0.0 }
+
+/**
+ * The wear-time field as a sheet holds it: the days as typed. Filled in from stored hours
+ * ([of]), it saves those hours themselves while the text still reads as filled in, because the
+ * field shows two decimals of a value that may have more.
+ */
+data class PatchWearDraft(val daysText: String = "", val filledFrom: Double? = null) {
+    /** Hours to save: null for until removed, and for text Save refuses (see [isValid]). */
+    val hours: Double?
+        get() = filledFrom?.takeIf { patchWearDaysText(it) == daysText } ?: patchWearHoursFromDaysText(daysText)
+
+    /** Blank (until removed) or a wear time; anything else was typed wrong. */
+    val isValid: Boolean
+        get() = daysText.isBlank() || hours != null
+
+    fun typed(text: String): PatchWearDraft = copy(daysText = text)
+
+    companion object {
+        fun of(hours: Double?): PatchWearDraft = PatchWearDraft(hours?.let(::patchWearDaysText).orEmpty(), hours)
+    }
+}
 
 /** [hours] as days for the field: "3.5", "7", "3.33". */
 fun patchWearDaysText(hours: Double): String =

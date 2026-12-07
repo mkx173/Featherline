@@ -24,6 +24,7 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.MedicineStock
@@ -40,6 +41,7 @@ import com.mkx.hrttracker.ui.medication.MedicationLogAppliedAtFields
 import com.mkx.hrttracker.ui.medication.applyMedicinePicker
 import com.mkx.hrttracker.ui.medication.effectiveActualDoseAmount
 import com.mkx.hrttracker.ui.medication.medicationCountValidationErrorRes
+import com.mkx.hrttracker.ui.medication.patchWearValidationErrorRes
 import com.mkx.hrttracker.ui.medication.medicineDraftFromMedicine
 import com.mkx.hrttracker.ui.medication.resolvedApplicationTypeForDose
 import com.mkx.hrttracker.ui.medication.resolvedMedicationCountForSave
@@ -129,7 +131,7 @@ fun ExistingMedicineDoseSheet(
     }
     var countText by remember(medicine.uuid) { mutableStateOf("1") }
     var doseAmountDelta: Double? by remember(medicine.uuid) { mutableStateOf(null) }
-    var patchWearHours: Double? by remember(medicine.uuid) { mutableStateOf(null) }
+    var patchWear by remember(medicine.uuid) { mutableStateOf(PatchWearDraft()) }
     val patchWearFocusRequester = remember { FocusRequester() }
     var errorMessageRes: Int? by remember(medicine.uuid) { mutableStateOf(null) }
     val resolvedApplicationType = resolvedApplicationTypeForDose(
@@ -221,6 +223,7 @@ fun ExistingMedicineDoseSheet(
                     countText = countText,
                     preparationType = preparationType,
                 )
+                ?: patchWearValidationErrorRes(resolvedApplicationType, patchWear)
             if (error != null) {
                 errorMessageRes = error
                 return@HrtSheetScaffold
@@ -241,7 +244,7 @@ fun ExistingMedicineDoseSheet(
                 applicationType = applicationType,
                 doseInstruction = resolvedDose,
                 count = resolvedCount,
-                patchWearHours = patchWearHours
+                patchWearHours = patchWear.hours
                     .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
             )
             when (mode) {
@@ -256,7 +259,7 @@ fun ExistingMedicineDoseSheet(
                         doseInstruction = resolvedDose,
                         count = resolvedCount,
                         doseAmountDelta = doseAmountDelta.takeIf { allowsActualDoseDelta },
-                        patchWearHours = patchWearHours,
+                        patchWearHours = patchWear.hours,
                     )
                 }
             }
@@ -343,9 +346,13 @@ fun ExistingMedicineDoseSheet(
         if (resolvedApplicationType == MedicationApplicationType.PATCH_ON) {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
             PatchWearCard(
-                patchWearHours = patchWearHours,
+                daysText = patchWear.daysText,
                 isSaving = isSaving,
-                onPatchWearHoursChange = { patchWearHours = it },
+                isError = errorMessageRes == R.string.validation_patch_wear_required,
+                onDaysTextChange = { text ->
+                    patchWear = patchWear.typed(text)
+                    errorMessageRes = null
+                },
                 focusRequester = patchWearFocusRequester,
             )
         }

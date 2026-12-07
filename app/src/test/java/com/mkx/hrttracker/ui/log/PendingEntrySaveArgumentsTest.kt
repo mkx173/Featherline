@@ -9,6 +9,8 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
+import com.mkx.hrttracker.model.medication.MedicationKey
+import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
 import com.mkx.hrttracker.model.medication.testMedicine
@@ -147,6 +149,37 @@ class PendingEntrySaveArgumentsTest {
         assertNull(state.copy(editingEntryIds = listOf(UUID.randomUUID().toString())).previewPendingEntry())
         assertNull(state.copy(countText = "").previewPendingEntry())
         assertNull(state.copy(countText = "0").previewPendingEntry())
+    }
+
+    // A Save can come before the plan loads: until then the sheet holds the wear time its caller showed.
+    @Test
+    fun aQuickLogTakesItsWearTimeFromTheCallerUntilThePlanIsHere() {
+        val patch = testMedicine(
+            key = MedicationKey.ESTRADIOL_PATCH,
+            preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.TotalMg(valueMg = 4.0)),
+        )
+        fun state(group: MedicationGroup?) = buildQuickLogUiState(
+            groupId = UUID.randomUUID(),
+            group = group,
+            scheduledFor = today.atTime(20, 0),
+            medicine = patch,
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = DoseInstruction.WholeUnit,
+            medicationCount = 1,
+            patchWearHours = 84.0,
+            appliedAt = today.atTime(20, 0).atZone(ZoneOffset.UTC),
+        )
+        assertEquals(84.0, state(group = null).patchWear.hours)
+        assertEquals(84.0, state(group = null).planPatchWearHours)
+        // The plan's own wins, until removed included.
+        val item = MedicationGroupMedication(
+            uuid = UUID.randomUUID(),
+            medicine = patch,
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = DoseInstruction.WholeUnit,
+        )
+        assertNull(state(plan(UUID.randomUUID(), listOf(item))).patchWear.hours)
+        assertEquals(168.0, state(plan(UUID.randomUUID(), listOf(item.copy(patchWearHours = 168.0)))).patchWear.hours)
     }
 
     private fun row(route: MedicationApplicationType, dose: DoseInstruction, count: Int): MedicationGroupMedication =
