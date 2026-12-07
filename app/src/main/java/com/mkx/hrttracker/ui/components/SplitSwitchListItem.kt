@@ -1,5 +1,11 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.indication
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.ripple
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -33,10 +39,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * A segmented row split in two: the text side opens something ([onClick]), the switch side only
- * toggles. A hairline divides them. Blocked by another action, the caller drops the taps and the
- * row keeps its look; [enabled] false is for a row that can't be used at all. [belowContent] goes
- * under both, inside the card, at the row's side insets: for a row that opens in place.
+ * A segmented row split in two while [checked]: the text side opens something ([onClick]), the
+ * switch side only toggles, and a hairline divides them. Off, there is nothing to open: the
+ * hairline fades out and the whole row is the switch. Blocked by another action, the caller drops
+ * the taps and the row keeps its look; [enabled] false is for a row that can't be used at all.
+ * [belowContent] goes under both, inside the card, at the row's side insets: for a row that opens
+ * in place.
  */
 @Composable
 fun SplitSwitchListItem(
@@ -57,7 +65,17 @@ fun SplitSwitchListItem(
     val start = padding.calculateStartPadding(layoutDirection)
     val end = padding.calculateEndPadding(layoutDirection)
     val vertical = Modifier.padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
-    // A static container; each side is its own target, so the row itself takes no tap.
+    // A tap anywhere on the switch's target presses the switch itself: its thumb shows the press.
+    val switchInteractions = remember { MutableInteractionSource() }
+    // Off, the text side's tap is the row's: its ripple is drawn by an indication that stays when
+    // the tap turns the row on and the toggle around it goes, so the ripple plays out.
+    val rowInteractions = remember { MutableInteractionSource() }
+    val dividerAlpha by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "splitDividerAlpha",
+    )
+    // A static container: on, each side is its own target; off, the row inside it is the switch.
     EditorSegmentedListItem(
         index = index,
         count = count,
@@ -68,14 +86,31 @@ fun SplitSwitchListItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min),
+                .height(IntrinsicSize.Min)
+                .indication(rowInteractions, ripple())
+                .then(
+                    if (checked) {
+                        Modifier
+                    } else {
+                        Modifier.toggleable(
+                            value = false,
+                            interactionSource = rowInteractions,
+                            indication = null,
+                            enabled = enabled,
+                            role = Role.Switch,
+                            onValueChange = onCheckedChange,
+                        )
+                    }
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clickable(enabled = enabled, onClick = onClick)
+                    // Off, no clickable at all, even a disabled one: it would hold the tap from the
+                    // row's toggle around it.
+                    .then(if (checked) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
                     .padding(start = start, end = 12.dp)
                     .then(vertical),
                 verticalAlignment = Alignment.CenterVertically,
@@ -95,13 +130,13 @@ fun SplitSwitchListItem(
                     }
                 }
             }
-            VerticalDivider(modifier = Modifier.height(32.dp))
-            // A tap anywhere on this side presses the switch itself: its thumb shows the press,
-            // not a ripple over the side's background.
-            val switchInteractions = remember { MutableInteractionSource() }
+            VerticalDivider(modifier = Modifier.height(32.dp).graphicsLayer { alpha = dividerAlpha })
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
+                    // Off, the row is the switch for TalkBack; this side only takes the tap, so
+                    // it presses the switch alone and the row doesn't ripple.
+                    .then(if (checked) Modifier.semantics { contentDescription = title } else Modifier.clearAndSetSemantics {})
                     .toggleable(
                         value = checked,
                         interactionSource = switchInteractions,
@@ -110,13 +145,11 @@ fun SplitSwitchListItem(
                         role = Role.Switch,
                         onValueChange = onCheckedChange,
                     )
-                    // Read out on its own, the switch needs the row's name.
-                    .semantics { contentDescription = title }
                     // The row's end inset on both sides, so the switch sits centred in its half.
                     .padding(horizontal = end),
                 contentAlignment = Alignment.Center,
             ) {
-                // The side's toggleable holds the click and the semantics; the switch only draws.
+                // The toggleable around it holds the click and the semantics; the switch only draws.
                 Switch(
                     checked = checked,
                     onCheckedChange = null,

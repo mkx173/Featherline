@@ -39,8 +39,8 @@ import kotlinx.coroutines.flow.filterNotNull
 
 /**
  * A patch's wear time: a split row, Remove automatically. The switch turns removal at the wear
- * time on or off; the text side opens day and hour wheels in the card, and a turn there turns it
- * on. Off is until removed.
+ * time on or off; while on, the text side opens day and hour wheels in the card. Off is until
+ * removed, and the whole row turns it on.
  */
 @Composable
 internal fun PatchWearCard(
@@ -68,11 +68,17 @@ internal fun PatchWearCard(
             },
             // Saving blocks both sides without greying them.
             checked = draft.isOn,
-            onCheckedChange = { on -> if (!isSaving) onDraftChange(draft.switched(on)) },
+            onCheckedChange = { on ->
+                if (!isSaving) {
+                    onDraftChange(draft.switched(on))
+                    // Off, there is nothing to set: the wheels close.
+                    if (!on) isOpen = false
+                }
+            },
             onClick = { if (!isSaving) isOpen = !isOpen },
             belowContent = {
                 AnimatedVisibility(
-                    visible = isOpen,
+                    visible = isOpen && draft.isOn,
                     enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                     exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
                 ) {

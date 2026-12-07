@@ -919,8 +919,8 @@ internal fun SettingsScreenContent(
                         visible = (settingsState.remindersEnabled || isReminderEnablePending) &&
                             hasNotificationAccess
                     ) {
-                        // Split, as the patch wear row: the switch is on or off, the text side
-                        // opens the wheels in the card, and turning one turns repeats on.
+                        // Split, as the patch wear row: the switch is on or off, and while on the
+                        // text side opens the wheels in the card.
                         SplitSwitchListItem(
                             title = stringResource(R.string.settings_reminder_repeats),
                             supportingText = reminderRepeatsLabel(settingsState.reminderRepeats),
@@ -935,11 +935,13 @@ internal fun SettingsScreenContent(
                                 onReminderRepeatsChange(
                                     settingsState.reminderRepeats.copy(count = if (on) lastRepeatCount else 0)
                                 )
+                                // Off, there is nothing to set: the wheels close.
+                                if (!on) isReminderRepeatsOpen = false
                             },
                             onClick = { isReminderRepeatsOpen = !isReminderRepeatsOpen },
                             belowContent = {
                                 AnimatedVisibility(
-                                    visible = isReminderRepeatsOpen,
+                                    visible = isReminderRepeatsOpen && settingsState.reminderRepeats.count != 0,
                                     enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                                     exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
                                 ) {
