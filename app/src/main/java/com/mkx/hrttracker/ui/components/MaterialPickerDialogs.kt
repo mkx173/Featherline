@@ -1,5 +1,11 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.text.input.InputTransformation
@@ -510,6 +516,17 @@ private fun TypableWheel(
             Text(text = label(option), style = digitStyle)
         }
         if (field != null) {
+            // The time it starts from reads as a placeholder; each digit typed over it as typed.
+            // The field's own text is clear, over a coloured copy, as a field can't colour digits.
+            val typedColor = MaterialTheme.colorScheme.onSurface
+            val placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant
+            val shown = buildAnnotatedString {
+                field.state.text.forEachIndexed { index, digit ->
+                    withStyle(SpanStyle(color = if (index < field.typed.intValue) typedColor else placeholderColor)) {
+                        append(digit)
+                    }
+                }
+            }
             BasicTextField(
                 state = field.state,
                 modifier = Modifier
@@ -517,7 +534,13 @@ private fun TypableWheel(
                     .focusRequester(field.focus)
                     .semantics { contentDescription = description },
                 inputTransformation = field.input,
-                textStyle = digitStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+                textStyle = digitStyle.copy(color = Color.Transparent),
+                decorator = { innerTextField ->
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(text = shown, style = digitStyle, modifier = Modifier.fillMaxWidth())
+                        innerTextField()
+                    }
+                },
                 lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -526,7 +549,13 @@ private fun TypableWheel(
     }
 }
 
-private class TypingField(val state: TextFieldState, val input: InputTransformation, val focus: FocusRequester)
+/** A typed field; [typed] counts its leading digits typed over the time it started from. */
+private class TypingField(
+    val state: TextFieldState,
+    val input: InputTransformation,
+    val focus: FocusRequester,
+    val typed: MutableIntState,
+)
 
 private class TimeTypingFields(val hour: TypingField, val minute: TypingField)
 
@@ -555,10 +584,22 @@ private fun rememberTimeTyping(
     // minute's start.
     var toMinute by remember { mutableStateOf<String?>(null) }
     var toHour by remember { mutableStateOf(false) }
+    val hourTyped = remember { mutableIntStateOf(0) }
+    val minuteTyped = remember { mutableIntStateOf(0) }
     val hourInput = remember(is24Hour) {
-        overtypeInput(firstDigitMax = if (is24Hour) 2 else 1, onFull = { carry -> toMinute = carry })
+        overtypeInput(
+            firstDigitMax = if (is24Hour) 2 else 1,
+            onTyped = { cursor -> hourTyped.intValue = maxOf(hourTyped.intValue, cursor) },
+            onFull = { carry -> toMinute = carry },
+        )
     }
-    val minuteInput = remember { overtypeInput(firstDigitMax = 5, onBackAtStart = { toHour = true }) }
+    val minuteInput = remember {
+        overtypeInput(
+            firstDigitMax = 5,
+            onTyped = { cursor -> minuteTyped.intValue = maxOf(minuteTyped.intValue, cursor) },
+            onBackAtStart = { toHour = true },
+        )
+    }
     LaunchedEffect(Unit) {
         hourFocus.requestFocus()
         keyboard?.show()
@@ -571,6 +612,7 @@ private fun rememberTimeTyping(
             val (value, _) = overtypeTimeDigits(start, TextFieldValue(carry + toString(), TextRange(carry.length)), 5)
             if (carry.isNotEmpty()) replace(0, length, value.text)
             selection = if (carry.isNotEmpty()) value.selection else TextRange(0)
+            if (carry.isNotEmpty()) minuteTyped.intValue = maxOf(minuteTyped.intValue, value.selection.start)
         }
         minuteFocus.requestFocus()
     }
@@ -586,18 +628,20 @@ private fun rememberTimeTyping(
     LaunchedEffect(minuteField) { snapshotFlow { minuteField.text.toString() }.collect { currentOnMinuteChange(it) } }
     return remember(hourInput) {
         TimeTypingFields(
-            hour = TypingField(hourField, hourInput, hourFocus),
-            minute = TypingField(minuteField, minuteInput, minuteFocus),
+            hour = TypingField(hourField, hourInput, hourFocus, hourTyped),
+            minute = TypingField(minuteField, minuteInput, minuteFocus, minuteTyped),
         )
     }
 }
 
 /**
- * Edits as overtyping ([overtypeTimeDigits]); a field filled by typing calls [onFull] with the
- * digits it couldn't hold, and a backspace at the start calls [onBackAtStart] and changes nothing.
+ * Edits as overtyping ([overtypeTimeDigits]); typing calls [onTyped] with where the cursor ends, a
+ * field filled by typing calls [onFull] with the digits it couldn't hold, and a backspace at the
+ * start calls [onBackAtStart] and changes nothing.
  */
 private fun overtypeInput(
     firstDigitMax: Int,
+    onTyped: (cursor: Int) -> Unit,
     onFull: (carry: String) -> Unit = {},
     onBackAtStart: () -> Unit = {},
 ) = InputTransformation {
@@ -611,7 +655,10 @@ private fun overtypeInput(
     val (value, carry) = overtypeTimeDigits(old, new, firstDigitMax)
     if (value.text != toString()) replace(0, length, value.text)
     selection = value.selection
-    if (new.text.length > old.text.length && value.selection.start == 2) onFull(carry)
+    if (new.text.length > old.text.length) {
+        onTyped(value.selection.start)
+        if (value.selection.start == 2) onFull(carry)
+    }
 }
 
 /**

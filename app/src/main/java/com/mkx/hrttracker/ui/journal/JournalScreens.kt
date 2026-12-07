@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.journal
 
+import com.mkx.hrttracker.ui.components.ownImePadding
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -260,7 +260,7 @@ fun JournalScreenContent(
                     .fillMaxSize()
                     // Shrink the list above the keyboard so the focused editor can scroll into the
                     // visible area (paired with bringWholeFieldIntoView on the editor card).
-                    .imePadding()
+                    .ownImePadding()
                     .testTag(JournalScreenListTestTag),
                 contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
             ) {
@@ -1148,7 +1148,7 @@ fun AllNotesScreenContent(
                 modifier = Modifier
                     .fillMaxSize()
                     // Lift the list above the keyboard so a focused note editor scrolls into view.
-                    .imePadding(),
+                    .ownImePadding(),
                 contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
             ) {
                 if (displayedGroups.isEmpty()) {

@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.plan
 
+import com.mkx.hrttracker.ui.components.ownImePadding
 import com.mkx.hrttracker.ui.medication.PatchWearCard
 import android.Manifest
 import android.content.Context
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1395,7 +1395,7 @@ private fun MedicationGroupEditorScreenContent(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .imePadding(),
+                    .ownImePadding(),
                 contentPadding = appContentPaddingValuesBehindTopAppBar(
                     innerPadding = innerPadding,
                     bottom = contentPadding + navigationBarBottomPadding,

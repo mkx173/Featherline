@@ -2,6 +2,8 @@
 
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.os.Build
@@ -693,7 +695,10 @@ private fun HazeBottomSheetSurface(
     onDismissRequest: () -> Unit,
     statusBarTop: Int,
     modifier: Modifier = Modifier,
-    contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
+    // BottomSheetDefaults.modalWindowInsets, with the keyboard only as this window's own (ownImeBottom).
+    contentWindowInsets: @Composable () -> WindowInsets = {
+        WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets(bottom = ownImeBottom()))
+    },
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
     content: @Composable ColumnScope.() -> Unit,
 ) {

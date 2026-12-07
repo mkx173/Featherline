@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.calibration
 
+import com.mkx.hrttracker.ui.components.ownImePadding
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -412,7 +412,7 @@ private fun CalibrationEditorScreenContent(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .imePadding()
+                        .ownImePadding()
                         .verticalScroll(scrollState)
                         .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
                 ) {
