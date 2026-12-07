@@ -123,7 +123,7 @@ class SlotSheetBusyBackTest {
                 viewModel = viewModel,
             )
         }
-        assertSwipeIgnoredOnlyWhileSaving("Add medicine") { saving ->
+        assertSwipeIgnoredOnlyWhileSaving("Add medication") { saving ->
             state.value = state.value.copy(isSaving = saving)
         }
     }

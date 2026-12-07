@@ -207,7 +207,7 @@ class WeightSheetTest {
         readingProblem = ReadingProblem.INVALID
         composeRule.waitForIdle()
         composeRule.onNodeWithText(
-            "Used to improve plasma concentration estimates · latest record isn’t a valid weight"
+            "Used to improve plasma concentration estimates · latest record is invalid"
         ).assertExists()
         composeRule.onNodeWithText("Synced").assertExists()
 
@@ -282,7 +282,7 @@ class WeightSheetTest {
 
         composeRule.onNodeWithContentDescription("Sync with Health Connect").assertIsNotEnabled()
         composeRule.onNodeWithText(
-            "Access denied. Tap to allow it in Health Connect."
+            "Access denied. Tap to grant access in Health Connect."
         ).performClick()
         assertEquals(true, opened)
     }
@@ -308,10 +308,10 @@ class WeightSheetTest {
             )
         }
 
-        composeRule.onNodeWithText("Install or update needed").assertExists()
+        composeRule.onNodeWithText("Installation or update required").assertExists()
         composeRule.onNodeWithContentDescription("Sync with Health Connect").assertIsNotEnabled()
         composeRule.onNodeWithText(
-            "Health Connect needs to be installed or updated. Tap to get it on Google Play."
+            "Health Connect must be installed or updated. Tap to open Google Play."
         ).performClick()
         assertEquals(true, opened)
     }
@@ -337,7 +337,7 @@ class WeightSheetTest {
         }
 
         composeRule.onNodeWithText("62.4").assertIsNotEnabled()
-        composeRule.onNodeWithText("Install or update needed").assertExists()
+        composeRule.onNodeWithText("Installation or update required").assertExists()
         composeRule.onNodeWithContentDescription("Sync now").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Sync with Health Connect").assertIsEnabled().performClick()
         assertEquals(true, disabled)
@@ -391,7 +391,7 @@ class WeightSheetTest {
         setSheet(profile = { weight(62.4) }, syncEnabled = false)
 
         composeRule.onNodeWithText(
-            "Access denied. Tap to allow it in Health Connect."
+            "Access denied. Tap to grant access in Health Connect."
         ).assertDoesNotExist()
         composeRule.onNodeWithText("62.4").assertIsEnabled()
         composeRule.onNodeWithText("Clear").assertExists()
