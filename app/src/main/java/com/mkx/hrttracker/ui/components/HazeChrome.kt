@@ -36,7 +36,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TimePickerDialogDefaults
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -113,7 +112,6 @@ import androidx.compose.material3.BasicAlertDialog as MaterialBasicAlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar as MaterialCenterAlignedTopAppBar
 import androidx.compose.material3.DatePickerDialog as MaterialDatePickerDialog
 import androidx.compose.material3.ModalBottomSheet as MaterialModalBottomSheet
-import androidx.compose.material3.TimePickerDialog as MaterialTimePickerDialog
 import androidx.compose.material3.TopAppBar as MaterialTopAppBar
 
 // The app-wide blur radius. Every haze blur (chrome, pill, sheets, dialogs, journal frosts) takes
@@ -889,37 +887,6 @@ fun HazeDatePickerDialog(
         tonalElevation = tonalElevation,
         colors = colors,
         properties = properties,
-        content = content,
-    )
-}
-
-@Composable
-fun HazeTimePickerDialog(
-    onDismissRequest: () -> Unit,
-    confirmButton: @Composable () -> Unit,
-    title: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
-    modeToggleButton: @Composable (() -> Unit)? = null,
-    dismissButton: @Composable (() -> Unit)? = null,
-    shape: Shape = TimePickerDialogDefaults.shape,
-    containerColor: Color = TimePickerDialogDefaults.containerColor,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    if (!rememberModalWindowAllowed(onDismissRequest = onDismissRequest)) {
-        return
-    }
-    NavigationLockEffect(active = true, busy = false)
-    MaterialTimePickerDialog(
-        onDismissRequest = onDismissRequest,
-        confirmButton = confirmButton,
-        title = title,
-        modifier = modifier.hiddenUnderAppLock(),
-        properties = properties,
-        modeToggleButton = modeToggleButton,
-        dismissButton = dismissButton,
-        shape = shape,
-        containerColor = containerColor,
         content = content,
     )
 }

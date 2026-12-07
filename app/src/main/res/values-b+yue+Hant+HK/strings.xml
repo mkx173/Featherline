@@ -1148,6 +1148,9 @@
     <string name="confirm">確定</string>
     <string name="select_date">選擇日期</string>
     <string name="select_time">選擇時間</string>
+    <string name="time_scroll_hour">小時</string>
+    <string name="time_scroll_minute">分鐘</string>
+    <string name="time_scroll_period">上午或下午</string>
     <string name="widget_medium_description">用藥概覽</string>
     <string name="widget_large_description">用藥清單</string>
     <string name="widget_anchor_description">時間線</string>

@@ -1201,6 +1201,9 @@
     <string name="confirm">OK</string>
     <string name="select_date">Select date</string>
     <string name="select_time">Select time</string>
+    <string name="time_scroll_hour">Hour</string>
+    <string name="time_scroll_minute">Minute</string>
+    <string name="time_scroll_period">AM or PM</string>
 
     <string name="widget_medium_description">Dose summary</string>
     <string name="widget_large_description">Dose list</string>
