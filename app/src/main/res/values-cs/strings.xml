@@ -1288,7 +1288,6 @@
     <string name="settings_backup_restore_unable">Obnovení se nepodařilo, zkuste to znovu</string>
     <string name="app_language_czech">Čeština</string>
     <string name="calibration_pk_lab_ignored_future_note">Zatím se nepoužívá: tento výsledek má datum v budoucnosti.</string>
-    <string name="settings_backup_restore_summary">Soubory záloh, klíč pro obnovení</string>
     <string name="settings_backup_saved">Záloha uložena</string>
     <string name="settings_backup_saved_to">Uloženo do: %1$s</string>
     <string name="settings_backup_set_up_title">Nastavit šifrované zálohy</string>
@@ -1302,14 +1301,9 @@
     <string name="settings_backup_choose_not_now_confirm">Používat jen klíč</string>
     <string name="settings_backup_choose_title">Vyberte způsob odemykání</string>
     <string name="settings_backup_choose_message">Další můžete přidat později.</string>
-    <string name="settings_backup_choose_password_manager_detail">Uloží se do něj klíč pro obnovení</string>
-    <string name="settings_backup_choose_passkey_detail">Odemknutí otiskem prstu nebo zámkem obrazovky</string>
-    <string name="settings_backup_choose_security_key_detail">Klíč USB nebo NFC s jeho PINem</string>
     <string name="settings_backup_setup_done_title">Zálohy jsou nastavené</string>
-    <string name="settings_backup_setup_done_kept">Uchováváte vy</string>
     <string name="settings_backup_setup_failed">Šifrované zálohy se nepodařilo nastavit</string>
     <string name="settings_backup_password_manager">Správce hesel</string>
-    <string name="settings_backup_new_key_password_manager_old">Uložený klíč je ten starý</string>
     <string name="settings_backup_new_key_password_manager_saved">Nový klíč uložen</string>
     <string name="settings_backup_key_discard_title">Zahodit tento klíč?</string>
     <string name="settings_backup_key_discard_message">Příště dostanete jiný.</string>
@@ -1324,7 +1318,6 @@
     <string name="settings_backup_new_key_kept">Ponecháno</string>
     <string name="settings_backup_remove_keys_message">Dosavadní zálohy jimi půjde nadále otevřít.</string>
     <string name="settings_backup_remove_key_message">Dosavadní zálohy jím půjde nadále otevřít.</string>
-    <string name="settings_backup_choice_security_key_detail_with_pin">USB nebo NFC s jeho PINem</string>
     <string name="settings_backup_security_key_nfc_off_message">Zapněte ho nebo klíč připojte.</string>
     <string name="external_import_source">Zdroj: %1$s</string>
     <plurals name="settings_backup_remove_keys_title">
@@ -1351,7 +1344,6 @@
     <string name="settings_backup_key_use_saved">Použít uložený klíč</string>
     <string name="settings_backup_key_no_saved">Žádný uložený klíč nenalezen</string>
     <string name="settings_backup_key_field_label">Klíč pro obnovení</string>
-    <string name="settings_backup_key_field_helper">16 písmen a číslic</string>
     <string name="settings_backup_key_paste">Vložit</string>
     <string name="settings_backup_restore_newer_version">Vytvořeno novější verzí Featherline. Nejprve aplikaci aktualizujte.</string>
     <string name="settings_backup_restore_this_device">Toto zařízení</string>
@@ -1359,11 +1351,8 @@
     <string name="settings_backup_unlock_title">Odemknout zálohu</string>
     <string name="settings_backup_unlock">Odemknout</string>
     <string name="settings_backup_unlock_wrong_key">Tímto klíčem nelze zálohu otevřít</string>
-    <string name="settings_backup_unlock_key_created">Otevře se klíčem pro obnovení vytvořeným: %1$s</string>
     <string name="settings_backup_restore_key_message">Nahradí všechna data na tomto zařízení.</string>
     <string name="settings_backup_restore_adopt_key">Používat stejný klíč pro obnovení na tomto zařízení</string>
-    <string name="settings_backup_restore_adopt_key_on">Zálohy z obou zařízení otevřete jedním klíčem</string>
-    <string name="settings_backup_restore_adopt_key_off">Toto zařízení získá vlastní klíč při příštím zálohování</string>
     <string name="settings_backup_restore_adopt_key_failed">Stejný klíč pro obnovení se na tomto zařízení nepodařilo použít</string>
     <string name="settings_backup_restore_damaged">Tato záloha je poškozená</string>
     <string name="settings_backup_encryption_key">Odemykání</string>
@@ -1396,7 +1385,6 @@
     <string name="settings_backup_files_delete_fab">Smazat vybrané zálohy</string>
     <string name="settings_backup_files_delete_message">Tuto akci nelze vrátit zpět.</string>
     <string name="settings_backup_files_delete_failed">Zálohu se nepodařilo smazat</string>
-    <string name="settings_backup_replace_auto_note">Automatické zálohy tohoto zařízení vytvořené starým klíčem se smažou po vytvoření příští zálohy</string>
     <plurals name="settings_backup_auto_count">
         <item quantity="one">%1$d záloha</item>
         <item quantity="few">%1$d zálohy</item>
@@ -1411,15 +1399,7 @@
     </plurals>
     <string name="settings_backup_intro_title">Šifrované zálohy</string>
     <string name="settings_backup_intro_key_title">Otevře je klíč pro obnovení</string>
-    <string name="settings_backup_intro_key_detail">Na novém zařízení nebo při ztrátě tohoto</string>
-    <string name="settings_backup_intro_private_title">Uchovávejte ho v tajnosti</string>
-    <string name="settings_backup_intro_private_detail">Kdokoli s klíčem a zálohou si ji může přečíst</string>
-    <string name="settings_backup_intro_reset_title">Nikdo ho nemůže resetovat</string>
-    <string name="settings_backup_intro_reset_detail">Uložte si ho do správce hesel nebo si ho zapište</string>
-    <string name="settings_backup_intro_passkey_title">Otevřít je může i přístupový klíč</string>
-    <string name="settings_backup_intro_passkey_detail">Stejně tak kdokoli, kdo se přihlásí do vašeho správce hesel</string>
     <string name="settings_backup_replace_intro_key_title">Získáte nový klíč pro obnovení</string>
-    <string name="settings_backup_replace_intro_key_detail">Otevře zálohy, které vytvoříte odteď</string>
     <string name="settings_backup_replace_intro_old_title">Starší zálohy stále vyžadují starý klíč</string>
     <string name="settings_backup_replace_intro_old_detail">Ponechte si ho k jejich otevření, nebo je smažte, pokud unikl</string>
     <string name="settings_backup_new_key_old">Starý klíč</string>
@@ -1439,7 +1419,6 @@
     <string name="settings_backup_show_key_prompt_title">Zobrazit klíč pro obnovení</string>
     <string name="settings_backup_key_read_failed">Klíč pro obnovení se nepodařilo přečíst</string>
     <string name="settings_backup_key_unreadable">Váš klíč pro obnovení se nepodařilo přečíst. Zkuste to znovu nebo restartujte zařízení.</string>
-    <string name="settings_backup_key_show_hint">Na novém zařízení: Obnovit ze zálohy → Skenovat</string>
     <string name="settings_backup_key_qr_description">QR kód klíče pro obnovení</string>
     <string name="settings_backup_key_done">Hotovo</string>
     <string name="settings_backup_key_replace_reveal_title">Váš nový klíč pro obnovení</string>
@@ -1460,10 +1439,6 @@
         <item quantity="other">%1$d přístupových klíčů</item>
     </plurals>
     <string name="settings_backup_passkey">Přístupový klíč</string>
-    <string name="settings_backup_passkey_added">Přidán: %1$s</string>
-    <string name="settings_backup_passkey_added_kind">Přístupový klíč · Přidán: %1$s</string>
-    <string name="settings_backup_security_key_added_kind">Bezpečnostní klíč · Přidán: %1$s</string>
-    <string name="settings_backup_key_name_added">%1$s · Přidán: %2$s</string>
     <string name="settings_backup_passkey_saved_to">Uloženo do: %1$s</string>
     <string name="settings_backup_add_passkey">Přidat přístupový klíč</string>
     <string name="settings_backup_passkey_add_success">Přístupový klíč přidán</string>
@@ -1485,7 +1460,6 @@
     <string name="settings_backup_passkey_failed">Přístupový klíč se nepodařilo použít</string>
     <string name="settings_backup_passkeys_update_failed">Přístupové klíče se nepodařilo aktualizovat</string>
     <string name="settings_backup_use_passkey">Použít přístupový klíč</string>
-    <string name="settings_backup_unlock_or_recovery_key">nebo klíč pro obnovení</string>
     <string name="settings_backup_security_key">Bezpečnostní klíč</string>
     <string name="settings_backup_add_security_key">Přidat bezpečnostní klíč</string>
     <string name="settings_backup_add_passkey_or_security_key">Přidat přístupový nebo bezpečnostní klíč</string>
@@ -1497,8 +1471,6 @@
         <item quantity="many">%1$d bezpečnostních klíčů</item>
         <item quantity="other">%1$d bezpečnostních klíčů</item>
     </plurals>
-    <string name="settings_backup_choice_passkey_detail">Uložený ve správci hesel</string>
-    <string name="settings_backup_choice_security_key_detail">USB nebo NFC</string>
     <string name="settings_backup_security_key_prompt_title">Použijte bezpečnostní klíč</string>
     <string name="settings_backup_security_key_prompt_message">Přiložte ho k zadní straně zařízení nebo ho připojte.</string>
     <string name="settings_backup_security_key_waiting">Čekání na klíč…</string>
