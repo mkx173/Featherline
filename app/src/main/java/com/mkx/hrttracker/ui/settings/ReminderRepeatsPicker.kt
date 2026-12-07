@@ -21,6 +21,7 @@ import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.ui.components.LabeledScrollField
 import com.mkx.hrttracker.ui.components.keepsWheelTouches
 import com.mkx.hrttracker.ui.components.rememberScrollFieldState
+import com.mkx.hrttracker.util.rememberAppLocale
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 
@@ -37,50 +38,47 @@ internal fun reminderRepeatsLabel(repeats: ReminderRepeats): String =
 private val RepeatCounts = ReminderRepeats.COUNTS.filter { it > 0 }
 
 /**
- * The Repeat reminders row's wheels, shown under it while it's open: how many repeats, and how
- * far apart, each labeled under its wheel. Nothing to confirm: once both wheels rest after a turn,
- * the setting takes what they show, which turns repeats on if they were off. While off, the count
- * wheel shows [countWhenOff], the count the switch turns them back on with.
+ * The Repeat reminders row's wheels, shown under it while it's on and open: how many repeats, and
+ * how far apart, each labeled under its wheel. Nothing to confirm: once both wheels rest after a
+ * turn, the setting takes what they show.
  */
 @Composable
 internal fun ReminderRepeatsWheels(
     repeats: ReminderRepeats,
-    countWhenOff: Int,
     onRepeatsChange: (ReminderRepeats) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val intervals = ReminderRepeats.INTERVALS_MINUTES
-    val shown = { stored: ReminderRepeats, offCount: Int ->
-        if (stored.count == 0) stored.copy(count = offCount) else stored
-    }
-    val seed = shown(repeats, countWhenOff)
     val countState = rememberScrollFieldState(
         itemCount = RepeatCounts.size,
-        initialOption = RepeatCounts.indexOf(seed.count).coerceAtLeast(0),
+        initialOption = RepeatCounts.indexOf(repeats.count).coerceAtLeast(0),
     )
     val intervalState = rememberScrollFieldState(
         itemCount = intervals.size,
-        initialOption = intervals.indexOf(seed.intervalMinutes).coerceAtLeast(0),
+        initialOption = intervals.indexOf(repeats.intervalMinutes).coerceAtLeast(0),
     )
     val countLabels = RepeatCounts.map(Int::toString)
-    // The unit is in the wheel's label; TalkBack still reads it with each value.
-    val intervalLabels = intervals.map(Int::toString)
     val intervalDescriptions = intervals.map { minutes ->
         stringResource(R.string.settings_reminder_repeats_interval_value, minutes)
     }
+    // The unit is in the interval wheel's label, so its options are bare numbers; TalkBack still
+    // reads the unit with each. Spanish and Czech still label it "Every", so there each option
+    // keeps its unit.
+    // ponytail: drop the check once those two translate the label with its unit.
+    val unitInLabel = rememberAppLocale().language !in setOf("es", "cs")
+    val intervalLabels = if (unitInLabel) intervals.map(Int::toString) else intervalDescriptions
 
     // Until the wheels save something, they show the stored repeats, which can arrive after the
     // first frame (Settings composes the default first). After that they're the user's; saved, so
-    // a process death doesn't hand them back.
+    // a process death doesn't hand them back. Off, there is nothing to show.
     var hasSaved by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(repeats, countWhenOff) {
-        if (hasSaved || countState.isScrollInProgress || intervalState.isScrollInProgress) return@LaunchedEffect
-        val follow = shown(repeats, countWhenOff)
-        countState.scrollToOption(RepeatCounts.indexOf(follow.count).coerceAtLeast(0))
-        intervalState.scrollToOption(intervals.indexOf(follow.intervalMinutes).coerceAtLeast(0))
+    LaunchedEffect(repeats) {
+        if (hasSaved || repeats.count == 0) return@LaunchedEffect
+        if (countState.isScrollInProgress || intervalState.isScrollInProgress) return@LaunchedEffect
+        countState.scrollToOption(RepeatCounts.indexOf(repeats.count).coerceAtLeast(0))
+        intervalState.scrollToOption(intervals.indexOf(repeats.intervalMinutes).coerceAtLeast(0))
     }
     val currentRepeats by rememberUpdatedState(repeats)
-    val currentCountWhenOff by rememberUpdatedState(countWhenOff)
     val currentOnRepeatsChange by rememberUpdatedState(onRepeatsChange)
     LaunchedEffect(countState, intervalState) {
         snapshotFlow {
@@ -95,10 +93,10 @@ internal fun ReminderRepeatsWheels(
         }
             .filterNotNull()
             .distinctUntilChanged()
-            // Against what the wheels show for the stored value, so opening them while off
-            // doesn't turn repeats on.
             .collect { picked ->
-                if (picked != shown(currentRepeats, currentCountWhenOff)) {
+                // Switched off while a wheel was still turning: the switch has the last word.
+                if (currentRepeats.count == 0) return@collect
+                if (picked != currentRepeats) {
                     hasSaved = true
                     currentOnRepeatsChange(picked)
                 }
@@ -121,6 +119,12 @@ internal fun ReminderRepeatsWheels(
             descriptions = intervalDescriptions,
             label = stringResource(R.string.settings_reminder_repeats_interval),
             modifier = Modifier.weight(1f),
+            // "15 min" needs a smaller size than a number alone to fit half the row.
+            textStyle = if (unitInLabel) {
+                MaterialTheme.typography.displayLargeEmphasized
+            } else {
+                MaterialTheme.typography.displaySmall
+            },
         )
     }
 }

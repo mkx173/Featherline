@@ -1204,6 +1204,9 @@
     <string name="time_scroll_hour">Hour</string>
     <string name="time_scroll_minute">Minute</string>
     <string name="time_scroll_period">AM or PM</string>
+    <string name="time_input_keyboard">Switch to typing</string>
+    <string name="time_input_wheels">Switch to wheels</string>
+    <string name="validation_time_required">Enter a valid time</string>
 
     <string name="widget_medium_description">Dose summary</string>
     <string name="widget_large_description">Dose list</string>

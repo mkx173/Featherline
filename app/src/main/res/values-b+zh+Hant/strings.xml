@@ -1151,6 +1151,9 @@
     <string name="time_scroll_hour">小時</string>
     <string name="time_scroll_minute">分鐘</string>
     <string name="time_scroll_period">上午或下午</string>
+    <string name="time_input_keyboard">切換到鍵盤輸入</string>
+    <string name="time_input_wheels">切換到滾輪</string>
+    <string name="validation_time_required">請輸入有效的時間</string>
     <string name="widget_medium_description">用藥概覽</string>
     <string name="widget_large_description">用藥清單</string>
     <string name="widget_anchor_description">時間線</string>

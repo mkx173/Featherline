@@ -1,5 +1,44 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.launch
+import java.util.Locale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -203,10 +242,37 @@ fun TimePickerModal(
     )
     val minuteState = rememberScrollFieldState(itemCount = 60, initialOption = initialTime.minute, wraps = true)
     var isPm by rememberSaveable { mutableStateOf(initialTime.hour >= 12) }
+    // Typing: the wheels' time as two-digit fields, the keyboard open over them.
+    var isTyping by rememberSaveable { mutableStateOf(false) }
+    var typedHour by rememberSaveable { mutableStateOf("") }
+    var typedMinute by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     // targetOption, so OK during a fling takes where the wheel is going to stop.
-    val pickedTime = {
+    val wheelTime = {
         val hour = hourState.targetOption + if (is24Hour) 0 else if (isPm) 12 else 0
         LocalTime.of(hour, minuteState.targetOption)
+    }
+    // A typed time past the clock's (29:75) is refused, with its error under the fields: neither
+    // OK nor the wheels round it to one it isn't.
+    val typedInvalid = isTyping && !isValidTypedTime(typedHour, typedMinute, is24Hour)
+    val typedTime = { typedClockTime(typedHour, typedMinute, is24Hour, isPm) }
+    val pickedTime = { if (isTyping) typedTime() else wheelTime() }
+    val toggleTyping = toggle@{
+        if (typedInvalid) return@toggle
+        if (isTyping) {
+            // Back to the wheels, on the time typed.
+            val time = typedTime()
+            scope.launch {
+                hourState.scrollToOption(if (is24Hour) time.hour else time.hour % 12)
+                minuteState.scrollToOption(time.minute)
+            }
+            isTyping = false
+        } else {
+            val time = wheelTime()
+            typedHour = "%02d".format(Locale.ROOT, if (is24Hour) time.hour else (time.hour % 12).takeIf { it != 0 } ?: 12)
+            typedMinute = "%02d".format(Locale.ROOT, time.minute)
+            isTyping = true
+        }
     }
 
     HazeAlertDialog(
@@ -219,12 +285,19 @@ fun TimePickerModal(
                 is24Hour = is24Hour,
                 isPm = isPm,
                 onIsPmChange = { isPm = it },
+                isTyping = isTyping,
+                typedError = if (typedInvalid) stringResource(R.string.validation_time_required) else null,
+                typedHour = typedHour,
+                typedMinute = typedMinute,
+                onTypedHourChange = { typedHour = it },
+                onTypedMinuteChange = { typedMinute = it },
+                onToggleTyping = toggleTyping,
                 modifier = Modifier.testTag("time_picker"),
             )
         },
         confirmButton = {
             val confirmTime = {
-                if (onTimeSelected(pickedTime())) {
+                if (!typedInvalid && onTimeSelected(pickedTime())) {
                     onDismiss()
                 }
             }
@@ -260,7 +333,12 @@ fun TimePickerModal(
     )
 }
 
-/** Hour : minute, and in 12-hour time an AM/PM toggle to their right, as Material 3 lays it out. */
+/**
+ * Hour : minute wheels and, to their right, a column: in 12-hour time AM above PM, then a button
+ * that turns the wheels into fields to type into and back. Typing keeps each wheel where and as
+ * tall as it is: the rows around its value fade out and the value takes the cursor. With large
+ * text the column widens and the wheels narrow to leave it room.
+ */
 @Composable
 private fun TimeScroll(
     hourState: ScrollFieldState,
@@ -268,6 +346,13 @@ private fun TimeScroll(
     is24Hour: Boolean,
     isPm: Boolean,
     onIsPmChange: (Boolean) -> Unit,
+    isTyping: Boolean,
+    typedError: String?,
+    typedHour: String,
+    typedMinute: String,
+    onTypedHourChange: (String) -> Unit,
+    onTypedMinuteChange: (String) -> Unit,
+    onToggleTyping: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -283,65 +368,312 @@ private fun TimeScroll(
         }
     }
     val minuteLabel = { option: Int -> "%02d".format(locale, option) }
-    // M3 TimeScroll's tokens: 100 × 120 dp fields, a 16 dp colon slot, a 56 dp toggle 8 dp away.
-    val fieldSize = Modifier.size(
-        width = ScrollFieldDefaults.ContainerMinWidth2Digits,
-        height = ScrollFieldDefaults.ContainerMinHeight,
+    // M3 TimeScroll's tokens: fields 100 dp wide at most and 120 dp tall, a 16 dp colon slot.
+    val fieldHeight = ScrollFieldDefaults.ContainerMinHeight
+    val periodLabels = remember(locale) { DateFormatSymbols.getInstance(locale).amPmStrings.toList() }
+    val periodStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // The side column: the AM/PM labels' width, at least 56 dp, so they never wrap; the keyboard
+    // button alone in 24-hour time.
+    val sideWidth = if (is24Hour) {
+        48.dp
+    } else {
+        val label = periodLabels.maxOf { measurer.measure(it, periodStyle, softWrap = false).size.width }
+        maxOf(56.dp, with(density) { label.toDp() } + 24.dp)
+    }
+    val othersAlpha = animateFloatAsState(
+        targetValue = if (isTyping) 0f else 1f,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "timeOthersAlpha",
     )
+    // Fresh from the wheels each time typing starts.
+    val typing = if (isTyping) {
+        rememberTimeTyping(typedHour, typedMinute, is24Hour, onTypedHourChange, onTypedMinuteChange)
+    } else {
+        null
+    }
 
     // Digits read left to right in every locale.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
-            modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ScrollField(
-                state = hourState,
-                contentDescription = stringResource(R.string.time_scroll_hour),
-                optionDescription = hourLabel,
-                modifier = fieldSize,
-            ) { option ->
-                Text(text = hourLabel(option), style = digitStyle)
-            }
-            Box(modifier = Modifier.width(16.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    text = ":",
-                    style = digitStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.wrapContentWidth(unbounded = true),
-                )
-            }
-            ScrollField(
-                state = minuteState,
-                contentDescription = stringResource(R.string.time_scroll_minute),
-                optionDescription = minuteLabel,
-                modifier = fieldSize,
-            ) { option ->
-                Text(text = minuteLabel(option), style = digitStyle)
-            }
-            if (!is24Hour) {
-                PeriodToggle(
-                    isPm = isPm,
-                    onIsPmChange = onIsPmChange,
-                    modifier = Modifier
-                        .padding(start = 8.dp)
-                        .size(width = 56.dp, height = ScrollFieldDefaults.ContainerMinHeight),
-                )
+        BoxWithConstraints(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val wheelWidth = minOf(
+                ScrollFieldDefaults.ContainerMinWidth2Digits,
+                (maxWidth - 16.dp - 8.dp - sideWidth) / 2,
+            ).coerceAtLeast(48.dp)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TypableWheel(
+                        state = hourState,
+                        label = hourLabel,
+                        description = stringResource(R.string.time_scroll_hour),
+                        width = wheelWidth,
+                        height = fieldHeight,
+                        digitStyle = digitStyle,
+                        othersAlpha = { othersAlpha.value },
+                        field = typing?.hour,
+                    )
+                    TimeColon(digitStyle)
+                    TypableWheel(
+                        state = minuteState,
+                        label = minuteLabel,
+                        description = stringResource(R.string.time_scroll_minute),
+                        width = wheelWidth,
+                        height = fieldHeight,
+                        digitStyle = digitStyle,
+                        othersAlpha = { othersAlpha.value },
+                        field = typing?.minute,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .size(width = sideWidth, height = fieldHeight),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (is24Hour) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        } else {
+                            PeriodToggle(
+                                isPm = isPm,
+                                onIsPmChange = onIsPmChange,
+                                labels = periodLabels,
+                                labelStyle = periodStyle,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                            )
+                        }
+                        IconButton(onClick = onToggleTyping, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                painter = painterResource(
+                                    if (isTyping) R.drawable.ic_schedule_filled else R.drawable.ic_keyboard
+                                ),
+                                contentDescription = stringResource(
+                                    if (isTyping) R.string.time_input_wheels else R.string.time_input_keyboard
+                                ),
+                            )
+                        }
+                    }
+                }
+                // Typed wrong: said under the fields, as a field's error is.
+                if (typedError != null) {
+                    Text(
+                        text = typedError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
             }
         }
     }
 }
 
-/** M3's vertical AM/PM toggle from its time scroll: AM above PM, the chosen one squared off. */
+@Composable
+private fun TimeColon(digitStyle: TextStyle) {
+    Box(modifier = Modifier.width(16.dp), contentAlignment = Alignment.Center) {
+        Text(
+            text = ":",
+            style = digitStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.wrapContentWidth(unbounded = true),
+        )
+    }
+}
+
+/**
+ * A wheel that can be typed into: given a [field], it holds still, the rows around its value
+ * fade by [othersAlpha], and the field takes the value's place.
+ */
+@Composable
+private fun TypableWheel(
+    state: ScrollFieldState,
+    label: (Int) -> String,
+    description: String,
+    width: Dp,
+    height: Dp,
+    digitStyle: TextStyle,
+    othersAlpha: () -> Float,
+    field: TypingField?,
+) {
+    Box(modifier = Modifier.size(width = width, height = height), contentAlignment = Alignment.Center) {
+        ScrollField(
+            state = state,
+            contentDescription = description,
+            optionDescription = label,
+            modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = field == null,
+            othersAlpha = othersAlpha,
+            selectedAlpha = { if (field == null) 1f else 0f },
+        ) { option ->
+            Text(text = label(option), style = digitStyle)
+        }
+        if (field != null) {
+            BasicTextField(
+                state = field.state,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(field.focus)
+                    .semantics { contentDescription = description },
+                inputTransformation = field.input,
+                textStyle = digitStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            )
+        }
+    }
+}
+
+private class TypingField(val state: TextFieldState, val input: InputTransformation, val focus: FocusRequester)
+
+private class TimeTypingFields(val hour: TypingField, val minute: TypingField)
+
+/**
+ * The time as two two-digit fields. The cursor starts before the hour with the keyboard open; a
+ * digit replaces the one after the cursor ([overtypeTimeDigits]), the hour's last carries on to
+ * the minute, and backspace steps back without deleting.
+ */
+@Composable
+private fun rememberTimeTyping(
+    hour: String,
+    minute: String,
+    is24Hour: Boolean,
+    onHourChange: (String) -> Unit,
+    onMinuteChange: (String) -> Unit,
+): TimeTypingFields {
+    // TextFieldState with an input transformation, so the keyboard stays in step with the
+    // overtyping: rewriting each edit in onValueChange left Gboard's own copy behind, and a digit
+    // of the old hour came through into the minute.
+    val hourField = remember { TextFieldState(hour, TextRange(0)) }
+    val minuteField = remember { TextFieldState(minute, TextRange(0)) }
+    val hourFocus = remember { FocusRequester() }
+    val minuteFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Set by the hour as it fills, with the digits it couldn't hold; and by a backspace at the
+    // minute's start.
+    var toMinute by remember { mutableStateOf<String?>(null) }
+    var toHour by remember { mutableStateOf(false) }
+    val hourInput = remember(is24Hour) {
+        overtypeInput(firstDigitMax = if (is24Hour) 2 else 1, onFull = { carry -> toMinute = carry })
+    }
+    val minuteInput = remember { overtypeInput(firstDigitMax = 5, onBackAtStart = { toHour = true }) }
+    LaunchedEffect(Unit) {
+        hourFocus.requestFocus()
+        keyboard?.show()
+    }
+    LaunchedEffect(toMinute) {
+        val carry = toMinute ?: return@LaunchedEffect
+        toMinute = null
+        minuteField.edit {
+            val start = TextFieldValue(toString(), TextRange(0))
+            val (value, _) = overtypeTimeDigits(start, TextFieldValue(carry + toString(), TextRange(carry.length)), 5)
+            if (carry.isNotEmpty()) replace(0, length, value.text)
+            selection = if (carry.isNotEmpty()) value.selection else TextRange(0)
+        }
+        minuteFocus.requestFocus()
+    }
+    LaunchedEffect(toHour) {
+        if (!toHour) return@LaunchedEffect
+        toHour = false
+        hourField.edit { selection = TextRange(1) }
+        hourFocus.requestFocus()
+    }
+    val currentOnHourChange by rememberUpdatedState(onHourChange)
+    val currentOnMinuteChange by rememberUpdatedState(onMinuteChange)
+    LaunchedEffect(hourField) { snapshotFlow { hourField.text.toString() }.collect { currentOnHourChange(it) } }
+    LaunchedEffect(minuteField) { snapshotFlow { minuteField.text.toString() }.collect { currentOnMinuteChange(it) } }
+    return remember(hourInput) {
+        TimeTypingFields(
+            hour = TypingField(hourField, hourInput, hourFocus),
+            minute = TypingField(minuteField, minuteInput, minuteFocus),
+        )
+    }
+}
+
+/**
+ * Edits as overtyping ([overtypeTimeDigits]); a field filled by typing calls [onFull] with the
+ * digits it couldn't hold, and a backspace at the start calls [onBackAtStart] and changes nothing.
+ */
+private fun overtypeInput(
+    firstDigitMax: Int,
+    onFull: (carry: String) -> Unit = {},
+    onBackAtStart: () -> Unit = {},
+) = InputTransformation {
+    val old = TextFieldValue(originalText.toString(), originalSelection)
+    val new = TextFieldValue(toString(), selection)
+    if (new.text.length < old.text.length && old.selection.min == 0) {
+        revertAllChanges()
+        onBackAtStart()
+        return@InputTransformation
+    }
+    val (value, carry) = overtypeTimeDigits(old, new, firstDigitMax)
+    if (value.text != toString()) replace(0, length, value.text)
+    selection = value.selection
+    if (new.text.length > old.text.length && value.selection.start == 2) onFull(carry)
+}
+
+/**
+ * One two-digit field's edit as overtyping: typed digits replace the characters after the cursor
+ * and move it on; what doesn't fit comes back as the carry, for the next field. A first digit
+ * above [firstDigitMax] can't start a valid value, so it becomes 0 and that digit (7 → 07).
+ * Deleting only steps the cursor back; anything else only moves it.
+ */
+internal fun overtypeTimeDigits(
+    old: TextFieldValue,
+    new: TextFieldValue,
+    firstDigitMax: Int,
+): Pair<TextFieldValue, String> {
+    val added = new.text.length - old.text.length
+    if (added < 0) {
+        return old.copy(selection = TextRange((old.selection.min - 1).coerceAtLeast(0))) to ""
+    }
+    if (added == 0) {
+        return old.copy(selection = TextRange(new.selection.min.coerceIn(0, old.text.length))) to ""
+    }
+    val start = old.selection.min.coerceIn(0, old.text.length)
+    val typed = new.text.substring(start, start + added).filter(Char::isDigit)
+    val chars = old.text.padEnd(2, '0').toCharArray()
+    var cursor = start
+    var used = 0
+    for (digit in typed) {
+        if (cursor >= 2) break
+        if (cursor == 0 && digit.digitToInt() > firstDigitMax) {
+            chars[0] = '0'
+            chars[1] = digit
+            cursor = 2
+        } else {
+            chars[cursor] = digit
+            cursor++
+        }
+        used++
+    }
+    return TextFieldValue(String(chars), TextRange(cursor)) to typed.drop(used)
+}
+
+/** Whether the typed fields are a time on the clock: 0–23 or 1–12 hours, 0–59 minutes. */
+internal fun isValidTypedTime(hour: String, minute: String, is24Hour: Boolean): Boolean {
+    val hours = hour.toIntOrNull() ?: return false
+    val minutes = minute.toIntOrNull() ?: return false
+    return minutes in 0..59 && hours in (if (is24Hour) 0..23 else 1..12)
+}
+
+/** Valid typed fields ([isValidTypedTime]) as a time; in 12-hour time 12 is the hour before 1. */
+internal fun typedClockTime(hour: String, minute: String, is24Hour: Boolean, isPm: Boolean): LocalTime {
+    val hours = hour.toInt()
+    return LocalTime.of(if (is24Hour) hours else hours % 12 + if (isPm) 12 else 0, minute.toInt())
+}
+
+/** M3's AM/PM toggle from its time scroll: AM above PM, the chosen one squared off. Labels never wrap. */
 @Composable
 private fun PeriodToggle(
     isPm: Boolean,
     onIsPmChange: (Boolean) -> Unit,
+    labels: List<String>,
+    labelStyle: TextStyle,
     modifier: Modifier = Modifier,
 ) {
-    val locale = LocalConfiguration.current.locales[0]
-    val labels = remember(locale) { DateFormatSymbols.getInstance(locale).amPmStrings.toList() }
     val groupDescription = stringResource(R.string.time_scroll_period)
     // Unchecked matches the wheels beside it, a step above the dialog's surfaceContainerHigh.
     val colors = ToggleButtonDefaults.colors(
@@ -359,7 +691,7 @@ private fun PeriodToggle(
         modifier = modifier
             .semantics { contentDescription = groupDescription }
             .selectableGroup(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         listOf(false, true).forEach { pm ->
             val checked = isPm == pm
@@ -372,13 +704,13 @@ private fun PeriodToggle(
                     .semantics { selected = checked },
                 shapes = shapes,
                 colors = colors,
-                contentPadding = PaddingValues(0.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
             ) {
                 Text(
                     text = labels[if (pm) 1 else 0],
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = if (checked) FontWeight.Bold else null,
-                    ),
+                    style = labelStyle.copy(fontWeight = if (checked) FontWeight.Bold else FontWeight.Normal),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

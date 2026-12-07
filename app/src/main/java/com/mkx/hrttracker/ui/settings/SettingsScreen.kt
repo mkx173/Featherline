@@ -947,7 +947,6 @@ internal fun SettingsScreenContent(
                                 ) {
                                     ReminderRepeatsWheels(
                                         repeats = settingsState.reminderRepeats,
-                                        countWhenOff = lastRepeatCount,
                                         onRepeatsChange = onReminderRepeatsChange,
                                         modifier = Modifier.padding(bottom = 16.dp),
                                     )

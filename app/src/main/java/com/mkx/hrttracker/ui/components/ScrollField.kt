@@ -240,6 +240,11 @@ fun ScrollField(
     // One step above what the field sits on (a dialog, a segmented row), as HrtTextField, rather
     // than M3's surfaceContainerLowest.
     containerColor: Color = MaterialTheme.colorScheme.toneAbove(LocalContainerTone.current),
+    // Drags and taps on items, off without the disabled look: for a wheel being typed into.
+    userScrollEnabled: Boolean = true,
+    // The items around the centre, and the centred one, faded by these (read while drawing).
+    othersAlpha: () -> Float = { 1f },
+    selectedAlpha: () -> Float = { 1f },
     item: @Composable (option: Int) -> Unit,
 ) {
     val pagerState = state.pagerState
@@ -300,8 +305,16 @@ fun ScrollField(
                 )
                 if (enabled) {
                     setProgress { value ->
-                        val page = value.roundToInt().coerceIn(0, lastPage)
-                        if (page == pagerState.targetPage) return@setProgress false
+                        val current = pagerState.targetPage
+                        // With no options between the ends (two options), Android's scroll steps
+                        // by a twentieth of the range, which rounds back to where it was: a step
+                        // that falls short of a page still moves one, its way.
+                        var page = value.roundToInt()
+                        if (page == current && value != current.toFloat()) {
+                            page = current + if (value > current) 1 else -1
+                        }
+                        page = page.coerceIn(0, lastPage)
+                        if (page == current) return@setProgress false
                         scope.launch { state.animateToPage(page, spring) }
                         true
                     }
@@ -333,7 +346,7 @@ fun ScrollField(
             ),
             // The rubber band above stands in for it, and keeps the page behind still.
             overscrollEffect = null,
-            userScrollEnabled = enabled,
+            userScrollEnabled = enabled && userScrollEnabled,
             horizontalAlignment = Alignment.CenterHorizontally,
             snapPosition = SnapPosition.Center,
         ) { page ->
@@ -341,7 +354,7 @@ fun ScrollField(
                 modifier = Modifier
                     .fillMaxSize()
                     .focusProperties { canFocus = false }
-                    .clickable(interactionSource = null, indication = null, enabled = enabled) {
+                    .clickable(interactionSource = null, indication = null, enabled = enabled && userScrollEnabled) {
                         scope.launch { state.animateToPage(page, spring) }
                     }
                     // Read in the layer, so a scroll redraws the items without recomposing them.
@@ -352,6 +365,7 @@ fun ScrollField(
                         val scale = lerp(1f, neighborScale, distance.coerceAtMost(1f))
                         scaleX = scale
                         scaleY = scale
+                        alpha = if (page == pagerState.currentPage) selectedAlpha() else othersAlpha()
                     }
                     // Last, so text taller than the slot stays centered instead of clipped.
                     .wrapContentHeight(unbounded = true),

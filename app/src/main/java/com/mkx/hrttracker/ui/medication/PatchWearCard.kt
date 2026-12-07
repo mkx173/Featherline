@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.medication
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -108,9 +109,8 @@ internal fun patchWearDurationText(hours: Double): String {
 }
 
 /**
- * Day and hour wheels, 0–10 days and 0–23 hours, as the reminder repeats row: nothing to confirm,
- * once both rest after a turn the draft takes them, which turns removal on if it was off. While
- * off they show the time the switch brings back.
+ * Day and hour wheels, 0–10 days and 0–23 hours, as the reminder repeats row: shown while removal
+ * is on, nothing to confirm, once both rest after a turn the draft takes them.
  */
 @Composable
 internal fun PatchWearWheels(
@@ -123,14 +123,20 @@ internal fun PatchWearWheels(
     val (seedDays, seedHours) = patchWearPickerDaysAndHours(draft.pickedHours)
     val daysState = rememberScrollFieldState(itemCount = maxDays + 1, initialOption = seedDays)
     val hoursState = rememberScrollFieldState(itemCount = 24, initialOption = seedHours)
+    // At ten days the hours have nothing left to add: the wheel holds only 0. The hour picked
+    // before stays in hoursState and comes back when the days go below ten.
+    val zeroHourState = rememberScrollFieldState(itemCount = 1)
+    val atMax = daysState.selectedOption == maxDays
     val shownHours = { shown: PatchWearDraft ->
         patchWearPickerDaysAndHours(shown.pickedHours).let { (days, hours) -> days * 24 + hours }
     }
 
-    // Until the wheels change the draft, they follow it; after that they're the user's.
+    // Until the wheels change the draft, they follow it; after that they're the user's. Off,
+    // there is nothing to show.
     var hasChanged by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(draft.pickedHours) {
-        if (hasChanged || daysState.isScrollInProgress || hoursState.isScrollInProgress) return@LaunchedEffect
+        if (hasChanged || !draft.isOn) return@LaunchedEffect
+        if (daysState.isScrollInProgress || hoursState.isScrollInProgress) return@LaunchedEffect
         val (days, hours) = patchWearPickerDaysAndHours(draft.pickedHours)
         daysState.scrollToOption(days)
         hoursState.scrollToOption(hours)
@@ -143,20 +149,21 @@ internal fun PatchWearWheels(
             if (daysState.isScrollInProgress || hoursState.isScrollInProgress) {
                 null
             } else {
-                daysState.selectedOption to hoursState.selectedOption
+                val days = daysState.selectedOption
+                days to if (days == maxDays) 0 else hoursState.selectedOption
             }
         }
             .filterNotNull()
             .distinctUntilChanged()
             .collect { (days, hours) ->
-                // 0 is no wear time, the switch's Off, and ten days is the most: a pair past
-                // either turns to the nearest that isn't, and that's what's taken.
-                val total = (days * 24 + hours).coerceIn(1, PATCH_WEAR_MAX_HOURS)
-                if (total / 24 != days || total % 24 != hours) {
-                    daysState.animateScrollToOption(total / 24)
-                    hoursState.animateScrollToOption(total % 24)
+                // Switched off while a wheel was still turning: the switch has the last word.
+                if (!currentDraft.isOn) return@collect
+                // 0 is no wear time, the switch's Off: the hours turn back to 1, and that's taken.
+                if (days == 0 && hours == 0) {
+                    hoursState.animateScrollToOption(1)
                     return@collect
                 }
+                val total = days * 24 + hours
                 // Saving blocks the change, as it does the switch; the wheels show the turn.
                 if (total != shownHours(currentDraft) && !currentIsSaving) {
                     hasChanged = true
@@ -175,11 +182,18 @@ internal fun PatchWearWheels(
             label = stringResource(R.string.patch_wear_picker_days),
             modifier = Modifier.weight(1f),
         )
-        LabeledScrollField(
-            state = hoursState,
-            labels = (0..23).map(Int::toString),
-            label = stringResource(R.string.patch_wear_picker_hours),
+        // Fades to the lone 0 as the days reach ten, and back to the hours as they leave it.
+        Crossfade(
+            targetState = atMax,
             modifier = Modifier.weight(1f),
-        )
+            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+            label = "patchWearHoursAtMax",
+        ) { max ->
+            LabeledScrollField(
+                state = if (max) zeroHourState else hoursState,
+                labels = if (max) listOf("0") else (0..23).map(Int::toString),
+                label = stringResource(R.string.patch_wear_picker_hours),
+            )
+        }
     }
 }

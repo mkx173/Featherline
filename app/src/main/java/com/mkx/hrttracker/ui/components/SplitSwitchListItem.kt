@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.indication
 import androidx.compose.ui.graphics.graphicsLayer
@@ -137,6 +138,8 @@ fun SplitSwitchListItem(
                     // Off, the row is the switch for TalkBack; this side only takes the tap, so
                     // it presses the switch alone and the row doesn't ripple.
                     .then(if (checked) Modifier.semantics { contentDescription = title } else Modifier.clearAndSetSemantics {})
+                    // Off, the row owns keyboard focus too: this side is no second stop.
+                    .focusProperties { canFocus = checked }
                     .toggleable(
                         value = checked,
                         interactionSource = switchInteractions,

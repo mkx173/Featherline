@@ -55,7 +55,7 @@ class ReminderRepeatsPickerTest {
     fun aTurnedWheel_savesOnceItRests() {
         val saved = mutableListOf<ReminderRepeats>()
         composeRule.setContent {
-            ReminderRepeatsWheels(countWhenOff = 3, repeats = ReminderRepeats(count = 3, intervalMinutes = 15), onRepeatsChange = { saved += it })
+            ReminderRepeatsWheels(repeats = ReminderRepeats(count = 3, intervalMinutes = 15), onRepeatsChange = { saved += it })
         }
         composeRule.waitForIdle()
 
@@ -72,7 +72,7 @@ class ReminderRepeatsPickerTest {
         var repeats by mutableStateOf(ReminderRepeats(count = 3, intervalMinutes = 15))
         val saved = mutableListOf<ReminderRepeats>()
         composeRule.setContent {
-            ReminderRepeatsWheels(countWhenOff = 3, repeats = repeats, onRepeatsChange = { saved += it })
+            ReminderRepeatsWheels(repeats = repeats, onRepeatsChange = { saved += it })
         }
         composeRule.waitForIdle()
 
@@ -82,22 +82,29 @@ class ReminderRepeatsPickerTest {
         assertEquals(emptyList<ReminderRepeats>(), saved)
     }
 
-    // While off, the count wheel shows the count the switch would bring back, opening writes
-    // nothing, and a turn turns repeats on with what the wheels show.
+    // Repeats switched off while the count wheel is still turning: the wheel's settling saves
+    // nothing, and the switch's Off stands.
     @Test
-    fun whileOff_aTurnTurnsRepeatsOn() {
+    fun aWheelSettlingAfterRepeatsTurnedOff_savesNothing() {
+        var repeats by mutableStateOf(ReminderRepeats(count = 3, intervalMinutes = 15))
         val saved = mutableListOf<ReminderRepeats>()
         composeRule.setContent {
-            ReminderRepeatsWheels(countWhenOff = 2, repeats = ReminderRepeats(count = 0, intervalMinutes = 15), onRepeatsChange = { saved += it })
+            ReminderRepeatsWheels(repeats = repeats, onRepeatsChange = { saved += it })
         }
         composeRule.waitForIdle()
-        assertEquals("2", countWheel.state())
-        assertEquals(emptyList<ReminderRepeats>(), saved)
-
-        intervalWheel.tapRowBelow()
+        val row = rowPx()
+        countWheel.performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, -row * 1.3f / 10)) }
+        }
         composeRule.waitForIdle()
 
-        assertEquals(listOf(ReminderRepeats(count = 2, intervalMinutes = 20)), saved)
+        repeats = ReminderRepeats(count = 0, intervalMinutes = 15)
+        composeRule.waitForIdle()
+        countWheel.performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        assertEquals(emptyList<ReminderRepeats>(), saved)
     }
 
     // A drag of 1.3 rows and a release turns the wheel one row, from 3 to 4.
@@ -105,7 +112,7 @@ class ReminderRepeatsPickerTest {
     fun aDragPastARow_turnsTheWheel() {
         val saved = mutableListOf<ReminderRepeats>()
         composeRule.setContent {
-            ReminderRepeatsWheels(countWhenOff = 3, repeats = ReminderRepeats(count = 3, intervalMinutes = 15), onRepeatsChange = { saved += it })
+            ReminderRepeatsWheels(repeats = ReminderRepeats(count = 3, intervalMinutes = 15), onRepeatsChange = { saved += it })
         }
         composeRule.waitForIdle()
         val row = rowPx()
@@ -132,7 +139,6 @@ class ReminderRepeatsPickerTest {
             LaunchedEffect(Unit) { loaded = true }
             if (!loaded) defaultsComposed++
             ReminderRepeatsWheels(
-                countWhenOff = 3,
                 repeats = if (loaded) stored else ReminderRepeats(),
                 onRepeatsChange = { saved += it },
             )
@@ -159,8 +165,7 @@ class ReminderRepeatsPickerTest {
         composeRule.setContent {
             Column(Modifier.height(300.dp).verticalScroll(page)) {
                 ReminderRepeatsWheels(
-                    countWhenOff = 3,
-                    repeats = ReminderRepeats(count = 4, intervalMinutes = 15),
+                        repeats = ReminderRepeats(count = 4, intervalMinutes = 15),
                     onRepeatsChange = {},
                 )
                 Spacer(Modifier.height(1000.dp))
@@ -192,7 +197,7 @@ class ReminderRepeatsPickerTest {
         val saved = mutableListOf<ReminderRepeats>()
         composeRule.setContent {
             Box(Modifier.nestedScroll(above)) {
-                ReminderRepeatsWheels(countWhenOff = 3, repeats = ReminderRepeats(count = 3, intervalMinutes = 15), onRepeatsChange = { saved += it })
+                ReminderRepeatsWheels(repeats = ReminderRepeats(count = 3, intervalMinutes = 15), onRepeatsChange = { saved += it })
             }
         }
         composeRule.waitForIdle()
