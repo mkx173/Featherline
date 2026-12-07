@@ -26,4 +26,17 @@ class ImeHoldTest {
         assertEquals(400, hold.bottom(live = 400, focused = false))
         assertEquals(900, hold.bottom(live = 900, focused = true))
     }
+
+    // Back in focus, a field of this window tapped while the dialog's keyboard is still going
+    // down: the keyboard turning to rise again is followed.
+    @Test
+    fun aKeyboardRisingAgainOnceBack_isFollowed() {
+        val hold = ImeHold()
+        assertEquals(0, hold.bottom(live = 0, focused = true))
+        assertEquals(0, hold.bottom(live = 900, focused = false))
+        assertEquals(0, hold.bottom(live = 600, focused = true))
+        assertEquals(0, hold.bottom(live = 400, focused = true))
+        assertEquals(500, hold.bottom(live = 500, focused = true))
+        assertEquals(900, hold.bottom(live = 900, focused = true))
+    }
 }

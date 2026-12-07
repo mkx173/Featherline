@@ -1,5 +1,9 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
@@ -14,23 +18,14 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -470,7 +465,10 @@ private fun TimeScroll(
                         text = typedError,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 8.dp),
+                        // Said by TalkBack when it appears, as OK and the clock button refuse.
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }
@@ -515,7 +513,7 @@ private fun TypableWheel(
             contentDescription = description,
             optionDescription = label,
             modifier = Modifier.fillMaxSize(),
-            userScrollEnabled = field == null,
+            interactive = field == null,
             othersAlpha = othersAlpha,
             selectedAlpha = { if (field == null) 1f else 0f },
         ) { option ->
@@ -547,12 +545,18 @@ private fun TypableWheel(
                 textStyle = digitStyle.copy(color = Color.Transparent),
                 decorator = { innerTextField ->
                     Box(contentAlignment = Alignment.Center) {
-                        Text(text = shown, style = digitStyle, modifier = Modifier.fillMaxWidth())
+                        // The field itself is what TalkBack reads.
+                        Text(text = shown, style = digitStyle, modifier = Modifier.fillMaxWidth().clearAndSetSemantics {})
                         innerTextField()
                     }
                 },
                 lineLimits = TextFieldLineLimits.SingleLine,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                // Number, not NumberPassword: that makes it a password field for autofill.
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = if (field.next != null) ImeAction.Next else ImeAction.Done,
+                ),
+                onKeyboardAction = field.next?.let { next -> KeyboardActionHandler { next.requestFocus() } },
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             )
         }
@@ -565,6 +569,8 @@ private class TypingField(
     val input: InputTransformation,
     val focus: FocusRequester,
     val typed: MutableIntState,
+    // The field the keyboard's Next goes to; none for the last, whose action is Done.
+    val next: FocusRequester? = null,
 )
 
 private class TimeTypingFields(val hour: TypingField, val minute: TypingField)
@@ -638,7 +644,7 @@ private fun rememberTimeTyping(
     LaunchedEffect(minuteField) { snapshotFlow { minuteField.text.toString() }.collect { currentOnMinuteChange(it) } }
     return remember(hourInput) {
         TimeTypingFields(
-            hour = TypingField(hourField, hourInput, hourFocus, hourTyped),
+            hour = TypingField(hourField, hourInput, hourFocus, hourTyped, next = minuteFocus),
             minute = TypingField(minuteField, minuteInput, minuteFocus, minuteTyped),
         )
     }

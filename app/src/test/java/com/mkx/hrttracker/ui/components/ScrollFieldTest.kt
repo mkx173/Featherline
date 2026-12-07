@@ -6,6 +6,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -47,6 +50,23 @@ class ScrollFieldTest {
         assertTrue(platformAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))
         composeRule.waitForIdle()
         assertEquals("Feb", state())
+    }
+
+    // Being typed into, the wheel is shown only: TalkBack skips it and can't move it.
+    @Test
+    fun aWheelNotInteractive_isHiddenFromAccessibility() {
+        composeRule.setContent {
+            ScrollField(
+                state = rememberScrollFieldState(itemCount = 2),
+                contentDescription = "Month",
+                optionDescription = { "$it" },
+                interactive = false,
+            ) { option -> Text("$option") }
+        }
+        composeRule.onNodeWithContentDescription("Month")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetProgress))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
     }
 
     private fun state(): String? = composeRule.onNodeWithContentDescription("Month")

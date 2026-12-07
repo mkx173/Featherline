@@ -20,6 +20,7 @@
 // switching text styles.
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
@@ -240,8 +241,9 @@ fun ScrollField(
     // One step above what the field sits on (a dialog, a segmented row), as HrtTextField, rather
     // than M3's surfaceContainerLowest.
     containerColor: Color = MaterialTheme.colorScheme.toneAbove(LocalContainerTone.current),
-    // Drags and taps on items, off without the disabled look: for a wheel being typed into.
-    userScrollEnabled: Boolean = true,
+    // False: shown only, without the disabled look, for a wheel being typed into: no drags, taps,
+    // keys or focus, and hidden from TalkBack, as the field over it takes its place.
+    interactive: Boolean = true,
     // The items around the centre, and the centred one, faded by these (read while drawing).
     othersAlpha: () -> Float = { 1f },
     selectedAlpha: () -> Float = { 1f },
@@ -281,7 +283,7 @@ fun ScrollField(
             .background(containerColor, shape)
             .indication(interactionSource, ripple())
             .onKeyEvent { event ->
-                if (!enabled || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (!enabled || !interactive || event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val step = when (event.key) {
                     Key.DirectionDown -> 1
                     Key.DirectionUp -> -1
@@ -291,10 +293,11 @@ fun ScrollField(
                 scope.launch { state.animateToPage(next, spring) }
                 true
             }
-            .focusable(enabled = enabled, interactionSource = interactionSource)
+            .focusable(enabled = enabled && interactive, interactionSource = interactionSource)
             // Its own stop for TalkBack, even in a card that merges what it holds.
             .semantics(mergeDescendants = true) {}
             .clearAndSetSemantics {
+                if (!interactive) hideFromAccessibility()
                 contentDescription?.let { this.contentDescription = it }
                 stateDescription = optionDescription(state.targetOption)
                 if (!enabled) disabled()
@@ -303,7 +306,7 @@ fun ScrollField(
                     range = 0f..lastPage.toFloat(),
                     steps = (lastPage - 1).coerceAtLeast(0),
                 )
-                if (enabled) {
+                if (enabled && interactive) {
                     setProgress { value ->
                         val current = pagerState.targetPage
                         // With no options between the ends (two options), Android's scroll steps
@@ -346,7 +349,7 @@ fun ScrollField(
             ),
             // The rubber band above stands in for it, and keeps the page behind still.
             overscrollEffect = null,
-            userScrollEnabled = enabled && userScrollEnabled,
+            userScrollEnabled = enabled && interactive,
             horizontalAlignment = Alignment.CenterHorizontally,
             snapPosition = SnapPosition.Center,
         ) { page ->
@@ -354,7 +357,7 @@ fun ScrollField(
                 modifier = Modifier
                     .fillMaxSize()
                     .focusProperties { canFocus = false }
-                    .clickable(interactionSource = null, indication = null, enabled = enabled && userScrollEnabled) {
+                    .clickable(interactionSource = null, indication = null, enabled = enabled && interactive) {
                         scope.launch { state.animateToPage(page, spring) }
                     }
                     // Read in the layer, so a scroll redraws the items without recomposing them.

@@ -97,9 +97,14 @@ internal fun ownImeBottom(): Int {
 internal class ImeHold {
     private var held = 0
     private var following = true
+    private var last = 0
 
     fun bottom(live: Int, focused: Boolean): Int {
-        if (!focused) following = false else if (!following && live <= held) following = true
+        // Back in focus, a keyboard rising is this window's own: one of its fields was tapped
+        // while the dialog's was still going down.
+        val rising = live > last
+        last = live
+        if (!focused) following = false else if (!following && (live <= held || rising)) following = true
         if (following) held = live
         return if (following) live else minOf(live, held)
     }
