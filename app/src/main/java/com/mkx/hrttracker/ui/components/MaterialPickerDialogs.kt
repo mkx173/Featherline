@@ -1,9 +1,13 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.semantics.error
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
@@ -288,7 +292,8 @@ fun TimePickerModal(
                 isPm = isPm,
                 onIsPmChange = { isPm = it },
                 isTyping = isTyping,
-                typedError = if (typedInvalid) stringResource(R.string.validation_time_required) else null,
+                hourInvalid = isTyping && !isValidTypedHour(typedHour, is24Hour),
+                minuteInvalid = isTyping && !isValidTypedMinute(typedMinute),
                 typedHour = typedHour,
                 typedMinute = typedMinute,
                 onTypedHourChange = { typedHour = it },
@@ -349,7 +354,9 @@ private fun TimeScroll(
     isPm: Boolean,
     onIsPmChange: (Boolean) -> Unit,
     isTyping: Boolean,
-    typedError: String?,
+    // A field typed past the clock (29 hours) reads in the error colour.
+    hourInvalid: Boolean,
+    minuteInvalid: Boolean,
     typedHour: String,
     typedMinute: String,
     onTypedHourChange: (String) -> Unit,
@@ -415,6 +422,7 @@ private fun TimeScroll(
                         digitStyle = digitStyle,
                         othersAlpha = { othersAlpha.value },
                         field = typing?.hour,
+                        invalid = hourInvalid,
                     )
                     TimeColon(digitStyle)
                     TypableWheel(
@@ -426,6 +434,7 @@ private fun TimeScroll(
                         digitStyle = digitStyle,
                         othersAlpha = { othersAlpha.value },
                         field = typing?.minute,
+                        invalid = minuteInvalid,
                     )
                     Column(
                         modifier = Modifier
@@ -459,18 +468,6 @@ private fun TimeScroll(
                         }
                     }
                 }
-                // Typed wrong: said under the fields, as a field's error is.
-                if (typedError != null) {
-                    Text(
-                        text = typedError,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        // Said by TalkBack when it appears, as OK and the clock button refuse.
-                        modifier = Modifier
-                            .padding(top = 8.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
             }
         }
     }
@@ -502,6 +499,7 @@ private fun TypableWheel(
     digitStyle: TextStyle,
     othersAlpha: () -> Float,
     field: TypingField?,
+    invalid: Boolean = false,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
@@ -526,8 +524,11 @@ private fun TypableWheel(
         if (field != null) {
             // The time it starts from reads as a placeholder; each digit typed over it as typed.
             // The field's own text is clear, over a coloured copy, as a field can't colour digits.
-            val typedColor = MaterialTheme.colorScheme.onSurface
-            val placeholderColor = valueColor(othersAlpha())
+            // Typed past the clock, the whole value is in the error colour: OK refuses it.
+            val error = MaterialTheme.colorScheme.error
+            val typedColor = if (invalid) error else MaterialTheme.colorScheme.onSurface
+            val placeholderColor = if (invalid) error else valueColor(othersAlpha())
+            val errorDescription = stringResource(R.string.validation_time_required)
             val shown = buildAnnotatedString {
                 field.state.text.forEachIndexed { index, digit ->
                     withStyle(SpanStyle(color = if (index < field.typed.intValue) typedColor else placeholderColor)) {
@@ -540,7 +541,16 @@ private fun TypableWheel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(field.focus)
-                    .semantics { contentDescription = description },
+                    .onPreviewKeyEvent { event ->
+                        val atStart = field.state.selection == TextRange(0)
+                        if (field.back == null || !atStart || event.key != Key.Backspace) return@onPreviewKeyEvent false
+                        if (event.type == KeyEventType.KeyDown) field.back.invoke()
+                        true
+                    }
+                    .semantics {
+                        contentDescription = description
+                        if (invalid) error(errorDescription)
+                    },
                 inputTransformation = field.input,
                 textStyle = digitStyle.copy(color = Color.Transparent),
                 decorator = { innerTextField ->
@@ -571,6 +581,8 @@ private class TypingField(
     val typed: MutableIntState,
     // The field the keyboard's Next goes to; none for the last, whose action is Done.
     val next: FocusRequester? = null,
+    // A backspace with the cursor at the start, where the field has nothing to delete.
+    val back: (() -> Unit)? = null,
 )
 
 private class TimeTypingFields(val hour: TypingField, val minute: TypingField)
@@ -597,23 +609,29 @@ private fun rememberTimeTyping(
     val minuteFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     // Set by the hour as it fills, with the digits it couldn't hold; and by a backspace at the
-    // minute's start.
+    // minute's start, which deletes nothing in the minute, so comes as a key (back).
     var toMinute by remember { mutableStateOf<String?>(null) }
     var toHour by remember { mutableStateOf(false) }
     val hourTyped = remember { mutableIntStateOf(0) }
     val minuteTyped = remember { mutableIntStateOf(0) }
+    // What typing started from: a deleted digit goes back to it.
+    val hourPlaceholder = remember { hour }
+    val minutePlaceholder = remember { minute }
     val hourInput = remember(is24Hour) {
         overtypeInput(
             firstDigitMax = if (is24Hour) 2 else 1,
+            placeholder = hourPlaceholder,
             onTyped = { cursor -> hourTyped.intValue = maxOf(hourTyped.intValue, cursor) },
+            onDeleted = { at -> hourTyped.intValue = minOf(hourTyped.intValue, at) },
             onFull = { carry -> toMinute = carry },
         )
     }
     val minuteInput = remember {
         overtypeInput(
             firstDigitMax = 5,
+            placeholder = minutePlaceholder,
             onTyped = { cursor -> minuteTyped.intValue = maxOf(minuteTyped.intValue, cursor) },
-            onBackAtStart = { toHour = true },
+            onDeleted = { at -> minuteTyped.intValue = minOf(minuteTyped.intValue, at) },
         )
     }
     LaunchedEffect(Unit) {
@@ -625,7 +643,7 @@ private fun rememberTimeTyping(
         toMinute = null
         minuteField.edit {
             val start = TextFieldValue(toString(), TextRange(0))
-            val (value, _) = overtypeTimeDigits(start, TextFieldValue(carry + toString(), TextRange(carry.length)), 5)
+            val (value, _) = overtypeTimeDigits(start, TextFieldValue(carry + toString(), TextRange(carry.length)), 5, minutePlaceholder)
             if (carry.isNotEmpty()) replace(0, length, value.text)
             selection = if (carry.isNotEmpty()) value.selection else TextRange(0)
             if (carry.isNotEmpty()) minuteTyped.intValue = maxOf(minuteTyped.intValue, value.selection.start)
@@ -635,7 +653,12 @@ private fun rememberTimeTyping(
     LaunchedEffect(toHour) {
         if (!toHour) return@LaunchedEffect
         toHour = false
-        hourField.edit { selection = TextRange(1) }
+        // On into the hour, deleting its last digit as a backspace there would.
+        hourField.edit {
+            replace(1, 2, hourPlaceholder.padEnd(2, '0').substring(1, 2))
+            selection = TextRange(1)
+        }
+        hourTyped.intValue = minOf(hourTyped.intValue, 1)
         hourFocus.requestFocus()
     }
     val currentOnHourChange by rememberUpdatedState(onHourChange)
@@ -645,35 +668,33 @@ private fun rememberTimeTyping(
     return remember(hourInput) {
         TimeTypingFields(
             hour = TypingField(hourField, hourInput, hourFocus, hourTyped, next = minuteFocus),
-            minute = TypingField(minuteField, minuteInput, minuteFocus, minuteTyped),
+            minute = TypingField(minuteField, minuteInput, minuteFocus, minuteTyped, back = { toHour = true }),
         )
     }
 }
 
 /**
- * Edits as overtyping ([overtypeTimeDigits]); typing calls [onTyped] with where the cursor ends, a
- * field filled by typing calls [onFull] with the digits it couldn't hold, and a backspace at the
- * start calls [onBackAtStart] and changes nothing.
+ * Edits as overtyping ([overtypeTimeDigits]) over [placeholder]; typing calls [onTyped] with
+ * where the cursor ends and deleting [onDeleted] with where the digit put back was, and a
+ * field filled by typing calls [onFull] with the digits it couldn't hold.
  */
 private fun overtypeInput(
     firstDigitMax: Int,
+    placeholder: String,
     onTyped: (cursor: Int) -> Unit,
+    onDeleted: (at: Int) -> Unit,
     onFull: (carry: String) -> Unit = {},
-    onBackAtStart: () -> Unit = {},
 ) = InputTransformation {
     val old = TextFieldValue(originalText.toString(), originalSelection)
     val new = TextFieldValue(toString(), selection)
-    if (new.text.length < old.text.length && old.selection.min == 0) {
-        revertAllChanges()
-        onBackAtStart()
-        return@InputTransformation
-    }
-    val (value, carry) = overtypeTimeDigits(old, new, firstDigitMax)
+    val (value, carry) = overtypeTimeDigits(old, new, firstDigitMax, placeholder)
     if (value.text != toString()) replace(0, length, value.text)
     selection = value.selection
     if (new.text.length > old.text.length) {
         onTyped(value.selection.start)
         if (value.selection.start == 2) onFull(carry)
+    } else if (new.text.length < old.text.length) {
+        onDeleted(value.selection.start)
     }
 }
 
@@ -681,16 +702,24 @@ private fun overtypeInput(
  * One two-digit field's edit as overtyping: typed digits replace the characters after the cursor
  * and move it on; what doesn't fit comes back as the carry, for the next field. A first digit
  * above [firstDigitMax] can't start a valid value, so it becomes 0 and that digit (7 → 07).
- * Deleting only steps the cursor back; anything else only moves it.
+ * Deleting puts back the [placeholder]'s digit, the one the field started with: backspace the
+ * one before the cursor, stepping back, and forward delete the one after it, staying. Anything
+ * else only moves the cursor.
  */
 internal fun overtypeTimeDigits(
     old: TextFieldValue,
     new: TextFieldValue,
     firstDigitMax: Int,
+    placeholder: String,
 ): Pair<TextFieldValue, String> {
     val added = new.text.length - old.text.length
     if (added < 0) {
-        return old.copy(selection = TextRange((old.selection.min - 1).coerceAtLeast(0))) to ""
+        val chars = old.text.padEnd(2, '0').toCharArray()
+        val backspace = new.selection.min < old.selection.min
+        val at = if (backspace) old.selection.min - 1 else old.selection.min
+        if (at !in 0..1) return old.copy(selection = TextRange(old.selection.min.coerceIn(0, 2))) to ""
+        chars[at] = placeholder.padEnd(2, '0')[at]
+        return TextFieldValue(String(chars), TextRange(at)) to ""
     }
     if (added == 0) {
         return old.copy(selection = TextRange(new.selection.min.coerceIn(0, old.text.length))) to ""
@@ -716,11 +745,13 @@ internal fun overtypeTimeDigits(
 }
 
 /** Whether the typed fields are a time on the clock: 0–23 or 1–12 hours, 0–59 minutes. */
-internal fun isValidTypedTime(hour: String, minute: String, is24Hour: Boolean): Boolean {
-    val hours = hour.toIntOrNull() ?: return false
-    val minutes = minute.toIntOrNull() ?: return false
-    return minutes in 0..59 && hours in (if (is24Hour) 0..23 else 1..12)
-}
+internal fun isValidTypedTime(hour: String, minute: String, is24Hour: Boolean): Boolean =
+    isValidTypedHour(hour, is24Hour) && isValidTypedMinute(minute)
+
+internal fun isValidTypedHour(hour: String, is24Hour: Boolean): Boolean =
+    hour.toIntOrNull()?.let { it in (if (is24Hour) 0..23 else 1..12) } ?: false
+
+internal fun isValidTypedMinute(minute: String): Boolean = minute.toIntOrNull()?.let { it in 0..59 } ?: false
 
 /** Valid typed fields ([isValidTypedTime]) as a time; in 12-hour time 12 is the hour before 1. */
 internal fun typedClockTime(hour: String, minute: String, is24Hour: Boolean, isPm: Boolean): LocalTime {
