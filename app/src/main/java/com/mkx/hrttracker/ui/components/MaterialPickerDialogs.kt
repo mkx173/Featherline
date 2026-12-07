@@ -776,10 +776,11 @@ private fun PeriodToggle(
         checkedContainerColor = MaterialTheme.colorScheme.secondary,
         checkedContentColor = MaterialTheme.colorScheme.onSecondary,
     )
+    // The selected one round, the other squarer (M3's are the other way round); a press squares more.
     val shapes = ToggleButtonShapes(
-        shape = CircleShape,
-        pressedShape = RoundedCornerShape(12.dp),
-        checkedShape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(12.dp),
+        pressedShape = RoundedCornerShape(8.dp),
+        checkedShape = CircleShape,
     )
     Column(
         modifier = modifier
