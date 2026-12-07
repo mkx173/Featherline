@@ -35,24 +35,19 @@ class PatchWearTest {
     }
 
     @Test
-    fun `an early removal or one within the grace ends it`() {
+    fun `a removal before the wear time ends it, one after changes nothing`() {
         assertEquals(40.0, wear(apply(0.0, 84.0), remove(40.0)), 0.0)
-        assertEquals(84.0 + 24.0, wear(apply(0.0, 84.0), remove(84.0 + 24.0)), 0.0)
+        assertEquals(84.0, wear(apply(0.0, 84.0), remove(84.0 + 20.0)), 0.0)
+        assertEquals(84.0, wear(apply(0.0, 84.0), remove(200.0)), 0.0)
     }
 
     @Test
-    fun `a late removal moves the newest patch's end later, up to the overwear cap`() {
-        assertEquals(200.0, wear(apply(0.0, 84.0), remove(200.0)), 0.0)
-        assertEquals(84.0, wear(apply(0.0, 84.0), remove(84.0 + 241.0)), 0.0)
-    }
-
-    @Test
-    fun `a late removal leaves an older, replaced patch on plan`() {
+    fun `a removal ends every patch on at its time, each no later than its own wear time`() {
         val old = apply(0.0, 84.0)
         val newer = apply(84.0, 84.0)
-        val removal = remove(168.0)
+        val removal = remove(120.0)
         assertEquals(84.0, wear(old, newer, removal), 0.0)
-        assertEquals(84.0, wear(newer, old, removal), 0.0)
+        assertEquals(36.0, wear(newer, old, removal), 0.0)
     }
 
     @Test
@@ -65,7 +60,7 @@ class PatchWearTest {
     }
 
     @Test
-    fun `a scheduled removal ends a patch early but never extends it`() {
+    fun `a scheduled removal ends a patch early and never extends it`() {
         assertEquals(40.0, wear(apply(0.0, 84.0), remove(40.0, isPlanned = true)), 0.0)
         assertEquals(84.0, wear(apply(0.0, 84.0), remove(96.0, isPlanned = true)), 0.0)
         assertEquals(84.0, wear(apply(0.0, 84.0), remove(168.0, isPlanned = true)), 0.0)
@@ -87,5 +82,8 @@ class PatchWearTest {
         val without = estimateAt(120.0, patch)
         val with = estimateAt(120.0, patch, remove(168.0, isPlanned = true))
         assertEquals(without, with, 0.0)
+        // A removal recorded ahead for hour 104 and one scheduled for 96: neither reaches back to 90.
+        val recorded = remove(104.0)
+        assertEquals(estimateAt(90.0, patch, recorded), estimateAt(90.0, patch, recorded, remove(96.0, isPlanned = true)), 0.0)
     }
 }

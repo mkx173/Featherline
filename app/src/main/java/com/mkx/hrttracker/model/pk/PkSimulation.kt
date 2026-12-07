@@ -1188,45 +1188,25 @@ internal fun MedicationLogEntry.buildEstradiolPkDoseEvent(
     )
 }
 
-// A removal logged up to this long after a patch's planned end still ends that patch.
-internal const val PATCH_REMOVAL_GRACE_H = 24.0
-
-// How far past its plan a late removal can still end the newest patch. A twice-weekly
-// 0.1 mg/day patch holds about 15.6 days of drug at its labelled rate (Vivelle-Dot
-// label: 1.56 mg), and 84 h of planned wear plus this stays inside that. Same as Oyama.
-internal const val PATCH_MAX_OVERWEAR_H = 240.0
-
 /**
- * Hours [apply] stays on. A PATCH_OFF removes every patch of the compound on at the
- * time, so the candidate is the first removal strictly after [apply] (a removal logged
- * at the same instant as an apply is ordered before it and ends the previous patch).
- *
- * - No planned wear: that removal, or never.
- * - Planned wear: that removal if it comes no later than [PATCH_REMOVAL_GRACE_H] after
- *   the planned end. A later one moves the end later only for the newest patch put on
- *   before it, up to [PATCH_MAX_OVERWEAR_H] past the plan; an older patch was replaced
- *   by the newer one and ends on plan.
- * - A scheduled removal ([PkDoseEvent.isPlanned]) can end it early but never later than
- *   the plan: only a recorded removal says the patch stayed on longer.
+ * Hours [apply] stays on: until its wear time or the first removal after it, whichever
+ * comes first, recorded or scheduled. A removal only ever ends a patch, from its own time:
+ * one after the wear time changes nothing, so a patch worn longer has its wear time
+ * extended on its record. A PATCH_OFF removes every patch of the compound on at the time;
+ * one logged at the same instant as an apply is ordered before it and ends the previous patch.
  */
 internal fun resolvePatchWearH(apply: PkDoseEvent, allEvents: List<PkDoseEvent>): Double {
-    fun samePatch(candidate: PkDoseEvent) =
-        candidate.hormone == apply.hormone && candidate.compound == apply.compound
-    val removal = allEvents
+    val removalWearH = allEvents
         .asSequence()
-        .filter { samePatch(it) && it.route == PkRoute.PATCH_REMOVE && it.timeH > apply.timeH }
-        .minByOrNull(PkDoseEvent::timeH)
-    val removalWearH = removal?.timeH?.minus(apply.timeH)
-    val planned = apply.plannedWearH?.takeIf { it.isFinite() && it > 0.0 }
-        ?: return removalWearH ?: Double.POSITIVE_INFINITY
-    if (removalWearH == null) return planned
-    if (removal.isPlanned) return minOf(removalWearH, planned)
-    if (removalWearH <= planned + PATCH_REMOVAL_GRACE_H) return removalWearH
-    val replaced = allEvents.any {
-        samePatch(it) && it.route == PkRoute.PATCH_APPLY &&
-            it.timeH > apply.timeH && it.timeH < apply.timeH + removalWearH
-    }
-    return if (!replaced && removalWearH <= planned + PATCH_MAX_OVERWEAR_H) removalWearH else planned
+        .filter {
+            it.hormone == apply.hormone && it.compound == apply.compound &&
+                it.route == PkRoute.PATCH_REMOVE && it.timeH > apply.timeH
+        }
+        .minOfOrNull(PkDoseEvent::timeH)
+        ?.minus(apply.timeH)
+        ?: Double.POSITIVE_INFINITY
+    val plannedWearH = apply.plannedWearH?.takeIf { it.isFinite() && it > 0.0 } ?: Double.POSITIVE_INFINITY
+    return minOf(removalWearH, plannedWearH)
 }
 
 private fun PkDoseEvent.isDoseMarkerCandidate(): Boolean {
