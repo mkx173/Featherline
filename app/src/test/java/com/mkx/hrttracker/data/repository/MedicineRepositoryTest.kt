@@ -193,7 +193,7 @@ class MedicineRepositoryTest {
     @Test
     fun findOrCreateForCatalog_storesTheDisplayNameOnANewMedicine() = runTest {
         val inserted = slot<MedicineEntity>()
-        coEvery { dao.getByIdentityKey("C|ESTRADIOL|PILL|strengthMgPerTablet=2") } returns null
+        coEvery { dao.getByIdentityKey("C|ESTRADIOL|PILL|strengthMgPerTablet=2|name=morning e") } returns null
         coEvery { dao.insert(capture(inserted)) } returns Unit
 
         val medicine = repository.findOrCreateForCatalog(
@@ -211,7 +211,7 @@ class MedicineRepositoryTest {
     fun findOrCreateForCustom_usesNormalizedIdentityAndStoresNormalizedName() = runTest {
         val now = Instant.ofEpochMilli(500)
         val inserted = slot<MedicineEntity>()
-        val expectedIdentityKey = "X|progesterone micronized|PILL|strengthMgPerTablet=100"
+        val expectedIdentityKey = "X|progesterone micronized|PILL|strengthMgPerTablet=100|name=bedtime"
         coEvery { dao.getByIdentityKey(expectedIdentityKey) } returns null
         coEvery { dao.insert(capture(inserted)) } returns Unit
 
@@ -413,14 +413,17 @@ class MedicineRepositoryTest {
             dao.updateDisplayName(
                 uuid = uuid.toString(),
                 displayName = "New",
+                identityKey = "C|ESTRADIOL|PILL|strengthMgPerTablet=2|name=new",
                 updatedAtEpochMillis = 500,
             )
         } coAnswers {
             observedEntity.value = original.copy(
                 displayName = "New",
+                identityKey = "C|ESTRADIOL|PILL|strengthMgPerTablet=2|name=new",
                 updatedAtEpochMillis = 500,
             )
         }
+        coEvery { dao.getByIdentityKey("C|ESTRADIOL|PILL|strengthMgPerTablet=2|name=new") } returns null
 
         repository.setDisplayName(
             uuid = uuid,
@@ -454,7 +457,10 @@ class MedicineRepositoryTest {
         advanceUntilIdle()
 
         observedEntity.value =
-            medicineEntity(uuid = uuid.toString()).copy(displayName = "Recovered")
+            medicineEntity(uuid = uuid.toString()).copy(
+                displayName = "Recovered",
+                identityKey = "C|ESTRADIOL|PILL|strengthMgPerTablet=2|name=recovered",
+            )
         advanceUntilIdle()
 
         assertEquals(
@@ -485,7 +491,7 @@ class MedicineRepositoryTest {
         } catch (_: MedicineNotFoundException) {
         }
 
-        coVerify(exactly = 0) { dao.updateDisplayName(any(), any(), any()) }
+        coVerify(exactly = 0) { dao.updateDisplayName(any(), any(), any(), any()) }
     }
 
     @Test

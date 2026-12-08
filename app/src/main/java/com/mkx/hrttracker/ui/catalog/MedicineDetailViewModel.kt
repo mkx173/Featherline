@@ -376,8 +376,8 @@ class MedicineDetailViewModel @Inject constructor(
         }.onSuccess {
             saveResultFlow.value = MedicineDetailSaveResult.SUCCESS
             refreshReminders()
-        }.onFailure {
-            saveResultFlow.value = MedicineDetailSaveResult.FAILURE_OTHER
+        }.onFailure { error ->
+            saveResultFlow.value = displayNameFailure(error)
         }
     }
 
@@ -396,7 +396,7 @@ class MedicineDetailViewModel @Inject constructor(
                 medicineRepository.setDisplayName(medicineUuid, sanitized)
             }
             if (result.isFailure) {
-                saveResultFlow.value = MedicineDetailSaveResult.FAILURE_OTHER
+                saveResultFlow.value = displayNameFailure(result.exceptionOrNull())
                 return@launch
             }
         }
@@ -659,4 +659,10 @@ enum class MedicineDetailSaveResult {
 enum class MedicineStockMutationResult {
     SUCCESS,
     FAILURE,
+}
+
+// A name another medication of the same drug and strength has is refused as that one existing.
+private fun displayNameFailure(error: Throwable?): MedicineDetailSaveResult = when (error) {
+    is MedicineIdentityCollisionException -> MedicineDetailSaveResult.FAILURE_IDENTITY_COLLISION
+    else -> MedicineDetailSaveResult.FAILURE_OTHER
 }

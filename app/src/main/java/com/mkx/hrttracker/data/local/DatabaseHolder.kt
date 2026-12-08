@@ -153,6 +153,7 @@ class DatabaseHolder @Inject constructor(
                 MIGRATION_10_11,
                 MIGRATION_11_12,
                 MIGRATION_12_13,
+                MIGRATION_13_14,
             )
         return builder.build()
     }

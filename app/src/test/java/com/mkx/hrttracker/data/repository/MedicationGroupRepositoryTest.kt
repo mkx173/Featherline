@@ -2508,7 +2508,7 @@ class MedicationGroupRepositoryTest {
                 patchTotalMg = null,
                 patchReleaseRateMcgPerDay = null,
                 displayName = "Original",
-                identityKey = "C|ESTRADIOL|PILL|strengthMgPerTablet=2",
+                identityKey = "C|ESTRADIOL|PILL|strengthMgPerTablet=2|name=original",
                 createdAtEpochMillis = 0,
                 updatedAtEpochMillis = 0,
                 archivedAtEpochMillis = null,
@@ -2538,6 +2538,7 @@ class MedicationGroupRepositoryTest {
 
         medicineState.value = medicineState.value.copy(
             displayName = "Renamed",
+            identityKey = "C|ESTRADIOL|PILL|strengthMgPerTablet=2|name=renamed",
             updatedAtEpochMillis = 500,
         )
         medicineChangeVersion.value = medicineChangeVersion.value + 1

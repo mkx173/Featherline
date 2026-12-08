@@ -1528,7 +1528,9 @@ private fun BackupMedicineSnapshot.toValidatedEntity(): MedicineEntity {
         patchReleaseRateMcgPerDay = patchReleaseRateMcgPerDay,
     )
 
-    val expectedIdentityKey = when (resolvedSelection) {
+    // Without the name: what a backup made before a named medication's name was part of its key
+    // (issue 121) carries. Either is accepted, and the current one is stored.
+    val unnamedIdentityKey = when (resolvedSelection) {
         is MedicineSelection.Catalog ->
             MedicineIdentityKey.catalog(resolvedSelection.medicationKey, resolvedPreparation)
 
@@ -1537,8 +1539,13 @@ private fun BackupMedicineSnapshot.toValidatedEntity(): MedicineEntity {
 
         is MedicineSelection.PatchOff -> MedicineIdentityKey.patchOff()
     }
+    val expectedIdentityKey = if (resolvedSelection is MedicineSelection.PatchOff) {
+        unnamedIdentityKey
+    } else {
+        MedicineIdentityKey.withDisplayName(unnamedIdentityKey, displayName)
+    }
     if (!importedFromExternalTracker) {
-        require(identityKey == expectedIdentityKey) {
+        require(identityKey == expectedIdentityKey || identityKey == unnamedIdentityKey) {
             "Medicine $uuid identityKey does not match its selection and preparation."
         }
     } else {
@@ -1632,7 +1639,7 @@ private fun BackupMedicineSnapshot.toValidatedEntity(): MedicineEntity {
         patchTotalMg = patchTotalMg,
         patchReleaseRateMcgPerDay = patchReleaseRateMcgPerDay,
         displayName = displayName?.takeUnless(String::isBlank),
-        identityKey = identityKey,
+        identityKey = if (importedFromExternalTracker) identityKey else expectedIdentityKey,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = maxOf(updatedAtEpochMillis, createdAtEpochMillis),
         archivedAtEpochMillis = archivedAtEpochMillis?.coerceAtLeast(createdAtEpochMillis),

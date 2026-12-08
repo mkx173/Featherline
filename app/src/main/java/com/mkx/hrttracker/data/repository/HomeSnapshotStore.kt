@@ -984,15 +984,15 @@ internal object HomeSnapshotCodec {
         } else {
             val expectedIdentityKey = when (selection) {
                 is MedicineSelection.Catalog ->
-                    MedicineIdentityKey.catalog(selection.medicationKey, preparation)
+                    MedicineIdentityKey.catalog(selection.medicationKey, preparation, displayName)
 
                 is MedicineSelection.Custom ->
-                    MedicineIdentityKey.custom(selection.medicationName, preparation)
+                    MedicineIdentityKey.custom(selection.medicationName, preparation, displayName)
 
                 is MedicineSelection.PatchOff -> MedicineIdentityKey.patchOff()
             }
             check(storedIdentityKey == expectedIdentityKey) {
-                "Cached medicine $uuid identityKey does not match selection and preparation."
+                "Cached medicine $uuid identityKey does not match selection, preparation and name."
             }
         }
         return Medicine(
@@ -1390,7 +1390,8 @@ private const val TAG = "HomeSnapshotStore"
 // v31 appends each plan's own day ending (night owl) to its schedule.
 // v32 adds the metadata epoch after the generation.
 // v33 appends a patch's wear time to each record and plan item.
-private const val SNAPSHOT_CODEC_VERSION = 33
+// v34: a named medication's identity key carries its name.
+private const val SNAPSHOT_CODEC_VERSION = 34
 // The E2 inputs record's own version, separate from the snapshot's. A bump
 // drops the inputs part, fit included, so the next run re-solves.
 // v5 adds the metadata epoch after the generation.

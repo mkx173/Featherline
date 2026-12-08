@@ -262,7 +262,7 @@ private fun MedicineEntity.validateIdentityFields(
 
     val expectedIdentityKey = when (selection) {
         is MedicineSelection.Catalog -> {
-            MedicineIdentityKey.catalog(selection.medicationKey, preparation)
+            MedicineIdentityKey.catalog(selection.medicationKey, preparation, displayName)
         }
 
         is MedicineSelection.Custom -> {
@@ -273,7 +273,7 @@ private fun MedicineEntity.validateIdentityFields(
             check(storedNormalizedName == expectedNormalizedName) {
                 "Custom medicine $uuid normalized name does not match selection."
             }
-            MedicineIdentityKey.custom(selection.medicationName, preparation)
+            MedicineIdentityKey.custom(selection.medicationName, preparation, displayName)
         }
 
         is MedicineSelection.PatchOff -> {
@@ -293,7 +293,7 @@ private fun MedicineEntity.validateIdentityFields(
     }
 
     check(identityKey == expectedIdentityKey) {
-        "Medicine $uuid identityKey does not match selection and preparation."
+        "Medicine $uuid identityKey does not match selection, preparation and name."
     }
 }
 

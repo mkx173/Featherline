@@ -196,8 +196,8 @@ class MedicineRepository @Inject internal constructor(
         medicationKey: MedicationKey,
         preparation: MedicinePreparation,
         now: Instant = Instant.now(),
-        // The name the create sheet gave it, null for the catalog's own. Only a new medicine takes
-        // it; one found by identity keeps its name, as findOrCreateForCustom's does.
+        // The name the create sheet gave it, null for the catalog's own. It is part of the
+        // identity, so one found has the same name, up to case and spacing.
         displayName: String? = null,
     ): Medicine {
         val medicine = findOrCreate(
@@ -205,7 +205,7 @@ class MedicineRepository @Inject internal constructor(
             category = medicationKey.category,
             preparation = preparation,
             displayName = displayName,
-            identityKey = MedicineIdentityKey.catalog(medicationKey, preparation),
+            identityKey = MedicineIdentityKey.catalog(medicationKey, preparation, displayName),
             // Catalog medicines never expose the picker — their unit is fixed.
             displayDoseUnit = MedicineDisplayDoseUnit.MG,
             now = now,
@@ -233,7 +233,7 @@ class MedicineRepository @Inject internal constructor(
             category = category,
             preparation = preparation,
             displayName = displayName,
-            identityKey = MedicineIdentityKey.custom(customMedicationName, preparation),
+            identityKey = MedicineIdentityKey.custom(customMedicationName, preparation, displayName),
             displayDoseUnit = displayDoseUnit,
             now = now,
         )
@@ -279,6 +279,9 @@ class MedicineRepository @Inject internal constructor(
         }
     }
 
+    // The name is part of the identity: a rename to the name of another medication of the same
+    // drug and strength, or clearing it when the unnamed one exists, throws
+    // MedicineIdentityCollisionException.
     suspend fun setDisplayName(
         uuid: UUID,
         name: String?,
@@ -288,10 +291,19 @@ class MedicineRepository @Inject internal constructor(
         homeSnapshotRepository.runHomeDataMutation {
             databaseHolder.withTransaction { database ->
                 val dao = database.medicineDao()
-                dao.getByUuid(uuid.toString()) ?: throw MedicineNotFoundException(uuid)
+                val existing = dao.getByUuid(uuid.toString()) ?: throw MedicineNotFoundException(uuid)
+                val existingMedicine = existing.toMedicineModel()
+                val identityKey = existingMedicine.identityKeyNamed(name)
+                if (identityKey != existing.identityKey) {
+                    val collision = dao.getByIdentityKey(identityKey)
+                    if (collision != null && collision.uuid != existing.uuid) {
+                        throw MedicineIdentityCollisionException(identityKey)
+                    }
+                }
                 dao.updateDisplayName(
                     uuid = uuid.toString(),
                     displayName = name,
+                    identityKey = identityKey,
                     updatedAtEpochMillis = nowEpochMillis,
                 )
             }
@@ -436,11 +448,17 @@ class MedicineRepository @Inject internal constructor(
                     throw MedicineLockedException(uuid)
                 }
                 val newIdentityKey = when (val selection = existingMedicine.selection) {
-                    is MedicineSelection.Catalog ->
-                        MedicineIdentityKey.catalog(selection.medicationKey, preparation)
+                    is MedicineSelection.Catalog -> MedicineIdentityKey.catalog(
+                        selection.medicationKey,
+                        preparation,
+                        existingMedicine.displayName,
+                    )
 
-                    is MedicineSelection.Custom ->
-                        MedicineIdentityKey.custom(selection.medicationName, preparation)
+                    is MedicineSelection.Custom -> MedicineIdentityKey.custom(
+                        selection.medicationName,
+                        preparation,
+                        existingMedicine.displayName,
+                    )
 
                     // The PATCH_OFF singleton's identity is fixed by design;
                     // detail-screen wiring must never reach this branch (the
@@ -597,6 +615,21 @@ class MedicineRepository @Inject internal constructor(
             archivedAtEpochMillis = null,
             updatedAtEpochMillis = nowEpochMillis,
         ).toMedicineModel()
+    }
+}
+
+// The key this medicine would have under [name]. An imported (E|) key and the PATCH_OFF
+// singleton's do not carry a name, so they stay as they are.
+private fun Medicine.identityKeyNamed(name: String?): String {
+    if (importedFromExternalTracker && identityKey.startsWith("E|")) return identityKey
+    return when (val selection = selection) {
+        is MedicineSelection.Catalog ->
+            MedicineIdentityKey.catalog(selection.medicationKey, preparation, name)
+
+        is MedicineSelection.Custom ->
+            MedicineIdentityKey.custom(selection.medicationName, preparation, name)
+
+        is MedicineSelection.PatchOff -> identityKey
     }
 }
 
