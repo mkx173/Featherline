@@ -4,9 +4,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.indication
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.getValue
 import androidx.compose.material3.ripple
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -45,10 +43,10 @@ import androidx.compose.ui.unit.dp
 /**
  * A segmented row split in two while [checked]: the text side opens something ([onClick]), the
  * switch side only toggles, and a hairline divides them. Off, there is nothing to open: the
- * hairline fades out and the whole row is the switch. Blocked by another action, the caller drops
+ * hairline goes and the whole row is the switch. Blocked by another action, the caller drops
  * the taps and the row keeps its look; [enabled] false is for a row that can't be used at all.
  * [belowContent] goes under both, inside the card, at the row's side insets: for a row that opens
- * in place.
+ * in place. A tap on the text side ripples the whole card, [belowContent] included.
  */
 @Composable
 fun SplitSwitchListItem(
@@ -71,14 +69,10 @@ fun SplitSwitchListItem(
     val vertical = Modifier.padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
     // A tap anywhere on the switch's target presses the switch itself: its thumb shows the press.
     val switchInteractions = remember { MutableInteractionSource() }
-    // Off, the text side's tap is the row's: its ripple is drawn by an indication that stays when
-    // the tap turns the row on and the toggle around it goes, so the ripple plays out.
+    // The text side's tap, on or off, is the card's: its ripple is drawn by an indication on the
+    // whole card that stays when an off tap turns the row on and the toggle around it goes, so the
+    // ripple plays out.
     val rowInteractions = remember { MutableInteractionSource() }
-    val dividerAlpha by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "splitDividerAlpha",
-    )
     // A static container: on, each side is its own target; off, the row inside it is the switch.
     EditorSegmentedListItem(
         index = index,
@@ -86,17 +80,28 @@ fun SplitSwitchListItem(
         modifier = modifier,
         contentPadding = PaddingValues(0.dp),
     ) {
-        Column {
+        // ponytail: in RTL the text side starts after the switch, so an on tap's ripple starts
+        // that far off its finger; translate the press if it shows.
+        Column(modifier = Modifier.indication(rowInteractions, ripple())) {
         Layout(
-            modifier = Modifier
-                .fillMaxWidth()
-                .indication(rowInteractions, ripple()),
+            modifier = Modifier.fillMaxWidth(),
             content = {
                 // 0: Text half — clickable only when checked; semantics cleared on its own text
                 //    nodes when off so the persistent switch node carries the row as one stop.
                 Row(
                     modifier = Modifier
-                        .then(if (checked) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
+                        .then(
+                            if (checked) {
+                                Modifier.clickable(
+                                    interactionSource = rowInteractions,
+                                    indication = null,
+                                    enabled = enabled,
+                                    onClick = onClick,
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                         .padding(start = start, end = 12.dp)
                         .then(vertical),
                     verticalAlignment = Alignment.CenterVertically,
@@ -123,7 +128,7 @@ fun SplitSwitchListItem(
                     }
                 }
                 // 1: Hairline divider
-                VerticalDivider(modifier = Modifier.height(32.dp).graphicsLayer { alpha = dividerAlpha })
+                VerticalDivider(modifier = Modifier.height(32.dp).graphicsLayer { alpha = if (checked) 1f else 0f })
                 // 2: Persistent Switch target & SemanticsNode (same LayoutNode across checked =
                 //    false <-> true so TalkBack keeps focus and announces checked-state changes).
                 Box(
