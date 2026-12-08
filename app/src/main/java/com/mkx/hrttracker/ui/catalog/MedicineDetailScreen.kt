@@ -1,7 +1,5 @@
 package com.mkx.hrttracker.ui.catalog
 
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.material3.SheetValue
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -289,12 +287,7 @@ private fun MedicineDetailScreenContent(
         lazyListState = listState,
         state = topAppBarState,
     )
-    // While a save runs the sheet cannot be swiped, tapped or backed away: its result is shown in it.
-    val editSaving by rememberUpdatedState(uiState.editSaving)
-    val editSheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { value -> value != SheetValue.Hidden || !editSaving },
-    )
+    val editSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val adjustSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     // The view model opens the edit sheet and closes it once a save goes through; this keeps it
@@ -677,9 +670,7 @@ private fun MedicineDetailScreenContent(
                 isSaving = uiState.editSaving,
                 sheetState = editSheetState,
                 onDismissRequest = onCloseEditSheet,
-                onCloseClick = {
-                    if (!uiState.editSaving) hideBottomSheet(scope, editSheetState, onCloseEditSheet)
-                },
+                onCloseClick = { hideBottomSheet(scope, editSheetState, onCloseEditSheet) },
                 onSave = onSaveAll,
             )
         }

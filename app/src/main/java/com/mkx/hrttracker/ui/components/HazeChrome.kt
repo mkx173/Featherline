@@ -36,6 +36,7 @@ import androidx.compose.material3.DatePickerColors
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TopAppBarColors
@@ -595,6 +596,10 @@ fun HazeModalBottomSheet(
     sheetState: SheetState,
     modifier: Modifier = Modifier,
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    // While true the user cannot put the sheet away: no swipe, no scrim tap, no Back, no tap on
+    // the drag handle. The caller can still hide it (hideBottomSheet), as a save that goes through
+    // does. HrtSheetScaffold sets it while its sheet saves.
+    dismissLocked: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // Previews never resume, and a modal window wouldn't render in one anyway:
@@ -611,6 +616,7 @@ fun HazeModalBottomSheet(
                 onDismissRequest = onDismissRequest,
                 statusBarTop = 0,
                 dragHandle = dragHandle,
+                dismissLocked = dismissLocked,
                 content = content,
             )
         }
@@ -642,6 +648,12 @@ fun HazeModalBottomSheet(
             onDismissRequest = onDismissRequest,
             modifier = modifier.hiddenUnderAppLock(),
             sheetState = sheetState,
+            sheetGesturesEnabled = !dismissLocked,
+            // Back off also turns off the predictive back that would shrink the sheet with the swipe.
+            properties = ModalBottomSheetProperties(
+                shouldDismissOnBackPress = !dismissLocked,
+                shouldDismissOnClickOutside = !dismissLocked,
+            ),
             containerColor = BottomSheetDefaults.ContainerColor,
             contentColor = MaterialTheme.colorScheme.onSurface,
             dragHandle = null,
@@ -661,6 +673,7 @@ fun HazeModalBottomSheet(
                 onDismissRequest = onDismissRequest,
                 statusBarTop = statusBarTop,
                 dragHandle = dragHandle,
+                dismissLocked = dismissLocked,
                 content = content,
             )
         }
@@ -701,6 +714,7 @@ private fun HazeBottomSheetSurface(
             .only(WindowInsetsSides.Bottom + WindowInsetsSides.Top)
     },
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    dismissLocked: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     CompositionLocalProvider(
@@ -727,11 +741,16 @@ private fun HazeBottomSheetSurface(
                 val dismissLabel = stringResource(R.string.bottom_sheet_dismiss)
                 Box(
                     modifier = Modifier
-                        .clickable { hideBottomSheet(scope, sheetState, onDismissRequest) }
+                        // Blocked, not disabled, while locked: it keeps its look.
+                        .clickable {
+                            if (!dismissLocked) hideBottomSheet(scope, sheetState, onDismissRequest)
+                        }
                         .semantics(mergeDescendants = true) {
-                            dismiss(dismissLabel) {
-                                hideBottomSheet(scope, sheetState, onDismissRequest)
-                                true
+                            if (!dismissLocked) {
+                                dismiss(dismissLabel) {
+                                    hideBottomSheet(scope, sheetState, onDismissRequest)
+                                    true
+                                }
                             }
                         },
                 ) {

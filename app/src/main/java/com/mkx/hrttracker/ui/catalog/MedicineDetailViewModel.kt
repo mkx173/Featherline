@@ -82,8 +82,6 @@ class MedicineDetailViewModel @Inject constructor(
     private val saveResultFlow = MutableStateFlow<MedicineDetailSaveResult?>(null)
     private val stockMutationResultFlow = MutableStateFlow<MedicineStockMutationResult?>(null)
     private var stockMutationJob: Job? = null
-    // Counts edits to the open sheet, so a save's refusal is shown only if nothing changed since.
-    private var editRevision = 0
 
     // Seed from the eagerly-cached repo StateFlows so the first composition
     // lands on a populated screen (medicine != null, stock subcard present)
@@ -179,7 +177,6 @@ class MedicineDetailViewModel @Inject constructor(
     }
 
     fun updateDisplayNameText(text: String) {
-        editRevision++
         displayNameTextFlow.value = text
         clearDisplayNameTaken()
     }
@@ -188,11 +185,13 @@ class MedicineDetailViewModel @Inject constructor(
     // kept. Both drafts live here, not in the sheet, so they stay together while it is open.
     fun openEditSheet() {
         val medicine = _uiState.value.medicine ?: return
-        editRevision++
         displayNameTextFlow.value = null
+        // A record logged since this page opened locks the preparation: ask again.
+        refreshLockState()
         _uiState.update {
             it.copy(
                 showEditSheet = true,
+                displayNameText = medicine.displayName.orEmpty(),
                 displayNameTaken = false,
                 preparationDraft = medicine.preparation.toPreparationDraft(
                     displayDoseUnit = if (medicine.selection is MedicineSelection.Custom) {
@@ -205,16 +204,14 @@ class MedicineDetailViewModel @Inject constructor(
         }
     }
 
-    // Not while a save is running: its result belongs to this opening of the sheet.
+    // HrtSheetScaffold holds the sheet still while it saves, so a save's result always lands in
+    // the opening of the sheet that sent it.
     fun closeEditSheet() {
-        if (_uiState.value.editSaving) return
-        editRevision++
         _uiState.update { it.copy(showEditSheet = false, displayNameTaken = false) }
     }
 
     /** An edit to the sheet's preparation may resolve a collision, as a rename does. */
     fun updateEditPreparationDraft(draft: MedicinePreparationDraftUiState) {
-        editRevision++
         _uiState.update { it.copy(preparationDraft = draft, displayNameTaken = false) }
     }
 
@@ -438,7 +435,6 @@ class MedicineDetailViewModel @Inject constructor(
     ): Job = viewModelScope.launch {
         if (_uiState.value.editSaving) return@launch
         val displayNameDraft = displayNameTextFlow.value
-        val revision = editRevision
         _uiState.update { it.copy(editSaving = true) }
         val result = runCatching {
             if (displayNameDraft != null || preparation != null) {
@@ -454,10 +450,12 @@ class MedicineDetailViewModel @Inject constructor(
         val error = result.exceptionOrNull()
         if (error is CancellationException) throw error
         if (error != null) {
-            // Edited since Save: the refusal is about values no longer in the sheet.
-            val taken = error is MedicineIdentityCollisionException && revision == editRevision
+            val taken = error is MedicineIdentityCollisionException
+            // Records arrived since the lock was read: the open sheet locks its preparation, so a
+            // retry saves the rename alone.
+            if (error is MedicineLockedException) isLockedFlow.value = true
             _uiState.update { it.copy(editSaving = false, displayNameTaken = taken) }
-            if (error !is MedicineIdentityCollisionException) saveResultFlow.value = saveFailure(error)
+            if (!taken) saveResultFlow.value = saveFailure(error)
             return@launch
         }
         if (preparation != null) isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
