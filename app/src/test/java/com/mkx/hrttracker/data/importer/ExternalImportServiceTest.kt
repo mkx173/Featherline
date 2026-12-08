@@ -722,24 +722,99 @@ class ExternalImportServiceTest {
     }
 
     @Test
-    fun patchRemoveImportsPatchOffLogWithNullMedicineUuid() = runTest {
-        service.commit(
-            service.buildPreview(
-                transmtfJson(
-                    events = """
-                        { "id": "patch-remove", "timeH": 12, "route": "patchRemove", "ester": "E2", "doseMG": 0 }
-                    """.trimIndent(),
-                    labs = "",
-                )
+    fun patchRemovalBecomesThePatchsRemovalTimeAndNoRecord() = runTest {
+        val preview = service.buildPreview(
+            transmtfJson(
+                events = """
+                    { "id": "patch-on", "timeH": 10, "route": "patchApply", "ester": "E2", "doseMG": 0,
+                      "extras": { "releaseRateUGPerDay": 100 } },
+                    { "id": "patch-remove", "timeH": 12, "route": "patchRemove", "ester": "E2", "doseMG": 0 },
+                    { "id": "stray-remove", "timeH": 5, "route": "patchRemove", "ester": "E2", "doseMG": 0 }
+                """.trimIndent(),
+                labs = "",
             ),
             now = NOW,
         )
+        assertEquals(1, preview.medicationRowsToCreate)
+        assertEquals(0, preview.medicationRowsToRemove)
+        assertEquals(
+            listOf(ExternalImportWarningMessageKey.PATCH_REMOVAL_UNPAIRED to "stray-remove"),
+            preview.warnings.map { it.messageKey to it.externalId },
+        )
 
-        val log = checkNotNull(database.medicationLogDao().getImportedEntry("transmtf", "patch-remove"))
-        assertEquals("PATCH_OFF", log.applicationType)
-        assertEquals(DoseInstructionKind.NOOP.name, log.doseInstructionKind)
-        assertNull(log.medicineUuid)
-        assertEquals(MedicationCategory.ESTRADIOL.name, log.category)
+        val result = service.commit(preview, now = NOW)
+
+        assertEquals(1, result.medicationRowsCreated)
+        assertEquals(0, result.medicationRowsRemoved)
+        val log = database.medicationLogDao().getEntries().single()
+        assertEquals("patch-on", log.importExternalId)
+        assertEquals(MedicationApplicationType.PATCH_ON.name, log.applicationType)
+        assertEquals(12 * 3_600_000L, log.patchRemovedAtEpochMillis)
+        assertEquals(false, log.patchLegacy)
+    }
+
+    @Test
+    fun reImportMakesLegacyPatchesNewAndDeletesOnlyTheirImportedRemovalRecords() = runTest {
+        val json = transmtfJson(
+            events = """
+                { "id": "patch-on", "timeH": 10, "route": "patchApply", "ester": "E2", "doseMG": 0,
+                  "extras": { "releaseRateUGPerDay": 100 } },
+                { "id": "patch-remove", "timeH": 12, "route": "patchRemove", "ester": "E2", "doseMG": 0 }
+            """.trimIndent(),
+            labs = "",
+        )
+        service.commit(service.buildPreview(json, now = NOW), now = NOW)
+        // As an import made before patch v2 left it: a legacy patch and a "Remove patch" record.
+        val dao = database.medicationLogDao()
+        val patch = dao.getImportedEntry("transmtf", "patch-on")!!
+        dao.insertEntry(patch.copy(patchRemovedAtEpochMillis = null, patchLegacy = true))
+        fun removalRecord(uuid: String, sourceApp: String?, externalId: String?) = MedicationLogEntryEntity(
+            uuid = uuid,
+            category = MedicationCategory.ESTRADIOL.name,
+            medicineUuid = null,
+            applicationType = MedicationApplicationType.PATCH_OFF.name,
+            doseInstructionKind = DoseInstructionKind.NOOP.name,
+            tabletFractionNumerator = null,
+            tabletFractionDenominator = null,
+            doseVolumeMl = null,
+            doseWeightGrams = null,
+            equivalentE2Mg = null,
+            sourceGroupUuid = null,
+            appliedAtEpochMillis = 12 * 3_600_000L,
+            appliedAtTimeZoneId = ZoneId.systemDefault().id,
+            importSourceApp = sourceApp,
+            importExternalId = externalId,
+        )
+        val imported = removalRecord("00000000-0000-0000-0000-000000000301", "transmtf", "patch-remove")
+        val users = removalRecord("00000000-0000-0000-0000-000000000302", null, null)
+        val otherSource = removalRecord("00000000-0000-0000-0000-000000000303", "oyama", "patch-remove")
+        dao.insertEntries(listOf(imported, users, otherSource))
+
+        val preview = service.buildPreview(json, now = NOW)
+        assertEquals(0, preview.medicationRowsToCreate)
+        assertEquals(1, preview.medicationRowsToUpdate)
+        assertEquals(0, preview.medicationRowsUnchanged)
+        assertEquals(1, preview.medicationRowsToRemove)
+
+        val result = service.commit(preview, now = NOW)
+
+        assertEquals(0, result.medicationRowsCreated)
+        assertEquals(1, result.medicationRowsUpdated)
+        assertEquals(1, result.medicationRowsRemoved)
+        val converted = dao.getImportedEntry("transmtf", "patch-on")!!
+        assertEquals(patch.uuid, converted.uuid)
+        assertEquals(false, converted.patchLegacy)
+        assertEquals(12 * 3_600_000L, converted.patchRemovedAtEpochMillis)
+        assertEquals(
+            setOf(patch.uuid, users.uuid, otherSource.uuid),
+            dao.getEntries().map { it.uuid }.toSet(),
+        )
+
+        // Once more: nothing left to change or delete.
+        val again = service.buildPreview(json, now = NOW)
+        assertEquals(1, again.medicationRowsUnchanged)
+        assertEquals(0, again.medicationRowsToUpdate)
+        assertEquals(0, again.medicationRowsToRemove)
     }
 
     @Test
@@ -910,7 +985,7 @@ class ExternalImportServiceTest {
             service.buildPreview(
                 transmtfJson(
                     events = """
-                        { "id": "patch-remove", "timeH": 1, "route": "patchRemove", "ester": "E2", "doseMG": 0 }
+                        { "id": "dose-a", "timeH": 1, "route": "oral", "ester": "E2", "doseMG": 2 }
                     """.trimIndent(),
                     labs = """
                         { "id": "lab-a", "timeH": 2, "unit": "pg/ml", "value": 120 }

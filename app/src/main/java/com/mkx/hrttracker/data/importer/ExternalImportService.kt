@@ -71,6 +71,7 @@ class ExternalImportService @Inject constructor(
             medicineUuidByIdentityKey = existingMedicinesByIdentityKey
                 .mapValues { (_, medicine) -> medicine.uuid },
             sourceApp = sourceApp,
+            pairedPatchRemovalExternalIds = parseResult.pairedPatchRemovalExternalIds,
         )
 
         // Run the same reconciliation commit uses, as a read-only dry run that
@@ -96,6 +97,7 @@ class ExternalImportService @Inject constructor(
             medicationRowsToCreate = medicationPlan.created,
             medicationRowsToUpdate = medicationPlan.updated,
             medicationRowsUnchanged = medicationPlan.unchanged,
+            medicationRowsToRemove = medicationPlan.entryUuidsToDelete.size,
             labRowsToCreate = labPlan.created,
             labRowsToUpdate = labPlan.updated,
             labRowsUnchanged = labPlan.unchanged,
@@ -198,7 +200,11 @@ class ExternalImportService @Inject constructor(
             medicineUuidByIdentityKey = importedMedicineByIdentityKey
                 .mapValues { (_, medicine) -> medicine.uuid },
             sourceApp = sourceApp,
+            pairedPatchRemovalExternalIds = parseResult.pairedPatchRemovalExternalIds,
         )
+        if (medicationPlan.entryUuidsToDelete.isNotEmpty()) {
+            medicationDao.deleteEntries(medicationPlan.entryUuidsToDelete)
+        }
         medicationDao.insertEntries(medicationPlan.entriesToInsert)
 
         val labCommitResult = reconcileLabResults(
@@ -213,6 +219,7 @@ class ExternalImportService @Inject constructor(
             medicationRowsCreated = medicationPlan.created,
             medicationRowsUpdated = medicationPlan.updated,
             medicationRowsUnchanged = medicationPlan.unchanged,
+            medicationRowsRemoved = medicationPlan.entryUuidsToDelete.size,
             labRowsCreated = labCommitResult.created,
             labRowsUpdated = labCommitResult.updated,
             labRowsUnchanged = labCommitResult.unchanged,
@@ -234,12 +241,16 @@ class ExternalImportService @Inject constructor(
      * whose medicine is absent here will mint a fresh medicine on commit, so its
      * candidate cannot match the stored row — it is classified updated/created,
      * never unchanged, identically in both passes.
+     *
+     * A removal row now paired with a patch, as its removal time, deletes the "Remove patch"
+     * record it was imported as before: only that source's imported rows, never the user's.
      */
     private fun planMedicationImport(
         doses: List<ExternalImportCandidate.MedicationDose>,
         existingEntriesByExternalId: Map<String, MedicationLogEntryEntity>,
         medicineUuidByIdentityKey: Map<String, String>,
         sourceApp: String,
+        pairedPatchRemovalExternalIds: Set<String>,
     ): MedicationImportPlan {
         var created = 0
         var updated = 0
@@ -261,11 +272,17 @@ class ExternalImportService @Inject constructor(
             }
             candidate
         }
+        val entryUuidsToDelete = pairedPatchRemovalExternalIds.mapNotNull { externalId ->
+            existingEntriesByExternalId[externalId]
+                ?.takeIf { it.applicationType == MedicationApplicationType.PATCH_OFF.name }
+                ?.uuid
+        }
         return MedicationImportPlan(
             created = created,
             updated = updated,
             unchanged = unchanged,
             entriesToInsert = entriesToInsert,
+            entryUuidsToDelete = entryUuidsToDelete,
         )
     }
 
@@ -617,9 +634,10 @@ class ExternalImportService @Inject constructor(
             patchWearHours = patchWearHours,
             importSourceApp = sourceApp,
             importExternalId = provenance.externalId,
-            // An imported patch keeps the rule from before patch v2, a removal row ending it,
-            // until the importer writes removal times (patch v2, phase 6).
-            patchLegacy = applicationType == MedicationApplicationType.PATCH_ON,
+            // A new-style patch, ended by its own removal time or wear time. One imported before
+            // as legacy becomes new-style on re-import.
+            patchRemovedAtEpochMillis = patchRemovedAtEpochMillis,
+            patchLegacy = false,
         )
     }
 
@@ -664,6 +682,7 @@ class ExternalImportService @Inject constructor(
         val updated: Int,
         val unchanged: Int,
         val entriesToInsert: List<MedicationLogEntryEntity>,
+        val entryUuidsToDelete: List<String>,
     )
 
     private data class LabCommitResult(
