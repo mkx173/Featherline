@@ -38,8 +38,8 @@ import javax.inject.Inject
  * live data from the two repositories directly; there is no in-VM cache, so an
  * upstream emission immediately reshapes the on-screen list.
  *
- * The PATCH_OFF singleton is a medicine-manager action row, not a regular
- * medicine. It is shown only while at least one active patch medicine exists.
+ * The PATCH_OFF singleton ("Remove patch") is never listed, so no plan or record can pick it;
+ * legacy steps and records that hold it keep it (patch v2).
  */
 @HiltViewModel
 class MedicinesViewModel @Inject constructor(
@@ -115,7 +115,7 @@ class MedicinesViewModel @Inject constructor(
         referencingGroupIds: Map<UUID, Set<UUID>>,
         stockProjections: Map<UUID, MedicineStockProjection>,
     ): List<MedicineCategorySection> {
-        val visibleMedicines = activeMedicines.visibleInMedicineManager()
+        val visibleMedicines = activeMedicines.filterNot { it.preparation is MedicinePreparation.PatchOff }
         if (visibleMedicines.isEmpty()) {
             return emptyList()
         }
@@ -132,7 +132,6 @@ class MedicinesViewModel @Inject constructor(
                 medicines = medicines
                     .sortedWith(
                         compareBy<Medicine> { it.createdAt }
-                            .thenBy { it.preparation is MedicinePreparation.PatchOff }
                             .thenBy { it.uuid.toString() },
                     )
                     .map { medicine ->
@@ -211,15 +210,6 @@ class MedicinesViewModel @Inject constructor(
 
     fun clearStockOptInResult() {
         stockOptInResultFlow.value = null
-    }
-
-    private fun List<Medicine>.visibleInMedicineManager(): List<Medicine> {
-        val hasActivePatchMedicine = any { it.preparation is MedicinePreparation.Patch }
-        return if (hasActivePatchMedicine) {
-            this
-        } else {
-            filterNot { it.preparation is MedicinePreparation.PatchOff }
-        }
     }
 
 }

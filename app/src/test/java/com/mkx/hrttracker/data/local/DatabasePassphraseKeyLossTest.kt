@@ -122,7 +122,6 @@ class DatabasePassphraseKeyLossTest {
             homeSnapshotRepository = mockk(),
             medicationGroupRepository = mockk(),
             medicationLogRepository = mockk(),
-            medicineRepository = mockk(),
             userProfileRepository = mockk(),
             settingsRepository = mockk(),
             medicationReminderScheduler = mockk(),

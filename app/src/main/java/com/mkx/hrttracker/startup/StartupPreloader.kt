@@ -8,12 +8,9 @@ import com.mkx.hrttracker.data.repository.HomeSnapshotRecord
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicationLogRepository
-import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.UserProfileRepository
 import com.mkx.hrttracker.di.AppScope
-import com.mkx.hrttracker.model.medication.MedicinePreparation
-import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.util.ToastManager
@@ -35,7 +32,6 @@ class StartupPreloader @Inject constructor(
     private val homeSnapshotRepository: HomeSnapshotRepository,
     private val medicationGroupRepository: MedicationGroupRepository,
     private val medicationLogRepository: MedicationLogRepository,
-    private val medicineRepository: MedicineRepository,
     private val userProfileRepository: UserProfileRepository,
     private val settingsRepository: SettingsRepository,
     private val medicationReminderScheduler: MedicationReminderScheduler,
@@ -67,7 +63,7 @@ class StartupPreloader @Inject constructor(
 
     /**
      * Only the startup open, for WidgetConfigActivity: it needs to learn whether the key is
-     * lost, not the warm-ups, the backfill or the reminder reschedule.
+     * lost, not the warm-ups or the reminder reschedule.
      */
     fun startDatabaseOpen() {
         appScope.launch(Dispatchers.IO) { openDatabaseOnce() }
@@ -119,8 +115,6 @@ class StartupPreloader @Inject constructor(
             }.onFailure { throwable ->
                 diagnosticsLogger.warning(TAG, "repository_warmup_failed", throwable)
             }
-
-            backfillPatchOffSingletonIfNeeded()
 
             rescheduleAllReminders()
             diagnosticsLogger.info(TAG, "startup_after_first_home_frame_complete")
@@ -207,32 +201,6 @@ class StartupPreloader @Inject constructor(
         diagnosticsLogger.info(TAG, "reminder_reschedule_start")
         medicationReminderScheduler.rescheduleAll()
         diagnosticsLogger.info(TAG, "reminder_reschedule_complete")
-    }
-
-    // The PATCH_OFF singleton is auto-created when a NEW patch medicine is
-    // created (MedicineRepository.findOrCreateForCatalog/Custom hook). Users
-    // who installed a build with patch medicines but BEFORE the singleton
-    // shipped wouldn't otherwise see "Patch off" in the manager until they
-    // created another patch. Back-fill on first launch so the singleton
-    // appears for them too. findOrCreatePatchOff is idempotent, so this is a
-    // no-op once it exists.
-    private suspend fun backfillPatchOffSingletonIfNeeded() {
-        runCatching {
-            val medicines = medicineRepository.getAll()
-            val hasPatchMedicine = medicines.any { medicine ->
-                medicine.preparation is MedicinePreparation.Patch
-            }
-            val hasSingleton = medicines.any { medicine ->
-                medicine.selection is MedicineSelection.PatchOff
-            }
-            if (hasPatchMedicine && !hasSingleton) {
-                diagnosticsLogger.info(TAG, "patch_off_singleton_backfill_creating")
-                medicineRepository.findOrCreatePatchOff()
-                diagnosticsLogger.info(TAG, "patch_off_singleton_backfill_complete")
-            }
-        }.onFailure { throwable ->
-            diagnosticsLogger.warning(TAG, "patch_off_singleton_backfill_failed", throwable)
-        }
     }
 
     private companion object {

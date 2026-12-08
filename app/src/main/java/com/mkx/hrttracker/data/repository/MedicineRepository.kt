@@ -200,7 +200,7 @@ class MedicineRepository @Inject internal constructor(
         // identity, so one found has the same name, up to case and spacing.
         displayName: String? = null,
     ): Medicine {
-        val medicine = findOrCreate(
+        return findOrCreate(
             selection = MedicineSelection.Catalog(medicationKey),
             category = medicationKey.category,
             preparation = preparation,
@@ -210,8 +210,6 @@ class MedicineRepository @Inject internal constructor(
             displayDoseUnit = MedicineDisplayDoseUnit.MG,
             now = now,
         )
-        ensurePatchOffSingletonForPatch(preparation, now)
-        return medicine
     }
 
     suspend fun findOrCreateForCustom(
@@ -228,7 +226,7 @@ class MedicineRepository @Inject internal constructor(
         require(normalizeCustomMedicationName(customMedicationName).isNotBlank()) {
             "Custom medication name must not be blank."
         }
-        val medicine = findOrCreate(
+        return findOrCreate(
             selection = MedicineSelection.Custom(customMedicationName),
             category = category,
             preparation = preparation,
@@ -237,46 +235,6 @@ class MedicineRepository @Inject internal constructor(
             displayDoseUnit = displayDoseUnit,
             now = now,
         )
-        ensurePatchOffSingletonForPatch(preparation, now)
-        return medicine
-    }
-
-    /**
-     * Look up the global PATCH_OFF singleton; create it if it doesn't exist.
-     * The singleton is keyed under [MedicineIdentityKey.patchOff], in the
-     * ESTRADIOL category (the only patch category today), and is what the
-     * medicine manager renders as a tappable "Patch off" row.
-     */
-    suspend fun findOrCreatePatchOff(now: Instant = Instant.now()): Medicine {
-        return findOrCreate(
-            selection = MedicineSelection.PatchOff,
-            category = MedicationCategory.ESTRADIOL,
-            preparation = MedicinePreparation.PatchOff,
-            displayName = null,
-            identityKey = MedicineIdentityKey.patchOff(),
-            displayDoseUnit = MedicineDisplayDoseUnit.MG,
-            now = now,
-            notifyOnActiveExisting = false,
-        )
-    }
-
-    /**
-     * Idempotent: a no-op for non-patch preparations and for patch creations
-     * after the singleton already exists. Called from every patch-medicine
-     * create path so the manager always has a PATCH_OFF entry to display.
-     */
-    // Runs OUTSIDE the original create's runHomeDataMutation — the first
-    // patch creation is two gated mutations (one for the patch, one for the
-    // singleton). A crash between the two leaves an orphan patch row without
-    // the singleton; the next patch insert or the startup backfill in
-    // StartupPreloader heals it.
-    private suspend fun ensurePatchOffSingletonForPatch(
-        preparation: MedicinePreparation,
-        now: Instant,
-    ) {
-        if (preparation is MedicinePreparation.Patch) {
-            findOrCreatePatchOff(now)
-        }
     }
 
     suspend fun setDisplayName(
@@ -558,7 +516,6 @@ class MedicineRepository @Inject internal constructor(
         identityKey: String,
         displayDoseUnit: MedicineDisplayDoseUnit,
         now: Instant,
-        notifyOnActiveExisting: Boolean = true,
     ): Medicine {
         val nowEpochMillis = now.toEpochMilli()
         var activeExistingMedicineFound = false
@@ -594,7 +551,7 @@ class MedicineRepository @Inject internal constructor(
                 }
             }
         }
-        if (notifyOnActiveExisting && activeExistingMedicineFound) {
+        if (activeExistingMedicineFound) {
             ToastManager.showMessageRes(R.string.medicine_already_exists)
         }
         return medicine

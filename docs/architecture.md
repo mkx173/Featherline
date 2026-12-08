@@ -139,7 +139,7 @@ pin-on-create support, one-note-per-day note writes, and backup
 read-through methods),
 `MedicationGroupRepository`, `MedicationLogRepository`,
 `MedicineRepository` (find-or-create dedup over `MedicineIdentityKey`,
-plus the global PATCH_OFF singleton lifecycle),
+plus the global PATCH_OFF singleton, kept for legacy rows but no longer created),
 `MedicineStockRepository` (derives the per-medicine
 `MedicineStockProjection` — total units, runway, state — from the stock
 columns plus the active schedule), `PkCalibrationStorageRepository`

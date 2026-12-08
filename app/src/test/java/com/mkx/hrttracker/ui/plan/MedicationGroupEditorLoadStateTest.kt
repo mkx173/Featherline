@@ -3,6 +3,7 @@ package com.mkx.hrttracker.ui.plan
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.repository.MedicationGroupMedicationInput
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.MedicineRepository
@@ -1602,6 +1603,95 @@ class MedicationGroupEditorLoadStateTest {
                 mapOf(MedicationGroupEditorViewModel.GROUP_ID_ARG to groupUuid.toString())
             ),
             appTimeSource = appTimeSource,
+        )
+    }
+
+    // Patch v2: "Remove patch" can't be added any more, but a legacy plan's existing step
+    // still shows, saves as it was, and can be deleted.
+    @Test
+    fun legacyPlan_keepsItsRemovePatchStepAndCanDeleteIt() = runTest {
+        val groupUuid = UUID.fromString("bbbbbbbb-0000-0000-0000-0000000000a4")
+        val patchOffUuid = UUID.fromString("2fd98ab6-f411-43bc-9a87-d943b42ff5a4")
+        val patchMedicine = testMedicine(
+            uuid = UUID.fromString("aaaa0000-0000-0000-0000-0000000000a4"),
+            key = MedicationKey.ESTRADIOL_PATCH,
+            preparation = com.mkx.hrttracker.model.medication.MedicinePreparation.Patch(
+                com.mkx.hrttracker.model.medication.MedicinePreparation
+                    .PatchSpecification.TotalMg(valueMg = 4.0),
+            ),
+        )
+        val group = testMedicationGroup(groupUuid).copy(
+            medications = listOf(
+                MedicationGroupMedication(
+                    uuid = UUID.fromString("2fd98ab6-f411-43bc-9a87-d943b42ff5a5"),
+                    medicine = patchMedicine,
+                    applicationType = MedicationApplicationType.PATCH_ON,
+                    doseInstruction = DoseInstruction.WholeUnit,
+                    count = 1,
+                ),
+                MedicationGroupMedication(
+                    uuid = patchOffUuid,
+                    medicine = null,
+                    applicationType = MedicationApplicationType.PATCH_OFF,
+                    doseInstruction = DoseInstruction.Noop,
+                    count = 1,
+                ),
+            ),
+            patchLegacy = true,
+        )
+        every { medicationGroupRepository.getCachedGroup(groupUuid) } returns group
+        every { medicationGroupRepository.observeGroups() } returns flowOf(listOf(group))
+        val savedMedications = mutableListOf<List<MedicationGroupMedicationInput>>()
+        coEvery {
+            medicationGroupRepository.saveGroup(
+                uuid = groupUuid,
+                name = any(),
+                colorKey = any(),
+                schedule = any(),
+                medications = capture(savedMedications),
+                notificationsEnabled = any(),
+                includePastScheduledSlots = any(),
+                now = any(),
+            )
+        } returns groupUuid
+        coEvery { medicationReminderScheduler.rescheduleGroup(groupUuid, any()) } returns Unit
+        fun openEditor() = MedicationGroupEditorViewModel(
+            medicationGroupRepository = medicationGroupRepository,
+            medicationLogRepository = medicationLogRepository,
+            medicineRepository = medicineRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            context = context,
+            savedStateHandle = SavedStateHandle(
+                mapOf(MedicationGroupEditorViewModel.GROUP_ID_ARG to groupUuid.toString())
+            ),
+            appTimeSource = appTimeSource,
+        )
+
+        val kept = openEditor()
+        advanceUntilIdle()
+        assertEquals(
+            listOf(MedicationApplicationType.PATCH_ON, MedicationApplicationType.PATCH_OFF),
+            kept.uiState.value.medications.map { it.applicationType },
+        )
+        kept.saveGroup()
+        advanceUntilIdle()
+
+        val deleted = openEditor()
+        advanceUntilIdle()
+        deleted.removeMedication(patchOffUuid.toString())
+        deleted.saveGroup()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(MedicationApplicationType.PATCH_ON, MedicationApplicationType.PATCH_OFF),
+            savedMedications[0].map { it.applicationType },
+        )
+        assertEquals(patchOffUuid, savedMedications[0][1].uuid)
+        assertNull(savedMedications[0][1].medicineUuid)
+        assertEquals(
+            listOf(MedicationApplicationType.PATCH_ON),
+            savedMedications[1].map { it.applicationType },
         )
     }
 

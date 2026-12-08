@@ -302,12 +302,11 @@ class MedicinesViewModelTest {
         collectJob.cancel()
     }
 
-    // Why this matters: the PATCH_OFF singleton is auto-created alongside the
-    // first active patch medicine; the manager should list both rows under
-    // ESTRADIOL so the user can tap either one. Loss of the patch-off row breaks
-    // the slot picker flow that depends on a tappable PATCH_OFF entry.
+    // Why this matters: patch v2 makes no new "Remove patch" records or steps. The
+    // manager is also the picker for Add record and for a plan's new step, so the
+    // singleton must stay out of it even beside an active patch medicine.
     @Test
-    fun listsPatchOffSingletonAlongsidePatchMedicineInEstradiolSection() = runTest {
+    fun neverListsPatchOffSingletonEvenAlongsidePatchMedicine() = runTest {
         val patchMedicine = testMedicine(
             uuid = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000020"),
             key = MedicationKey.ESTRADIOL_PATCH,
@@ -332,45 +331,7 @@ class MedicinesViewModelTest {
         val estradiolSection = viewModel.uiState.value.activeSections
             .single { it.category == MedicationCategory.ESTRADIOL }
         assertEquals(
-            listOf(patchMedicine.uuid, patchOff.uuid),
-            estradiolSection.medicines.map { it.medicine.uuid },
-        )
-        collectJob.cancel()
-    }
-
-    // Why this matters: the first patch medicine and its auto-created PATCH_OFF
-    // singleton use the same timestamp when the create path passes one `now`.
-    // Sorting by UUID would sometimes put "Remove patch" before the patch the
-    // user just created.
-    @Test
-    fun patchOffSingletonSortsAfterPatchMedicineWhenCreatedAtMatches() = runTest {
-        val createdAt = Instant.parse("2026-05-01T00:00:00Z")
-        val patchMedicine = testMedicine(
-            uuid = UUID.fromString("ffffffff-0000-0000-0000-000000000020"),
-            key = MedicationKey.ESTRADIOL_PATCH,
-            preparation = com.mkx.hrttracker.model.medication.MedicinePreparation.Patch(
-                com.mkx.hrttracker.model.medication.MedicinePreparation
-                    .PatchSpecification.TotalMg(valueMg = 4.0),
-            ),
-            createdAt = createdAt,
-        )
-        val patchOff = testPatchOffMedicine(
-            uuid = UUID.fromString("00000000-0000-0000-0000-000000000020"),
-            createdAt = createdAt,
-        )
-        every { medicineRepository.observeAllActive() } returns
-                flowOf(listOf(patchOff, patchMedicine))
-        every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
-
-        val viewModel =
-            MedicinesViewModel(medicineRepository, medicationGroupRepository, stockRepository)
-        val collectJob = startUiStateCollection(viewModel)
-        advanceUntilIdle()
-
-        val estradiolSection = viewModel.uiState.value.activeSections
-            .single { it.category == MedicationCategory.ESTRADIOL }
-        assertEquals(
-            listOf(patchMedicine.uuid, patchOff.uuid),
+            listOf(patchMedicine.uuid),
             estradiolSection.medicines.map { it.medicine.uuid },
         )
         collectJob.cancel()
