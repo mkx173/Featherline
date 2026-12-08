@@ -314,8 +314,8 @@ fun TimePickerModal(
     val wheelTime = {
         LocalTime.of(wheelHourOfDay(), minuteState.targetOption)
     }
-    // A typed time past the clock's (29:75) is refused, with its error under the fields: neither
-    // OK nor the wheels round it to one it isn't.
+    // A typed time past the clock's (29:75) is refused, shown by its red digits alone: neither OK
+    // nor the wheels round it to one it isn't.
     val typedInvalid = isTyping && !isValidTypedTime(typedHour, typedMinute, activeIs24Hour)
     val typedTime = { typedClockTime(typedHour, typedMinute, activeIs24Hour, isPm) }
     val pickedTime = { if (isTyping) typedTime() else wheelTime() }
