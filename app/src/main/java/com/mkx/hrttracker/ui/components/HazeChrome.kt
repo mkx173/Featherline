@@ -698,6 +698,7 @@ private fun HazeBottomSheetSurface(
     // BottomSheetDefaults.modalWindowInsets, with the keyboard only as this window's own (ownImeBottom).
     contentWindowInsets: @Composable () -> WindowInsets = {
         WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets(bottom = ownImeBottom()))
+            .only(WindowInsetsSides.Bottom + WindowInsetsSides.Top)
     },
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
     content: @Composable ColumnScope.() -> Unit,
