@@ -2,7 +2,9 @@ package com.mkx.hrttracker.ui.medication
 
 import androidx.annotation.StringRes
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroup
+import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.model.medication.dayBoundary
@@ -58,6 +60,22 @@ internal fun patchCardLine(status: PatchStatus): PatchCardLine = when (status) {
     is PatchStatus.RemovedAutomatically -> PatchCardLine(R.string.patch_card_removed_ago, status.at, elapsed = true)
     // Never on the card (onCardAt leaves it off).
     is PatchStatus.RemovedManually -> PatchCardLine(R.string.patch_status_removed_manually, null)
+}
+
+/**
+ * How a patch record's History row says it ends at [now]: "Until Wed 08:00", "Until removed",
+ * "Automatically removed Wed 08:00" or "Manually removed Wed 10:00". Null for a legacy patch,
+ * which keeps its wear time ("3 days"), and for any other record.
+ */
+internal fun patchHistoryLine(record: MedicationLogEntry, now: Instant): PatchCardLine? {
+    if (record.applicationType != MedicationApplicationType.PATCH_ON || record.patchLegacy) return null
+    // A new patch is ended by nothing but its own times, so it needs no "Remove patch" records.
+    return when (val status = PatchFacts(record).statusAt(now)) {
+        is PatchStatus.Wearing -> status.until?.let { PatchCardLine(R.string.patch_status_until, it) }
+            ?: PatchCardLine(R.string.patch_wear_until_removed, null)
+        is PatchStatus.RemovedAutomatically -> PatchCardLine(R.string.patch_card_removes_at, status.at)
+        is PatchStatus.RemovedManually -> PatchCardLine(R.string.patch_removed_manually_at, status.at)
+    }
 }
 
 /**

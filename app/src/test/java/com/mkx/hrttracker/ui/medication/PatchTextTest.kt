@@ -93,6 +93,33 @@ class PatchTextTest {
     }
 
     @Test
+    fun `History says how a new patch ends, and leaves a legacy patch to its wear time`() {
+        val record = patch().record // Sun 08:00, 72 h: off Wed 08:00
+        val wed = at(sunday.plusDays(3), 8)
+        val monday = at(sunday.plusDays(1), 8)
+        assertEquals(PatchCardLine(R.string.patch_status_until, wed), patchHistoryLine(record, monday))
+        assertEquals(
+            PatchCardLine(R.string.patch_wear_until_removed, null),
+            patchHistoryLine(record.copy(patchWearHours = null), monday),
+        )
+        assertEquals(
+            PatchCardLine(R.string.patch_card_removes_at, wed),
+            patchHistoryLine(record, at(sunday.plusDays(4), 8)),
+        )
+        val tuesday = at(sunday.plusDays(2), 10)
+        assertEquals(
+            PatchCardLine(R.string.patch_removed_manually_at, tuesday),
+            patchHistoryLine(record.copy(patchRemovedAt = tuesday), monday.plusSeconds(3_600L * 72)),
+        )
+        // Before its removal time it is still worn, until then.
+        assertEquals(
+            PatchCardLine(R.string.patch_status_until, tuesday),
+            patchHistoryLine(record.copy(patchRemovedAt = tuesday), monday),
+        )
+        assertEquals(null, patchHistoryLine(record.copy(patchLegacy = true), monday))
+    }
+
+    @Test
     fun `a patch is on the day list from the day it went on to the day it comes off`() {
         val worn = patch() // Sun 08:00 to Wed 08:00
         val forever = patch(appliedAt = at(sunday.plusDays(1), 20), wearHours = null)

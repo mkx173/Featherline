@@ -1549,7 +1549,15 @@ fun HrtTrackerNavHost(
                                         entryIds = entryIds.map(UUID::toString)
                                     )
                                 }
-                            }
+                            },
+                            onPatchClick = { recordUuid ->
+                                if (canOpenOverlaySheet(backStackEntry)) {
+                                    medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
+                                        entryIds = listOf(recordUuid.toString()),
+                                        patchSheet = true,
+                                    )
+                                }
+                            },
                         )
                     }
                 }
