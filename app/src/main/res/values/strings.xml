@@ -172,9 +172,6 @@
     <string name="history_current_month">Current month</string>
     <string name="history_next_month">Next month</string>
     <string name="history_select_month">Select month</string>
-    <string name="history_month_picker_title">Jump to month</string>
-    <string name="history_month_picker_month">Month</string>
-    <string name="history_month_picker_year">Year</string>
     <string name="month_picker_month">Month</string>
     <string name="month_picker_year">Year</string>
     <string name="history_summary_logged_strip">%1$s %2$s</string>

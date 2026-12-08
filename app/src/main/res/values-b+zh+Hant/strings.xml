@@ -169,9 +169,6 @@
     <string name="history_current_month">目前月份</string>
     <string name="history_next_month">下個月</string>
     <string name="history_select_month">選擇月份</string>
-    <string name="history_month_picker_title">跳轉到月份</string>
-    <string name="history_month_picker_month">月份</string>
-    <string name="history_month_picker_year">年份</string>
     <string name="month_picker_month">月份</string>
     <string name="month_picker_year">年份</string>
     <string name="history_summary_logged_strip">%1$s %2$s</string>
