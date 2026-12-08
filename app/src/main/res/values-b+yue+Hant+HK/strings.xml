@@ -968,6 +968,7 @@
     <string name="external_import_review_title">匯入</string>
     <string name="external_import_summary_new">新增 %1$d</string>
     <string name="external_import_summary_updated">更新 %1$d</string>
+    <string name="external_import_summary_removed">移除 %1$d</string>
     <string name="external_import_summary_existing">已存在 %1$d</string>
     <string name="external_import_medication_label">用藥記錄</string>
     <string name="external_import_lab_label">血液檢查記錄</string>

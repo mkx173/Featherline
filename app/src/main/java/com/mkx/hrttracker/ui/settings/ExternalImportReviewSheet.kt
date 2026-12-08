@@ -69,6 +69,8 @@ private fun ExternalImportReviewSheetContent(preview: ExternalImportPreview) {
                     updatedCount = preview.medicationRowsToUpdate,
                     existingText = stringResource(R.string.external_import_summary_existing, preview.medicationRowsUnchanged),
                     existingCount = preview.medicationRowsUnchanged,
+                    removedText = stringResource(R.string.external_import_summary_removed, preview.medicationRowsToRemove),
+                    removedCount = preview.medicationRowsToRemove,
                 ),
             )
         }
@@ -251,8 +253,9 @@ private const val EXTERNAL_IMPORT_SUMMARY_SEPARATOR = " · "
 
 /**
  * Builds the per-section row summary. The new count is always shown — an import
- * that adds nothing should still say so — while the updated and existing segments
- * are dropped when their count is zero, so the line lists only what happened.
+ * that adds nothing should still say so — while the updated, removed and existing
+ * segments are dropped when their count is zero, so the line lists only what happened.
+ * Removed: "Remove patch" records imported before, now a patch's removal time.
  */
 internal fun externalImportRowSummary(
     newText: String,
@@ -260,8 +263,11 @@ internal fun externalImportRowSummary(
     updatedCount: Int,
     existingText: String,
     existingCount: Int,
+    removedText: String = "",
+    removedCount: Int = 0,
 ): String = buildList {
     add(newText)
     if (updatedCount > 0) add(updatedText)
+    if (removedCount > 0) add(removedText)
     if (existingCount > 0) add(existingText)
 }.joinToString(EXTERNAL_IMPORT_SUMMARY_SEPARATOR)
