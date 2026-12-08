@@ -43,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -946,7 +947,10 @@ internal fun SettingsScreenContent(
                                     ReminderRepeatsWheels(
                                         repeats = settingsState.reminderRepeats,
                                         onRepeatsChange = onReminderRepeatsChange,
-                                        modifier = Modifier.padding(bottom = 16.dp),
+                                        // The row's own bottom inset, so the card ends as it starts.
+                                        modifier = Modifier.padding(
+                                            bottom = ListItemDefaults.ContentPadding.calculateBottomPadding(),
+                                        ),
                                         onScrollingChange = { reminderRepeatsScrolling = it },
                                     )
                                 }

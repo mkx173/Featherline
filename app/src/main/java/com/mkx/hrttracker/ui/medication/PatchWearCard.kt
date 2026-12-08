@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -97,7 +98,10 @@ internal fun PatchWearCard(
                             wheelsScrolling = scrolling
                             onScrollingChange(scrolling)
                         },
-                        modifier = Modifier.padding(bottom = 16.dp),
+                        // The row's own bottom inset, so the card ends as it starts.
+                        modifier = Modifier.padding(
+                            bottom = ListItemDefaults.ContentPadding.calculateBottomPadding(),
+                        ),
                     )
                 }
             },
