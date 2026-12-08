@@ -406,7 +406,9 @@ class ExternalImportParserTest {
             """.trimIndent()
         )
 
-        assertEquals(3, result.medicationDoses.size)
+        // The removal names no patch, as in data from before hrt.transmtf.com's F22: it ends both.
+        assertEquals(2, result.medicationDoses.size)
+        assertEquals(setOf("patch-remove"), result.pairedPatchRemovalExternalIds)
         val rate = result.medicationDoses[0]
         val ratePatch = assertIs<MedicinePreparation.Patch>(rate.medicineIdentity!!.preparation)
         assertIs<MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay>(ratePatch.specification)
@@ -417,10 +419,7 @@ class ExternalImportParserTest {
         assertIs<MedicinePreparation.PatchSpecification.TotalMg>(totalPatch.specification)
         assertEquals("E|transmtf|PATCH_ON|ESTRADIOL_PATCH|totalmg:3.2", total.medicineIdentity.identityKey)
 
-        val remove = result.medicationDoses[2]
-        assertEquals(MedicationApplicationType.PATCH_OFF, remove.applicationType)
-        assertNull(remove.medicineIdentity)
-        assertEquals(DoseInstruction.Noop, remove.doseInstruction)
+        assertEquals(listOf(12 * HOUR_MS, 12 * HOUR_MS), result.medicationDoses.map { it.patchRemovedAtEpochMillis })
     }
 
     @Test
@@ -1238,7 +1237,8 @@ class ExternalImportParserTest {
         assertEquals("1", result.exportVersion)
         assertEquals("2026-12-07T10:00:00.000Z", result.exportedAt)
         val wearById = result.medicationDoses.associate { it.provenance.externalId to it.patchWearHours }
-        assertEquals(mapOf("on" to 84.0, "bad" to null, "off" to null), wearById)
+        assertEquals(mapOf("on" to 84.0, "bad" to null), wearById)
+        assertEquals(490084 * HOUR_MS, result.medicationDoses.first().patchRemovedAtEpochMillis)
     }
 
     @Test
@@ -1250,20 +1250,20 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun oyamaRemovalAfterTheWearTimeExtendsThePatchItEnds() {
+    fun oyamaRemovalsBecomeTheRemovalTimesOfThePatchesTheSitePairsThemWith() {
         fun patchOn(id: String, timeH: Int) =
             """{"id": "$id", "route": "patchApply", "timeH": $timeH, "doseMG": 0, "ester": "E2",
                "extras": {"releaseRateUGPerDay": 100, "patchWearH": 84}}"""
         fun patchOff(id: String, timeH: Int) =
             """{"id": "$id", "route": "patchRemove", "timeH": $timeH, "doseMG": 0, "ester": "E2", "extras": {}}"""
         val events = listOf(
-            // Taken off 6 h late, inside the 24 h grace: worn 90 h.
+            // Taken off 6 h late, inside the 24 h grace.
             patchOn("grace", 1_000), patchOff("grace-off", 1_090),
-            // Taken off 116 h late, the newest patch: worn 200 h.
+            // Taken off 116 h late, the newest patch.
             patchOn("overwear", 2_000), patchOff("overwear-off", 2_200),
-            // 316 h late, past the 240 h limit: the removal ends nothing there, the plan stands.
+            // 316 h late, past the 240 h limit: the removal ends nothing, the wear time ends it.
             patchOn("too-late", 3_000), patchOff("too-late-off", 3_400),
-            // Taken off early: the removal shortens it here as it is, the record keeps its plan.
+            // Taken off early.
             patchOn("early", 4_000), patchOff("early-off", 4_050),
             // A new patch on before the old one comes off: the removal goes to the old one only.
             patchOn("old", 5_000), patchOn("new", 5_084), patchOff("old-off", 5_090),
@@ -1272,19 +1272,125 @@ class ExternalImportParserTest {
             """{"mode": "transfem", "modes": {"transfem": {"events": [$events], "labResults": []}}}""",
         )
 
-        val wearById = result.medicationDoses
-            .filter { it.applicationType == MedicationApplicationType.PATCH_ON }
-            .associate { it.provenance.externalId to it.patchWearHours }
+        assertEquals(
+            listOf(MedicationApplicationType.PATCH_ON),
+            result.medicationDoses.map { it.applicationType }.distinct(),
+        )
         assertEquals(
             mapOf(
-                "grace" to 90.0,
-                "overwear" to 200.0,
-                "too-late" to 84.0,
-                "early" to 84.0,
-                "old" to 90.0,
-                "new" to 84.0,
+                "grace" to 1_090 * HOUR_MS,
+                "overwear" to 2_200 * HOUR_MS,
+                "too-late" to null,
+                "early" to 4_050 * HOUR_MS,
+                "old" to 5_090 * HOUR_MS,
+                "new" to null,
             ),
-            wearById,
+            result.medicationDoses.associate { it.provenance.externalId to it.patchRemovedAtEpochMillis },
+        )
+        // The wear time stays the site's plan: the removal time ends the patch.
+        assertEquals(setOf(84.0), result.medicationDoses.map { it.patchWearHours }.toSet())
+        assertEquals(
+            setOf("grace-off", "overwear-off", "early-off", "old-off"),
+            result.pairedPatchRemovalExternalIds,
+        )
+        val skipped = result.warnings.single()
+        assertEquals(ExternalImportWarningReason.MALFORMED_ROW, skipped.reason)
+        assertEquals(ExternalImportWarningMessageKey.PATCH_REMOVAL_UNPAIRED, skipped.messageKey)
+        assertEquals("too-late-off", skipped.externalId)
+        assertEquals(5, skipped.rowIndex)
+    }
+
+    @Test
+    fun oyamaRemovalOfASkippedTestosteronePatchIsSkippedToo() {
+        val result = parser.parse(
+            """
+            {"mode": "transfem", "modes": {"transfem": {"events": [
+              {"id": "t-on", "route": "patchApply", "timeH": 100, "doseMG": 0, "ester": "T",
+               "extras": {"releaseRateUGPerDay": 100, "patchWearH": 84}},
+              {"id": "t-off", "route": "patchRemove", "timeH": 184, "doseMG": 0, "ester": "T", "extras": {}}
+            ], "labResults": []}}}
+            """.trimIndent(),
+        )
+
+        assertEquals(emptyList<ExternalImportCandidate.MedicationDose>(), result.medicationDoses)
+        assertEquals(emptySet<String>(), result.pairedPatchRemovalExternalIds)
+        assertEquals(
+            listOf(
+                ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
+                ExternalImportWarningMessageKey.PATCH_REMOVAL_UNPAIRED,
+            ),
+            result.warnings.map { it.messageKey },
+        )
+    }
+
+    @Test
+    fun transmtfRemovalEndsThePatchItNamesAndOneNamingNoneEndsThoseBeforeIt() {
+        fun patchOn(id: String, timeH: Int, instanceId: String? = null) =
+            """{"id": "$id", "route": "patchApply", "timeH": $timeH, "ester": "E2", "doseMG": 0,
+               "extras": {"releaseRateUGPerDay": 100${instanceId?.let { ", \"patchInstanceId\": \"$it\"" }.orEmpty()}}}"""
+        fun patchOff(id: String, timeH: Int, removalFor: String? = null) =
+            """{"id": "$id", "route": "patchRemove", "timeH": $timeH, "ester": "E2", "doseMG": 0,
+               "extras": {${removalFor?.let { "\"patchRemovalFor\": \"$it\"" }.orEmpty()}}}"""
+        val events = listOf(
+            // Two patches on together; each removal names its own, by patchInstanceId or else by id.
+            patchOn("left", 0, instanceId = "left-patch"), patchOn("right", 0),
+            patchOff("right-off", 50, removalFor = "right"), patchOff("left-off", 80, removalFor = "left-patch"),
+            // A removal naming none, from before F22, ends each patch put on before it.
+            patchOn("a", 100), patchOn("b", 110), patchOff("legacy-off", 120),
+            // A named removal at the very moment the patch goes on ends it then.
+            patchOn("same", 200), patchOff("same-off", 200, removalFor = "same"),
+            // A removal naming a patch that is not there ends nothing.
+            patchOff("stray-off", 300, removalFor = "nothing"),
+        ).joinToString(",\n")
+        val result = parser.parse("""{"gelProducts": [], "events": [$events]}""")
+
+        assertEquals(
+            mapOf(
+                "left" to 80 * HOUR_MS,
+                "right" to 50 * HOUR_MS,
+                "a" to 120 * HOUR_MS,
+                "b" to 120 * HOUR_MS,
+                "same" to 200 * HOUR_MS,
+            ),
+            result.medicationDoses.associate { it.provenance.externalId to it.patchRemovedAtEpochMillis },
+        )
+        assertEquals(setOf("right-off", "left-off", "legacy-off", "same-off"), result.pairedPatchRemovalExternalIds)
+        assertEquals(listOf("stray-off"), result.warnings.map { it.externalId })
+        assertEquals(ExternalImportWarningMessageKey.PATCH_REMOVAL_UNPAIRED, result.warnings.single().messageKey)
+    }
+
+    @Test
+    fun noMtfRemovalEndsEveryPatchOfItsHormoneOnBeforeIt() {
+        val result = parser.parse(
+            """
+            {"hrtRecorder": {}, "events": [
+              {"id": "on-1", "category": "estradiol", "route": "patchApply", "timeH": 10, "compound": "E2",
+               "doseMG": 0, "extras": {"releaseRateUGPerDay": 50}},
+              {"id": "on-2", "category": "estradiol", "route": "patchApply", "timeH": 20, "compound": "E2",
+               "doseMG": 0, "extras": {"releaseRateUGPerDay": 50}},
+              {"id": "t-off", "category": "testosterone", "route": "patchRemove", "timeH": 25, "compound": "T", "doseMG": 0},
+              {"id": "off", "route": "patchRemove", "timeH": 30, "compound": "E2", "doseMG": 0},
+              {"id": "late-off", "category": "estradiol", "route": "patchRemove", "timeH": 40, "compound": "E2", "doseMG": 0},
+              {"id": "on-3", "category": "estradiol", "route": "patchApply", "timeH": 50, "compound": "E2",
+               "doseMG": 0, "extras": {"releaseRateUGPerDay": 50}}
+            ]}
+            """.trimIndent(),
+        )
+
+        assertEquals(ExternalTrackerSourceApp.NOMTF, result.sourceApp)
+        assertEquals(
+            mapOf("on-1" to 30 * HOUR_MS, "on-2" to 30 * HOUR_MS, "on-3" to null),
+            result.medicationDoses.associate { it.provenance.externalId to it.patchRemovedAtEpochMillis },
+        )
+        assertEquals(setOf("off"), result.pairedPatchRemovalExternalIds)
+        assertEquals(
+            listOf(
+                ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW to "t-off",
+                ExternalImportWarningMessageKey.PATCH_REMOVAL_UNPAIRED to "late-off",
+            ),
+            result.warnings.map { it.messageKey to it.externalId },
         )
     }
 }
+
+private const val HOUR_MS = 3_600_000L

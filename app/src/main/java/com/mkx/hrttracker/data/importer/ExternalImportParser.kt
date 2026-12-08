@@ -56,14 +56,16 @@ class ExternalImportParser @Inject constructor() {
         val seenLabPanelAnalytes = mutableSetOf<Pair<Long, BloodAnalyteKey>>()
 
         val rows = medicationRows(sourceApp, content)
-        val medicationDoses = rows.mapNotNull { row ->
+        val parsedDoses = rows.mapNotNull { row ->
             parseMedicationDose(
                 sourceApp = sourceApp,
                 row = row,
                 warnings = warnings,
                 seenExternalIds = seenMedicationExternalIds,
             )
-        }.let { doses -> if (sourceApp == ExternalTrackerSourceApp.OYAMA) doses.withOyamaRemovalWear(rows) else doses }
+        }
+        val pairedRemovalIds = mutableSetOf<String>()
+        val medicationDoses = parsedDoses.withPatchRemovals(sourceApp, rows, warnings, pairedRemovalIds)
         val labResults = labRows(sourceApp, content).mapNotNull { row ->
             parseLabResult(
                 sourceApp = sourceApp,
@@ -86,6 +88,7 @@ class ExternalImportParser @Inject constructor() {
             medicationDoses = medicationDoses,
             labResults = labResults,
             warnings = warnings,
+            pairedPatchRemovalExternalIds = pairedRemovalIds,
         )
     }
 
@@ -389,41 +392,92 @@ class ExternalImportParser @Inject constructor() {
         }
     }
 
-    /** A timed patch hrt.mahiro.uk kept on past its wear time, by a later removal, gets that wear. */
-    private fun List<ExternalImportCandidate.MedicationDose>.withOyamaRemovalWear(
+    /**
+     * Each patch gets, as its removal time, the removal row its source pairs with it
+     * (PatchRemovalPairing.kt); removal rows become no records. One that ends no imported patch
+     * is skipped. The ids of those that end one go to [pairedRemovalIds].
+     */
+    private fun List<ExternalImportCandidate.MedicationDose>.withPatchRemovals(
+        sourceApp: ExternalTrackerSourceApp,
         rows: List<MedicationRow>,
+        warnings: MutableList<ExternalImportWarning>,
+        pairedRemovalIds: MutableSet<String>,
     ): List<ExternalImportCandidate.MedicationDose> {
-        // Every patch row of the file, skipped ones too: hrt.mahiro.uk pairs them all.
+        val (removals, doses) = partition { it.applicationType == MedicationApplicationType.PATCH_OFF }
+        if (removals.isEmpty()) return doses
+        // Every patch row of the file, skipped ones too: the source pairs them all.
         val events = rows.mapNotNull { row ->
             val fields = row.row ?: return@mapNotNull null
-            val route = routeFrom(text(fields["route"]))
+            val route = routeFrom(text(fields["route"]) ?: text(fields["type"]) ?: text(fields["applicationType"]))
             if (route != ExternalRoute.PATCH_APPLY && route != ExternalRoute.PATCH_REMOVE) return@mapNotNull null
-            val id = text(fields["id"]) ?: text(fields["uuid"]) ?: text(fields["key"]) ?: return@mapNotNull null
+            val id = rowId(fields) ?: return@mapNotNull null
             val timeH = number(fields["timeH"])?.takeIf { it.isFinite() } ?: return@mapNotNull null
             val extras = fields["extras"].asMap().orEmpty()
-            val ester = text(fields["ester"])
-            OyamaPatchEvent(
+            ImportPatchEvent(
                 id = id,
                 timeH = timeH,
                 isRemoval = route == ExternalRoute.PATCH_REMOVE,
-                hormone = when (estrogenCompound(ester)) {
-                    is CompoundMapping.Estrogen -> PatchHormone.E2
-                    CompoundMapping.Testosterone -> PatchHormone.T
-                    else -> null
-                },
+                hormone = patchHormone(sourceApp, fields),
                 plannedWearH = extras.numberByKey("patchWearH")?.takeIf { it.isFinite() && it > 0.0 },
                 doseMg = number(fields["doseMG"])?.takeIf { it.isFinite() } ?: 0.0,
                 releaseRate = extras.numberByKey("releaseRateUGPerDay")?.takeIf { it.isFinite() } ?: 0.0,
-                ester = ester.orEmpty(),
+                ester = text(fields["ester"]).orEmpty(),
+                instanceId = text(extras["patchInstanceId"]),
+                removalFor = text(extras["patchRemovalFor"]),
             )
         }
-        val wornHours = oyamaPatchWornHours(events)
-        return map { dose ->
-            val planned = dose.patchWearHours
-            val worn = wornHours[dose.provenance.externalId]
-            if (planned != null && worn != null && worn > planned) dose.copy(patchWearHours = worn) else dose
+        val pairs = when (sourceApp) {
+            ExternalTrackerSourceApp.OYAMA -> oyamaPatchRemovals(events)
+            ExternalTrackerSourceApp.TRANSMTF,
+            ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE,
+            -> transmtfPatchRemovals(events)
+            ExternalTrackerSourceApp.NOMTF -> noMtfPatchRemovals(events)
+        }
+        // Only a removal row that parsed (a valid time, the first of its id) gives a time.
+        val removalById = removals.associateBy { it.provenance.externalId }
+        val paired = doses.map { dose ->
+            val removal = pairs[dose.provenance.externalId]?.let { removalById[it.id] }
+                ?.takeIf { dose.applicationType == MedicationApplicationType.PATCH_ON }
+                ?.takeIf { it.appliedAtEpochMillis >= dose.appliedAtEpochMillis }
+                ?: return@map dose
+            pairedRemovalIds += removal.provenance.externalId
+            dose.copy(patchRemovedAtEpochMillis = removal.appliedAtEpochMillis)
+        }
+        removals.filter { it.provenance.externalId !in pairedRemovalIds }.forEach { removal ->
+            val externalId = removal.provenance.externalId
+            warnings.addWarning(
+                reason = ExternalImportWarningReason.MALFORMED_ROW,
+                externalId = externalId,
+                rowIndex = rows.firstOrNull { row -> row.row?.let(::rowId) == externalId }?.rowIndex,
+                messageKey = ExternalImportWarningMessageKey.PATCH_REMOVAL_UNPAIRED,
+                message = "Skipped patch removal row that ends no imported patch.",
+            )
+        }
+        return paired
+    }
+
+    private fun patchHormone(sourceApp: ExternalTrackerSourceApp, fields: Map<String, Any?>): PatchHormone? {
+        val compound = compoundTextFor(sourceApp, fields)
+        if (sourceApp == ExternalTrackerSourceApp.NOMTF) {
+            // HRT Recorder's eventAnalyte: its category, else that of its compound.
+            when (text(fields["category"]).normalizedToken()) {
+                "estradiol" -> return PatchHormone.E2
+                "testosterone" -> return PatchHormone.T
+                null, "" -> Unit
+                else -> return null
+            }
+            if (!text(fields["recordOnlyMedication"]).isNullOrBlank() || antiandrogenKey(compound) != null) return null
+            return if (estrogenCompound(compound) == CompoundMapping.Testosterone) PatchHormone.T else PatchHormone.E2
+        }
+        return when (estrogenCompound(compound)) {
+            is CompoundMapping.Estrogen -> PatchHormone.E2
+            CompoundMapping.Testosterone -> PatchHormone.T
+            else -> null
         }
     }
+
+    private fun rowId(fields: Map<String, Any?>): String? =
+        text(fields["id"]) ?: text(fields["uuid"]) ?: text(fields["key"])
 
     private fun parseNoMtfAntiandrogenOrRecordOnly(
         sourceApp: ExternalTrackerSourceApp,
