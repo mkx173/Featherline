@@ -534,7 +534,7 @@ private fun TimeScroll(
                             ) {
                                 Icon(
                                     painter = painterResource(
-                                        if (isTyping) R.drawable.ic_schedule_filled else R.drawable.ic_keyboard
+                                        if (isTyping) R.drawable.ic_swipe_vertical else R.drawable.ic_keyboard
                                     ),
                                     contentDescription = stringResource(
                                         if (isTyping) R.string.time_input_wheels else R.string.time_input_keyboard
