@@ -71,6 +71,19 @@ Connect app, unchanged, to label Health Connect sync.
 - Source: [platform/packages/modules/HealthFitness](https://android.googlesource.com/platform/packages/modules/HealthFitness/+/refs/heads/main/apk/res/drawable/ic_health_connect.xml)
 - Local license text: [APACHE-2.0.txt](licenses/APACHE-2.0.txt)
 
+### Material 3 scroll field
+
+The scroll wheels (`ui/components/ScrollField.kt`) of the time picker, the
+repeat reminders and patch wear time rows, and Journal's month filter are a
+modified copy of `ScrollField.kt` from Jetpack Compose Material 3 1.5.0
+(`androidx.compose.material3`). The file's header names its source and the
+main changes.
+
+- License: Apache License, Version 2.0
+- Copyright: Copyright 2026 The Android Open Source Project
+- Source: [platform/frameworks/support](https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ScrollField.kt)
+- Local license text: [APACHE-2.0.txt](licenses/APACHE-2.0.txt)
+
 ### miuix
 
 The top-level pager's swipe handling (`ui/components/PagerSwipe.kt`), which
