@@ -262,6 +262,14 @@ class MedicationLogRepository @Inject internal constructor(
         return entities.map { it.toMedicationLogEntryModel(medicinesByUuid) }
     }
 
+    /** The patches a removal reminder can be for (see MedicationLogDao.getPlannedPatchesWithWearTime). */
+    suspend fun getPlannedPatchesWithWearTime(): List<MedicationLogEntry> {
+        val database = databaseHolder.get()
+        val entities = database.medicationLogDao().getPlannedPatchesWithWearTime()
+        val medicinesByUuid = database.resolveMedicinesForEntries(entities)
+        return entities.map { it.toMedicationLogEntryModel(medicinesByUuid) }
+    }
+
     suspend fun getEntry(uuid: UUID): MedicationLogEntry? {
         val database = databaseHolder.get()
         val entity = database.medicationLogDao().getEntry(uuid.toString()) ?: return null

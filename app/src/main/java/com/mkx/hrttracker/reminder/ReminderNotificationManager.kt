@@ -26,6 +26,9 @@ import com.mkx.hrttracker.HIGHLIGHT_KIND_SCHEDULED
 import com.mkx.hrttracker.MainActivity
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ScheduledDoseRowHighlightTarget
+import com.mkx.hrttracker.model.medication.MedicationGroup
+import com.mkx.hrttracker.model.medication.MedicationGroupMedication
+import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.toStorageValue
 import com.mkx.hrttracker.data.repository.SettingsRepository
@@ -40,6 +43,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -219,6 +223,133 @@ class ReminderNotificationManager @Inject constructor(
                 "reminder_notification_show_failed reason=security_exception tag=$notificationTag"
             )
         }
+    }
+
+    /**
+     * Posts the removal reminder of the patch [record], from the plan [group], under the record's
+     * tag: titled "Remove patch", as a "Remove patch" step's reminder reads, with the patch as its
+     * medication line, and one action, Remove now. A tap opens Home. [silent] as for a dose.
+     */
+    fun showPatchRemovalNotification(
+        record: MedicationLogEntry,
+        group: MedicationGroup,
+        hideMedicationDetails: Boolean = false,
+        silent: Boolean = false,
+    ) {
+        val removalAt = checkNotNull(patchRemovalReminderAt(record, group))
+        if (!canPostNotifications()) {
+            diagnosticsLogger.info(TAG, "patch_removal_notification_show_skipped reason=no_permission record=${record.uuid}")
+            return
+        }
+        createNotificationChannel()
+        val localizedContext = localizedContext()
+        val locale = localizedContext.currentAppLocale()
+        val removalTime = LocalDateTime.ofInstant(removalAt, ZoneId.systemDefault())
+        val tag = patchRemovalNotificationTag(record.uuid)
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            REMINDER_NOTIFICATION_REQUEST_CODE,
+            Intent(context, MainActivity::class.java).apply {
+                data = reminderNotificationContentData(tag)
+                // As a dose reminder's tap: the running MainActivity, on Home.
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val removeNow = PendingIntent.getBroadcast(
+            context,
+            REMINDER_NOTIFICATION_REQUEST_CODE,
+            Intent(context, MedicationReminderActionReceiver::class.java).apply {
+                action = ACTION_PATCH_REMOVAL_REMOVE_NOW
+                data = "$REMINDER_NOTIFICATION_ACTION_URI_PREFIX/patch-remove-now/${record.uuid}".toUri()
+                putExtra(EXTRA_PATCH_RECORD_UUID, record.uuid.toString())
+                putExtra(EXTRA_NOTIFICATION_TAG, tag)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val detail = if (hideMedicationDetails || record.medicine == null) {
+            group.name
+        } else {
+            medicationDetailLine(
+                localizedContext,
+                group.name,
+                MedicationGroupMedication(
+                    uuid = record.uuid,
+                    medicine = record.medicine,
+                    applicationType = record.applicationType,
+                    doseInstruction = record.doseInstruction,
+                    count = record.count,
+                ),
+            )
+        }
+        val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_icon)
+            .setContentTitle(localizedContext.getString(R.string.medicine_patch_off_name))
+            .setContentText(group.name)
+            .setSubText(
+                localizedContext.getString(
+                    R.string.reminder_notification_scheduled_at,
+                    dateLabelFormatter(locale, LocalDate.now())(removalTime.toLocalDate()),
+                    removalTime.format(localizedShortTimeFormatter(locale, context.uses24HourTimeFormat())),
+                )
+            )
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(contentIntent)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setSilent(silent)
+            // Read back by activePatchRemovalReminders: which removal time it was posted for.
+            .addExtras(Bundle().apply { putLong(EXTRA_PATCH_REMOVAL_AT, removalAt.toEpochMilli()) })
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .addAction(
+                R.drawable.ic_edit_square,
+                localizedContext.getString(R.string.patch_remove_now),
+                removeNow,
+            )
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(tag, DOSE_REMINDER_NOTIFICATION_ID, notification)
+            diagnosticsLogger.info(TAG, "patch_removal_notification_shown record=${record.uuid} silent=$silent")
+        } catch (_: SecurityException) {
+            diagnosticsLogger.warning(TAG, "patch_removal_notification_show_failed reason=security_exception record=${record.uuid}")
+        }
+    }
+
+    fun cancelPatchRemovalNotification(recordUuid: UUID) {
+        NotificationManagerCompat.from(context).cancel(patchRemovalNotificationTag(recordUuid), DOSE_REMINDER_NOTIFICATION_ID)
+        diagnosticsLogger.info(TAG, "patch_removal_notification_cancelled record=$recordUuid")
+    }
+
+    /** The removal reminders on screen: each patch record with the removal time it was posted for. */
+    fun activePatchRemovalReminders(): Map<UUID, Instant> {
+        val active = try {
+            context.getSystemService(NotificationManager::class.java).activeNotifications
+        } catch (_: Throwable) {
+            return emptyMap()
+        }
+        return active
+            .filter { notification ->
+                notification.id == DOSE_REMINDER_NOTIFICATION_ID &&
+                        notification.tag?.startsWith(PATCH_REMOVAL_TAG_PREFIX) == true
+            }
+            .mapNotNull { notification ->
+                val recordUuid = runCatching {
+                    UUID.fromString(notification.tag.removePrefix(PATCH_REMOVAL_TAG_PREFIX))
+                }.getOrNull() ?: return@mapNotNull null
+                val removalAt = notification.notification.extras
+                    .takeIf { extras -> extras.containsKey(EXTRA_PATCH_REMOVAL_AT) }
+                    ?.getLong(EXTRA_PATCH_REMOVAL_AT)
+                    ?: return@mapNotNull null
+                recordUuid to Instant.ofEpochMilli(removalAt)
+            }
+            .toMap()
+    }
+
+    fun showPatchRemovedToast() {
+        diagnosticsLogger.info(TAG, "patch_removal_removed_toast")
+        showToast { localized -> localized.getString(R.string.patch_removed_snackbar) }
     }
 
     fun showDoseReminderLoggedToast(entryCount: Int) {
@@ -579,6 +710,11 @@ private fun reminderNotificationActionData(
 }
 
 private const val DOSE_REMINDER_NOTIFICATION_ID = 0
+// Apart from DOSE_REMINDER_TAG_PREFIX, so the dose reminders' tidy-up leaves these alone.
+private const val PATCH_REMOVAL_TAG_PREFIX = "patch-removal/"
+private const val EXTRA_PATCH_REMOVAL_AT = "patchRemovalAt"
+
+internal fun patchRemovalNotificationTag(recordUuid: UUID): String = "$PATCH_REMOVAL_TAG_PREFIX$recordUuid"
 private const val REMINDER_NOTIFICATION_REQUEST_CODE = 0
 private const val REMINDER_NOTIFICATION_CONTENT_URI_PREFIX =
     "hrttracker://medication-reminder-notification"

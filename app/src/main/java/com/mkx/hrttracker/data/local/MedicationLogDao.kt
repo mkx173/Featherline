@@ -114,6 +114,23 @@ interface MedicationLogDao {
     )
     suspend fun getScheduledGroupEntriesSince(sinceIso: String): List<MedicationLogEntryEntity>
 
+    /**
+     * The new-style patches from a plan that are on and come off by their wear time: those a
+     * removal reminder can be for. ponytail: one that came off automatically stays here for
+     * good, a few a week; bound it by its end if that grows.
+     */
+    @Query(
+        """
+        SELECT * FROM medication_log_entries
+        WHERE applicationType = 'PATCH_ON'
+          AND patchLegacy = 0
+          AND sourceGroupUuid IS NOT NULL
+          AND patchRemovedAtEpochMillis IS NULL
+          AND patchWearHours IS NOT NULL
+        """
+    )
+    suspend fun getPlannedPatchesWithWearTime(): List<MedicationLogEntryEntity>
+
     @Query(
         """
         SELECT COUNT(*) FROM medication_log_entries

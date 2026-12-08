@@ -4,6 +4,8 @@ import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicationLogEntryInput
 import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.MedicineStockRepository
+import com.mkx.hrttracker.data.repository.PatchWriteRefusal
+import com.mkx.hrttracker.data.repository.PatchWriteRefusedException
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -14,6 +16,7 @@ import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.RunwayProjection
@@ -966,6 +969,69 @@ class MedicationReminderActionHandlerTest {
             scheduledFor = scheduledFor,
             count = count,
         )
+    }
+
+    private fun patchRecord(removedAt: Instant? = null): MedicationLogEntry = testMedicationLogEntry(
+        medicine = testMedicine(
+            key = MedicationKey.ESTRADIOL_PATCH,
+            preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0)),
+        ),
+        applicationType = MedicationApplicationType.PATCH_ON,
+        doseInstruction = DoseInstruction.WholeUnit,
+        sourceGroupUuid = UUID.randomUUID(),
+        appliedAt = Instant.parse("2026-12-01T08:00:00Z"),
+    ).copy(patchWearHours = 84.0, patchRemovedAt = removedAt)
+
+    @Test
+    fun removePatchNow_removesThePatch_thenTidiesTheReminderAndTheAlarms() = runTest {
+        val record = patchRecord()
+        val now = Instant.parse("2026-12-04T20:05:00Z")
+        coEvery { logRepository.getEntry(record.uuid) } returns record
+        coEvery { logRepository.removePatchNow(record.uuid, now) } returns null
+        coEvery { reminderScheduler.reschedulePatchRemovals(any()) } just Runs
+
+        actionHandler.removePatchNow(record.uuid, now)
+
+        // The write first, outside the lock: it takes the Home mutation gate.
+        coVerifyOrder {
+            logRepository.removePatchNow(record.uuid, now)
+            notificationManager.cancelPatchRemovalNotification(record.uuid)
+            notificationManager.showPatchRemovedToast()
+            reminderScheduler.reschedulePatchRemovals(any())
+        }
+    }
+
+    @Test
+    fun removePatchNow_onAPatchRemovedSinceOrGone_writesNothing_andStillTidies() = runTest {
+        val removed = patchRecord(removedAt = Instant.parse("2026-12-04T19:00:00Z"))
+        val gone = UUID.randomUUID()
+        coEvery { logRepository.getEntry(removed.uuid) } returns removed
+        coEvery { logRepository.getEntry(gone) } returns null
+        coEvery { reminderScheduler.reschedulePatchRemovals(any()) } just Runs
+
+        actionHandler.removePatchNow(removed.uuid)
+        actionHandler.removePatchNow(gone)
+
+        coVerify(exactly = 0) { logRepository.removePatchNow(any(), any()) }
+        verify(exactly = 0) { notificationManager.showPatchRemovedToast() }
+        verify { notificationManager.cancelPatchRemovalNotification(removed.uuid) }
+        verify { notificationManager.cancelPatchRemovalNotification(gone) }
+        coVerify(exactly = 2) { reminderScheduler.reschedulePatchRemovals(any()) }
+    }
+
+    @Test
+    fun removePatchNow_refused_showsNoToast_andTidies() = runTest {
+        val record = patchRecord()
+        coEvery { logRepository.getEntry(record.uuid) } returns record
+        coEvery { logRepository.removePatchNow(record.uuid, any()) } throws
+            PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
+        coEvery { reminderScheduler.reschedulePatchRemovals(any()) } just Runs
+
+        actionHandler.removePatchNow(record.uuid)
+
+        verify(exactly = 0) { notificationManager.showPatchRemovedToast() }
+        verify { notificationManager.cancelPatchRemovalNotification(record.uuid) }
+        coVerify { reminderScheduler.reschedulePatchRemovals(any()) }
     }
 
     private fun stockProjection(

@@ -61,6 +61,30 @@ class ReminderScheduleStore internal constructor(
         }
     }
 
+    /** Each patch's armed removal reminder, by its record, as the instant its alarm goes off. */
+    suspend fun getPatchRemovalAlarms(): Map<UUID, Instant> {
+        return dataStore.data
+            .map { preferences ->
+                preferences[patchRemovalAlarmsKey].orEmpty().decode(::parseInstant)
+                    .mapNotNull { (uuid, at) -> at?.let { uuid to it } }
+                    .toMap()
+            }
+            .first()
+    }
+
+    suspend fun replacePatchRemovalAlarms(alertAtByRecord: Map<UUID, Instant>) {
+        dataStore.edit { preferences ->
+            preferences[patchRemovalAlarmsKey] = alertAtByRecord
+                .mapTo(mutableSetOf()) { (uuid, alertAt) -> storageValue(uuid, alertAt.toEpochMilli().toString()) }
+        }
+    }
+
+    suspend fun removePatchRemovalAlarm(uuid: UUID) {
+        dataStore.edit { preferences ->
+            preferences[patchRemovalAlarmsKey] = preferences[patchRemovalAlarmsKey].orEmpty().withoutGroup(uuid)
+        }
+    }
+
     /** Each group's skip watermark: Skip stopped its doses at or before this time. */
     suspend fun getSkippedThrough(): Map<UUID, LocalDateTime> {
         return dataStore.data
@@ -128,6 +152,8 @@ class ReminderScheduleStore internal constructor(
         // Each value is "<uuid>\u001F<dose's local date-time>".
         val skippedThroughKey = stringSetPreferencesKey("skipped_through")
         val reconcilePendingKey = booleanPreferencesKey("reconcile_pending")
+        // Each value is "<patch record uuid>\u001F<removal alert's epoch millis>".
+        val patchRemovalAlarmsKey = stringSetPreferencesKey("patch_removal_alarms")
         const val SEPARATOR = "\u001F"
     }
 }
