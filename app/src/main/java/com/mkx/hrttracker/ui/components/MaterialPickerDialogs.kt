@@ -268,6 +268,9 @@ fun TimePickerModal(
     var isTyping by rememberSaveable { mutableStateOf(false) }
     var typedHour by rememberSaveable { mutableStateOf("") }
     var typedMinute by rememberSaveable { mutableStateOf("") }
+    // Counts the clock format's rewrites of typedHour (05 PM to 17), which the hour field takes.
+    // Nothing else rewrites the hour while typing: every other change comes from the field.
+    var typedHourRewrites by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     // Preserve the selected hour of day when the system clock format changes while the dialog is
     // open: the wrapping pager keeps its raw page across itemCount changes, which would otherwise
@@ -295,6 +298,7 @@ fun TimePickerModal(
                 (preservedHour24 % 12).takeIf { it != 0 } ?: 12
             }
             typedHour = "%02d".format(Locale.ROOT, displayHour)
+            typedHourRewrites++
         }
         hourState.scrollToOption(if (is24Hour) preservedHour24 else preservedHour24 % 12)
         activeIs24Hour = is24Hour
@@ -347,6 +351,7 @@ fun TimePickerModal(
                 hourInvalid = isTyping && !isValidTypedHour(typedHour, activeIs24Hour),
                 minuteInvalid = isTyping && !isValidTypedMinute(typedMinute),
                 typedHour = typedHour,
+                typedHourRewrites = typedHourRewrites,
                 typedMinute = typedMinute,
                 onTypedHourChange = { typedHour = it },
                 onTypedMinuteChange = { typedMinute = it },
@@ -410,6 +415,7 @@ private fun TimeScroll(
     hourInvalid: Boolean,
     minuteInvalid: Boolean,
     typedHour: String,
+    typedHourRewrites: Int,
     typedMinute: String,
     onTypedHourChange: (String) -> Unit,
     onTypedMinuteChange: (String) -> Unit,
@@ -451,7 +457,7 @@ private fun TimeScroll(
     )
     // Fresh from the wheels each time typing starts.
     val typing = if (isTyping) {
-        rememberTimeTyping(typedHour, typedMinute, is24Hour, onTypedHourChange, onTypedMinuteChange)
+        rememberTimeTyping(typedHour, typedHourRewrites, typedMinute, is24Hour, onTypedHourChange, onTypedMinuteChange)
     } else {
         null
     }
@@ -701,6 +707,8 @@ private class TimeTypingFields(val hour: TypingField, val minute: TypingField)
 @Composable
 private fun rememberTimeTyping(
     hour: String,
+    // Bumped when [hour] is rewritten from outside (the clock format changed): the field takes it.
+    hourRewrites: Int,
     minute: String,
     is24Hour: Boolean,
     onHourChange: (String) -> Unit,
@@ -742,7 +750,10 @@ private fun rememberTimeTyping(
         hourFocus.requestFocus()
         keyboard?.show()
     }
-    LaunchedEffect(hour) {
+    // Keyed on the rewrites, not on [hour]: [hour] also changes as the field's own edits come back,
+    // a frame late, and two digits typed within that frame would find the field already past it
+    // and set it back.
+    LaunchedEffect(hourRewrites) {
         if (hour != hourField.text.toString()) {
             hourPlaceholder = hour
             hourField.edit {

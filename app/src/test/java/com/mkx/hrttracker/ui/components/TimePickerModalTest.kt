@@ -154,7 +154,8 @@ class TimePickerModalTest {
         assertEquals(LocalTime.of(11, 30), selected)
     }
 
-    // Switching from 12-hour to 24-hour while typing converts 05 PM to 17 so OK saves 17:00.
+    // Switching from 12-hour to 24-hour while typing converts 05 PM to 17, in the hour field too,
+    // so OK saves 17:00.
     @Test
     fun switchingFrom12HourTo24Hour_whileTyping_preservesHour() {
         var is24Hour by mutableStateOf(false)
@@ -176,6 +177,14 @@ class TimePickerModalTest {
 
         is24Hour = true
         composeRule.waitForIdle()
+
+        val hourField = composeRule.onNode(
+            hasContentDescription(string(R.string.time_scroll_hour)) and hasSetTextAction(),
+        )
+        assertEquals(
+            "17",
+            hourField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text,
+        )
 
         composeRule.onNodeWithText(string(R.string.confirm)).performClick()
         composeRule.waitForIdle()
