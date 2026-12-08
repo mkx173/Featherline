@@ -971,7 +971,7 @@ internal object HomeSnapshotCodec {
         } else {
             rawSelection
         }
-        if (importedFromExternalTracker && storedIdentityKey.startsWith("E|")) {
+        val identityKey = if (importedFromExternalTracker && storedIdentityKey.startsWith("E|")) {
             // Imported keys embed sourceApp + route, which are not recoverable
             // here; verify the dose-key segment, which is derivable from the
             // preparation, so a cached key cannot disagree with the dose it backs.
@@ -981,19 +981,29 @@ internal object HomeSnapshotCodec {
             ) {
                 "Cached imported medicine $uuid dose key does not match its preparation."
             }
+            storedIdentityKey
         } else {
-            val expectedIdentityKey = when (selection) {
+            val unnamedIdentityKey = when (selection) {
                 is MedicineSelection.Catalog ->
-                    MedicineIdentityKey.catalog(selection.medicationKey, preparation, displayName)
+                    MedicineIdentityKey.catalog(selection.medicationKey, preparation)
 
                 is MedicineSelection.Custom ->
-                    MedicineIdentityKey.custom(selection.medicationName, preparation, displayName)
+                    MedicineIdentityKey.custom(selection.medicationName, preparation)
 
                 is MedicineSelection.PatchOff -> MedicineIdentityKey.patchOff()
             }
-            check(storedIdentityKey == expectedIdentityKey) {
+            val expectedIdentityKey = if (selection is MedicineSelection.PatchOff) {
+                unnamedIdentityKey
+            } else {
+                MedicineIdentityKey.withDisplayName(unnamedIdentityKey, displayName)
+            }
+            // A record written before a named medication's name was part of its key (issue 121)
+            // holds the key without it: read it as the named one, as the v14 migration made the
+            // row, so a stored E2 fit is reused rather than solved again.
+            check(storedIdentityKey == expectedIdentityKey || storedIdentityKey == unnamedIdentityKey) {
                 "Cached medicine $uuid identityKey does not match selection, preparation and name."
             }
+            expectedIdentityKey
         }
         return Medicine(
             uuid = uuid,
@@ -1001,7 +1011,7 @@ internal object HomeSnapshotCodec {
             category = category,
             preparation = preparation,
             displayName = displayName,
-            identityKey = storedIdentityKey,
+            identityKey = identityKey,
             createdAt = createdAt,
             updatedAt = updatedAt,
             archivedAt = archivedAt,
@@ -1390,8 +1400,7 @@ private const val TAG = "HomeSnapshotStore"
 // v31 appends each plan's own day ending (night owl) to its schedule.
 // v32 adds the metadata epoch after the generation.
 // v33 appends a patch's wear time to each record and plan item.
-// v34: a named medication's identity key carries its name.
-private const val SNAPSHOT_CODEC_VERSION = 34
+private const val SNAPSHOT_CODEC_VERSION = 33
 // The E2 inputs record's own version, separate from the snapshot's. A bump
 // drops the inputs part, fit included, so the next run re-solves.
 // v5 adds the metadata epoch after the generation.

@@ -377,57 +377,39 @@ class MedicineDetailViewModel @Inject constructor(
             saveResultFlow.value = MedicineDetailSaveResult.SUCCESS
             refreshReminders()
         }.onFailure { error ->
-            saveResultFlow.value = displayNameFailure(error)
+            saveResultFlow.value = saveFailure(error)
         }
     }
 
-    // One-shot orchestration for the merged display-name + preparation sheet:
-    // saves the buffered display-name and, when the medicine is unlocked, the
-    // user-edited preparation. Emits a single saveResult so the toast reflects
-    // the final outcome instead of racing two independent saves.
+    // The merged display-name + preparation sheet's save: the buffered display name and, when the
+    // medicine is unlocked, the user-edited preparation, in one repository transaction. The name
+    // is part of the identity, so the two are checked together; a refusal saves neither, and the
+    // typed name stays in the draft for the next attempt.
     fun saveAll(
         preparation: MedicinePreparation?,
         displayDoseUnit: com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit? = null,
     ): Job = viewModelScope.launch {
         val displayNameDraft = displayNameTextFlow.value
-        if (displayNameDraft != null) {
-            val sanitized = displayNameDraft.trim().takeIf(String::isNotBlank)
-            val result = runCatching {
-                medicineRepository.setDisplayName(medicineUuid, sanitized)
-            }
-            if (result.isFailure) {
-                saveResultFlow.value = displayNameFailure(result.exceptionOrNull())
-                return@launch
-            }
+        if (displayNameDraft == null && preparation == null) {
+            saveResultFlow.value = MedicineDetailSaveResult.SUCCESS
+            return@launch
         }
-        if (preparation != null) {
-            val result = runCatching {
-                medicineRepository.updatePreparation(
-                    uuid = medicineUuid,
-                    preparation = preparation,
-                    displayDoseUnit = displayDoseUnit,
-                )
-            }
-            if (result.isFailure) {
-                saveResultFlow.value = when (result.exceptionOrNull()) {
-                    is MedicineLockedException -> MedicineDetailSaveResult.FAILURE_LOCKED
-                    is MedicineIdentityCollisionException ->
-                        MedicineDetailSaveResult.FAILURE_IDENTITY_COLLISION
-
-                    is MedicineContainerOverfullException ->
-                        MedicineDetailSaveResult.FAILURE_CONTAINER_OVERFULL
-
-                    else -> MedicineDetailSaveResult.FAILURE_OTHER
-                }
-                // The name is saved: only a changed preparation is refused (an untouched one
-                // writes nothing), and the toast names what was.
-                if (displayNameDraft != null) refreshReminders()
-                return@launch
-            }
-            isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
+        val result = runCatching {
+            medicineRepository.updateDetails(
+                uuid = medicineUuid,
+                rename = displayNameDraft != null,
+                displayName = displayNameDraft?.trim()?.takeIf(String::isNotBlank),
+                preparation = preparation,
+                displayDoseUnit = displayDoseUnit,
+            )
         }
+        if (result.isFailure) {
+            saveResultFlow.value = saveFailure(result.exceptionOrNull())
+            return@launch
+        }
+        if (preparation != null) isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
         saveResultFlow.value = MedicineDetailSaveResult.SUCCESS
-        if (displayNameDraft != null || preparation != null) refreshReminders()
+        refreshReminders()
     }
 
     fun savePreparation(
@@ -447,16 +429,7 @@ class MedicineDetailViewModel @Inject constructor(
             isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
             refreshReminders()
         }.onFailure { error ->
-            saveResultFlow.value = when (error) {
-                is MedicineLockedException -> MedicineDetailSaveResult.FAILURE_LOCKED
-                is MedicineIdentityCollisionException ->
-                    MedicineDetailSaveResult.FAILURE_IDENTITY_COLLISION
-
-                is MedicineContainerOverfullException ->
-                    MedicineDetailSaveResult.FAILURE_CONTAINER_OVERFULL
-
-                else -> MedicineDetailSaveResult.FAILURE_OTHER
-            }
+            saveResultFlow.value = saveFailure(error)
         }
     }
 
@@ -661,8 +634,11 @@ enum class MedicineStockMutationResult {
     FAILURE,
 }
 
-// A name another medication of the same drug and strength has is refused as that one existing.
-private fun displayNameFailure(error: Throwable?): MedicineDetailSaveResult = when (error) {
+// What a refused name or preparation save tells the user. A collision is another medication with
+// the same drug, strength and name.
+private fun saveFailure(error: Throwable?): MedicineDetailSaveResult = when (error) {
+    is MedicineLockedException -> MedicineDetailSaveResult.FAILURE_LOCKED
     is MedicineIdentityCollisionException -> MedicineDetailSaveResult.FAILURE_IDENTITY_COLLISION
+    is MedicineContainerOverfullException -> MedicineDetailSaveResult.FAILURE_CONTAINER_OVERFULL
     else -> MedicineDetailSaveResult.FAILURE_OTHER
 }

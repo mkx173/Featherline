@@ -118,6 +118,30 @@ class NamedMedicineIdentityTest {
         assertNotEquals(estrade.uuid, add(null).uuid)
     }
 
+    // The sheet saves a rename and a strength change together: the identity is checked from both.
+    @Test
+    fun aRenameWithAStrengthChangeIsCheckedAtTheNewStrength_andARefusalSavesNeither() = runTest {
+        val estrade = add("Estrade")
+        add("Progynova")
+        val progynova1mg = MedicinePreparation.Pill(strengthMgPerTablet = 1.0)
+
+        repository.updateDetails(estrade.uuid, rename = true, displayName = "Progynova", preparation = progynova1mg)
+
+        val edited = checkNotNull(repository.getByUuid(estrade.uuid))
+        assertEquals("Progynova", edited.displayName)
+        assertEquals(progynova1mg, edited.preparation)
+
+        // Back to 2 mg under the name Progynova 2 mg already has: refused, and nothing is saved.
+        try {
+            repository.updateDetails(estrade.uuid, rename = true, displayName = "progynova", preparation = valerate2mg)
+            fail("Expected Progynova 2 mg to collide")
+        } catch (_: MedicineIdentityCollisionException) {
+        }
+        val unchanged = checkNotNull(repository.getByUuid(estrade.uuid))
+        assertEquals("Progynova", unchanged.displayName)
+        assertEquals(progynova1mg, unchanged.preparation)
+    }
+
     private suspend fun assertRenameCollides(uuid: java.util.UUID, name: String?) {
         val before = repository.getByUuid(uuid)?.displayName
         try {

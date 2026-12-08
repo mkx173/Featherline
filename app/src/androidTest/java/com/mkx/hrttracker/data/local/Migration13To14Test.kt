@@ -5,6 +5,8 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.mkx.hrttracker.data.repository.toMedicineModel
+import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -14,7 +16,11 @@ import org.junit.Test
 import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
-/** Issue 121: a named medication gets its name in its key; unnamed, imported and PATCH_OFF keys stay. */
+/**
+ * Issue 121: a named medication gets its name in its key; unnamed, imported and PATCH_OFF keys
+ * stay. Every row is one the app could have written, and each must still read through the
+ * production mapper, which checks the key against the selection, preparation and name.
+ */
 @RunWith(AndroidJUnit4::class)
 class Migration13To14Test {
     @get:Rule
@@ -46,11 +52,22 @@ class Migration13To14Test {
         context.deleteDatabase(testDb)
 
         migrationHelper.createDatabase(testDb, 13).use { version13 ->
-            version13.insertMedicine("1", "'  Estrade  Taiwan '", "$VALERATE_2MG", imported = false)
-            version13.insertMedicine("2", "NULL", "$VALERATE_1MG", imported = false)
-            version13.insertMedicine("3", "''", "$VALERATE_3MG", imported = false)
-            version13.insertMedicine("4", "'Imported'", IMPORTED_KEY, imported = true)
-            version13.insertMedicine("5", "'Off'", "P|PATCH_OFF", imported = false)
+            version13.insertPill("1", "'  Estrade  Taiwan '", VALERATE_2MG, strengthMg = 2.0)
+            version13.insertPill("2", "NULL", VALERATE_1MG, strengthMg = 1.0)
+            version13.insertPill("3", "''", VALERATE_3MG, strengthMg = 3.0)
+            // An import names its medication after the catalog's; its E| key has no name.
+            version13.insertPill("4", "'Estradiol valerate'", IMPORTED_KEY, strengthMg = 2.0, imported = true)
+            version13.execSQL(
+                """
+                INSERT INTO medicines (
+                    uuid, selectionKind, category, preparationType, displayName, identityKey,
+                    createdAtEpochMillis, updatedAtEpochMillis
+                ) VALUES (
+                    '${uuid("5")}', 'CATALOG', 'ESTRADIOL', 'PATCH_OFF', 'Off', 'P|PATCH_OFF',
+                    1000, 1000
+                )
+                """.trimIndent()
+            )
         }
 
         migrationHelper.runMigrationsAndValidate(testDb, 14, true, MIGRATION_13_14).use { db ->
@@ -74,14 +91,23 @@ class Migration13To14Test {
             .allowMainThreadQueries()
             .build()
         migrationHelper.closeWhenFinished(roomDatabase)
-        assertEquals(5, roomDatabase.openHelper.writableDatabase.identityKeys().size)
+        val medicines = runBlocking { roomDatabase.medicineDao().getAll() }
+            .sortedBy { it.uuid }
+            .map { entity -> entity.toMedicineModel() }
+        assertEquals(
+            listOf("  Estrade  Taiwan ", null, "", "Estradiol valerate", "Off"),
+            medicines.map { it.displayName },
+        )
     }
 
-    private fun SupportSQLiteDatabase.insertMedicine(
+    private fun uuid(suffix: String) = "00000000-0000-0000-0000-00000000001$suffix"
+
+    private fun SupportSQLiteDatabase.insertPill(
         suffix: String,
         displayNameSql: String,
         identityKey: String,
-        imported: Boolean,
+        strengthMg: Double,
+        imported: Boolean = false,
     ) {
         execSQL(
             """
@@ -90,9 +116,8 @@ class Migration13To14Test {
                 strengthMgPerTablet, displayName, identityKey, createdAtEpochMillis,
                 updatedAtEpochMillis, importedFromExternalTracker
             ) VALUES (
-                '00000000-0000-0000-0000-00000000001$suffix', 'CATALOG', 'ESTRADIOL_VALERATE',
-                'ESTRADIOL', 'PILL', 2.0, $displayNameSql, '$identityKey', 1000, 1000,
-                ${if (imported) 1 else 0}
+                '${uuid(suffix)}', 'CATALOG', 'ESTRADIOL_VALERATE', 'ESTRADIOL', 'PILL',
+                $strengthMg, $displayNameSql, '$identityKey', 1000, 1000, ${if (imported) 1 else 0}
             )
             """.trimIndent()
         )
@@ -108,7 +133,7 @@ class Migration13To14Test {
         const val VALERATE_2MG = "C|ESTRADIOL_VALERATE|PILL|strengthMgPerTablet=2"
         const val VALERATE_1MG = "C|ESTRADIOL_VALERATE|PILL|strengthMgPerTablet=1"
         const val VALERATE_3MG = "C|ESTRADIOL_VALERATE|PILL|strengthMgPerTablet=3"
-        const val IMPORTED_KEY = "E|featherline|ORAL|EV|mg:2"
+        const val IMPORTED_KEY = "E|featherline|ORAL|ESTRADIOL_VALERATE|mg:2"
 
         fun cipherFactory(): SupportOpenHelperFactory {
             return SupportOpenHelperFactory(

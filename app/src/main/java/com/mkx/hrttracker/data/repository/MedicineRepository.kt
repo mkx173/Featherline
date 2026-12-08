@@ -279,36 +279,11 @@ class MedicineRepository @Inject internal constructor(
         }
     }
 
-    // The name is part of the identity: a rename to the name of another medication of the same
-    // drug and strength, or clearing it when the unnamed one exists, throws
-    // MedicineIdentityCollisionException.
     suspend fun setDisplayName(
         uuid: UUID,
         name: String?,
         now: Instant = Instant.now(),
-    ) {
-        val nowEpochMillis = now.toEpochMilli()
-        homeSnapshotRepository.runHomeDataMutation {
-            databaseHolder.withTransaction { database ->
-                val dao = database.medicineDao()
-                val existing = dao.getByUuid(uuid.toString()) ?: throw MedicineNotFoundException(uuid)
-                val existingMedicine = existing.toMedicineModel()
-                val identityKey = existingMedicine.identityKeyNamed(name)
-                if (identityKey != existing.identityKey) {
-                    val collision = dao.getByIdentityKey(identityKey)
-                    if (collision != null && collision.uuid != existing.uuid) {
-                        throw MedicineIdentityCollisionException(identityKey)
-                    }
-                }
-                dao.updateDisplayName(
-                    uuid = uuid.toString(),
-                    displayName = name,
-                    identityKey = identityKey,
-                    updatedAtEpochMillis = nowEpochMillis,
-                )
-            }
-        }
-    }
+    ) = updateDetails(uuid, rename = true, displayName = name, preparation = null, now = now)
 
     suspend fun enableTracking(
         uuid: UUID,
@@ -428,6 +403,30 @@ class MedicineRepository @Inject internal constructor(
         // don't reach the picker).
         displayDoseUnit: MedicineDisplayDoseUnit? = null,
         now: Instant = Instant.now(),
+    ) = updateDetails(
+        uuid = uuid,
+        rename = false,
+        displayName = null,
+        preparation = preparation,
+        displayDoseUnit = displayDoseUnit,
+        now = now,
+    )
+
+    /**
+     * The detail sheet's save: a rename ([rename], to [displayName]) and a preparation edit
+     * ([preparation], null for none) as one transaction. The name is part of the identity, so it
+     * is checked once, from the name and preparation the medicine ends with; checked one at a
+     * time, Estrade 2 mg edited to Progynova 1 mg would be refused because Progynova 2 mg exists.
+     * A refusal saves neither: [MedicineLockedException], [MedicineIdentityCollisionException]
+     * (another medication has that drug, strength and name), [MedicineContainerOverfullException].
+     */
+    suspend fun updateDetails(
+        uuid: UUID,
+        rename: Boolean,
+        displayName: String?,
+        preparation: MedicinePreparation?,
+        displayDoseUnit: MedicineDisplayDoseUnit? = null,
+        now: Instant = Instant.now(),
     ) {
         val nowEpochMillis = now.toEpochMilli()
         homeSnapshotRepository.runHomeDataMutation {
@@ -436,91 +435,92 @@ class MedicineRepository @Inject internal constructor(
                 val existing = dao.getByUuid(uuid.toString())
                     ?: throw MedicineNotFoundException(uuid)
                 val existingMedicine = existing.toMedicineModel()
-                // The merged sheet sends the untouched preparation with a rename. It changes
-                // nothing, so no refusal below (a lock, an already-overfull container) may stop
-                // that save half done.
-                if (existingMedicine.preparation == preparation &&
-                    (displayDoseUnit == null || displayDoseUnit == existingMedicine.displayDoseUnit)
-                ) {
-                    return@withTransaction
+                // The sheet sends the untouched preparation with a rename. It changes nothing,
+                // so no refusal below (a lock, an already-overfull container) may stop the rename.
+                val newPreparation = preparation?.takeUnless {
+                    it == existingMedicine.preparation &&
+                        (displayDoseUnit == null || displayDoseUnit == existingMedicine.displayDoseUnit)
                 }
-                if (dao.logReferenceCount(uuid.toString()) > 0) {
-                    throw MedicineLockedException(uuid)
+                if (!rename && newPreparation == null) return@withTransaction
+                if (newPreparation != null) {
+                    if (dao.logReferenceCount(uuid.toString()) > 0) {
+                        throw MedicineLockedException(uuid)
+                    }
+                    // The PATCH_OFF singleton's identity is fixed by design; detail-screen
+                    // wiring must never reach this (the edit action is hidden for it).
+                    check(existingMedicine.selection !is MedicineSelection.PatchOff) {
+                        "PATCH_OFF singleton preparation is immutable."
+                    }
                 }
-                val newIdentityKey = when (val selection = existingMedicine.selection) {
-                    is MedicineSelection.Catalog -> MedicineIdentityKey.catalog(
-                        selection.medicationKey,
-                        preparation,
-                        existingMedicine.displayName,
-                    )
-
-                    is MedicineSelection.Custom -> MedicineIdentityKey.custom(
-                        selection.medicationName,
-                        preparation,
-                        existingMedicine.displayName,
-                    )
-
-                    // The PATCH_OFF singleton's identity is fixed by design;
-                    // detail-screen wiring must never reach this branch (the
-                    // edit action is hidden for the singleton).
-                    is MedicineSelection.PatchOff ->
-                        throw IllegalStateException(
-                            "PATCH_OFF singleton preparation is immutable.",
-                        )
-                }
-                val collision = dao.getByIdentityKey(newIdentityKey)
-                if (collision != null && collision.uuid != existing.uuid) {
-                    throw MedicineIdentityCollisionException(newIdentityKey)
-                }
-                // A preparation edit must NOT touch stock. The editor only lets
-                // the user adjust the numeric fields of the existing preparation
-                // (it can't switch preparation *type*), so the physical
-                // inventory — N tablets, N vials + open mL, N patches, open
-                // grams — stays valid; only the derived dose math / runway
-                // recomputes. Clearing here would silently disable tracking,
-                // which bit display-name-only saves: the merged editor commits
-                // the untouched preparation alongside the new name, and on an
-                // unlocked medicine that round-trip used to wipe stock.
-                val storageFields = preparation.toStorageFields()
-                // A smaller vial or container than what's left in the open one would
-                // leave it overfull, and the next dose would split the stock into one
-                // container more than exists. Refuse; the user recounts first.
-                val openAmount = existing.openContainerAmount
-                val newCapacity = existing.copy(
-                    preparationType = storageFields.preparationType,
-                    vialVolumeMl = storageFields.vialVolumeMl,
-                    containerWeightGrams = storageFields.containerWeightGrams,
-                ).containerSizeOrNull()
-                if (existing.trackingEnabled && openAmount != null && newCapacity != null &&
-                    openAmount > newCapacity + FLOAT_EPSILON
-                ) {
-                    throw MedicineContainerOverfullException(uuid)
-                }
-                // Reuse the existing column value when the caller passed null,
-                // so a partial update (preparation only, no unit change) is a
-                // no-op for the display unit. Normalize the existing value
-                // through fromStorageValue so a malformed legacy row writes
-                // back as MG rather than re-persisting garbage.
-                val resolvedDisplayDoseUnit = (
-                        displayDoseUnit
-                            ?: MedicineDisplayDoseUnit.fromStorageValue(existing.displayDoseUnit)
-                        ).name
-                dao.updatePreparationFields(
-                    uuid = uuid.toString(),
-                    preparationType = storageFields.preparationType,
-                    strengthMgPerTablet = storageFields.strengthMgPerTablet,
-                    strengthMgPerVial = storageFields.strengthMgPerVial,
-                    concentrationMgPerMl = storageFields.concentrationMgPerMl,
-                    vialVolumeMl = storageFields.vialVolumeMl,
-                    concentrationPercent = storageFields.concentrationPercent,
-                    sachetWeightGrams = storageFields.sachetWeightGrams,
-                    containerWeightGrams = storageFields.containerWeightGrams,
-                    patchTotalMg = storageFields.patchTotalMg,
-                    patchReleaseRateMcgPerDay = storageFields.patchReleaseRateMcgPerDay,
-                    displayDoseUnit = resolvedDisplayDoseUnit,
-                    identityKey = newIdentityKey,
-                    updatedAtEpochMillis = nowEpochMillis,
+                val identityKey = existingMedicine.identityKeyWith(
+                    preparation = newPreparation ?: existingMedicine.preparation,
+                    name = if (rename) displayName else existingMedicine.displayName,
                 )
+                if (identityKey != existing.identityKey) {
+                    val collision = dao.getByIdentityKey(identityKey)
+                    if (collision != null && collision.uuid != existing.uuid) {
+                        throw MedicineIdentityCollisionException(identityKey)
+                    }
+                }
+                if (newPreparation != null) {
+                    // A preparation edit must NOT touch stock. The editor only lets
+                    // the user adjust the numeric fields of the existing preparation
+                    // (it can't switch preparation *type*), so the physical
+                    // inventory — N tablets, N vials + open mL, N patches, open
+                    // grams — stays valid; only the derived dose math / runway
+                    // recomputes. Clearing here would silently disable tracking,
+                    // which bit display-name-only saves: the merged editor commits
+                    // the untouched preparation alongside the new name, and on an
+                    // unlocked medicine that round-trip used to wipe stock.
+                    val storageFields = newPreparation.toStorageFields()
+                    // A smaller vial or container than what's left in the open one would
+                    // leave it overfull, and the next dose would split the stock into one
+                    // container more than exists. Refuse; the user recounts first.
+                    val openAmount = existing.openContainerAmount
+                    val newCapacity = existing.copy(
+                        preparationType = storageFields.preparationType,
+                        vialVolumeMl = storageFields.vialVolumeMl,
+                        containerWeightGrams = storageFields.containerWeightGrams,
+                    ).containerSizeOrNull()
+                    if (existing.trackingEnabled && openAmount != null && newCapacity != null &&
+                        openAmount > newCapacity + FLOAT_EPSILON
+                    ) {
+                        throw MedicineContainerOverfullException(uuid)
+                    }
+                    // Reuse the existing column value when the caller passed null,
+                    // so a partial update (preparation only, no unit change) is a
+                    // no-op for the display unit. Normalize the existing value
+                    // through fromStorageValue so a malformed legacy row writes
+                    // back as MG rather than re-persisting garbage.
+                    val resolvedDisplayDoseUnit = (
+                            displayDoseUnit
+                                ?: MedicineDisplayDoseUnit.fromStorageValue(existing.displayDoseUnit)
+                            ).name
+                    dao.updatePreparationFields(
+                        uuid = uuid.toString(),
+                        preparationType = storageFields.preparationType,
+                        strengthMgPerTablet = storageFields.strengthMgPerTablet,
+                        strengthMgPerVial = storageFields.strengthMgPerVial,
+                        concentrationMgPerMl = storageFields.concentrationMgPerMl,
+                        vialVolumeMl = storageFields.vialVolumeMl,
+                        concentrationPercent = storageFields.concentrationPercent,
+                        sachetWeightGrams = storageFields.sachetWeightGrams,
+                        containerWeightGrams = storageFields.containerWeightGrams,
+                        patchTotalMg = storageFields.patchTotalMg,
+                        patchReleaseRateMcgPerDay = storageFields.patchReleaseRateMcgPerDay,
+                        displayDoseUnit = resolvedDisplayDoseUnit,
+                        identityKey = identityKey,
+                        updatedAtEpochMillis = nowEpochMillis,
+                    )
+                }
+                if (rename) {
+                    dao.updateDisplayName(
+                        uuid = uuid.toString(),
+                        displayName = displayName,
+                        identityKey = identityKey,
+                        updatedAtEpochMillis = nowEpochMillis,
+                    )
+                }
             }
         }
     }
@@ -618,10 +618,13 @@ class MedicineRepository @Inject internal constructor(
     }
 }
 
-// The key this medicine would have under [name]. An imported (E|) key and the PATCH_OFF
-// singleton's do not carry a name, so they stay as they are.
-private fun Medicine.identityKeyNamed(name: String?): String {
-    if (importedFromExternalTracker && identityKey.startsWith("E|")) return identityKey
+// The key this medicine would have with [preparation] and [name]. An imported (E|) key carries no
+// name, so a rename keeps it; a preparation edit re-keys it from its selection, as it always has.
+// The PATCH_OFF singleton's never changes.
+private fun Medicine.identityKeyWith(preparation: MedicinePreparation, name: String?): String {
+    if (preparation == this.preparation && importedFromExternalTracker && identityKey.startsWith("E|")) {
+        return identityKey
+    }
     return when (val selection = selection) {
         is MedicineSelection.Catalog ->
             MedicineIdentityKey.catalog(selection.medicationKey, preparation, name)

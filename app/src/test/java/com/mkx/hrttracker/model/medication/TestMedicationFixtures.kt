@@ -21,7 +21,7 @@ fun testMedicine(
         category = key.category,
         preparation = preparation,
         displayName = displayName,
-        identityKey = MedicineIdentityKey.catalog(key, preparation),
+        identityKey = MedicineIdentityKey.catalog(key, preparation, displayName),
         createdAt = createdAt,
         updatedAt = updatedAt,
         archivedAt = archivedAt,

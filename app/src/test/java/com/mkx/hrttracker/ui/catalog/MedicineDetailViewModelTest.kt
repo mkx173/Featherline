@@ -539,10 +539,11 @@ class MedicineDetailViewModelTest {
         every { medicineRepository.observeByUuid(medicine.uuid) } returns flowOf(medicine)
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
         coEvery { medicineRepository.isLocked(medicine.uuid) } returns false
-        coEvery { medicineRepository.setDisplayName(medicine.uuid, any(), any()) } just Runs
         var preparationSaved = false
         var preparationWasSavedAtRefresh = false
-        coEvery { medicineRepository.updatePreparation(medicine.uuid, any(), any(), any()) } coAnswers {
+        coEvery {
+            medicineRepository.updateDetails(medicine.uuid, true, "New name", any(), any(), any())
+        } coAnswers {
             preparationSaved = true
         }
         coEvery { medicationReminderScheduler.rescheduleAll(any()) } coAnswers {
@@ -570,14 +571,15 @@ class MedicineDetailViewModelTest {
         assertEquals(MedicineDetailSaveResult.SUCCESS, viewModel.uiState.value.saveResult)
     }
 
+    // The name is part of the identity, so a rename and a preparation edit are one save: a
+    // refused preparation saves neither, nothing needs a refresh, and the typed name stays.
     @Test
-    fun saveAllRefreshesSavedNameEvenWhenPreparationIsRejected() = runTest {
+    fun saveAllSavesNeitherWhenThePreparationIsRefused_andKeepsTheTypedName() = runTest {
         val medicine = testMedicine()
         every { medicineRepository.observeByUuid(medicine.uuid) } returns flowOf(medicine)
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
         coEvery { medicineRepository.isLocked(medicine.uuid) } returns true
-        coEvery { medicineRepository.setDisplayName(medicine.uuid, any(), any()) } just Runs
-        coEvery { medicineRepository.updatePreparation(medicine.uuid, any(), any(), any()) } throws
+        coEvery { medicineRepository.updateDetails(medicine.uuid, any(), any(), any(), any(), any()) } throws
                 MedicineLockedException(medicine.uuid)
         val viewModel = MedicineDetailViewModel(
             medicineRepository = medicineRepository,
@@ -595,9 +597,19 @@ class MedicineDetailViewModelTest {
         viewModel.saveAll(MedicinePreparation.Pill(strengthMgPerTablet = 4.0))
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { medicineRepository.setDisplayName(medicine.uuid, "New name", any()) }
-        coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
+        coVerify(exactly = 1) {
+            medicineRepository.updateDetails(
+                medicine.uuid,
+                true,
+                "New name",
+                MedicinePreparation.Pill(strengthMgPerTablet = 4.0),
+                any(),
+                any(),
+            )
+        }
+        coVerify(exactly = 0) { medicationReminderScheduler.rescheduleAll(any()) }
         assertEquals(MedicineDetailSaveResult.FAILURE_LOCKED, viewModel.uiState.value.saveResult)
+        assertEquals("New name", viewModel.uiState.value.displayNameText)
     }
 
     @Test
@@ -606,7 +618,7 @@ class MedicineDetailViewModelTest {
         every { medicineRepository.observeByUuid(medicine.uuid) } returns flowOf(medicine)
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
         coEvery { medicineRepository.isLocked(medicine.uuid) } returns false
-        coEvery { medicineRepository.updatePreparation(medicine.uuid, any(), any(), any()) } throws
+        coEvery { medicineRepository.updateDetails(medicine.uuid, false, null, any(), any(), any()) } throws
                 MedicineContainerOverfullException(medicine.uuid)
         val viewModel = MedicineDetailViewModel(
             medicineRepository = medicineRepository,
