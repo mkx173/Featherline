@@ -103,9 +103,6 @@
     <string name="history_current_month">Aktuální měsíc</string>
     <string name="history_next_month">Následující měsíc</string>
     <string name="history_select_month">Vybrat měsíc</string>
-    <string name="history_month_picker_title">Přejít na měsíc</string>
-    <string name="history_month_picker_month">Měsíc</string>
-    <string name="history_month_picker_year">Rok</string>
     <string name="month_picker_month">Měsíc</string>
     <string name="month_picker_year">Rok</string>
     <string name="history_summary_on_track">Podle plánu</string>

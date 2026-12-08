@@ -158,9 +158,6 @@
     <string name="history_current_month">Mes actual</string>
     <string name="history_next_month">Mes próxima</string>
     <string name="history_select_month">Seleccionar mes</string>
-    <string name="history_month_picker_title">Saltar a mes</string>
-    <string name="history_month_picker_month">Mes</string>
-    <string name="history_month_picker_year">Año</string>
     <string name="month_picker_month">Mes</string>
     <string name="month_picker_year">Año</string>
     <string name="history_summary_logged_strip">%1$s%2$s</string>

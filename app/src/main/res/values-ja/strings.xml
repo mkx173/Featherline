@@ -156,9 +156,6 @@
     <string name="history_current_month">今月</string>
     <string name="history_next_month">次の月</string>
     <string name="history_select_month">月を選択</string>
-    <string name="history_month_picker_title">月へ移動</string>
-    <string name="history_month_picker_month">月</string>
-    <string name="history_month_picker_year">年</string>
     <string name="month_picker_month">月</string>
     <string name="month_picker_year">年</string>
     <string name="history_summary_logged_strip">%1$s %2$s</string>
