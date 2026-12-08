@@ -81,6 +81,7 @@ class HomeRepositoryTest {
         // Archived groups are combined alongside active groups; default to empty so
         // tests that don't exercise archiving don't deadlock the combine.
         every { homeDao.observeArchivedGroups() } returns flowOf(emptyList())
+        every { homeDao.observePatchEntries() } returns flowOf(emptyList())
         every { medicineRepository.observeAllActiveTracked() } returns flowOf(emptyList())
         every {
             medicationLogRepository.observeScheduledEntriesInWindow(any(), any())

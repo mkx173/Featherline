@@ -9,6 +9,7 @@ import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineSelection
+import com.mkx.hrttracker.model.medication.patchEnd
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -1194,34 +1195,15 @@ internal fun MedicationLogEntry.buildEstradiolPkDoseEvent(
     )
 }
 
-/**
- * Hours [apply] stays on. A patch ends at its own removal time, else at its wear time, else
- * never; PATCH_REMOVE events never touch it.
- *
- * A legacy patch keeps the rule from before patch v2: until its wear time or the first removal
- * after it, whichever comes first, recorded or scheduled. A removal only ever ends a patch, from
- * its own time: one after the wear time changes nothing, so a patch worn longer has its wear time
- * extended on its record. A PATCH_OFF removes every legacy patch of the compound on at the time;
- * one logged at the same instant as an apply is ordered before it and ends the previous patch.
- */
-internal fun resolvePatchWearH(apply: PkDoseEvent, allEvents: List<PkDoseEvent>): Double {
-    if (!apply.patchLegacy) {
-        return apply.patchRemovedAtH?.minus(apply.timeH)
-            ?: apply.plannedWearH?.takeIf { it.isFinite() && it > 0.0 }
-            ?: Double.POSITIVE_INFINITY
-    }
-    val removalWearH = allEvents
-        .asSequence()
-        .filter {
-            it.hormone == apply.hormone && it.compound == apply.compound &&
-                it.route == PkRoute.PATCH_REMOVE && it.timeH > apply.timeH
-        }
-        .minOfOrNull(PkDoseEvent::timeH)
-        ?.minus(apply.timeH)
-        ?: Double.POSITIVE_INFINITY
-    val plannedWearH = apply.plannedWearH?.takeIf { it.isFinite() && it > 0.0 } ?: Double.POSITIVE_INFINITY
-    return minOf(removalWearH, plannedWearH)
-}
+/** Hours [apply] stays on, by [patchEnd] over the removals of its hormone and compound, recorded or scheduled. */
+internal fun resolvePatchWearH(apply: PkDoseEvent, allEvents: List<PkDoseEvent>): Double = patchEnd(
+    legacy = apply.patchLegacy,
+    wearHours = apply.plannedWearH,
+    ownRemovalAfterH = apply.patchRemovedAtH?.minus(apply.timeH),
+    removals = allEvents.asSequence().filter {
+        it.hormone == apply.hormone && it.compound == apply.compound && it.route == PkRoute.PATCH_REMOVE
+    },
+) { removal -> removal.timeH - apply.timeH }.afterH
 
 private fun PkDoseEvent.isDoseMarkerCandidate(): Boolean {
     return route != PkRoute.PATCH_REMOVE && (doseMg > 0.0 || releaseRateMcgPerDay != null)

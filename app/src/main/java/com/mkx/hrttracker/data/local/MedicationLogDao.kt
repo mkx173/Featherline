@@ -216,15 +216,17 @@ interface MedicationLogDao {
             scheduledForIso = :scheduledForIso,
             patchWearHours = :patchWearHours
         WHERE uuid = :uuid
+          AND (patchRemovedAtEpochMillis IS NULL OR patchRemovedAtEpochMillis >= :appliedAtEpochMillis)
         """
     )
+    /** 0 when the record is gone, or its removal time would come before it went on. */
     suspend fun updateEditableLogFields(
         uuid: String,
         appliedAtEpochMillis: Long,
         appliedAtTimeZoneId: String,
         scheduledForIso: String?,
         patchWearHours: Double?,
-    )
+    ): Int
 
     @Query(
         """
@@ -233,14 +235,46 @@ interface MedicationLogDao {
             appliedAtTimeZoneId = :appliedAtTimeZoneId,
             scheduledForIso = :scheduledForIso
         WHERE uuid IN (:uuids)
+          AND (patchRemovedAtEpochMillis IS NULL OR patchRemovedAtEpochMillis >= :appliedAtEpochMillis)
         """
     )
+    /** How many it changed: not one whose removal time would come before it went on. */
     suspend fun updateEditableLogFieldsForUuids(
         uuids: List<String>,
         appliedAtEpochMillis: Long,
         appliedAtTimeZoneId: String,
         scheduledForIso: String?,
+    ): Int
+
+    /** A patch's wear time and removal time; 0 when it is gone, or the removal would come before it went on. */
+    @Query(
+        """
+        UPDATE medication_log_entries
+        SET patchWearHours = :patchWearHours,
+            patchRemovedAtEpochMillis = :patchRemovedAtEpochMillis
+        WHERE uuid = :uuid
+          AND applicationType = 'PATCH_ON'
+          AND (:patchRemovedAtEpochMillis IS NULL OR :patchRemovedAtEpochMillis >= appliedAtEpochMillis)
+        """
     )
+    suspend fun updatePatchEnd(
+        uuid: String,
+        patchWearHours: Double?,
+        patchRemovedAtEpochMillis: Long?,
+    ): Int
+
+    /** The first "Remove patch" of [category] after [afterEpochMillis]: what can end a legacy patch put on then. */
+    @Query(
+        """
+        SELECT * FROM medication_log_entries
+        WHERE applicationType = 'PATCH_OFF'
+          AND category = :category
+          AND appliedAtEpochMillis > :afterEpochMillis
+        ORDER BY appliedAtEpochMillis ASC
+        LIMIT 1
+        """
+    )
+    suspend fun getFirstPatchOffAfter(category: String, afterEpochMillis: Long): MedicationLogEntryEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEntry(entry: MedicationLogEntryEntity)

@@ -9,6 +9,9 @@ import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.medication.PatchFacts
+import com.mkx.hrttracker.model.medication.patchFacts
+import com.mkx.hrttracker.model.medication.shownFrom
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
 import com.mkx.hrttracker.model.pk.PkCalibrationEngine
@@ -479,6 +482,7 @@ class HomeSnapshotRepository @Inject constructor(
             )
             val calibrationMetadata = database.pkCalibrationDao().getAllMetadata()
                 .map { entity -> entity.toModel() }
+            val patchEntities = homeDao.getPatchEntries()
 
             val groupMedicinesByUuid = database.resolveMedicinesForGroups(
                 activeGroupEntities + archivedGroupEntities
@@ -486,7 +490,7 @@ class HomeSnapshotRepository @Inject constructor(
             val entryMedicinesByUuid = database.resolveMedicinesForEntries(
                 scheduleEntryEntities + antiandrogenHistoryEntities + estradiolEntities +
                         listOfNotNull(latestEstradiolEntryEntity) + stockFulfillmentEntities +
-                        listOfNotNull(latestCalibrationEntryEntity)
+                        listOfNotNull(latestCalibrationEntryEntity) + patchEntities
             )
             val activeGroups = activeGroupEntities.map { group ->
                 group.toMedicationGroupModel(groupMedicinesByUuid)
@@ -531,6 +535,8 @@ class HomeSnapshotRepository @Inject constructor(
                 stockMedicines = stockMedicines,
                 stockFulfillmentEntries = stockFulfillmentEntries,
                 homeAnchor = homeAnchor,
+                patches = patchFacts(patchEntities.map { entry -> entry.toMedicationLogEntryModel(entryMedicinesByUuid) })
+                    .shownFrom(nowInstant) { patch -> patch },
             )
         }
         diagnosticsLogger.info(
@@ -614,6 +620,7 @@ class HomeSnapshotRepository @Inject constructor(
             stockFulfillmentEntries = inputs.stockFulfillmentEntries,
             homeAnchor = inputs.homeAnchor,
             latestEstradiolEntry = inputs.latestEstradiolEntry,
+            patches = inputs.patches,
         )
         val e2Inputs = E2InputsRecord(
             generation = generation,
@@ -691,6 +698,7 @@ class HomeSnapshotRepository @Inject constructor(
         val stockMedicines: List<Medicine>,
         val stockFulfillmentEntries: List<MedicationLogEntry>,
         val homeAnchor: TrackedDate? = null,
+        val patches: List<PatchFacts> = emptyList(),
     )
 
     private data class HomeSnapshotWindow(

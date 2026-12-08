@@ -1,0 +1,124 @@
+package com.mkx.hrttracker.model.medication
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+class PatchStatusTest {
+    private val t0 = Instant.parse("2026-12-01T08:00:00Z")
+    private fun h(hours: Long): Instant = t0.plus(Duration.ofHours(hours))
+    private val patchMedicine = testMedicine(
+        key = MedicationKey.ESTRADIOL_PATCH,
+        preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0)),
+    )
+
+    private fun patch(
+        at: Instant = t0,
+        wearHours: Double? = null,
+        removedAt: Instant? = null,
+        legacy: Boolean = false,
+    ) = MedicationLogEntry(
+        uuid = UUID.randomUUID(),
+        medicine = patchMedicine,
+        category = MedicationCategory.ESTRADIOL,
+        applicationType = MedicationApplicationType.PATCH_ON,
+        doseInstruction = DoseInstruction.WholeUnit,
+        equivalentE2Mg = null,
+        sourceGroupUuid = null,
+        appliedAt = at,
+        patchWearHours = wearHours,
+        patchRemovedAt = removedAt,
+        patchLegacy = legacy,
+    )
+
+    private fun removal(at: Instant) = MedicationLogEntry(
+        uuid = UUID.randomUUID(),
+        medicine = null,
+        category = MedicationCategory.ESTRADIOL,
+        applicationType = MedicationApplicationType.PATCH_OFF,
+        doseInstruction = DoseInstruction.Noop,
+        equivalentE2Mg = null,
+        sourceGroupUuid = null,
+        appliedAt = at,
+    )
+
+    @Test
+    fun `the end rule - legacy takes the first of wear time and a later removal, a new patch ignores removals`() {
+        fun end(legacy: Boolean, wear: Double?, own: Double?, vararg removals: Double) =
+            patchEnd(legacy, wear, own, removals.asSequence()) { it }
+        assertEquals(PatchEnd.RemovalRecord(40.0, 40.0), end(true, 84.0, null, 40.0, 50.0))
+        assertEquals(PatchEnd.WearTime(84.0), end(true, 84.0, null, 100.0))
+        // A tie goes to the record; one at the instant it went on is the previous patch's.
+        assertEquals(PatchEnd.RemovalRecord(84.0, 84.0), end(true, 84.0, null, 0.0, 84.0))
+        assertEquals(PatchEnd.Never, end(true, null, 10.0, -5.0, 0.0))
+        // A legacy patch ignores its own removal time; a new one ignores the records.
+        assertEquals(PatchEnd.WearTime(84.0), end(false, 84.0, null, 40.0))
+        assertEquals(PatchEnd.OwnRemoval(100.0), end(false, 84.0, 100.0, 40.0))
+        assertEquals(PatchEnd.Never, end(false, null, null, 40.0))
+    }
+
+    @Test
+    fun `each status`() {
+        assertEquals(PatchStatus.Wearing(h(84)), PatchFacts(patch(wearHours = 84.0)).statusAt(h(10)))
+        assertEquals(PatchStatus.Wearing(null), PatchFacts(patch()).statusAt(h(1000)))
+        assertEquals(PatchStatus.RemovedAutomatically(h(84)), PatchFacts(patch(wearHours = 84.0)).statusAt(h(84)))
+        assertEquals(
+            PatchStatus.RemovedManually(h(30), null),
+            PatchFacts(patch(wearHours = 84.0, removedAt = h(30))).statusAt(h(31)),
+        )
+        // Worn past its wear time, until taken off by hand.
+        assertEquals(PatchStatus.Wearing(h(100)), PatchFacts(patch(wearHours = 84.0, removedAt = h(100))).statusAt(h(90)))
+        val record = removal(h(40))
+        val legacy = PatchFacts(patch(wearHours = 84.0, legacy = true), record)
+        assertEquals(PatchStatus.Wearing(h(40)), legacy.statusAt(h(39)))
+        assertEquals(PatchStatus.RemovedManually(h(40), record.uuid), legacy.statusAt(h(41)))
+        assertEquals(
+            PatchStatus.RemovedAutomatically(h(84)),
+            PatchFacts(patch(wearHours = 84.0, legacy = true), removal(h(90))).statusAt(h(85)),
+        )
+    }
+
+    @Test
+    fun `patchFacts pairs a legacy patch with the first removal of its category after it`() {
+        val legacy = patch(legacy = true)
+        val fresh = patch()
+        val atTheSameInstant = removal(t0)
+        val first = removal(h(10))
+        val other = removal(h(5)).copy(category = MedicationCategory.ANTIANDROGEN)
+        val facts = patchFacts(listOf(removal(h(20)), legacy, fresh, first, atTheSameInstant, other))
+        assertEquals(listOf(PatchFacts(legacy, first), PatchFacts(fresh, null)), facts)
+    }
+
+    @Test
+    fun `the card lists the patches on and the ones removed automatically in the last 24 hours, oldest first`() {
+        val now = h(100)
+        val wearingNewer = PatchFacts(patch(at = h(90)))
+        val wearingOlder = PatchFacts(patch(at = h(20), wearHours = 168.0))
+        val autoRecent = PatchFacts(patch(at = h(0), wearHours = 77.0)) // off at 77, 23 h ago
+        val autoOld = PatchFacts(patch(at = h(0), wearHours = 75.0)) // off at 75, 25 h ago
+        val manual = PatchFacts(patch(at = h(0), removedAt = h(99)))
+        val later = PatchFacts(patch(at = h(101)))
+        val patches = listOf(wearingNewer, autoOld, manual, later, autoRecent, wearingOlder)
+
+        val card = patches.onCardAt(now) { it }
+        assertEquals(listOf(autoRecent, wearingOlder, wearingNewer), card.map { it.first })
+        assertEquals(PatchStatus.RemovedAutomatically(h(77)), card.first().second)
+        // The cache keeps one put on later too: it is on the card once it goes on.
+        assertEquals(listOf(wearingNewer, later, autoRecent, wearingOlder), patches.shownFrom(now) { it })
+        assertEquals(emptyList<PatchFacts>(), listOf(autoRecent).onCardAt(h(102)) { it })
+    }
+
+    @Test
+    fun `worn share is the worn part of the wear time while it is on`() {
+        val facts = PatchFacts(patch(wearHours = 80.0))
+        assertEquals(0.25, facts.wornShareAt(h(20))!!, 1e-9)
+        assertEquals(0.0, facts.wornShareAt(h(-5))!!, 0.0)
+        assertNull(facts.wornShareAt(h(80)))
+        assertNull(PatchFacts(patch()).wornShareAt(h(20)))
+        // Worn past its wear time, until it is taken off: full.
+        assertEquals(1.0, PatchFacts(patch(wearHours = 80.0, removedAt = h(100))).wornShareAt(h(90))!!, 0.0)
+    }
+}

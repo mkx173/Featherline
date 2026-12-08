@@ -20,6 +20,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
+import com.mkx.hrttracker.model.medication.isValidPatchRemoval
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.personalization.WeightUnit
 import com.mkx.hrttracker.util.MedicationDayBoundary
@@ -108,16 +109,18 @@ internal fun MedicationLogEntryEntity.toMedicationLogEntryModel(
     }
     val doseInstruction = toDoseInstruction()
         .normalizeLegacyStoredDose(medicine?.preparation?.type)
+    val applicationType = MedicationApplicationType.fromStorageValue(this.applicationType)
+    val appliedAt = Instant.ofEpochMilli(appliedAtEpochMillis)
     return MedicationLogEntry(
         uuid = UUID.fromString(uuid),
         medicine = medicine,
         category = MedicationCategory.fromStorageValue(category),
-        applicationType = MedicationApplicationType.fromStorageValue(applicationType),
+        applicationType = applicationType,
         doseInstruction = doseInstruction,
         equivalentE2Mg = equivalentE2Mg,
         sourceGroupUuid = sourceGroupUuid?.let(UUID::fromString),
         scheduleTimeUuid = scheduleTimeUuid?.let(UUID::fromString),
-        appliedAt = Instant.ofEpochMilli(appliedAtEpochMillis),
+        appliedAt = appliedAt,
         appliedAtTimeZoneId = appliedAtTimeZoneId,
         scheduledFor = scheduledForIso?.let(LocalDateTime::parse),
         count = count.coerceAtLeast(1),
@@ -125,7 +128,10 @@ internal fun MedicationLogEntryEntity.toMedicationLogEntryModel(
         patchWearHours = patchWearHours,
         importSourceApp = importSourceApp,
         importExternalId = importExternalId,
-        patchRemovedAt = patchRemovedAtEpochMillis?.let(Instant::ofEpochMilli),
+        // No writer leaves one before the patch went on; a row that has one anyway loads
+        // without it rather than failing every record's load.
+        patchRemovedAt = patchRemovedAtEpochMillis?.let(Instant::ofEpochMilli)
+            ?.takeIf { removedAt -> isValidPatchRemoval(applicationType, appliedAt, removedAt) },
         patchLegacy = patchLegacy,
     )
 }

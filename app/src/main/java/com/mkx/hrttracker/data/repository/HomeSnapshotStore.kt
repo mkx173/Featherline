@@ -52,6 +52,7 @@ import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.MedicineStock
+import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.personalization.WeightUnit
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
@@ -222,6 +223,8 @@ data class HomeSnapshotRecord(
     val homeAnchor: TrackedDate? = null,
     /** The latest estradiol dose at build time, for Home's hero; null when none is logged. */
     val latestEstradiolEntry: MedicationLogEntry? = null,
+    /** The patches that may be on the Patch card from build time on; their status is read at the time shown. */
+    val patches: List<PatchFacts> = emptyList(),
 )
 
 /**
@@ -356,6 +359,10 @@ internal object HomeSnapshotCodec {
             }
             stream.writeTrackedDate(record.homeAnchor)
             stream.writeMedicationLogEntry(record.latestEstradiolEntry)
+            stream.writeList(record.patches) { patch ->
+                writeMedicationLogEntry(patch.record)
+                writeMedicationLogEntry(patch.laterRemoval)
+            }
         }
         return output.toByteArray()
     }
@@ -382,6 +389,9 @@ internal object HomeSnapshotCodec {
                 stockFulfillmentEntries = stream.readList { checkNotNull(readMedicationLogEntry()) },
                 homeAnchor = stream.readTrackedDate(),
                 latestEstradiolEntry = stream.readMedicationLogEntry(),
+                patches = stream.readList {
+                    PatchFacts(record = checkNotNull(readMedicationLogEntry()), laterRemoval = readMedicationLogEntry())
+                },
             )
         }
     }
@@ -1409,7 +1419,8 @@ private const val TAG = "HomeSnapshotStore"
 // v32 adds the metadata epoch after the generation.
 // v33 appends a patch's wear time to each record and plan item.
 // v34 appends a patch's removal time and legacy flag to each record, and the flag to each plan.
-private const val SNAPSHOT_CODEC_VERSION = 34
+// v35 appends the Patch card's patches, each with the "Remove patch" record that can end it.
+private const val SNAPSHOT_CODEC_VERSION = 35
 // The E2 inputs record's own version, separate from the snapshot's. A bump
 // drops the inputs part, fit included, so the next run re-solves.
 // v5 adds the metadata epoch after the generation.

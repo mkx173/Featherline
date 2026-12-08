@@ -1,0 +1,159 @@
+package com.mkx.hrttracker.model.medication
+
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+import kotlin.math.roundToLong
+
+/** When a patch comes off, in hours after it went on, and what takes it off. */
+sealed interface PatchEnd<out R> {
+    val afterH: Double
+
+    /** Worn until removed. */
+    data object Never : PatchEnd<Nothing> {
+        override val afterH = Double.POSITIVE_INFINITY
+    }
+
+    /** Its wear time ran out: removed automatically. */
+    data class WearTime(override val afterH: Double) : PatchEnd<Nothing>
+
+    /** Its own removal time (a new patch). */
+    data class OwnRemoval(override val afterH: Double) : PatchEnd<Nothing>
+
+    /** A "Remove patch" record (a legacy patch). */
+    data class RemovalRecord<R>(override val afterH: Double, val removal: R) : PatchEnd<R>
+}
+
+/**
+ * The one end rule, for the estimate and for a patch's status. [removals] are the "Remove patch"
+ * events of the patch's hormone and compound, at [removalAfterH] hours after it went on.
+ *
+ * A legacy patch ends at its wear time or the first removal after it, whichever comes first (a
+ * tie goes to the removal); one at the same instant as it went on ends the patch before it. Any
+ * other patch ends at its own removal time, else its wear time, else never; removals never
+ * touch it.
+ */
+fun <R> patchEnd(
+    legacy: Boolean,
+    wearHours: Double?,
+    ownRemovalAfterH: Double?,
+    removals: Sequence<R>,
+    removalAfterH: (R) -> Double,
+): PatchEnd<R> {
+    val wearH = wearHours?.takeIf { it.isFinite() && it > 0.0 }
+    if (!legacy) {
+        return ownRemovalAfterH?.let { PatchEnd.OwnRemoval(it) }
+            ?: wearH?.let { PatchEnd.WearTime(it) }
+            ?: PatchEnd.Never
+    }
+    val removal = removals
+        .map { removal -> removal to removalAfterH(removal) }
+        .filter { (_, afterH) -> afterH > 0.0 }
+        .minByOrNull { (_, afterH) -> afterH }
+    return when {
+        removal != null && removal.second <= (wearH ?: Double.POSITIVE_INFINITY) ->
+            PatchEnd.RemovalRecord(removal.second, removal.first)
+        wearH != null -> PatchEnd.WearTime(wearH)
+        else -> PatchEnd.Never
+    }
+}
+
+sealed interface PatchStatus {
+    /** On at the time; [until] is when it comes off, null when it is worn until removed. */
+    data class Wearing(val until: Instant?) : PatchStatus
+
+    /** Ended by its wear time. */
+    data class RemovedAutomatically(val at: Instant) : PatchStatus
+
+    /**
+     * Ended by its own removal time, or, for a legacy patch, by the "Remove patch" record
+     * [legacyRemovalRecordUuid], whose time is the one to edit.
+     */
+    data class RemovedManually(val at: Instant, val legacyRemovalRecordUuid: UUID?) : PatchStatus
+}
+
+/**
+ * A PATCH_ON [record] and the "Remove patch" records that can end it: the first one of its
+ * category after it went on, when it is legacy. Nothing here follows the clock, so it can be
+ * cached; the status is read from it at a time.
+ */
+data class PatchFacts(
+    val record: MedicationLogEntry,
+    val laterRemoval: MedicationLogEntry? = null,
+) {
+    val end: PatchEnd<MedicationLogEntry>
+        get() = patchEnd(
+            legacy = record.patchLegacy,
+            wearHours = record.patchWearHours,
+            ownRemovalAfterH = record.patchRemovedAt?.let(::hoursAfterApplied),
+            removals = listOfNotNull(laterRemoval).asSequence(),
+        ) { removal -> hoursAfterApplied(removal.appliedAt) }
+
+    /** When it comes off; null when worn until removed. */
+    val endsAt: Instant?
+        get() = when (val end = end) {
+            PatchEnd.Never -> null
+            is PatchEnd.WearTime -> record.appliedAt.plusMillis((end.afterH * MILLIS_PER_HOUR).roundToLong())
+            is PatchEnd.OwnRemoval -> record.patchRemovedAt
+            is PatchEnd.RemovalRecord -> end.removal.appliedAt
+        }
+
+    fun statusAt(now: Instant): PatchStatus {
+        val endsAt = endsAt
+        if (endsAt == null || endsAt.isAfter(now)) return PatchStatus.Wearing(endsAt)
+        return when (val end = end) {
+            is PatchEnd.RemovalRecord -> PatchStatus.RemovedManually(endsAt, end.removal.uuid)
+            is PatchEnd.OwnRemoval -> PatchStatus.RemovedManually(endsAt, null)
+            else -> PatchStatus.RemovedAutomatically(endsAt)
+        }
+    }
+
+    /** How much of its wear time is worn, 0..1, for the ring; null when off or without one. */
+    fun wornShareAt(now: Instant): Double? {
+        val wearH = record.patchWearHours?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+        if (statusAt(now) !is PatchStatus.Wearing) return null
+        return (hoursAfterApplied(now) / wearH).coerceIn(0.0, 1.0)
+    }
+
+    private fun hoursAfterApplied(at: Instant): Double =
+        Duration.between(record.appliedAt, at).toMillis() / MILLIS_PER_HOUR
+}
+
+/** Every PATCH_ON in [records] with the first PATCH_OFF of its category after it, when legacy. */
+fun patchFacts(records: List<MedicationLogEntry>): List<PatchFacts> {
+    val removals = records
+        .filter { record -> record.applicationType == MedicationApplicationType.PATCH_OFF }
+        .sortedBy(MedicationLogEntry::appliedAt)
+    return records
+        .filter { record -> record.applicationType == MedicationApplicationType.PATCH_ON }
+        .map { patch ->
+            PatchFacts(
+                record = patch,
+                laterRemoval = removals.takeIf { patch.patchLegacy }?.firstOrNull { removal ->
+                    removal.category == patch.category && removal.appliedAt.isAfter(patch.appliedAt)
+                },
+            )
+        }
+}
+
+/**
+ * The patches that are, or may still be, on the Patch card at [now] or later: on (or put on
+ * later), or removed automatically in the last 24 hours. Time only takes patches off it.
+ */
+fun <T> List<T>.shownFrom(now: Instant, patch: (T) -> PatchFacts): List<T> = filter { item ->
+    when (val status = patch(item).statusAt(now)) {
+        is PatchStatus.Wearing -> true
+        is PatchStatus.RemovedAutomatically -> !status.at.isBefore(now.minus(PatchCardRemovedFor))
+        is PatchStatus.RemovedManually -> false
+    }
+}
+
+/** The Patch card at [now]: each patch on, or removed automatically in the last 24 hours, oldest first. */
+fun <T> List<T>.onCardAt(now: Instant, patch: (T) -> PatchFacts): List<Pair<T, PatchStatus>> =
+    shownFrom(now, patch)
+        .filter { item -> !patch(item).record.appliedAt.isAfter(now) }
+        .sortedBy { item -> patch(item).record.appliedAt }
+        .map { item -> item to patch(item).statusAt(now) }
+
+private val PatchCardRemovedFor: Duration = Duration.ofHours(24)
+private const val MILLIS_PER_HOUR = 3_600_000.0
