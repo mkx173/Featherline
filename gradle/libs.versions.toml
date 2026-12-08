@@ -33,7 +33,6 @@ vico = "3.4.0-next.1"
 material-kolor = "4.1.1"
 argon2kt = "1.6.0"
 workRuntimeKtx = "2.10.1"
-kmp-wheel-picker = "0.3.0"
 benchmarkMacroJunit4 = "1.4.1"
 uiautomator = "2.3.0"
 reorderable = "2.5.1"
@@ -93,7 +92,6 @@ kizitonwose-calendar = { module = "com.kizitonwose.calendar:compose", version.re
 vico-compose-m3 = { group = "com.patrykandpatrick.vico", name = "compose-m3", version.ref = "vico" }
 material-kolor = { module = "com.materialkolor:material-kolor", version.ref = "material-kolor" }
 argon2kt = { module = "com.lambdapioneer.argon2kt:argon2kt", version.ref = "argon2kt" }
-swmansion-kmp-wheel-picker = { module = "com.swmansion.kmpwheelpicker:kmp-wheel-picker", version.ref = "kmp-wheel-picker" }
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "workRuntimeKtx" }
 androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmarkMacroJunit4" }
 androidx-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }

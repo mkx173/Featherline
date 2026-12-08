@@ -1,5 +1,17 @@
 package com.mkx.hrttracker.ui.history
 
+import androidx.compose.animation.core.Animatable
+import kotlin.math.abs
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.animation.animateColorAsState
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -7,8 +19,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +27,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,7 +57,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.animateFloatingActionButton
@@ -118,6 +126,8 @@ import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.FlipSlot
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
+import com.mkx.hrttracker.ui.components.MonthStrip
+import com.mkx.hrttracker.ui.components.monthOrdinal
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtDropdownMenu
 import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
@@ -149,9 +159,6 @@ import com.mkx.hrttracker.util.appliedAtAsLocalDateTime
 import com.mkx.hrttracker.util.MedicationDayTimeLabel
 import com.mkx.hrttracker.util.isPastMidnight
 import com.mkx.hrttracker.util.medicationDayTimeText
-import com.swmansion.kmpwheelpicker.WheelPicker
-import com.swmansion.kmpwheelpicker.WheelPickerState
-import com.swmansion.kmpwheelpicker.rememberWheelPickerState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1297,6 +1304,25 @@ private fun HistoryMonthCalendar(
     var navigationRequestId by remember(calendarState) { mutableIntStateOf(0) }
     var navigationJob by remember(calendarState) { mutableStateOf<Job?>(null) }
     val navigationMonth = navigationTargetMonth ?: displayedMonth
+    var selectionFrom by remember(calendarState) { mutableStateOf<YearMonth?>(null) }
+    var selectionTo by remember(calendarState) { mutableStateOf<YearMonth?>(null) }
+    val selectionFade = remember(calendarState) { Animatable(1f) }
+    val selectionFadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    // How selected the strip shows a month (by ordinal): faded between two months while a
+    // button moves the calendar, else from the calendar's position, so a swipe blends the two
+    // months it is between.
+    val selectionWeight: (Int) -> Float = { ordinal ->
+        val to = selectionTo
+        if (to != null && (selectionFade.isRunning || navigationTargetMonth != null)) {
+            val t = selectionFade.value
+            (if (ordinal == to.monthOrdinal()) t else 0f) +
+                (if (ordinal == selectionFrom?.monthOrdinal()) 1f - t else 0f)
+        } else {
+            val position = calendarState.layoutInfo.fractionalMonthOrdinal()
+                ?: displayedMonth.monthOrdinal().toFloat()
+            (1f - abs(position - ordinal)).coerceIn(0f, 1f)
+        }
+    }
 
     LaunchedEffect(displayedMonth, navigationTargetMonth) {
         if (navigationTargetMonth == null) {
@@ -1337,6 +1363,14 @@ private fun HistoryMonthCalendar(
         val targetMonth = month.coerceIn(calendarState.startMonth, calendarState.endMonth)
         if (navigationTargetMonth == targetMonth && navigationJob?.isActive == true) {
             return
+        }
+
+        // The strip's selection fades from the month it shows to the target, past none between.
+        selectionFrom = if (selectionFade.isRunning) selectionTo else navigationTargetMonth ?: displayedMonth
+        selectionTo = targetMonth
+        coroutineScope.launch {
+            selectionFade.snapTo(0f)
+            selectionFade.animateTo(1f, selectionFadeSpec)
         }
 
         navigationTargetMonth = targetMonth
@@ -1388,7 +1422,10 @@ private fun HistoryMonthCalendar(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             HistoryCalendarTitle(
-                titleMonth = displayedMonth,
+                // Where the calendar is going, so a button that moves it shows its destination
+                // at once rather than each month it passes.
+                titleMonth = navigationMonth,
+                selectionWeight = selectionWeight,
                 currentMonth = YearMonth.from(today),
                 calendarStartMonth = calendarState.startMonth,
                 calendarEndMonth = calendarState.endMonth,
@@ -1566,6 +1603,8 @@ private fun HistoryMonthHeader(
 @Composable
 private fun HistoryCalendarTitle(
     titleMonth: YearMonth,
+    /** How selected the strip shows a month, by ordinal; see [HistoryMonthStrip]. */
+    selectionWeight: (Int) -> Float,
     currentMonth: YearMonth,
     calendarStartMonth: YearMonth,
     calendarEndMonth: YearMonth,
@@ -1579,6 +1618,8 @@ private fun HistoryCalendarTitle(
     onGoToNext: () -> Unit
 ) {
     var isMonthPickerVisible by remember { mutableStateOf(false) }
+    // Counts the reset button's taps, so the open strip scrolls back to the current month.
+    var resetRequests by remember { mutableIntStateOf(0) }
     val monthFormatter = remember(appLocale, currentMonth) {
         calendarMonthTitleFormatter(
             locale = appLocale,
@@ -1586,20 +1627,8 @@ private fun HistoryCalendarTitle(
         )
     }
 
-    if (isMonthPickerVisible) {
-        HistoryMonthPickerDialog(
-            selectedMonth = titleMonth,
-            calendarStartMonth = calendarStartMonth,
-            calendarEndMonth = calendarEndMonth,
-            appLocale = appLocale,
-            onDismiss = { isMonthPickerVisible = false },
-            onConfirm = { month ->
-                isMonthPickerVisible = false
-                onGoToMonth(month)
-            }
-        )
-    }
-
+    // The title opens a strip of months under this row, and the calendar follows its buttons.
+    Column(modifier = Modifier.fillMaxWidth()) {
     Box(modifier = Modifier
         .fillMaxWidth()
         .padding(vertical = 8.dp)) {
@@ -1624,7 +1653,10 @@ private fun HistoryCalendarTitle(
                     painter = painterResource(R.drawable.ic_restart_alt),
                     enabled = canGoToCurrent,
                     contentDescription = stringResource(R.string.history_current_month),
-                    onClick = onGoToCurrent,
+                    onClick = {
+                        onGoToCurrent()
+                        resetRequests++
+                    },
                     modifier = Modifier.offset(x = 8.dp),
                     iconSize = 22.dp
                 )
@@ -1640,222 +1672,73 @@ private fun HistoryCalendarTitle(
         }
 
         val dateLabel = monthFormatter(titleMonth.atDay(1))
-        Text(
-            text = dateLabel,
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp),
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
+        val chevronRotation by animateFloatAsState(
+            targetValue = if (isMonthPickerVisible) 180f else 0f,
+            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            label = "historyMonthChevron",
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .align(Alignment.Center)
                 .clip(MaterialTheme.shapes.small)
                 .combinedClickable(
                     onClickLabel = stringResource(R.string.history_select_month),
-                    onClick = { isMonthPickerVisible = true }
+                    onClick = { isMonthPickerVisible = !isMonthPickerVisible }
                 )
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-        )
-    }
-}
-
-@Composable
-private fun HistoryMonthPickerDialog(
-    selectedMonth: YearMonth,
-    calendarStartMonth: YearMonth,
-    calendarEndMonth: YearMonth,
-    appLocale: Locale,
-    onDismiss: () -> Unit,
-    onConfirm: (YearMonth) -> Unit,
-) {
-    var pickerMonth by remember(selectedMonth, calendarStartMonth, calendarEndMonth) {
-        mutableStateOf(selectedMonth.coerceIn(calendarStartMonth, calendarEndMonth))
-    }
-    val wheelState = remember(pickerMonth, calendarStartMonth, calendarEndMonth) {
-        historyMonthPickerWheelState(
-            selectedMonth = pickerMonth,
-            calendarStartMonth = calendarStartMonth,
-            calendarEndMonth = calendarEndMonth
-        )
-    }
-    val yearWheelState = rememberWheelPickerState(
-        itemCount = wheelState.yearOptions.size,
-        initialIndex = wheelState.selectedYearIndex
-    )
-
-    LaunchedEffect(wheelState.selectedYearIndex) {
-        if (yearWheelState.index != wheelState.selectedYearIndex) {
-            yearWheelState.scrollTo(wheelState.selectedYearIndex)
+                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+        ) {
+            Text(
+                text = dateLabel,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp),
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .size(22.dp)
+                    .graphicsLayer { rotationZ = chevronRotation },
+            )
         }
     }
-
-    LaunchedEffect(yearWheelState, pickerMonth, calendarStartMonth, calendarEndMonth) {
-        snapshotFlow { yearWheelState.index }
-            .distinctUntilChanged()
-            .collect { selectedYearIndex ->
-                val updatedMonth = historyMonthPickerSelectionForYearIndex(
-                    selectedYearIndex = selectedYearIndex,
-                    currentMonthValue = pickerMonth.monthValue,
-                    calendarStartMonth = calendarStartMonth,
-                    calendarEndMonth = calendarEndMonth
-                )
-                if (updatedMonth != pickerMonth) {
-                    pickerMonth = updatedMonth
-                }
-            }
-    }
-
-    HazeAlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(text = stringResource(R.string.history_month_picker_title))
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.history_month_picker_month),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = stringResource(R.string.history_month_picker_year),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    key(wheelState.monthOptions) {
-                        val monthWheelState = rememberWheelPickerState(
-                            itemCount = wheelState.monthOptions.size,
-                            initialIndex = wheelState.selectedMonthIndex
-                        )
-
-                        LaunchedEffect(wheelState.selectedMonthIndex) {
-                            if (monthWheelState.index != wheelState.selectedMonthIndex) {
-                                monthWheelState.scrollTo(wheelState.selectedMonthIndex)
-                            }
-                        }
-
-                        LaunchedEffect(
-                            monthWheelState,
-                            wheelState.selectedMonth.year,
-                            calendarStartMonth,
-                            calendarEndMonth
-                        ) {
-                            snapshotFlow { monthWheelState.index }
-                                .distinctUntilChanged()
-                                .collect { selectedMonthIndex ->
-                                    val updatedMonth = historyMonthPickerSelectionForMonthIndex(
-                                        selectedYear = wheelState.selectedMonth.year,
-                                        selectedMonthIndex = selectedMonthIndex,
-                                        calendarStartMonth = calendarStartMonth,
-                                        calendarEndMonth = calendarEndMonth
-                                    )
-                                    if (updatedMonth != pickerMonth) {
-                                        pickerMonth = updatedMonth
-                                    }
-                                }
-                        }
-
-                        HistoryMonthPickerWheel(
-                            options = wheelState.monthOptions.map { monthValue ->
-                                historyMonthPickerMonthLabel(monthValue, appLocale)
-                            },
-                            state = monthWheelState,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    HistoryMonthPickerWheel(
-                        options = wheelState.yearOptions.map(Int::toString),
-                        state = yearWheelState,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(pickerMonth) }) {
-                Text(text = stringResource(R.string.confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.cancel))
-            }
-        }
-    )
-}
-
-@Composable
-private fun HistoryMonthPickerWheel(
-    options: List<String>,
-    state: WheelPickerState,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    AnimatedVisibility(
+        visible = isMonthPickerVisible,
+        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
     ) {
-        WheelPicker(
-            state = state,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 12.dp),
-            bufferSize = 1,
-            window = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                )
-            },
-            animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
-        ) { index ->
-            val isSelected = state.index == index
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = options[index],
-                    style = if (isSelected) {
-                        MaterialTheme.typography.titleMedium
-                    } else {
-                        MaterialTheme.typography.bodyLarge
-                    },
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .alpha(if (isSelected) 1f else 0.72f)
-                        .padding(vertical = 8.dp)
-                )
+        // Every month the calendar reaches; the selection follows the calendar, and the reset
+        // button scrolls the strip back to the current month.
+        val months = remember(calendarStartMonth, calendarEndMonth) {
+            historyMonthPickerYearOptions(calendarStartMonth, calendarEndMonth).flatMap { year ->
+                historyMonthPickerMonthOptions(year, calendarStartMonth, calendarEndMonth)
+                    .map { month -> YearMonth.of(year, month) }
             }
         }
+        MonthStrip(
+            months = months,
+            selectedMonth = titleMonth,
+            appLocale = appLocale,
+            onMonthClick = onGoToMonth,
+            modifier = Modifier.padding(bottom = 8.dp),
+            selectionWeight = selectionWeight,
+            scrollRequest = resetRequests,
+            scrollTarget = currentMonth,
+        )
+    }
     }
 }
 
-private fun historyMonthPickerMonthLabel(
-    monthValue: Int,
-    locale: Locale,
-): String {
-    return Month.of(monthValue).getDisplayName(TextStyle.SHORT_STANDALONE, locale)
+/**
+ * The calendar's month as a fraction while a swipe is between two: the first visible month, plus
+ * how far it has moved out of view.
+ */
+private fun CalendarLayoutInfo.fractionalMonthOrdinal(): Float? {
+    val first = visibleMonthsInfo.firstOrNull() ?: return null
+    if (first.size <= 0) return null
+    return first.month.yearMonth.monthOrdinal() + (viewportStartOffset - first.offset).toFloat() / first.size
 }
 
 @Composable

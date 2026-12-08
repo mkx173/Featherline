@@ -1,13 +1,19 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.indication
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.ripple
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,19 +27,28 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /**
- * A segmented row split in two: the text side opens something ([onClick]), the switch side only
- * toggles. A hairline divides them. Blocked by another action, the caller drops the taps and the
- * row keeps its look; [enabled] false is for a row that can't be used at all.
+ * A segmented row split in two while [checked]: the text side opens something ([onClick]), the
+ * switch side only toggles, and a hairline divides them. Off, there is nothing to open: the
+ * hairline fades out and the whole row is the switch. Blocked by another action, the caller drops
+ * the taps and the row keeps its look; [enabled] false is for a row that can't be used at all.
+ * [belowContent] goes under both, inside the card, at the row's side insets: for a row that opens
+ * in place.
  */
 @Composable
 fun SplitSwitchListItem(
@@ -47,63 +62,161 @@ fun SplitSwitchListItem(
     enabled: Boolean = true,
     supportingText: String? = null,
     leadingContent: (@Composable () -> Unit)? = null,
+    belowContent: (@Composable () -> Unit)? = null,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val padding = ListItemDefaults.ContentPadding
     val start = padding.calculateStartPadding(layoutDirection)
     val end = padding.calculateEndPadding(layoutDirection)
     val vertical = Modifier.padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
-    // A static container; each side is its own target, so the row itself takes no tap.
+    // A tap anywhere on the switch's target presses the switch itself: its thumb shows the press.
+    val switchInteractions = remember { MutableInteractionSource() }
+    // Off, the text side's tap is the row's: its ripple is drawn by an indication that stays when
+    // the tap turns the row on and the toggle around it goes, so the ripple plays out.
+    val rowInteractions = remember { MutableInteractionSource() }
+    val dividerAlpha by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "splitDividerAlpha",
+    )
+    // A static container: on, each side is its own target; off, the row inside it is the switch.
     EditorSegmentedListItem(
         index = index,
         count = count,
         modifier = modifier,
         contentPadding = PaddingValues(0.dp),
     ) {
-        Row(
+        Column {
+        Layout(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable(enabled = enabled, onClick = onClick)
-                    .padding(start = start, end = 12.dp)
-                    .then(vertical),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (leadingContent != null) {
-                    leadingContent()
-                    Spacer(modifier = Modifier.width(12.dp))
-                }
-                Column {
-                    Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Normal)
-                    supportingText?.let { supporting ->
+                .indication(rowInteractions, ripple()),
+            content = {
+                // 0: Text half — clickable only when checked; semantics cleared on its own text
+                //    nodes when off so the persistent switch node carries the row as one stop.
+                Row(
+                    modifier = Modifier
+                        .then(if (checked) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
+                        .padding(start = start, end = 12.dp)
+                        .then(vertical),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (leadingContent != null) {
+                        Box(if (checked) Modifier else Modifier.clearAndSetSemantics {}) { leadingContent() }
+                        Spacer(modifier = Modifier.width(12.dp))
+                    }
+                    Column {
                         Text(
-                            text = supporting,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Normal,
+                            modifier = if (checked) Modifier else Modifier.clearAndSetSemantics {},
                         )
+                        supportingText?.let { supporting ->
+                            Text(
+                                text = supporting,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = if (checked) Modifier else Modifier.clearAndSetSemantics {},
+                            )
+                        }
                     }
                 }
+                // 1: Hairline divider
+                VerticalDivider(modifier = Modifier.height(32.dp).graphicsLayer { alpha = dividerAlpha })
+                // 2: Persistent Switch target & SemanticsNode (same LayoutNode across checked =
+                //    false <-> true so TalkBack keeps focus and announces checked-state changes).
+                Box(
+                    modifier = Modifier
+                        .semantics {
+                            if (checked) {
+                                contentDescription = title
+                            } else {
+                                this[SemanticsProperties.Text] = listOfNotNull(
+                                    AnnotatedString(title),
+                                    supportingText?.let(::AnnotatedString),
+                                )
+                            }
+                        }
+                        .toggleable(
+                            value = checked,
+                            interactionSource = if (checked) switchInteractions else rowInteractions,
+                            indication = null,
+                            enabled = enabled,
+                            role = Role.Switch,
+                            onValueChange = onCheckedChange,
+                        ),
+                )
+                // 3: Visual Switch (semantics cleared; only draws).
+                Box(modifier = Modifier.clearAndSetSemantics {}) {
+                    Switch(
+                        checked = checked,
+                        onCheckedChange = null,
+                        enabled = enabled,
+                        interactionSource = switchInteractions,
+                    )
+                }
+                // 4: When off, taps on the switch half press the switch thumb alone without
+                //    rippling the full row.
+                Box(
+                    modifier = Modifier
+                        .clearAndSetSemantics {}
+                        .focusProperties { canFocus = false }
+                        .then(
+                            if (!checked) {
+                                Modifier.toggleable(
+                                    value = false,
+                                    interactionSource = switchInteractions,
+                                    indication = null,
+                                    enabled = enabled,
+                                    onValueChange = onCheckedChange,
+                                )
+                            } else {
+                                Modifier
+                            }
+                        ),
+                )
+            },
+        ) { measurables, constraints ->
+            val endPx = end.roundToPx()
+            val verticalPadPx = (padding.calculateTopPadding() + padding.calculateBottomPadding()).roundToPx()
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val dividerPlaceable = measurables[1].measure(loose)
+            val switchPlaceable = measurables[3].measure(loose)
+            val switchSlotWidth = (switchPlaceable.width + endPx * 2).coerceAtMost(constraints.maxWidth)
+            val leftWidth = (constraints.maxWidth - dividerPlaceable.width - switchSlotWidth).coerceAtLeast(0)
+            val minRowHeight = maxOf(constraints.minHeight, switchPlaceable.height + verticalPadPx, dividerPlaceable.height)
+            val leftPlaceable = measurables[0].measure(
+                constraints.copy(minWidth = leftWidth, maxWidth = leftWidth, minHeight = minRowHeight)
+            )
+            val rowHeight = maxOf(minRowHeight, leftPlaceable.height)
+            val totalWidth = leftWidth + dividerPlaceable.width + switchSlotWidth
+            val targetWidth = if (checked) switchSlotWidth else totalWidth
+            val switchTargetPlaceable = measurables[2].measure(Constraints.fixed(targetWidth, rowHeight))
+            val thumbOverlayPlaceable = measurables[4].measure(
+                Constraints.fixed(if (checked) 0 else switchSlotWidth, rowHeight)
+            )
+
+            layout(totalWidth, rowHeight) {
+                val isRtl = layoutDirection == LayoutDirection.Rtl
+                val leftX = if (isRtl) switchSlotWidth + dividerPlaceable.width else 0
+                val dividerX = if (isRtl) switchSlotWidth else leftWidth
+                val switchSlotX = if (isRtl) 0 else leftWidth + dividerPlaceable.width
+                leftPlaceable.place(leftX, 0)
+                dividerPlaceable.place(dividerX, (rowHeight - dividerPlaceable.height) / 2)
+                switchTargetPlaceable.place(if (checked) switchSlotX else 0, 0)
+                switchPlaceable.place(
+                    switchSlotX + (switchSlotWidth - switchPlaceable.width) / 2,
+                    (rowHeight - switchPlaceable.height) / 2,
+                )
+                if (!checked) {
+                    thumbOverlayPlaceable.place(switchSlotX, 0)
+                }
             }
-            VerticalDivider(modifier = Modifier.height(32.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
-                    // Read out on its own, the switch needs the row's name.
-                    .semantics { contentDescription = title }
-                    // The row's end inset on both sides, so the switch sits centred in its half.
-                    .padding(horizontal = end),
-                contentAlignment = Alignment.Center,
-            ) {
-                // The side's toggleable holds the click and the semantics; the switch only draws.
-                Switch(checked = checked, onCheckedChange = null, enabled = enabled)
-            }
+        }
+        belowContent?.let { below ->
+            Box(modifier = Modifier.padding(start = start, end = end)) { below() }
+        }
         }
     }
 }

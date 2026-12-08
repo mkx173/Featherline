@@ -1,30 +1,27 @@
 package com.mkx.hrttracker.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.settings.ReminderRepeats
-import com.mkx.hrttracker.ui.components.HazeAlertDialog
-import com.mkx.hrttracker.ui.components.PickerWheel
-import com.swmansion.kmpwheelpicker.rememberWheelPickerState
+import com.mkx.hrttracker.ui.components.LabeledScrollField
+import com.mkx.hrttracker.ui.components.keepsWheelTouches
+import com.mkx.hrttracker.ui.components.rememberScrollFieldState
+import com.mkx.hrttracker.util.rememberAppLocale
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** The Repeat reminders row's value: "Off", or "3 × 15 min". */
 @Composable
@@ -35,103 +32,114 @@ internal fun reminderRepeatsLabel(repeats: ReminderRepeats): String =
         stringResource(R.string.settings_reminder_repeats_value, repeats.count, repeats.intervalMinutes)
     }
 
-/** Two wheels, in the month picker's design: how many repeats, and how far apart. */
+/** The count wheel's options: the switch beside the row is Off, so the wheel has no 0. */
+private val RepeatCounts = ReminderRepeats.COUNTS.filter { it > 0 }
+
+/**
+ * The Repeat reminders row's wheels, shown under it while it's on and open: how many repeats, and
+ * how far apart, each labeled under its wheel. Nothing to confirm: once both wheels rest after a
+ * turn, the setting takes what they show. [onScrollingChange] is true from a turn until the wheels
+ * rest and what they show is saved, so the row keeps them open until then.
+ */
 @Composable
-internal fun ReminderRepeatsPickerDialog(
+internal fun ReminderRepeatsWheels(
     repeats: ReminderRepeats,
-    onDismiss: () -> Unit,
-    onConfirm: (ReminderRepeats) -> Unit,
+    onRepeatsChange: (ReminderRepeats) -> Unit,
+    modifier: Modifier = Modifier,
+    onScrollingChange: (Boolean) -> Unit = {},
 ) {
-    val counts = ReminderRepeats.COUNTS
     val intervals = ReminderRepeats.INTERVALS_MINUTES
-    // Keyed on a saved seed that follows repeats only while both wheels still show it: a save
-    // confirmed a moment ago can land after the picker reopened, and untouched wheels move to it,
-    // while a turned wheel keeps the user's choice. The seed is saveable, so after a process death
-    // turned wheels come back as they were and untouched ones follow the default, then the stored
-    // repeats once it loads.
-    // ponytail: "untouched" means "rests on the seed", so a wheel turned away and back follows a
-    // late save again; track touches on the wheel if that matters.
-    var seedCount by rememberSaveable { mutableIntStateOf(repeats.count) }
-    var seedInterval by rememberSaveable { mutableIntStateOf(repeats.intervalMinutes) }
-    val seedCountIndex = counts.indexOf(seedCount).coerceAtLeast(0)
-    val seedIntervalIndex = intervals.indexOf(seedInterval).coerceAtLeast(0)
-    val (countState, intervalState) = key(seedCount, seedInterval) {
-        rememberWheelPickerState(itemCount = counts.size, initialIndex = seedCountIndex) to
-            rememberWheelPickerState(itemCount = intervals.size, initialIndex = seedIntervalIndex)
-    }
-    // A drag moves only value and a tap sets index first, so both are checked: a wheel counts as
-    // touched from the first pixel. Derived, so a drag doesn't recompose the dialog per frame.
-    val untouched by remember(countState, intervalState, seedCountIndex, seedIntervalIndex) {
-        derivedStateOf {
-            countState.index == seedCountIndex && countState.value == seedCountIndex.toFloat() &&
-                intervalState.index == seedIntervalIndex && intervalState.value == seedIntervalIndex.toFloat()
-        }
-    }
-    if (untouched && (seedCount != repeats.count || seedInterval != repeats.intervalMinutes)) {
-        SideEffect {
-            seedCount = repeats.count
-            seedInterval = repeats.intervalMinutes
-        }
-    }
-    val off = stringResource(R.string.settings_reminder_repeats_off)
-    val countLabels = counts.map { count -> if (count == 0) off else count.toString() }
-    val intervalLabels = intervals.map { minutes ->
+    val countState = rememberScrollFieldState(
+        itemCount = RepeatCounts.size,
+        initialOption = RepeatCounts.indexOf(repeats.count).coerceAtLeast(0),
+    )
+    val intervalState = rememberScrollFieldState(
+        itemCount = intervals.size,
+        initialOption = intervals.indexOf(repeats.intervalMinutes).coerceAtLeast(0),
+    )
+    val countLabels = RepeatCounts.map(Int::toString)
+    val intervalDescriptions = intervals.map { minutes ->
         stringResource(R.string.settings_reminder_repeats_interval_value, minutes)
     }
+    // The unit is in the interval wheel's label, so its options are bare numbers; TalkBack still
+    // reads the unit with each. Spanish and Czech still label it "Every", so there each option
+    // keeps its unit.
+    // ponytail: drop the check once those two translate the label with its unit.
+    val unitInLabel = rememberAppLocale().language !in setOf("es", "cs")
+    val intervalLabels = if (unitInLabel) intervals.map(Int::toString) else intervalDescriptions
 
-    HazeAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(R.string.settings_reminder_repeats)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    listOf(R.string.settings_reminder_repeats_count, R.string.settings_reminder_repeats_interval)
-                        .forEach { label ->
-                            Text(
-                                text = stringResource(label),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PickerWheel(options = countLabels, state = countState, modifier = Modifier.weight(1f))
-                    // With repeats off there is nothing to space apart.
-                    PickerWheel(
-                        options = intervalLabels,
-                        state = intervalState,
-                        modifier = Modifier.weight(1f),
-                        enabled = counts[countState.index] != 0,
-                    )
-                }
+    // Until the wheels save something, they show the stored repeats, which can arrive after the
+    // first frame (Settings composes the default first). After that they're the user's; track the
+    // last requested value (saved across process death) so returning to the previous stored value
+    // while an earlier write is still pending still emits the latest selection.
+    var lastRequestedCount by rememberSaveable { mutableIntStateOf(-1) }
+    var lastRequestedInterval by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(repeats) {
+        if (lastRequestedCount > 0 || repeats.count == 0) return@LaunchedEffect
+        if (countState.isScrollInProgress || intervalState.isScrollInProgress) return@LaunchedEffect
+        countState.scrollToOption(RepeatCounts.indexOf(repeats.count).coerceAtLeast(0))
+        intervalState.scrollToOption(intervals.indexOf(repeats.intervalMinutes).coerceAtLeast(0))
+    }
+    val currentRepeats by rememberUpdatedState(repeats)
+    val currentOnRepeatsChange by rememberUpdatedState(onRepeatsChange)
+    val currentOnScrollingChange by rememberUpdatedState(onScrollingChange)
+    LaunchedEffect(countState, intervalState) {
+        snapshotFlow {
+            if (countState.isScrollInProgress || intervalState.isScrollInProgress) {
+                null
+            } else {
+                ReminderRepeats(
+                    count = RepeatCounts[countState.selectedOption],
+                    intervalMinutes = intervals[intervalState.selectedOption],
+                )
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onConfirm(
-                        ReminderRepeats(
-                            count = counts[countState.index],
-                            intervalMinutes = intervals[intervalState.index],
-                        )
-                    )
+        }
+            .distinctUntilChanged()
+            .collect { picked ->
+                if (picked == null) {
+                    currentOnScrollingChange(true)
+                    return@collect
                 }
-            ) {
-                Text(text = stringResource(R.string.confirm))
+                val baseline = if (lastRequestedCount > 0) {
+                    ReminderRepeats(count = lastRequestedCount, intervalMinutes = lastRequestedInterval)
+                } else {
+                    currentRepeats
+                }
+                // Switched off while a wheel was still turning: the switch has the last word.
+                if (currentRepeats.count != 0 && picked != baseline) {
+                    lastRequestedCount = picked.count
+                    lastRequestedInterval = picked.intervalMinutes
+                    currentOnRepeatsChange(picked)
+                }
+                currentOnScrollingChange(false)
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.cancel))
-            }
-        },
-    )
+    }
+    DisposableEffect(Unit) {
+        onDispose { currentOnScrollingChange(false) }
+    }
+
+    Row(
+        modifier = modifier.keepsWheelTouches(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        LabeledScrollField(
+            state = countState,
+            labels = countLabels,
+            label = stringResource(R.string.settings_reminder_repeats_count),
+            modifier = Modifier.weight(1f),
+        )
+        LabeledScrollField(
+            state = intervalState,
+            labels = intervalLabels,
+            descriptions = intervalDescriptions,
+            label = stringResource(R.string.settings_reminder_repeats_interval),
+            modifier = Modifier.weight(1f),
+            // "15 min" needs a smaller size than a number alone to fit half the row.
+            textStyle = if (unitInLabel) {
+                MaterialTheme.typography.displayLargeEmphasized
+            } else {
+                MaterialTheme.typography.displaySmall
+            },
+        )
+    }
 }

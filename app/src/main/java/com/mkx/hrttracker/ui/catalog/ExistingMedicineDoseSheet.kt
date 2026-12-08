@@ -192,6 +192,7 @@ fun ExistingMedicineDoseSheet(
     // swallow Save taps until the ruler settles rather than persisting a stale
     // amount. The ruler resets this to false on dispose.
     var isActualAmountRulerScrolling by remember { mutableStateOf(false) }
+    var isPatchWearScrolling by remember { mutableStateOf(false) }
 
     HrtSheetScaffold(
         modifier = modifier,
@@ -209,6 +210,7 @@ fun ExistingMedicineDoseSheet(
         // values being illustrative has nothing to caveat in this sheet.
         disclaimerKinds = emptyList(),
         onConfirm = {
+            if (isPatchWearScrolling) return@HrtSheetScaffold
             val preparationType = medicine.preparation.type
             val error = medicineDraft.selectedMedicineValidationErrorRes()
                 ?: doseInstructionDraft.validationErrorRes()
@@ -343,6 +345,7 @@ fun ExistingMedicineDoseSheet(
                 draft = patchWear,
                 isSaving = isSaving,
                 onDraftChange = { patchWear = it },
+                onScrollingChange = { isPatchWearScrolling = it },
             )
         }
 

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
+import java.text.DateFormatSymbols
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -989,12 +990,28 @@ class MedicationDayE2eTest {
         awaitText(text(R.string.edit_medication_group))
     }
 
+    /** Turns the time wheels to [hour]:[minute], and in 12-hour time taps AM or PM. */
     private fun pickTime(hour: Int, minute: Int) {
-        listOf("$hour hours", "$minute minutes").forEach { description ->
-            val nodes = compose.onAllNodes(hasContentDescription(description) and hasAnyAncestor(hasTestTag("time_picker")))
-            await { nodes.fetchSemanticsNodes().isNotEmpty() }
-            nodes[nodes.fetchSemanticsNodes().lastIndex].performSemanticsAction(SemanticsActions.OnClick)
+        val is24Hour = context.uses24HourTimeFormat()
+        val wheels = buildList {
+            add(Triple(R.string.time_scroll_hour, if (is24Hour) hour else hour % 12, if (is24Hour) 24 else 12))
+            add(Triple(R.string.time_scroll_minute, minute, 60))
         }
+        wheels.forEach { (label, option, count) ->
+            val wheel = compose.onNode(hasContentDescription(text(label)) and hasAnyAncestor(hasTestTag("time_picker")))
+            await { compose.onAllNodes(hasContentDescription(text(label))).fetchSemanticsNodes().isNotEmpty() }
+            // The wheels wrap: progress is a page among many, and the option is page % count.
+            val page = wheel.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current.toInt()
+            val target = page - page % count + option
+            if (target != page) {
+                wheel.performSemanticsAction(SemanticsActions.SetProgress) { it(target.toFloat()) }
+            }
+        }
+        if (!is24Hour) {
+            val period = DateFormatSymbols.getInstance(Locale.ENGLISH).amPmStrings[hour / 12]
+            compose.onNode(hasText(period) and hasAnyAncestor(hasTestTag("time_picker"))).performClick()
+        }
+        compose.waitForIdle()
     }
 
     private fun medicine(name: String, category: MedicationCategory = MedicationCategory.CUSTOM): Medicine = io {

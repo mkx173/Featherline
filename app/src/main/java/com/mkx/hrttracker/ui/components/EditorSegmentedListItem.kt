@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.takeOrElse
@@ -64,7 +65,7 @@ fun EditorSegmentedListItem(
     pressedShape: Shape? = null,
     // Detaches the row into a standalone card with all four corners rounded to
     // [cornerShape], ignoring its segment position. Toggling it animates the
-    // corners (via segmentedListItemShapes' per-corner springs) between grouped
+    // corners (via segmentedListItemShape's per-corner springs) between grouped
     // and detached -- e.g. an editable list that separates its rows in edit mode.
     fullyRounded: Boolean = false,
     leadingContent: (@Composable () -> Unit)? = null,
@@ -78,14 +79,15 @@ fun EditorSegmentedListItem(
     content: @Composable () -> Unit,
 ) {
     val position = currentSegmentPosition(explicitSegmentPosition(index, count))
-    val shapes = segmentedListItemShapes(
+    val shapes = segmentedListItemShapes(pressedShape)
+    // Clipped from outside, so the item's own shapes stay put while these corners animate.
+    val segmentShape = segmentedListItemShape(
         index = position.index,
         count = position.count,
         cornerShape = cornerShape,
-        pressedShape = pressedShape,
         fullyRounded = fullyRounded,
     )
-    val taggedModifier = modifier.segmentPositionSemantics(position)
+    val taggedModifier = modifier.segmentPositionSemantics(position).clip(segmentShape)
 
     // A null onClick is a static, non-interactive row. Route it through the same
     // SegmentedListItem as clickable rows — but disabled, so it never ripples —

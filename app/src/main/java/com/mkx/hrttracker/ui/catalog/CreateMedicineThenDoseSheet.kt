@@ -137,6 +137,7 @@ fun CreateMedicineThenDoseSheet(
     // swallow Save taps until the ruler settles rather than persisting a stale
     // amount. The ruler resets this to false on dispose.
     var isActualAmountRulerScrolling by remember { mutableStateOf(false) }
+    var isPatchWearScrolling by remember { mutableStateOf(false) }
 
     HrtSheetScaffold(
         modifier = modifier,
@@ -151,6 +152,7 @@ fun CreateMedicineThenDoseSheet(
         isSaving = isSheetLocked,
         disclaimerKinds = MedicalDisclaimerSets.medicationEditor,
         onConfirm = {
+            if (isPatchWearScrolling) return@HrtSheetScaffold
             when (mode) {
                 CreateMedicineThenDoseSheetMode.GROUP_SLOT -> viewModel.saveGroupSlot()
                 CreateMedicineThenDoseSheetMode.MANUAL_LOG ->
@@ -239,6 +241,7 @@ fun CreateMedicineThenDoseSheet(
                 draft = uiState.patchWear,
                 isSaving = isSheetLocked,
                 onDraftChange = viewModel::setPatchWear,
+                onScrollingChange = { isPatchWearScrolling = it },
             )
         }
 

@@ -19,6 +19,11 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,6 +101,7 @@ import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.canScheduleExactAlarms
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
+import com.mkx.hrttracker.ui.components.SplitSwitchListItem
 import com.mkx.hrttracker.ui.components.AccessDenial
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.AppContentContainer
@@ -695,7 +701,9 @@ internal fun SettingsScreenContent(
     val context = LocalContext.current
     var showWeightDialog by rememberSaveable { mutableStateOf(false) }
     var showExactAlarmRecoveryDialog by rememberSaveable { mutableStateOf(false) }
-    var showReminderRepeatsPicker by rememberSaveable { mutableStateOf(false) }
+    var isReminderRepeatsOpen by rememberSaveable { mutableStateOf(false) }
+    // A close request takes effect after the wheels save their last turn, as in patch wear time.
+    var reminderRepeatsScrolling by remember { mutableStateOf(false) }
     var pendingExternalUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingExternalLinkTitleRes by rememberSaveable { mutableStateOf<Int?>(null) }
     var showWidgetAppearanceDialog by rememberSaveable { mutableStateOf(false) }
@@ -908,15 +916,40 @@ internal fun SettingsScreenContent(
                         visible = (settingsState.remindersEnabled || isReminderEnablePending) &&
                             hasNotificationAccess
                     ) {
-                        SettingsSegmentedListItem(
+                        // Split, as the patch wear row: the switch is on or off, and while on the
+                        // text side opens the wheels in the card.
+                        SplitSwitchListItem(
                             title = stringResource(R.string.settings_reminder_repeats),
                             supportingText = reminderRepeatsLabel(settingsState.reminderRepeats),
-                            onClick = { showReminderRepeatsPicker = true },
                             leadingContent = {
                                 SettingsLeadingIconSlot(
                                     painter = painterResource(R.drawable.ic_snooze),
                                     iconSize = 22.dp
                                 )
+                            },
+                            checked = settingsState.reminderRepeats.count != 0,
+                            onCheckedChange = { on ->
+                                onReminderRepeatsChange(
+                                    settingsState.reminderRepeats.copy(count = if (on) settingsState.reminderRepeatLastCount else 0)
+                                )
+                                // Off, there is nothing to set: the wheels close.
+                                if (!on) isReminderRepeatsOpen = false
+                            },
+                            onClick = { isReminderRepeatsOpen = !isReminderRepeatsOpen },
+                            belowContent = {
+                                AnimatedVisibility(
+                                    visible = (isReminderRepeatsOpen || reminderRepeatsScrolling) &&
+                                        settingsState.reminderRepeats.count != 0,
+                                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                                ) {
+                                    ReminderRepeatsWheels(
+                                        repeats = settingsState.reminderRepeats,
+                                        onRepeatsChange = onReminderRepeatsChange,
+                                        modifier = Modifier.padding(bottom = 16.dp),
+                                        onScrollingChange = { reminderRepeatsScrolling = it },
+                                    )
+                                }
                             },
                         )
                     }
@@ -1522,17 +1555,6 @@ internal fun SettingsScreenContent(
                 }
             }
         }
-    }
-
-    if (showReminderRepeatsPicker) {
-        ReminderRepeatsPickerDialog(
-            repeats = settingsState.reminderRepeats,
-            onDismiss = { showReminderRepeatsPicker = false },
-            onConfirm = { repeats ->
-                showReminderRepeatsPicker = false
-                onReminderRepeatsChange(repeats)
-            },
-        )
     }
 
     if (showExactAlarmRecoveryDialog) {

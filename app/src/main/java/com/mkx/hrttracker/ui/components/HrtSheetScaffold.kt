@@ -1,5 +1,9 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.composed
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.heightIn
@@ -72,8 +76,45 @@ internal fun bottomEdgePadding(bar: Int): Dp {
     val density = LocalDensity.current
     val edge = dimensionResource(R.dimen.padding_large)
     if (bar == 0) return edge
-    val keyboardOverBar = (WindowInsets.ime.getBottom(density) - bar).coerceIn(0, with(density) { edge.roundToPx() })
+    val keyboardOverBar = (ownImeBottom() - bar).coerceIn(0, with(density) { edge.roundToPx() })
     return with(density) { keyboardOverBar.toDp() }
+}
+
+/**
+ * The keyboard's inset, in px, as far as it is this window's own. Every window gets the inset of
+ * the one keyboard on screen: one raised for a dialog above (typing a time) would push the sheet
+ * or page behind it up. While the window is out of focus it holds the inset it had, lowered as its
+ * own keyboard goes down but never raised, and once back it doesn't follow a keyboard still going
+ * down until that is below what it held.
+ */
+@Composable
+internal fun ownImeBottom(): Int {
+    val live = WindowInsets.ime.getBottom(LocalDensity.current)
+    val focused = LocalWindowInfo.current.isWindowFocused
+    return remember { ImeHold() }.bottom(live, focused)
+}
+
+// Plain fields: worked out again each composition from the inset and focus it reads.
+internal class ImeHold {
+    private var held = 0
+    private var following = true
+    private var last = 0
+
+    fun bottom(live: Int, focused: Boolean): Int {
+        // Back in focus, a keyboard rising is this window's own: one of its fields was tapped
+        // while the dialog's was still going down.
+        val rising = live > last
+        last = live
+        if (!focused) following = false else if (!following && (live <= held || rising)) following = true
+        // Out of focus, no keyboard rising is this window's: the hold only comes down.
+        if (following) held = live else if (!focused) held = minOf(held, live)
+        return if (following) live else minOf(live, held)
+    }
+}
+
+/** [imePadding] by [ownImeBottom]: a page doesn't rise for a dialog's keyboard. */
+internal fun Modifier.ownImePadding(): Modifier = composed {
+    windowInsetsPadding(WindowInsets(bottom = ownImeBottom())).consumeWindowInsets(WindowInsets.ime)
 }
 
 /**

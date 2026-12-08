@@ -172,9 +172,6 @@
     <string name="history_current_month">Current month</string>
     <string name="history_next_month">Next month</string>
     <string name="history_select_month">Select month</string>
-    <string name="history_month_picker_title">Jump to month</string>
-    <string name="history_month_picker_month">Month</string>
-    <string name="history_month_picker_year">Year</string>
     <string name="month_picker_month">Month</string>
     <string name="month_picker_year">Year</string>
     <string name="history_summary_logged_strip">%1$s %2$s</string>
@@ -655,7 +652,7 @@
     <string name="settings_reminder_repeats_value">%1$d × %2$d min</string>
     <string name="settings_reminder_repeats_off">Off</string>
     <string name="settings_reminder_repeats_count">Repeats</string>
-    <string name="settings_reminder_repeats_interval">Every</string>
+    <string name="settings_reminder_repeats_interval">Interval (min)</string>
     <string name="settings_reminder_repeats_interval_value">%1$d min</string>
     <string name="settings_reminders_permission_off_summary">Notifications are off for this app.</string>
     <string name="settings_reminders_notifications_unavailable">Enable app notifications in system settings.</string>
@@ -1201,6 +1198,12 @@
     <string name="confirm">OK</string>
     <string name="select_date">Select date</string>
     <string name="select_time">Select time</string>
+    <string name="time_scroll_hour">Hour</string>
+    <string name="time_scroll_minute">Minute</string>
+    <string name="time_scroll_period">AM or PM</string>
+    <string name="time_input_keyboard">Switch to typing</string>
+    <string name="time_input_wheels">Switch to wheels</string>
+    <string name="validation_time_required">Enter a valid time</string>
 
     <string name="widget_medium_description">Dose summary</string>
     <string name="widget_large_description">Dose list</string>

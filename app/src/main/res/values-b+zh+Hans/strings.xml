@@ -169,9 +169,6 @@
     <string name="history_current_month">当前月份</string>
     <string name="history_next_month">下个月</string>
     <string name="history_select_month">选择月份</string>
-    <string name="history_month_picker_title">跳转到月份</string>
-    <string name="history_month_picker_month">月份</string>
-    <string name="history_month_picker_year">年份</string>
     <string name="month_picker_month">月份</string>
     <string name="month_picker_year">年份</string>
     <string name="history_summary_logged_strip">%1$s %2$s</string>
@@ -629,7 +626,7 @@
     <string name="settings_reminder_repeats_value">%1$d 次 × %2$d 分钟</string>
     <string name="settings_reminder_repeats_off">关闭</string>
     <string name="settings_reminder_repeats_count">重复次数</string>
-    <string name="settings_reminder_repeats_interval">间隔</string>
+    <string name="settings_reminder_repeats_interval">间隔（分钟）</string>
     <string name="settings_reminder_repeats_interval_value">%1$d 分钟</string>
     <string name="settings_reminders_permission_off_summary">此应用的通知已关闭</string>
     <string name="settings_reminders_notifications_unavailable">请在系统设置中开启应用通知</string>
@@ -1148,6 +1145,12 @@
     <string name="confirm">确定</string>
     <string name="select_date">选择日期</string>
     <string name="select_time">选择时间</string>
+    <string name="time_scroll_hour">小时</string>
+    <string name="time_scroll_minute">分钟</string>
+    <string name="time_scroll_period">上午或下午</string>
+    <string name="time_input_keyboard">切换到键盘输入</string>
+    <string name="time_input_wheels">切换到滚轮</string>
+    <string name="validation_time_required">请输入有效的时间</string>
     <string name="widget_medium_description">用药概览</string>
     <string name="widget_large_description">用药列表</string>
     <string name="widget_anchor_description">时间线</string>

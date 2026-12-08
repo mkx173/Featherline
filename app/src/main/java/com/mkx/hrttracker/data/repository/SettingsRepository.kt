@@ -148,6 +148,7 @@ class SettingsRepository internal constructor(
     private val classicNavigationBarKey = booleanPreferencesKey("classic_navigation_bar")
     private val remindersEnabledKey = booleanPreferencesKey("reminders_enabled")
     private val reminderRepeatCountKey = intPreferencesKey("reminder_repeat_count")
+    private val reminderRepeatLastCountKey = intPreferencesKey("reminder_repeat_last_count")
     private val reminderRepeatIntervalKey = intPreferencesKey("reminder_repeat_interval_minutes")
     private val healthConnectWeightSyncEnabledKey =
         booleanPreferencesKey("health_connect_weight_sync_enabled")
@@ -494,6 +495,7 @@ class SettingsRepository internal constructor(
         activeDataStore().edit { preferences ->
             preferences[reminderRepeatCountKey] = repeats.count
             preferences[reminderRepeatIntervalKey] = repeats.intervalMinutes
+            if (repeats.count != 0) preferences[reminderRepeatLastCountKey] = repeats.count
         }
     }
 
@@ -646,6 +648,7 @@ class SettingsRepository internal constructor(
             reminderRepeats?.let { repeats ->
                 preferences[reminderRepeatCountKey] = repeats.count
                 preferences[reminderRepeatIntervalKey] = repeats.intervalMinutes
+                if (repeats.count != 0) preferences[reminderRepeatLastCountKey] = repeats.count
             }
             preferences[showArchivedGroupRecordsKey] = showArchivedGroupRecords
             preferences[hideReferenceRangesKey] = hideReferenceRanges
@@ -778,6 +781,12 @@ class SettingsRepository internal constructor(
                 intervalMinutes = preferences[reminderRepeatIntervalKey]
                     ?: ReminderRepeats.DEFAULT_INTERVAL_MINUTES,
             ).withShortIntervalRaised().takeIf(ReminderRepeats::isValid) ?: ReminderRepeats(),
+            // Unset before this key existed: the count itself if repeats are on.
+            reminderRepeatLastCount = (
+                preferences[reminderRepeatLastCountKey]
+                    ?: preferences[reminderRepeatCountKey]
+                ).takeIf { it != null && it != 0 && it in ReminderRepeats.COUNTS }
+                ?: ReminderRepeats.DEFAULT_COUNT,
             healthConnectWeightSyncEnabled = preferences[healthConnectWeightSyncEnabledKey] ?: false,
             showArchivedGroupRecords = preferences[showArchivedGroupRecordsKey] ?: true,
             hideReferenceRanges = preferences[hideReferenceRangesKey] ?: false,

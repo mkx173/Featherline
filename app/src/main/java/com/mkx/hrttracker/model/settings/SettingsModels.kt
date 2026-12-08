@@ -110,6 +110,9 @@ data class SettingsState(
     val homeE2ChartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
     val remindersEnabled: Boolean = true,
     val reminderRepeats: ReminderRepeats = ReminderRepeats(),
+    // The count repeats had when last on: Off stores a count of 0, so the switch turns them back on
+    // with this. Kept on the device only; a backup holds the repeats themselves.
+    val reminderRepeatLastCount: Int = ReminderRepeats.DEFAULT_COUNT,
     // Intent flag: the user wants weight synced with Health Connect. Sync also
     // needs Health Connect access (HealthConnectCapabilityReconciler).
     val healthConnectWeightSyncEnabled: Boolean = false,
