@@ -120,6 +120,38 @@ class HomeE2InputsCodecTest {
         }
     }
 
+    // Issue 121: a v6 record written before a named medication's name was part of its key holds
+    // the key without it. It reads as the named key the v14 migration gave the row, and its fit
+    // is kept rather than solved again.
+    @Test
+    fun decode_readsANamedMedicinesOlderKeyAsTheNamedOne_andKeepsTheFit() {
+        val named = testMedicine(uuid = UUID(0L, 21L), key = MedicationKey.ESTRADIOL_VALERATE, displayName = "Estrade")
+        val older = named.copy(identityKey = "C|ESTRADIOL_VALERATE|PILL|strengthMgPerTablet=2")
+        val fit = E2FitRecord(
+            fitId = Digest("cd".repeat(32)),
+            epoch = 1,
+            outcome = FitOutcome.Solved(calibrationResult(), originEpochMillis = 1_700_000_000_000L),
+        )
+        val record = minimalRecord().copy(
+            estradiolEntries = listOf(
+                testMedicationLogEntry(
+                    uuid = UUID(0L, 22L),
+                    medicine = older,
+                    sourceGroupUuid = null,
+                    appliedAt = Instant.ofEpochMilli(1_777_777L),
+                    appliedAtTimeZoneId = "Asia/Tokyo",
+                ),
+            ),
+            fit = fit,
+        )
+
+        val decoded = HomeSnapshotCodec.decodeE2Inputs(HomeSnapshotCodec.encodeE2Inputs(record))
+
+        assertEquals("C|ESTRADIOL_VALERATE|PILL|strengthMgPerTablet=2|name=estrade", named.identityKey)
+        assertEquals(named, decoded.estradiolEntries.single().medicine)
+        assertEquals(fit, decoded.fit)
+    }
+
     @Test
     fun anotherCodecVersion_readsAsMissing() = runTest {
         val serializer = EncryptedRecordSerializer(

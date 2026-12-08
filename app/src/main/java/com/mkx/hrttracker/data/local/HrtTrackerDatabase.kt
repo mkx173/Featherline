@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.mkx.hrttracker.model.medication.MedicineIdentityKey
 
 @Database(
     entities = [
@@ -21,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TrackedDateEntity::class,
         NoteEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class HrtTrackerDatabase : RoomDatabase() {
@@ -244,5 +245,31 @@ internal val MIGRATION_12_13: Migration = object : Migration(12, 13) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE medication_group_items ADD COLUMN patchWearHours REAL")
         db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN patchWearHours REAL")
+    }
+}
+
+// v13 -> v14: a display name is part of a medication's identity (issue 121), so a named one gets
+// its name in its key. Imported (E|) keys and the PATCH_OFF singleton's carry none. Each old key
+// was unique, and a name only adds to it, so no two rows can end up with one key.
+internal val MIGRATION_13_14: Migration = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val renamed = mutableListOf<Pair<String, String>>()
+        db.query(
+            """
+            SELECT uuid, identityKey, displayName FROM medicines
+            WHERE displayName IS NOT NULL
+              AND identityKey NOT LIKE 'E|%'
+              AND identityKey != '${MedicineIdentityKey.PATCH_OFF}'
+            """.trimIndent()
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val identityKey = cursor.getString(1)
+                val named = MedicineIdentityKey.withDisplayName(identityKey, cursor.getString(2))
+                if (named != identityKey) renamed += cursor.getString(0) to named
+            }
+        }
+        renamed.forEach { (uuid, identityKey) ->
+            db.execSQL("UPDATE medicines SET identityKey = ? WHERE uuid = ?", arrayOf(identityKey, uuid))
+        }
     }
 }

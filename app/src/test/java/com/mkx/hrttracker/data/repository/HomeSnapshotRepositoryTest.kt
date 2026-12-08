@@ -1751,7 +1751,7 @@ class HomeSnapshotRepositoryTest {
             patchTotalMg = null,
             patchReleaseRateMcgPerDay = null,
             displayName = displayName,
-            identityKey = MedicineIdentityKey.catalog(key, MedicinePreparation.Pill(strengthMgPerTablet = 2.0)),
+            identityKey = MedicineIdentityKey.catalog(key, MedicinePreparation.Pill(strengthMgPerTablet = 2.0), displayName),
             createdAtEpochMillis = 0L,
             updatedAtEpochMillis = 500L,
             archivedAtEpochMillis = null,

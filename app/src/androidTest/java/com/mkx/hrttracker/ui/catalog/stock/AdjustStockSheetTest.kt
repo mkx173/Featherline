@@ -270,6 +270,7 @@ class AdjustStockSheetTest {
                     previewRunway = { null },
                     onRecount = { },
                     onReceived = { },
+                    isSaving = false,
                     onDismissRequest = { dismissCount += 1 },
                 )
             }

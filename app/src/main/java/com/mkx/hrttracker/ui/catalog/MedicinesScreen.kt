@@ -29,7 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -194,8 +193,7 @@ internal fun MedicinesScreen(
     val savedUiState by viewModel.uiState.collectAsStateWithLifecycle()
     val uiState = remember(savedUiState, draftGroup) { savedUiState.withDraftGroup(draftGroup) }
     val stockOptInResult by viewModel.stockOptInResult.collectAsStateWithLifecycle()
-    val slotDraftUiState by slotDraftViewModel.uiState.collectAsStateWithLifecycle()
-    val newMedicineSlotUiState by newMedicineSlotViewModel.uiState.collectAsStateWithLifecycle()
+    val stockOptInSaving by viewModel.stockOptInSaving.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
@@ -206,12 +204,6 @@ internal fun MedicinesScreen(
             imeAnimationTargetBottom = WindowInsets.imeAnimationTarget.getBottom(density),
         )
     )
-    val isManualSlotLocked = launchMode == MedicineManagerLaunchMode.ManualLog &&
-            (slotDraftUiState.isSaving || slotDraftUiState.isSaved)
-    val isNewSlotLocked = newMedicineSlotUiState.isSaving || newMedicineSlotUiState.isSaved
-    val isManualSlotLockedState = rememberUpdatedState(isManualSlotLocked)
-    val isNewSlotLockedState = rememberUpdatedState(isNewSlotLocked)
-    val allowManualSlotCompletionHideState = remember { mutableStateOf(false) }
     var showCreateMedicineSheet by rememberSaveable { mutableStateOf(false) }
     var showCreateMedicineThenDoseSheet by rememberSaveable { mutableStateOf(false) }
     // The slot-result flow keeps the picked medicine in this state while the
@@ -221,26 +213,10 @@ internal fun MedicinesScreen(
     var isStockOptInProjectionFrozen by remember { mutableStateOf(false) }
     var frozenStockOptInProjection by remember { mutableStateOf<MedicineStockProjection?>(null) }
     val createMedicineSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val slotDraftSheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { value ->
-            canHideManualSlotSheet(
-                value = value,
-                isManualSlotLocked = isManualSlotLockedState.value,
-                allowManualSlotCompletionHide = allowManualSlotCompletionHideState.value,
-            )
-        },
-    )
-    val createMedicineThenDoseSheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { value ->
-            canHideCreateMedicineThenDoseSheet(
-                value = value,
-                isSlotLocked = isNewSlotLockedState.value,
-                allowCompletionHide = allowManualSlotCompletionHideState.value,
-            )
-        },
-    )
+    // Both sheets hold still while they save (HrtSheetScaffold's isSaving), and their own
+    // hide on success goes through.
+    val slotDraftSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val createMedicineThenDoseSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val stockOptInSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -347,21 +323,15 @@ internal fun MedicinesScreen(
     if (showCreateMedicineThenDoseSheet) {
         CreateMedicineThenDoseSheet(
             sheetState = createMedicineThenDoseSheetState,
-            onDismissRequest = {
-                if (!isNewSlotLockedState.value) showCreateMedicineThenDoseSheet = false
-            },
+            onDismissRequest = { showCreateMedicineThenDoseSheet = false },
             onCloseClick = {
-                if (!isNewSlotLockedState.value) {
-                    hideBottomSheet(scope, createMedicineThenDoseSheetState) {
-                        showCreateMedicineThenDoseSheet = false
-                    }
+                hideBottomSheet(scope, createMedicineThenDoseSheetState) {
+                    showCreateMedicineThenDoseSheet = false
                 }
             },
             onGroupSlotResolved = { slotResult, createdMedicineUuid, consumeSavedState ->
-                allowManualSlotCompletionHideState.value = true
                 hideBottomSheet(scope, createMedicineThenDoseSheetState) {
                     showCreateMedicineThenDoseSheet = false
-                    allowManualSlotCompletionHideState.value = false
                     consumeSavedState()
                     createdMedicineUuid?.let(onNewMedicineCreated)
                     onSlotResolved(slotResult)
@@ -371,10 +341,8 @@ internal fun MedicinesScreen(
                 ?.mode
                 ?: error("CreateMedicineThenDoseSheet is not used in manager mode."),
             onManualLogSaved = { warning, createdMedicineUuid, consumeSavedState ->
-                allowManualSlotCompletionHideState.value = true
                 hideBottomSheet(scope, createMedicineThenDoseSheetState) {
                     showCreateMedicineThenDoseSheet = false
-                    allowManualSlotCompletionHideState.value = false
                     consumeSavedState()
                     createdMedicineUuid?.let(onNewMedicineCreated)
                     onManualLogSaved(warning)
@@ -395,16 +363,10 @@ internal fun MedicinesScreen(
             medicine = pendingMedicineItem.medicine,
             selectedStockProjection = pendingMedicineItem.stockProjection,
             sheetState = slotDraftSheetState,
-            onDismissRequest = {
-                if (!isManualSlotLocked) {
-                    pendingSlotMedicineUuid = null
-                }
-            },
+            onDismissRequest = { pendingSlotMedicineUuid = null },
             onCloseClick = {
-                if (!isManualSlotLocked) {
-                    hideBottomSheet(scope, slotDraftSheetState) {
-                        pendingSlotMedicineUuid = null
-                    }
+                hideBottomSheet(scope, slotDraftSheetState) {
+                    pendingSlotMedicineUuid = null
                 }
             },
             onConfirm = { slotResult ->
@@ -420,10 +382,8 @@ internal fun MedicinesScreen(
                 is MedicineManagerLaunchMode.GroupSlot -> MedicineSlotDraftMode.GROUP_SLOT
             },
             onManualLogSaved = { warning, consumeSavedState ->
-                allowManualSlotCompletionHideState.value = true
                 hideBottomSheet(scope, slotDraftSheetState) {
                     pendingSlotMedicineUuid = null
-                    allowManualSlotCompletionHideState.value = false
                     consumeSavedState()
                     onManualLogSaved(warning)
                 }
@@ -516,6 +476,7 @@ internal fun MedicinesScreen(
                     received = received,
                 )
             },
+            isSaving = stockOptInSaving,
             sheetState = stockOptInSheetState,
             onDismissRequest = {
                 pendingStockOptInUuid = null
@@ -524,17 +485,6 @@ internal fun MedicinesScreen(
             },
         )
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-internal fun canHideManualSlotSheet(
-    value: SheetValue,
-    isManualSlotLocked: Boolean,
-    allowManualSlotCompletionHide: Boolean,
-): Boolean {
-    return value != SheetValue.Hidden ||
-            !isManualSlotLocked ||
-            allowManualSlotCompletionHide
 }
 
 internal fun MedicinesUiState.findMedicineItemByUuid(

@@ -112,9 +112,12 @@ class MedicinesViewModelOnboardingOptInTest {
             currentUnitsRemaining = 0.0,
             received = StockReceived(unitsReceived = 10.0),
         )
+        // The opt-in sheet holds still while the save runs, and lets go when it fails.
+        assertEquals(true, viewModel.stockOptInSaving.value)
         advanceUntilIdle()
 
         assertEquals(MedicineStockMutationResult.FAILURE, viewModel.stockOptInResult.value)
+        assertEquals(false, viewModel.stockOptInSaving.value)
     }
 
     @Test

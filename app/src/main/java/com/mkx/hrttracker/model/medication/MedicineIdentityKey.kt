@@ -16,9 +16,13 @@ object MedicineIdentityKey {
     // repository looks this up to enforce one-row-per-database semantics.
     const val PATCH_OFF = "P|PATCH_OFF"
 
+    // A display name makes its own medication (issue 121: two brands of one drug and strength):
+    // a named one never matches the unnamed one or one with another name. The name goes last, so
+    // an unnamed medication keeps the key it always had.
     fun catalog(
         medicationKey: MedicationKey,
         preparation: MedicinePreparation,
+        displayName: String? = null,
     ): String {
         return buildString {
             append("C|")
@@ -26,12 +30,13 @@ object MedicineIdentityKey {
             append("|")
             append(preparation.type.name)
             appendPreparationFields(preparation)
-        }
+        }.let { key -> withDisplayName(key, displayName) }
     }
 
     fun custom(
         customMedicationName: String,
         preparation: MedicinePreparation,
+        displayName: String? = null,
     ): String {
         return buildString {
             append("X|")
@@ -39,7 +44,14 @@ object MedicineIdentityKey {
             append("|")
             append(preparation.type.name)
             appendPreparationFields(preparation)
-        }
+        }.let { key -> withDisplayName(key, displayName) }
+    }
+
+    // A catalog or custom key with the display name added: what the v14 migration does to a
+    // named medication's key.
+    fun withDisplayName(identityKey: String, displayName: String?): String {
+        val normalized = displayName?.let(::normalizeCustomMedicationName)
+        return if (normalized.isNullOrEmpty()) identityKey else "$identityKey|name=$normalized"
     }
 
     fun external(

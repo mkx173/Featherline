@@ -121,6 +121,7 @@ interface MedicineDao {
         """
         UPDATE medicines
         SET displayName = :displayName,
+            identityKey = :identityKey,
             updatedAtEpochMillis = :updatedAtEpochMillis
         WHERE uuid = :uuid
         """
@@ -128,6 +129,7 @@ interface MedicineDao {
     suspend fun updateDisplayName(
         uuid: String,
         displayName: String?,
+        identityKey: String,
         updatedAtEpochMillis: Long,
     )
 

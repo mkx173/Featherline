@@ -116,7 +116,6 @@ import com.mkx.hrttracker.ui.catalog.CreateMedicineThenDoseSheetMode
 import com.mkx.hrttracker.ui.catalog.MedicineManagerLaunchMode
 import com.mkx.hrttracker.ui.catalog.MedicinesScreen
 import com.mkx.hrttracker.ui.catalog.NewMedicineSlotViewModel
-import com.mkx.hrttracker.ui.catalog.canHideCreateMedicineThenDoseSheet
 import com.mkx.hrttracker.ui.components.AppContentMaxWidth
 import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.rememberAccessDenials
@@ -701,42 +700,23 @@ private fun OnboardingNewMedicineSlotHost(
 ) {
     if (pendingLocalId == null) return
     val viewModel: NewMedicineSlotViewModel = hiltViewModel(key = slotInstanceKey)
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val isSlotLocked = uiState.isSaving || uiState.isSaved
-    val isSlotLockedState = rememberUpdatedState(isSlotLocked)
-    val allowCompletionHideState = remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { value ->
-            canHideCreateMedicineThenDoseSheet(
-                value = value,
-                isSlotLocked = isSlotLockedState.value,
-                allowCompletionHide = allowCompletionHideState.value,
-            )
-        },
-    )
+    // The sheet holds still while it saves (HrtSheetScaffold's isSaving); its own hide on
+    // success goes through.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(pendingLocalId) { viewModel.reset() }
 
     CreateMedicineThenDoseSheet(
         sheetState = sheetState,
-        onDismissRequest = {
-            if (!isSlotLockedState.value) onDismiss()
-        },
-        onCloseClick = {
-            if (!isSlotLockedState.value) {
-                hideBottomSheet(scope, sheetState) { onDismiss() }
-            }
-        },
+        onDismissRequest = onDismiss,
+        onCloseClick = { hideBottomSheet(scope, sheetState) { onDismiss() } },
         onGroupSlotResolved = { slotResult, _, consumeSavedState ->
             // Append the medication synchronously so the editor underneath
             // reflects it while the sheet is still sliding away, instead of
             // popping in after the dismiss animation completes.
             onSlotResolved(pendingLocalId, slotResult)
-            allowCompletionHideState.value = true
             hideBottomSheet(scope, sheetState) {
-                allowCompletionHideState.value = false
                 consumeSavedState()
                 onDismiss()
             }

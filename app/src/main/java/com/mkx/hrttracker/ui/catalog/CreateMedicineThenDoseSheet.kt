@@ -3,13 +3,11 @@ package com.mkx.hrttracker.ui.catalog
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.ui.medication.PatchWearCard
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -160,10 +158,6 @@ fun CreateMedicineThenDoseSheet(
             }
         },
     ) {
-        // Back while it saves does nothing: in here, on the sheet window's dispatcher, ahead of the
-        // sheet's own handler, which would shrink the sheet with the swipe and, with the hide
-        // refused, leave it shrunk.
-        BackHandler(enabled = isSheetLocked) { }
         // The dose instruction form may render a text field (volumeMl /
         // weightGrams) just below the create-medicine fields. When it does,
         // share a FocusRequester so the create form's last IME Next jumps
@@ -277,15 +271,4 @@ fun CreateMedicineThenDoseSheet(
 enum class CreateMedicineThenDoseSheetMode {
     GROUP_SLOT,
     MANUAL_LOG,
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-internal fun canHideCreateMedicineThenDoseSheet(
-    value: SheetValue,
-    isSlotLocked: Boolean,
-    allowCompletionHide: Boolean,
-): Boolean {
-    return value != SheetValue.Hidden ||
-            !isSlotLocked ||
-            allowCompletionHide
 }

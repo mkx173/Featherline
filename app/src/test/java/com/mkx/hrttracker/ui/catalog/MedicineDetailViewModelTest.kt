@@ -41,7 +41,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -539,10 +541,11 @@ class MedicineDetailViewModelTest {
         every { medicineRepository.observeByUuid(medicine.uuid) } returns flowOf(medicine)
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
         coEvery { medicineRepository.isLocked(medicine.uuid) } returns false
-        coEvery { medicineRepository.setDisplayName(medicine.uuid, any(), any()) } just Runs
         var preparationSaved = false
         var preparationWasSavedAtRefresh = false
-        coEvery { medicineRepository.updatePreparation(medicine.uuid, any(), any(), any()) } coAnswers {
+        coEvery {
+            medicineRepository.updateDetails(medicine.uuid, true, "New name", any(), any(), any())
+        } coAnswers {
             preparationSaved = true
         }
         coEvery { medicationReminderScheduler.rescheduleAll(any()) } coAnswers {
@@ -570,14 +573,16 @@ class MedicineDetailViewModelTest {
         assertEquals(MedicineDetailSaveResult.SUCCESS, viewModel.uiState.value.saveResult)
     }
 
+    // The name is part of the identity, so a rename and a preparation edit are one save: a
+    // refused preparation saves neither, nothing needs a refresh, and the typed name stays.
     @Test
-    fun saveAllRefreshesSavedNameEvenWhenPreparationIsRejected() = runTest {
+    fun saveAllSavesNeitherWhenThePreparationIsRefused_andKeepsTheTypedName() = runTest {
         val medicine = testMedicine()
         every { medicineRepository.observeByUuid(medicine.uuid) } returns flowOf(medicine)
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
-        coEvery { medicineRepository.isLocked(medicine.uuid) } returns true
-        coEvery { medicineRepository.setDisplayName(medicine.uuid, any(), any()) } just Runs
-        coEvery { medicineRepository.updatePreparation(medicine.uuid, any(), any(), any()) } throws
+        // Unlocked when the page read it; a record arrives before Save.
+        coEvery { medicineRepository.isLocked(medicine.uuid) } returns false
+        coEvery { medicineRepository.updateDetails(medicine.uuid, any(), any(), any(), any(), any()) } throws
                 MedicineLockedException(medicine.uuid)
         val viewModel = MedicineDetailViewModel(
             medicineRepository = medicineRepository,
@@ -591,13 +596,91 @@ class MedicineDetailViewModelTest {
         )
         advanceUntilIdle()
 
+        viewModel.openEditSheet()
         viewModel.updateDisplayNameText("New name")
+        viewModel.updateEditPreparationDraft(
+            MedicinePreparation.Pill(strengthMgPerTablet = 4.0).toPreparationDraft(),
+        )
         viewModel.saveAll(MedicinePreparation.Pill(strengthMgPerTablet = 4.0))
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { medicineRepository.setDisplayName(medicine.uuid, "New name", any()) }
-        coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
+        assertTrue(viewModel.uiState.value.showEditSheet)
+        coVerify(exactly = 1) {
+            medicineRepository.updateDetails(
+                medicine.uuid,
+                true,
+                "New name",
+                MedicinePreparation.Pill(strengthMgPerTablet = 4.0),
+                any(),
+                any(),
+            )
+        }
+        coVerify(exactly = 0) { medicationReminderScheduler.rescheduleAll(any()) }
         assertEquals(MedicineDetailSaveResult.FAILURE_LOCKED, viewModel.uiState.value.saveResult)
+        assertEquals("New name", viewModel.uiState.value.displayNameText)
+        // The open sheet now shows the preparation locked, back at the saved one, so a retry
+        // sends the rename alone.
+        assertTrue(viewModel.uiState.value.isLocked)
+        assertEquals(medicine.preparation.toPreparationDraft(), viewModel.uiState.value.preparationDraft)
+    }
+
+    // The edit sheet stays open until its save goes through. A name another medication of that
+    // drug and strength has is shown under the name field, not as a toast, until the sheet is
+    // edited; success closes the sheet; each opening starts from the saved name.
+    @Test
+    fun editSheet_aTakenNameKeepsItOpenUnderTheField_successClosesIt_reopeningDropsTheDraft() = runTest {
+        val medicine = testMedicine(displayName = "Estrade")
+        every { medicineRepository.observeByUuid(medicine.uuid) } returns flowOf(medicine)
+        every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+        coEvery { medicineRepository.isLocked(medicine.uuid) } returns false
+        coEvery {
+            medicineRepository.updateDetails(medicine.uuid, true, "Progynova", any(), any(), any())
+        } throws MedicineIdentityCollisionException("C|ESTRADIOL|PILL|strengthMgPerTablet=2|name=progynova")
+        coEvery {
+            medicineRepository.updateDetails(medicine.uuid, true, "Progynova Bayer", any(), any(), any())
+        } just Runs
+        val viewModel = MedicineDetailViewModel(
+            medicineRepository = medicineRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            stockRepository = stockRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            savedStateHandle = SavedStateHandle(
+                mapOf(MedicineDetailViewModel.MEDICINE_ID_ARG to medicine.uuid.toString()),
+            ),
+        )
+        advanceUntilIdle()
+
+        viewModel.openEditSheet()
+        viewModel.updateDisplayNameText("Progynova")
+        viewModel.saveAll(MedicinePreparation.Pill(strengthMgPerTablet = 2.0))
+        advanceUntilIdle()
+
+        with(viewModel.uiState.value) {
+            assertTrue(showEditSheet)
+            assertTrue(displayNameTaken)
+            assertFalse(editSaving)
+            assertNull(saveResult)
+            assertEquals("Progynova", displayNameText)
+        }
+
+        viewModel.updateDisplayNameText("Progynova Bayer")
+        assertFalse(viewModel.uiState.value.displayNameTaken)
+        viewModel.saveAll(MedicinePreparation.Pill(strengthMgPerTablet = 2.0))
+        advanceUntilIdle()
+
+        with(viewModel.uiState.value) {
+            assertFalse(showEditSheet)
+            assertEquals(MedicineDetailSaveResult.SUCCESS, saveResult)
+        }
+
+        // A name typed and abandoned is not carried into the next opening.
+        viewModel.openEditSheet()
+        viewModel.updateDisplayNameText("Abandoned")
+        viewModel.closeEditSheet()
+        viewModel.openEditSheet()
+        advanceUntilIdle()
+        assertEquals("Estrade", viewModel.uiState.value.displayNameText)
     }
 
     @Test
@@ -606,7 +689,7 @@ class MedicineDetailViewModelTest {
         every { medicineRepository.observeByUuid(medicine.uuid) } returns flowOf(medicine)
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
         coEvery { medicineRepository.isLocked(medicine.uuid) } returns false
-        coEvery { medicineRepository.updatePreparation(medicine.uuid, any(), any(), any()) } throws
+        coEvery { medicineRepository.updateDetails(medicine.uuid, false, null, any(), any(), any()) } throws
                 MedicineContainerOverfullException(medicine.uuid)
         val viewModel = MedicineDetailViewModel(
             medicineRepository = medicineRepository,
@@ -978,7 +1061,8 @@ class MedicineDetailViewModelTest {
         )
         val mutationStarted = CompletableDeferred<Unit>()
         val finishMutation = CompletableDeferred<Unit>()
-        every { medicineRepository.observeByUuid(medicineUuid) } returns flowOf(medicine)
+        val observed = MutableStateFlow(medicine)
+        every { medicineRepository.observeByUuid(medicineUuid) } returns observed
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
         coEvery { medicineRepository.isLocked(medicineUuid) } returns false
         coEvery { medicineRepository.applyReceived(medicineUuid, any(), any()) } coAnswers {
@@ -1013,11 +1097,17 @@ class MedicineDetailViewModelTest {
             )
         }
         assertEquals(true, viewModel.uiState.value.showAdjustSheet)
+        // The stock sheet holds still while the save runs, through an update meanwhile.
+        assertEquals(true, viewModel.uiState.value.stockSaving)
+        observed.value = medicine.copy(updatedAt = medicine.updatedAt.plusSeconds(1))
+        advanceUntilIdle()
+        assertEquals(true, viewModel.uiState.value.stockSaving)
 
         finishMutation.complete(Unit)
         advanceUntilIdle()
 
         assertEquals(false, viewModel.uiState.value.showAdjustSheet)
+        assertEquals(false, viewModel.uiState.value.stockSaving)
     }
 
     @Test

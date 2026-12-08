@@ -64,6 +64,9 @@ class StockTrackingNudgeViewModel @Inject constructor(
     val optInAddedEvents: Flow<StockNudgeAddedConfirmation> = _optInAddedEvents.receiveAsFlow()
 
     private var optInMutationJob: Job? = null
+    private val _optInSaving = MutableStateFlow(false)
+    /** The opt-in's stock save is running: its sheet holds still. */
+    val optInSaving: StateFlow<Boolean> = _optInSaving.asStateFlow()
 
     fun onNewMedicineCreated(medicineId: UUID) {
         viewModelScope.launch {
@@ -134,6 +137,7 @@ class StockTrackingNudgeViewModel @Inject constructor(
         val target = _optInTarget.value
             ?.takeIf { it.medicine.uuid == medicineId }
             ?: return
+        _optInSaving.value = true
         optInMutationJob = viewModelScope.launch {
             try {
                 val initialUnitsRemaining =
@@ -156,6 +160,8 @@ class StockTrackingNudgeViewModel @Inject constructor(
                 throw exception
             } catch (_: Throwable) {
                 _optInFailureEvents.send(Unit)
+            } finally {
+                _optInSaving.value = false
             }
         }
     }

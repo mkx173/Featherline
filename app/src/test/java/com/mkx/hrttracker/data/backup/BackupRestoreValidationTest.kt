@@ -806,6 +806,32 @@ class BackupRestoreValidationTest {
         }
     }
 
+    // Issue 121: a backup made before a name was part of a medication's key carries the unnamed
+    // key on a named one. It restores with the named key, beside an unnamed twin made since.
+    @Test
+    fun toValidatedSnapshot_givesANamedMedicineFromAnOlderBackupItsNamedKey() {
+        val named = catalogMedicineSnapshot(UUID.fromString("00000000-0000-0000-0000-0000000005a1"))
+            .copy(displayName = "Estrade")
+        val unnamed = catalogMedicineSnapshot(UUID.fromString("00000000-0000-0000-0000-0000000005a2"))
+        val namedKey = "${unnamed.identityKey}|name=estrade"
+
+        val restored = validationSnapshot(medicines = listOf(named, unnamed))
+            .toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
+            .medicines
+
+        assertEquals(listOf(namedKey, unnamed.identityKey), restored.map { it.identityKey })
+        // The current key restores as it is; another name's is refused.
+        val current = validationSnapshot(medicines = listOf(named.copy(identityKey = namedKey)))
+            .toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
+        assertEquals(namedKey, current.medicines.single().identityKey)
+        try {
+            validationSnapshot(medicines = listOf(named.copy(identityKey = "${unnamed.identityKey}|name=other")))
+                .toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
+            fail("Expected a key with another name to be refused.")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
     @Test
     fun toValidatedSnapshot_rejectsDuplicateMedicineUuid() {
         val medicineUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a0")

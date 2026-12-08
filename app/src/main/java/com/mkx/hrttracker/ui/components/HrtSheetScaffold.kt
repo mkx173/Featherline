@@ -9,6 +9,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -32,10 +33,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.SheetValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
@@ -122,6 +130,13 @@ internal fun Modifier.ownImePadding(): Modifier = composed {
  * the confirm (with [destructiveButtonText] beside it). A sheet that asks one question is
  * [HrtConfirmSheet] instead. Without [confirmButtonText] there is no bottom button: a picker,
  * whose rows choose, or content that holds its own.
+ *
+ * While [isSaving] the sheet holds still, so a save's result always lands in the sheet that sent
+ * it: no swipe, scrim tap, Back, drag-handle tap, Cancel, confirm or destructive action, and no
+ * touch reaches the content; the keyboard goes down; a deep link waits for the save. Nothing
+ * changes its look (blocked, not disabled). The caller still hides the sheet itself when the save
+ * goes through, and clears [isSaving] when it does not. A sheet sliding away takes no Cancel,
+ * confirm, destructive action or touch either, so no save starts in one that is closing.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -143,10 +158,39 @@ internal fun HrtSheetScaffold(
     onConfirm: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // Latest values: Material3 keeps the first onDismissRequest its swipe-to-dismiss was given.
+    val currentIsSaving by rememberUpdatedState(isSaving)
+    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+    // Settled open, and on its way out: the whole of a hide (its target is Hidden throughout) and
+    // a swipe from halfway down (where its target turns Hidden and it stops counting as visible).
+    // ponytail: the first half of a fling looks like a sheet at rest; the replay below covers a
+    // save started there.
+    val closing by remember(sheetState) {
+        derivedStateOf {
+            sheetState.currentValue != SheetValue.Hidden &&
+                (sheetState.targetValue == SheetValue.Hidden || !sheetState.isVisible)
+        }
+    }
+    val locked = isSaving || closing
+    // A dismissal that arrives while saving (a swipe that began before Save and ended after it,
+    // a modal host going away) is held, then carried out once the save is over: dropped, it
+    // would leave a sheet slid away but still open, an invisible window over the page.
+    var dismissHeld by remember { mutableStateOf(false) }
+    LaunchedEffect(isSaving, dismissHeld) {
+        if (!isSaving && dismissHeld) {
+            dismissHeld = false
+            currentOnDismissRequest()
+        }
+    }
     HazeModalBottomSheet(
-        onDismissRequest = onDismissRequest,
+        // Also a deep link's request, which waits for a save first (dismissLocked holds the
+        // navigation lock busy).
+        onDismissRequest = {
+            if (currentIsSaving) dismissHeld = true else currentOnDismissRequest()
+        },
         modifier = modifier.consumeWindowInsets(WindowInsets.navigationBars),
         sheetState = sheetState,
+        dismissLocked = isSaving,
     ) {
         // On API 26 the ModalBottomSheet window forces focus onto the first
         // focusable text field: it auto-opens the IME on entry, and when a
@@ -158,96 +202,117 @@ internal fun HrtSheetScaffold(
         // levels don't reassign focus this way, so the anchor stays unfocused.
         val dismissFocusAnchor = remember { FocusRequester() }
         LaunchedEffect(Unit) { dismissFocusAnchor.requestFocus() }
+        // A save puts the keyboard down: typing can't reach a field it is about to read.
+        LaunchedEffect(isSaving) { if (isSaving) dismissFocusAnchor.requestFocus() }
 
-        Column(
+        Box(
             modifier = Modifier
-                .then(
-                    if (fillAvailableHeight) Modifier.fillMaxSize()
-                    else Modifier,
-                )
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = dimensionResource(R.dimen.padding_large),
-                    end = dimensionResource(R.dimen.padding_large),
-                    bottom = sheetBottomPadding(),
-                ),
+                .then(if (fillAvailableHeight) Modifier.fillMaxSize() else Modifier)
+                .fillMaxWidth(),
         ) {
-            val columnScope = this
             Spacer(
                 // Decorative dismiss anchor: focusable for the IME workaround
                 // but kept out of the a11y/traversal tree so TalkBack and
-                // keyboard navigation don't land on an empty stop.
+                // keyboard navigation don't land on an empty stop. Outside the
+                // scrolling column: a focusable brings itself into view when
+                // focused, which would scroll the sheet to its top.
                 modifier = Modifier
                     .clearAndSetSemantics {}
                     .focusRequester(dismissFocusAnchor)
                     .focusable(),
             )
-
-            if (title != null || onCloseClick != null) {
-                // As tall as the Cancel button whether or not it is shown, so the
-                // title sits at the same height in every sheet (HrtSheetHead too).
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = ButtonDefaults.MinHeight),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    title?.let { Text(text = it, style = MaterialTheme.typography.titleLarge) }
-                    if (onCloseClick != null) {
-                        HrtFilledTonalButton(
-                            text = stringResource(R.string.cancel),
-                            onClick = onCloseClick,
-                            compact = true
-                        )
+            Column(
+                modifier = Modifier
+                    .then(
+                        if (fillAvailableHeight) Modifier.fillMaxSize()
+                        else Modifier,
+                    )
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = dimensionResource(R.dimen.padding_large),
+                        end = dimensionResource(R.dimen.padding_large),
+                        bottom = sheetBottomPadding(),
+                    ),
+            ) {
+                val columnScope = this
+                if (title != null || onCloseClick != null) {
+                    // As tall as the Cancel button whether or not it is shown, so the
+                    // title sits at the same height in every sheet (HrtSheetHead too).
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = ButtonDefaults.MinHeight),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        title?.let { Text(text = it, style = MaterialTheme.typography.titleLarge) }
+                        if (onCloseClick != null) {
+                            HrtFilledTonalButton(
+                                text = stringResource(R.string.cancel),
+                                onClick = { if (!locked) onCloseClick() },
+                                compact = true
+                            )
+                        }
                     }
+
+                    Spacer(modifier = Modifier.height(SheetTitleGap))
                 }
 
-                Spacer(modifier = Modifier.height(SheetTitleGap))
-            }
+                CompositionLocalProvider(LocalSheetDismissFocusRequester provides dismissFocusAnchor) {
+                    with(columnScope) { content() }
+                }
 
-            CompositionLocalProvider(LocalSheetDismissFocusRequester provides dismissFocusAnchor) {
-                with(columnScope) { content() }
-            }
+                if (disclaimerKinds.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                    MedicalDisclaimerText(kinds = disclaimerKinds)
+                }
 
-            if (disclaimerKinds.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
-                MedicalDisclaimerText(kinds = disclaimerKinds)
-            }
+                if (confirmButtonText != null) {
+                    Spacer(modifier = Modifier.height(SheetButtonsGap))
 
-            if (confirmButtonText != null) {
-                Spacer(modifier = Modifier.height(SheetButtonsGap))
-
-                // Buttons stay visually enabled while a save is in flight; the
-                // click handlers no-op so a second tap can't fire a duplicate save
-                // / delete. The sheet dismissal lock keeps the buttons in view
-                // until ROOM finishes.
-                val hasDestructiveAction =
-                    destructiveButtonText != null && onDestructiveAction != null
-                if (hasDestructiveAction) {
-                    val destructiveAction = checkNotNull(onDestructiveAction)
-                    HrtSheetButtons {
-                        HrtFilledTonalButton(
-                            text = destructiveButtonText,
-                            onClick = { if (!isSaving) destructiveAction() },
-                            modifier = Modifier.weight(1f),
-                        )
+                    // Buttons stay visually enabled while a save is in flight; the
+                    // click handlers no-op so a second tap can't fire a duplicate save
+                    // / delete. The sheet dismissal lock keeps the buttons in view
+                    // until ROOM finishes.
+                    val hasDestructiveAction =
+                        destructiveButtonText != null && onDestructiveAction != null
+                    if (hasDestructiveAction) {
+                        val destructiveAction = checkNotNull(onDestructiveAction)
+                        HrtSheetButtons {
+                            HrtFilledTonalButton(
+                                text = destructiveButtonText,
+                                onClick = { if (!locked) destructiveAction() },
+                                modifier = Modifier.weight(1f),
+                            )
+                            HrtButton(
+                                text = confirmButtonText,
+                                onClick = { if (!locked) onConfirm() },
+                                enabled = confirmEnabled,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else {
                         HrtButton(
                             text = confirmButtonText,
-                            onClick = { if (!isSaving) onConfirm() },
+                            onClick = { if (!locked) onConfirm() },
                             enabled = confirmEnabled,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                } else {
-                    HrtButton(
-                        text = confirmButtonText,
-                        onClick = { if (!isSaving) onConfirm() },
-                        enabled = confirmEnabled,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
+            }
+            if (locked) {
+                // Over the content and its buttons, so no tap, drag or scroll reaches them.
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                            }
+                        },
+                )
             }
         }
     }

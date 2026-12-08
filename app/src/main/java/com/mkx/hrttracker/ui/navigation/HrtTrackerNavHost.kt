@@ -1957,10 +1957,12 @@ fun HrtTrackerNavHost(
                 CompositionLocalProvider(
                     LocalChromeHazeState provides navigationChromeHazeState
                 ) {
+                    val optInSaving by stockNudgeViewModel.optInSaving.collectAsStateWithLifecycle()
                     AdjustStockSheet(
                         projection = projection,
                         initialTab = AdjustSheetTab.RECEIVED,
                         receivedOnly = true,
+                        isSaving = optInSaving,
                         previewRunway = { hypothetical ->
                             stockNudgeViewModel.previewRunway(
                                 medicineId = projection.medicine.uuid,

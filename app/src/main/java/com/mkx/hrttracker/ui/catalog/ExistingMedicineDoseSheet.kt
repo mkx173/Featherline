@@ -1,7 +1,6 @@
 package com.mkx.hrttracker.ui.catalog
 
 import com.mkx.hrttracker.ui.medication.PatchWearCard
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -263,10 +262,6 @@ fun ExistingMedicineDoseSheet(
             }
         },
     ) {
-        // Back while it saves does nothing: in here, on the sheet window's dispatcher, ahead of the
-        // sheet's own handler, which would shrink the sheet with the swipe and, with the hide
-        // refused, leave it shrunk.
-        BackHandler(enabled = isSaving) { }
         MedicationEditorContent(
             medicineDraft = medicineDraft,
             doseInstructionDraft = doseInstructionDraft,

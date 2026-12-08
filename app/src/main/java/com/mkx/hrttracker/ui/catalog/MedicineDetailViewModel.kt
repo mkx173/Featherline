@@ -18,6 +18,7 @@ import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
+import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.RunwayProjection
@@ -157,6 +158,10 @@ class MedicineDetailViewModel @Inject constructor(
                         adjustSheetActiveTab = current.adjustSheetActiveTab,
                         pendingEnableTracking = current.pendingEnableTracking,
                         archiveInProgress = current.archiveInProgress,
+                        showEditSheet = current.showEditSheet,
+                        editSaving = current.editSaving,
+                        displayNameTaken = current.displayNameTaken,
+                        stockSaving = current.stockSaving,
                     )
                     consumeOpenOptInRequestIfReady(preservedState)
                 }
@@ -174,6 +179,39 @@ class MedicineDetailViewModel @Inject constructor(
 
     fun updateDisplayNameText(text: String) {
         displayNameTextFlow.value = text
+        clearDisplayNameTaken()
+    }
+
+    // Each opening starts from the saved name and preparation: a refused or abandoned edit is not
+    // kept. Both drafts live here, not in the sheet, so they stay together while it is open.
+    fun openEditSheet() {
+        val medicine = _uiState.value.medicine ?: return
+        displayNameTextFlow.value = null
+        // A record logged since this page opened locks the preparation: ask again.
+        refreshLockState()
+        _uiState.update {
+            it.copy(
+                showEditSheet = true,
+                displayNameText = medicine.displayName.orEmpty(),
+                displayNameTaken = false,
+                preparationDraft = medicine.savedPreparationDraft(),
+            )
+        }
+    }
+
+    // HrtSheetScaffold holds the sheet still while it saves, so a save's result always lands in
+    // the opening of the sheet that sent it.
+    fun closeEditSheet() {
+        _uiState.update { it.copy(showEditSheet = false, displayNameTaken = false) }
+    }
+
+    /** An edit to the sheet's preparation may resolve a collision, as a rename does. */
+    fun updateEditPreparationDraft(draft: MedicinePreparationDraftUiState) {
+        _uiState.update { it.copy(preparationDraft = draft, displayNameTaken = false) }
+    }
+
+    private fun clearDisplayNameTaken() {
+        if (_uiState.value.displayNameTaken) _uiState.update { it.copy(displayNameTaken = false) }
     }
 
     /** Drops the result toast/snackbar after the UI consumes it. */
@@ -360,10 +398,12 @@ class MedicineDetailViewModel @Inject constructor(
             } finally {
                 if (stockMutationJob == job) {
                     stockMutationJob = null
+                    _uiState.update { it.copy(stockSaving = false) }
                 }
             }
         }
         stockMutationJob = job
+        _uiState.update { it.copy(stockSaving = true) }
         job.start()
         return job
     }
@@ -376,56 +416,60 @@ class MedicineDetailViewModel @Inject constructor(
         }.onSuccess {
             saveResultFlow.value = MedicineDetailSaveResult.SUCCESS
             refreshReminders()
-        }.onFailure {
-            saveResultFlow.value = MedicineDetailSaveResult.FAILURE_OTHER
+        }.onFailure { error ->
+            saveResultFlow.value = saveFailure(error)
         }
     }
 
-    // One-shot orchestration for the merged display-name + preparation sheet:
-    // saves the buffered display-name and, when the medicine is unlocked, the
-    // user-edited preparation. Emits a single saveResult so the toast reflects
-    // the final outcome instead of racing two independent saves.
+    // The edit sheet's save: the buffered display name and, when the medicine is unlocked, the
+    // user-edited preparation, in one repository transaction. The name is part of the identity, so
+    // the two are checked together; a refusal saves neither and leaves the sheet open with what was
+    // typed. Another medication with that drug, strength and name is shown under the name field
+    // (displayNameTaken); any other refusal is a toast. Success closes the sheet.
     fun saveAll(
         preparation: MedicinePreparation?,
         displayDoseUnit: com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit? = null,
     ): Job = viewModelScope.launch {
+        if (_uiState.value.editSaving) return@launch
         val displayNameDraft = displayNameTextFlow.value
-        if (displayNameDraft != null) {
-            val sanitized = displayNameDraft.trim().takeIf(String::isNotBlank)
-            val result = runCatching {
-                medicineRepository.setDisplayName(medicineUuid, sanitized)
-            }
-            if (result.isFailure) {
-                saveResultFlow.value = MedicineDetailSaveResult.FAILURE_OTHER
-                return@launch
-            }
-        }
-        if (preparation != null) {
-            val result = runCatching {
-                medicineRepository.updatePreparation(
+        _uiState.update { it.copy(editSaving = true) }
+        val result = runCatching {
+            if (displayNameDraft != null || preparation != null) {
+                medicineRepository.updateDetails(
                     uuid = medicineUuid,
+                    rename = displayNameDraft != null,
+                    displayName = displayNameDraft?.trim()?.takeIf(String::isNotBlank),
                     preparation = preparation,
                     displayDoseUnit = displayDoseUnit,
                 )
             }
-            if (result.isFailure) {
-                saveResultFlow.value = when (result.exceptionOrNull()) {
-                    is MedicineLockedException -> MedicineDetailSaveResult.FAILURE_LOCKED
-                    is MedicineIdentityCollisionException ->
-                        MedicineDetailSaveResult.FAILURE_IDENTITY_COLLISION
-
-                    is MedicineContainerOverfullException ->
-                        MedicineDetailSaveResult.FAILURE_CONTAINER_OVERFULL
-
-                    else -> MedicineDetailSaveResult.FAILURE_OTHER
-                }
-                // The name is saved: only a changed preparation is refused (an untouched one
-                // writes nothing), and the toast names what was.
-                if (displayNameDraft != null) refreshReminders()
-                return@launch
-            }
-            isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
         }
+        val error = result.exceptionOrNull()
+        if (error is CancellationException) throw error
+        if (error != null) {
+            val taken = error is MedicineIdentityCollisionException
+            // Records arrived since the lock was read: the open sheet locks its preparation, back
+            // at the saved one it now shows, so a retry saves the rename alone.
+            val locked = error is MedicineLockedException
+            if (locked) isLockedFlow.value = true
+            _uiState.update {
+                it.copy(
+                    editSaving = false,
+                    displayNameTaken = taken,
+                    preparationDraft = if (locked) {
+                        it.medicine?.savedPreparationDraft() ?: it.preparationDraft
+                    } else {
+                        it.preparationDraft
+                    },
+                )
+            }
+            if (!taken) saveResultFlow.value = saveFailure(error)
+            return@launch
+        }
+        if (preparation != null) isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
+        // The name draft stays until the next opening, so the closing sheet does not show the old
+        // name before the saved one arrives.
+        _uiState.update { it.copy(editSaving = false, showEditSheet = false, displayNameTaken = false) }
         saveResultFlow.value = MedicineDetailSaveResult.SUCCESS
         if (displayNameDraft != null || preparation != null) refreshReminders()
     }
@@ -447,16 +491,7 @@ class MedicineDetailViewModel @Inject constructor(
             isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
             refreshReminders()
         }.onFailure { error ->
-            saveResultFlow.value = when (error) {
-                is MedicineLockedException -> MedicineDetailSaveResult.FAILURE_LOCKED
-                is MedicineIdentityCollisionException ->
-                    MedicineDetailSaveResult.FAILURE_IDENTITY_COLLISION
-
-                is MedicineContainerOverfullException ->
-                    MedicineDetailSaveResult.FAILURE_CONTAINER_OVERFULL
-
-                else -> MedicineDetailSaveResult.FAILURE_OTHER
-            }
+            saveResultFlow.value = saveFailure(error)
         }
     }
 
@@ -604,6 +639,14 @@ data class MedicineDetailUiState(
     val adjustSheetActiveTab: AdjustSheetTab = AdjustSheetTab.RECEIVED,
     val pendingEnableTracking: Boolean = false,
     val archiveInProgress: Boolean = false,
+    // The edit sheet stays open until its save goes through, so a refused one keeps what was typed.
+    val showEditSheet: Boolean = false,
+    val editSaving: Boolean = false,
+    // The last save was refused because another medication has this drug, strength and name:
+    // shown under the name field until the sheet is edited.
+    val displayNameTaken: Boolean = false,
+    // A stock change is being saved: the stock sheet holds still.
+    val stockSaving: Boolean = false,
 )
 
 enum class AdjustSheetTab {
@@ -659,4 +702,23 @@ enum class MedicineDetailSaveResult {
 enum class MedicineStockMutationResult {
     SUCCESS,
     FAILURE,
+}
+
+// The edit sheet's preparation fields as the medicine has them saved.
+private fun Medicine.savedPreparationDraft(): MedicinePreparationDraftUiState =
+    preparation.toPreparationDraft(
+        displayDoseUnit = if (selection is MedicineSelection.Custom) {
+            displayDoseUnit
+        } else {
+            com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit.MG
+        },
+    )
+
+// What a refused name or preparation save tells the user. A collision is another medication with
+// the same drug, strength and name.
+private fun saveFailure(error: Throwable?): MedicineDetailSaveResult = when (error) {
+    is MedicineLockedException -> MedicineDetailSaveResult.FAILURE_LOCKED
+    is MedicineIdentityCollisionException -> MedicineDetailSaveResult.FAILURE_IDENTITY_COLLISION
+    is MedicineContainerOverfullException -> MedicineDetailSaveResult.FAILURE_CONTAINER_OVERFULL
+    else -> MedicineDetailSaveResult.FAILURE_OTHER
 }

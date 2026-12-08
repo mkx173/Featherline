@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -15,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -52,16 +50,11 @@ fun MedicationLogEntryScreen(
     viewModel: MedicationLogEntryViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val isSheetLockedState = rememberUpdatedState(
-        uiState.isSaving || uiState.isDeleting
-    )
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { value ->
-            value != SheetValue.Hidden || !isSheetLockedState.value
-        },
-    )
-    BackHandler(enabled = isSheetLockedState.value) { }
+    // The sheet holds still while it saves or deletes (HrtSheetScaffold's isSaving). This one is
+    // for Back on the page's own window: while the sheet's window is held off screen (its page not
+    // shown, the app locked) a save still running must not let Back leave the page.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    BackHandler(enabled = uiState.isSaving || uiState.isDeleting) { }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(entryIds, quickLogRequest, editSnapshot) {
@@ -183,7 +176,6 @@ fun MedicationLogEntryScreen(
         modifier = modifier,
         uiState = uiState,
         sheetState = sheetState,
-        isSheetLocked = isSheetLockedState.value,
         previewPostMutationState = previewPostMutationState,
         sourceGroupScheduleOffsetOutsideFulfillmentWindow =
             sourceGroupScheduleOffsetOutsideFulfillmentWindow,
@@ -208,7 +200,6 @@ private fun MedicationLogEntryScreenBody(
     modifier: Modifier = Modifier,
     uiState: MedicationLogEntryUiState,
     sheetState: SheetState,
-    isSheetLocked: Boolean,
     previewPostMutationState: ((MedicineStock) -> MedicineStockState?)? = null,
     sourceGroupScheduleOffsetOutsideFulfillmentWindow: Boolean,
     onDismissRequest: () -> Unit,
@@ -260,16 +251,8 @@ private fun MedicationLogEntryScreenBody(
         sheetState = sheetState,
         title = stringResource(if (uiState.isEditing) R.string.edit_entry else R.string.add_entry),
         confirmButtonText = stringResource(R.string.save),
-        onDismissRequest = {
-            if (!isSheetLocked) {
-                onDismissRequest()
-            }
-        },
-        onCloseClick = {
-            if (!isSheetLocked) {
-                onCloseClick()
-            }
-        },
+        onDismissRequest = onDismissRequest,
+        onCloseClick = onCloseClick,
         medicineDraft = uiState.medicineDraft,
         doseInstructionDraft = uiState.doseInstructionDraft,
         lockedMedicine = uiState.resolvedMedicine,
@@ -444,7 +427,6 @@ private fun MedicationLogEntryScreenPreview() {
                 appliedTime = LocalTime.of(21, 15),
             ),
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            isSheetLocked = false,
             sourceGroupScheduleOffsetOutsideFulfillmentWindow = false,
             onDismissRequest = { },
             onCloseClick = { },
