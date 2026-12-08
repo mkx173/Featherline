@@ -66,6 +66,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.UUID
 import javax.inject.Inject
 
 @HiltViewModel
@@ -324,15 +325,34 @@ class MainViewModel @Inject constructor(
             return
         }
         _highlightRequest.value = DoseRowHighlightRequest(keys)
+        _patchSheetDeepLink.value = null
         _homeDeepLinkSignal.update { it + 1 }
     }
+
+    // The patch whose sheet a removal reminder's tap opens, once its Home deep link has landed.
+    // ponytail: not saved; a process death in between lands on Home without the sheet.
+    private val _patchSheetDeepLink = MutableStateFlow<UUID?>(null)
+    val patchSheetDeepLink: StateFlow<UUID?> = _patchSheetDeepLink.asStateFlow()
+
+    /** A removal reminder's tap: Home, and over it the sheet of [recordUuid]; Home alone when null (the record is gone). */
+    fun requestPatchSheet(recordUuid: UUID?) {
+        _highlightRequest.value = null
+        _patchSheetDeepLink.value = recordUuid
+        _homeDeepLinkSignal.update { it + 1 }
+    }
+
+    fun consumePatchSheetDeepLink(recordUuid: UUID): Boolean =
+        _patchSheetDeepLink.compareAndSet(recordUuid, null)
 
     /**
      * For the Home deep link [signal] the user didn't follow, kept editing instead: its request
      * only, which a newer link's has replaced if the signal has moved on since.
      */
     fun dropHighlightRequest(signal: Int) {
-        if (_homeDeepLinkSignal.value == signal) _highlightRequest.value = null
+        if (_homeDeepLinkSignal.value == signal) {
+            _highlightRequest.value = null
+            _patchSheetDeepLink.value = null
+        }
     }
 
     fun consumeHighlightRequest(request: DoseRowHighlightRequest) {

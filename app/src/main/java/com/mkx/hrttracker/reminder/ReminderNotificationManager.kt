@@ -228,7 +228,8 @@ class ReminderNotificationManager @Inject constructor(
     /**
      * Posts the removal reminder of the patch [record], from the plan [group], under the record's
      * tag: titled "Remove patch", as a "Remove patch" step's reminder reads, with the patch as its
-     * medication line, and one action, Remove now. A tap opens Home. [silent] as for a dose.
+     * medication line, and one action, Remove now. A tap opens the patch's sheet on Home
+     * (patchRemovalReminderRecordUuid). [silent] as for a dose.
      */
     fun showPatchRemovalNotification(
         record: MedicationLogEntry,
@@ -715,6 +716,16 @@ private const val PATCH_REMOVAL_TAG_PREFIX = "patch-removal/"
 private const val EXTRA_PATCH_REMOVAL_AT = "patchRemovalAt"
 
 internal fun patchRemovalNotificationTag(recordUuid: UUID): String = "$PATCH_REMOVAL_TAG_PREFIX$recordUuid"
+
+/**
+ * The patch record a removal reminder's tap names: its content data is
+ * hrttracker://medication-reminder-notification/patch-removal/<recordUuid>. Null for any other data.
+ */
+internal fun patchRemovalReminderRecordUuid(contentData: String?): UUID? {
+    val prefix = "$REMINDER_NOTIFICATION_CONTENT_URI_PREFIX/$PATCH_REMOVAL_TAG_PREFIX"
+    if (contentData?.startsWith(prefix) != true) return null
+    return runCatching { UUID.fromString(contentData.removePrefix(prefix)) }.getOrNull()
+}
 private const val REMINDER_NOTIFICATION_REQUEST_CODE = 0
 private const val REMINDER_NOTIFICATION_CONTENT_URI_PREFIX =
     "hrttracker://medication-reminder-notification"

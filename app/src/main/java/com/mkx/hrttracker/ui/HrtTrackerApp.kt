@@ -9,6 +9,7 @@ import com.mkx.hrttracker.reminder.PostLogStockWarning
 import com.mkx.hrttracker.ui.navigation.HrtTrackerNavHost
 import com.mkx.hrttracker.ui.navigation.Screen
 import com.mkx.hrttracker.util.medicineDisplayName
+import java.util.UUID
 
 @Composable
 fun HrtTrackerApp(
@@ -18,6 +19,8 @@ fun HrtTrackerApp(
     onConsumeMilestonesDeepLink: () -> Boolean = { false },
     onMilestonesDeepLinkSettled: () -> Unit = {},
     onDropHomeDeepLinkHighlight: (Int) -> Unit = {},
+    patchSheetDeepLink: UUID? = null,
+    onConsumePatchSheetDeepLink: (UUID) -> Boolean = { false },
     highlightEffectsEnabled: Boolean,
     classicNavigationBar: Boolean,
 ) {
@@ -30,6 +33,8 @@ fun HrtTrackerApp(
         onConsumeMilestonesDeepLink = onConsumeMilestonesDeepLink,
         onMilestonesDeepLinkSettled = onMilestonesDeepLinkSettled,
         onDropHomeDeepLinkHighlight = onDropHomeDeepLinkHighlight,
+        patchSheetDeepLink = patchSheetDeepLink,
+        onConsumePatchSheetDeepLink = onConsumePatchSheetDeepLink,
         highlightEffectsEnabled = highlightEffectsEnabled,
         classicNavigationBar = classicNavigationBar,
     )

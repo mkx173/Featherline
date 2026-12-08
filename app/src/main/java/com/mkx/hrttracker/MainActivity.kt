@@ -47,9 +47,12 @@ import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
 import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.repository.HomeInputSource
 import com.mkx.hrttracker.data.repository.JournalRepository
+import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityReconciler
+import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.reminder.ReminderCapabilityReconciler
+import com.mkx.hrttracker.reminder.patchRemovalReminderRecordUuid
 import com.mkx.hrttracker.startup.StartupPreloader
 import com.mkx.hrttracker.startup.StartupTiming
 import com.mkx.hrttracker.ui.HrtTrackerApp
@@ -90,7 +93,9 @@ import com.mkx.hrttracker.util.rememberAppLanguageContext
 import com.mkx.hrttracker.widget.EXTRA_OPEN_MILESTONES
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.util.UUID
 import javax.inject.Inject
@@ -167,6 +172,9 @@ class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var journalRepository: JournalRepository
+
+    @Inject
+    lateinit var medicationLogRepository: MedicationLogRepository
 
     @Inject
     lateinit var diagnosticsLogger: AppDiagnosticsLogger
@@ -290,6 +298,7 @@ class MainActivity : AppCompatActivity() {
                     val homeDeepLinkSignal by mainViewModel.homeDeepLinkSignal.collectAsStateWithLifecycle()
                     val milestonesDeepLinkSignal by
                         mainViewModel.milestonesDeepLinkSignal.collectAsStateWithLifecycle()
+                    val patchSheetDeepLink by mainViewModel.patchSheetDeepLink.collectAsStateWithLifecycle()
                     val context = LocalContext.current
                     val density = LocalDensity.current
                     val layoutDirection = LocalLayoutDirection.current
@@ -426,6 +435,9 @@ class MainActivity : AppCompatActivity() {
                                         },
                                         onDropHomeDeepLinkHighlight =
                                             mainViewModel::dropHighlightRequest,
+                                        patchSheetDeepLink = patchSheetDeepLink,
+                                        onConsumePatchSheetDeepLink =
+                                            mainViewModel::consumePatchSheetDeepLink,
                                         highlightEffectsEnabled = highlightEffectsEnabled,
                                         classicNavigationBar =
                                             settingsState.classicNavigationBarEnabled,
@@ -608,6 +620,15 @@ class MainActivity : AppCompatActivity() {
         val keys = parseDoseRowHighlightIntent(intent)
         if (keys.isNotEmpty()) {
             mainViewModel.requestDoseRowHighlight(keys)
+        }
+        // A patch removal reminder's tap: Home, with the patch's sheet over it while the record is there.
+        patchRemovalReminderRecordUuid(intent.dataString)?.let { recordUuid ->
+            lifecycleScope.launch {
+                val isPatch = withContext(Dispatchers.IO) {
+                    runCatching { medicationLogRepository.getEntry(recordUuid) }.getOrNull()
+                }?.applicationType == MedicationApplicationType.PATCH_ON
+                mainViewModel.requestPatchSheet(recordUuid.takeIf { isPatch })
+            }
         }
         if (intent.getBooleanExtra(EXTRA_OPEN_MILESTONES, false)) {
             // Milestones needs Room data to replace its snapshot seed, but the SQLCipher
