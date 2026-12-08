@@ -738,13 +738,14 @@ internal fun MainE2HeroCard(
         }
 
         Icon(
-            painter = painterResource(R.drawable.ic_notification_icon),
+            painter = painterResource(R.drawable.ic_feather_two_tone),
             contentDescription = null,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .size(160.dp)
+                .size(180.dp)
                 .alpha(0.1f)
-                .offset(x = 20.dp, y = (-20).dp),
+                .offset(x = 25.dp, y = (-25).dp)
+                .graphicsLayer { scaleX = -1f },
             tint = heroSupportingColor
         )
     }
