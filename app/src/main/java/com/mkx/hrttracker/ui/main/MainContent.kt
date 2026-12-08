@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.home.HomeCardLayout
 import com.mkx.hrttracker.model.home.HomeCardType
+import com.mkx.hrttracker.model.medication.PatchStatus
+import com.mkx.hrttracker.model.medication.onCardAt
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerKind
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerSets
@@ -53,6 +55,7 @@ import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
 import com.mkx.hrttracker.util.zoneDisplayName
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
@@ -67,9 +70,14 @@ fun homeCardHasData(uiState: MainUiState, type: HomeCardType): Boolean = when (t
     HomeCardType.LOW_STOCK -> uiState.stockWarnings.isNotEmpty()
     HomeCardType.E2_HERO -> true
     HomeCardType.E2_CHART -> true
+    HomeCardType.PATCH -> uiState.patchCardItemsNow().isNotEmpty()
     HomeCardType.ANTIANDROGEN -> uiState.antiandrogenGroupSections.isNotEmpty()
     HomeCardType.TIMELINE -> uiState.homeAnchor != null
 }
+
+/** The Patch card's rows at the state's minute, each with its status then. */
+internal fun MainUiState.patchCardItemsNow(): List<Pair<MainPatchCardItem, PatchStatus>> =
+    patchCardItems.onCardAt(now.atZone(ZoneId.systemDefault()).toInstant()) { item -> item.patch }
 
 /** Configured order, minus hidden cards, minus cards with no data to show. */
 fun visibleHomeCards(layout: HomeCardLayout, uiState: MainUiState): List<HomeCardType> =
@@ -91,6 +99,7 @@ fun MainContent(
     onE2ChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit = { },
     onLowStockSectionExpandedChange: (Boolean) -> Unit = { },
     onOpenTimeline: () -> Unit = { },
+    onPatchClick: (MainPatchCardItem) -> Unit = { },
     onCalibrationClick: () -> Unit = { },
     claimE2ChartIntroAnimation: () -> Boolean = { false },
     contentPadding: PaddingValues? = null,
@@ -174,6 +183,7 @@ fun MainContent(
                     onE2ChartWindowOptionSelected = onE2ChartWindowOptionSelected,
                     claimE2ChartIntroAnimation = claimE2ChartIntroAnimation,
                     onOpenTimeline = onOpenTimeline,
+                    onPatchClick = onPatchClick,
                     onCalibrationClick = onCalibrationClick,
                 )
             }
@@ -259,6 +269,7 @@ private fun RenderHomeCard(
     onE2ChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit,
     claimE2ChartIntroAnimation: () -> Boolean,
     onOpenTimeline: () -> Unit,
+    onPatchClick: (MainPatchCardItem) -> Unit,
     onCalibrationClick: () -> Unit,
 ) {
     when (type) {
@@ -292,6 +303,15 @@ private fun RenderHomeCard(
             hideReferenceRanges = uiState.hideReferenceRanges,
             onChartWindowOptionSelected = onE2ChartWindowOptionSelected,
             claimIntroAnimation = claimE2ChartIntroAnimation,
+        )
+
+        HomeCardType.PATCH -> MainPatchCard(
+            items = uiState.patchCardItemsNow(),
+            now = uiState.now,
+            appLocale = appLocale,
+            dateFormatter = dateFormatter,
+            timeFormatter = timeFormatter,
+            onPatchClick = onPatchClick,
         )
 
         HomeCardType.ANTIANDROGEN -> Column(

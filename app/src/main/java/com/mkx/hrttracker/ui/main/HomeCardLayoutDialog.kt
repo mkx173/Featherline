@@ -283,6 +283,7 @@ private fun homeCardNameRes(type: HomeCardType): Int = when (type) {
     HomeCardType.LOW_STOCK -> R.string.home_card_name_low_stock
     HomeCardType.E2_HERO -> R.string.home_card_name_e2_hero
     HomeCardType.E2_CHART -> R.string.home_card_name_e2_chart
+    HomeCardType.PATCH -> R.string.patch_title
     HomeCardType.ANTIANDROGEN -> R.string.home_card_name_antiandrogen
     HomeCardType.TIMELINE -> R.string.home_card_name_timeline
 }
@@ -292,6 +293,7 @@ private fun homeCardLeadingPainter(type: HomeCardType): Painter = when (type) {
     HomeCardType.LOW_STOCK -> painterResource(R.drawable.ic_inventory_2)
     HomeCardType.E2_HERO -> rememberVectorPainter(Icons.Rounded.MonitorHeart)
     HomeCardType.E2_CHART -> rememberVectorPainter(Icons.AutoMirrored.Rounded.ShowChart)
+    HomeCardType.PATCH -> painterResource(R.drawable.ic_sticker)
     HomeCardType.ANTIANDROGEN -> painterResource(R.drawable.ic_medication)
     HomeCardType.TIMELINE -> painterResource(R.drawable.ic_event)
 }

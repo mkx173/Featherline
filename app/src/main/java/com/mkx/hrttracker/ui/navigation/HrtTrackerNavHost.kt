@@ -841,6 +841,26 @@ fun HrtTrackerNavHost(
             snackbarHostState.showSnackbar(DoneMessageVisuals(message))
         }
     }
+    // "Patch removed", with Undo, after the patch sheet's Remove now.
+    @Suppress("LocalContextGetResourceValueCall")
+    val showPatchRemoved: (suspend () -> Unit) -> Unit = { undo ->
+        val message = snackbarContext.getString(R.string.patch_removed_snackbar)
+        val actionLabel = snackbarContext.getString(R.string.undo)
+        val failure = snackbarContext.getString(R.string.save_entry_failure)
+        snackbarScope.launch {
+            navigationLock.awaitWindowsClosed()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = actionLabel,
+                withDismissAction = true,
+                // HrtSnackbar owns the countdown, as for the stock warning.
+                duration = SnackbarDuration.Indefinite,
+            )
+            if (result == SnackbarResult.ActionPerformed && runCatching { undo() }.isFailure) {
+                snackbarHostState.showSnackbar(ErrorMessageVisuals(failure))
+            }
+        }
+    }
     // The same, led by the error icon for something that failed.
     val showErrorMessage: (String) -> Unit = { message ->
         snackbarScope.launch {
@@ -1288,6 +1308,15 @@ fun HrtTrackerNavHost(
                                             )
                                         }
                                     },
+                                    onPatchClick = { item ->
+                                        if (canOpenOverlaySheet(backStackEntry)) {
+                                            medicationLogEntrySheetRequest = patchSheetRequest(
+                                                record = item.patch.record,
+                                                groupName = item.groupName,
+                                                groupColorKey = item.groupColorKey,
+                                            )
+                                        }
+                                    },
                                     onMedicineDetailClick = { medicineId ->
                                         // Root the detail under the current tab (Home) so the
                                         // highlighted tab stays put and back returns straight
@@ -1359,6 +1388,15 @@ fun HrtTrackerNavHost(
                                         if (canOpenOverlaySheet(backStackEntry)) {
                                             medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
                                                 entryIds = entryIds.map(UUID::toString)
+                                            )
+                                        }
+                                    },
+                                    onPatchClick = { record, group ->
+                                        if (canOpenOverlaySheet(backStackEntry)) {
+                                            medicationLogEntrySheetRequest = patchSheetRequest(
+                                                record = record,
+                                                groupName = group?.name,
+                                                groupColorKey = group?.colorKey,
                                             )
                                         }
                                     },
@@ -1988,10 +2026,15 @@ fun HrtTrackerNavHost(
                         entryIds = request.entryIds,
                         quickLogRequest = request.quickLogRequest,
                         editSnapshot = request.editSnapshot,
+                        patchSheet = request.patchSheet,
                         onDismissRequest = { medicationLogEntrySheetRequest = null },
                         onEntrySaved = { warning ->
                             medicationLogEntrySheetRequest = null
                             warning?.let(showPostLogStockWarning)
+                        },
+                        onPatchRemoved = { undo ->
+                            medicationLogEntrySheetRequest = null
+                            showPatchRemoved(undo)
                         },
                     )
                 }
@@ -2116,6 +2159,7 @@ internal data class MedicationLogEntrySheetRequest(
     val entryIds: List<String> = emptyList(),
     val quickLogRequest: MedicationLogEntryQuickLogRequest? = null,
     val editSnapshot: MedicationLogEntryEditSnapshot? = null,
+    val patchSheet: Boolean = false,
 )
 
 internal val MedicationLogEntrySheetRequestSaver: Saver<MedicationLogEntrySheetRequest?, Any> =
@@ -2136,6 +2180,7 @@ private fun saveMedicationLogEntrySheetRequest(request: MedicationLogEntrySheetR
         ArrayList(request.entryIds),
         request.quickLogRequest?.let(::saveQuickLogRequest),
         request.editSnapshot?.let(::saveEditSnapshot),
+        request.patchSheet,
     )
 }
 
@@ -2146,8 +2191,24 @@ private fun restoreMedicationLogEntrySheetRequest(saved: Any): MedicationLogEntr
         entryIds = (list[0] as? ArrayList<String>).orEmpty().toList(),
         quickLogRequest = list[1]?.let(::restoreQuickLogRequest),
         editSnapshot = list.getOrNull(2)?.let(::restoreEditSnapshot),
+        patchSheet = list.getOrNull(3) as? Boolean ?: false,
     )
 }
+
+/** The patch sheet on [record], shown at once from what the caller has while Room is read. */
+private fun patchSheetRequest(
+    record: MedicationLogEntry,
+    groupName: String?,
+    groupColorKey: MedicationGroupColorKey?,
+) = MedicationLogEntrySheetRequest(
+    entryIds = listOf(record.uuid.toString()),
+    editSnapshot = MedicationLogEntryEditSnapshot(
+        entries = listOf(record),
+        sourceGroupName = groupName,
+        sourceGroupColorKey = groupColorKey,
+    ),
+    patchSheet = true,
+)
 
 private fun MainEditEntryRequest.toMedicationLogEntryEditSnapshot(): MedicationLogEntryEditSnapshot? {
     if (snapshotEntries.isEmpty()) {

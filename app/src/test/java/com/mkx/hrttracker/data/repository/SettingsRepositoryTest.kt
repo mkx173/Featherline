@@ -1000,6 +1000,7 @@ class SettingsRepositoryTest {
                 HomeCardType.TIMELINE,
                 HomeCardType.E2_HERO,
                 HomeCardType.E2_CHART,
+                HomeCardType.PATCH,
                 HomeCardType.ANTIANDROGEN,
                 HomeCardType.LOW_STOCK,
             )
@@ -1013,7 +1014,7 @@ class SettingsRepositoryTest {
         }
 
     @Test
-    fun `homeCardLayoutFlow appends missing enum values and ignores unknown names`() =
+    fun `homeCardLayoutFlow places missing enum values by the default order and ignores unknown names`() =
         runTest(testDispatcher) {
             // Write a partial, dirty order string directly (simulates an older/forward version).
             dataStore.edit { prefs ->
@@ -1023,12 +1024,14 @@ class SettingsRepositoryTest {
             val layout = settingsRepository.homeCardLayoutFlow.first()
 
             assertEquals(
+                // Each missing card goes before the next card the default order puts after it.
                 listOf(
-                    HomeCardType.TIMELINE,
-                    HomeCardType.E2_HERO,
-                    HomeCardType.LOW_STOCK,
                     HomeCardType.E2_CHART,
+                    HomeCardType.PATCH,
                     HomeCardType.ANTIANDROGEN,
+                    HomeCardType.TIMELINE,
+                    HomeCardType.LOW_STOCK,
+                    HomeCardType.E2_HERO,
                 ),
                 layout.order,
             )

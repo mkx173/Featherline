@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
+import com.mkx.hrttracker.model.medication.PatchFacts
+import com.mkx.hrttracker.model.medication.patchFacts
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
@@ -169,7 +171,11 @@ class PlanViewModel @Inject constructor(
                 groupsByUuid = groupsByUuid,
             ),
             daySchedule = daySchedule,
-            nextOccurrencesByGroup = nextOccurrencesByGroup
+            nextOccurrencesByGroup = nextOccurrencesByGroup,
+            // Ended by every record, a hidden plan's "Remove patch" too; shown for the visible ones.
+            patches = entries.mapTo(HashSet(), MedicationLogEntry::uuid).let { visible ->
+                patchFacts(entriesOrNull.orEmpty()).filter { patch -> patch.record.uuid in visible }
+            },
         )
     }
 
@@ -294,4 +300,6 @@ data class PlanUiState(
         unplannedEntries = emptyList()
     ),
     val nextOccurrencesByGroup: Map<UUID, List<LocalDateTime>> = emptyMap(),
+    /** Every patch shown, for the day list's Wearing rows. */
+    val patches: List<PatchFacts> = emptyList(),
 )

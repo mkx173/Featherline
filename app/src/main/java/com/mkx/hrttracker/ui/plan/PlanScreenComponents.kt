@@ -59,6 +59,8 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.medication.PatchFacts
+import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.model.medication.PlanDaySchedule
 import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
 import com.mkx.hrttracker.model.medication.dayBoundary
@@ -76,6 +78,8 @@ import com.mkx.hrttracker.ui.medication.medicationEntrySupportingText
 import com.mkx.hrttracker.ui.medication.medicationEntryTitle
 import com.mkx.hrttracker.ui.medication.medicationLogScheduleOffset
 import com.mkx.hrttracker.ui.medication.medicationRouteLabel
+import com.mkx.hrttracker.ui.medication.patchTimeText
+import com.mkx.hrttracker.util.LocalDateFormatter
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.ui.theme.rememberMedicationGroupColorScheme
 import com.mkx.hrttracker.util.appliedAtAsLocalDateTime
@@ -140,7 +144,13 @@ internal fun LazyListScope.selectedDaySectionItems(
     appLocale: Locale,
     timeFormatter: DateTimeFormatter,
     onScheduledClick: (PlanDayScheduleEntry) -> Unit,
-    onUnplannedClick: (MedicationLogEntry) -> Unit
+    onUnplannedClick: (MedicationLogEntry) -> Unit,
+    // The patches worn on the day, on top; not counted in the day's done and total.
+    wearing: List<PatchFacts> = emptyList(),
+    now: LocalDateTime = LocalDateTime.now(),
+    groupsByUuid: Map<UUID, MedicationGroup> = emptyMap(),
+    dateFormatter: LocalDateFormatter = { it.toString() },
+    onWearingClick: (PatchFacts) -> Unit = { },
 ) {
     val scheduledRows = rows.filterIsInstance<SelectedDayRowModel.Scheduled>()
     val scheduledCount = scheduledRows.size
@@ -170,7 +180,34 @@ internal fun LazyListScope.selectedDaySectionItems(
         )
     }
 
-    if (rows.isEmpty()) {
+    wearing.forEachIndexed { index, patch ->
+        item(
+            key = "selected-day-wearing-${patch.record.uuid}",
+            contentType = "selected-day-row"
+        ) {
+            Column(modifier = Modifier.testTag("plan_day_row")) {
+                Spacer(
+                    modifier = Modifier.height(
+                        dimensionResource(if (index == 0) R.dimen.padding_xsmall else R.dimen.list_segment_gap)
+                    )
+                )
+                PlanWearingRow(
+                    patch = patch,
+                    date = date,
+                    now = now,
+                    groupColorKey = patch.record.sourceGroupUuid?.let(groupsByUuid::get)?.colorKey,
+                    index = index,
+                    itemCount = wearing.size + rows.size,
+                    appLocale = appLocale,
+                    timeFormatter = timeFormatter,
+                    dateFormatter = dateFormatter,
+                    onClick = { onWearingClick(patch) },
+                )
+            }
+        }
+    }
+
+    if (rows.isEmpty() && wearing.isEmpty()) {
         item(
             key = "selected-day-empty",
             contentType = "selected-day-empty"
@@ -184,7 +221,8 @@ internal fun LazyListScope.selectedDaySectionItems(
             }
         }
     } else {
-        rows.forEachIndexed { index, row ->
+        rows.forEachIndexed { rowIndex, row ->
+            val index = wearing.size + rowIndex
             item(
                 key = selectedDayRowKey(row),
                 contentType = "selected-day-row"
@@ -208,7 +246,7 @@ internal fun LazyListScope.selectedDaySectionItems(
                                 today = today,
                                 row = row,
                                 index = index,
-                                itemCount = rows.size,
+                                itemCount = wearing.size + rows.size,
                                 timeFormatter = timeFormatter,
                                 onClick = { onScheduledClick(row.entry) }
                             )
@@ -220,12 +258,117 @@ internal fun LazyListScope.selectedDaySectionItems(
                                 today = today,
                                 row = row,
                                 index = index,
-                                itemCount = rows.size,
+                                itemCount = wearing.size + rows.size,
                                 timeFormatter = timeFormatter,
                                 onClick = { onUnplannedClick(row.entry) }
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** A patch worn on the day: "Wearing · until Wed 08:00", or "Removed" and when, once it is off. */
+@Composable
+private fun PlanWearingRow(
+    patch: PatchFacts,
+    date: LocalDate,
+    now: LocalDateTime,
+    groupColorKey: MedicationGroupColorKey?,
+    index: Int,
+    itemCount: Int,
+    appLocale: Locale,
+    timeFormatter: DateTimeFormatter,
+    dateFormatter: LocalDateFormatter,
+    onClick: () -> Unit,
+) {
+    val record = patch.record
+    val zone = ZoneId.systemDefault()
+    val status = patch.statusAt(now.atZone(zone).toInstant())
+    val timeText = { at: Instant ->
+        patchTimeText(LocalDateTime.ofInstant(at, zone), date, appLocale, timeFormatter, dateFormatter)
+    }
+    val (valueText, keyText) = when (status) {
+        is PatchStatus.Wearing -> stringResource(R.string.patch_status_wearing) to (
+            status.until?.let { until -> stringResource(R.string.patch_status_until, timeText(until)) }
+                ?: stringResource(R.string.patch_wear_until_removed)
+            )
+        is PatchStatus.RemovedAutomatically -> stringResource(R.string.patch_status_removed) to timeText(status.at)
+        is PatchStatus.RemovedManually -> stringResource(R.string.patch_status_removed) to timeText(status.at)
+    }
+    EditorSegmentedListItem(
+        index = index,
+        count = itemCount,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            SelectedDayMedicationIconSurface(
+                state = SelectedDayRowState.PLANNED,
+                medicine = record.medicine,
+                applicationType = record.applicationType,
+                colorScheme = rememberMedicationGroupColorScheme(colorKey = groupColorKey),
+                iconRes = R.drawable.ic_sticker,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = medicationEntryTitle(record.medicine, record.applicationType),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier
+                            .weight(1f)
+                            .alignByBaseline(),
+                        fontWeight = FontWeight.Normal,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = valueText,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        modifier = Modifier.alignByBaseline()
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = medicationEntrySupportingText(
+                            medicine = record.medicine,
+                            doseInstruction = record.doseInstruction,
+                            applicationType = record.applicationType,
+                            count = record.count,
+                            doseAmountDelta = record.doseAmountDelta,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .alignByBaseline(),
+                    )
+                    Text(
+                        text = keyText.uppercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        modifier = Modifier.alignByBaseline()
+                    )
                 }
             }
         }
@@ -873,6 +1016,8 @@ private fun SelectedDayMedicationIconSurface(
     applicationType: MedicationApplicationType,
     colorScheme: ColorScheme,
     showUnreadLoggedBadge: Boolean = false,
+    // In place of the route's glyph (the Wearing row's plain sticker).
+    iconRes: Int? = null,
 ) {
     // Announce what the row's visible route text says ("Custom" for a
     // CUSTOM-category medicine), not the raw route, so TalkBack matches the screen.
@@ -898,13 +1043,21 @@ private fun SelectedDayMedicationIconSurface(
                 modifier = Modifier.size(36.dp),
                 contentAlignment = Alignment.Center
             ) {
-                MedicationApplicationIcon(
-                    applicationType = applicationType,
-                    contentDescription = applicationTypeLabel,
-                    modifier = Modifier.size(20.dp),
-                    medicine = medicine,
-                    outlined = useOutlinedIcon,
-                )
+                if (iconRes != null) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = applicationTypeLabel,
+                        modifier = Modifier.size(20.dp),
+                    )
+                } else {
+                    MedicationApplicationIcon(
+                        applicationType = applicationType,
+                        contentDescription = applicationTypeLabel,
+                        modifier = Modifier.size(20.dp),
+                        medicine = medicine,
+                        outlined = useOutlinedIcon,
+                    )
+                }
             }
         }
         if (showLoggedBadge) {

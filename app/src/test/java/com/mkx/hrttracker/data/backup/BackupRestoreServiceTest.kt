@@ -2336,6 +2336,7 @@ class BackupRestoreServiceTest {
                 HomeCardType.E2_HERO,
                 HomeCardType.LOW_STOCK,
                 HomeCardType.E2_CHART,
+                HomeCardType.PATCH,
                 HomeCardType.ANTIANDROGEN,
                 HomeCardType.TIMELINE,
             ),

@@ -168,6 +168,21 @@ class PatchActionsTest {
     }
 
     @Test
+    fun undoingRemoveNowPutsEachPatchBackAsItWas() = runTest {
+        val fresh = logPatch(at = h(0))
+        assertNull(repository.removePatchNow(fresh, h(10)))
+        repository.undoPatchRemoval(fresh, patchWearHours = 84.0, patchRemovedAt = null, insertedRemoval = null)
+        assertEquals(PatchStatus.Wearing(h(84)), facts(fresh).statusAt(h(11)))
+
+        val legacy = logPatch(at = h(1), legacy = true)
+        val inserted = repository.removePatchNow(legacy, h(10))
+        assertEquals(listOf(inserted), removals().map { it.uuid })
+        repository.undoPatchRemoval(legacy, patchWearHours = 84.0, patchRemovedAt = null, insertedRemoval = inserted)
+        assertEquals(emptyList<Any>(), removals())
+        assertEquals(PatchStatus.Wearing(h(85)), facts(legacy).statusAt(h(11)))
+    }
+
+    @Test
     fun noWriterTakesAPatchOffBeforeItWentOn() = runTest {
         val fresh = logPatch(at = h(0))
         val legacy = logPatch(at = h(1), legacy = true)

@@ -87,6 +87,7 @@ import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
 import com.mkx.hrttracker.model.medication.buildPlanDaySchedule
+import com.mkx.hrttracker.ui.medication.wornOnDay
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
@@ -135,6 +136,7 @@ fun PlanScreen(
     onArchivedGroupsClick: () -> Unit,
     onMedicinesClick: () -> Unit,
     scrollToTopSignal: Int = 0,
+    onPatchClick: (MedicationLogEntry, MedicationGroup?) -> Unit = { _, _ -> },
     viewModel: PlanViewModel = hiltViewModel(
         viewModelStoreOwner = LocalActivity.current as ComponentActivity
     )
@@ -151,6 +153,7 @@ fun PlanScreen(
         onBatchAddClick = onBatchAddClick,
         onArchivedGroupsClick = onArchivedGroupsClick,
         onMedicinesClick = onMedicinesClick,
+        onPatchClick = onPatchClick,
         onDateSelected = viewModel::toggleSelectedDate,
         onDateSelectionReset = viewModel::clearSelectedDate,
         scrollToTopSignal = scrollToTopSignal,
@@ -171,6 +174,7 @@ private fun PlanScreenContent(
     onBatchAddClick: () -> Unit,
     onArchivedGroupsClick: () -> Unit,
     onMedicinesClick: () -> Unit,
+    onPatchClick: (MedicationLogEntry, MedicationGroup?) -> Unit,
     onDateSelected: (LocalDate) -> Unit,
     onDateSelectionReset: () -> Unit,
     scrollToTopSignal: Int = 0,
@@ -258,6 +262,9 @@ private fun PlanScreenContent(
     }
     val displayedDate = daySchedule.date
     val selectedDayRowModels = rememberSelectedDayRows(daySchedule, uiState.groupsByUuid)
+    val wearingPatches = remember(displayedDate, uiState.patches, uiState.groupsByUuid) {
+        wornOnDay(uiState.patches, displayedDate, uiState.groupsByUuid)
+    }
 
     LaunchedEffect(
         visibleWeekStartDate,
@@ -457,7 +464,14 @@ private fun PlanScreenContent(
                     },
                     onUnplannedClick = { entry ->
                         onEntryClick(unplannedEntryEditorIds(entry))
-                    }
+                    },
+                    wearing = wearingPatches,
+                    now = uiState.now,
+                    groupsByUuid = uiState.groupsByUuid,
+                    dateFormatter = dateFormatter,
+                    onWearingClick = { patch ->
+                        onPatchClick(patch.record, patch.record.sourceGroupUuid?.let(uiState.groupsByUuid::get))
+                    },
                 )
 
                 regimenSectionItems(
@@ -1187,6 +1201,7 @@ private fun PlanScreenPreview() {
             onBatchAddClick = { },
             onArchivedGroupsClick = { },
             onMedicinesClick = { },
+            onPatchClick = { _, _ -> },
             onDateSelected = { },
             onDateSelectionReset = { }
         )

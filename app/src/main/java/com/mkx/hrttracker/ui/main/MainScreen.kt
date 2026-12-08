@@ -132,6 +132,7 @@ fun MainScreen(
     onMedicineDetailClick: (UUID) -> Unit = { },
     onAddEntryClick: () -> Unit = { },
     onOpenTimeline: () -> Unit = { },
+    onPatchClick: (MainPatchCardItem) -> Unit = { },
     viewModel: MainViewModel = hiltViewModel(
         viewModelStoreOwner = LocalActivity.current as ComponentActivity
     )
@@ -247,6 +248,7 @@ fun MainScreen(
                 onE2ChartWindowOptionSelected = viewModel::setHomeE2ChartWindowOption,
                 onLowStockSectionExpandedChange = viewModel::setLowStockSectionExpanded,
                 onOpenTimeline = onOpenTimeline,
+                onPatchClick = onPatchClick,
                 onCalibrationClick = { showCalibrationRoutesSheet = true },
                 claimE2ChartIntroAnimation = viewModel::claimHomeE2ChartIntroAnimation,
                 modifier = Modifier.fillMaxSize(),

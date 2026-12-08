@@ -436,6 +436,8 @@ internal fun MedicationLogAppliedAtFields(
     appliedOffset: ZoneOffset?,
     onAppliedDateChange: (LocalDate) -> Unit,
     onAppliedTimeChange: (LocalTime) -> Unit,
+    // A date and time that can't be saved, said under the time.
+    errorText: String? = null,
 ) {
     val uses24HourFormat = rememberUses24HourTimeFormat()
     val focusManager = LocalFocusManager.current
@@ -500,6 +502,8 @@ internal fun MedicationLogAppliedAtFields(
         onValueChange = {},
         readOnly = true,
         label = stringResource(R.string.field_time_of_application),
+        isError = errorText != null,
+        supportingText = errorText?.let { text -> { Text(text) } },
         modifier = Modifier
             .fillMaxWidth()
             .pointerInput(appliedTime) {

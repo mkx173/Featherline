@@ -1,0 +1,84 @@
+package com.mkx.hrttracker.ui.medication
+
+import androidx.annotation.StringRes
+import com.mkx.hrttracker.R
+import com.mkx.hrttracker.model.medication.MedicationGroup
+import com.mkx.hrttracker.model.medication.PatchFacts
+import com.mkx.hrttracker.model.medication.PatchStatus
+import com.mkx.hrttracker.model.medication.dayBoundary
+import com.mkx.hrttracker.util.LocalDateFormatter
+import com.mkx.hrttracker.util.medicationDayStart
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.abs
+
+/** How a patch's time reads beside [reference]: "08:00" that day, "Wed 08:00" within the week, else with its date. */
+internal enum class PatchTimeLabel { TIME, WEEKDAY_TIME, DATE_TIME }
+
+internal fun patchTimeLabel(at: LocalDate, reference: LocalDate): PatchTimeLabel {
+    val days = abs(ChronoUnit.DAYS.between(reference, at))
+    return when {
+        days == 0L -> PatchTimeLabel.TIME
+        days < 7 -> PatchTimeLabel.WEEKDAY_TIME
+        else -> PatchTimeLabel.DATE_TIME
+    }
+}
+
+internal fun patchTimeText(
+    at: LocalDateTime,
+    reference: LocalDate,
+    locale: Locale,
+    timeFormatter: DateTimeFormatter,
+    dateFormatter: LocalDateFormatter,
+): String {
+    val time = at.format(timeFormatter)
+    return when (patchTimeLabel(at.toLocalDate(), reference)) {
+        PatchTimeLabel.TIME -> time
+        PatchTimeLabel.WEEKDAY_TIME -> "${at.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} $time"
+        PatchTimeLabel.DATE_TIME -> "${dateFormatter(at.toLocalDate())} $time"
+    }
+}
+
+/**
+ * The Home row's line: its string and the time it names, null for "Until removed"; [elapsed] names
+ * it as the time since then ("2h ago"), else as the time itself.
+ */
+internal data class PatchCardLine(@param:StringRes val textRes: Int, val at: Instant?, val elapsed: Boolean = false)
+
+internal fun patchCardLine(status: PatchStatus): PatchCardLine = when (status) {
+    is PatchStatus.Wearing -> status.until?.let { PatchCardLine(R.string.patch_card_removes_at, it) }
+        ?: PatchCardLine(R.string.patch_wear_until_removed, null)
+    is PatchStatus.RemovedAutomatically -> PatchCardLine(R.string.patch_card_removed_ago, status.at, elapsed = true)
+    // Never on the card (onCardAt leaves it off).
+    is PatchStatus.RemovedManually -> PatchCardLine(R.string.patch_status_removed_manually, null)
+}
+
+/**
+ * The patches worn at some time on [date], oldest first: put on before the day ends and not off by
+ * its start. A patch's day runs from its own plan's day start (04:00 for a night-owl plan), as
+ * its record's row on the day list.
+ */
+internal fun wornOnDay(
+    patches: List<PatchFacts>,
+    date: LocalDate,
+    groupsByUuid: Map<UUID, MedicationGroup>,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): List<PatchFacts> = patches.filter { patch ->
+    val boundary = patch.record.dayBoundary(groupsByUuid)
+    val start = medicationDayStart(date, boundary).atZone(zoneId).toInstant()
+    val end = medicationDayStart(date.plusDays(1), boundary).atZone(zoneId).toInstant()
+    patch.record.appliedAt.isBefore(end) && patch.endsAt?.isAfter(start) != false
+}.sortedBy { patch -> patch.record.appliedAt }
+
+internal fun patchStatusTitleRes(status: PatchStatus): Int = when (status) {
+    is PatchStatus.Wearing -> R.string.patch_status_wearing
+    is PatchStatus.RemovedAutomatically -> R.string.patch_status_removed_automatically
+    is PatchStatus.RemovedManually -> R.string.patch_status_removed_manually
+}
