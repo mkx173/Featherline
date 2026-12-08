@@ -206,6 +206,9 @@ fun MedicineDetailScreen(
         onNavigateBack = onNavigateBack,
         onGroupClick = onGroupClick,
         onDisplayNameChange = viewModel::updateDisplayNameText,
+        onOpenEditSheet = viewModel::openEditSheet,
+        onCloseEditSheet = viewModel::closeEditSheet,
+        onEditPreparationChange = viewModel::clearDisplayNameTaken,
         onSaveAll = { preparation, unit ->
             viewModel.saveAll(preparation, unit)
         },
@@ -228,9 +231,11 @@ fun MedicineDetailScreen(
 }
 
 // Whether the medicine exposes an editable user-facing name in the detail
-// editor. Catalog and custom medicines both edit a display-name override — a
-// pure presentation field that resolves ahead of the catalog/identity name —
-// so renaming is never blocked by logs. The PATCH_OFF singleton is immutable.
+// editor. Catalog and custom medicines both edit a display-name override that
+// resolves ahead of the catalog/identity name. It is also part of the identity
+// (two brands of one drug and strength are two medications), but a rename never
+// touches records, so it is never blocked by logs. The PATCH_OFF singleton is
+// immutable.
 internal fun medicineDetailExposesEditableName(
     selection: MedicineSelection,
 ): Boolean {
@@ -256,6 +261,9 @@ private fun MedicineDetailScreenContent(
     onNavigateBack: () -> Unit,
     onGroupClick: (UUID) -> Unit,
     onDisplayNameChange: (String) -> Unit,
+    onOpenEditSheet: () -> Unit,
+    onCloseEditSheet: () -> Unit,
+    onEditPreparationChange: () -> Unit,
     onSaveAll: (MedicinePreparation?, MedicineDisplayDoseUnit?) -> Unit,
     onOpenAdjustSheet: (AdjustSheetTab) -> Unit,
     onOpenOptIn: () -> Unit,
@@ -282,7 +290,9 @@ private fun MedicineDetailScreenContent(
     val editSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val adjustSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    var editSheetOpen by remember { mutableStateOf(false) }
+    // The view model opens the edit sheet and closes it once a save goes through; this keeps it
+    // composed through the hide animation, as adjustSheetRendered does for the stock sheet.
+    var editSheetRendered by remember { mutableStateOf(false) }
     var adjustSheetRendered by remember { mutableStateOf(false) }
     var retainedAdjustSheetProjection by remember {
         mutableStateOf<MedicineStockProjection?>(null)
@@ -321,6 +331,14 @@ private fun MedicineDetailScreenContent(
     // and this effect's keys wouldn't have changed on the second transition to
     // re-render it. Gated in practice by user interaction (reopen needs a tap,
     // the animating sheet covers the screen) plus the single-flight submit guard.
+    LaunchedEffect(uiState.showEditSheet, editSheetRendered) {
+        if (uiState.showEditSheet) {
+            editSheetRendered = true
+        } else if (editSheetRendered) {
+            hideBottomSheet(scope, editSheetState) { editSheetRendered = false }
+        }
+    }
+
     LaunchedEffect(uiState.showAdjustSheet, adjustSheetRendered) {
         if (!uiState.showAdjustSheet && adjustSheetRendered) {
             hideBottomSheet(scope, adjustSheetState) {
@@ -397,7 +415,7 @@ private fun MedicineDetailScreenContent(
                     MedicineHeaderCard(
                         medicine = medicine,
                         onEditClick = if (canEditMedicine) {
-                            { editSheetOpen = true }
+                            onOpenEditSheet
                         } else {
                             null
                         },
@@ -636,25 +654,23 @@ private fun MedicineDetailScreenContent(
         )
     }
 
-    if (editSheetOpen) {
+    if (editSheetRendered) {
         val editingMedicine = uiState.medicine
         if (editingMedicine == null) {
-            editSheetOpen = false
+            LaunchedEffect(Unit) { onCloseEditSheet() }
         } else {
             MedicineEditSheet(
                 medicine = editingMedicine,
                 displayName = uiState.displayNameText,
+                displayNameTaken = uiState.displayNameTaken,
                 onDisplayNameChange = onDisplayNameChange,
+                onPreparationChange = onEditPreparationChange,
                 isLocked = uiState.isLocked,
+                isSaving = uiState.editSaving,
                 sheetState = editSheetState,
-                onDismissRequest = { editSheetOpen = false },
-                onCloseClick = {
-                    hideBottomSheet(scope, editSheetState) { editSheetOpen = false }
-                },
-                onSave = { preparation, displayDoseUnit ->
-                    hideBottomSheet(scope, editSheetState) { editSheetOpen = false }
-                    onSaveAll(preparation, displayDoseUnit)
-                },
+                onDismissRequest = onCloseEditSheet,
+                onCloseClick = { hideBottomSheet(scope, editSheetState, onCloseEditSheet) },
+                onSave = onSaveAll,
             )
         }
     }
@@ -833,8 +849,11 @@ private fun ArchiveAction(
 private fun MedicineEditSheet(
     medicine: Medicine,
     displayName: String,
+    displayNameTaken: Boolean,
     onDisplayNameChange: (String) -> Unit,
+    onPreparationChange: () -> Unit,
     isLocked: Boolean,
+    isSaving: Boolean,
     sheetState: SheetState,
     onDismissRequest: () -> Unit,
     onCloseClick: () -> Unit,
@@ -878,7 +897,7 @@ private fun MedicineEditSheet(
         onDismissRequest = onDismissRequest,
         onCloseClick = onCloseClick,
         fillAvailableHeight = false,
-        isSaving = false,
+        isSaving = isSaving,
         onConfirm = {
             if (!canSave) return@HrtSheetScaffold
             val preparationToSave = if (isLocked) null else candidate
@@ -909,6 +928,7 @@ private fun MedicineEditSheet(
             EditDisplayNameField(
                 defaultName = defaultName,
                 displayName = displayName,
+                isTaken = displayNameTaken,
                 onDisplayNameChange = onDisplayNameChange,
                 focusRequester = focusRequesters.getValue(CreateMedicineField.DISPLAY_NAME),
                 imeAction = imeActionFor(editFields, CreateMedicineField.DISPLAY_NAME),
@@ -922,7 +942,10 @@ private fun MedicineEditSheet(
         PreparationEditorFields(
             draft = draft,
             isDepot = medicine.category == MedicationCategory.GNRH_AGONIST,
-            onDraftChange = { draft = it },
+            onDraftChange = {
+                draft = it
+                onPreparationChange()
+            },
             showsUnitPicker = isCustom &&
                     draft.preparationType.hasRawMassDoseField(draft.patchSpecKind),
             enabled = !isLocked,
@@ -935,12 +958,15 @@ private fun MedicineEditSheet(
 // Mirrors CreateMedicineSheet.DisplayNameField: the medicine's fallback name as
 // the placeholder (so an empty input keeps the medicine using its default name)
 // and label/leading-icon affordances that read as one row. No supporting hint —
-// the placeholder already communicates the fallback name.
+// the placeholder already communicates the fallback name. [isTaken]: a save was
+// refused because another medication has this drug, strength and name; a
+// different name always resolves it, so the line goes under this field.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditDisplayNameField(
     defaultName: String,
     displayName: String,
+    isTaken: Boolean,
     onDisplayNameChange: (String) -> Unit,
     focusRequester: FocusRequester,
     imeAction: ImeAction,
@@ -958,6 +984,17 @@ private fun EditDisplayNameField(
         onValueChange = onDisplayNameChange,
         label = stringResource(R.string.medicine_display_name),
         placeholder = defaultName,
+        isError = isTaken,
+        supportingText = if (isTaken) {
+            {
+                Text(
+                    text = stringResource(R.string.medicine_already_exists),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        } else {
+            null
+        },
         leadingIcon = {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Label,

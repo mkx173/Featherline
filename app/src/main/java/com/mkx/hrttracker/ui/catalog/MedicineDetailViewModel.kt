@@ -157,6 +157,9 @@ class MedicineDetailViewModel @Inject constructor(
                         adjustSheetActiveTab = current.adjustSheetActiveTab,
                         pendingEnableTracking = current.pendingEnableTracking,
                         archiveInProgress = current.archiveInProgress,
+                        showEditSheet = current.showEditSheet,
+                        editSaving = current.editSaving,
+                        displayNameTaken = current.displayNameTaken,
                     )
                     consumeOpenOptInRequestIfReady(preservedState)
                 }
@@ -174,6 +177,23 @@ class MedicineDetailViewModel @Inject constructor(
 
     fun updateDisplayNameText(text: String) {
         displayNameTextFlow.value = text
+        clearDisplayNameTaken()
+    }
+
+    // Each opening starts from the saved name: a refused or abandoned one is not kept.
+    fun openEditSheet() {
+        displayNameTextFlow.value = null
+        _uiState.update { it.copy(showEditSheet = true, displayNameTaken = false) }
+    }
+
+    fun closeEditSheet() {
+        displayNameTextFlow.value = null
+        _uiState.update { it.copy(showEditSheet = false, displayNameTaken = false) }
+    }
+
+    /** An edit to the sheet's preparation may resolve a collision, as a rename does. */
+    fun clearDisplayNameTaken() {
+        if (_uiState.value.displayNameTaken) _uiState.update { it.copy(displayNameTaken = false) }
     }
 
     /** Drops the result toast/snackbar after the UI consumes it. */
@@ -381,35 +401,42 @@ class MedicineDetailViewModel @Inject constructor(
         }
     }
 
-    // The merged display-name + preparation sheet's save: the buffered display name and, when the
-    // medicine is unlocked, the user-edited preparation, in one repository transaction. The name
-    // is part of the identity, so the two are checked together; a refusal saves neither, and the
-    // typed name stays in the draft for the next attempt.
+    // The edit sheet's save: the buffered display name and, when the medicine is unlocked, the
+    // user-edited preparation, in one repository transaction. The name is part of the identity, so
+    // the two are checked together; a refusal saves neither and leaves the sheet open with what was
+    // typed. Another medication with that drug, strength and name is shown under the name field
+    // (displayNameTaken); any other refusal is a toast. Success closes the sheet.
     fun saveAll(
         preparation: MedicinePreparation?,
         displayDoseUnit: com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit? = null,
     ): Job = viewModelScope.launch {
+        if (_uiState.value.editSaving) return@launch
         val displayNameDraft = displayNameTextFlow.value
-        if (displayNameDraft == null && preparation == null) {
-            saveResultFlow.value = MedicineDetailSaveResult.SUCCESS
-            return@launch
-        }
+        _uiState.update { it.copy(editSaving = true) }
         val result = runCatching {
-            medicineRepository.updateDetails(
-                uuid = medicineUuid,
-                rename = displayNameDraft != null,
-                displayName = displayNameDraft?.trim()?.takeIf(String::isNotBlank),
-                preparation = preparation,
-                displayDoseUnit = displayDoseUnit,
-            )
+            if (displayNameDraft != null || preparation != null) {
+                medicineRepository.updateDetails(
+                    uuid = medicineUuid,
+                    rename = displayNameDraft != null,
+                    displayName = displayNameDraft?.trim()?.takeIf(String::isNotBlank),
+                    preparation = preparation,
+                    displayDoseUnit = displayDoseUnit,
+                )
+            }
         }
-        if (result.isFailure) {
-            saveResultFlow.value = saveFailure(result.exceptionOrNull())
+        val error = result.exceptionOrNull()
+        if (error is CancellationException) throw error
+        if (error != null) {
+            val taken = error is MedicineIdentityCollisionException
+            _uiState.update { it.copy(editSaving = false, displayNameTaken = taken) }
+            if (!taken) saveResultFlow.value = saveFailure(error)
             return@launch
         }
         if (preparation != null) isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
+        displayNameTextFlow.value = null
+        _uiState.update { it.copy(editSaving = false, showEditSheet = false, displayNameTaken = false) }
         saveResultFlow.value = MedicineDetailSaveResult.SUCCESS
-        refreshReminders()
+        if (displayNameDraft != null || preparation != null) refreshReminders()
     }
 
     fun savePreparation(
@@ -577,6 +604,12 @@ data class MedicineDetailUiState(
     val adjustSheetActiveTab: AdjustSheetTab = AdjustSheetTab.RECEIVED,
     val pendingEnableTracking: Boolean = false,
     val archiveInProgress: Boolean = false,
+    // The edit sheet stays open until its save goes through, so a refused one keeps what was typed.
+    val showEditSheet: Boolean = false,
+    val editSaving: Boolean = false,
+    // The last save was refused because another medication has this drug, strength and name:
+    // shown under the name field until the sheet is edited.
+    val displayNameTaken: Boolean = false,
 )
 
 enum class AdjustSheetTab {

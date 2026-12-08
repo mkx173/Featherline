@@ -41,7 +41,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -593,10 +595,12 @@ class MedicineDetailViewModelTest {
         )
         advanceUntilIdle()
 
+        viewModel.openEditSheet()
         viewModel.updateDisplayNameText("New name")
         viewModel.saveAll(MedicinePreparation.Pill(strengthMgPerTablet = 4.0))
         advanceUntilIdle()
 
+        assertTrue(viewModel.uiState.value.showEditSheet)
         coVerify(exactly = 1) {
             medicineRepository.updateDetails(
                 medicine.uuid,
@@ -610,6 +614,67 @@ class MedicineDetailViewModelTest {
         coVerify(exactly = 0) { medicationReminderScheduler.rescheduleAll(any()) }
         assertEquals(MedicineDetailSaveResult.FAILURE_LOCKED, viewModel.uiState.value.saveResult)
         assertEquals("New name", viewModel.uiState.value.displayNameText)
+    }
+
+    // The edit sheet stays open until its save goes through. A name another medication of that
+    // drug and strength has is shown under the name field, not as a toast, until the sheet is
+    // edited; success closes the sheet; each opening starts from the saved name.
+    @Test
+    fun editSheet_aTakenNameKeepsItOpenUnderTheField_successClosesIt_reopeningDropsTheDraft() = runTest {
+        val medicine = testMedicine(displayName = "Estrade")
+        every { medicineRepository.observeByUuid(medicine.uuid) } returns flowOf(medicine)
+        every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+        coEvery { medicineRepository.isLocked(medicine.uuid) } returns false
+        coEvery {
+            medicineRepository.updateDetails(medicine.uuid, true, "Progynova", any(), any(), any())
+        } throws MedicineIdentityCollisionException("C|ESTRADIOL|PILL|strengthMgPerTablet=2|name=progynova")
+        coEvery {
+            medicineRepository.updateDetails(medicine.uuid, true, "Progynova Bayer", any(), any(), any())
+        } just Runs
+        val viewModel = MedicineDetailViewModel(
+            medicineRepository = medicineRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            stockRepository = stockRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            savedStateHandle = SavedStateHandle(
+                mapOf(MedicineDetailViewModel.MEDICINE_ID_ARG to medicine.uuid.toString()),
+            ),
+        )
+        advanceUntilIdle()
+
+        viewModel.openEditSheet()
+        viewModel.updateDisplayNameText("Progynova")
+        viewModel.saveAll(MedicinePreparation.Pill(strengthMgPerTablet = 2.0))
+        advanceUntilIdle()
+
+        with(viewModel.uiState.value) {
+            assertTrue(showEditSheet)
+            assertTrue(displayNameTaken)
+            assertFalse(editSaving)
+            assertNull(saveResult)
+            assertEquals("Progynova", displayNameText)
+        }
+
+        viewModel.updateDisplayNameText("Progynova Bayer")
+        assertFalse(viewModel.uiState.value.displayNameTaken)
+        viewModel.saveAll(MedicinePreparation.Pill(strengthMgPerTablet = 2.0))
+        advanceUntilIdle()
+
+        with(viewModel.uiState.value) {
+            assertFalse(showEditSheet)
+            assertEquals(MedicineDetailSaveResult.SUCCESS, saveResult)
+            // The draft is gone: the field shows the saved name (the stub's flow still says Estrade).
+            assertEquals("Estrade", displayNameText)
+        }
+
+        // A name typed and abandoned is not carried into the next opening.
+        viewModel.openEditSheet()
+        viewModel.updateDisplayNameText("Abandoned")
+        viewModel.closeEditSheet()
+        viewModel.openEditSheet()
+        advanceUntilIdle()
+        assertEquals("Estrade", viewModel.uiState.value.displayNameText)
     }
 
     @Test

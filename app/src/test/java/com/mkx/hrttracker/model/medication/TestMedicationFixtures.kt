@@ -46,7 +46,7 @@ fun testCustomMedicine(
         category = category,
         preparation = preparation,
         displayName = displayName,
-        identityKey = MedicineIdentityKey.custom(medicationName, preparation),
+        identityKey = MedicineIdentityKey.custom(medicationName, preparation, displayName),
         createdAt = createdAt,
         updatedAt = updatedAt,
         archivedAt = archivedAt,
