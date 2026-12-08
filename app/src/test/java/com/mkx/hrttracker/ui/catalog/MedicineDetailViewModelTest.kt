@@ -598,6 +598,9 @@ class MedicineDetailViewModelTest {
 
         viewModel.openEditSheet()
         viewModel.updateDisplayNameText("New name")
+        viewModel.updateEditPreparationDraft(
+            MedicinePreparation.Pill(strengthMgPerTablet = 4.0).toPreparationDraft(),
+        )
         viewModel.saveAll(MedicinePreparation.Pill(strengthMgPerTablet = 4.0))
         advanceUntilIdle()
 
@@ -615,8 +618,10 @@ class MedicineDetailViewModelTest {
         coVerify(exactly = 0) { medicationReminderScheduler.rescheduleAll(any()) }
         assertEquals(MedicineDetailSaveResult.FAILURE_LOCKED, viewModel.uiState.value.saveResult)
         assertEquals("New name", viewModel.uiState.value.displayNameText)
-        // The open sheet now shows the preparation locked, so a retry sends the rename alone.
+        // The open sheet now shows the preparation locked, back at the saved one, so a retry
+        // sends the rename alone.
         assertTrue(viewModel.uiState.value.isLocked)
+        assertEquals(medicine.preparation.toPreparationDraft(), viewModel.uiState.value.preparationDraft)
     }
 
     // The edit sheet stays open until its save goes through. A name another medication of that

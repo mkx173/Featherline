@@ -33,6 +33,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.material3.SheetValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -127,9 +131,10 @@ internal fun Modifier.ownImePadding(): Modifier = composed {
  *
  * While [isSaving] the sheet holds still, so a save's result always lands in the sheet that sent
  * it: no swipe, scrim tap, Back, drag-handle tap, Cancel, confirm or destructive action, and no
- * touch reaches the content; the keyboard goes down. Nothing changes its look (blocked, not
- * disabled). The caller still hides the sheet itself when the save goes through, and clears
- * [isSaving] when it does not.
+ * touch reaches the content; the keyboard goes down; a deep link waits for the save. Nothing
+ * changes its look (blocked, not disabled). The caller still hides the sheet itself when the save
+ * goes through, and clears [isSaving] when it does not. A sheet sliding away takes no Cancel,
+ * confirm, destructive action or touch either, so no save starts in one that is closing.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -151,10 +156,17 @@ internal fun HrtSheetScaffold(
     onConfirm: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // Latest values: Material3 keeps the first onDismissRequest its swipe-to-dismiss was given.
+    val currentIsSaving by rememberUpdatedState(isSaving)
+    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+    val closing by remember(sheetState) {
+        derivedStateOf { sheetState.isVisible && sheetState.targetValue == SheetValue.Hidden }
+    }
+    val locked = isSaving || closing
     HazeModalBottomSheet(
-        // Also a deep link's request: a sheet ignoring it while it saves waits off screen and
-        // closes with its page (rememberModalWindowAllowed).
-        onDismissRequest = { if (!isSaving) onDismissRequest() },
+        // Also a deep link's request, which waits for a save first (dismissLocked holds the
+        // navigation lock busy).
+        onDismissRequest = { if (!currentIsSaving) currentOnDismissRequest() },
         modifier = modifier.consumeWindowInsets(WindowInsets.navigationBars),
         sheetState = sheetState,
         dismissLocked = isSaving,
@@ -177,6 +189,17 @@ internal fun HrtSheetScaffold(
                 .then(if (fillAvailableHeight) Modifier.fillMaxSize() else Modifier)
                 .fillMaxWidth(),
         ) {
+            Spacer(
+                // Decorative dismiss anchor: focusable for the IME workaround
+                // but kept out of the a11y/traversal tree so TalkBack and
+                // keyboard navigation don't land on an empty stop. Outside the
+                // scrolling column: a focusable brings itself into view when
+                // focused, which would scroll the sheet to its top.
+                modifier = Modifier
+                    .clearAndSetSemantics {}
+                    .focusRequester(dismissFocusAnchor)
+                    .focusable(),
+            )
             Column(
                 modifier = Modifier
                     .then(
@@ -192,16 +215,6 @@ internal fun HrtSheetScaffold(
                     ),
             ) {
                 val columnScope = this
-                Spacer(
-                    // Decorative dismiss anchor: focusable for the IME workaround
-                    // but kept out of the a11y/traversal tree so TalkBack and
-                    // keyboard navigation don't land on an empty stop.
-                    modifier = Modifier
-                        .clearAndSetSemantics {}
-                        .focusRequester(dismissFocusAnchor)
-                        .focusable(),
-                )
-
                 if (title != null || onCloseClick != null) {
                     // As tall as the Cancel button whether or not it is shown, so the
                     // title sits at the same height in every sheet (HrtSheetHead too).
@@ -216,7 +229,7 @@ internal fun HrtSheetScaffold(
                         if (onCloseClick != null) {
                             HrtFilledTonalButton(
                                 text = stringResource(R.string.cancel),
-                                onClick = { if (!isSaving) onCloseClick() },
+                                onClick = { if (!locked) onCloseClick() },
                                 compact = true
                             )
                         }
@@ -248,12 +261,12 @@ internal fun HrtSheetScaffold(
                         HrtSheetButtons {
                             HrtFilledTonalButton(
                                 text = destructiveButtonText,
-                                onClick = { if (!isSaving) destructiveAction() },
+                                onClick = { if (!locked) destructiveAction() },
                                 modifier = Modifier.weight(1f),
                             )
                             HrtButton(
                                 text = confirmButtonText,
-                                onClick = { if (!isSaving) onConfirm() },
+                                onClick = { if (!locked) onConfirm() },
                                 enabled = confirmEnabled,
                                 modifier = Modifier.weight(1f),
                             )
@@ -261,14 +274,14 @@ internal fun HrtSheetScaffold(
                     } else {
                         HrtButton(
                             text = confirmButtonText,
-                            onClick = { if (!isSaving) onConfirm() },
+                            onClick = { if (!locked) onConfirm() },
                             enabled = confirmEnabled,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
             }
-            if (isSaving) {
+            if (locked) {
                 // Over the content and its buttons, so no tap, drag or scroll reaches them.
                 Box(
                     modifier = Modifier

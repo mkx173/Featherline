@@ -194,13 +194,7 @@ class MedicineDetailViewModel @Inject constructor(
                 showEditSheet = true,
                 displayNameText = medicine.displayName.orEmpty(),
                 displayNameTaken = false,
-                preparationDraft = medicine.preparation.toPreparationDraft(
-                    displayDoseUnit = if (medicine.selection is MedicineSelection.Custom) {
-                        medicine.displayDoseUnit
-                    } else {
-                        com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit.MG
-                    },
-                ),
+                preparationDraft = medicine.savedPreparationDraft(),
             )
         }
     }
@@ -454,10 +448,21 @@ class MedicineDetailViewModel @Inject constructor(
         if (error is CancellationException) throw error
         if (error != null) {
             val taken = error is MedicineIdentityCollisionException
-            // Records arrived since the lock was read: the open sheet locks its preparation, so a
-            // retry saves the rename alone.
-            if (error is MedicineLockedException) isLockedFlow.value = true
-            _uiState.update { it.copy(editSaving = false, displayNameTaken = taken) }
+            // Records arrived since the lock was read: the open sheet locks its preparation, back
+            // at the saved one it now shows, so a retry saves the rename alone.
+            val locked = error is MedicineLockedException
+            if (locked) isLockedFlow.value = true
+            _uiState.update {
+                it.copy(
+                    editSaving = false,
+                    displayNameTaken = taken,
+                    preparationDraft = if (locked) {
+                        it.medicine?.savedPreparationDraft() ?: it.preparationDraft
+                    } else {
+                        it.preparationDraft
+                    },
+                )
+            }
             if (!taken) saveResultFlow.value = saveFailure(error)
             return@launch
         }
@@ -698,6 +703,16 @@ enum class MedicineStockMutationResult {
     SUCCESS,
     FAILURE,
 }
+
+// The edit sheet's preparation fields as the medicine has them saved.
+private fun Medicine.savedPreparationDraft(): MedicinePreparationDraftUiState =
+    preparation.toPreparationDraft(
+        displayDoseUnit = if (selection is MedicineSelection.Custom) {
+            displayDoseUnit
+        } else {
+            com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit.MG
+        },
+    )
 
 // What a refused name or preparation save tells the user. A collision is another medication with
 // the same drug, strength and name.

@@ -627,8 +627,9 @@ fun HazeModalBottomSheet(
     }
     // Every modal window locks top-level navigation for its whole composition,
     // covering the appear/disappear frames where the window doesn't yet (or no
-    // longer) blocks chrome taps itself.
-    NavigationLockEffect(active = true, busy = false)
+    // longer) blocks chrome taps itself. Busy while locked: a save counts as a
+    // mutation, which a deep link waits for before it closes the modal windows.
+    NavigationLockEffect(active = true, busy = dismissLocked)
     // Raw status-bar height from the host window, read before Material3's
     // per-offset inset consumption inside the sheet can shrink it.
     val hostView = LocalView.current
