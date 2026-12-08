@@ -33,6 +33,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
@@ -159,14 +161,33 @@ internal fun HrtSheetScaffold(
     // Latest values: Material3 keeps the first onDismissRequest its swipe-to-dismiss was given.
     val currentIsSaving by rememberUpdatedState(isSaving)
     val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+    // Settled open, and on its way out: the whole of a hide (its target is Hidden throughout) and
+    // a swipe from halfway down (where its target turns Hidden and it stops counting as visible).
+    // ponytail: the first half of a fling looks like a sheet at rest; the replay below covers a
+    // save started there.
     val closing by remember(sheetState) {
-        derivedStateOf { sheetState.isVisible && sheetState.targetValue == SheetValue.Hidden }
+        derivedStateOf {
+            sheetState.currentValue != SheetValue.Hidden &&
+                (sheetState.targetValue == SheetValue.Hidden || !sheetState.isVisible)
+        }
     }
     val locked = isSaving || closing
+    // A dismissal that arrives while saving (a swipe that began before Save and ended after it,
+    // a modal host going away) is held, then carried out once the save is over: dropped, it
+    // would leave a sheet slid away but still open, an invisible window over the page.
+    var dismissHeld by remember { mutableStateOf(false) }
+    LaunchedEffect(isSaving, dismissHeld) {
+        if (!isSaving && dismissHeld) {
+            dismissHeld = false
+            currentOnDismissRequest()
+        }
+    }
     HazeModalBottomSheet(
         // Also a deep link's request, which waits for a save first (dismissLocked holds the
         // navigation lock busy).
-        onDismissRequest = { if (!currentIsSaving) currentOnDismissRequest() },
+        onDismissRequest = {
+            if (currentIsSaving) dismissHeld = true else currentOnDismissRequest()
+        },
         modifier = modifier.consumeWindowInsets(WindowInsets.navigationBars),
         sheetState = sheetState,
         dismissLocked = isSaving,

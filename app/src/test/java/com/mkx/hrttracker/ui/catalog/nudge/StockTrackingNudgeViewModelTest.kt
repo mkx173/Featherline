@@ -210,9 +210,12 @@ class StockTrackingNudgeViewModelTest {
         coVerify(exactly = 1) {
             medicineRepository.enableTracking(any(), any(), any(), any(), any())
         }
+        // The opt-in sheet holds still while the save runs.
+        assertEquals(true, viewModel.optInSaving.value)
 
         mutationCanFinish.complete(Unit)
         advanceUntilIdle()
+        assertEquals(false, viewModel.optInSaving.value)
     }
 
     private fun createViewModel(): StockTrackingNudgeViewModel {
