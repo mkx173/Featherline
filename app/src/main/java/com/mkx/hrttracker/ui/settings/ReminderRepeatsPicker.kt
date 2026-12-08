@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,7 +22,6 @@ import com.mkx.hrttracker.ui.components.keepsWheelTouches
 import com.mkx.hrttracker.ui.components.rememberScrollFieldState
 import com.mkx.hrttracker.util.rememberAppLocale
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 
 /** The Repeat reminders row's value: "Off", or "3 × 15 min". */
 @Composable
@@ -38,13 +38,15 @@ private val RepeatCounts = ReminderRepeats.COUNTS.filter { it > 0 }
 /**
  * The Repeat reminders row's wheels, shown under it while it's on and open: how many repeats, and
  * how far apart, each labeled under its wheel. Nothing to confirm: once both wheels rest after a
- * turn, the setting takes what they show.
+ * turn, the setting takes what they show. [onScrollingChange] is true from a turn until the wheels
+ * rest and what they show is saved, so the row keeps them open until then.
  */
 @Composable
 internal fun ReminderRepeatsWheels(
     repeats: ReminderRepeats,
     onRepeatsChange: (ReminderRepeats) -> Unit,
     modifier: Modifier = Modifier,
+    onScrollingChange: (Boolean) -> Unit = {},
 ) {
     val intervals = ReminderRepeats.INTERVALS_MINUTES
     val countState = rememberScrollFieldState(
@@ -80,6 +82,7 @@ internal fun ReminderRepeatsWheels(
     }
     val currentRepeats by rememberUpdatedState(repeats)
     val currentOnRepeatsChange by rememberUpdatedState(onRepeatsChange)
+    val currentOnScrollingChange by rememberUpdatedState(onScrollingChange)
     LaunchedEffect(countState, intervalState) {
         snapshotFlow {
             if (countState.isScrollInProgress || intervalState.isScrollInProgress) {
@@ -91,22 +94,28 @@ internal fun ReminderRepeatsWheels(
                 )
             }
         }
-            .filterNotNull()
             .distinctUntilChanged()
             .collect { picked ->
-                // Switched off while a wheel was still turning: the switch has the last word.
-                if (currentRepeats.count == 0) return@collect
+                if (picked == null) {
+                    currentOnScrollingChange(true)
+                    return@collect
+                }
                 val baseline = if (lastRequestedCount > 0) {
                     ReminderRepeats(count = lastRequestedCount, intervalMinutes = lastRequestedInterval)
                 } else {
                     currentRepeats
                 }
-                if (picked != baseline) {
+                // Switched off while a wheel was still turning: the switch has the last word.
+                if (currentRepeats.count != 0 && picked != baseline) {
                     lastRequestedCount = picked.count
                     lastRequestedInterval = picked.intervalMinutes
                     currentOnRepeatsChange(picked)
                 }
+                currentOnScrollingChange(false)
             }
+    }
+    DisposableEffect(Unit) {
+        onDispose { currentOnScrollingChange(false) }
     }
 
     Row(

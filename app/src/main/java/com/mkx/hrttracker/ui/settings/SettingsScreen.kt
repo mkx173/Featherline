@@ -702,6 +702,8 @@ internal fun SettingsScreenContent(
     var showWeightDialog by rememberSaveable { mutableStateOf(false) }
     var showExactAlarmRecoveryDialog by rememberSaveable { mutableStateOf(false) }
     var isReminderRepeatsOpen by rememberSaveable { mutableStateOf(false) }
+    // A close request takes effect after the wheels save their last turn, as in patch wear time.
+    var reminderRepeatsScrolling by remember { mutableStateOf(false) }
     var pendingExternalUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingExternalLinkTitleRes by rememberSaveable { mutableStateOf<Int?>(null) }
     var showWidgetAppearanceDialog by rememberSaveable { mutableStateOf(false) }
@@ -936,7 +938,8 @@ internal fun SettingsScreenContent(
                             onClick = { isReminderRepeatsOpen = !isReminderRepeatsOpen },
                             belowContent = {
                                 AnimatedVisibility(
-                                    visible = isReminderRepeatsOpen && settingsState.reminderRepeats.count != 0,
+                                    visible = (isReminderRepeatsOpen || reminderRepeatsScrolling) &&
+                                        settingsState.reminderRepeats.count != 0,
                                     enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                                     exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
                                 ) {
@@ -944,6 +947,7 @@ internal fun SettingsScreenContent(
                                         repeats = settingsState.reminderRepeats,
                                         onRepeatsChange = onReminderRepeatsChange,
                                         modifier = Modifier.padding(bottom = 16.dp),
+                                        onScrollingChange = { reminderRepeatsScrolling = it },
                                     )
                                 }
                             },

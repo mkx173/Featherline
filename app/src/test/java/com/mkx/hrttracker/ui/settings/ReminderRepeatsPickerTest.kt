@@ -31,6 +31,7 @@ import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.ui.components.ScrollFieldDefaults
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -105,6 +106,42 @@ class ReminderRepeatsPickerTest {
         composeRule.waitForIdle()
 
         assertEquals(emptyList<ReminderRepeats>(), saved)
+    }
+
+    // A turn reports scrolling until the wheels rest and the turn is saved, so Settings keeps the
+    // wheels open through a close tapped mid-turn, as patch wear time does.
+    @Test
+    fun aTurn_reportsScrollingUntilItIsSaved() {
+        val events = mutableListOf<String>()
+        var scrolling = false
+        composeRule.setContent {
+            ReminderRepeatsWheels(
+                repeats = ReminderRepeats(count = 3, intervalMinutes = 15),
+                onRepeatsChange = { events += "save:${it.count}" },
+                onScrollingChange = {
+                    scrolling = it
+                    events += if (it) "turning" else "rest"
+                },
+            )
+        }
+        composeRule.waitForIdle()
+        events.clear()
+
+        val row = rowPx()
+        countWheel.performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, -row * 1.3f / 10)) }
+        }
+        composeRule.waitForIdle()
+        assertTrue("Expected scrolling while the wheel turns: $events", scrolling)
+
+        countWheel.performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        val saveIndex = events.indexOf("save:4")
+        assertTrue("Expected the turn saved: $events", saveIndex >= 0)
+        assertTrue("Scrolling cleared before the save: $events", saveIndex < events.lastIndexOf("rest"))
+        assertFalse(scrolling)
     }
 
     // A drag of 1.3 rows and a release turns the wheel one row, from 3 to 4.
