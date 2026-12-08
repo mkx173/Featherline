@@ -1866,7 +1866,7 @@ private fun MedicationGroupEditorScreenContent(
                 // A locked plan's items keep their wear time: a new one takes a new plan.
                 if (showsPatchWear) {
                     PatchWearCard(
-                        modifier = Modifier.padding(top = 16.dp),
+                        modifier = Modifier.padding(top = dimensionResource(R.dimen.padding_small)),
                         draft = medication.patchWear,
                         isSaving = false,
                         onDraftChange = onEditingMedicationPatchWearChange,

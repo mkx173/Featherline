@@ -236,8 +236,9 @@ private fun HrtTextFieldFrame(
                     focused -> scheme.primary
                     else -> scheme.onSurfaceVariant
                 }.faded(),
+                // Its 4 dp above too, so a field after a card sits as a section after one.
                 modifier = Modifier
-                    .padding(horizontal = 4.dp)
+                    .padding(start = 4.dp, end = 4.dp, top = 4.dp)
                     .clearAndSetSemantics {},
             )
         }

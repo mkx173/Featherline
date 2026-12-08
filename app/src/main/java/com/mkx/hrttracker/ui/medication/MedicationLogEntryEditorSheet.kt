@@ -259,7 +259,6 @@ fun MedicationLogEntryEditorSheet(
 
         if (showsPatchWear) {
             PatchWearCard(
-                modifier = Modifier.padding(top = 8.dp),
                 draft = patchWear,
                 isSaving = isSaving,
                 onDraftChange = onPatchWearChange,
