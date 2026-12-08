@@ -78,6 +78,10 @@ data class PkDoseEvent(
     val sublingualTheta: Double? = null,
     // PATCH_APPLY only: hours the patch is planned to stay on (see resolvePatchWearH).
     val plannedWearH: Double? = null,
+    // PATCH_APPLY only: when it was taken off by hand, on the timeH scale. A legacy patch ignores it.
+    val patchRemovedAtH: Double? = null,
+    // PATCH_APPLY only: ends at a PATCH_REMOVE too, as every patch did before patch v2.
+    val patchLegacy: Boolean = false,
     // True when this event came from a synthesized future-schedule slot rather
     // than a user-logged entry. Drives the dose marker color in the UI.
     val isPlanned: Boolean = false,
@@ -1184,18 +1188,28 @@ internal fun MedicationLogEntry.buildEstradiolPkDoseEvent(
         releaseRateMcgPerDay = amounts.releaseRateMcgPerDay,
         areaCm2 = DefaultGelAreaCm2,
         plannedWearH = patchWearHours,
+        patchRemovedAtH = patchRemovedAt?.let { removedAt -> Duration.between(anchor, removedAt).toMillis() / 3_600_000.0 },
+        patchLegacy = patchLegacy,
         isPlanned = isPlanned,
     )
 }
 
 /**
- * Hours [apply] stays on: until its wear time or the first removal after it, whichever
- * comes first, recorded or scheduled. A removal only ever ends a patch, from its own time:
- * one after the wear time changes nothing, so a patch worn longer has its wear time
- * extended on its record. A PATCH_OFF removes every patch of the compound on at the time;
+ * Hours [apply] stays on. A patch ends at its own removal time, else at its wear time, else
+ * never; PATCH_REMOVE events never touch it.
+ *
+ * A legacy patch keeps the rule from before patch v2: until its wear time or the first removal
+ * after it, whichever comes first, recorded or scheduled. A removal only ever ends a patch, from
+ * its own time: one after the wear time changes nothing, so a patch worn longer has its wear time
+ * extended on its record. A PATCH_OFF removes every legacy patch of the compound on at the time;
  * one logged at the same instant as an apply is ordered before it and ends the previous patch.
  */
 internal fun resolvePatchWearH(apply: PkDoseEvent, allEvents: List<PkDoseEvent>): Double {
+    if (!apply.patchLegacy) {
+        return apply.patchRemovedAtH?.minus(apply.timeH)
+            ?: apply.plannedWearH?.takeIf { it.isFinite() && it > 0.0 }
+            ?: Double.POSITIVE_INFINITY
+    }
     val removalWearH = allEvents
         .asSequence()
         .filter {

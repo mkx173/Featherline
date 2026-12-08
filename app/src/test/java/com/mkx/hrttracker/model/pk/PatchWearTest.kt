@@ -5,7 +5,11 @@ import org.junit.Test
 import java.util.UUID
 
 class PatchWearTest {
-    private fun apply(timeH: Double, plannedWearH: Double? = null) = event(PkRoute.PATCH_APPLY, timeH, plannedWearH)
+    // The rule from before patch v2: the tests below that use apply are about legacy patches.
+    private fun apply(timeH: Double, plannedWearH: Double? = null) =
+        event(PkRoute.PATCH_APPLY, timeH, plannedWearH).copy(patchLegacy = true)
+    private fun newPatch(timeH: Double, plannedWearH: Double? = null, removedAtH: Double? = null) =
+        event(PkRoute.PATCH_APPLY, timeH, plannedWearH).copy(patchRemovedAtH = removedAtH)
     private fun remove(timeH: Double, isPlanned: Boolean = false) = event(PkRoute.PATCH_REMOVE, timeH, null, isPlanned)
     private fun event(route: PkRoute, timeH: Double, plannedWearH: Double?, isPlanned: Boolean = false) = PkDoseEvent(
         id = UUID.randomUUID(),
@@ -85,5 +89,24 @@ class PatchWearTest {
         // A removal recorded ahead for hour 104 and one scheduled for 96: neither reaches back to 90.
         val recorded = remove(104.0)
         assertEquals(estimateAt(90.0, patch, recorded), estimateAt(90.0, patch, recorded, remove(96.0, isPlanned = true)), 0.0)
+    }
+
+    @Test
+    fun `a new patch ends at its removal time, else its wear time, else never`() {
+        assertEquals(30.0, wear(newPatch(10.0, 84.0, removedAtH = 40.0)), 0.0)
+        assertEquals(100.0, wear(newPatch(10.0, 84.0, removedAtH = 110.0)), 0.0)
+        assertEquals(84.0, wear(newPatch(10.0, 84.0)), 0.0)
+        assertEquals(Double.POSITIVE_INFINITY, wear(newPatch(10.0)), 0.0)
+    }
+
+    @Test
+    fun `a removal record never touches a new patch, and still ends the legacy ones`() {
+        val legacy = apply(0.0, 84.0)
+        val new = newPatch(0.0, 84.0)
+        val unplanned = newPatch(0.0)
+        val removal = remove(40.0)
+        assertEquals(40.0, wear(legacy, new, unplanned, removal), 0.0)
+        assertEquals(84.0, wear(new, legacy, removal), 0.0)
+        assertEquals(Double.POSITIVE_INFINITY, wear(unplanned, legacy, removal, remove(50.0, isPlanned = true)), 0.0)
     }
 }

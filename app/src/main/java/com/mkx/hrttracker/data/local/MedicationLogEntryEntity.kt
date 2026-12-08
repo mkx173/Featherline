@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -37,6 +38,9 @@ data class MedicationLogEntryEntity(
     val patchWearHours: Double? = null,
     val importSourceApp: String? = null,
     val importExternalId: String? = null,
+    val patchRemovedAtEpochMillis: Long? = null,
+    @ColumnInfo(defaultValue = "0")
+    val patchLegacy: Boolean = false,
 )
 
 data class ScheduledEntryEntity(

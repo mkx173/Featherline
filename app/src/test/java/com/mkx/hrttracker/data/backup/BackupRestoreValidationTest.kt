@@ -1239,6 +1239,111 @@ class BackupRestoreValidationTest {
         assertEquals(Math.round(1.8e9 * 3_600_000.0), result.bloodTestPanels.single().collectedAtInstantEpochMillis)
     }
 
+    // Patch v2's fields arrived inside v8: a file without them restores as it behaved then.
+    @Test
+    fun toValidatedSnapshot_restoresPatchesAndPatchPlansWithoutTheFlagAsLegacy() {
+        val patchUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a0")
+        val pillUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a1")
+        val pillPlanUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a2")
+        val patchOff = patchOffSnapshot(
+            groupUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a3"),
+            itemUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a4"),
+            logUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a5"),
+        )
+        val json = BackupSnapshotJsonCodec.encode(
+            patchOff.copy(
+                medicines = listOf(patchMedicineSnapshot(patchUuid), catalogMedicineSnapshot(pillUuid)),
+                medicationGroups = patchOff.medicationGroups + baselineMedicationGroupSnapshot(
+                    groupUuid = pillPlanUuid,
+                    item = pillWholeUnitGroupItemSnapshot(UUID.fromString("00000000-0000-0000-0000-0000000005a6"), pillUuid),
+                ),
+                medicationLogs = patchOff.medicationLogs + patchOnLogSnapshot(
+                    UUID.fromString("00000000-0000-0000-0000-0000000005a7"),
+                    patchUuid,
+                ),
+            ),
+        ).replace(Regex(",?\"patch(Legacy|RemovedAtEpochMillis)\":null"), "")
+        assertTrue("patchLegacy" !in json && "patchRemovedAtEpochMillis" !in json)
+
+        val validated = checkNotNull(BackupSnapshotJsonCodec.decode(json))
+            .toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
+
+        assertEquals(
+            mapOf("PATCH_OFF" to false, "PATCH_ON" to true),
+            validated.medicationLogs.associate { it.applicationType to it.patchLegacy },
+        )
+        assertTrue(validated.medicationLogs.all { it.patchRemovedAtEpochMillis == null })
+        assertEquals(
+            mapOf("Patch removals" to true, "Group" to false),
+            validated.medicationGroups.associate { it.name to it.patchLegacy },
+        )
+    }
+
+    @Test
+    fun toValidatedSnapshot_keepsAPatchsOwnRemovalTimeAndFlagThroughJson() {
+        val patchUuid = UUID.fromString("00000000-0000-0000-0000-0000000005b0")
+        val snapshot = validationSnapshot(
+            medicines = listOf(patchMedicineSnapshot(patchUuid)),
+            medicationGroups = listOf(
+                baselineMedicationGroupSnapshot(
+                    groupUuid = UUID.fromString("00000000-0000-0000-0000-0000000005b1"),
+                    item = capsuleWholeUnitGroupItemSnapshot(
+                        UUID.fromString("00000000-0000-0000-0000-0000000005b2"),
+                        patchUuid,
+                        "PATCH_ON",
+                    ),
+                ).copy(patchLegacy = false),
+            ),
+            medicationLogs = listOf(
+                patchOnLogSnapshot(UUID.fromString("00000000-0000-0000-0000-0000000005b3"), patchUuid)
+                    .copy(patchRemovedAtEpochMillis = 200L, patchLegacy = false),
+            ),
+        )
+
+        val validated = checkNotNull(BackupSnapshotJsonCodec.decode(BackupSnapshotJsonCodec.encode(snapshot)))
+            .toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
+
+        val log = validated.medicationLogs.single()
+        assertEquals(200L, log.patchRemovedAtEpochMillis)
+        assertEquals(false, log.patchLegacy)
+        assertEquals(false, validated.medicationGroups.single().patchLegacy)
+    }
+
+    @Test
+    fun toValidatedSnapshot_rejectsARemovalTimeOrLegacyFlagThatIsNotAPatchs() {
+        val patchUuid = UUID.fromString("00000000-0000-0000-0000-0000000005c0")
+        val pillUuid = UUID.fromString("00000000-0000-0000-0000-0000000005c1")
+        fun snapshot(log: BackupMedicationLogSnapshot) = validationSnapshot(
+            medicines = listOf(patchMedicineSnapshot(patchUuid), catalogMedicineSnapshot(pillUuid)),
+            medicationLogs = listOf(log),
+        )
+        val patch = patchOnLogSnapshot(UUID.fromString("00000000-0000-0000-0000-0000000005c2"), patchUuid)
+        val pill = pillWholeUnitLogSnapshot(UUID.fromString("00000000-0000-0000-0000-0000000005c3"), pillUuid)
+            .copy(category = "ESTRADIOL", doseInstructionKind = "TABLET_FRACTION", tabletFractionNumerator = 1, tabletFractionDenominator = 1)
+
+        assertRejects(snapshot(patch.copy(patchRemovedAtEpochMillis = 199L)), "invalid patch removal time")
+        assertRejects(snapshot(pill.copy(patchRemovedAtEpochMillis = 300L)), "invalid patch removal time")
+        assertRejects(snapshot(pill.copy(patchLegacy = true)), "legacy patch but not a patch")
+    }
+
+    private fun patchMedicineSnapshot(uuid: UUID): BackupMedicineSnapshot {
+        val preparation = MedicinePreparation.Patch(
+            MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0),
+        )
+        return catalogMedicineSnapshot(uuid).copy(
+            medicationKey = MedicationKey.ESTRADIOL_PATCH.name,
+            preparationType = "PATCH",
+            strengthMgPerTablet = null,
+            patchReleaseRateMcgPerDay = 100.0,
+            identityKey = MedicineIdentityKey.catalog(MedicationKey.ESTRADIOL_PATCH, preparation),
+        )
+    }
+
+    // Applied at 200.
+    private fun patchOnLogSnapshot(logUuid: UUID, medicineUuid: UUID): BackupMedicationLogSnapshot {
+        return capsuleWholeUnitLogSnapshot(logUuid, medicineUuid, "PATCH_ON").copy(category = "ESTRADIOL")
+    }
+
     private fun baselineSettings(): BackupSettingsSnapshot = BackupSettingsSnapshot(
         darkModeOption = "FOLLOW_SYSTEM",
         adaptiveColorEnabled = true,

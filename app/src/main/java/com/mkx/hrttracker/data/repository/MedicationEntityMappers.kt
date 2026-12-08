@@ -72,6 +72,7 @@ internal fun MedicationGroupWithItemsEntity.toMedicationGroupModel(
         includePastScheduledSlots = group.includePastScheduledSlots,
         replacedByGroupUuid = group.replacedByGroupUuid?.let(UUID::fromString),
         recreatedFromGroupUuid = group.recreatedFromGroupUuid?.let(UUID::fromString),
+        patchLegacy = group.patchLegacy,
     )
 }
 
@@ -124,6 +125,8 @@ internal fun MedicationLogEntryEntity.toMedicationLogEntryModel(
         patchWearHours = patchWearHours,
         importSourceApp = importSourceApp,
         importExternalId = importExternalId,
+        patchRemovedAt = patchRemovedAtEpochMillis?.let(Instant::ofEpochMilli),
+        patchLegacy = patchLegacy,
     )
 }
 

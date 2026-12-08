@@ -11,6 +11,7 @@ import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.toEntity
 import com.mkx.hrttracker.data.repository.toStorageFields
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
+import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGelApplicationArea
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit
@@ -616,6 +617,9 @@ class ExternalImportService @Inject constructor(
             patchWearHours = patchWearHours,
             importSourceApp = sourceApp,
             importExternalId = provenance.externalId,
+            // An imported patch keeps the rule from before patch v2, a removal row ending it,
+            // until the importer writes removal times (patch v2, phase 6).
+            patchLegacy = applicationType == MedicationApplicationType.PATCH_ON,
         )
     }
 

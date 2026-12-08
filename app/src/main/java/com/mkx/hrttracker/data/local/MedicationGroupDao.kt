@@ -28,6 +28,9 @@ interface MedicationGroupDao {
     )
     suspend fun getGroup(uuid: String): MedicationGroupWithItemsEntity?
 
+    @Query("SELECT patchLegacy FROM medication_groups WHERE uuid = :uuid")
+    suspend fun getPatchLegacy(uuid: String): Boolean?
+
     @Transaction
     @Query(
         """

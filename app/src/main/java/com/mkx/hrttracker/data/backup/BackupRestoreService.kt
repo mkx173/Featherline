@@ -31,6 +31,7 @@ import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.DoseInstructionKind
 import com.mkx.hrttracker.model.medication.IMPORTED_INJECTION_ESTER_KEYS
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
+import com.mkx.hrttracker.model.medication.isValidPatchRemoval
 import com.mkx.hrttracker.model.medication.isValidPatchWearHours
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGelApplicationArea
@@ -785,6 +786,10 @@ internal fun BackupSnapshot.toValidatedSnapshot(
             replacedByGroupUuid = replacedByGroupUuid,
             recreatedFromGroupUuid = recreatedFromGroupUuid,
             dayEndsAtFourAm = group.dayEndsAtFourAm,
+            // Absent: a plan from before patch v2, legacy if it holds a patch step.
+            patchLegacy = group.patchLegacy ?: group.medications.any { medication ->
+                MedicationApplicationType.fromStorageValue(medication.applicationType) in PATCH_APPLICATION_TYPES
+            },
         )
         groupScheduleTimeEntities += group.schedule.times.mapIndexed { index, time ->
             val scheduleTimeUuid = time.uuid
@@ -981,6 +986,7 @@ internal fun BackupSnapshot.toValidatedSnapshot(
             }
         }
         log.equivalentE2Mg?.requirePositiveFinite("medication log estradiol-equivalent dose")
+        val isPatchOn = validatedMedication.applicationType == MedicationApplicationType.PATCH_ON
         logEntities += MedicationLogEntryEntity(
             uuid = logUuid,
             category = validatedMedication.category.name,
@@ -1006,6 +1012,19 @@ internal fun BackupSnapshot.toValidatedSnapshot(
             gelApplicationArea = validatedMedication.gelApplicationArea.name,
             importSourceApp = logImportKey?.first,
             importExternalId = logImportKey?.second,
+            patchRemovedAtEpochMillis = log.patchRemovedAtEpochMillis?.also { removedAt ->
+                require(
+                    isValidPatchRemoval(
+                        validatedMedication.applicationType,
+                        Instant.ofEpochMilli(log.appliedAtEpochMillis),
+                        Instant.ofEpochMilli(removedAt),
+                    )
+                ) { "Medication log ${log.uuid} has an invalid patch removal time." }
+            },
+            // Absent: a record from before patch v2, legacy if it is a patch.
+            patchLegacy = (log.patchLegacy ?: isPatchOn).also { legacy ->
+                require(!legacy || isPatchOn) { "Medication log ${log.uuid} is a legacy patch but not a patch." }
+            },
         )
     }
 
@@ -2275,6 +2294,8 @@ private val IMPORTED_ANTIANDROGEN_PILL_KEYS = setOf(
     MedicationKey.SPIRONOLACTONE,
     MedicationKey.BICALUTAMIDE,
 )
+
+private val PATCH_APPLICATION_TYPES = setOf(MedicationApplicationType.PATCH_ON, MedicationApplicationType.PATCH_OFF)
 
 private fun Double?.requireValidPatchWear(applicationType: MedicationApplicationType, owner: String): Double? {
     require(isValidPatchWearHours(applicationType, this)) { "$owner has an invalid patch wear time." }

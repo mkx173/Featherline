@@ -393,6 +393,7 @@ class MedicationLogRepository @Inject internal constructor(
                         appliedAtTimeZoneId = appliedAtTimeZoneId,
                         doseAmountDelta = doseAmountDelta,
                         patchWearHours = patchWearHours,
+                        patchLegacy = database.isLegacyPatch(applicationType, sourceGroupUuid),
                     )
                 )
             }
@@ -527,6 +528,7 @@ class MedicationLogRepository @Inject internal constructor(
                         count = entry.count.coerceAtLeast(1),
                         appliedAtTimeZoneId = entry.appliedAtTimeZoneId,
                         patchWearHours = entry.patchWearHours,
+                        patchLegacy = database.isLegacyPatch(entry.applicationType, entry.sourceGroupUuid),
                     )
                 }
                 database.medicationLogDao().insertEntries(entities)
@@ -614,6 +616,13 @@ class MedicationLogRepository @Inject internal constructor(
         ).associateTo(mutableMapOf()) { missing -> missing.signature() to missing.count }
     }
 
+    /** A patch logged from a plan made before patch v2 is legacy, as the plan is; any other is not. */
+    private suspend fun HrtTrackerDatabase.isLegacyPatch(
+        applicationType: MedicationApplicationType,
+        sourceGroupUuid: UUID?,
+    ): Boolean = applicationType == MedicationApplicationType.PATCH_ON && sourceGroupUuid != null &&
+        medicationGroupDao().getPatchLegacy(sourceGroupUuid.toString()) == true
+
     private fun buildEntryEntity(
         uuid: UUID,
         medicine: Medicine?,
@@ -627,6 +636,7 @@ class MedicationLogRepository @Inject internal constructor(
         appliedAtTimeZoneId: String,
         doseAmountDelta: Double? = null,
         patchWearHours: Double? = null,
+        patchLegacy: Boolean,
     ): MedicationLogEntryEntity {
         validateMedicationCompatibility(
             fieldPrefix = "medication log",
@@ -663,6 +673,7 @@ class MedicationLogRepository @Inject internal constructor(
             gelApplicationArea = MedicationGelApplicationArea.DEFAULT.name,
             doseAmountDelta = doseAmountDelta,
             patchWearHours = patchWearHours,
+            patchLegacy = patchLegacy,
         )
     }
 }

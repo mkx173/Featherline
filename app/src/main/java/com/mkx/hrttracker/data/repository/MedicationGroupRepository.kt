@@ -340,6 +340,8 @@ class MedicationGroupRepository @Inject constructor(
         notificationsEnabled: Boolean = false,
         includePastScheduledSlots: Boolean = true,
         now: Instant = Instant.now(),
+        // A new plan's: true only for a copy of a legacy plan. A saved plan keeps its own.
+        patchLegacy: Boolean = false,
     ): UUID {
         val nowEpochMillis = now.toEpochMilli()
         val nowLocal = now.toLocalDateTime()
@@ -439,6 +441,7 @@ class MedicationGroupRepository @Inject constructor(
                         // Only carried: nothing reads it any more.
                         recreatedFromGroupUuid = existingGroupRow?.recreatedFromGroupUuid,
                         dayEndsAtFourAm = resolvedDayEndsAtFourAm,
+                        patchLegacy = existingGroupRow?.patchLegacy ?: patchLegacy,
                     ),
                     items = medications.mapIndexed { index, medication ->
                         val preparationType = medication.medicineUuid

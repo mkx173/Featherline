@@ -23,6 +23,11 @@ data class MedicationLogEntry(
     val patchWearHours: Double? = null,
     val importSourceApp: String? = null,
     val importExternalId: String? = null,
+    // PATCH_ON only: when the patch was taken off by hand; it ends the patch (see patchLegacy).
+    val patchRemovedAt: Instant? = null,
+    // PATCH_ON only: a patch from before patch v2, or logged from a plan made before it. It ends
+    // at its wear time or the next PATCH_OFF, as before; any other patch ignores PATCH_OFF.
+    val patchLegacy: Boolean = false,
 ) {
     init {
         require(count > 0) { "Medication log count must be at least 1." }
@@ -36,6 +41,12 @@ data class MedicationLogEntry(
             "doseInstruction=${doseInstruction.kind} is not compatible with preparation=${medicine?.preparation?.type}"
         }
         requireValidPatchWearHours(applicationType, patchWearHours)
+        require(isValidPatchRemoval(applicationType, appliedAt, patchRemovedAt)) {
+            "patchRemovedAt=$patchRemovedAt is not valid for applicationType=$applicationType at $appliedAt"
+        }
+        require(!patchLegacy || applicationType == MedicationApplicationType.PATCH_ON) {
+            "Only a PATCH_ON log may be a legacy patch."
+        }
     }
 
     val medicineUuid: UUID?
@@ -52,3 +63,11 @@ internal fun requireValidPatchWearHours(applicationType: MedicationApplicationTy
         "patchWearHours=$patchWearHours is not valid for applicationType=$applicationType"
     }
 }
+
+/** A patch's own removal time: on a PATCH_ON only, no earlier than it went on. */
+fun isValidPatchRemoval(
+    applicationType: MedicationApplicationType,
+    appliedAt: Instant,
+    patchRemovedAt: Instant?,
+): Boolean = patchRemovedAt == null ||
+    (applicationType == MedicationApplicationType.PATCH_ON && !patchRemovedAt.isBefore(appliedAt))

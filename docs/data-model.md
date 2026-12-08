@@ -11,9 +11,9 @@ format used for manual backups, and the plain JSON export, see
 ## Database setup
 
 - [`HrtTrackerDatabase`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt)
-  is the Room database at schema version 13. It declares 13 entities
+  is the Room database at schema version 15. It declares 13 entities
   and exposes 8 DAOs. `exportSchema` is on; compiler-produced schema
-  JSON for each schema version (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time) is committed under `app/schemas` and
+  JSON for each schema version (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's removal time and legacy flag) is committed under `app/schemas` and
   is also packaged as an instrumentation-test asset for Room migration
   validation.
 - [`DatabaseHolder`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabaseHolder.kt)
@@ -179,7 +179,11 @@ a reminder schedule. Stores `name`,
 `colorKey`, `notificationsEnabled`, schedule type / interval / weekly
 anchor, `includePastScheduledSlots`, and `dayEndsAtFourAm` (the plan's
 own day ending: false ends its day at midnight, true at 04:00 for night
-owl; it can't change once the plan has records or is archived). Soft-deleted via
+owl; it can't change once the plan has records or is archived), and
+`patchLegacy` (a plan from before patch v2 that holds a patch step, put on
+or remove; a PATCH_ON logged from it is a legacy patch, see
+`MedicationLogEntryEntity`). A new plan has it false; a saved plan keeps
+its own, and a copy of a legacy plan is legacy too. Soft-deleted via
 `archivedAtEpochMillis` and `archivedAtLocalIso` (both null while
 active); the archived-at timestamp also acts as the plan's
 slot-generation end cutoff, and is user-selectable — it may be
@@ -265,7 +269,17 @@ at insert, and null means the dose was taken as planned. The nullable
 removal the patch counts as removed that long after it went on, and a
 removal still ends it (see `resolvePatchWearH` in `PkSimulation.kt`). A record
 logged for a plan slot copies the plan item's own `patchWearHours`; null keeps
-the patch on until a removal. Wall-clock timing is
+the patch on until a removal.
+Two PATCH_ON-only columns (patch v2) decide how a patch ends. The nullable
+`patchRemovedAtEpochMillis` is when the patch was taken off by hand, never
+before `appliedAtEpochMillis`. `patchLegacy` marks a legacy patch: every patch
+recorded before v15, one logged from a plan with `patchLegacy`, and (until the
+importer writes removal times) an imported one. A legacy patch ends at its wear
+time or the first "Remove patch" (PATCH_OFF) record of the compound after it,
+whichever comes first, as before. Any other patch ends at its removal time,
+else its wear time, else never; PATCH_OFF records never touch it. A manual
+patch is not legacy, and editing a record keeps its flag. A plan's scheduled
+(not yet logged) patch takes its plan's flag in the estimate. Wall-clock timing is
 `appliedAtEpochMillis` plus `appliedAtTimeZoneId` so backups
 round-trip the originating zone.
 The slot-fulfillment link is `sourceGroupUuid` / `scheduleTimeUuid` /
@@ -607,6 +621,13 @@ file through Room to exercise the runtime identity hash.
 `MIGRATION_12_13` adds the nullable `patchWearHours REAL` to
 `medication_group_items` and `medication_log_entries`; existing patches have
 none and stay on until a removal, as before (`Migration12To13Test`).
+`MIGRATION_13_14` puts a named medication's name in its `identityKey`
+(`Migration13To14Test`).
+`MIGRATION_14_15` adds the nullable `patchRemovedAtEpochMillis INTEGER` and
+`patchLegacy INTEGER NOT NULL DEFAULT 0` to `medication_log_entries`, and
+`patchLegacy INTEGER NOT NULL DEFAULT 0` to `medication_groups`, then sets
+`patchLegacy = 1` on every PATCH_ON record and on every plan with a PATCH_ON
+or PATCH_OFF item, so they keep today's rule (`Migration14To15Test`).
 These migrations are additive and do not rewrite existing tables.
 The reset
 deliberately did not register a `MIGRATION_29_*` shim, and no

@@ -98,7 +98,8 @@ interface HomeDao {
             tabletFractionNumerator, tabletFractionDenominator, doseVolumeMl,
             doseWeightGrams, equivalentE2Mg, sourceGroupUuid, scheduleTimeUuid,
             appliedAtEpochMillis, appliedAtTimeZoneId, scheduledForIso, count,
-            gelApplicationArea, doseAmountDelta, patchWearHours
+            gelApplicationArea, doseAmountDelta, patchWearHours,
+            patchRemovedAtEpochMillis, patchLegacy
         FROM (
             SELECT *, ROW_NUMBER() OVER (
                 PARTITION BY applicationType, medicineUuid, sourceGroupUuid,
@@ -125,7 +126,8 @@ interface HomeDao {
             tabletFractionNumerator, tabletFractionDenominator, doseVolumeMl,
             doseWeightGrams, equivalentE2Mg, sourceGroupUuid, scheduleTimeUuid,
             appliedAtEpochMillis, appliedAtTimeZoneId, scheduledForIso, count,
-            gelApplicationArea, doseAmountDelta, patchWearHours
+            gelApplicationArea, doseAmountDelta, patchWearHours,
+            patchRemovedAtEpochMillis, patchLegacy
         FROM (
             SELECT *, ROW_NUMBER() OVER (
                 PARTITION BY applicationType, medicineUuid, sourceGroupUuid,

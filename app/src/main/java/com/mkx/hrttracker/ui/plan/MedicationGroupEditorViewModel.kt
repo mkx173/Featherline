@@ -1120,6 +1120,11 @@ class MedicationGroupEditorViewModel @Inject constructor(
                     notificationsEnabled = currentState.notificationsEnabled,
                     includePastScheduledSlots = currentState.includePastScheduledSlots,
                     now = saveNow,
+                    // A copy of a legacy plan is legacy too.
+                    patchLegacy = currentState.duplicateSourceGroupId
+                        ?.let(UUID::fromString)
+                        ?.let { sourceUuid -> loadPersistedGroupSnapshot(sourceUuid) }
+                        ?.patchLegacy == true,
                 )
             }
             val saveResult = savedGroupUuidResult.fold(
