@@ -172,6 +172,9 @@ fun MedicationLogEntryEditorSheet(
         stringResource(offset.labelRes, offset.value)
     }
 
+    var isActualAmountRulerScrolling by remember { mutableStateOf(false) }
+    var isPatchWearScrolling by remember { mutableStateOf(false) }
+
     HrtSheetScaffold(
         modifier = modifier,
         title = title,
@@ -184,7 +187,11 @@ fun MedicationLogEntryEditorSheet(
         destructiveButtonText = destructiveButtonText,
         onDestructiveAction = onDestructiveAction,
         disclaimerKinds = emptyList(),
-        onConfirm = onConfirm,
+        onConfirm = {
+            if (!isActualAmountRulerScrolling && !isPatchWearScrolling) {
+                onConfirm()
+            }
+        },
     ) {
         // Back while it saves does nothing. In here, on the sheet window's dispatcher, it gets to
         // Back ahead of the sheet's own handler, which would shrink the sheet with the swipe and,
@@ -229,7 +236,10 @@ fun MedicationLogEntryEditorSheet(
             isSaving = isSaving,
             onDoseAmountDeltaChange = onDoseAmountDeltaChange,
             onLiveActualAmountChange = onLiveActualAmountChange,
-            onScrollingChange = onScrollingChange,
+            onScrollingChange = { scrolling ->
+                isActualAmountRulerScrolling = scrolling
+                onScrollingChange(scrolling || isPatchWearScrolling)
+            },
         )
 
         ActualAmountReadOnlyCard(
@@ -253,6 +263,10 @@ fun MedicationLogEntryEditorSheet(
                 draft = patchWear,
                 isSaving = isSaving,
                 onDraftChange = onPatchWearChange,
+                onScrollingChange = { scrolling ->
+                    isPatchWearScrolling = scrolling
+                    onScrollingChange(isActualAmountRulerScrolling || scrolling)
+                },
             )
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
         }

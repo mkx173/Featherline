@@ -1831,6 +1831,7 @@ private fun MedicationGroupEditorScreenContent(
         )
         val showsPatchWear = !areFieldsRenderedLocked &&
                 medication.resolvedApplicationType() == MedicationApplicationType.PATCH_ON
+        var isPatchWearScrolling by remember(medication.localId) { mutableStateOf(false) }
         MedicationGroupSlotEditorSheet(
             modifier = Modifier,
             title = stringResource(
@@ -1869,6 +1870,7 @@ private fun MedicationGroupEditorScreenContent(
                         draft = medication.patchWear,
                         isSaving = false,
                         onDraftChange = onEditingMedicationPatchWearChange,
+                        onScrollingChange = { isPatchWearScrolling = it },
                     )
                 }
             },
@@ -1888,7 +1890,7 @@ private fun MedicationGroupEditorScreenContent(
             } else {
                 null
             },
-            onConfirm = onSaveMedicationClick
+            onConfirm = { if (!isPatchWearScrolling) onSaveMedicationClick() }
         )
     }
 }

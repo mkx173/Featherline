@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
@@ -35,8 +38,7 @@ import com.mkx.hrttracker.ui.components.LabeledScrollField
 import com.mkx.hrttracker.ui.components.SplitSwitchListItem
 import com.mkx.hrttracker.ui.components.keepsWheelTouches
 import com.mkx.hrttracker.ui.components.rememberScrollFieldState
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 /**
  * A patch's wear time: a split row, Remove automatically. The switch turns removal at the wear
@@ -49,8 +51,12 @@ internal fun PatchWearCard(
     isSaving: Boolean,
     onDraftChange: (PatchWearDraft) -> Unit,
     modifier: Modifier = Modifier,
+    onScrollingChange: (Boolean) -> Unit = {},
 ) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
+    var wheelsScrolling by remember { mutableStateOf(false) }
+    // A close request takes effect after the wheels commit their last turn.
+    val wheelsVisible = draft.isOn && (isOpen || wheelsScrolling)
     Column(modifier = modifier) {
         MedicationEditorSectionLabel(stringResource(R.string.patch_wear_time))
         SplitSwitchListItem(
@@ -79,7 +85,7 @@ internal fun PatchWearCard(
             onClick = { if (!isSaving) isOpen = !isOpen },
             belowContent = {
                 AnimatedVisibility(
-                    visible = isOpen && draft.isOn,
+                    visible = wheelsVisible,
                     enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                     exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
                 ) {
@@ -87,6 +93,10 @@ internal fun PatchWearCard(
                         draft = draft,
                         isSaving = isSaving,
                         onDraftChange = onDraftChange,
+                        onScrollingChange = { scrolling ->
+                            wheelsScrolling = scrolling
+                            onScrollingChange(scrolling)
+                        },
                         modifier = Modifier.padding(bottom = 16.dp),
                     )
                 }
@@ -118,6 +128,7 @@ internal fun PatchWearWheels(
     isSaving: Boolean,
     onDraftChange: (PatchWearDraft) -> Unit,
     modifier: Modifier = Modifier,
+    onScrollingChange: (Boolean) -> Unit = {},
 ) {
     val maxDays = PATCH_WEAR_MAX_HOURS / 24
     val (seedDays, seedHours) = patchWearPickerDaysAndHours(draft.pickedHours)
@@ -133,9 +144,9 @@ internal fun PatchWearWheels(
 
     // Until the wheels change the draft, they follow it; after that they're the user's. Off,
     // there is nothing to show.
-    var hasChanged by rememberSaveable { mutableStateOf(false) }
+    var lastRequestedHours by rememberSaveable { mutableIntStateOf(-1) }
     LaunchedEffect(draft.pickedHours) {
-        if (hasChanged || !draft.isOn) return@LaunchedEffect
+        if (lastRequestedHours > 0 || !draft.isOn) return@LaunchedEffect
         if (daysState.isScrollInProgress || hoursState.isScrollInProgress) return@LaunchedEffect
         val (days, hours) = patchWearPickerDaysAndHours(draft.pickedHours)
         daysState.scrollToOption(days)
@@ -144,32 +155,42 @@ internal fun PatchWearWheels(
     val currentDraft by rememberUpdatedState(draft)
     val currentIsSaving by rememberUpdatedState(isSaving)
     val currentOnDraftChange by rememberUpdatedState(onDraftChange)
+    val currentOnScrollingChange by rememberUpdatedState(onScrollingChange)
     LaunchedEffect(daysState, hoursState) {
         snapshotFlow {
-            if (daysState.isScrollInProgress || hoursState.isScrollInProgress) {
-                null
-            } else {
-                val days = daysState.selectedOption
-                days to if (days == maxDays) 0 else hoursState.selectedOption
+            if (!currentDraft.isOn) return@snapshotFlow null
+            val isScrolling = daysState.isScrollInProgress || hoursState.isScrollInProgress
+            val days = daysState.selectedOption
+            val hours = if (days == maxDays) 0 else hoursState.selectedOption
+            Triple(isScrolling, days, hours)
+        }.collect { selection ->
+            // The switch takes precedence over a wheel that is still turning.
+            if (selection == null) {
+                currentOnScrollingChange(false)
+                return@collect
             }
+            val (isScrolling, days, hours) = selection
+            if (isScrolling) {
+                currentOnScrollingChange(true)
+                return@collect
+            }
+            if (days == 0 && hours == 0) {
+                currentOnScrollingChange(true)
+                // Wait for the correction in a child so a new turn can cancel just the animation.
+                launch { hoursState.animateScrollToOption(1) }.join()
+                return@collect
+            }
+            val total = days * 24 + hours
+            val baselineHours = if (lastRequestedHours > 0) lastRequestedHours else shownHours(currentDraft)
+            if (total != baselineHours && !currentIsSaving) {
+                lastRequestedHours = total
+                currentOnDraftChange(currentDraft.picked(total.toDouble()))
+            }
+            currentOnScrollingChange(false)
         }
-            .filterNotNull()
-            .distinctUntilChanged()
-            .collect { (days, hours) ->
-                // Switched off while a wheel was still turning: the switch has the last word.
-                if (!currentDraft.isOn) return@collect
-                // 0 is no wear time, the switch's Off: the hours turn back to 1, and that's taken.
-                if (days == 0 && hours == 0) {
-                    hoursState.animateScrollToOption(1)
-                    return@collect
-                }
-                val total = days * 24 + hours
-                // Saving blocks the change, as it does the switch; the wheels show the turn.
-                if (total != shownHours(currentDraft) && !currentIsSaving) {
-                    hasChanged = true
-                    currentOnDraftChange(currentDraft.picked(total.toDouble()))
-                }
-            }
+    }
+    DisposableEffect(Unit) {
+        onDispose { currentOnScrollingChange(false) }
     }
 
     Row(
