@@ -563,7 +563,9 @@ class ExternalImportParserTest {
               "events": [
                 { "id": "eu", "timeH": 1, "route": "oral", "ester": "EU", "doseMG": 2 },
                 { "id": "epp", "timeH": 2, "route": "oral", "ester": "EPP", "doseMG": 2 },
-                { "id": "t", "timeH": 3, "route": "oral", "ester": "T", "doseMG": 20 }
+                { "id": "t", "timeH": 3, "route": "oral", "ester": "T", "doseMG": 20 },
+                { "id": "te", "timeH": 4, "route": "injection", "ester": "TE", "doseMG": 100 },
+                { "id": "mpa", "timeH": 5, "route": "oral", "ester": "MPA", "doseMG": 5 }
               ]
             }
             """.trimIndent()
@@ -575,8 +577,20 @@ class ExternalImportParserTest {
                 ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
                 ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
                 ExternalImportWarningReason.UNSUPPORTED_CATEGORY,
+                ExternalImportWarningReason.UNSUPPORTED_CATEGORY,
+                ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
             ),
             result.warningReasons(),
+        )
+        assertEquals(
+            listOf(
+                ExternalImportWarningMessageKey.ESTROGEN_UNSUPPORTED_ROUTE_COMPOUND,
+                ExternalImportWarningMessageKey.ESTROGEN_UNSUPPORTED_COMPOUND,
+                ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
+                ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
+                ExternalImportWarningMessageKey.UNSUPPORTED_MEDICATION,
+            ),
+            result.warnings.map { warning -> warning.messageKey },
         )
     }
 
@@ -1018,7 +1032,9 @@ class ExternalImportParserTest {
             {
               "doseTemplates": [],
               "events": [
-                { "id": "oyama-cpa", "timeH": 1, "route": "oral", "ester": "CPA", "doseMG": 10 }
+                { "id": "oyama-cpa", "timeH": 1, "route": "oral", "ester": "CPA", "doseMG": 10 },
+                { "id": "oyama-bica", "timeH": 2, "route": "oral", "ester": "BICA", "doseMG": 50 },
+                { "id": "oyama-spiro", "timeH": 3, "route": "oral", "ester": "SPIRO", "doseMG": 100 }
               ]
             }
             """.trimIndent()
@@ -1035,12 +1051,20 @@ class ExternalImportParserTest {
         assertTrue(transmtf.medicationDoses.all { dose -> dose.category == MedicationCategory.ANTIANDROGEN })
         assertEquals(listOf(ExternalImportWarningReason.UNSUPPORTED_COMPOUND), transmtf.warningReasons())
 
-        assertEquals(listOf("oyama-cpa"), oyama.medicationDoses.map { dose -> dose.provenance.externalId })
         assertEquals(
-            MedicineSelection.Catalog(MedicationKey.CYPROTERONE_ACETATE),
-            oyama.medicationDoses.single().medicineIdentity!!.selection,
+            listOf("oyama-cpa", "oyama-bica", "oyama-spiro"),
+            oyama.medicationDoses.map { dose -> dose.provenance.externalId },
         )
-        assertEquals(MedicationCategory.ANTIANDROGEN, oyama.medicationDoses.single().category)
+        assertEquals(
+            listOf(
+                MedicineSelection.Catalog(MedicationKey.CYPROTERONE_ACETATE),
+                MedicineSelection.Catalog(MedicationKey.BICALUTAMIDE),
+                MedicineSelection.Catalog(MedicationKey.SPIRONOLACTONE),
+            ),
+            oyama.medicationDoses.map { dose -> dose.medicineIdentity!!.selection },
+        )
+        assertTrue(oyama.medicationDoses.all { dose -> dose.category == MedicationCategory.ANTIANDROGEN })
+        assertEquals(emptyList<ExternalImportWarning>(), oyama.warnings)
     }
 
     @Test
@@ -1191,6 +1215,7 @@ class ExternalImportParserTest {
             {
               "format": "oyama-hrt-complete-backup",
               "formatVersion": 1,
+              "createdAt": "2026-12-07T10:00:00.000Z",
               "mode": "transfem",
               "modes": {
                 "transfem": {
@@ -1211,7 +1236,55 @@ class ExternalImportParserTest {
 
         assertEquals(ExternalTrackerSourceApp.OYAMA, result.sourceApp)
         assertEquals("1", result.exportVersion)
+        assertEquals("2026-12-07T10:00:00.000Z", result.exportedAt)
         val wearById = result.medicationDoses.associate { it.provenance.externalId to it.patchWearHours }
         assertEquals(mapOf("on" to 84.0, "bad" to null, "off" to null), wearById)
+    }
+
+    @Test
+    fun oyamaCompleteBundleOfAnotherFormatVersionIsRefused() {
+        assertFatal(
+            """{"format": "oyama-hrt-complete-backup", "formatVersion": 2, "mode": "transfem", "modes": {}}""",
+            "formatVersion",
+        )
+    }
+
+    @Test
+    fun oyamaRemovalAfterTheWearTimeExtendsThePatchItEnds() {
+        fun patchOn(id: String, timeH: Int) =
+            """{"id": "$id", "route": "patchApply", "timeH": $timeH, "doseMG": 0, "ester": "E2",
+               "extras": {"releaseRateUGPerDay": 100, "patchWearH": 84}}"""
+        fun patchOff(id: String, timeH: Int) =
+            """{"id": "$id", "route": "patchRemove", "timeH": $timeH, "doseMG": 0, "ester": "E2", "extras": {}}"""
+        val events = listOf(
+            // Taken off 6 h late, inside the 24 h grace: worn 90 h.
+            patchOn("grace", 1_000), patchOff("grace-off", 1_090),
+            // Taken off 116 h late, the newest patch: worn 200 h.
+            patchOn("overwear", 2_000), patchOff("overwear-off", 2_200),
+            // 316 h late, past the 240 h limit: the removal ends nothing there, the plan stands.
+            patchOn("too-late", 3_000), patchOff("too-late-off", 3_400),
+            // Taken off early: the removal shortens it here as it is, the record keeps its plan.
+            patchOn("early", 4_000), patchOff("early-off", 4_050),
+            // A new patch on before the old one comes off: the removal goes to the old one only.
+            patchOn("old", 5_000), patchOn("new", 5_084), patchOff("old-off", 5_090),
+        ).joinToString(",\n")
+        val result = parser.parse(
+            """{"mode": "transfem", "modes": {"transfem": {"events": [$events], "labResults": []}}}""",
+        )
+
+        val wearById = result.medicationDoses
+            .filter { it.applicationType == MedicationApplicationType.PATCH_ON }
+            .associate { it.provenance.externalId to it.patchWearHours }
+        assertEquals(
+            mapOf(
+                "grace" to 90.0,
+                "overwear" to 200.0,
+                "too-late" to 84.0,
+                "early" to 84.0,
+                "old" to 90.0,
+                "new" to 84.0,
+            ),
+            wearById,
+        )
     }
 }

@@ -36,6 +36,10 @@ class ExternalImportParser @Inject constructor() {
         val detectedPick = if (detected == ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE) ExternalTrackerSourceApp.TRANSMTF else detected
         if (source != null && detectedPick != source.app) throw WrongImportSourceException(source)
         val sourceApp = detected ?: throw ExternalImportFatalException("Unknown external import JSON shape.")
+        // hrt.mahiro.uk refuses a complete backup of another version too: its shape may have changed.
+        if (text(root["format"]) == OYAMA_COMPLETE_BACKUP_FORMAT && text(root["formatVersion"]) != "1") {
+            throw ExternalImportFatalException("Unsupported complete backup formatVersion.")
+        }
         val content = contentMapForSource(root, sourceApp)
         val warnings = mutableListOf<ExternalImportWarning>()
         if (sourceApp == ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE) {
@@ -51,14 +55,15 @@ class ExternalImportParser @Inject constructor() {
         val seenLabExternalIds = mutableSetOf<String>()
         val seenLabPanelAnalytes = mutableSetOf<Pair<Long, BloodAnalyteKey>>()
 
-        val medicationDoses = medicationRows(sourceApp, content).mapNotNull { row ->
+        val rows = medicationRows(sourceApp, content)
+        val medicationDoses = rows.mapNotNull { row ->
             parseMedicationDose(
                 sourceApp = sourceApp,
                 row = row,
                 warnings = warnings,
                 seenExternalIds = seenMedicationExternalIds,
             )
-        }
+        }.let { doses -> if (sourceApp == ExternalTrackerSourceApp.OYAMA) doses.withOyamaRemovalWear(rows) else doses }
         val labResults = labRows(sourceApp, content).mapNotNull { row ->
             parseLabResult(
                 sourceApp = sourceApp,
@@ -76,6 +81,7 @@ class ExternalImportParser @Inject constructor() {
                 ?: metadataValue(root, "version") ?: text(content["exportVersion"])
                 ?: text(content["version"]) ?: metadataValue(content, "version"),
             exportedAt = text(root["exportedAt"]) ?: metadataValue(root, "exportedAt")
+                ?: text(root["createdAt"])
                 ?: text(content["exportedAt"]) ?: metadataValue(content, "exportedAt"),
             medicationDoses = medicationDoses,
             labResults = labResults,
@@ -306,7 +312,7 @@ class ExternalImportParser @Inject constructor() {
 
         val compoundText = compoundTextFor(sourceApp, fields)
         if (sourceApp != ExternalTrackerSourceApp.NOMTF) {
-            val antiandrogenKey = supportedNonNoMtfAntiandrogenKey(sourceApp, compoundText)
+            val antiandrogenKey = antiandrogenKey(compoundText)
             if (antiandrogenKey != null) {
                 return parseAntiandrogenDose(
                     sourceApp = sourceApp,
@@ -319,7 +325,7 @@ class ExternalImportParser @Inject constructor() {
                     warnings = warnings,
                 )
             }
-            if (antiandrogenKey(compoundText) != null || compoundText.isFinasterideOrDutasteride()) {
+            if (compoundText.isFinasterideOrDutasteride()) {
                 warnings.addWarning(
                     reason = ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
                     externalId = externalId,
@@ -332,8 +338,19 @@ class ExternalImportParser @Inject constructor() {
         }
         val compound = estrogenCompound(compoundText)
         when (compound) {
+            // Another drug altogether: hrt.mahiro.uk's MPA, LEUP, TRIP, RLX, or a code it adds later.
+            CompoundMapping.UnsupportedOther -> {
+                warnings.addWarning(
+                    reason = ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
+                    externalId = externalId,
+                    rowIndex = row.rowIndex,
+                    messageKey = ExternalImportWarningMessageKey.UNSUPPORTED_MEDICATION,
+                    message = "Skipped medication row with an unsupported medication.",
+                )
+                return null
+            }
+
             CompoundMapping.UnsupportedEstrogen,
-            CompoundMapping.UnsupportedOther,
             null,
             -> {
                 warnings.addWarning(
@@ -369,6 +386,42 @@ class ExternalImportParser @Inject constructor() {
                     warnings = warnings,
                 )
             }
+        }
+    }
+
+    /** A timed patch hrt.mahiro.uk kept on past its wear time, by a later removal, gets that wear. */
+    private fun List<ExternalImportCandidate.MedicationDose>.withOyamaRemovalWear(
+        rows: List<MedicationRow>,
+    ): List<ExternalImportCandidate.MedicationDose> {
+        // Every patch row of the file, skipped ones too: hrt.mahiro.uk pairs them all.
+        val events = rows.mapNotNull { row ->
+            val fields = row.row ?: return@mapNotNull null
+            val route = routeFrom(text(fields["route"]))
+            if (route != ExternalRoute.PATCH_APPLY && route != ExternalRoute.PATCH_REMOVE) return@mapNotNull null
+            val id = text(fields["id"]) ?: text(fields["uuid"]) ?: text(fields["key"]) ?: return@mapNotNull null
+            val timeH = number(fields["timeH"])?.takeIf { it.isFinite() } ?: return@mapNotNull null
+            val extras = fields["extras"].asMap().orEmpty()
+            val ester = text(fields["ester"])
+            OyamaPatchEvent(
+                id = id,
+                timeH = timeH,
+                isRemoval = route == ExternalRoute.PATCH_REMOVE,
+                hormone = when (estrogenCompound(ester)) {
+                    is CompoundMapping.Estrogen -> PatchHormone.E2
+                    CompoundMapping.Testosterone -> PatchHormone.T
+                    else -> null
+                },
+                plannedWearH = extras.numberByKey("patchWearH")?.takeIf { it.isFinite() && it > 0.0 },
+                doseMg = number(fields["doseMG"])?.takeIf { it.isFinite() } ?: 0.0,
+                releaseRate = extras.numberByKey("releaseRateUGPerDay")?.takeIf { it.isFinite() } ?: 0.0,
+                ester = ester.orEmpty(),
+            )
+        }
+        val wornHours = oyamaPatchWornHours(events)
+        return map { dose ->
+            val planned = dose.patchWearHours
+            val worn = wornHours[dose.provenance.externalId]
+            if (planned != null && worn != null && worn > planned) dose.copy(patchWearHours = worn) else dose
         }
     }
 
@@ -1088,6 +1141,12 @@ class ExternalImportParser @Inject constructor() {
 
             "t",
             "testosterone",
+            "tc",
+            "testosteronecypionate",
+            "te",
+            "testosteroneenanthate",
+            "tu",
+            "testosteroneundecanoate",
             -> CompoundMapping.Testosterone
 
             null,
@@ -1114,27 +1173,6 @@ class ExternalImportParser @Inject constructor() {
             -> MedicationKey.BICALUTAMIDE
 
             else -> null
-        }
-    }
-
-    private fun supportedNonNoMtfAntiandrogenKey(
-        sourceApp: ExternalTrackerSourceApp,
-        value: String?,
-    ): MedicationKey? {
-        val key = antiandrogenKey(value) ?: return null
-        return when (sourceApp) {
-            ExternalTrackerSourceApp.OYAMA -> key.takeIf {
-                it == MedicationKey.CYPROTERONE_ACETATE
-            }
-
-            ExternalTrackerSourceApp.TRANSMTF,
-            ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE,
-            -> key.takeIf {
-                it == MedicationKey.CYPROTERONE_ACETATE ||
-                        it == MedicationKey.BICALUTAMIDE
-            }
-
-            ExternalTrackerSourceApp.NOMTF -> null
         }
     }
 
@@ -1370,3 +1408,5 @@ private val IMPORTABLE_TIME_H_MIN =
     LocalDate.of(1, 1, 1).atStartOfDay().toEpochSecond(ZoneOffset.UTC) / 3_600.0
 private val IMPORTABLE_TIME_H_MAX =
     LocalDate.of(9999, 12, 31).atStartOfDay().toEpochSecond(ZoneOffset.UTC) / 3_600.0
+
+private const val OYAMA_COMPLETE_BACKUP_FORMAT = "oyama-hrt-complete-backup"
