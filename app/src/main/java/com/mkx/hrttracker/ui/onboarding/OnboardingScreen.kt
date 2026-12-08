@@ -3,6 +3,7 @@ package com.mkx.hrttracker.ui.onboarding
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Region
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
@@ -74,7 +75,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -838,21 +841,66 @@ private fun StartStep(
     }
 }
 
-private const val FEATHER_VIEWPORT = 512f
+// The 1024 px artwork that the adaptive icon's 72 dp safe zone shows (the hero's circle).
+private const val ICON_VIEWPORT = 1024f
 private const val FEATHER_ICON_SCALE = 1.5f
-private const val FEATHER_PATH_DATA =
-    "M335.48,358.35c3.04,1.42,6.33-2.47,4.23-5.21h0c-.32-.53-.84-.95-1.47-1.23-20.93-9.13-38.58-19.78-55.88-33.19-18.88-14.84-35.57-32.01-49.93-51.13-23.66-30.27-39.41-68.32-40.35-72.67-2.48-4.65,4.4-8.12,6.33-3.11-.41.46,29.44,85.8,107.7,135.33.24-5.14,1.92-15.21,10.28-21.4.84-.59.62-2.01-.38-2.27-1.05-.35-8.71-2.69-13.81-1.33,3.84-11.23-8.8-22.1-5-33.08.46-1.17-1.04-2.25-2.03-1.43-.8.63-6.29,5.11-8.32,9.86-2.06-4.58-4.27-11.47-2.03-15.53.74-1.34-1.15-2.67-2.13-1.5-.07.1-4.65,5.42-6.92,12.38-2.76-12.76-10.56-39.9-29.76-60.81-.66-.77-2.06-.42-2.24.59l-.87,3.88c-2.94-8.11-10.32-25.32-23.43-36.75-.81-.69-2.2-.14-2.2.98l-.14,7.06c-5.84-11.15-21.26-37.49-35.46-34.16-16.24,5.11-8.73,41.54-4.96,55.57-5.95,27.48,11.29,50.74,26.16,65.01l-12.1,1.96c-1.08.11-1.52,1.6-.66,2.27.14.14,15,12.8,17.9,16.86,1.82,2.52,12.73,11.09,25.7,16.68-6.4,2.2-10.21,8.64-10.42,8.99-.35.63-.14,1.4.46,1.78,24.2,14.44,43.96,9.13,51.02,6.33-1.01,4.06-1.96,11.51,2.8,17.45.27.34.7.52,1.12.49,1.53-.04,4.87-8.05,12.97-12.9,13.11,8.99,27.7,17.24,43.85,24.23"
+// Outlines of the two feathers in ic_launcher_foreground, each starting where its quill's
+// round cap ends and running clockwise.
+private const val BLUE_FEATHER_PATH_DATA =
+    "M248.114 780.481C252.962 778.011 259.108 780.418 277.502 777.084A151.302 151.302 0 0 0 347.860 744.041A1.800 1.800 0 0 0 348.502 742.670A258.900 258.900 0 0 1 357.573 675.759C360.498 665.002 365.101 650.817 373.703 634.821A185.755 185.755 0 0 1 486.736 544.053A1.800 1.800 0 0 0 488.045 542.375A160.565 160.565 0 0 0 479.280 485.024C479.013 484.251 478.781 483.603 479.137 482.912A1.800 1.800 0 0 1 480.717 481.936C481.490 481.928 481.974 482.420 482.538 483.014A81.282 81.282 0 0 1 489.349 491.207C491.589 494.294 491.730 494.943 492.349 495.357A1.800 1.800 0 0 0 494.765 494.973C495.246 494.361 495.141 493.678 495.021 492.867A200.705 200.705 0 0 1 528.098 350.125C528.562 349.448 528.959 348.878 529.729 348.763A1.800 1.800 0 0 1 531.751 350.148C531.911 350.861 531.579 351.406 531.052 355.233A87.900 87.900 0 0 0 530.644 375.805C530.725 376.632 530.806 377.339 531.442 377.808A1.800 1.800 0 0 0 533.328 377.961C534.036 377.600 534.222 376.914 534.445 376.115A219.157 219.157 0 0 1 590.518 280.014C604.563 265.953 615.952 258.376 624.502 252.004A233.529 233.529 0 0 0 688.278 179.625C688.631 179.001 688.896 178.525 689.497 178.290A1.800 1.800 0 0 1 691.084 178.428C691.635 178.762 691.817 179.276 692.054 179.953A382.935 382.935 0 0 1 696.884 418.325A1.800 1.800 0 0 0 696.806 418.888A371.651 371.651 0 0 1 348.557 797.496A1.800 1.800 0 0 1 348.443 797.500L256.441 797.500C251.946 797.500 247.614 797.500 244.919 793.790A9.000 9.000 0 0 1 248.114 780.481"
+private const val PINK_FEATHER_PATH_DATA =
+    "M245.988 778.075C252.776 774.617 261.938 778.298 284.043 772.710A134.102 134.102 0 0 0 356.317 725.939C362.630 717.965 369.330 707.639 383.517 691.246A416.692 416.692 0 0 1 571.194 567.197A1.800 1.800 0 0 0 572.350 566.059A356.479 356.479 0 0 1 713.203 382.872C729.724 371.925 741.904 365.836 751.327 360.752A405.018 405.018 0 0 0 841.586 294.467C842.075 293.990 842.436 293.637 843.037 293.561A1.800 1.800 0 0 1 844.476 294.018C844.921 294.425 845.015 294.922 845.137 295.595A286.559 286.559 0 0 1 741.080 571.586C740.428 572.102 739.866 572.542 739.810 573.338A1.800 1.800 0 0 0 740.695 575.017C741.381 575.420 742.063 575.209 742.857 574.959A252.282 252.282 0 0 0 782.262 558.769C782.967 558.407 783.541 558.108 784.248 558.329A1.800 1.800 0 0 1 785.465 559.637C785.633 560.356 785.295 560.910 784.879 561.585A343.494 343.494 0 0 1 639.588 691.816C638.865 692.159 638.269 692.438 638.017 693.145A1.800 1.800 0 0 0 638.349 694.921C638.836 695.488 639.493 695.538 640.292 695.592A141.750 141.750 0 0 0 668.368 694.691C669.181 694.584 669.867 694.486 670.473 694.976A1.800 1.800 0 0 1 671.107 696.730C670.954 697.493 670.365 697.860 669.669 698.292A684.382 684.382 0 0 1 384.364 797.057C366.737 799.020 351.988 799.968 340.408 800.528A857.957 857.957 0 0 1 256.806 800.489C250.116 800.159 245.072 799.833 241.835 795.377A11.700 11.700 0 0 1 245.988 778.075"
+
+private class FeatherOutline(pathData: String) {
+    val path = PathParser().parsePathString(pathData).toPath().asAndroidPath()
+    private val measure = android.graphics.PathMeasure(path, false)
+    val length = measure.length
+    private val position = FloatArray(2)
+
+    fun pointAt(distance: Float): Offset {
+        measure.getPosTan(distance, position, null)
+        return Offset(position[0], position[1])
+    }
+
+    fun segment(from: Float, to: Float): Path =
+        android.graphics.Path().also { measure.getSegment(from, to, it, true) }.asComposePath()
+}
+
+// Two pens leave the quill together at the same speed: pink traces its whole outline, and
+// blue branches off where it comes out from under pink and stops where it goes back under.
+private class FeatherTrace {
+    val blue = FeatherOutline(BLUE_FEATHER_PATH_DATA)
+    val pink = FeatherOutline(PINK_FEATHER_PATH_DATA)
+    val blueFrom: Float
+    val blueLength: Float
+    val branchAt: Float
+
+    init {
+        val samples = 1500
+        val pinkArea = Region().apply {
+            setPath(pink.path, Region(0, 0, ICON_VIEWPORT.toInt(), ICON_VIEWPORT.toInt()))
+        }
+        fun outsidePink(i: Int) = blue.pointAt(blue.length * i / samples)
+            .let { !pinkArea.contains(it.x.toInt(), it.y.toInt()) }
+        var first = 0
+        while (first < samples && !outsidePink(first)) first++
+        var last = first
+        while (last < samples && outsidePink(last + 1)) last++
+        blueFrom = blue.length * first / samples
+        blueLength = blue.length * (last - first) / samples
+        val emerges = blue.pointAt(blueFrom)
+        branchAt = pink.length / samples * (0..samples).minBy {
+            (pink.pointAt(pink.length * it / samples) - emerges).getDistanceSquared()
+        }
+    }
+}
 
 @Composable
 private fun AppIconHero(
     animationPlayed: Boolean,
     onAnimationPlayed: () -> Unit,
 ) {
-    val featherAndroidPath = remember {
-        PathParser().parsePathString(FEATHER_PATH_DATA).toPath().asAndroidPath()
-    }
-    val pathMeasure = remember { android.graphics.PathMeasure(featherAndroidPath, false) }
-    val pathLength = remember { pathMeasure.length }
+    val trace = remember { FeatherTrace() }
     val strokeColor = MaterialTheme.colorScheme.outlineVariant
 
     val drawProgress = remember { Animatable(if (animationPlayed) 1f else 0f) }
@@ -872,24 +920,13 @@ private fun AppIconHero(
                 .fillMaxSize()
                 .alpha(1f - iconAlpha.value)
         ) {
-            val scale = (size.minDimension / FEATHER_VIEWPORT) * FEATHER_ICON_SCALE
-            val segment = android.graphics.Path()
-            pathMeasure.getSegment(
-                (1f - drawProgress.value) * pathLength,
-                pathLength,
-                segment,
-                true
-            )
-            withTransform({
-                translate(size.width / 2f, size.height / 2f)
-                scale(scale, scale, pivot = Offset.Zero)
-                translate(-FEATHER_VIEWPORT / 2f, -FEATHER_VIEWPORT / 2f)
-            }) {
-                drawPath(
-                    path = segment.asComposePath(),
-                    color = strokeColor,
-                    style = Stroke(width = 4f, cap = StrokeCap.Round),
-                )
+            val pinkDrawn = drawProgress.value * trace.pink.length
+            val blueDrawn = (pinkDrawn - trace.branchAt).coerceIn(0f, trace.blueLength)
+            val stroke = Stroke(width = 10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val scale = size.minDimension / ICON_VIEWPORT
+            withTransform({ scale(scale, scale, pivot = Offset.Zero) }) {
+                drawPath(trace.blue.segment(trace.blueFrom, trace.blueFrom + blueDrawn), strokeColor, style = stroke)
+                drawPath(trace.pink.segment(0f, pinkDrawn), strokeColor, style = stroke)
             }
         }
 
@@ -908,12 +945,12 @@ private fun AppIconHero(
                     .scale(FEATHER_ICON_SCALE)
             )
 
+            // The launcher's foreground mipmap gives at most 288 px across this circle, soft at
+            // 160 dp: this is the same artwork at 1024 px, already cropped to the circle.
             Image(
-                painter = painterResource(R.drawable.ic_launcher_foreground),
+                painter = painterResource(R.drawable.onboarding_icon_foreground),
                 contentDescription = null,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .scale(FEATHER_ICON_SCALE)
+                modifier = Modifier.fillMaxSize()
             )
         }
     }
