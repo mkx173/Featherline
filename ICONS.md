@@ -52,8 +52,8 @@ for (const [k, p] of Object.entries(out)) fs.writeFileSync(k + '.d', p.getPathDa
   the whole layer, the tool's gradient carried past the square, so no edge is ever
   transparent and the circle shows exactly what the tool exports. The onboarding hero draws
   the 1024 px foreground itself, because the 432 px mipmap is soft at 160 dp.
-  `ic_launcher-playstore.png` is that circle's square at 512 px, and the F-Droid icons are the
-  same square with rounded corners (radius 114 of 512).
+  `ic_launcher-playstore.png` is that circle's square at 512 px, and the F-Droid icons and the
+  READMEs' `.github/app-icon.png` are the same square with rounded corners (radius 114 of 512).
 - **Pipeline:** with Pillow, from the repo root, `python3 launcher_icon.py
   feather-preset-v9.5.json feather-icon-fg-1024.png feather-icon-monochrome-twotone-1024.png
   feather-icon-bg-1024.png`. The last file is optional: given the tool's background export,
@@ -179,6 +179,6 @@ shown.save('app/src/main/ic_launcher-playstore.png')
 corners = Image.new('L', (2048, 2048))
 ImageDraw.Draw(corners).rounded_rectangle((0, 0, 2047, 2047), 456, fill=255)
 shown.putalpha(corners.resize((512, 512), Image.LANCZOS))
-for icon in Path('fastlane/metadata/android').glob('*/images/icon.png'):
+for icon in [*Path('fastlane/metadata/android').glob('*/images/icon.png'), Path('.github/app-icon.png')]:
     shown.save(icon)
 ```
