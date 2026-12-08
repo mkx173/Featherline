@@ -304,6 +304,26 @@ had.
   Exact-alarm access has its own message, as before. Onboarding's
   notification step and a plan editor's switch have their own flows.
 
+## Patch removal reminders
+
+A new-style patch (patch v2) logged from a plan whose reminders are on,
+archived or not, with a wear time and no removal time of its own, gets
+one alarm at its automatic removal time, the shared end rule's
+(`PatchFacts.endsAt`). Legacy patches keep their plans' "Remove patch"
+steps; manual patches get none. `PatchRemovalReminderPlanner.kt` (pure)
+plans one alarm per patch record (store key `patch_removal_alarms`);
+every pass but the Home snapshot's re-plans them, and an armed alarm
+that passed undelivered posts within the hour, as a dose alert. A
+delivery posts one alert, no repeats, under the shared sound rule:
+titled "Remove patch", the patch as its medication line, the removal
+time as its subtext, tagged `patch-removal/<recordUuid>`. Its one
+action, Remove now, removes the patch at that moment unless it was
+removed since. A tap opens Home with the patch's sheet over it, or Home
+alone when the record is gone (`patchRemovalReminderRecordUuid`, see
+[architecture.md](architecture.md)). A pass cancels a reminder on
+screen once its removal no longer stands: the patch removed, deleted,
+kept on, its wear time changed or its plan's reminders off.
+
 ## The upgrade from v1.4.2
 
 v1.4.2 had Remind later and merged the reminders of plans that shared

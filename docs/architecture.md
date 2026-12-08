@@ -186,8 +186,11 @@ index, `MIGRATION_6_7` added external-import provenance,
 `e2_calibration_metadata` table, `MIGRATION_10_11` added the Health
 Connect `weightMeasuredAtEpochMillis` column on `user_profile`, and
 `MIGRATION_11_12` added each plan's `dayEndsAtFourAm` night-owl column
-on `medication_groups`, and `MIGRATION_12_13` added `patchWearHours`, a
-patch's planned wear time, on plan items and records).
+on `medication_groups`, `MIGRATION_12_13` added `patchWearHours`, a
+patch's planned wear time, on plan items and records, `MIGRATION_13_14`
+put a named medication's name in its identity key, and `MIGRATION_14_15`
+added a patch's own removal time and the legacy flag, on records and plans
+(patch v2)).
 See
 [data-model.md](data-model.md) for the per-entity breakdown.
 
@@ -226,7 +229,11 @@ in `data/backup`.
   `TotalMg` or `ReleaseRateMcgPerDay`, and the `PatchOff` sentinel),
   and the sealed `DoseInstruction` hierarchy (`TabletFraction`,
   `WholeUnit`, `VolumeMl`, `WeightGrams`, `Noop`) that describes how
-  much of a preparation a slot delivers. Stock domain types live here
+  much of a preparation a slot delivers. `PatchStatus.kt` holds the one
+  rule for how a patch ends (`patchEnd`, shared by the estimate and the
+  UI) and `PatchFacts`, a patch's status (wearing, removed automatically
+  or by hand) at a time, which the Patch card, the patch sheet, the
+  Plan's Wearing row, History and the removal reminder read. Stock domain types live here
   too: `MedicineStock` (the per-medicine stock state),
   `MedicineStockState` (HEALTHY / USER_LOW / IMMINENT / OUT / UNTRACKED
   / NO_RUNWAY), and `MedicineStockProjection` (the derived UI payload —
@@ -439,6 +446,12 @@ on a cold start (`parsesLaunchIntent`): an activity restored after
 process death or a configuration change, or a Recents relaunch
 (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`), would otherwise replay the
 task's old one; a fresh tap arrives through `onNewIntent`.
+
+A patch removal reminder's tap is a Home deep link too: `MainActivity`
+reads its record from the content data (`patchRemovalReminderRecordUuid`)
+and, while the record is a patch, the NavHost opens its patch sheet once
+Home has landed (`MainViewModel.patchSheetDeepLink`); a gone record opens
+Home alone.
 
 Transition motion is centralized in
 [`NavigationTransitions`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/ui/navigation/NavigationTransitions.kt).

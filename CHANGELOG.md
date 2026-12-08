@@ -33,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Import external data also takes a Featherline JSON file, this app's own export: it replaces the data on this device, as restoring a backup does, after you confirm. A file from a newer version of the app says so.
 - Importing from hrt.mahiro.uk brings in bicalutamide and spironolactone doses, which were skipped before, as hrt.transmtf.com's bicalutamide already was. Its other drugs, such as medroxyprogesterone or leuprorelin, are still skipped, now listed as unsupported medications rather than unsupported estrogens, and testosterone cypionate, enanthate and undecanoate are listed as testosterone. A complete backup from hrt.mahiro.uk shows the date it was made, and one of a format version the app does not know is refused.
 - An imported patch ends at its own removal time, as one you log does, and a patch removal from hrt.mahiro.uk, hrt.transmtf.com or HRT Recorder no longer comes in as a "Remove patch" record. It becomes the removal time of the patch that site or app pairs it with, so the estimated levels match the source's: hrt.mahiro.uk's rule, which can keep a patch on past its wear time; hrt.transmtf.com's, which names the patch removed; or HRT Recorder's, the next removal after the patch. A removal that ends no imported patch is skipped. Importing the same file again turns patches imported before into such patches and deletes the "Remove patch" records imported from those removals, never records of your own.
+- A patch can be given a wear time, for each record and each plan step, under Remove automatically, and it then comes off by itself when the wear time is up.
+- Home has a Patch card, above Antiandrogen, with a row for each patch you're wearing that says when it will be removed, such as "Automatically removed Wed 08:00" or "Until removed", and for a day after a patch came off by its wear time, how long ago that was. Tap a patch to open its sheet, which shows how much of the wear time has passed. Remove now takes the patch off, and Undo in the message that follows puts it back. While the patch is on, you can extend its wear time. After it came off by its wear time, Took it off now records the removal now and Still wearing it keeps it on until you remove it. A patch you removed shows Manually removed with its time, which you can change.
+- The Plan tab's day list starts with a Wearing row for each patch worn that day. Tap it to open the patch's sheet.
+- When a patch logged from a plan with reminders on comes off by its wear time, a Remove patch reminder comes, with Remove now. Tapping it opens the patch's sheet.
+- History shows how each patch ends: Until Wed 08:00 or Until removed while it is on, then Automatically removed or Manually removed with the time. Tapping a patch there opens its sheet. Patches logged before this version still show their wear time.
+- Import's review lists how many "Remove patch" records it will remove, next to the new, updated and existing counts, when there are any.
 
 ### Fixed
 
@@ -135,6 +141,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Backups now include each plan's Night owl mode. Version 1.4.2 and earlier can't restore backups made with this version.
 - Backup, restore and import moved from Settings to their own Backup & restore page, redesigned as pages and sheets.
 - New backups have no password. Password-protected backups from earlier versions still restore with their password. Version 1.4.2 and earlier can't restore backups made with this version.
+- "Remove patch" is no longer offered when you add a record or a step to a plan, since a patch now ends by itself at its wear time or when you remove it. Plans and records that already have "Remove patch" work exactly as before, and so do copies of those plans: patches already logged, and patches logged from those plans, still come off at the next "Remove patch". In such a plan, a "Remove patch" step can be deleted but not added again.
 
 ## [1.4.2] - 2026-10-14
 

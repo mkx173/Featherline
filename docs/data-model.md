@@ -102,12 +102,13 @@ from them lives in the stock repositories (see
 
 The PATCH_OFF sentinel — a singleton row with
 `identityKey = "P|PATCH_OFF"`, `selectionKind = CATALOG`,
-`preparationType = PATCH_OFF`, `category = ESTRADIOL` — is
-auto-created the first time any patch medicine is inserted. Current
-app-created PATCH_OFF slot/log rows do not FK to it; the row serves
-the catalog manager, find-or-create lifecycle, and restore
-compatibility. The repository enforces one-row-per-database semantics
-by looking up that fixed key before inserting.
+`preparationType = PATCH_OFF`, `category = ESTRADIOL` — was
+auto-created the first time a patch medicine was inserted, before
+patch v2. It is no longer created, and the medicine manager (also the
+picker for Add record and a plan's new step) never lists it, so no new
+"Remove patch" step or record can be made; an existing row is kept for
+legacy steps and records and for restore compatibility. App-created
+PATCH_OFF slot/log rows do not FK to it.
 
 External tracker imports create or reuse hidden support medicines with
 `importedFromExternalTracker = true`. They are not archived by default;
@@ -272,10 +273,12 @@ logged for a plan slot copies the plan item's own `patchWearHours`; null keeps
 the patch on until a removal.
 Two PATCH_ON-only columns (patch v2) decide how a patch ends. The nullable
 `patchRemovedAtEpochMillis` is when the patch was taken off by hand, never
-before `appliedAtEpochMillis`. `patchLegacy` marks a legacy patch: every patch
-recorded before v15, one logged from a plan with `patchLegacy`, and (until the
-importer writes removal times) an imported one. A legacy patch ends at its wear
-time or the first "Remove patch" (PATCH_OFF) record of the compound after it,
+before `appliedAtEpochMillis`; the importer writes it too, from the removal its
+source pairs with the patch (`PatchRemovalPairing.kt`). `patchLegacy` marks a
+legacy patch: every patch recorded before v15 and one logged from a plan with
+`patchLegacy`; a re-import clears it on that source's imported patches. A
+legacy patch ends at its wear time or the first "Remove patch" (PATCH_OFF)
+record of the compound after it,
 whichever comes first, as before. Any other patch ends at its removal time,
 else its wear time, else never; PATCH_OFF records never touch it. A manual
 patch is not legacy, and editing a record keeps its flag. A plan's scheduled
