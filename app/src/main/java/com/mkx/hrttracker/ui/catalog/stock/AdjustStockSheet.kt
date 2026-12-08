@@ -93,6 +93,8 @@ fun AdjustStockSheet(
     previewRunway: (MedicineStock) -> RunwayProjection?,
     onRecount: (StockRecount) -> Unit,
     onReceived: (StockReceived) -> Unit,
+    // True while the host's stock save runs: the sheet holds still (HrtSheetScaffold).
+    isSaving: Boolean,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     onDismissRequest: () -> Unit,
     onCloseClick: (() -> Unit)? = null,
@@ -116,7 +118,7 @@ fun AdjustStockSheet(
         onDismissRequest = onDismissRequest,
         onCloseClick = resolvedOnCloseClick,
         fillAvailableHeight = false,
-        isSaving = false,
+        isSaving = isSaving,
     ) {
         CompositionLocalProvider(
             LocalMinimumInteractiveComponentSize provides Dp.Unspecified

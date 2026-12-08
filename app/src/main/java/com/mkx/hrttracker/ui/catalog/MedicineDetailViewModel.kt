@@ -161,6 +161,7 @@ class MedicineDetailViewModel @Inject constructor(
                         showEditSheet = current.showEditSheet,
                         editSaving = current.editSaving,
                         displayNameTaken = current.displayNameTaken,
+                        stockSaving = current.stockSaving,
                     )
                     consumeOpenOptInRequestIfReady(preservedState)
                 }
@@ -403,10 +404,12 @@ class MedicineDetailViewModel @Inject constructor(
             } finally {
                 if (stockMutationJob == job) {
                     stockMutationJob = null
+                    _uiState.update { it.copy(stockSaving = false) }
                 }
             }
         }
         stockMutationJob = job
+        _uiState.update { it.copy(stockSaving = true) }
         job.start()
         return job
     }
@@ -637,6 +640,8 @@ data class MedicineDetailUiState(
     // The last save was refused because another medication has this drug, strength and name:
     // shown under the name field until the sheet is edited.
     val displayNameTaken: Boolean = false,
+    // A stock change is being saved: the stock sheet holds still.
+    val stockSaving: Boolean = false,
 )
 
 enum class AdjustSheetTab {

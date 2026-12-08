@@ -76,6 +76,9 @@ class MedicinesViewModel @Inject constructor(
     val stockOptInResult: StateFlow<MedicineStockMutationResult?> =
         stockOptInResultFlow.asStateFlow()
     private var stockOptInJob: Job? = null
+    private val stockOptInSavingFlow = MutableStateFlow(false)
+    /** The stock opt-in save is running: its sheet holds still. */
+    val stockOptInSaving: StateFlow<Boolean> = stockOptInSavingFlow.asStateFlow()
 
     private fun buildUiState(
         activeMedicines: List<Medicine>,
@@ -196,10 +199,12 @@ class MedicinesViewModel @Inject constructor(
             } finally {
                 if (stockOptInJob == job) {
                     stockOptInJob = null
+                    stockOptInSavingFlow.value = false
                 }
             }
         }
         stockOptInJob = job
+        stockOptInSavingFlow.value = true
         job.start()
         return job
     }

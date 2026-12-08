@@ -619,6 +619,7 @@ private fun MedicineDetailScreenContent(
                 onSubmitReceived(received)
             },
             previewRunway = previewRunway,
+            isSaving = uiState.stockSaving,
             sheetState = adjustSheetState,
             onDismissRequest = onCloseAdjustSheet,
             onCloseClick = {

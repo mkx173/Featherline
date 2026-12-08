@@ -1056,7 +1056,8 @@ class MedicineDetailViewModelTest {
         )
         val mutationStarted = CompletableDeferred<Unit>()
         val finishMutation = CompletableDeferred<Unit>()
-        every { medicineRepository.observeByUuid(medicineUuid) } returns flowOf(medicine)
+        val observed = MutableStateFlow(medicine)
+        every { medicineRepository.observeByUuid(medicineUuid) } returns observed
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
         coEvery { medicineRepository.isLocked(medicineUuid) } returns false
         coEvery { medicineRepository.applyReceived(medicineUuid, any(), any()) } coAnswers {
@@ -1091,11 +1092,17 @@ class MedicineDetailViewModelTest {
             )
         }
         assertEquals(true, viewModel.uiState.value.showAdjustSheet)
+        // The stock sheet holds still while the save runs, through an update meanwhile.
+        assertEquals(true, viewModel.uiState.value.stockSaving)
+        observed.value = medicine.copy(updatedAt = medicine.updatedAt.plusSeconds(1))
+        advanceUntilIdle()
+        assertEquals(true, viewModel.uiState.value.stockSaving)
 
         finishMutation.complete(Unit)
         advanceUntilIdle()
 
         assertEquals(false, viewModel.uiState.value.showAdjustSheet)
+        assertEquals(false, viewModel.uiState.value.stockSaving)
     }
 
     @Test
