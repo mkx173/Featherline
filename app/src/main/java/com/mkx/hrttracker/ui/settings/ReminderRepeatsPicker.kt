@@ -6,7 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -67,11 +67,13 @@ internal fun ReminderRepeatsWheels(
     val intervalLabels = if (unitInLabel) intervals.map(Int::toString) else intervalDescriptions
 
     // Until the wheels save something, they show the stored repeats, which can arrive after the
-    // first frame (Settings composes the default first). After that they're the user's; saved, so
-    // a process death doesn't hand them back. Off, there is nothing to show.
-    var hasSaved by rememberSaveable { mutableStateOf(false) }
+    // first frame (Settings composes the default first). After that they're the user's; track the
+    // last requested value (saved across process death) so returning to the previous stored value
+    // while an earlier write is still pending still emits the latest selection.
+    var lastRequestedCount by rememberSaveable { mutableIntStateOf(-1) }
+    var lastRequestedInterval by rememberSaveable { mutableIntStateOf(-1) }
     LaunchedEffect(repeats) {
-        if (hasSaved || repeats.count == 0) return@LaunchedEffect
+        if (lastRequestedCount > 0 || repeats.count == 0) return@LaunchedEffect
         if (countState.isScrollInProgress || intervalState.isScrollInProgress) return@LaunchedEffect
         countState.scrollToOption(RepeatCounts.indexOf(repeats.count).coerceAtLeast(0))
         intervalState.scrollToOption(intervals.indexOf(repeats.intervalMinutes).coerceAtLeast(0))
@@ -94,8 +96,14 @@ internal fun ReminderRepeatsWheels(
             .collect { picked ->
                 // Switched off while a wheel was still turning: the switch has the last word.
                 if (currentRepeats.count == 0) return@collect
-                if (picked != currentRepeats) {
-                    hasSaved = true
+                val baseline = if (lastRequestedCount > 0) {
+                    ReminderRepeats(count = lastRequestedCount, intervalMinutes = lastRequestedInterval)
+                } else {
+                    currentRepeats
+                }
+                if (picked != baseline) {
+                    lastRequestedCount = picked.count
+                    lastRequestedInterval = picked.intervalMinutes
                     currentOnRepeatsChange(picked)
                 }
             }

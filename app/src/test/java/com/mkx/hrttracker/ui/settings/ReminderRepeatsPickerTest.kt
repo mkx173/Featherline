@@ -209,11 +209,46 @@ class ReminderRepeatsPickerTest {
         assertTrue("the wheel turned", saved.isNotEmpty())
     }
 
+    // Returning to the stored value while an earlier write is still pending still emits the
+    // second write so storage does not stay stuck on the intermediate value.
+    @Test
+    fun returningToInitialValueWhileFirstWriteIsPending_emitsSecondWrite() {
+        val saved = mutableListOf<ReminderRepeats>()
+        composeRule.setContent {
+            // repeats stays at 3 to simulate the first DataStore write still being in flight.
+            ReminderRepeatsWheels(
+                repeats = ReminderRepeats(count = 3, intervalMinutes = 15),
+                onRepeatsChange = { saved += it },
+            )
+        }
+        composeRule.waitForIdle()
+
+        countWheel.tapRowBelow()
+        composeRule.waitForIdle()
+        assertEquals("4", countWheel.state())
+
+        countWheel.tapRowAbove()
+        composeRule.waitForIdle()
+        assertEquals("3", countWheel.state())
+
+        assertEquals(
+            listOf(
+                ReminderRepeats(count = 4, intervalMinutes = 15),
+                ReminderRepeats(count = 3, intervalMinutes = 15),
+            ),
+            saved,
+        )
+    }
+
     private fun wheel(label: Int): SemanticsNodeInteraction =
         composeRule.onNodeWithContentDescription(RuntimeEnvironment.getApplication().getString(label))
 
     private fun SemanticsNodeInteraction.state(): String? =
         fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+
+    private fun SemanticsNodeInteraction.tapRowAbove() = performTouchInput {
+        click(center - Offset(0f, rowPx()))
+    }
 
     private fun SemanticsNodeInteraction.tapRowBelow() = performTouchInput {
         click(center + Offset(0f, rowPx()))

@@ -82,16 +82,28 @@ class TimeTypingTest {
         assertEquals(0b10, backFirst.typedMask)
     }
 
-    // What doesn't fit, typed at the end or pasted, comes back for the next field.
+    // A single digit typed past the end carries on to the next field; multi-character pastes and
+    // inputs containing separators (such as "1:05" or "1430") are rejected intact.
     @Test
-    fun digitsPastTheEnd_carryOn() {
+    fun digitsPastTheEnd_carryOn_andPastedStrings_areRejectedIntact() {
         val full = typeAt(field("14", 2), "3")
         assertEquals(field("14", 2), full.value)
         assertEquals("3", full.carry)
 
-        val pasted = typeAt(field("00", 0), "1430")
-        assertEquals(field("14", 2), pasted.value)
-        assertEquals("30", pasted.carry)
+        val pastedWithColon = typeAt(field("08", 0), "1:05", placeholder = "08")
+        assertEquals(field("08", 0), pastedWithColon.value)
+        assertEquals("", pastedWithColon.carry)
+        assertEquals(0, pastedWithColon.typedMask)
+
+        val pastedDigits = typeAt(field("08", 0), "1430", placeholder = "08")
+        assertEquals(field("08", 0), pastedDigits.value)
+        assertEquals("", pastedDigits.carry)
+        assertEquals(0, pastedDigits.typedMask)
+
+        val pastedTwoDigits = typeAt(field("08", 0), "14", placeholder = "08")
+        assertEquals(field("08", 0), pastedTwoDigits.value)
+        assertEquals("", pastedTwoDigits.carry)
+        assertEquals(0, pastedTwoDigits.typedMask)
     }
 
     // Semantics ACTION_SET_TEXT replaces the full range while the prior selection was collapsed.
@@ -141,23 +153,18 @@ class TimeTypingTest {
         )
         assertEquals(field("09", 0), cleared.value)
         assertEquals(0, cleared.typedMask)
-    }
 
-    // Typing or pasting over a selected range replaces it cleanly.
-    @Test
-    fun selectionReplacement_overtypesAndPastes() {
-        val selectedAll = TextFieldValue("09", TextRange(0, 2))
-        val typedFirst = typeAt(selectedAll, "1", placeholder = "09")
-        assertEquals(field("19", 1), typedFirst.value)
-        assertEquals(0b01, typedFirst.typedMask)
-
-        val typedSecond = typeAt(typedFirst.value, "4", placeholder = "09", typedMask = typedFirst.typedMask)
-        assertEquals(field("14", 2), typedSecond.value)
-        assertEquals(0b11, typedSecond.typedMask)
-
-        val pasted = typeAt(selectedAll, "14", placeholder = "09")
-        assertEquals(field("14", 2), pasted.value)
-        assertEquals(0b11, pasted.typedMask)
+        val rejectedSeparator = overtypeTimeDigits(
+            oldText = "08",
+            oldSelection = TextRange(0),
+            replacedRange = TextRange(0, 2),
+            insertedText = "1:05",
+            firstDigitMax = 2,
+            placeholder = "08",
+        )
+        assertEquals(field("08", 0), rejectedSeparator.value)
+        assertEquals("", rejectedSeparator.carry)
+        assertEquals(0, rejectedSeparator.typedMask)
     }
 
     @Test

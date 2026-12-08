@@ -1,10 +1,24 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuDropdownProvider
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.semantics.error
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -28,6 +42,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
@@ -248,20 +263,57 @@ fun TimePickerModal(
     )
     val minuteState = rememberScrollFieldState(itemCount = 60, initialOption = initialTime.minute, wraps = true)
     var isPm by rememberSaveable { mutableStateOf(initialTime.hour >= 12) }
+    var activeIs24Hour by rememberSaveable { mutableStateOf(is24Hour) }
     // Typing: the wheels' time as two-digit fields, the keyboard open over them.
     var isTyping by rememberSaveable { mutableStateOf(false) }
     var typedHour by rememberSaveable { mutableStateOf("") }
     var typedMinute by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    // Preserve the selected hour of day when the system clock format changes while the dialog is
+    // open: the wrapping pager keeps its raw page across itemCount changes, which would otherwise
+    // drop the PM offset (or keep a stale isPm when switching from 24-hour to 12-hour).
+    LaunchedEffect(is24Hour) {
+        if (activeIs24Hour == is24Hour) return@LaunchedEffect
+        val previousIs24Hour = activeIs24Hour
+        val wheelHour24 = if (previousIs24Hour) {
+            hourState.pagerState.targetPage % 24
+        } else {
+            (hourState.pagerState.targetPage % 12) + if (isPm) 12 else 0
+        }
+        val typedWasValid = isTyping && isValidTypedHour(typedHour, previousIs24Hour)
+        val preservedHour24 = if (typedWasValid) {
+            val h = typedHour.toInt()
+            if (previousIs24Hour) h else (h % 12) + if (isPm) 12 else 0
+        } else {
+            wheelHour24
+        }
+        isPm = preservedHour24 >= 12
+        if (typedWasValid) {
+            val displayHour = if (is24Hour) {
+                preservedHour24
+            } else {
+                (preservedHour24 % 12).takeIf { it != 0 } ?: 12
+            }
+            typedHour = "%02d".format(Locale.ROOT, displayHour)
+        }
+        hourState.scrollToOption(if (is24Hour) preservedHour24 else preservedHour24 % 12)
+        activeIs24Hour = is24Hour
+    }
     // targetOption, so OK during a fling takes where the wheel is going to stop.
+    val wheelHourOfDay = {
+        if (activeIs24Hour) {
+            hourState.pagerState.targetPage % 24
+        } else {
+            (hourState.pagerState.targetPage % 12) + if (isPm) 12 else 0
+        }
+    }
     val wheelTime = {
-        val hour = hourState.targetOption + if (is24Hour) 0 else if (isPm) 12 else 0
-        LocalTime.of(hour, minuteState.targetOption)
+        LocalTime.of(wheelHourOfDay(), minuteState.targetOption)
     }
     // A typed time past the clock's (29:75) is refused, with its error under the fields: neither
     // OK nor the wheels round it to one it isn't.
-    val typedInvalid = isTyping && !isValidTypedTime(typedHour, typedMinute, is24Hour)
-    val typedTime = { typedClockTime(typedHour, typedMinute, is24Hour, isPm) }
+    val typedInvalid = isTyping && !isValidTypedTime(typedHour, typedMinute, activeIs24Hour)
+    val typedTime = { typedClockTime(typedHour, typedMinute, activeIs24Hour, isPm) }
     val pickedTime = { if (isTyping) typedTime() else wheelTime() }
     val toggleTyping = toggle@{
         if (typedInvalid) return@toggle
@@ -292,7 +344,7 @@ fun TimePickerModal(
                 isPm = isPm,
                 onIsPmChange = { isPm = it },
                 isTyping = isTyping,
-                hourInvalid = isTyping && !isValidTypedHour(typedHour, is24Hour),
+                hourInvalid = isTyping && !isValidTypedHour(typedHour, activeIs24Hour),
                 minuteInvalid = isTyping && !isValidTypedMinute(typedMinute),
                 typedHour = typedHour,
                 typedMinute = typedMinute,
@@ -448,39 +500,41 @@ private fun TimeScroll(
                         field = typing?.minute,
                         invalid = minuteInvalid,
                     )
-                    Column(
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .size(width = sideWidth, height = fieldHeight),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        if (is24Hour) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        } else {
-                            PeriodToggle(
-                                isPm = isPm,
-                                onIsPmChange = onIsPmChange,
-                                labels = periodLabels,
-                                labelStyle = periodStyle,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                            )
-                        }
-                        IconButton(
-                            onClick = onToggleTyping,
-                            enabled = !(hourInvalid || minuteInvalid),
-                            modifier = Modifier.size(40.dp),
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        Column(
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .size(width = sideWidth, height = fieldHeight),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Icon(
-                                painter = painterResource(
-                                    if (isTyping) R.drawable.ic_schedule_filled else R.drawable.ic_keyboard
-                                ),
-                                contentDescription = stringResource(
-                                    if (isTyping) R.string.time_input_wheels else R.string.time_input_keyboard
-                                ),
-                            )
+                            if (is24Hour) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            } else {
+                                PeriodToggle(
+                                    isPm = isPm,
+                                    onIsPmChange = onIsPmChange,
+                                    labels = periodLabels,
+                                    labelStyle = periodStyle,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                )
+                            }
+                            IconButton(
+                                onClick = onToggleTyping,
+                                enabled = !(hourInvalid || minuteInvalid),
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (isTyping) R.drawable.ic_schedule_filled else R.drawable.ic_keyboard
+                                    ),
+                                    contentDescription = stringResource(
+                                        if (isTyping) R.string.time_input_wheels else R.string.time_input_keyboard
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -515,6 +569,7 @@ private fun TimeColon(digitStyle: TextStyle) {
  * A wheel that can be typed into: given a [field], it holds still, the rows around its value
  * fade by [othersAlpha], and the field takes the value's place.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TypableWheel(
     state: ScrollFieldState,
@@ -564,13 +619,28 @@ private fun TypableWheel(
                 }
             }
             val wheelDensity = LocalDensity.current.clampedForWheel()
-            CompositionLocalProvider(LocalDensity provides wheelDensity) {
+            CompositionLocalProvider(
+                LocalDensity provides wheelDensity,
+                LocalTextToolbar provides NoOpTextToolbar,
+                LocalTextContextMenuToolbarProvider provides NoOpTextContextMenuProvider,
+                LocalTextContextMenuDropdownProvider provides NoOpTextContextMenuProvider,
+            ) {
                 BasicTextField(
                     state = field.state,
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(field.focus)
+                        .filterTextContextMenuComponents { false }
+                        .contentReceiver { null }
                         .onPreviewKeyEvent { event ->
+                            val isClipboardOrSelectAll =
+                                event.key == Key.Paste ||
+                                    event.key == Key.Copy ||
+                                    event.key == Key.Cut ||
+                                    ((event.isCtrlPressed || event.isMetaPressed) &&
+                                        (event.key == Key.V || event.key == Key.C || event.key == Key.X || event.key == Key.A)) ||
+                                    (event.isShiftPressed && event.key == Key.Insert)
+                            if (isClipboardOrSelectAll) return@onPreviewKeyEvent true
                             val atStart = field.state.selection == TextRange(0)
                             if (field.back == null || !atStart || event.key != Key.Backspace) return@onPreviewKeyEvent false
                             if (event.type == KeyEventType.KeyDown) field.back.invoke()
@@ -651,9 +721,9 @@ private fun rememberTimeTyping(
     val hourTyped = remember { mutableIntStateOf(0) }
     val minuteTyped = remember { mutableIntStateOf(0) }
     // What typing started from: a deleted digit goes back to it.
-    val hourPlaceholder = remember { hour }
+    var hourPlaceholder by remember { mutableStateOf(hour) }
     val minutePlaceholder = remember { minute }
-    val hourInput = remember(is24Hour) {
+    val hourInput = remember(is24Hour, hourPlaceholder) {
         overtypeInput(
             firstDigitMax = if (is24Hour) 2 else 1,
             placeholder = hourPlaceholder,
@@ -671,6 +741,15 @@ private fun rememberTimeTyping(
     LaunchedEffect(Unit) {
         hourFocus.requestFocus()
         keyboard?.show()
+    }
+    LaunchedEffect(hour) {
+        if (hour != hourField.text.toString()) {
+            hourPlaceholder = hour
+            hourField.edit {
+                replace(0, length, hour)
+                selection = TextRange(selection.start.coerceIn(0, length))
+            }
+        }
     }
     LaunchedEffect(toMinute) {
         val carry = toMinute ?: return@LaunchedEffect
@@ -718,6 +797,23 @@ private fun rememberTimeTyping(
     }
 }
 
+private object NoOpTextToolbar : TextToolbar {
+    override val status: TextToolbarStatus = TextToolbarStatus.Hidden
+    override fun showMenu(
+        rect: Rect,
+        onCopyRequested: (() -> Unit)?,
+        onPasteRequested: (() -> Unit)?,
+        onCutRequested: (() -> Unit)?,
+        onSelectAllRequested: (() -> Unit)?,
+    ) = Unit
+
+    override fun hide() = Unit
+}
+
+private object NoOpTextContextMenuProvider : TextContextMenuProvider {
+    override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) = Unit
+}
+
 internal data class TimeOvertypeResult(
     val value: TextFieldValue,
     val carry: String,
@@ -735,10 +831,8 @@ private fun overtypeInput(
     onFull: (carry: String) -> Unit = {},
 ) = InputTransformation {
     if (changes.changeCount == 0) {
-        selection = TextRange(
-            selection.start.coerceIn(0, length),
-            selection.end.coerceIn(0, length),
-        )
+        val cursor = if (selection.collapsed) selection.start else originalSelection.start
+        selection = TextRange(cursor.coerceIn(0, length))
         return@InputTransformation
     }
     val old = originalText.toString()
@@ -766,7 +860,8 @@ private fun overtypeInput(
     if (result.value.text != current) replace(0, length, result.value.text)
     selection = result.value.selection
     typed.intValue = result.typedMask
-    if (insertedText.any(Char::isDigit) && result.value.selection.start == 2) {
+    val wasAccepted = result.value != TextFieldValue(old, originalSelection) || result.carry.isNotEmpty()
+    if (wasAccepted && insertedText.isNotEmpty() && insertedText.all(Char::isDigit) && result.value.selection.start == 2) {
         onFull(result.carry)
     }
 }
@@ -792,18 +887,22 @@ internal fun overtypeTimeDigits(
         replacedRange.min.coerceIn(0, 2),
         replacedRange.max.coerceIn(0, 2),
     )
-    val digits = insertedText.filter(Char::isDigit)
+    val isSetText = clampedReplaced == TextRange(0, 2) && oldSelection.collapsed
 
-    // Non-digit text typed/pasted (e.g. ":" or letters): reject the edit and keep old state.
-    if (insertedText.isNotEmpty() && digits.isEmpty()) {
-        val cursor = oldSelection.min.coerceIn(0, 2)
-        return TimeOvertypeResult(TextFieldValue(oldChars, TextRange(cursor)), "", typedMask)
+    // Paste and non-digit input (e.g. "1:05", "1430", or letters) are rejected intact: only
+    // single-digit typing (or 1–2 digit accessibility ACTION_SET_TEXT) is accepted.
+    if (insertedText.isNotEmpty()) {
+        val maxInserted = if (isSetText) 2 else 1
+        if (insertedText.length > maxInserted || !insertedText.all(Char::isDigit)) {
+            val cursor = oldSelection.min.coerceIn(0, 2)
+            return TimeOvertypeResult(TextFieldValue(oldChars, TextRange(cursor)), "", typedMask)
+        }
     }
 
     val chars = oldChars.toCharArray()
     var mask = typedMask
 
-    // Pure deletion (Backspace, Forward-Delete, Delete over selection, or SetText("")):
+    // Pure deletion (Backspace, Forward-Delete, or SetText("")):
     // restore placeholder digits across the deleted span and clear their typed bits.
     if (insertedText.isEmpty()) {
         if (clampedReplaced.collapsed) {
@@ -825,16 +924,11 @@ internal fun overtypeTimeDigits(
     }
 
     // Semantics SetText("1") calls replaceAll("1") while oldSelection was collapsed: pad a
-    // single digit to "01" rather than leaving placeholder[1] behind. By contrast, typing "1"
-    // over an explicit 0..2 selection leaves cursor at 1 so the user can type the second digit.
-    val effectiveDigits = if (
-        clampedReplaced == TextRange(0, 2) &&
-        oldSelection != TextRange(0, 2) &&
-        digits.length == 1
-    ) {
-        "0$digits"
+    // single digit to "01" rather than leaving placeholder[1] behind.
+    val effectiveDigits = if (isSetText && insertedText.length == 1) {
+        "0$insertedText"
     } else {
-        digits
+        insertedText
     }
 
     // Reset any explicitly replaced selection slots to placeholder before overtyping.
