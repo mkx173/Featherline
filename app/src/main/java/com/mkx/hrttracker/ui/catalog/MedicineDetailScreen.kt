@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.catalog
 
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material3.SheetValue
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -208,7 +210,7 @@ fun MedicineDetailScreen(
         onDisplayNameChange = viewModel::updateDisplayNameText,
         onOpenEditSheet = viewModel::openEditSheet,
         onCloseEditSheet = viewModel::closeEditSheet,
-        onEditPreparationChange = viewModel::clearDisplayNameTaken,
+        onEditPreparationChange = viewModel::updateEditPreparationDraft,
         onSaveAll = { preparation, unit ->
             viewModel.saveAll(preparation, unit)
         },
@@ -263,7 +265,7 @@ private fun MedicineDetailScreenContent(
     onDisplayNameChange: (String) -> Unit,
     onOpenEditSheet: () -> Unit,
     onCloseEditSheet: () -> Unit,
-    onEditPreparationChange: () -> Unit,
+    onEditPreparationChange: (MedicinePreparationDraftUiState) -> Unit,
     onSaveAll: (MedicinePreparation?, MedicineDisplayDoseUnit?) -> Unit,
     onOpenAdjustSheet: (AdjustSheetTab) -> Unit,
     onOpenOptIn: () -> Unit,
@@ -287,7 +289,12 @@ private fun MedicineDetailScreenContent(
         lazyListState = listState,
         state = topAppBarState,
     )
-    val editSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // While a save runs the sheet cannot be swiped, tapped or backed away: its result is shown in it.
+    val editSaving by rememberUpdatedState(uiState.editSaving)
+    val editSheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { value -> value != SheetValue.Hidden || !editSaving },
+    )
     val adjustSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     // The view model opens the edit sheet and closes it once a save goes through; this keeps it
@@ -664,12 +671,15 @@ private fun MedicineDetailScreenContent(
                 displayName = uiState.displayNameText,
                 displayNameTaken = uiState.displayNameTaken,
                 onDisplayNameChange = onDisplayNameChange,
+                preparationDraft = uiState.preparationDraft,
                 onPreparationChange = onEditPreparationChange,
                 isLocked = uiState.isLocked,
                 isSaving = uiState.editSaving,
                 sheetState = editSheetState,
                 onDismissRequest = onCloseEditSheet,
-                onCloseClick = { hideBottomSheet(scope, editSheetState, onCloseEditSheet) },
+                onCloseClick = {
+                    if (!uiState.editSaving) hideBottomSheet(scope, editSheetState, onCloseEditSheet)
+                },
                 onSave = onSaveAll,
             )
         }
@@ -851,7 +861,9 @@ private fun MedicineEditSheet(
     displayName: String,
     displayNameTaken: Boolean,
     onDisplayNameChange: (String) -> Unit,
-    onPreparationChange: () -> Unit,
+    // Held by the view model so it stays with the name draft; null only before it is seeded.
+    preparationDraft: MedicinePreparationDraftUiState?,
+    onPreparationChange: (MedicinePreparationDraftUiState) -> Unit,
     isLocked: Boolean,
     isSaving: Boolean,
     sheetState: SheetState,
@@ -870,7 +882,7 @@ private fun MedicineEditSheet(
             else MedicineDisplayDoseUnit.MG,
         )
     }
-    var draft by remember(initialDraft) { mutableStateOf(initialDraft) }
+    val draft = preparationDraft ?: initialDraft
     val candidate = remember(draft) { draft.toPreparationOrNull() }
     // When the medicine is locked we can still rename the catalog display
     // name, so the sheet remains useful; the preparation half is replaced
@@ -942,10 +954,7 @@ private fun MedicineEditSheet(
         PreparationEditorFields(
             draft = draft,
             isDepot = medicine.category == MedicationCategory.GNRH_AGONIST,
-            onDraftChange = {
-                draft = it
-                onPreparationChange()
-            },
+            onDraftChange = onPreparationChange,
             showsUnitPicker = isCustom &&
                     draft.preparationType.hasRawMassDoseField(draft.patchSpecKind),
             enabled = !isLocked,
@@ -1437,7 +1446,7 @@ private fun inferApplicationType(medicine: Medicine): MedicationApplicationType 
     }
 }
 
-private fun MedicinePreparation.toPreparationDraft(
+internal fun MedicinePreparation.toPreparationDraft(
     displayDoseUnit: MedicineDisplayDoseUnit =
         MedicineDisplayDoseUnit.MG,
 ): MedicinePreparationDraftUiState {

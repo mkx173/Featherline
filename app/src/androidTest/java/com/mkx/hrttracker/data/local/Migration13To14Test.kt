@@ -68,6 +68,19 @@ class Migration13To14Test {
                 )
                 """.trimIndent()
             )
+            // A named custom medication, archived: its X| key gets the name too.
+            version13.execSQL(
+                """
+                INSERT INTO medicines (
+                    uuid, selectionKind, customMedicationName, customMedicationNameNormalized,
+                    category, preparationType, strengthMgPerTablet, displayName, identityKey,
+                    createdAtEpochMillis, updatedAtEpochMillis, archivedAtEpochMillis
+                ) VALUES (
+                    '${uuid("6")}', 'CUSTOM', 'Progesterone', 'progesterone', 'CUSTOM', 'PILL', 100.0,
+                    'Utrogestan', '$PROGESTERONE_100MG', 1000, 1000, 2000
+                )
+                """.trimIndent()
+            )
         }
 
         migrationHelper.runMigrationsAndValidate(testDb, 14, true, MIGRATION_13_14).use { db ->
@@ -78,6 +91,7 @@ class Migration13To14Test {
                     VALERATE_3MG,
                     IMPORTED_KEY,
                     "P|PATCH_OFF",
+                    "$PROGESTERONE_100MG|name=utrogestan",
                 ),
                 db.identityKeys(),
             )
@@ -95,7 +109,7 @@ class Migration13To14Test {
             .sortedBy { it.uuid }
             .map { entity -> entity.toMedicineModel() }
         assertEquals(
-            listOf("  Estrade  Taiwan ", null, "", "Estradiol valerate", "Off"),
+            listOf("  Estrade  Taiwan ", null, "", "Estradiol valerate", "Off", "Utrogestan"),
             medicines.map { it.displayName },
         )
     }
@@ -134,6 +148,7 @@ class Migration13To14Test {
         const val VALERATE_1MG = "C|ESTRADIOL_VALERATE|PILL|strengthMgPerTablet=1"
         const val VALERATE_3MG = "C|ESTRADIOL_VALERATE|PILL|strengthMgPerTablet=3"
         const val IMPORTED_KEY = "E|featherline|ORAL|ESTRADIOL_VALERATE|mg:2"
+        const val PROGESTERONE_100MG = "X|progesterone|PILL|strengthMgPerTablet=100"
 
         fun cipherFactory(): SupportOpenHelperFactory {
             return SupportOpenHelperFactory(

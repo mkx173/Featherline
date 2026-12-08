@@ -18,6 +18,7 @@ import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
+import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.RunwayProjection
@@ -81,6 +82,8 @@ class MedicineDetailViewModel @Inject constructor(
     private val saveResultFlow = MutableStateFlow<MedicineDetailSaveResult?>(null)
     private val stockMutationResultFlow = MutableStateFlow<MedicineStockMutationResult?>(null)
     private var stockMutationJob: Job? = null
+    // Counts edits to the open sheet, so a save's refusal is shown only if nothing changed since.
+    private var editRevision = 0
 
     // Seed from the eagerly-cached repo StateFlows so the first composition
     // lands on a populated screen (medicine != null, stock subcard present)
@@ -176,23 +179,46 @@ class MedicineDetailViewModel @Inject constructor(
     }
 
     fun updateDisplayNameText(text: String) {
+        editRevision++
         displayNameTextFlow.value = text
         clearDisplayNameTaken()
     }
 
-    // Each opening starts from the saved name: a refused or abandoned one is not kept.
+    // Each opening starts from the saved name and preparation: a refused or abandoned edit is not
+    // kept. Both drafts live here, not in the sheet, so they stay together while it is open.
     fun openEditSheet() {
+        val medicine = _uiState.value.medicine ?: return
+        editRevision++
         displayNameTextFlow.value = null
-        _uiState.update { it.copy(showEditSheet = true, displayNameTaken = false) }
+        _uiState.update {
+            it.copy(
+                showEditSheet = true,
+                displayNameTaken = false,
+                preparationDraft = medicine.preparation.toPreparationDraft(
+                    displayDoseUnit = if (medicine.selection is MedicineSelection.Custom) {
+                        medicine.displayDoseUnit
+                    } else {
+                        com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit.MG
+                    },
+                ),
+            )
+        }
     }
 
+    // Not while a save is running: its result belongs to this opening of the sheet.
     fun closeEditSheet() {
-        displayNameTextFlow.value = null
+        if (_uiState.value.editSaving) return
+        editRevision++
         _uiState.update { it.copy(showEditSheet = false, displayNameTaken = false) }
     }
 
     /** An edit to the sheet's preparation may resolve a collision, as a rename does. */
-    fun clearDisplayNameTaken() {
+    fun updateEditPreparationDraft(draft: MedicinePreparationDraftUiState) {
+        editRevision++
+        _uiState.update { it.copy(preparationDraft = draft, displayNameTaken = false) }
+    }
+
+    private fun clearDisplayNameTaken() {
         if (_uiState.value.displayNameTaken) _uiState.update { it.copy(displayNameTaken = false) }
     }
 
@@ -412,6 +438,7 @@ class MedicineDetailViewModel @Inject constructor(
     ): Job = viewModelScope.launch {
         if (_uiState.value.editSaving) return@launch
         val displayNameDraft = displayNameTextFlow.value
+        val revision = editRevision
         _uiState.update { it.copy(editSaving = true) }
         val result = runCatching {
             if (displayNameDraft != null || preparation != null) {
@@ -427,13 +454,15 @@ class MedicineDetailViewModel @Inject constructor(
         val error = result.exceptionOrNull()
         if (error is CancellationException) throw error
         if (error != null) {
-            val taken = error is MedicineIdentityCollisionException
+            // Edited since Save: the refusal is about values no longer in the sheet.
+            val taken = error is MedicineIdentityCollisionException && revision == editRevision
             _uiState.update { it.copy(editSaving = false, displayNameTaken = taken) }
-            if (!taken) saveResultFlow.value = saveFailure(error)
+            if (error !is MedicineIdentityCollisionException) saveResultFlow.value = saveFailure(error)
             return@launch
         }
         if (preparation != null) isLockedFlow.value = medicineRepository.isLocked(medicineUuid)
-        displayNameTextFlow.value = null
+        // The name draft stays until the next opening, so the closing sheet does not show the old
+        // name before the saved one arrives.
         _uiState.update { it.copy(editSaving = false, showEditSheet = false, displayNameTaken = false) }
         saveResultFlow.value = MedicineDetailSaveResult.SUCCESS
         if (displayNameDraft != null || preparation != null) refreshReminders()

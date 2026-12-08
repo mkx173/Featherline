@@ -664,8 +664,6 @@ class MedicineDetailViewModelTest {
         with(viewModel.uiState.value) {
             assertFalse(showEditSheet)
             assertEquals(MedicineDetailSaveResult.SUCCESS, saveResult)
-            // The draft is gone: the field shows the saved name (the stub's flow still says Estrade).
-            assertEquals("Estrade", displayNameText)
         }
 
         // A name typed and abandoned is not carried into the next opening.
@@ -675,6 +673,56 @@ class MedicineDetailViewModelTest {
         viewModel.openEditSheet()
         advanceUntilIdle()
         assertEquals("Estrade", viewModel.uiState.value.displayNameText)
+    }
+
+    // While a save runs the sheet stays open; a refusal that arrives after the sheet was edited is
+    // about values no longer in it, so it shows no line.
+    @Test
+    fun editSheet_cannotCloseDuringASave_andAStaleRefusalShowsNothing() = runTest {
+        val medicine = testMedicine(displayName = "Estrade")
+        every { medicineRepository.observeByUuid(medicine.uuid) } returns flowOf(medicine)
+        every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+        coEvery { medicineRepository.isLocked(medicine.uuid) } returns false
+        val refusal = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery {
+            medicineRepository.updateDetails(medicine.uuid, true, "Progynova", any(), any(), any())
+        } coAnswers {
+            refusal.await()
+            throw MedicineIdentityCollisionException("C|ESTRADIOL|PILL|strengthMgPerTablet=2|name=progynova")
+        }
+        val viewModel = MedicineDetailViewModel(
+            medicineRepository = medicineRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            stockRepository = stockRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            savedStateHandle = SavedStateHandle(
+                mapOf(MedicineDetailViewModel.MEDICINE_ID_ARG to medicine.uuid.toString()),
+            ),
+        )
+        advanceUntilIdle()
+
+        viewModel.openEditSheet()
+        assertEquals(medicine.preparation.toPreparationDraft(), viewModel.uiState.value.preparationDraft)
+        viewModel.updateDisplayNameText("Progynova")
+        viewModel.saveAll(MedicinePreparation.Pill(strengthMgPerTablet = 2.0))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.editSaving)
+
+        viewModel.closeEditSheet()
+        assertTrue(viewModel.uiState.value.showEditSheet)
+
+        viewModel.updateDisplayNameText("Progynova Bayer")
+        refusal.complete(Unit)
+        advanceUntilIdle()
+
+        with(viewModel.uiState.value) {
+            assertTrue(showEditSheet)
+            assertFalse(editSaving)
+            assertFalse(displayNameTaken)
+            assertNull(saveResult)
+            assertEquals("Progynova Bayer", displayNameText)
+        }
     }
 
     @Test
