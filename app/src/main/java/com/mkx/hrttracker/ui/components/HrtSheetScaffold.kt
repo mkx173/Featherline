@@ -83,8 +83,9 @@ internal fun bottomEdgePadding(bar: Int): Dp {
 /**
  * The keyboard's inset, in px, as far as it is this window's own. Every window gets the inset of
  * the one keyboard on screen: one raised for a dialog above (typing a time) would push the sheet
- * or page behind it up. While the window is out of focus it holds the inset it had, and once
- * back it doesn't follow a keyboard still going down until that is below what it held.
+ * or page behind it up. While the window is out of focus it holds the inset it had, lowered as its
+ * own keyboard goes down but never raised, and once back it doesn't follow a keyboard still going
+ * down until that is below what it held.
  */
 @Composable
 internal fun ownImeBottom(): Int {
@@ -105,7 +106,8 @@ internal class ImeHold {
         val rising = live > last
         last = live
         if (!focused) following = false else if (!following && (live <= held || rising)) following = true
-        if (following) held = live
+        // Out of focus, no keyboard rising is this window's: the hold only comes down.
+        if (following) held = live else if (!focused) held = minOf(held, live)
         return if (following) live else minOf(live, held)
     }
 }
