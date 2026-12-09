@@ -365,6 +365,7 @@
     <string name="patch_remove_now">立即移除</string>
     <string name="patch_removed_snackbar">已移除貼片</string>
     <string name="patch_kept_on_snackbar">繼續佩戴貼片</string>
+    <string name="patch_undo_failure">無法復原</string>
     <string name="patch_status_removed">已移除</string>
     <string name="patch_put_on">%1$s 貼上</string>
     <string name="undo">復原</string>

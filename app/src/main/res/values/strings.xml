@@ -386,6 +386,7 @@
     <string name="patch_remove_now">Remove now</string>
     <string name="patch_removed_snackbar">Patch removed</string>
     <string name="patch_kept_on_snackbar">Patch kept on</string>
+    <string name="patch_undo_failure">Unable to undo</string>
     <string name="patch_status_removed">Removed</string>
     <string name="patch_put_on">Put on %1$s</string>
     <string name="undo">Undo</string>

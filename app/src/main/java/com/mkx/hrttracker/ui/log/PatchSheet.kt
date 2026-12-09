@@ -280,7 +280,8 @@ private fun PatchStatusRow(
             ?.let { until -> stringResource(R.string.patch_status_until, timeText(until)) }
             ?: stringResource(R.string.patch_status_until_removed)
         is PatchStatus.RemovedAutomatically -> timeText(status.at)
-        is PatchStatus.RemovedManually -> timeText(status.at)
+        // The picked time even while Save would refuse it, so its error reads against it.
+        is PatchStatus.RemovedManually -> timeText(removedAt ?: status.at)
     }
     var pickingDate by remember { mutableStateOf(false) }
     var pickedDate by remember { mutableStateOf<LocalDate?>(null) }

@@ -851,7 +851,8 @@ fun HrtTrackerNavHost(
     val showPatchUndo: (PatchUndo) -> Unit = { patchUndo ->
         val message = snackbarContext.getString(patchUndo.message)
         val actionLabel = snackbarContext.getString(R.string.undo)
-        val failure = snackbarContext.getString(R.string.save_entry_failure)
+        // Also when the patch was saved again or deleted since: the newer state stays.
+        val failure = snackbarContext.getString(R.string.patch_undo_failure)
         snackbarScope.launch {
             navigationLock.awaitWindowsClosed()
             val result = snackbarHostState.showSnackbar(
