@@ -37,6 +37,29 @@ class PatchSheetRowTest {
         }
     }
 
+    @Test
+    fun aDraftOfAnotherKindLeavesDeleteAndSave() {
+        val later = at.plusSeconds(3_600)
+        val wearing = PatchStatus.Wearing(at)
+        val auto = PatchStatus.RemovedAutomatically(at)
+        val manual = PatchStatus.RemovedManually(at, null)
+        // Remove automatically turned on past its wear time: the status row reads Automatically
+        // removed, so no Remove now beside Save.
+        assertEquals(listOf(DELETE, SAVE), patchSheetRow(wearing, unsaved = true, draft = auto))
+        assertEquals(listOf(DELETE, SAVE), patchSheetRow(auto, unsaved = true, draft = PatchStatus.Wearing(null)))
+        assertEquals(listOf(DELETE, SAVE), patchSheetRow(manual, unsaved = true, draft = wearing))
+        // The same kind, its time edited: the row as it was.
+        assertEquals(
+            listOf(DELETE, STILL_WEARING, SAVE),
+            patchSheetRow(manual, unsaved = true, draft = PatchStatus.RemovedManually(later, null)),
+        )
+        assertEquals(listOf(DELETE, REMOVE_NOW, SAVE), patchSheetRow(wearing, unsaved = true, draft = PatchStatus.Wearing(later)))
+        assertEquals(
+            listOf(DELETE, TOOK_IT_OFF_NOW, SAVE),
+            patchSheetRow(auto, unsaved = true, draft = PatchStatus.RemovedAutomatically(later)),
+        )
+    }
+
     // Widths in dp, as at font scale 1: the gap 12, the split's spacing and chevron 2 + 48, Delete
     // 94 with its label, Took it off now 149 with its check icon and 123 without.
     private fun fit(space: Float, saveShown: Boolean = false, leading: Float = 149f, leadingWithoutIcon: Float = 123f) =

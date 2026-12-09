@@ -16,13 +16,14 @@ enum class PatchSheetButton {
 }
 
 /**
- * The patch sheet's bottom row, start to end, by the saved record's [status] (not the drafts')
- * and whether the sheet holds anything [unsaved]. Save shows only then; at rest the last button is
- * the filled one, the others are tonal. A legacy patch is never removed automatically: it has no
- * wear time.
+ * The patch sheet's bottom row, start to end, by the saved record's [status] and whether the sheet
+ * holds anything [unsaved]. Save shows only then; at rest an action is the filled button, the
+ * others are tonal (Delete alone is tonal too). A legacy patch is never removed automatically: it
+ * has no wear time. While the [draft]'s status, what Save would write, is another kind than the
+ * saved one, the row holds no action: it would contradict the status row, which shows the draft.
  */
-fun patchSheetRow(status: PatchStatus, unsaved: Boolean): List<PatchSheetButton> {
-    val actions = when (status) {
+fun patchSheetRow(status: PatchStatus, unsaved: Boolean, draft: PatchStatus = status): List<PatchSheetButton> {
+    val actions = if (draft::class != status::class) listOf(PatchSheetButton.DELETE) else when (status) {
         // Remove now on a legacy patch too: it ends that patch alone, under the new rule.
         is PatchStatus.Wearing -> listOf(PatchSheetButton.DELETE, PatchSheetButton.REMOVE_NOW)
         is PatchStatus.RemovedAutomatically -> listOf(PatchSheetButton.DELETE, PatchSheetButton.TOOK_IT_OFF_NOW)
