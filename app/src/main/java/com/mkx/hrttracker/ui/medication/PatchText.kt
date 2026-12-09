@@ -7,6 +7,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.PatchStatus
+import com.mkx.hrttracker.model.medication.PatchWornAtMost
 import com.mkx.hrttracker.model.medication.dayBoundary
 import com.mkx.hrttracker.util.LocalDateFormatter
 import com.mkx.hrttracker.util.medicationDayStart
@@ -81,8 +82,8 @@ internal fun patchHistoryLine(record: MedicationLogEntry, now: Instant): PatchCa
 
 /**
  * The patches worn at some time on [date], oldest first: put on before the day ends and not off by
- * its start. A patch's day runs from its own plan's day start (04:00 for a night-owl plan), as
- * its record's row on the day list.
+ * its start (one with no end, for [PatchWornAtMost]). A patch's day runs from its own plan's day
+ * start (04:00 for a night-owl plan), as its record's row on the day list.
  */
 internal fun wornOnDay(
     patches: List<PatchFacts>,
@@ -93,7 +94,8 @@ internal fun wornOnDay(
     val boundary = patch.record.dayBoundary(groupsByUuid)
     val start = medicationDayStart(date, boundary).atZone(zoneId).toInstant()
     val end = medicationDayStart(date.plusDays(1), boundary).atZone(zoneId).toInstant()
-    patch.record.appliedAt.isBefore(end) && patch.endsAt?.isAfter(start) != false
+    patch.record.appliedAt.isBefore(end) &&
+        (patch.endsAt?.isAfter(start) ?: !patch.record.appliedAt.isBefore(start.minus(PatchWornAtMost)))
 }.sortedBy { patch -> patch.record.appliedAt }
 
 internal fun patchStatusTitleRes(status: PatchStatus): Int = when (status) {

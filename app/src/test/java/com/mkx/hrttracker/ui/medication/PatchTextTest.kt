@@ -129,8 +129,10 @@ class PatchTextTest {
         // Oldest first.
         assertEquals(listOf(worn, forever), on(sunday.plusDays(2)))
         assertEquals(listOf(worn, forever), on(sunday.plusDays(3)))
-        // Worn until removed: every day after.
+        // Worn until removed: every day after, for as long as the estimate looks back.
         assertEquals(listOf(forever), on(sunday.plusDays(30)))
+        assertEquals(listOf(forever), on(sunday.plusDays(181)))
+        assertEquals(emptyList<PatchFacts>(), on(sunday.plusDays(182)))
 
         // Off at the very start of a day: not worn that day.
         val endsAtMidnight = patch(wearHours = 16.0) // Sun 08:00 to Mon 00:00

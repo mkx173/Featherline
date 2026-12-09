@@ -183,23 +183,17 @@ class PatchActionsTest {
     }
 
     @Test
-    fun aLegacyPatchEndedByARemovePatchRecordMovesThatRecord() = runTest {
+    fun saveNeverMovesALegacyPatchsRemovePatchRecord() = runTest {
         val uuid = logPatch(legacy = true)
         val removal = logRemoval(h(10))
         assertEquals(PatchStatus.RemovedManually(h(10), removal), facts(uuid).statusAt(h(11)))
 
-        // Saving an edited removal time moves that record, so it still ends every legacy patch on
-        // then; the application time edited with it is saved too.
-        save(uuid, removedAt = h(20), appliedAt = h(1))
-        assertEquals(listOf(removal to h(20)), removals().map { it.uuid to it.appliedAt })
+        // The sheet edits only when it went on; the "Remove patch" record keeps its time.
+        save(uuid, appliedAt = h(1))
+        assertEquals(listOf(removal to h(10)), removals().map { it.uuid to it.appliedAt })
         assertEquals(h(1), facts(uuid).record.appliedAt)
-        assertEquals(PatchStatus.RemovedManually(h(20), removal), facts(uuid).statusAt(h(30)))
+        assertEquals(PatchStatus.RemovedManually(h(10), removal), facts(uuid).statusAt(h(11)))
         assertEquals(true, facts(uuid).record.patchLegacy)
-        assertNull(facts(uuid).record.patchRemovedAt)
-
-        // Not to the instant it went on, or before: that record would end the patch before it.
-        assertEquals(PatchWriteRefusal.REMOVED_BEFORE_APPLIED, refusal { save(uuid, removedAt = h(1)) })
-        assertEquals(listOf(removal to h(20)), removals().map { it.uuid to it.appliedAt })
     }
 
     @Test
@@ -303,14 +297,14 @@ class PatchActionsTest {
         val fresh = logPatch(at = h(0))
         val freshBefore = facts(fresh).record
         repository.removePatchNow(fresh, h(10), appliedAt = h(1).atZone(ZoneId.of("Asia/Tokyo")))
-        repository.restorePatch(freshBefore)
+        repository.restorePatch(freshBefore, facts(fresh).record)
         assertEquals(freshBefore, facts(fresh).record)
         assertEquals(PatchStatus.Wearing(h(84)), facts(fresh).statusAt(h(11)))
 
         val legacy = logPatch(at = h(1), legacy = true)
         val legacyBefore = facts(legacy).record
         repository.removePatchNow(legacy, h(10))
-        repository.restorePatch(legacyBefore)
+        repository.restorePatch(legacyBefore, facts(legacy).record)
         assertEquals(legacyBefore, facts(legacy).record)
         assertEquals(true, facts(legacy).record.patchLegacy)
         assertEquals(PatchStatus.Wearing(h(85)), facts(legacy).statusAt(h(11)))
@@ -320,8 +314,22 @@ class PatchActionsTest {
         repository.removePatchNow(removed, h(5))
         val removedBefore = facts(removed).record
         repository.keepWearingPatch(removed, appliedAt = h(3).atZone(ZoneId.of("UTC")))
-        repository.restorePatch(removedBefore)
+        repository.restorePatch(removedBefore, facts(removed).record)
         assertEquals(removedBefore, facts(removed).record)
+    }
+
+    @Test
+    fun undoLeavesAPatchEditedSinceItsAction() = runTest {
+        val uuid = logPatch(at = h(0))
+        val before = facts(uuid).record
+        repository.removePatchNow(uuid, h(10))
+        val after = facts(uuid).record
+        // Opened again and saved before Undo was pressed: that save stays.
+        save(uuid, removedAt = h(9))
+        val saved = facts(uuid).record
+
+        assertEquals(PatchWriteRefusal.EDITED_SINCE, refusal { repository.restorePatch(before, after) })
+        assertEquals(saved, facts(uuid).record)
     }
 
     @Test

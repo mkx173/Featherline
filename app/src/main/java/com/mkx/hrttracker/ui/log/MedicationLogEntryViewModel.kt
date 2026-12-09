@@ -80,6 +80,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
 
@@ -135,9 +136,10 @@ class MedicationLogEntryViewModel @Inject constructor(
         medicationLogRepository.keepWearingPatch(uuid, appliedAt)
     }
 
-    /** The Manually removed row's time: a draft, which Save writes. */
+    /** The Manually removed row's time: a draft, which Save writes. Never later than now's minute. */
     fun setPatchRemovedAt(at: Instant) {
-        _uiState.update { it.copy(patchRemovedAtDraft = at, patchErrorRes = null) }
+        val removedAt = minOf(at, clock.instant().truncatedTo(ChronoUnit.MINUTES))
+        _uiState.update { it.copy(patchRemovedAtDraft = removedAt, patchErrorRes = null) }
     }
 
     /**
@@ -160,8 +162,10 @@ class MedicationLogEntryViewModel @Inject constructor(
                 val before = medicationLogRepository.getEntry(uuid)
                     ?: throw PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
                 write(uuid, appliedAt)
+                val after = medicationLogRepository.getEntry(uuid)
+                    ?: throw PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
                 PatchUndo(message) {
-                    medicationLogRepository.restorePatch(before)
+                    medicationLogRepository.restorePatch(before, after)
                     withContext(NonCancellable) { runCatching { medicationReminderScheduler.rescheduleAll() } }
                 }
             }

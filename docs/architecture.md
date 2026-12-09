@@ -174,7 +174,7 @@ entities stay inside `data/`.
 [`data/local`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/local)
 holds the Room database, the 13 `@Entity` data classes, the 8 DAOs,
 the migration objects, and the SQLCipher passphrase provider. The
-current schema is version 13 (the medicine-identity refactor reset the
+current schema is version 15 (the medicine-identity refactor reset the
 schema and dropped the legacy v1–v29 migration chain; `MIGRATION_2_3`
 and `MIGRATION_3_4` then added the stock columns on `medicines`,
 `MIGRATION_4_5` added the `doseAmountDelta` column,
@@ -605,12 +605,12 @@ so a part from before such a reset never matches the new generation 0.
   the latest antiandrogen doses, the profile, the stock-tracked medicines
   and the scheduled doses logged in the stock window, the hero anchor and
   the latest estradiol entry. The codec is at
-  `SNAPSHOT_CODEC_VERSION = 32` and the schema record at
+  `SNAPSHOT_CODEC_VERSION = 35` and the schema record at
   `HOME_SNAPSHOT_SCHEMA_VERSION = 9`. It is valid when the schema is
   current, its epoch and generation are the durable ones, its zone is the
   device's, and today is within ten days of its anchor date.
 - It persists the E2 inputs, `E2InputsRecord`, in `home_e2_inputs.pb`,
-  with its own codec, `E2_INPUTS_CODEC_VERSION = 5`: the logged estradiol
+  with its own codec, `E2_INPUTS_CODEC_VERSION = 7`: the logged estradiol
   doses from 17 + 180 days back, with no upper bound, so one read serves
   every chart option and the calibration page; the active groups with an
   estradiol dose, whose slots after now are Home's planned doses; the

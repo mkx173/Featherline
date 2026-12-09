@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.takeOrElse
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
+import com.mkx.hrttracker.model.medication.isValidPatchRemoval
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.PatchSheetButton
 import com.mkx.hrttracker.model.medication.PatchSplitFit
@@ -103,9 +104,9 @@ import kotlinx.coroutines.delay
 /**
  * The patch sheet: a PATCH_ON record's plan and medication, its wear time as a status row (and,
  * while worn, the Remove automatically row), and when it went on. Its bottom row
- * ([patchSheetRow]): Remove now while worn; after it came off by its wear time, Delete and Took it
- * off now, with Still wearing it in the split button's menu; after it was taken off, Delete. Save
- * joins them while something is unsaved. [patch] is the live record.
+ * ([patchSheetRow]): Delete and Remove now while worn; after it came off by its wear time, Delete
+ * and Took it off now, with Still wearing it in the split button's menu; after it was taken off,
+ * Delete. Save joins them while something is unsaved. [patch] is the live record.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -140,22 +141,26 @@ internal fun PatchSheet(
     val savedStatus = patch?.statusAt(now) ?: PatchStatus.Wearing(null)
     val isWearing = savedStatus is PatchStatus.Wearing
     val removedAtDraft = uiState.patchRemovedAtDraft
+    val appliedAtDraft = uiState.appliedAt().toInstant()
+    // None while the drafted times would take the patch off before it went on: Save says so, and
+    // the status row keeps the saved record's.
     val draft = patch?.let { facts ->
-        val record = facts.record.copy(
-            appliedAt = uiState.appliedAt().toInstant(),
-            patchWearHours = uiState.patchWear.hours,
+        val removedAtOrSaved = removedAtDraft ?: facts.record.patchRemovedAt
+        if (!isValidPatchRemoval(MedicationApplicationType.PATCH_ON, appliedAtDraft, removedAtOrSaved)) return@let null
+        facts.copy(
+            record = facts.record.copy(
+                appliedAt = appliedAtDraft,
+                patchWearHours = uiState.patchWear.hours,
+                patchRemovedAt = removedAtOrSaved,
+            ),
         )
-        when {
-            removedAtDraft == null -> facts.copy(record = record)
-            // A legacy patch's "Remove patch" record moves; any other patch takes its own time.
-            (savedStatus as? PatchStatus.RemovedManually)?.legacyRemovalRecordUuid != null ->
-                facts.copy(record = record, laterRemoval = facts.laterRemoval?.copy(appliedAt = removedAtDraft))
-            else -> facts.copy(record = record.copy(patchRemovedAt = removedAtDraft, patchLegacy = false))
-        }
     }
-    val status = draft?.statusAt(now) ?: PatchStatus.Wearing(null)
-    // The Manually removed row's time, drafted or saved: what its pickers start from.
-    val removedAt = (savedStatus as? PatchStatus.RemovedManually)?.let { removedAtDraft ?: it.at }
+    val status = draft?.statusAt(now) ?: savedStatus
+    // The Manually removed row's time, drafted or saved: what its pickers start from. Not a legacy
+    // patch's: its "Remove patch" record holds that time, and is edited itself.
+    val removedAt = (savedStatus as? PatchStatus.RemovedManually)
+        ?.takeIf { removed -> removed.legacyRemovalRecordUuid == null }
+        ?.let { removed -> removedAtDraft ?: removed.at }
     val isSaving = uiState.isSaving || uiState.isDeleting || uiState.isSaved
     var isPatchWearScrolling by remember { mutableStateOf(false) }
 
@@ -213,12 +218,13 @@ internal fun PatchSheet(
         Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.list_segment_gap))) {
             PatchStatusRow(
                 status = status,
-                wornShare = draft?.wornShareAt(now),
+                wornShare = (draft ?: patch)?.wornShareAt(now),
                 timeText = timeText,
                 count = if (isWearing) 2 else 1,
                 removedAt = removedAt,
                 onRemovedAtChange = { at -> if (!isSaving) onRemovedAtChange(at) },
-                appliedDate = uiState.appliedDate,
+                // Where the date pickers' days are: the phone's zone, not the record's.
+                appliedDate = appliedAtDraft.atZone(zone).toLocalDate(),
                 zone = zone,
             )
             if (isWearing) {
@@ -393,7 +399,11 @@ private fun PatchSheetButtons(
     // The one filled at rest: the filled role moves from it to Save, as Save grows in.
     val action = patchSheetRow(status, unsaved = false).last()
     val split = PatchSheetButton.TOOK_IT_OFF_NOW in buttons
+    // Delete beside Remove now or the split button, drawn by patchSplitFit.
+    val paired = split || PatchSheetButton.REMOVE_NOW in buttons
     val sources = remember { PatchSheetButton.entries.associateWith { MutableInteractionSource() } }
+    // The chevron's own, so a press on one part of the split button does not show on the other.
+    val chevronSource = remember { MutableInteractionSource() }
     var menuOpen by remember { mutableStateOf(false) }
     val gap = ButtonGroupDefaults.HorizontalArrangement.spacing
     val deleteText = stringResource(R.string.delete_entries_confirm)
@@ -427,6 +437,7 @@ private fun PatchSheetButtons(
             val buttonEnd = button.calculateEndPadding(layoutDirection).roundToPx()
             val tookItOff = texts.getValue(tookItOffText).width
             PatchRowSizes(
+                removeNow = buttonStart.roundToPx() + texts.getValue(removeNowText).width + buttonEnd,
                 height = maxOf(
                     ButtonDefaults.MinHeight.roundToPx(),
                     texts.values.maxOf { it.height } +
@@ -458,29 +469,35 @@ private fun PatchSheetButtons(
     ) {
         val gapPx = with(density) { gap.roundToPx() }
         val splitTrailingPx = with(density) { (SplitButtonDefaults.Spacing + SplitTrailingWidth).roundToPx() }
+        // Remove now stands in for the split's leading part, with no chevron and no icon.
         fun fit(withSave: Boolean) = patchSplitFit(
             space = (constraints.maxWidth - if (withSave) gapPx + sizes.save else 0).toFloat(),
             gap = gapPx.toFloat(),
-            splitTrailing = splitTrailingPx.toFloat(),
+            splitTrailing = if (split) splitTrailingPx.toFloat() else 0f,
             deleteIconWidth = with(density) { SplitTrailingWidth.toPx() },
             deleteWidth = sizes.delete.toFloat(),
-            leadingWidth = sizes.leading.toFloat(),
-            leadingWidthWithoutIcon = sizes.leadingWithoutIcon.toFloat(),
+            leadingWidth = (if (split) sizes.leading else sizes.removeNow).toFloat(),
+            leadingWidthWithoutIcon = (if (split) sizes.leadingWithoutIcon else sizes.removeNow).toFloat(),
             saveShown = withSave,
         )
         val restFit = fit(withSave = false)
         val saveFit = fit(withSave = true)
         val fit = if (saveShown) saveFit else restFit
-        // Delete beside the split: as wide as its leading part, as its label, or its icon alone.
-        val evenWidth = (maxWidth - gap - SplitButtonDefaults.Spacing - SplitTrailingWidth) / 2
+        // Delete beside its pair: as wide as the split's leading part or Remove now, as its label,
+        // or its icon alone.
+        val evenWidth = if (split) {
+            (maxWidth - gap - SplitButtonDefaults.Spacing - SplitTrailingWidth) / 2
+        } else {
+            (maxWidth - gap) / 2
+        }
         fun PatchSplitFit.deleteWidth(): Dp = when (this) {
             PatchSplitFit.EVEN -> evenWidth
             PatchSplitFit.NARROW_DELETE, PatchSplitFit.NO_CHECK_ICON -> with(density) { sizes.delete.toDp() }
             PatchSplitFit.ICON_DELETE, PatchSplitFit.MOST_ROOM -> SplitTrailingWidth
         }
         val deleteWidth = lerp(restFit.deleteWidth(), saveFit.deleteWidth(), shown)
-        // Save beside the split at its own width, else as wide as Remove now or Delete.
-        val saveWidth = if (split) with(density) { sizes.save.toDp() } else (maxWidth - gap) / 2
+        // Save beside a pair at its own width, else as wide as Delete.
+        val saveWidth = if (paired) with(density) { sizes.save.toDp() } else (maxWidth - gap) / 2
         val saveWidthPx = with(density) { saveWidth.roundToPx() }
         // ponytail: the widths always add up to the row's, so nothing overflows into a menu.
         ButtonGroup(
@@ -497,14 +514,19 @@ private fun PatchSheetButtons(
                     menuContent = { },
                     buttonGroupContent = {
                         when (button) {
+                            // After Delete: the gap is its own, outside the button.
                             PatchSheetButton.REMOVE_NOW -> HrtButton(
                                 text = removeNowText,
                                 onClick = onRemoveNow,
                                 colors = colors,
                                 interactionSource = source,
-                                modifier = Modifier.weight(1f).height(rowHeight).animateWidth(source),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .animateWidth(source)
+                                    .padding(start = gap)
+                                    .height(rowHeight),
                             )
-                            PatchSheetButton.DELETE -> if (!split || fit.deleteLabeled) {
+                            PatchSheetButton.DELETE -> if (!paired || fit.deleteLabeled) {
                                 HrtButton(
                                     text = deleteText,
                                     onClick = onDelete,
@@ -513,7 +535,7 @@ private fun PatchSheetButtons(
                                     iconSpacing = ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight),
                                     colors = colors,
                                     interactionSource = source,
-                                    modifier = (if (split) Modifier.width(deleteWidth) else Modifier.weight(1f))
+                                    modifier = (if (paired) Modifier.width(deleteWidth) else Modifier.weight(1f))
                                         .height(rowHeight)
                                         .animateWidth(source),
                                 )
@@ -541,6 +563,7 @@ private fun PatchSheetButtons(
                                 PatchSplitButton(
                                     colors = colors,
                                     source = source,
+                                    chevronSource = chevronSource,
                                     height = rowHeight,
                                     checkIcon = fit.checkIcon,
                                     tookItOffText = tookItOffText,
@@ -590,6 +613,7 @@ private fun PatchSheetButtons(
 /** What the bottom row's buttons need, in px: its height, and the widths that show each label in full. */
 private class PatchRowSizes(
     val height: Int,
+    val removeNow: Int,
     val delete: Int,
     val leading: Int,
     val leadingWithoutIcon: Int,
@@ -611,6 +635,7 @@ private fun ButtonColors.lerpTo(other: ButtonColors, fraction: Float) = copy(
 private fun PatchSplitButton(
     colors: ButtonColors,
     source: MutableInteractionSource,
+    chevronSource: MutableInteractionSource,
     height: Dp,
     checkIcon: Boolean,
     tookItOffText: String,
@@ -652,7 +677,7 @@ private fun PatchSplitButton(
                     // As tall as the leading part: this box doesn't pass the row's height on.
                     modifier = Modifier.width(SplitTrailingWidth).fillMaxHeight(),
                     colors = colors,
-                    interactionSource = source,
+                    interactionSource = chevronSource,
                 ) {
                     val rotation by animateFloatAsState(if (menuOpen) 180f else 0f, label = "Chevron")
                     Icon(

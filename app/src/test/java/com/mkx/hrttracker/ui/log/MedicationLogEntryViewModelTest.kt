@@ -2791,7 +2791,7 @@ class MedicationLogEntryViewModelTest {
         coEvery { medicationLogRepository.getEntry(entry.uuid) } returns entry
         coEvery { medicationLogRepository.removePatchNow(any(), any(), any()) } returns Unit
         coEvery { medicationLogRepository.keepWearingPatch(any(), any()) } returns Unit
-        coEvery { medicationLogRepository.restorePatch(any()) } returns Unit
+        coEvery { medicationLogRepository.restorePatch(any(), any()) } returns Unit
         coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
         val viewModel = MedicationLogEntryViewModel(
             medicationLogRepository = medicationLogRepository,
@@ -2871,7 +2871,7 @@ class MedicationLogEntryViewModelTest {
         coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
 
         checkNotNull(state.patchUndo).undo()
-        coVerify(exactly = 1) { medicationLogRepository.restorePatch(patchEntry) }
+        coVerify(exactly = 1) { medicationLogRepository.restorePatch(patchEntry, patchEntry) }
         coVerify(exactly = 2) { medicationReminderScheduler.rescheduleAll(any()) }
     }
 
@@ -2897,7 +2897,7 @@ class MedicationLogEntryViewModelTest {
         assertEquals(R.string.patch_kept_on_snackbar, keptSheet.uiState.value.patchUndo?.message)
         assertTrue(keptSheet.uiState.value.isSaved)
         checkNotNull(keptSheet.uiState.value.patchUndo).undo()
-        coVerify { medicationLogRepository.restorePatch(patchEntry) }
+        coVerify { medicationLogRepository.restorePatch(patchEntry, patchEntry) }
     }
 
     @Test
@@ -2934,6 +2934,13 @@ class MedicationLogEntryViewModelTest {
         coVerify(exactly = 1) { anyPatchSave(patchRemovedAt = patchHour(12)) }
         assertTrue(viewModel.uiState.value.isSaved)
         assertNull(viewModel.uiState.value.patchUndo)
+    }
+
+    @Test
+    fun patchSheet_aRemovalTimeAfterNow_isNow() = runTest(dispatcher) {
+        val viewModel = patchSheet(patchEntry.copy(patchWearHours = null, patchRemovedAt = patchHour(10)))
+        viewModel.setPatchRemovedAt(patchNow.plus(Duration.ofHours(3)))
+        assertEquals(patchNow, viewModel.uiState.value.patchRemovedAtDraft)
     }
 
     @Test

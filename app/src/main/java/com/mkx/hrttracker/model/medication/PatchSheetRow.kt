@@ -4,7 +4,7 @@ package com.mkx.hrttracker.model.medication
 enum class PatchSheetButton {
     REMOVE_NOW,
 
-    /** Delete; beside the split button, [patchSplitFit] says how it is drawn. */
+    /** Delete; beside Remove now or the split button, [patchSplitFit] says how it is drawn. */
     DELETE,
 
     /** The split button: Took it off now, and Still wearing it in its menu. */
@@ -19,7 +19,7 @@ enum class PatchSheetButton {
  */
 fun patchSheetRow(status: PatchStatus, unsaved: Boolean): List<PatchSheetButton> {
     val actions = when (status) {
-        is PatchStatus.Wearing -> listOf(PatchSheetButton.REMOVE_NOW)
+        is PatchStatus.Wearing -> listOf(PatchSheetButton.DELETE, PatchSheetButton.REMOVE_NOW)
         is PatchStatus.RemovedAutomatically -> listOf(PatchSheetButton.DELETE, PatchSheetButton.TOOK_IT_OFF_NOW)
         is PatchStatus.RemovedManually -> listOf(PatchSheetButton.DELETE)
     }

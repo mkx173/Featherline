@@ -67,7 +67,7 @@ sealed interface PatchStatus {
 
     /**
      * Ended by its own removal time, or, for a legacy patch, by the "Remove patch" record
-     * [legacyRemovalRecordUuid], whose time is the one to edit.
+     * [legacyRemovalRecordUuid]: that time is edited on the record, not on the patch.
      */
     data class RemovedManually(val at: Instant, val legacyRemovalRecordUuid: UUID?) : PatchStatus
 }
@@ -138,11 +138,12 @@ fun patchFacts(records: List<MedicationLogEntry>): List<PatchFacts> {
 
 /**
  * The patches that are, or may still be, on the Patch card at [now] or later: on (or put on
- * later), or removed automatically in the last 24 hours. Time only takes patches off it.
+ * later; with no end, for [PatchWornAtMost]), or removed automatically in the last 24 hours. Time
+ * only takes patches off it.
  */
 fun <T> List<T>.shownFrom(now: Instant, patch: (T) -> PatchFacts): List<T> = filter { item ->
     when (val status = patch(item).statusAt(now)) {
-        is PatchStatus.Wearing -> true
+        is PatchStatus.Wearing -> status.until != null || !patch(item).record.appliedAt.isBefore(now.minus(PatchWornAtMost))
         is PatchStatus.RemovedAutomatically -> !status.at.isBefore(now.minus(PatchCardRemovedFor))
         is PatchStatus.RemovedManually -> false
     }
@@ -156,4 +157,10 @@ fun <T> List<T>.onCardAt(now: Instant, patch: (T) -> PatchFacts): List<Pair<T, P
         .map { item -> item to patch(item).statusAt(now) }
 
 private val PatchCardRemovedFor: Duration = Duration.ofHours(24)
+
+/**
+ * How long the screens show a patch with no end as on: the estimate's dose lookback
+ * (PK_CALIBRATION_DOSE_LOOKBACK). One put on before that was taken off without a record.
+ */
+val PatchWornAtMost: Duration = Duration.ofDays(180)
 private const val MILLIS_PER_HOUR = 3_600_000.0

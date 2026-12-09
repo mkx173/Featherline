@@ -290,19 +290,6 @@ interface MedicationLogDao {
         patchLegacy: Boolean,
     ): Int
 
-    /** The first "Remove patch" of [category] after [afterEpochMillis]: what can end a legacy patch put on then. */
-    @Query(
-        """
-        SELECT * FROM medication_log_entries
-        WHERE applicationType = 'PATCH_OFF'
-          AND category = :category
-          AND appliedAtEpochMillis > :afterEpochMillis
-        ORDER BY appliedAtEpochMillis ASC
-        LIMIT 1
-        """
-    )
-    suspend fun getFirstPatchOffAfter(category: String, afterEpochMillis: Long): MedicationLogEntryEntity?
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEntry(entry: MedicationLogEntryEntity)
 

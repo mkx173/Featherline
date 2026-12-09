@@ -21,10 +21,10 @@ class PatchSheetRowTest {
     @Test
     fun eachStatusAndUnsavedGivesItsRow() {
         val rows = mapOf(
-            (PatchStatus.Wearing(at) to false) to listOf(REMOVE_NOW),
-            (PatchStatus.Wearing(at) to true) to listOf(REMOVE_NOW, SAVE),
-            (PatchStatus.Wearing(null) to false) to listOf(REMOVE_NOW),
-            (PatchStatus.Wearing(null) to true) to listOf(REMOVE_NOW, SAVE),
+            (PatchStatus.Wearing(at) to false) to listOf(DELETE, REMOVE_NOW),
+            (PatchStatus.Wearing(at) to true) to listOf(DELETE, REMOVE_NOW, SAVE),
+            (PatchStatus.Wearing(null) to false) to listOf(DELETE, REMOVE_NOW),
+            (PatchStatus.Wearing(null) to true) to listOf(DELETE, REMOVE_NOW, SAVE),
             (PatchStatus.RemovedAutomatically(at) to false) to listOf(DELETE, TOOK_IT_OFF_NOW),
             (PatchStatus.RemovedAutomatically(at) to true) to listOf(DELETE, TOOK_IT_OFF_NOW, SAVE),
             (PatchStatus.RemovedManually(at, null) to false) to listOf(DELETE),

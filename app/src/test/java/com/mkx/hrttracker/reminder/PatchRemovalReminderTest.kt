@@ -193,7 +193,7 @@ class PatchRemovalReminderTest {
         scheduler.rescheduleAll()
         assertEquals(emptyMap<UUID, Instant>(), armed())
         assertEquals(0, alarmsSet())
-        repository.restorePatch(before)
+        repository.restorePatch(before, checkNotNull(repository.getEntry(uuid)))
         scheduler.rescheduleAll()
         assertEquals(mapOf(uuid to h(96)), armed())
 

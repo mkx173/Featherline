@@ -112,6 +112,16 @@ class PatchStatusTest {
     }
 
     @Test
+    fun `a patch with no end leaves the card after the estimate's lookback`() {
+        val endless = PatchFacts(patch(at = h(0)))
+        val lookbackH = PatchWornAtMost.toHours()
+        assertEquals(listOf(endless), listOf(endless).onCardAt(h(lookbackH)) { it }.map { it.first })
+        assertEquals(emptyList<PatchFacts>(), listOf(endless).onCardAt(h(lookbackH + 1)) { it })
+        // Its status still reads worn: only the screens leave it out.
+        assertEquals(PatchStatus.Wearing(null), endless.statusAt(h(lookbackH + 1)))
+    }
+
+    @Test
     fun `worn share is the worn part of the wear time while it is on`() {
         val facts = PatchFacts(patch(wearHours = 80.0))
         assertEquals(0.25, facts.wornShareAt(h(20))!!, 1e-9)

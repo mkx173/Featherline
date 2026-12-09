@@ -17,9 +17,7 @@ import com.mkx.hrttracker.model.medication.requireValidPatchWearHours
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
-import com.mkx.hrttracker.model.medication.PatchEnd
 import com.mkx.hrttracker.model.medication.isCompatibleWith
-import com.mkx.hrttracker.model.medication.patchEnd
 import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
 import com.mkx.hrttracker.reminder.hasReminderOccurrence
@@ -339,7 +337,6 @@ class MedicationLogRepository @Inject internal constructor(
                             uuid = uuid.toString(),
                             appliedAtEpochMillis = appliedAt.toEpochMilli(),
                             appliedAtTimeZoneId = appliedAtTimeZoneId,
-                            scheduledForIso = scheduledFor?.toString(),
                             patchWearHours = patchWearHours,
                             removedAtEpochMillis = patchRemovedAt.toEpochMilli(),
                         )
@@ -514,10 +511,17 @@ class MedicationLogRepository @Inject internal constructor(
 
     /**
      * Undoes [removePatchNow] or [keepWearingPatch]: the patch back to [before], its application
-     * time and zone, wear time, removal time and rule.
+     * time and zone, wear time, removal time and rule. Refused when the patch is no longer as the
+     * action left it, [after]: an edit saved since stays.
      */
-    suspend fun restorePatch(before: MedicationLogEntry) =
+    suspend fun restorePatch(before: MedicationLogEntry, after: MedicationLogEntry) =
         updatePatch(before.uuid) { patch ->
+            val untouched = patch.appliedAtEpochMillis == after.appliedAt.toEpochMilli() &&
+                patch.appliedAtTimeZoneId == after.appliedAtTimeZoneId &&
+                patch.patchWearHours == after.patchWearHours &&
+                patch.patchRemovedAtEpochMillis == after.patchRemovedAt?.toEpochMilli() &&
+                patch.patchLegacy == after.patchLegacy
+            if (!untouched) throw PatchWriteRefusedException(PatchWriteRefusal.EDITED_SINCE)
             patch.copy(
                 appliedAtEpochMillis = before.appliedAt.toEpochMilli(),
                 appliedAtTimeZoneId = before.appliedAtTimeZoneId,
@@ -557,49 +561,24 @@ class MedicationLogRepository @Inject internal constructor(
     } ?: this
 
     /**
-     * The patch sheet's Save with a removal time: [removedAtEpochMillis] with the application time
-     * and wear time. A legacy patch ended by a "Remove patch" record has that record moved there
-     * (so it still ends every legacy patch on then); any other patch takes it as its own removal
-     * time, under the new rule. 0 when the patch is gone, or it would come off before it went on.
+     * The patch sheet's Save with a removal time: [removedAtEpochMillis] as the patch's own, with
+     * the application time and wear time, under the new rule. A "Remove patch" record never moves:
+     * the sheet does not edit a legacy patch's removal, that record does. 0 when the patch is gone,
+     * or it would come off before it went on.
      */
     private suspend fun MedicationLogDao.savePatchWithRemoval(
         uuid: String,
         appliedAtEpochMillis: Long,
         appliedAtTimeZoneId: String,
-        scheduledForIso: String?,
         patchWearHours: Double?,
         removedAtEpochMillis: Long,
     ): Int {
-        val patch = getEntry(uuid)
-            ?.takeIf { entry -> entry.applicationType == MedicationApplicationType.PATCH_ON.name }
+        getEntry(uuid)?.takeIf { entry -> entry.applicationType == MedicationApplicationType.PATCH_ON.name }
             ?: return 0
-        val endingRecord = legacyEndingRecord(patch)
-            ?: return updatePatch(
-                uuid, appliedAtEpochMillis, appliedAtTimeZoneId, patchWearHours, removedAtEpochMillis,
-                patchLegacy = false,
-            )
-        // A "Remove patch" at the instant it went on ends the patch before it, not this one.
-        if (removedAtEpochMillis <= appliedAtEpochMillis) return 0
-        updateEditableLogFields(
-            uuid = endingRecord.uuid,
-            appliedAtEpochMillis = removedAtEpochMillis,
-            appliedAtTimeZoneId = endingRecord.appliedAtTimeZoneId,
-            scheduledForIso = endingRecord.scheduledForIso,
-            patchWearHours = null,
+        return updatePatch(
+            uuid, appliedAtEpochMillis, appliedAtTimeZoneId, patchWearHours, removedAtEpochMillis,
+            patchLegacy = false,
         )
-        return updateEditableLogFields(uuid, appliedAtEpochMillis, appliedAtTimeZoneId, scheduledForIso, patchWearHours)
-    }
-
-    /** The "Remove patch" record that ends the legacy [patch], if one does (its wear time may come first). */
-    private suspend fun MedicationLogDao.legacyEndingRecord(patch: MedicationLogEntryEntity): MedicationLogEntryEntity? {
-        if (!patch.patchLegacy) return null
-        val end = patchEnd(
-            legacy = true,
-            wearHours = patch.patchWearHours,
-            ownRemovalAfterH = null,
-            removals = listOfNotNull(getFirstPatchOffAfter(patch.category, patch.appliedAtEpochMillis)).asSequence(),
-        ) { removal -> (removal.appliedAtEpochMillis - patch.appliedAtEpochMillis) / MILLIS_PER_HOUR }
-        return (end as? PatchEnd.RemovalRecord)?.removal
     }
 
     /**
@@ -942,8 +921,11 @@ enum class PatchWriteRefusal {
     /** The record was deleted meanwhile. */
     RECORD_DELETED,
 
-    /** The patch would be taken off before it went on (a legacy one: not after it). */
+    /** The patch would be taken off before it went on. */
     REMOVED_BEFORE_APPLIED,
+
+    /** Undo found the patch edited since its action. */
+    EDITED_SINCE,
 }
 
 class PatchWriteRefusedException(val refusal: PatchWriteRefusal) :
@@ -955,4 +937,3 @@ class ScheduledDoseAlreadyLoggedException : IllegalStateException(
 )
 
 private const val TAG = "MedicationLogRepository"
-private const val MILLIS_PER_HOUR = 3_600_000.0
