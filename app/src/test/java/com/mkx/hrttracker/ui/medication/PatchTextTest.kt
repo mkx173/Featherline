@@ -84,7 +84,7 @@ class PatchTextTest {
     @Test
     fun `the Home line names the removal ahead, until removed, or the time since it came off`() {
         val wed = at(sunday.plusDays(3), 8)
-        assertEquals(PatchCardLine(R.string.patch_card_removes_at, wed), patchCardLine(PatchStatus.Wearing(wed)))
+        assertEquals(PatchCardLine(R.string.patch_status_until, wed), patchCardLine(PatchStatus.Wearing(wed)))
         assertEquals(PatchCardLine(R.string.patch_status_until_removed, null), patchCardLine(PatchStatus.Wearing(null)))
         assertEquals(
             PatchCardLine(R.string.patch_card_removed_ago, wed, elapsed = true),

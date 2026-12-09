@@ -265,6 +265,15 @@ private fun PlanScreenContent(
     val wearingPatches = remember(displayedDate, uiState.patches, uiState.groupsByUuid) {
         wornOnDay(uiState.patches, displayedDate, uiState.groupsByUuid)
     }
+    // A patch's record opens the patch sheet, as its Wearing row does; any other, the record sheet.
+    val openEntries: (Set<UUID>) -> Unit = { ids ->
+        val patch = ids.singleOrNull()?.let { id -> uiState.patches.firstOrNull { it.record.uuid == id } }
+        if (patch != null) {
+            onPatchClick(patch.record, patch.record.sourceGroupUuid?.let(uiState.groupsByUuid::get))
+        } else {
+            onEntryClick(ids)
+        }
+    }
 
     LaunchedEffect(
         visibleWeekStartDate,
@@ -448,7 +457,7 @@ private fun PlanScreenContent(
                             editingEntryIds.isNotEmpty() &&
                             (scheduled.isFulfilled || scheduled.hasOutsideScheduleWindowEntry)
                         ) {
-                            onEntryClick(editingEntryIds)
+                            openEntries(editingEntryIds)
                         } else {
                             onQuickLogClick(
                                 scheduled.groupUuid,
@@ -463,7 +472,7 @@ private fun PlanScreenContent(
                         }
                     },
                     onUnplannedClick = { entry ->
-                        onEntryClick(unplannedEntryEditorIds(entry))
+                        openEntries(unplannedEntryEditorIds(entry))
                     },
                     wearing = wearingPatches,
                     now = uiState.now,

@@ -337,7 +337,6 @@
     <string name="medication_editor_schedule_offset_hours_earlier">-%1$d 小時</string>
     <string name="medication_editor_schedule_offset_days_later">+%1$d 天</string>
     <string name="medication_editor_schedule_offset_days_earlier">-%1$d 天</string>
-    <string name="patch_wear_until_removed">手動移除</string>
     <string name="patch_wear_time">佩戴時長</string>
     <string name="patch_wear_remove_automatically">自動移除</string>
     <string name="patch_wear_off">關閉</string>
@@ -355,6 +354,7 @@
     <string name="patch_status_wearing">佩戴中</string>
     <string name="patch_status_until">至 %1$s</string>
     <string name="patch_status_until_removed">直到移除</string>
+    <string name="patch_ring_worn_share">已過佩戴時間的 %1$d%%</string>
     <string name="patch_status_removed_automatically">已自動移除</string>
     <string name="patch_status_removed_manually">已手動移除</string>
     <string name="patch_card_removes_at">%1$s 自動移除</string>

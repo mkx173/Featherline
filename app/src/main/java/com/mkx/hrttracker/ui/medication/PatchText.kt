@@ -55,7 +55,8 @@ internal fun patchTimeText(
 internal data class PatchCardLine(@param:StringRes val textRes: Int, val at: Instant?, val elapsed: Boolean = false)
 
 internal fun patchCardLine(status: PatchStatus): PatchCardLine = when (status) {
-    is PatchStatus.Wearing -> status.until?.let { PatchCardLine(R.string.patch_card_removes_at, it) }
+    // "Until Fri 08:00", as the sheet, Plan and History say it: a time ahead is not "removed".
+    is PatchStatus.Wearing -> status.until?.let { PatchCardLine(R.string.patch_status_until, it) }
         ?: PatchCardLine(R.string.patch_status_until_removed, null)
     is PatchStatus.RemovedAutomatically -> PatchCardLine(R.string.patch_card_removed_ago, status.at, elapsed = true)
     // Never on the card (onCardAt leaves it off).

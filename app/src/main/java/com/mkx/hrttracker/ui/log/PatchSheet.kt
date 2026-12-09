@@ -35,6 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
@@ -64,6 +67,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 /**
  * The patch sheet: a PATCH_ON record's plan and medication, its wear time as a status row (and,
@@ -285,11 +289,30 @@ private fun PatchStatusRow(
     }
 }
 
-/** The worn share of the wear time; full with a check once it came off by it. */
+/**
+ * The worn share of the wear time; full with a check once it came off by it. A whole track, no
+ * gap and flat ends, so it reads as a measure and not as M3's loading arc.
+ */
 @Composable
 private fun PatchRing(progress: Float, checked: Boolean) {
-    Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(36.dp))
+    val label = if (checked) {
+        stringResource(R.string.patch_status_removed_automatically)
+    } else {
+        stringResource(R.string.patch_ring_worn_share, (progress * 100).roundToInt())
+    }
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clearAndSetSemantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.size(36.dp),
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            strokeCap = StrokeCap.Butt,
+            gapSize = 0.dp,
+        )
         if (checked) {
             Icon(
                 painter = painterResource(R.drawable.ic_check),
