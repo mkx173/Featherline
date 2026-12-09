@@ -414,7 +414,7 @@ private fun MedicationLogEntryScreenBody(
                         if (!uiState.isSaving) onSaveAfterFulfillmentWarningClick()
                     },
                 ) {
-                    Text(text = stringResource(R.string.save))
+                    Text(text = stringResource(uiState.scheduleFulfillmentWarningConfirmRes))
                 }
             },
             dismissButton = {

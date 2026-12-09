@@ -19,6 +19,7 @@ import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.MedicineStock
+import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.PatchFacts
@@ -129,12 +130,20 @@ class MedicationLogEntryViewModel @Inject constructor(
     }
 
     /** "Remove now" / "Took it off now": removed now, no longer removed automatically. */
-    fun removePatchNow() = writePatch(R.string.patch_removed_snackbar) { uuid, appliedAt ->
+    fun removePatchNow() = writePatch(
+        R.string.patch_removed_snackbar,
+        // The button's own label, as the sheet's row draws it for the saved record.
+        actionLabel = if (patch.value?.statusAt(clock.instant()) is PatchStatus.RemovedAutomatically) {
+            R.string.patch_took_it_off_now
+        } else {
+            R.string.patch_remove_now
+        },
+    ) { uuid, appliedAt ->
         medicationLogRepository.removePatchNow(uuid, clock.instant(), appliedAt)
     }
 
     /** "Still wearing it", after it came off by its wear time or by hand: worn until removed. */
-    fun keepWearingPatch() = writePatch(R.string.patch_kept_on_snackbar) { uuid, appliedAt ->
+    fun keepWearingPatch() = writePatch(R.string.patch_kept_on_snackbar, R.string.patch_still_wearing) { uuid, appliedAt ->
         medicationLogRepository.keepWearingPatch(uuid, appliedAt)
     }
 
@@ -148,10 +157,11 @@ class MedicationLogEntryViewModel @Inject constructor(
      * One of the patch sheet's actions on the record being edited, held like a save, with the
      * date and time of application when they were edited. It closes the sheet, and
      * [MedicationLogEntryUiState.patchMessage] says what it did. An edited time that leaves its
-     * plan slot unmet asks first, as Save does.
+     * plan slot unmet asks first, as Save does, its confirm button [actionLabel].
      */
     private fun writePatch(
         @StringRes message: Int,
+        @StringRes actionLabel: Int,
         skipFulfillmentWarning: Boolean = false,
         write: suspend (UUID, ZonedDateTime?) -> Unit,
     ) {
@@ -160,8 +170,14 @@ class MedicationLogEntryViewModel @Inject constructor(
         val uuid = state.editingEntryIds.singleOrNull()?.let(UUID::fromString) ?: return
         val appliedAt = state.appliedAt().takeIf { it != state.loadedAppliedAt }
         if (!skipFulfillmentWarning && appliedAt != null && state.shouldWarnScheduleWillNotBeFulfilled()) {
-            pendingPatchAction = { writePatch(message, skipFulfillmentWarning = true, write) }
-            _uiState.update { it.copy(saveEntryResult = null, isScheduleFulfillmentWarningVisible = true) }
+            pendingPatchAction = { writePatch(message, actionLabel, skipFulfillmentWarning = true, write) }
+            _uiState.update {
+                it.copy(
+                    saveEntryResult = null,
+                    isScheduleFulfillmentWarningVisible = true,
+                    scheduleFulfillmentWarningConfirmRes = actionLabel,
+                )
+            }
             return
         }
         val owner = session
@@ -475,6 +491,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                     errorMessageRes = null,
                     saveEntryResult = null,
                     isScheduleFulfillmentWarningVisible = true,
+                    scheduleFulfillmentWarningConfirmRes = R.string.save,
                 )
             }
             return
@@ -891,6 +908,8 @@ data class MedicationLogEntryUiState(
     val saveEntryResult: SaveEntryResult? = null,
     val deleteEntryResult: DeleteEntryResult? = null,
     val isScheduleFulfillmentWarningVisible: Boolean = false,
+    // Its confirm button: Save, or the patch sheet action that opened it.
+    @StringRes val scheduleFulfillmentWarningConfirmRes: Int = R.string.save,
     val savedCrossZoneZoneText: String? = null,
     val postLogStockWarning: PostLogStockWarning? = null,
     // The patch sheet's inline error: a time that would take the patch off before it went on.

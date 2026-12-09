@@ -2910,11 +2910,23 @@ class MedicationLogEntryViewModelTest {
         viewModel.removePatchNow()
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.isScheduleFulfillmentWarningVisible)
+        // Its confirm button repeats the action, not Save.
+        assertEquals(R.string.patch_remove_now, viewModel.uiState.value.scheduleFulfillmentWarningConfirmRes)
         coVerify(exactly = 0) { medicationLogRepository.removePatchNow(any(), any(), any()) }
+        viewModel.dismissScheduleFulfillmentWarning()
+        viewModel.keepWearingPatch()
+        assertEquals(R.string.patch_still_wearing, viewModel.uiState.value.scheduleFulfillmentWarningConfirmRes)
+        // Save asks with Save.
+        viewModel.dismissScheduleFulfillmentWarning()
+        viewModel.saveEntry()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isScheduleFulfillmentWarningVisible)
+        assertEquals(R.string.save, viewModel.uiState.value.scheduleFulfillmentWarningConfirmRes)
 
         // Dismissed, nothing is written; asked again and confirmed, the action runs.
         viewModel.dismissScheduleFulfillmentWarning()
         assertFalse(viewModel.uiState.value.isScheduleFulfillmentWarningVisible)
+        coVerify(exactly = 0) { medicationLogRepository.removePatchNow(any(), any(), any()) }
         viewModel.removePatchNow()
         viewModel.saveEntryAfterFulfillmentWarning()
         advanceUntilIdle()
