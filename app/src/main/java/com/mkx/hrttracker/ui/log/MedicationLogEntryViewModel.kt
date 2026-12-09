@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.log
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
@@ -124,77 +125,62 @@ class MedicationLogEntryViewModel @Inject constructor(
         patchUuid.value = uuid
     }
 
-    /** "Remove now": closes the sheet, and [MedicationLogEntryUiState.removedPatchUndo] undoes it. */
-    fun removePatchNow() = writePatch(closesSheet = true) { uuid, before ->
-        medicationLogRepository.removePatchNow(uuid, clock.instant())
-        val undo: suspend () -> Unit = {
-            medicationLogRepository.undoPatchRemoval(uuid, before.patchWearHours, before.patchRemovedAt, before.patchLegacy)
-            withContext(NonCancellable) { runCatching { medicationReminderScheduler.rescheduleAll() } }
-        }
-        undo
-    }
-
-    /** "Took it off now", after the patch came off by its wear time. */
-    fun tookPatchOffNow() = writePatch { uuid, _ ->
-        medicationLogRepository.removePatchNow(uuid, clock.instant())
-        null
+    /** "Remove now" / "Took it off now": removed now, no longer removed automatically. */
+    fun removePatchNow() = writePatch(R.string.patch_removed_snackbar) { uuid, appliedAt ->
+        medicationLogRepository.removePatchNow(uuid, clock.instant(), appliedAt)
     }
 
     /** "Still wearing it": worn until removed. */
-    fun keepWearingPatch() = writePatch { uuid, _ ->
-        medicationLogRepository.keepWearingPatch(uuid)
-        null
+    fun keepWearingPatch() = writePatch(R.string.patch_kept_on_snackbar) { uuid, appliedAt ->
+        medicationLogRepository.keepWearingPatch(uuid, appliedAt)
     }
 
-    /** The Manually removed row's time. */
-    fun setPatchRemovedAt(at: Instant) = writePatch { uuid, _ ->
-        medicationLogRepository.setPatchRemovedAt(uuid, at)
-        null
+    /** The Manually removed row's time: a draft, which Save writes. */
+    fun setPatchRemovedAt(at: Instant) {
+        _uiState.update { it.copy(patchRemovedAtDraft = at, patchErrorRes = null) }
     }
 
     /**
-     * One of the patch sheet's own writes, on the record being edited, held like a save. The
-     * wear time draft then follows the record, which the write may have changed.
+     * One of the patch sheet's actions on the record being edited, held like a save, with the
+     * date and time of application when they were edited. It closes the sheet, and
+     * [MedicationLogEntryUiState.patchUndo] offers Undo: the record back as it was.
      */
     private fun writePatch(
-        closesSheet: Boolean = false,
-        write: suspend (UUID, MedicationLogEntry) -> (suspend () -> Unit)?,
+        @StringRes message: Int,
+        write: suspend (UUID, ZonedDateTime?) -> Unit,
     ) {
         val state = _uiState.value
         if (isMedicationLogEntryBusy(state)) return
         val uuid = state.editingEntryIds.singleOrNull()?.let(UUID::fromString) ?: return
+        val appliedAt = state.appliedAt().takeIf { it != state.loadedAppliedAt }
         val owner = session
         _uiState.update { it.copy(isSaving = true, patchErrorRes = null, saveEntryResult = null) }
         viewModelScope.launch {
             val result = runCatching {
                 val before = medicationLogRepository.getEntry(uuid)
                     ?: throw PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
-                write(uuid, before)
-            }
-            val after = if (result.isSuccess && !closesSheet) {
-                runCatching { medicationLogRepository.getEntry(uuid) }.getOrNull()
-            } else {
-                null
+                write(uuid, appliedAt)
+                PatchUndo(message) {
+                    medicationLogRepository.restorePatch(before)
+                    withContext(NonCancellable) { runCatching { medicationReminderScheduler.rescheduleAll() } }
+                }
             }
             if (session === owner) {
                 _uiState.update { current ->
                     result.fold(
-                        onSuccess = { undo ->
-                            current.copy(
-                                isSaving = false,
-                                isSaved = closesSheet,
-                                removedPatchUndo = undo,
-                                patchWear = after?.let { PatchWearDraft.of(it.patchWearHours) } ?: current.patchWear,
-                                isPatchWearEdited = current.isPatchWearEdited && after == null,
-                            )
-                        },
+                        onSuccess = { undo -> current.copy(isSaving = false, isSaved = true, patchUndo = undo) },
                         onFailure = { failure ->
-                            val beforeApplied = (failure as? PatchWriteRefusedException)?.refusal ==
+                            val refused = (failure as? PatchWriteRefusedException)?.refusal ==
                                 PatchWriteRefusal.REMOVED_BEFORE_APPLIED
                             current.copy(
                                 isSaving = false,
-                                patchErrorRes = R.string.patch_error_removal_before_applied.takeIf { beforeApplied },
-                                saveEntryResult = SaveEntryResult.FAILURE.takeIf { !beforeApplied },
+                                // An edited time after now, else a patch put on after now.
+                                patchErrorRes = when {
+                                    !refused -> null
+                                    appliedAt != null -> R.string.patch_error_applied_after_removal
+                                    else -> R.string.patch_error_removal_before_applied
+                                },
+                                saveEntryResult = SaveEntryResult.FAILURE.takeIf { !refused },
                             )
                         },
                     )
@@ -212,8 +198,8 @@ class MedicationLogEntryViewModel @Inject constructor(
         _uiState.update { it.copy(patchErrorRes = null) }
     }
 
-    fun consumeRemovedPatchUndo() {
-        _uiState.update { it.copy(removedPatchUndo = null) }
+    fun consumePatchUndo() {
+        _uiState.update { it.copy(patchUndo = null) }
     }
 
     init {
@@ -519,6 +505,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                 ?.takeIf { currentState.allowsActualDoseDelta },
             patchWearHours = currentState.patchWear.hours
                 ?.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
+            patchRemovedAt = currentState.patchRemovedAtDraft,
         )
 
         _uiState.update {
@@ -593,6 +580,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                         doseAmountDelta = request.doseAmountDelta
                             ?.takeIf { !request.isEditing && request.editingEntryUuids.isEmpty() },
                         patchWearHours = request.patchWearHours,
+                        patchRemovedAt = request.patchRemovedAt,
                     )
                 }
             }.fold(
@@ -644,9 +632,14 @@ class MedicationLogEntryViewModel @Inject constructor(
                         isSaving = false,
                         isSaved = isSaved,
                         errorMessageRes = null,
-                        // Said under the date and time, where it is fixed.
+                        // Said under the date and time, where it is fixed, or under the removal
+                        // time the patch sheet's Save carried.
                         saveEntryResult = saveResult.takeIf { !appliedAfterRemoval },
-                        patchErrorRes = R.string.patch_error_applied_after_removal.takeIf { appliedAfterRemoval },
+                        patchErrorRes = when {
+                            !appliedAfterRemoval -> null
+                            request.patchRemovedAt != null -> R.string.patch_error_removal_before_applied
+                            else -> R.string.patch_error_applied_after_removal
+                        },
                         isScheduleFulfillmentWarningVisible = false,
                         savedCrossZoneZoneText = crossZoneText,
                         postLogStockWarning = postLogStockWarning,
@@ -889,11 +882,24 @@ data class MedicationLogEntryUiState(
     val postLogStockWarning: PostLogStockWarning? = null,
     // The patch sheet's inline error: a time that would take the patch off before it went on.
     val patchErrorRes: Int? = null,
-    // Set by "Remove now" as it closes the sheet, for the snackbar's Undo.
-    val removedPatchUndo: (suspend () -> Unit)? = null,
+    // The patch sheet's Manually removed row, picked and not yet saved.
+    val patchRemovedAtDraft: Instant? = null,
+    // Set by a patch sheet action as it closes the sheet, for the snackbar's Undo.
+    val patchUndo: PatchUndo? = null,
     // An edit's date and time as loaded, as appliedAt() read them then.
     val loadedAppliedAt: ZonedDateTime? = null,
 ) {
+    /**
+     * Whether the patch sheet holds something its Save would write: a date or time of application
+     * other than the loaded one, or a wear time or removal time other than [patch]'s.
+     */
+    fun hasUnsavedPatchEdit(patch: PatchFacts?): Boolean {
+        if (patch == null || loadedAppliedAt == null) return false
+        return appliedAt() != loadedAppliedAt ||
+            patchWear.hours != patch.record.patchWearHours ||
+            (patchRemovedAtDraft != null && patchRemovedAtDraft != patch.endsAt)
+    }
+
     val count: Int
         get() = parseMedicationCountText(countText)
 
@@ -1070,7 +1076,11 @@ private data class PendingSaveRequest(
     val count: Int,
     val doseAmountDelta: Double?,
     val patchWearHours: Double?,
+    val patchRemovedAt: Instant?,
 )
+
+/** A patch sheet action that closed the sheet: its snackbar's [message], and its Undo. */
+class PatchUndo(@StringRes val message: Int, val undo: suspend () -> Unit)
 
 private data class PendingDeleteRequest(
     val editingEntryUuids: List<UUID>,

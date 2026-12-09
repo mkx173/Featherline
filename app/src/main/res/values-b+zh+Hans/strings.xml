@@ -364,6 +364,7 @@
     <string name="patch_still_wearing">仍然在佩戴</string>
     <string name="patch_remove_now">立即移除</string>
     <string name="patch_removed_snackbar">已移除贴片</string>
+    <string name="patch_kept_on_snackbar">继续佩戴贴片</string>
     <string name="patch_status_removed">已移除</string>
     <string name="undo">撤销</string>
     <string name="patch_error_applied_after_removal">请选择移除贴片之前的时间</string>

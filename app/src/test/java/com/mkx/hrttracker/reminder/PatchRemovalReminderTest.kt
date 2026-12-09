@@ -188,11 +188,12 @@ class PatchRemovalReminderTest {
         assertEquals(1, alarmsSet())
 
         // Remove now, then its Undo.
+        val before = checkNotNull(repository.getEntry(uuid))
         repository.removePatchNow(uuid, h(2))
         scheduler.rescheduleAll()
         assertEquals(emptyMap<UUID, Instant>(), armed())
         assertEquals(0, alarmsSet())
-        repository.undoPatchRemoval(uuid, patchWearHours = 96.0, patchRemovedAt = null, patchLegacy = false)
+        repository.restorePatch(before)
         scheduler.rescheduleAll()
         assertEquals(mapOf(uuid to h(96)), armed())
 

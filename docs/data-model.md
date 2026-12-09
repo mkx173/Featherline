@@ -282,9 +282,10 @@ record of the compound after it,
 whichever comes first, as before. Any other patch ends at its removal time,
 else its wear time, else never; PATCH_OFF records never touch it. A manual
 patch is not legacy, and editing a record keeps its flag. Remove now or Took
-it off now on a legacy patch clears its flag and sets its removal time, so it
-ends alone: a "Remove patch" record would also end the patch put on just
-before it from a legacy plan. A plan's scheduled
+it off now sets a patch's removal time and clears its wear time, so it is no
+longer removed automatically (Still wearing it clears both). On a legacy patch
+it also clears its flag, so it ends alone: a "Remove patch" record would also
+end the patch put on just before it from a legacy plan. A plan's scheduled
 (not yet logged) patch takes its plan's flag in the estimate. Wall-clock timing is
 `appliedAtEpochMillis` plus `appliedAtTimeZoneId` so backups
 round-trip the originating zone.

@@ -2,6 +2,7 @@ package com.mkx.hrttracker.data.repository
 
 import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.local.HrtTrackerDatabase
+import com.mkx.hrttracker.data.local.MedicationLogDao
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.model.medication.DoseInstruction
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -320,6 +322,8 @@ class MedicationLogRepository @Inject internal constructor(
         appliedAtTimeZoneId: String = ZoneId.systemDefault().id,
         doseAmountDelta: Double? = null,
         patchWearHours: Double? = null,
+        // An edit on the patch sheet: when it was taken off by hand, written with the rest.
+        patchRemovedAt: Instant? = null,
     ) {
         requireValidPatchWearHours(applicationType, patchWearHours)
         if (uuid != null) {
@@ -329,13 +333,24 @@ class MedicationLogRepository @Inject internal constructor(
             homeSnapshotRepository.runHomeDataMutation {
                 databaseHolder.withTransaction { database ->
                     val dao = database.medicationLogDao()
-                    val updated = dao.updateEditableLogFields(
-                        uuid = uuid.toString(),
-                        appliedAtEpochMillis = appliedAt.toEpochMilli(),
-                        appliedAtTimeZoneId = appliedAtTimeZoneId,
-                        scheduledForIso = scheduledFor?.toString(),
-                        patchWearHours = patchWearHours,
-                    )
+                    val updated = if (patchRemovedAt != null) {
+                        dao.savePatchWithRemoval(
+                            uuid = uuid.toString(),
+                            appliedAtEpochMillis = appliedAt.toEpochMilli(),
+                            appliedAtTimeZoneId = appliedAtTimeZoneId,
+                            scheduledForIso = scheduledFor?.toString(),
+                            patchWearHours = patchWearHours,
+                            removedAtEpochMillis = patchRemovedAt.toEpochMilli(),
+                        )
+                    } else {
+                        dao.updateEditableLogFields(
+                            uuid = uuid.toString(),
+                            appliedAtEpochMillis = appliedAt.toEpochMilli(),
+                            appliedAtTimeZoneId = appliedAtTimeZoneId,
+                            scheduledForIso = scheduledFor?.toString(),
+                            patchWearHours = patchWearHours,
+                        )
+                    }
                     // A record deleted meanwhile stays deleted, as before.
                     if (updated == 0 && dao.getEntry(uuid.toString()) != null) {
                         throw PatchWriteRefusedException(PatchWriteRefusal.REMOVED_BEFORE_APPLIED)
@@ -465,102 +480,116 @@ class MedicationLogRepository @Inject internal constructor(
     }
 
     /**
-     * "Remove now" / "Took it off now" on the patch [recordUuid]: its removal time becomes [now].
-     * A legacy patch takes the new rule with it, so it ends alone: a "Remove patch" record would
-     * end every legacy patch on then, the one just put on included. Refused as
+     * "Remove now" / "Took it off now" on the patch [recordUuid]: removed at [now], and no longer
+     * removed automatically. A legacy patch takes the new rule with it, so it ends alone: a "Remove
+     * patch" record would end every legacy patch on then, the one just put on included.
+     * [appliedAt], an application time edited on the sheet, is saved with it. Refused as
      * [PatchWriteRefusal] says.
      */
-    suspend fun removePatchNow(recordUuid: UUID, now: Instant) {
-        removePatchAt(recordUuid, now, moveEndingRecord = false)
-    }
-
-    /**
-     * Undoes [removePatchNow] on the patch [recordUuid]: its wear time, removal time and rule back
-     * to what they were.
-     */
-    suspend fun undoPatchRemoval(
-        recordUuid: UUID,
-        patchWearHours: Double?,
-        patchRemovedAt: Instant?,
-        patchLegacy: Boolean,
-    ) {
-        homeSnapshotRepository.runHomeDataMutation {
-            databaseHolder.withTransaction { database ->
-                val updated = database.medicationLogDao().updatePatchEndAndRule(
-                    recordUuid.toString(),
-                    patchWearHours,
-                    patchRemovedAt?.toEpochMilli(),
-                    patchLegacy,
-                )
-                if (updated == 0) throw PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
-            }
+    suspend fun removePatchNow(recordUuid: UUID, now: Instant, appliedAt: ZonedDateTime? = null) =
+        updatePatch(recordUuid) { patch ->
+            patch.withAppliedAt(appliedAt)
+                .copy(patchWearHours = null, patchRemovedAtEpochMillis = now.toEpochMilli(), patchLegacy = false)
         }
-    }
-
-    /**
-     * Sets when the patch [recordUuid] was taken off by hand. A legacy patch ended by a "Remove
-     * patch" record has that record moved to [at] (so it still ends every legacy patch on then);
-     * any other legacy patch is removed at [at] as by [removePatchNow].
-     */
-    suspend fun setPatchRemovedAt(recordUuid: UUID, at: Instant) {
-        removePatchAt(recordUuid, at, moveEndingRecord = true)
-    }
 
     /**
      * "Still wearing it": the patch [recordUuid] loses its wear time and removal time, so it is
-     * worn until removed (a legacy one, until the next "Remove patch").
+     * worn until removed (a legacy one, until the next "Remove patch"). [appliedAt] as in
+     * [removePatchNow].
      */
-    suspend fun keepWearingPatch(recordUuid: UUID) {
-        homeSnapshotRepository.runHomeDataMutation {
-            databaseHolder.withTransaction { database ->
-                if (database.medicationLogDao().updatePatchEnd(recordUuid.toString(), null, null) == 0) {
-                    throw PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
-                }
-            }
+    suspend fun keepWearingPatch(recordUuid: UUID, appliedAt: ZonedDateTime? = null) =
+        updatePatch(recordUuid) { patch ->
+            patch.withAppliedAt(appliedAt).copy(patchWearHours = null, patchRemovedAtEpochMillis = null)
         }
-    }
 
-    private suspend fun removePatchAt(recordUuid: UUID, at: Instant, moveEndingRecord: Boolean) {
+    /**
+     * Undoes [removePatchNow] or [keepWearingPatch]: the patch back to [before], its application
+     * time and zone, wear time, removal time and rule.
+     */
+    suspend fun restorePatch(before: MedicationLogEntry) =
+        updatePatch(before.uuid) { patch ->
+            patch.copy(
+                appliedAtEpochMillis = before.appliedAt.toEpochMilli(),
+                appliedAtTimeZoneId = before.appliedAtTimeZoneId,
+                patchWearHours = before.patchWearHours,
+                patchRemovedAtEpochMillis = before.patchRemovedAt?.toEpochMilli(),
+                patchLegacy = before.patchLegacy,
+            )
+        }
+
+    /** Writes [write]'s change to the patch [recordUuid]'s own times and rule, in one statement. */
+    private suspend fun updatePatch(
+        recordUuid: UUID,
+        write: (MedicationLogEntryEntity) -> MedicationLogEntryEntity,
+    ) {
         homeSnapshotRepository.runHomeDataMutation {
             databaseHolder.withTransaction { database ->
                 val dao = database.medicationLogDao()
                 val patch = dao.getEntry(recordUuid.toString())
                     ?.takeIf { entry -> entry.applicationType == MedicationApplicationType.PATCH_ON.name }
                     ?: throw PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
-                val atMillis = at.toEpochMilli()
-                val endingRecord = if (patch.patchLegacy && moveEndingRecord) {
-                    val end = patchEnd(
-                        legacy = true,
-                        wearHours = patch.patchWearHours,
-                        ownRemovalAfterH = null,
-                        removals = listOfNotNull(
-                            dao.getFirstPatchOffAfter(patch.category, patch.appliedAtEpochMillis),
-                        ).asSequence(),
-                    ) { removal -> (removal.appliedAtEpochMillis - patch.appliedAtEpochMillis) / MILLIS_PER_HOUR }
-                    (end as? PatchEnd.RemovalRecord)?.removal
-                } else {
-                    null
-                }
-                if (endingRecord == null) {
-                    // Its own removal time, under the new rule (a legacy patch's included).
-                    if (dao.updatePatchEndAndRule(patch.uuid, patch.patchWearHours, atMillis, patchLegacy = false) == 0) {
-                        throw PatchWriteRefusedException(PatchWriteRefusal.REMOVED_BEFORE_APPLIED)
-                    }
-                    return@withTransaction
-                }
-                // A "Remove patch" at the instant it went on ends the patch before it, not this one.
-                if (atMillis <= patch.appliedAtEpochMillis) {
-                    throw PatchWriteRefusedException(PatchWriteRefusal.REMOVED_BEFORE_APPLIED)
-                }
-                dao.updateEditableLogFields(
-                    uuid = endingRecord.uuid,
-                    appliedAtEpochMillis = atMillis,
-                    appliedAtTimeZoneId = endingRecord.appliedAtTimeZoneId,
-                    scheduledForIso = endingRecord.scheduledForIso,
-                    patchWearHours = null,
+                val after = write(patch)
+                val updated = dao.updatePatch(
+                    uuid = after.uuid,
+                    appliedAtEpochMillis = after.appliedAtEpochMillis,
+                    appliedAtTimeZoneId = after.appliedAtTimeZoneId,
+                    patchWearHours = after.patchWearHours,
+                    patchRemovedAtEpochMillis = after.patchRemovedAtEpochMillis,
+                    patchLegacy = after.patchLegacy,
                 )
+                if (updated == 0) throw PatchWriteRefusedException(PatchWriteRefusal.REMOVED_BEFORE_APPLIED)
             }
         }
+    }
+
+    private fun MedicationLogEntryEntity.withAppliedAt(appliedAt: ZonedDateTime?) = appliedAt?.let {
+        copy(appliedAtEpochMillis = it.toInstant().toEpochMilli(), appliedAtTimeZoneId = it.zone.id)
+    } ?: this
+
+    /**
+     * The patch sheet's Save with a removal time: [removedAtEpochMillis] with the application time
+     * and wear time. A legacy patch ended by a "Remove patch" record has that record moved there
+     * (so it still ends every legacy patch on then); any other patch takes it as its own removal
+     * time, under the new rule. 0 when the patch is gone, or it would come off before it went on.
+     */
+    private suspend fun MedicationLogDao.savePatchWithRemoval(
+        uuid: String,
+        appliedAtEpochMillis: Long,
+        appliedAtTimeZoneId: String,
+        scheduledForIso: String?,
+        patchWearHours: Double?,
+        removedAtEpochMillis: Long,
+    ): Int {
+        val patch = getEntry(uuid)
+            ?.takeIf { entry -> entry.applicationType == MedicationApplicationType.PATCH_ON.name }
+            ?: return 0
+        val endingRecord = legacyEndingRecord(patch)
+            ?: return updatePatch(
+                uuid, appliedAtEpochMillis, appliedAtTimeZoneId, patchWearHours, removedAtEpochMillis,
+                patchLegacy = false,
+            )
+        // A "Remove patch" at the instant it went on ends the patch before it, not this one.
+        if (removedAtEpochMillis <= appliedAtEpochMillis) return 0
+        updateEditableLogFields(
+            uuid = endingRecord.uuid,
+            appliedAtEpochMillis = removedAtEpochMillis,
+            appliedAtTimeZoneId = endingRecord.appliedAtTimeZoneId,
+            scheduledForIso = endingRecord.scheduledForIso,
+            patchWearHours = null,
+        )
+        return updateEditableLogFields(uuid, appliedAtEpochMillis, appliedAtTimeZoneId, scheduledForIso, patchWearHours)
+    }
+
+    /** The "Remove patch" record that ends the legacy [patch], if one does (its wear time may come first). */
+    private suspend fun MedicationLogDao.legacyEndingRecord(patch: MedicationLogEntryEntity): MedicationLogEntryEntity? {
+        if (!patch.patchLegacy) return null
+        val end = patchEnd(
+            legacy = true,
+            wearHours = patch.patchWearHours,
+            ownRemovalAfterH = null,
+            removals = listOfNotNull(getFirstPatchOffAfter(patch.category, patch.appliedAtEpochMillis)).asSequence(),
+        ) { removal -> (removal.appliedAtEpochMillis - patch.appliedAtEpochMillis) / MILLIS_PER_HOUR }
+        return (end as? PatchEnd.RemovalRecord)?.removal
     }
 
     /**

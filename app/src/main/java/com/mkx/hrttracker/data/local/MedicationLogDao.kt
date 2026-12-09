@@ -263,37 +263,28 @@ interface MedicationLogDao {
         scheduledForIso: String?,
     ): Int
 
-    /** A patch's wear time and removal time; 0 when it is gone, or the removal would come before it went on. */
+    /**
+     * A patch's application time, wear time, removal time and which rule ends it ([patchLegacy]
+     * false for its own times alone), all at once, so no order of them is refused on the way.
+     * 0 when it is gone, or the removal would come before it went on.
+     */
     @Query(
         """
         UPDATE medication_log_entries
-        SET patchWearHours = :patchWearHours,
-            patchRemovedAtEpochMillis = :patchRemovedAtEpochMillis
-        WHERE uuid = :uuid
-          AND applicationType = 'PATCH_ON'
-          AND (:patchRemovedAtEpochMillis IS NULL OR :patchRemovedAtEpochMillis >= appliedAtEpochMillis)
-        """
-    )
-    suspend fun updatePatchEnd(
-        uuid: String,
-        patchWearHours: Double?,
-        patchRemovedAtEpochMillis: Long?,
-    ): Int
-
-    /** As [updatePatchEnd], and which rule ends the patch: [patchLegacy] false for its own times alone. */
-    @Query(
-        """
-        UPDATE medication_log_entries
-        SET patchWearHours = :patchWearHours,
+        SET appliedAtEpochMillis = :appliedAtEpochMillis,
+            appliedAtTimeZoneId = :appliedAtTimeZoneId,
+            patchWearHours = :patchWearHours,
             patchRemovedAtEpochMillis = :patchRemovedAtEpochMillis,
             patchLegacy = :patchLegacy
         WHERE uuid = :uuid
           AND applicationType = 'PATCH_ON'
-          AND (:patchRemovedAtEpochMillis IS NULL OR :patchRemovedAtEpochMillis >= appliedAtEpochMillis)
+          AND (:patchRemovedAtEpochMillis IS NULL OR :patchRemovedAtEpochMillis >= :appliedAtEpochMillis)
         """
     )
-    suspend fun updatePatchEndAndRule(
+    suspend fun updatePatch(
         uuid: String,
+        appliedAtEpochMillis: Long,
+        appliedAtTimeZoneId: String,
         patchWearHours: Double?,
         patchRemovedAtEpochMillis: Long?,
         patchLegacy: Boolean,

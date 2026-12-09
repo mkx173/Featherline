@@ -156,6 +156,9 @@ internal fun HrtSheetScaffold(
     onDestructiveAction: (() -> Unit)? = null,
     disclaimerKinds: List<MedicalDisclaimerKind> = emptyList(),
     onConfirm: () -> Unit = {},
+    // The sheet's own bottom row, in place of the confirm and destructive buttons. [locked]: its
+    // clicks do nothing, as theirs.
+    bottomRow: (@Composable (locked: Boolean) -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // Latest values: Material3 keeps the first onDismissRequest its swipe-to-dismiss was given.
@@ -268,7 +271,10 @@ internal fun HrtSheetScaffold(
                     MedicalDisclaimerText(kinds = disclaimerKinds)
                 }
 
-                if (confirmButtonText != null) {
+                if (bottomRow != null) {
+                    Spacer(modifier = Modifier.height(SheetButtonsGap))
+                    bottomRow(locked)
+                } else if (confirmButtonText != null) {
                     Spacer(modifier = Modifier.height(SheetButtonsGap))
 
                     // Buttons stay visually enabled while a save is in flight; the

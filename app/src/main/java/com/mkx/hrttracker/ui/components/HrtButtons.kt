@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +46,8 @@ fun HrtButton(
     colors: ButtonColors = ButtonDefaults.buttonColors(),
     compact: Boolean = false,
     contentPadding: PaddingValues? = null,
+    // For a ButtonGroup's animateWidth, which follows the presses.
+    interactionSource: MutableInteractionSource? = null,
 ) {
     val leading = iconPainter ?: icon?.let { rememberVectorPainter(it) }
     ButtonContainer(compact = compact) {
@@ -54,6 +57,7 @@ fun HrtButton(
             enabled = enabled,
             colors = colors,
             contentPadding = contentPadding ?: opticalContentPadding(leading != null, trailingIcon != null),
+            interactionSource = interactionSource,
         ) {
             ButtonIconLabel(
                 text, leading, iconModifier, iconSpacing, iconContentDescription,
@@ -79,6 +83,8 @@ fun HrtFilledTonalButton(
     colors: ButtonColors = ButtonDefaults.filledTonalButtonColors(),
     compact: Boolean = false,
     contentPadding: PaddingValues? = null,
+    // For a ButtonGroup's animateWidth, which follows the presses.
+    interactionSource: MutableInteractionSource? = null,
 ) {
     val leading = iconPainter ?: icon?.let { rememberVectorPainter(it) }
     ButtonContainer(compact = compact) {
@@ -88,6 +94,7 @@ fun HrtFilledTonalButton(
             enabled = enabled,
             colors = colors,
             contentPadding = contentPadding ?: opticalContentPadding(leading != null, trailingIcon != null),
+            interactionSource = interactionSource,
         ) {
             ButtonIconLabel(
                 text, leading, iconModifier, iconSpacing, iconContentDescription,

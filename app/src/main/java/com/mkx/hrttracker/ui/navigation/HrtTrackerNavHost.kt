@@ -141,6 +141,7 @@ import com.mkx.hrttracker.ui.journal.MilestonesScreen
 import com.mkx.hrttracker.ui.log.MedicationLogEntryEditSnapshot
 import com.mkx.hrttracker.ui.log.MedicationLogEntryQuickLogRequest
 import com.mkx.hrttracker.ui.log.MedicationLogEntryScreen
+import com.mkx.hrttracker.ui.log.PatchUndo
 import com.mkx.hrttracker.ui.main.MainEditEntryRequest
 import com.mkx.hrttracker.ui.main.MainScreen
 import com.mkx.hrttracker.ui.plan.ArchivedMedicationGroupsScreen
@@ -845,10 +846,10 @@ fun HrtTrackerNavHost(
             snackbarHostState.showSnackbar(DoneMessageVisuals(message))
         }
     }
-    // "Patch removed", with Undo, after the patch sheet's Remove now.
+    // "Patch removed" or "Patch kept on", with Undo, after a patch sheet action.
     @Suppress("LocalContextGetResourceValueCall")
-    val showPatchRemoved: (suspend () -> Unit) -> Unit = { undo ->
-        val message = snackbarContext.getString(R.string.patch_removed_snackbar)
+    val showPatchUndo: (PatchUndo) -> Unit = { patchUndo ->
+        val message = snackbarContext.getString(patchUndo.message)
         val actionLabel = snackbarContext.getString(R.string.undo)
         val failure = snackbarContext.getString(R.string.save_entry_failure)
         snackbarScope.launch {
@@ -860,7 +861,7 @@ fun HrtTrackerNavHost(
                 // HrtSnackbar owns the countdown, as for the stock warning.
                 duration = SnackbarDuration.Indefinite,
             )
-            if (result == SnackbarResult.ActionPerformed && runCatching { undo() }.isFailure) {
+            if (result == SnackbarResult.ActionPerformed && runCatching { patchUndo.undo() }.isFailure) {
                 snackbarHostState.showSnackbar(ErrorMessageVisuals(failure))
             }
         }
@@ -2066,9 +2067,9 @@ fun HrtTrackerNavHost(
                             medicationLogEntrySheetRequest = null
                             warning?.let(showPostLogStockWarning)
                         },
-                        onPatchRemoved = { undo ->
+                        onPatchChanged = { patchUndo ->
                             medicationLogEntrySheetRequest = null
-                            showPatchRemoved(undo)
+                            showPatchUndo(patchUndo)
                         },
                     )
                 }

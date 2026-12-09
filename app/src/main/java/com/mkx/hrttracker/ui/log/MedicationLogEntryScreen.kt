@@ -52,8 +52,8 @@ fun MedicationLogEntryScreen(
     onEntrySaved: (PostLogStockWarning?) -> Unit,
     // A PATCH_ON record opened from the Patch card or the Plan's Wearing row: the patch sheet.
     patchSheet: Boolean = false,
-    // Remove now closed the patch sheet; the host offers Undo.
-    onPatchRemoved: (undo: suspend () -> Unit) -> Unit = { },
+    // A patch sheet action closed it; the host offers Undo.
+    onPatchChanged: (PatchUndo) -> Unit = { },
     viewModel: MedicationLogEntryViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -96,12 +96,12 @@ fun MedicationLogEntryScreen(
     LaunchedEffect(uiState.isSaved) {
         if (uiState.isSaved) {
             val warning = uiState.postLogStockWarning
-            val removedPatchUndo = uiState.removedPatchUndo
+            val patchUndo = uiState.patchUndo
             hideBottomSheet(scope, sheetState) {
                 viewModel.consumeSavedState()
                 viewModel.consumePostLogStockWarning()
-                viewModel.consumeRemovedPatchUndo()
-                if (removedPatchUndo != null) onPatchRemoved(removedPatchUndo) else onEntrySaved(warning)
+                viewModel.consumePatchUndo()
+                if (patchUndo != null) onPatchChanged(patchUndo) else onEntrySaved(warning)
             }
         }
     }
@@ -215,7 +215,6 @@ fun MedicationLogEntryScreen(
         patchSheet = patchSheet,
         patch = patch,
         onRemovePatchNow = viewModel::removePatchNow,
-        onTookPatchOffNow = viewModel::tookPatchOffNow,
         onKeepWearingPatch = viewModel::keepWearingPatch,
         onPatchRemovedAtChange = viewModel::setPatchRemovedAt,
     )
@@ -242,7 +241,6 @@ private fun MedicationLogEntryScreenBody(
     patchSheet: Boolean = false,
     patch: PatchFacts? = null,
     onRemovePatchNow: () -> Unit = { },
-    onTookPatchOffNow: () -> Unit = { },
     onKeepWearingPatch: () -> Unit = { },
     onPatchRemovedAtChange: (Instant) -> Unit = { },
 ) {
@@ -294,7 +292,6 @@ private fun MedicationLogEntryScreenBody(
         onRemoveNow = onRemovePatchNow,
         onDeleteClick = { isDeleteConfirmationVisible = true },
         onSaveClick = onSaveClick,
-        onTookItOffNow = onTookPatchOffNow,
         onStillWearing = onKeepWearingPatch,
         onRemovedAtChange = onPatchRemovedAtChange,
     ) else MedicationLogEntryEditorSheet(
