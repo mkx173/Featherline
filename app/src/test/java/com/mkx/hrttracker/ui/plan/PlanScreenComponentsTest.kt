@@ -5,11 +5,17 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
+import com.mkx.hrttracker.model.medication.DoseInstruction
+import com.mkx.hrttracker.model.medication.MedicationApplicationType
+import com.mkx.hrttracker.model.medication.MedicationKey
+import com.mkx.hrttracker.model.medication.MedicinePreparation
+import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.PlanDaySchedule
 import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
 import com.mkx.hrttracker.model.medication.testInstant
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
+import com.mkx.hrttracker.model.medication.testMedicine
 import com.mkx.hrttracker.ui.medication.MedicationLogScheduleOffset
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import org.junit.Assert.assertEquals
@@ -24,6 +30,52 @@ import java.util.Locale
 import java.util.UUID
 
 class PlanScreenComponentsTest {
+
+    @Test
+    fun foldedPatchRows_foldEachWornPatchsOwnRowOnly() {
+        val day = LocalDateTime.of(2026, 12, 9, 8, 0)
+        fun patch(minute: Int) = testMedicationLogEntry(
+            medicine = testMedicine(
+                key = MedicationKey.ESTRADIOL_PATCH,
+                preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0)),
+            ),
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = DoseInstruction.WholeUnit,
+            sourceGroupUuid = null,
+            appliedAt = testInstant(day.plusMinutes(minute.toLong())),
+        )
+        fun slot(vararg ids: UUID, fulfilled: Boolean = true) = SelectedDayRowModel.Scheduled(
+            PlanDayScheduleEntry(
+                groupUuid = UUID.randomUUID(),
+                groupName = "Patch",
+                groupColorKey = MedicationGroupColorKey.ROSE,
+                scheduledTime = LocalTime.of(8, 0),
+                scheduledFor = day,
+                medication = testMedicationGroupMedication(),
+                fulfillingEntryUuids = ids.toList(),
+                isFulfilled = fulfilled,
+                isDueSoon = false,
+                isPastDue = false,
+            )
+        )
+        val fromPlan = patch(2)
+        val offPlan = patch(30)
+        val halfSlotPatch = patch(40)
+        val pill = testMedicationLogEntry(sourceGroupUuid = null, appliedAt = testInstant(day))
+        val planSlot = slot(fromPlan.uuid)
+        val halfSlot = slot(halfSlotPatch.uuid, fulfilled = false)
+        val pillSlot = slot(pill.uuid)
+        val offPlanRow = SelectedDayRowModel.Unplanned(offPlan, day, MedicationDayBoundary.Midnight)
+
+        val folded = foldedPatchRows(
+            wearing = listOf(fromPlan, offPlan, halfSlotPatch).map { PatchFacts(it) },
+            rows = listOf(planSlot, halfSlot, pillSlot, offPlanRow),
+        )
+
+        // The slot a patch fulfilled and a patch's off-plan row fold; a slot still short of patches and
+        // other medications keep their rows.
+        assertEquals(mapOf(fromPlan.uuid to planSlot, offPlan.uuid to offPlanRow), folded)
+    }
 
     @Test
     fun selectedDayRows_sortAfterMidnightSlotLast() {

@@ -366,6 +366,7 @@
     <string name="patch_removed_snackbar">已移除貼片</string>
     <string name="patch_kept_on_snackbar">繼續貼住貼片</string>
     <string name="patch_status_removed">已移除</string>
+    <string name="patch_put_on">%1$s 貼上</string>
     <string name="undo">復原</string>
     <string name="patch_error_applied_after_removal">請揀移除貼片之前嘅時間</string>
     <string name="patch_error_removal_before_applied">請揀用藥之後嘅時間</string>

@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -48,7 +50,14 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -157,6 +166,10 @@ internal fun LazyListScope.selectedDaySectionItems(
     val scheduledCount = scheduledRows.size
     val completedScheduledCount = scheduledRows.count { it.entry.isFulfilled }
     val offPlanCount = rows.size - scheduledCount
+    // One row per patch: a worn patch's own record row folds into its Wearing row (counts keep it).
+    val folded = foldedPatchRows(wearing, rows)
+    val foldedRows = folded.values.toSet()
+    val shownRows = rows.filterNot(foldedRows::contains)
     val countLabel = selectedDayHeaderCountLabel(
         date = date,
         today = today,
@@ -198,7 +211,8 @@ internal fun LazyListScope.selectedDaySectionItems(
                     now = now,
                     groupColorKey = patch.record.sourceGroupUuid?.let(groupsByUuid::get)?.colorKey,
                     index = index,
-                    itemCount = wearing.size + rows.size,
+                    itemCount = wearing.size + shownRows.size,
+                    putOn = folded[patch.record.uuid],
                     appLocale = appLocale,
                     timeFormatter = timeFormatter,
                     dateFormatter = dateFormatter,
@@ -208,7 +222,7 @@ internal fun LazyListScope.selectedDaySectionItems(
         }
     }
 
-    if (rows.isEmpty() && wearing.isEmpty()) {
+    if (shownRows.isEmpty() && wearing.isEmpty()) {
         item(
             key = "selected-day-empty",
             contentType = "selected-day-empty"
@@ -222,7 +236,7 @@ internal fun LazyListScope.selectedDaySectionItems(
             }
         }
     } else {
-        rows.forEachIndexed { rowIndex, row ->
+        shownRows.forEachIndexed { rowIndex, row ->
             val index = wearing.size + rowIndex
             item(
                 key = selectedDayRowKey(row),
@@ -247,7 +261,7 @@ internal fun LazyListScope.selectedDaySectionItems(
                                 today = today,
                                 row = row,
                                 index = index,
-                                itemCount = wearing.size + rows.size,
+                                itemCount = wearing.size + shownRows.size,
                                 timeFormatter = timeFormatter,
                                 onClick = { onScheduledClick(row.entry) }
                             )
@@ -259,7 +273,7 @@ internal fun LazyListScope.selectedDaySectionItems(
                                 today = today,
                                 row = row,
                                 index = index,
-                                itemCount = wearing.size + rows.size,
+                                itemCount = wearing.size + shownRows.size,
                                 timeFormatter = timeFormatter,
                                 onClick = { onUnplannedClick(row.entry) }
                             )
@@ -271,7 +285,32 @@ internal fun LazyListScope.selectedDaySectionItems(
     }
 }
 
-/** A patch worn on the day: "Wearing · until Wed 08:00", or "Removed" and when, once it is off. */
+/**
+ * The worn patch each folded record row belongs to: an off-plan record of the patch, or a fulfilled plan slot
+ * once every record fulfilling it is a worn patch (a slot still short of patches keeps its own row).
+ */
+internal fun foldedPatchRows(
+    wearing: List<PatchFacts>,
+    rows: List<SelectedDayRowModel>,
+): Map<UUID, SelectedDayRowModel> {
+    val worn = wearing.mapTo(HashSet()) { it.record.uuid }
+    return buildMap {
+        rows.forEach { row ->
+            when (row) {
+                is SelectedDayRowModel.Scheduled -> {
+                    val ids = row.entry.fulfillingEntryUuids
+                    if (row.entry.isFulfilled && ids.isNotEmpty() && worn.containsAll(ids)) ids.forEach { put(it, row) }
+                }
+                is SelectedDayRowModel.Unplanned -> if (row.entry.uuid in worn) put(row.entry.uuid, row)
+            }
+        }
+    }
+}
+
+/**
+ * A patch worn on the day: "Wearing · until Wed 08:00", or "Removed" and when, once it is off. On the day it
+ * went on, [putOn] is its folded record row: the line reads "Put on 08:02", with the plan's done check.
+ */
 @Composable
 private fun PlanWearingRow(
     patch: PatchFacts,
@@ -280,6 +319,7 @@ private fun PlanWearingRow(
     groupColorKey: MedicationGroupColorKey?,
     index: Int,
     itemCount: Int,
+    putOn: SelectedDayRowModel?,
     appLocale: Locale,
     timeFormatter: DateTimeFormatter,
     dateFormatter: LocalDateFormatter,
@@ -348,16 +388,34 @@ private fun PlanWearingRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val supporting = if (putOn == null) {
+                        AnnotatedString(
+                            medicationEntrySupportingText(
+                                medicine = record.medicine,
+                                doseInstruction = record.doseInstruction,
+                                applicationType = record.applicationType,
+                                count = record.count,
+                                doseAmountDelta = record.doseAmountDelta,
+                            )
+                        )
+                    } else {
+                        val putOnText = stringResource(R.string.patch_put_on, timeText(record.appliedAt))
+                        val doseText = record.medicine?.let {
+                            doseInstructionSummary(it, record.doseInstruction, record.count, record.doseAmountDelta)
+                        }
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)) {
+                                if (putOn is SelectedDayRowModel.Scheduled) appendInlineContent(PUT_ON_CHECK, "✓")
+                                append(putOnText)
+                            }
+                            doseText?.let { append(" · "); append(it) }
+                        }
+                    }
                     Text(
-                        text = medicationEntrySupportingText(
-                            medicine = record.medicine,
-                            doseInstruction = record.doseInstruction,
-                            applicationType = record.applicationType,
-                            count = record.count,
-                            doseAmountDelta = record.doseAmountDelta,
-                        ),
+                        text = supporting,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        inlineContent = putOnCheckContent,
                         modifier = Modifier
                             .weight(1f)
                             .alignByBaseline(),
@@ -375,6 +433,20 @@ private fun PlanWearingRow(
         }
     }
 }
+
+private const val PUT_ON_CHECK = "put-on-check"
+
+// The plan's done check before "Put on 08:02", in the line's primary color.
+private val putOnCheckContent = mapOf(
+    PUT_ON_CHECK to InlineTextContent(Placeholder(1.5.em, 1.2.em, PlaceholderVerticalAlign.TextCenter)) {
+        Icon(
+            painter = painterResource(R.drawable.ic_check),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(end = 4.dp).fillMaxSize(),
+        )
+    }
+)
 
 @Composable
 private fun SelectedDayRow(
