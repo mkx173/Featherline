@@ -215,8 +215,10 @@ fun MedicationLogEntryScreen(
         patchSheet = patchSheet,
         patch = patch,
         onRemovePatchNow = viewModel::removePatchNow,
+        onConfirmPatchRemoval = viewModel::confirmPatchRemoval,
         onKeepWearingPatch = viewModel::keepWearingPatch,
         onPatchRemovedAtChange = viewModel::setPatchRemovedAt,
+        onPatchRemovedNow = viewModel::setPatchRemovedNow,
     )
 }
 
@@ -241,8 +243,10 @@ private fun MedicationLogEntryScreenBody(
     patchSheet: Boolean = false,
     patch: PatchFacts? = null,
     onRemovePatchNow: () -> Unit = { },
+    onConfirmPatchRemoval: () -> Unit = { },
     onKeepWearingPatch: () -> Unit = { },
     onPatchRemovedAtChange: (Instant) -> Unit = { },
+    onPatchRemovedNow: () -> Unit = { },
 ) {
     var isDeleteConfirmationVisible by remember(uiState.canDelete) { mutableStateOf(false) }
     // Live actual amount streamed from the ruler while the user scrubs, so the
@@ -290,10 +294,12 @@ private fun MedicationLogEntryScreenBody(
             if (!uiState.isSaving && !uiState.isDeleting && !uiState.isSaved) onPatchWearChange(patchWear)
         },
         onRemoveNow = onRemovePatchNow,
+        onConfirm = onConfirmPatchRemoval,
         onDeleteClick = { isDeleteConfirmationVisible = true },
         onSaveClick = onSaveClick,
         onStillWearing = onKeepWearingPatch,
         onRemovedAtChange = onPatchRemovedAtChange,
+        onRemovedNow = onPatchRemovedNow,
     ) else MedicationLogEntryEditorSheet(
         modifier = modifier,
         sheetState = sheetState,

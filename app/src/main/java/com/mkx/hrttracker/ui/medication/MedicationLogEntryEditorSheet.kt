@@ -438,7 +438,10 @@ internal fun MedicationLogAppliedAtFields(
     onAppliedTimeChange: (LocalTime) -> Unit,
     // A date and time that can't be saved, said under the time.
     errorText: String? = null,
+    // One label over both fields (the patch sheet's "Put on"), in place of each field's own.
+    sectionLabel: String? = null,
 ) {
+    sectionLabel?.let { MedicationEditorSectionLabel(it) }
     val uses24HourFormat = rememberUses24HourTimeFormat()
     val focusManager = LocalFocusManager.current
     var showDatePickerModal by remember { mutableStateOf(false) }
@@ -459,7 +462,7 @@ internal fun MedicationLogAppliedAtFields(
         value = appliedDateText,
         onValueChange = {},
         readOnly = true,
-        label = stringResource(R.string.field_date_of_application),
+        label = if (sectionLabel == null) stringResource(R.string.field_date_of_application) else null,
         modifier = Modifier
             .fillMaxWidth()
             .pointerInput(appliedDate) {
@@ -501,7 +504,7 @@ internal fun MedicationLogAppliedAtFields(
         value = appliedTimeText,
         onValueChange = {},
         readOnly = true,
-        label = stringResource(R.string.field_time_of_application),
+        label = if (sectionLabel == null) stringResource(R.string.field_time_of_application) else null,
         isError = errorText != null,
         supportingText = errorText?.let { text -> { Text(text) } },
         modifier = Modifier

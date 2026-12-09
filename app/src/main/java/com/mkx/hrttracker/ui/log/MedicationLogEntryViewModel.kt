@@ -19,11 +19,11 @@ import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.MedicineStock
-import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.patchFacts
+import com.mkx.hrttracker.model.medication.patchWearEndsAt
 import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.model.medication.isCompatibleWith
 import com.mkx.hrttracker.model.medication.isWithinScheduleFulfillmentWindow
@@ -129,17 +129,22 @@ class MedicationLogEntryViewModel @Inject constructor(
         patchUuid.value = uuid
     }
 
-    /** "Remove now" / "Took it off now": removed now, no longer removed automatically. */
-    fun removePatchNow() = writePatch(
-        R.string.patch_removed_snackbar,
-        // The button's own label, as the sheet's row draws it for the saved record.
-        actionLabel = if (patch.value?.statusAt(clock.instant()) is PatchStatus.RemovedAutomatically) {
-            R.string.patch_took_it_off_now
-        } else {
-            R.string.patch_remove_now
-        },
-    ) { uuid, appliedAt ->
+    /** "Remove now": removed now, no longer removed automatically. */
+    fun removePatchNow() = writePatch(R.string.patch_removed_snackbar, R.string.patch_remove_now) { uuid, appliedAt ->
         medicationLogRepository.removePatchNow(uuid, clock.instant(), appliedAt)
+    }
+
+    /**
+     * "Confirm", after it came off by its wear time: removed by hand at the instant the drafted
+     * wear time ran out, from the drafted date and time of application, as the status row shows it.
+     */
+    fun confirmPatchRemoval() {
+        val state = _uiState.value
+        val wearHours = state.patchWear.hours ?: return
+        val removedAt = patchWearEndsAt(state.appliedAt().toInstant(), wearHours)
+        writePatch(R.string.patch_removed_snackbar, R.string.patch_confirm) { uuid, appliedAt ->
+            medicationLogRepository.confirmPatchRemoval(uuid, removedAt, appliedAt)
+        }
     }
 
     /** "Still wearing it", after it came off by its wear time or by hand: worn until removed. */
@@ -147,11 +152,14 @@ class MedicationLogEntryViewModel @Inject constructor(
         medicationLogRepository.keepWearingPatch(uuid, appliedAt)
     }
 
-    /** The Manually removed row's time: a draft, which Save writes. Never later than now's minute. */
+    /** The status row's removal time, by hand: a draft, which Save writes. Never later than now's minute. */
     fun setPatchRemovedAt(at: Instant) {
         val removedAt = minOf(at, clock.instant().truncatedTo(ChronoUnit.MINUTES))
         _uiState.update { it.copy(patchRemovedAtDraft = removedAt, patchErrorRes = null) }
     }
+
+    /** The status row's Now. */
+    fun setPatchRemovedNow() = setPatchRemovedAt(clock.instant())
 
     /**
      * One of the patch sheet's actions on the record being edited, held like a save, with the
@@ -431,7 +439,15 @@ class MedicationLogEntryViewModel @Inject constructor(
     }
 
     fun setPatchWear(patchWear: PatchWearDraft) {
-        _uiState.update { it.copy(patchWear = patchWear, isPatchWearEdited = true) }
+        _uiState.update {
+            it.copy(
+                patchWear = patchWear,
+                isPatchWearEdited = true,
+                // Off is still wearing it: worn until removed, so no removal by hand either. On
+                // again, the wear time comes back, and with it the automatic removal.
+                patchRemovedAtDraft = it.patchRemovedAtDraft.takeIf { patchWear.isOn },
+            )
+        }
     }
 
     fun setDoseAmountDelta(delta: Double?) {
@@ -914,7 +930,7 @@ data class MedicationLogEntryUiState(
     val postLogStockWarning: PostLogStockWarning? = null,
     // The patch sheet's inline error: a time that would take the patch off before it went on.
     val patchErrorRes: Int? = null,
-    // The patch sheet's Manually removed row, picked and not yet saved.
+    // The patch sheet's status row: a removal by hand, picked and not yet saved.
     val patchRemovedAtDraft: Instant? = null,
     // Set by a patch sheet action as it closes the sheet: its snackbar's message.
     @StringRes val patchMessage: Int? = null,

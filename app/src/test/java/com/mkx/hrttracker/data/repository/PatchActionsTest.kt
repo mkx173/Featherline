@@ -154,6 +154,17 @@ class PatchActionsTest {
         assertEquals(PatchStatus.Wearing(null), facts(uuid).statusAt(h(500)))
     }
 
+    @Test
+    fun confirmKeepsTheAutomaticInstantAsARemovalByHand() = runTest {
+        val uuid = logPatch()
+        assertEquals(PatchStatus.RemovedAutomatically(h(84)), facts(uuid).statusAt(h(90)))
+        repository.confirmPatchRemoval(uuid, removedAt = h(84))
+        val record = facts(uuid).record
+        assertEquals(h(84), record.patchRemovedAt)
+        assertNull(record.patchWearHours)
+        assertEquals(PatchStatus.RemovedManually(h(84), null), facts(uuid).statusAt(h(90)))
+    }
+
     private suspend fun logRemoval(at: Instant): UUID {
         repository.saveEntry(
             uuid = null,

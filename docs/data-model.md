@@ -283,10 +283,11 @@ compound after it, else never, as in 1.4.2: it has no wear time (none is
 written on one, and one already there counts for nothing; a legacy plan has
 none to give). Any other patch ends at its removal time,
 else its wear time, else never; PATCH_OFF records never touch it. A manual
-patch is not legacy, and editing a record keeps its flag. Remove now or Took
-it off now sets a patch's removal time, at the start of the minute (as screens
-read the clock) but never before it went on, and clears its wear time, so it is no
-longer removed automatically (Still wearing it clears both). On a legacy patch
+patch is not legacy, and editing a record keeps its flag. Remove now sets a
+patch's removal time, at the start of the minute (as screens read the clock)
+but never before it went on, and Confirm (after it came off by its wear time)
+sets it to the instant its wear time ran out; both clear its wear time, so it is
+no longer removed automatically (Still wearing it clears both). On a legacy patch
 it also clears its flag, so it ends alone: a "Remove patch" record would also
 end the patch put on just before it from a legacy plan. A plan's scheduled
 (not yet logged) patch takes its plan's flag in the estimate. Wall-clock timing is

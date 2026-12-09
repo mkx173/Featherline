@@ -1,6 +1,15 @@
 package com.mkx.hrttracker.ui.log
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,11 +20,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.minus
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,23 +34,22 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.SplitButtonDefaults
-import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +57,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -59,8 +67,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -69,16 +79,18 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.isValidPatchRemoval
 import com.mkx.hrttracker.model.medication.PatchFacts
+import com.mkx.hrttracker.model.medication.PatchRowFit
 import com.mkx.hrttracker.model.medication.PatchSheetButton
-import com.mkx.hrttracker.model.medication.PatchSplitFit
 import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.model.medication.PatchWearDraft
+import com.mkx.hrttracker.model.medication.patchRowFit
 import com.mkx.hrttracker.model.medication.patchSheetRow
-import com.mkx.hrttracker.model.medication.patchSplitFit
 import com.mkx.hrttracker.ui.components.DatePickerModal
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HrtButton
+import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
+import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.ui.components.TimePickerModal
 import com.mkx.hrttracker.ui.medication.MedicationEditorSectionLabel
 import com.mkx.hrttracker.ui.medication.MedicationLogAppliedAtFields
@@ -97,16 +109,18 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
  * The patch sheet: a PATCH_ON record's plan and medication, its wear time as a status row (and,
- * while worn, the Remove automatically row), and when it went on. Its bottom row
- * ([patchSheetRow]): Delete and Remove now while worn; after it came off by its wear time, Delete
- * and Took it off now, with Still wearing it in the split button's menu; after it was taken off by
- * hand, Delete and Still wearing it (after a legacy patch's "Remove patch" record: Delete alone).
- * Save joins them while something is unsaved. A legacy patch has no wear time, so no Remove
+ * while worn or after it came off by its wear time, the Remove automatically row), and when it went
+ * on. Its bottom row ([patchSheetRow]): Delete and Remove now while worn; after it came off by its
+ * wear time, Delete and Confirm; after it was taken off by hand, Delete and Still wearing it (after
+ * a legacy patch's "Remove patch" record: Delete alone). Save joins them while something is
+ * unsaved. Once it came off, the status row opens to edit the removal time by hand (not a legacy
+ * patch's: its "Remove patch" record holds it). A legacy patch has no wear time, so no Remove
  * automatically row. [patch] is the live record.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -121,12 +135,13 @@ internal fun PatchSheet(
     onAppliedDateChange: (LocalDate) -> Unit,
     onAppliedTimeChange: (LocalTime) -> Unit,
     onPatchWearChange: (PatchWearDraft) -> Unit,
-    // Remove now and Took it off now.
     onRemoveNow: () -> Unit,
+    onConfirm: () -> Unit,
     onDeleteClick: () -> Unit,
     onSaveClick: () -> Unit,
     onStillWearing: () -> Unit,
     onRemovedAtChange: (Instant) -> Unit,
+    onRemovedNow: () -> Unit,
 ) {
     val appLocale = rememberAppLocale()
     val now by rememberMinuteClock()
@@ -140,13 +155,12 @@ internal fun PatchSheet(
     // Before the live record lands, as it opens: worn until removed. The layout follows the saved
     // record; the status row follows the drafts, as Save would write them.
     val savedStatus = patch?.statusAt(now) ?: PatchStatus.Wearing(null)
-    val isWearing = savedStatus is PatchStatus.Wearing
-    // Its wear time, while worn; a legacy patch has none (as it opens: shown).
-    val showsWearTime = isWearing && patch?.record?.patchLegacy != true
+    // Its wear time, while worn or after it ran out; a legacy patch has none (as it opens: shown).
+    val showsWearTime = savedStatus !is PatchStatus.RemovedManually && patch?.record?.patchLegacy != true
     val removedAtDraft = uiState.patchRemovedAtDraft
     val appliedAtDraft = uiState.appliedAt().toInstant()
     // None while the drafted times would take the patch off before it went on: Save says so, and
-    // the status row keeps the saved record's.
+    // the status row keeps the saved record's, or the picked removal, so its error reads against it.
     val draft = patch?.let { facts ->
         val removedAtOrSaved = removedAtDraft ?: facts.record.patchRemovedAt
         if (!isValidPatchRemoval(MedicationApplicationType.PATCH_ON, appliedAtDraft, removedAtOrSaved)) return@let null
@@ -158,12 +172,18 @@ internal fun PatchSheet(
             ),
         )
     }
-    val status = draft?.statusAt(now) ?: savedStatus
-    // The Manually removed row's time, drafted or saved: what its pickers start from. Not a legacy
-    // patch's: its "Remove patch" record holds that time, and is edited itself.
-    val removedAt = (savedStatus as? PatchStatus.RemovedManually)
-        ?.takeIf { removed -> removed.legacyRemovalRecordUuid == null }
-        ?.let { removed -> removedAtDraft ?: removed.at }
+    val status = draft?.statusAt(now)
+        ?: removedAtDraft?.let { at -> PatchStatus.RemovedManually(at, null) }
+        ?: savedStatus
+    // The removal time the status row edits by hand, drafted or saved (after it came off by its
+    // wear time: that time, until one is picked). Not a legacy patch's: its "Remove patch" record
+    // holds that time, and is edited itself.
+    val removedAt = when (savedStatus) {
+        is PatchStatus.RemovedAutomatically -> removedAtDraft ?: savedStatus.at
+        is PatchStatus.RemovedManually -> savedStatus.takeIf { it.legacyRemovalRecordUuid == null }
+            ?.let { removed -> removedAtDraft ?: removed.at }
+        is PatchStatus.Wearing -> null
+    }
     val isSaving = uiState.isSaving || uiState.isDeleting || uiState.isSaved
     var isPatchWearScrolling by remember { mutableStateOf(false) }
 
@@ -180,8 +200,16 @@ internal fun PatchSheet(
                 status = savedStatus,
                 draft = status,
                 unsaved = uiState.hasUnsavedPatchEdit(patch),
-                onRemoveNow = { if (!locked) onRemoveNow() },
-                onStillWearing = { if (!locked) onStillWearing() },
+                onAction = { button ->
+                    if (!locked) {
+                        when (button) {
+                            PatchSheetButton.REMOVE_NOW -> onRemoveNow()
+                            PatchSheetButton.CONFIRM -> onConfirm()
+                            PatchSheetButton.STILL_WEARING -> onStillWearing()
+                            PatchSheetButton.DELETE, PatchSheetButton.SAVE -> Unit
+                        }
+                    }
+                },
                 onDelete = { if (!locked) onDeleteClick() },
                 onSave = { if (!locked && !isPatchWearScrolling) onSaveClick() },
             )
@@ -220,17 +248,29 @@ internal fun PatchSheet(
         Spacer(modifier = Modifier.height(8.dp))
         MedicationEditorSectionLabel(stringResource(R.string.patch_wear_time))
         Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.list_segment_gap))) {
-            PatchStatusRow(
-                status = status,
-                wornShare = (draft ?: patch)?.wornShareAt(now),
-                timeText = timeText,
-                count = if (showsWearTime) 2 else 1,
-                removedAt = removedAt,
-                onRemovedAtChange = { at -> if (!isSaving) onRemovedAtChange(at) },
-                // Where the date pickers' days are: the phone's zone, not the record's.
-                appliedDate = appliedAtDraft.atZone(zone).toLocalDate(),
-                zone = zone,
-            )
+            val count = if (showsWearTime) 2 else 1
+            if (removedAt != null) {
+                PatchRemovalRow(
+                    status = status,
+                    timeText = timeText,
+                    count = count,
+                    removedAt = removedAt,
+                    onRemovedAtChange = { at -> if (!isSaving) onRemovedAtChange(at) },
+                    onNow = { if (!isSaving) onRemovedNow() },
+                    // Where the date pickers' days are: the phone's zone, not the record's.
+                    appliedDate = appliedAtDraft.atZone(zone).toLocalDate(),
+                    zone = zone,
+                    dateText = dateFormatter,
+                    timeFormatter = timeFormatter,
+                )
+            } else {
+                PatchStatusRow(
+                    status = status,
+                    wornShare = (draft ?: patch)?.wornShareAt(now),
+                    timeText = timeText,
+                    count = count,
+                )
+            }
             if (showsWearTime) {
                 PatchWearCard(
                     draft = uiState.patchWear,
@@ -247,7 +287,7 @@ internal fun PatchSheet(
             PatchErrorLine(stringResource(R.string.patch_error_removal_before_applied))
         }
 
-        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
+        Spacer(modifier = Modifier.height(8.dp))
         MedicationLogAppliedAtFields(
             appliedDate = uiState.appliedDate,
             appliedTime = uiState.appliedTime,
@@ -260,13 +300,25 @@ internal fun PatchSheet(
             errorText = uiState.patchErrorRes
                 ?.takeIf { it == R.string.patch_error_applied_after_removal }
                 ?.let { stringResource(it) },
+            sectionLabel = stringResource(R.string.patch_put_on_label),
         )
     }
 }
 
+/** The status text under the title: until when it is worn, or when it came off. */
+@Composable
+private fun patchStatusSupporting(status: PatchStatus, timeText: (Instant) -> String): String = when (status) {
+    is PatchStatus.Wearing -> status.until
+        ?.let { until -> stringResource(R.string.patch_status_until, timeText(until)) }
+        ?: stringResource(R.string.patch_status_until_removed)
+    is PatchStatus.RemovedAutomatically -> timeText(status.at)
+    is PatchStatus.RemovedManually -> timeText(status.at)
+}
+
 /**
- * Wearing / Automatically removed / Manually removed, with its ring, its check or its pencil.
- * With [removedAt], the row was taken off by hand and edits that time: a date, then a time.
+ * Wearing, with its ring, or its preview Automatically removed, with its check, as Remove
+ * automatically turned on past its wear time drafts it. Or a legacy patch's Manually removed,
+ * which its record edits.
  */
 @Composable
 private fun PatchStatusRow(
@@ -274,39 +326,84 @@ private fun PatchStatusRow(
     wornShare: Double?,
     timeText: (Instant) -> String,
     count: Int,
-    removedAt: Instant?,
+) {
+    EditorSegmentedListItem(
+        index = 0,
+        count = count,
+        modifier = Modifier.fillMaxWidth(),
+        leadingContent = { PatchStickerIcon() },
+        supportingContent = { Text(patchStatusSupporting(status, timeText)) },
+        trailingContent = if (status is PatchStatus.RemovedAutomatically) {
+            { PatchRing(1f, checked = true) }
+        } else {
+            wornShare?.let { share -> { PatchRing(share.toFloat(), checked = false) } }
+        },
+    ) {
+        Text(stringResource(patchStatusTitleRes(status)))
+    }
+}
+
+@Composable
+private fun PatchStickerIcon() {
+    Icon(
+        painter = painterResource(R.drawable.ic_sticker),
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/**
+ * The status row once the patch came off, by its wear time or by hand: Automatically or Manually
+ * removed, and when. A tap opens it, with the chevron, to a date, a time and Now, which draft a
+ * removal by hand at [removedAt]'s other half kept. While the draft is worn (Remove automatically
+ * turned off) it reads Wearing and stays shut. As SplitSwitchListItem draws the row under it, so
+ * the two match.
+ */
+@Composable
+private fun PatchRemovalRow(
+    status: PatchStatus,
+    timeText: (Instant) -> String,
+    count: Int,
+    removedAt: Instant,
     onRemovedAtChange: (Instant) -> Unit,
+    onNow: () -> Unit,
     appliedDate: LocalDate,
     zone: ZoneId,
+    dateText: (LocalDate) -> String,
+    timeFormatter: DateTimeFormatter,
 ) {
-    val supporting = when (status) {
-        is PatchStatus.Wearing -> status.until
-            ?.let { until -> stringResource(R.string.patch_status_until, timeText(until)) }
-            ?: stringResource(R.string.patch_status_until_removed)
-        is PatchStatus.RemovedAutomatically -> timeText(status.at)
-        // The picked time even while Save would refuse it, so its error reads against it.
-        is PatchStatus.RemovedManually -> timeText(removedAt ?: status.at)
-    }
+    val canOpen = status !is PatchStatus.Wearing
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val open = expanded && canOpen
+    val layoutDirection = LocalLayoutDirection.current
+    val padding = ListItemDefaults.ContentPadding
+    val start = padding.calculateStartPadding(layoutDirection)
+    val end = padding.calculateEndPadding(layoutDirection)
+    val rotation by animateFloatAsState(if (open) 180f else 0f, label = "Chevron")
+    val stateText = stringResource(if (open) R.string.home_low_stock_expanded_state else R.string.home_low_stock_collapsed_state)
+    val actionText = stringResource(if (open) R.string.patch_status_collapse else R.string.patch_status_expand)
+
+    val removedAtZoned = removedAt.atZone(zone)
     var pickingDate by remember { mutableStateOf(false) }
-    var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
-    val removedAtZoned = removedAt?.atZone(zone)
-    if (removedAtZoned != null && pickingDate) {
+    var pickingTime by remember { mutableStateOf(false) }
+    if (pickingDate) {
         DatePickerModal(
-            onDateSelected = { date -> pickedDate = date },
+            // The time of day stays.
+            onDateSelected = { date -> onRemovedAtChange(date.atTime(removedAtZoned.toLocalTime()).atZone(zone).toInstant()) },
             onDismiss = { pickingDate = false },
             initialSelectedDate = removedAtZoned.toLocalDate(),
             minimumDate = appliedDate,
             maximumDate = LocalDate.now(zone),
         )
     }
-    val date = pickedDate
-    if (removedAtZoned != null && date != null) {
+    if (pickingTime) {
         TimePickerModal(
+            // The date stays.
             onTimeSelected = { time ->
-                onRemovedAtChange(date.atTime(time).atZone(zone).toInstant())
+                onRemovedAtChange(removedAtZoned.toLocalDate().atTime(time).atZone(zone).toInstant())
                 true
             },
-            onDismiss = { pickedDate = null },
+            onDismiss = { pickingTime = false },
             initialTime = removedAtZoned.toLocalTime(),
             is24Hour = rememberUses24HourTimeFormat(),
         )
@@ -315,32 +412,90 @@ private fun PatchStatusRow(
     EditorSegmentedListItem(
         index = 0,
         count = count,
-        onClick = if (removedAtZoned != null) ({ pickingDate = true }) else null,
         modifier = Modifier.fillMaxWidth(),
-        leadingContent = {
-            Icon(
-                painter = painterResource(R.drawable.ic_sticker),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-        supportingContent = { Text(supporting) },
-        // The pencil while the row edits its time, whatever the drafted time does; the row is the target.
-        trailingContent = when {
-            removedAt != null -> ({
-                Icon(
-                    painter = painterResource(R.drawable.ic_edit),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            })
-            status is PatchStatus.RemovedAutomatically -> ({ PatchRing(1f, checked = true) })
-            else -> wornShare?.let { share -> { PatchRing(share.toFloat(), checked = false) } }
-        },
+        contentPadding = PaddingValues(0.dp),
     ) {
-        Text(stringResource(patchStatusTitleRes(status)))
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = canOpen, onClickLabel = actionText) { expanded = !open }
+                    .semantics { if (canOpen) stateDescription = stateText }
+                    .padding(start = start, end = end, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PatchStickerIcon()
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(patchStatusTitleRes(status)),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Normal,
+                    )
+                    Text(
+                        text = patchStatusSupporting(status, timeText),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (canOpen) {
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.graphicsLayer { rotationZ = rotation },
+                    )
+                }
+            }
+            // As PatchWearCard opens its wheels.
+            AnimatedVisibility(
+                visible = open,
+                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = start, end = end, bottom = padding.calculateBottomPadding()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PatchPickerField(
+                        value = dateText(removedAtZoned.toLocalDate()),
+                        description = stringResource(R.string.select_date),
+                        onClick = { pickingDate = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                    PatchPickerField(
+                        value = removedAtZoned.toLocalTime().format(timeFormatter),
+                        description = stringResource(R.string.select_time),
+                        onClick = { pickingTime = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                    HrtFilledTonalButton(text = stringResource(R.string.patch_now), onClick = onNow, compact = true)
+                }
+            }
+        }
     }
+}
+
+/** A read-only field that opens its picker, as the date and time of application do. */
+@Composable
+private fun PatchPickerField(value: String, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val currentOnClick by rememberUpdatedState(onClick)
+    HrtTextField(
+        value = value,
+        onValueChange = {},
+        readOnly = true,
+        label = null,
+        singleLine = true,
+        modifier = modifier
+            .semantics { contentDescription = description }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(pass = PointerEventPass.Initial)
+                    if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) currentOnClick()
+                }
+            },
+    )
 }
 
 /**
@@ -379,7 +534,7 @@ private fun PatchRing(progress: Float, checked: Boolean) {
  * The bottom row by [patchSheetRow], in an M3 standard (not connected) button group. Save grows
  * in at the row's end while something is [unsaved] and goes again with the edit: a pill as wide
  * as it has grown, after the gap, fading in as the filled role moves to it from the action, all on
- * one progress. Beside an action, Delete is drawn by [patchSplitFit]. A [draft] of another kind
+ * one progress. Beside an action, Delete is drawn by [patchRowFit]. A [draft] of another kind
  * takes the action out: it fades as Delete and Save take its room. Every button is as tall as the
  * tallest label needs, so they grow together with the font.
  */
@@ -388,8 +543,8 @@ private fun PatchSheetButtons(
     status: PatchStatus,
     draft: PatchStatus,
     unsaved: Boolean,
-    onRemoveNow: () -> Unit,
-    onStillWearing: () -> Unit,
+    // The saved record's action: Remove now, Confirm or Still wearing it.
+    onAction: (PatchSheetButton) -> Unit,
     onDelete: () -> Unit,
     onSave: () -> Unit,
 ) {
@@ -406,26 +561,23 @@ private fun PatchSheetButtons(
         animationSpec = spec,
         label = "Action",
     )
-    // Delete beside an action, Remove now, Still wearing it or the split button, drawn by
-    // patchSplitFit; still while the action leaves, so its room goes to Delete and Save gradually.
+    // Delete beside its action, drawn by patchRowFit; still while the action leaves, so its room
+    // goes to Delete and Save gradually.
     val paired = action != null && actionShare > 0f
     val actionKept = actionShare.coerceIn(0f, 1f)
     val buttons = patchSheetRow(status, saveShown, if (paired) status else draft)
-    val split = PatchSheetButton.TOOK_IT_OFF_NOW in buttons
     // A leaving action takes no click.
-    val removeNowClick = { if (actionLive) onRemoveNow() }
-    val stillWearingClick = { if (actionLive) onStillWearing() }
+    val actionClick = { if (actionLive && action != null) onAction(action) }
     val sources = remember { PatchSheetButton.entries.associateWith { MutableInteractionSource() } }
-    // The chevron's own, so a press on one part of the split button does not show on the other.
-    val chevronSource = remember { MutableInteractionSource() }
-    var menuOpen by remember { mutableStateOf(false) }
     val gap = ButtonGroupDefaults.HorizontalArrangement.spacing
     val deleteText = stringResource(R.string.delete_entries_confirm)
     val deleteIcon = painterResource(R.drawable.ic_delete)
-    val removeNowText = stringResource(R.string.patch_remove_now)
-    val tookItOffText = stringResource(R.string.patch_took_it_off_now)
-    val stillWearingText = stringResource(R.string.patch_still_wearing)
-    val moreText = stringResource(R.string.more_options)
+    val actionText = when (action) {
+        PatchSheetButton.REMOVE_NOW -> stringResource(R.string.patch_remove_now)
+        PatchSheetButton.CONFIRM -> stringResource(R.string.patch_confirm)
+        PatchSheetButton.STILL_WEARING -> stringResource(R.string.patch_still_wearing)
+        else -> ""
+    }
     val saveText = stringResource(R.string.save)
     val filledColors = ButtonDefaults.buttonColors()
     val tonalColors = ButtonDefaults.filledTonalButtonColors()
@@ -439,22 +591,15 @@ private fun PatchSheetButtons(
     val textMeasurer = rememberTextMeasurer()
     // As a button styles its label.
     val textStyle = LocalTextStyle.current.merge(MaterialTheme.typography.labelLarge)
-    val sizes = remember(
-        textMeasurer, textStyle, density, layoutDirection, deleteText, removeNowText, tookItOffText, stillWearingText, saveText,
-    ) {
+    val sizes = remember(textMeasurer, textStyle, density, layoutDirection, deleteText, actionText, saveText) {
         with(density) {
-            val texts = listOf(deleteText, removeNowText, tookItOffText, stillWearingText, saveText)
+            val texts = listOf(deleteText, actionText, saveText)
                 .associateWith { textMeasurer.measure(it, textStyle, maxLines = 1, softWrap = false).size }
             val button = ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight)
-            val leading = SplitButtonDefaults.leadingButtonContentPaddingFor(SplitButtonDefaults.SmallContainerHeight)
-            val leadingStart = leading.calculateStartPadding(layoutDirection)
-            val leadingEnd = leading.calculateEndPadding(layoutDirection).roundToPx()
             val buttonStart = button.calculateStartPadding(layoutDirection)
             val buttonEnd = button.calculateEndPadding(layoutDirection).roundToPx()
-            val tookItOff = texts.getValue(tookItOffText).width
             PatchRowSizes(
-                removeNow = buttonStart.roundToPx() + texts.getValue(removeNowText).width + buttonEnd,
-                stillWearing = buttonStart.roundToPx() + texts.getValue(stillWearingText).width + buttonEnd,
+                action = buttonStart.roundToPx() + texts.getValue(actionText).width + buttonEnd,
                 height = maxOf(
                     ButtonDefaults.MinHeight.roundToPx(),
                     texts.values.maxOf { it.height } +
@@ -464,9 +609,6 @@ private fun PatchSheetButtons(
                 delete = (buttonStart - OpticalIconInset).roundToPx() + 24.dp.roundToPx() +
                     ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight).roundToPx() +
                     texts.getValue(deleteText).width + buttonEnd,
-                leading = (leadingStart - OpticalIconInset).roundToPx() + SplitButtonDefaults.LeadingIconSize.roundToPx() +
-                    ButtonDefaults.IconSpacing.roundToPx() + tookItOff + leadingEnd,
-                leadingWithoutIcon = leadingStart.roundToPx() + tookItOff + leadingEnd,
                 save = maxOf(
                     ButtonDefaults.MinWidth.roundToPx(),
                     buttonStart.roundToPx() + texts.getValue(saveText).width + buttonEnd,
@@ -485,34 +627,21 @@ private fun PatchSheetButtons(
         contentAlignment = Alignment.Center,
     ) {
         val gapPx = with(density) { gap.roundToPx() }
-        val splitTrailingPx = with(density) { (SplitButtonDefaults.Spacing + SplitTrailingWidth).roundToPx() }
-        // Remove now or Still wearing it stands in for the split's leading part, with no chevron
-        // and no icon.
-        val actionWidth = if (PatchSheetButton.REMOVE_NOW in buttons) sizes.removeNow else sizes.stillWearing
-        fun fit(withSave: Boolean) = patchSplitFit(
+        fun fit(withSave: Boolean) = patchRowFit(
             space = (constraints.maxWidth - if (withSave) gapPx + sizes.save else 0).toFloat(),
             gap = gapPx.toFloat(),
-            splitTrailing = if (split) splitTrailingPx.toFloat() else 0f,
-            deleteIconWidth = with(density) { SplitTrailingWidth.toPx() },
             deleteWidth = sizes.delete.toFloat(),
-            leadingWidth = (if (split) sizes.leading else actionWidth).toFloat(),
-            leadingWidthWithoutIcon = (if (split) sizes.leadingWithoutIcon else actionWidth).toFloat(),
+            actionWidth = sizes.action.toFloat(),
             saveShown = withSave,
         )
         val restFit = fit(withSave = false)
         val saveFit = fit(withSave = true)
         val fit = if (saveShown) saveFit else restFit
-        // Delete beside its action: as wide as the split's leading part or the action, as its
-        // label, or its icon alone.
-        val evenWidth = if (split) {
-            (maxWidth - gap - SplitButtonDefaults.Spacing - SplitTrailingWidth) / 2
-        } else {
-            (maxWidth - gap) / 2
-        }
-        fun PatchSplitFit.deleteWidth(): Dp = when (this) {
-            PatchSplitFit.EVEN -> evenWidth
-            PatchSplitFit.NARROW_DELETE, PatchSplitFit.NO_CHECK_ICON -> with(density) { sizes.delete.toDp() }
-            PatchSplitFit.ICON_DELETE, PatchSplitFit.MOST_ROOM -> SplitTrailingWidth
+        // Delete beside its action: as wide as the action, as its label, or its icon alone.
+        fun PatchRowFit.deleteWidth(): Dp = when (this) {
+            PatchRowFit.EVEN -> (maxWidth - gap) / 2
+            PatchRowFit.NARROW_DELETE -> with(density) { sizes.delete.toDp() }
+            PatchRowFit.ICON_DELETE -> DeleteIconWidth
         }
         // Save beside a pair at its own width, else as wide as Delete; Delete alone takes what Save
         // leaves. As the action leaves, each moves from the one to the other, and the action keeps
@@ -543,9 +672,9 @@ private fun PatchSheetButtons(
                     buttonGroupContent = {
                         when (button) {
                             // After Delete: the gap is its own, outside the button.
-                            PatchSheetButton.REMOVE_NOW, PatchSheetButton.STILL_WEARING -> HrtButton(
-                                text = if (button == PatchSheetButton.REMOVE_NOW) removeNowText else stillWearingText,
-                                onClick = if (button == PatchSheetButton.REMOVE_NOW) removeNowClick else stillWearingClick,
+                            PatchSheetButton.REMOVE_NOW, PatchSheetButton.CONFIRM, PatchSheetButton.STILL_WEARING -> HrtButton(
+                                text = actionText,
+                                onClick = actionClick,
                                 colors = colors,
                                 interactionSource = source,
                                 modifier = Modifier
@@ -582,28 +711,6 @@ private fun PatchSheetButtons(
                                         modifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)),
                                     )
                                 }
-                            }
-                            PatchSheetButton.TOOK_IT_OFF_NOW -> Box(
-                                Modifier
-                                    .weight(1f)
-                                    .animateWidth(source)
-                                    .graphicsLayer { alpha = actionKept }
-                                    .padding(start = gap),
-                            ) {
-                                PatchSplitButton(
-                                    colors = colors,
-                                    source = source,
-                                    chevronSource = chevronSource,
-                                    height = rowHeight,
-                                    checkIcon = fit.checkIcon,
-                                    tookItOffText = tookItOffText,
-                                    stillWearingText = stillWearingText,
-                                    moreText = moreText,
-                                    menuOpen = menuOpen,
-                                    onMenuOpenChange = { menuOpen = it },
-                                    onTookItOffNow = removeNowClick,
-                                    onStillWearing = stillWearingClick,
-                                )
                             }
                             // The gap, then a pill as wide as Save has grown, Save whole behind it
                             // from its end, so its shape stays round.
@@ -643,11 +750,8 @@ private fun PatchSheetButtons(
 /** What the bottom row's buttons need, in px: its height, and the widths that show each label in full. */
 private class PatchRowSizes(
     val height: Int,
-    val removeNow: Int,
-    val stillWearing: Int,
+    val action: Int,
     val delete: Int,
-    val leading: Int,
-    val leadingWithoutIcon: Int,
     val save: Int,
 )
 
@@ -656,86 +760,8 @@ private fun ButtonColors.lerpTo(other: ButtonColors, fraction: Float) = copy(
     contentColor = lerp(contentColor, other.contentColor, fraction),
 )
 
-/**
- * Took it off now, and Still wearing it in the menu: the M3 split button, [height] tall. Not an
- * HrtButton: a split button's parts are their own component, so the leading part keeps the
- * Labeled Icon Rule's centering by hand (2dp less padding on the icon's side), on one line. It
- * drops its [checkIcon] where the row is short of space, before the label is cut short.
- */
-@Composable
-private fun PatchSplitButton(
-    colors: ButtonColors,
-    source: MutableInteractionSource,
-    chevronSource: MutableInteractionSource,
-    height: Dp,
-    checkIcon: Boolean,
-    tookItOffText: String,
-    stillWearingText: String,
-    moreText: String,
-    menuOpen: Boolean,
-    onMenuOpenChange: (Boolean) -> Unit,
-    onTookItOffNow: () -> Unit,
-    onStillWearing: () -> Unit,
-) {
-    val padding = SplitButtonDefaults.leadingButtonContentPaddingFor(SplitButtonDefaults.SmallContainerHeight)
-    SplitButtonLayout(
-        modifier = Modifier.fillMaxWidth().height(height),
-        leadingButton = {
-            SplitButtonDefaults.LeadingButton(
-                onClick = onTookItOffNow,
-                modifier = Modifier.fillMaxWidth(),
-                colors = colors,
-                contentPadding = if (checkIcon) padding.minus(PaddingValues(start = OpticalIconInset)) else padding,
-                interactionSource = source,
-            ) {
-                if (checkIcon) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_check_circle),
-                        contentDescription = null,
-                        modifier = Modifier.size(SplitButtonDefaults.LeadingIconSize),
-                    )
-                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                }
-                Text(text = tookItOffText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        },
-        trailingButton = {
-            // The menu hangs from the chevron, so it lines up with the row's end.
-            Box {
-                SplitButtonDefaults.TrailingButton(
-                    checked = menuOpen,
-                    onCheckedChange = onMenuOpenChange,
-                    // As tall as the leading part: this box doesn't pass the row's height on.
-                    modifier = Modifier.width(SplitTrailingWidth).fillMaxHeight(),
-                    colors = colors,
-                    interactionSource = chevronSource,
-                ) {
-                    val rotation by animateFloatAsState(if (menuOpen) 180f else 0f, label = "Chevron")
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = moreText,
-                        modifier = Modifier
-                            .size(SplitButtonDefaults.TrailingIconSize)
-                            .graphicsLayer { rotationZ = rotation },
-                    )
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { onMenuOpenChange(false) }) {
-                    DropdownMenuItem(
-                        text = { Text(stillWearingText) },
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_timer), contentDescription = null) },
-                        onClick = {
-                            onMenuOpenChange(false)
-                            onStillWearing()
-                        },
-                    )
-                }
-            }
-        },
-    )
-}
-
-/** The split button's chevron, and Delete as an icon alone. */
-private val SplitTrailingWidth = 48.dp
+/** Delete as an icon alone. */
+private val DeleteIconWidth = 48.dp
 
 /** The Labeled Icon Rule's: less padding on the icon's side, so icon and label read as centered. */
 private val OpticalIconInset = 2.dp

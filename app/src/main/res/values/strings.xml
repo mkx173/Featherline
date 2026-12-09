@@ -381,9 +381,13 @@
     <string name="patch_card_removes_at">Automatically removed %1$s</string>
     <string name="patch_card_removed_ago">Automatically removed %1$s ago</string>
     <string name="patch_removed_manually_at">Manually removed %1$s</string>
-    <string name="patch_took_it_off_now">Took it off now</string>
     <string name="patch_still_wearing">Still wearing it</string>
     <string name="patch_remove_now">Remove now</string>
+    <string name="patch_confirm">Confirm</string>
+    <string name="patch_now">Now</string>
+    <string name="patch_put_on_label">Put on</string>
+    <string name="patch_status_expand">Expand</string>
+    <string name="patch_status_collapse">Collapse</string>
     <string name="patch_removed_snackbar">Patch removed</string>
     <string name="patch_kept_on_snackbar">Patch kept on</string>
     <string name="patch_status_removed">Removed</string>

@@ -478,7 +478,7 @@ class MedicationLogRepository @Inject internal constructor(
     }
 
     /**
-     * "Remove now" / "Took it off now" on the patch [recordUuid]: removed at [now], and no longer
+     * "Remove now" on the patch [recordUuid]: removed at [now], and no longer
      * removed automatically. A legacy patch takes the new rule with it, so it ends alone: a "Remove
      * patch" record would end every legacy patch on then, the one just put on included.
      * [appliedAt], an application time edited on the sheet, is saved with it. Refused as
@@ -497,6 +497,16 @@ class MedicationLogRepository @Inject internal constructor(
                 minOf(after.appliedAtEpochMillis, nowMillis),
             )
             after.copy(patchWearHours = null, patchRemovedAtEpochMillis = removedAt, patchLegacy = false)
+        }
+
+    /**
+     * "Confirm" on the patch [recordUuid], after it came off by its wear time: removed by hand at
+     * [removedAt], that automatic instant, so it is no longer removed automatically. [appliedAt]
+     * as in [removePatchNow].
+     */
+    suspend fun confirmPatchRemoval(recordUuid: UUID, removedAt: Instant, appliedAt: ZonedDateTime? = null) =
+        updatePatch(recordUuid) { patch ->
+            patch.withAppliedAt(appliedAt).copy(patchWearHours = null, patchRemovedAtEpochMillis = removedAt.toEpochMilli())
         }
 
     /**

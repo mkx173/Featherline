@@ -89,7 +89,7 @@ data class PatchFacts(
     val endsAt: Instant?
         get() = when (val end = end) {
             PatchEnd.Never -> null
-            is PatchEnd.WearTime -> record.appliedAt.plusMillis((end.afterH * MILLIS_PER_HOUR).roundToLong())
+            is PatchEnd.WearTime -> patchWearEndsAt(record.appliedAt, end.afterH)
             is PatchEnd.OwnRemoval -> record.patchRemovedAt
             is PatchEnd.RemovalRecord -> end.removal.appliedAt
         }
@@ -115,6 +115,10 @@ data class PatchFacts(
     private fun hoursAfterApplied(at: Instant): Double =
         Duration.between(record.appliedAt, at).toMillis() / MILLIS_PER_HOUR
 }
+
+/** When a patch put on at [appliedAt] comes off by its wear time of [wearHours]. */
+fun patchWearEndsAt(appliedAt: Instant, wearHours: Double): Instant =
+    appliedAt.plusMillis((wearHours * MILLIS_PER_HOUR).roundToLong())
 
 /** Every PATCH_ON in [records] with the first PATCH_OFF of its category after it, when legacy. */
 fun patchFacts(records: List<MedicationLogEntry>): List<PatchFacts> {
