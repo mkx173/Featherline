@@ -939,13 +939,14 @@ data class MedicationLogEntryUiState(
 ) {
     /**
      * Whether the patch sheet holds something its Save would write: a date or time of application
-     * other than the loaded one, or a wear time or removal time other than [patch]'s.
+     * other than the loaded one, or a wear time or removal time other than [patch]'s. A removal by
+     * hand picked at the very instant a patch came off by its wear time is still one to save.
      */
     fun hasUnsavedPatchEdit(patch: PatchFacts?): Boolean {
         if (patch == null || loadedAppliedAt == null) return false
         return appliedAt() != loadedAppliedAt ||
             patchWear.hours != patch.record.patchWearHours ||
-            (patchRemovedAtDraft != null && patchRemovedAtDraft != patch.endsAt)
+            (patchRemovedAtDraft != null && patchRemovedAtDraft != patch.record.patchRemovedAt)
     }
 
     val count: Int

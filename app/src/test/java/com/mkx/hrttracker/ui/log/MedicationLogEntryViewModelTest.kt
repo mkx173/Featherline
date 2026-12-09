@@ -3050,6 +3050,9 @@ class MedicationLogEntryViewModelTest {
         viewModel.setPatchRemovedNow()
         assertEquals(patchNow, viewModel.uiState.value.patchRemovedAtDraft)
         assertTrue(viewModel.uiState.value.hasUnsavedPatchEdit(PatchFacts(patchEntry)))
+        // Picked at the very instant it came off by its wear time: still a removal by hand to save.
+        viewModel.setPatchRemovedAt(patchHour(84))
+        assertTrue(viewModel.uiState.value.hasUnsavedPatchEdit(PatchFacts(patchEntry)))
     }
 
     @Test

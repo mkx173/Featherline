@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -179,7 +180,8 @@ internal fun PatchSheet(
     // wear time: that time, until one is picked). Not a legacy patch's: its "Remove patch" record
     // holds that time, and is edited itself.
     val removedAt = when (savedStatus) {
-        is PatchStatus.RemovedAutomatically -> removedAtDraft ?: savedStatus.at
+        // The drafted automatic time, as the row shows it (an edited application time moves it).
+        is PatchStatus.RemovedAutomatically -> removedAtDraft ?: (status as? PatchStatus.RemovedAutomatically)?.at ?: savedStatus.at
         is PatchStatus.RemovedManually -> savedStatus.takeIf { it.legacyRemovalRecordUuid == null }
             ?.let { removed -> removedAtDraft ?: removed.at }
         is PatchStatus.Wearing -> null
@@ -374,6 +376,8 @@ private fun PatchRemovalRow(
 ) {
     val canOpen = status !is PatchStatus.Wearing
     var expanded by rememberSaveable { mutableStateOf(false) }
+    // Shut while worn, and still shut when it comes off again.
+    LaunchedEffect(canOpen) { if (!canOpen) expanded = false }
     val open = expanded && canOpen
     val layoutDirection = LocalLayoutDirection.current
     val padding = ListItemDefaults.ContentPadding
@@ -481,21 +485,25 @@ private fun PatchRemovalRow(
 @Composable
 private fun PatchPickerField(value: String, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val currentOnClick by rememberUpdatedState(onClick)
-    HrtTextField(
-        value = value,
-        onValueChange = {},
-        readOnly = true,
-        label = null,
-        singleLine = true,
-        modifier = modifier
-            .semantics { contentDescription = description }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(pass = PointerEventPass.Initial)
-                    if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) currentOnClick()
-                }
-            },
-    )
+    // HrtTextField puts its modifier on the field inside its own column: the box takes the row's weight.
+    Box(modifier) {
+        HrtTextField(
+            value = value,
+            onValueChange = {},
+            readOnly = true,
+            label = null,
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = description }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(pass = PointerEventPass.Initial)
+                        if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) currentOnClick()
+                    }
+                },
+        )
+    }
 }
 
 /**
