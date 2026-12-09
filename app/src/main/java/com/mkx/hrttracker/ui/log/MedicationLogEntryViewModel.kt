@@ -102,6 +102,8 @@ class MedicationLogEntryViewModel @Inject constructor(
     private var session: SheetSession? = null
     private var pendingSave: PendingSaveRequest? = null
     private var pendingDelete: PendingDeleteRequest? = null
+    // A patch sheet action held by the plan-window warning: run if it is confirmed.
+    private var pendingPatchAction: (() -> Unit)? = null
     private var stockProjections: List<MedicineStockProjection> =
         medicineStockRepository.getCachedProjections().orEmpty()
 
@@ -145,18 +147,27 @@ class MedicationLogEntryViewModel @Inject constructor(
     /**
      * One of the patch sheet's actions on the record being edited, held like a save, with the
      * date and time of application when they were edited. It closes the sheet, and
-     * [MedicationLogEntryUiState.patchMessage] says what it did.
+     * [MedicationLogEntryUiState.patchMessage] says what it did. An edited time that leaves its
+     * plan slot unmet asks first, as Save does.
      */
     private fun writePatch(
         @StringRes message: Int,
+        skipFulfillmentWarning: Boolean = false,
         write: suspend (UUID, ZonedDateTime?) -> Unit,
     ) {
         val state = _uiState.value
         if (isMedicationLogEntryBusy(state)) return
         val uuid = state.editingEntryIds.singleOrNull()?.let(UUID::fromString) ?: return
         val appliedAt = state.appliedAt().takeIf { it != state.loadedAppliedAt }
+        if (!skipFulfillmentWarning && appliedAt != null && state.shouldWarnScheduleWillNotBeFulfilled()) {
+            pendingPatchAction = { writePatch(message, skipFulfillmentWarning = true, write) }
+            _uiState.update { it.copy(saveEntryResult = null, isScheduleFulfillmentWarningVisible = true) }
+            return
+        }
         val owner = session
-        _uiState.update { it.copy(isSaving = true, patchErrorRes = null, saveEntryResult = null) }
+        _uiState.update {
+            it.copy(isSaving = true, patchErrorRes = null, saveEntryResult = null, isScheduleFulfillmentWarningVisible = false)
+        }
         viewModelScope.launch {
             val result = runCatching { write(uuid, appliedAt) }
             if (session === owner) {
@@ -389,11 +400,15 @@ class MedicationLogEntryViewModel @Inject constructor(
         saveEntry(skipFulfillmentWarning = false)
     }
 
+    // The warning's Save: the patch sheet action it held, else Save.
     fun saveEntryAfterFulfillmentWarning() {
-        saveEntry(skipFulfillmentWarning = true)
+        val action = pendingPatchAction
+        pendingPatchAction = null
+        if (action != null) action() else saveEntry(skipFulfillmentWarning = true)
     }
 
     fun dismissScheduleFulfillmentWarning() {
+        pendingPatchAction = null
         _uiState.update {
             it.copy(isScheduleFulfillmentWarningVisible = false)
         }
@@ -736,6 +751,7 @@ class MedicationLogEntryViewModel @Inject constructor(
             return false
         }
         session = SheetSession(key)
+        pendingPatchAction = null
         return true
     }
 

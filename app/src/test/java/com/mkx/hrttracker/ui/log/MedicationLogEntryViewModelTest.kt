@@ -2894,6 +2894,38 @@ class MedicationLogEntryViewModelTest {
     }
 
     @Test
+    fun patchSheet_anActionWithATimeOutsideItsPlanSlot_asksFirst_asSaveDoes() = runTest(dispatcher) {
+        // A daily plan at 08:00: its Dec 1 slot is met only near that time.
+        val groupId = UUID.fromString("5a7c0000-0000-0000-0000-000000000003")
+        val group = testMedicationGroup(
+            groupId = groupId,
+            name = "Patch",
+            colorKey = MedicationGroupColorKey.INDIGO,
+            times = listOf(LocalTime.of(8, 0)),
+        )
+        coEvery { medicationGroupRepository.getGroup(groupId) } returns group
+        val planned = patchEntry.copy(sourceGroupUuid = groupId, scheduledFor = LocalDateTime.of(2026, 12, 1, 8, 0))
+        val viewModel = patchSheet(planned)
+        viewModel.updateAppliedDate(LocalDate.of(2026, 12, 3))
+        viewModel.removePatchNow()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isScheduleFulfillmentWarningVisible)
+        coVerify(exactly = 0) { medicationLogRepository.removePatchNow(any(), any(), any()) }
+
+        // Dismissed, nothing is written; asked again and confirmed, the action runs.
+        viewModel.dismissScheduleFulfillmentWarning()
+        assertFalse(viewModel.uiState.value.isScheduleFulfillmentWarningVisible)
+        viewModel.removePatchNow()
+        viewModel.saveEntryAfterFulfillmentWarning()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { medicationLogRepository.removePatchNow(patchId, patchNow, any()) }
+        val state = viewModel.uiState.value
+        assertFalse(state.isScheduleFulfillmentWarningVisible)
+        assertTrue(state.isSaved)
+        assertEquals(R.string.patch_removed_snackbar, state.patchMessage)
+    }
+
+    @Test
     fun patchSheet_anEditedTimeAfterNow_isRefusedUnderTheTime() = runTest(dispatcher) {
         val viewModel = patchSheet()
         coEvery { medicationLogRepository.removePatchNow(any(), any(), any()) } throws
