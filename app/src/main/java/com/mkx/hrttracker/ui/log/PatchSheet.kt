@@ -7,9 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,7 +46,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,8 +54,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -91,7 +85,7 @@ import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
-import com.mkx.hrttracker.ui.components.HrtTextField
+import com.mkx.hrttracker.ui.components.HrtPickerField
 import com.mkx.hrttracker.ui.components.TimePickerModal
 import com.mkx.hrttracker.ui.medication.MedicationEditorSectionLabel
 import com.mkx.hrttracker.ui.medication.MedicationLogAppliedAtFields
@@ -462,47 +456,22 @@ private fun PatchRemovalRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PatchPickerField(
+                    HrtPickerField(
                         value = dateText(removedAtZoned.toLocalDate()),
                         description = stringResource(R.string.select_date),
-                        onClick = { pickingDate = true },
+                        onOpen = { pickingDate = true },
                         modifier = Modifier.weight(1f),
                     )
-                    PatchPickerField(
+                    HrtPickerField(
                         value = removedAtZoned.toLocalTime().format(timeFormatter),
                         description = stringResource(R.string.select_time),
-                        onClick = { pickingTime = true },
+                        onOpen = { pickingTime = true },
                         modifier = Modifier.weight(1f),
                     )
                     HrtFilledTonalButton(text = stringResource(R.string.patch_now), onClick = onNow, compact = true)
                 }
             }
         }
-    }
-}
-
-/** A read-only field that opens its picker, as the date and time of application do. */
-@Composable
-private fun PatchPickerField(value: String, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val currentOnClick by rememberUpdatedState(onClick)
-    // HrtTextField puts its modifier on the field inside its own column: the box takes the row's weight.
-    Box(modifier) {
-        HrtTextField(
-            value = value,
-            onValueChange = {},
-            readOnly = true,
-            label = null,
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { contentDescription = description }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(pass = PointerEventPass.Initial)
-                        if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) currentOnClick()
-                    }
-                },
-        )
     }
 }
 

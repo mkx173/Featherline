@@ -3,7 +3,12 @@ package com.mkx.hrttracker.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
@@ -21,11 +26,20 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -90,6 +104,56 @@ fun HrtTextField(
             interactionSource = interactionSource,
             shape = MaterialTheme.shapes.large,
             colors = colors,
+        )
+    }
+}
+
+/**
+ * A read-only [HrtTextField] that opens a picker ([onOpen]): a tap, seen on the Initial pass
+ * before the field takes it, or TalkBack's double-tap. The field's own semantics would only focus
+ * it, so the box around it clears them and reads as one button, "[description], [value]" (after
+ * the [label], if any), with the error line's [errorText].
+ */
+@Composable
+fun HrtPickerField(
+    value: String,
+    description: String,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    errorText: String? = null,
+) {
+    val currentOnOpen by rememberUpdatedState(onOpen)
+    Box(
+        modifier.clearAndSetSemantics {
+            contentDescription = listOfNotNull(label, description).joinToString(", ")
+            stateDescription = value
+            role = Role.Button
+            onClick(label = description) {
+                currentOnOpen()
+                true
+            }
+            errorText?.let { error(it) }
+        },
+    ) {
+        HrtTextField(
+            value = value,
+            onValueChange = {},
+            label = label,
+            readOnly = true,
+            singleLine = true,
+            leadingIcon = leadingIcon,
+            isError = errorText != null,
+            supportingText = errorText?.let { text -> { Text(text) } },
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(pass = PointerEventPass.Initial)
+                        if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) currentOnOpen()
+                    }
+                },
         )
     }
 }

@@ -5,9 +5,6 @@ import androidx.compose.ui.res.vectorResource
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,8 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -48,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.R
-import com.mkx.hrttracker.ui.components.HrtTextField
+import com.mkx.hrttracker.ui.components.HrtPickerField
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
@@ -458,29 +453,15 @@ internal fun MedicationLogAppliedAtFields(
         )
     }
 
-    HrtTextField(
+    HrtPickerField(
         value = appliedDateText,
-        onValueChange = {},
-        readOnly = true,
+        description = stringResource(R.string.select_date),
+        onOpen = { showDatePickerModal = true },
         label = if (sectionLabel == null) stringResource(R.string.field_date_of_application) else null,
-        modifier = Modifier
-            .fillMaxWidth()
-            .pointerInput(appliedDate) {
-                awaitEachGesture {
-                    awaitFirstDown(pass = PointerEventPass.Initial)
-                    val upEvent = waitForUpOrCancellation(pass = PointerEventPass.Initial)
-                    if (upEvent != null) {
-                        showDatePickerModal = true
-                    }
-                }
-            },
+        modifier = Modifier.fillMaxWidth(),
         leadingIcon = {
-            Icon(
-                painter = painterResource(R.drawable.ic_calendar_month),
-                contentDescription = stringResource(R.string.select_date),
-            )
+            Icon(painter = painterResource(R.drawable.ic_calendar_month), contentDescription = null)
         },
-        singleLine = true,
     )
 
     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
@@ -500,31 +481,16 @@ internal fun MedicationLogAppliedAtFields(
         )
     }
 
-    HrtTextField(
+    HrtPickerField(
         value = appliedTimeText,
-        onValueChange = {},
-        readOnly = true,
+        description = stringResource(R.string.select_time),
+        onOpen = { showTimePickerModal = true },
         label = if (sectionLabel == null) stringResource(R.string.field_time_of_application) else null,
-        isError = errorText != null,
-        supportingText = errorText?.let { text -> { Text(text) } },
-        modifier = Modifier
-            .fillMaxWidth()
-            .pointerInput(appliedTime) {
-                awaitEachGesture {
-                    awaitFirstDown(pass = PointerEventPass.Initial)
-                    val upEvent = waitForUpOrCancellation(pass = PointerEventPass.Initial)
-                    if (upEvent != null) {
-                        showTimePickerModal = true
-                    }
-                }
-            },
+        modifier = Modifier.fillMaxWidth(),
         leadingIcon = {
-            Icon(
-                painter = painterResource(R.drawable.ic_schedule),
-                contentDescription = stringResource(R.string.select_time),
-            )
+            Icon(painter = painterResource(R.drawable.ic_schedule), contentDescription = null)
         },
-        singleLine = true,
+        errorText = errorText,
     )
 
     val deviceZone = remember { ZoneId.systemDefault() }
