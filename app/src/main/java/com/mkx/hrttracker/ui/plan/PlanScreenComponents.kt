@@ -159,6 +159,9 @@ internal fun LazyListScope.selectedDaySectionItems(
     // The patches worn on the day, on top; not counted in the day's done and total.
     wearing: List<PatchFacts> = emptyList(),
     now: LocalDateTime = LocalDateTime.now(),
+    // The instant of [now], to the second; else [now]'s, which picks the first pass of an hour
+    // that repeats.
+    clockNow: Instant? = null,
     groupsByUuid: Map<UUID, MedicationGroup> = emptyMap(),
     dateFormatter: LocalDateFormatter = { it.toString() },
     onWearingClick: (PatchFacts) -> Unit = { },
@@ -210,6 +213,7 @@ internal fun LazyListScope.selectedDaySectionItems(
                     patch = patch,
                     date = date,
                     now = now,
+                    clockNow = clockNow,
                     groupColorKey = patch.record.sourceGroupUuid?.let(groupsByUuid::get)?.colorKey,
                     index = index,
                     itemCount = wearing.size + shownRows.size,
@@ -317,6 +321,7 @@ private fun PlanWearingRow(
     patch: PatchFacts,
     date: LocalDate,
     now: LocalDateTime,
+    clockNow: Instant?,
     groupColorKey: MedicationGroupColorKey?,
     index: Int,
     itemCount: Int,
@@ -328,7 +333,7 @@ private fun PlanWearingRow(
 ) {
     val record = patch.record
     val deviceZone = ZoneId.systemDefault()
-    val status = patch.statusAt(now.atZone(deviceZone).toInstant())
+    val status = patch.statusAt(clockNow ?: now.atZone(deviceZone).toInstant())
     // Its times on the clock it was put on by, as its record's row reads them (wornOnDay's days).
     val zone = displayZoneOf(record, deviceZone)
     val timeText = { at: Instant ->

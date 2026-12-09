@@ -189,6 +189,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -3138,6 +3140,8 @@ internal fun MainAntiandrogenCard(
 internal fun MainPatchCard(
     items: List<Pair<MainPatchCardItem, PatchStatus>>,
     now: LocalDateTime,
+    // The instant of [now], to the second: how long ago a patch came off.
+    clockNow: Instant,
     appLocale: Locale,
     dateFormatter: LocalDateFormatter,
     timeFormatter: DateTimeFormatter,
@@ -3173,6 +3177,7 @@ internal fun MainPatchCard(
                         index = index,
                         itemCount = items.size,
                         now = now,
+                        clockNow = clockNow,
                         appLocale = appLocale,
                         dateFormatter = dateFormatter,
                         timeFormatter = timeFormatter,
@@ -3191,6 +3196,7 @@ private fun MainPatchRow(
     index: Int,
     itemCount: Int,
     now: LocalDateTime,
+    clockNow: Instant,
     appLocale: Locale,
     dateFormatter: LocalDateFormatter,
     timeFormatter: DateTimeFormatter,
@@ -3204,8 +3210,9 @@ private fun MainPatchRow(
         val atLocal = LocalDateTime.ofInstant(at, ZoneId.systemDefault())
         stringResource(
             line.textRes,
+            // Between instants, so an hour that repeats counts once.
             if (line.elapsed) {
-                mainCompactElapsedDurationLabel(from = atLocal, to = now)
+                mainCompactElapsedDurationLabel(Duration.between(at, clockNow).toMinutes().coerceAtLeast(0))
             } else {
                 patchTimeText(atLocal, now.toLocalDate(), appLocale, timeFormatter, dateFormatter)
             },
@@ -4521,8 +4528,10 @@ internal fun mainCompactElapsedTotalMinutes(
 private fun mainCompactElapsedDurationLabel(
     from: LocalDateTime,
     to: LocalDateTime
-): String {
-    val totalMinutes = mainCompactElapsedTotalMinutes(from = from, to = to)
+): String = mainCompactElapsedDurationLabel(mainCompactElapsedTotalMinutes(from = from, to = to))
+
+@Composable
+private fun mainCompactElapsedDurationLabel(totalMinutes: Long): String {
     val days = totalMinutes / (24 * 60)
     val hours = totalMinutes / 60
 

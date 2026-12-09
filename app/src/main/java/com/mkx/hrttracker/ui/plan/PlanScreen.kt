@@ -476,6 +476,7 @@ private fun PlanScreenContent(
                     },
                     wearing = wearingPatches,
                     now = uiState.now,
+                    clockNow = uiState.clockNow,
                     groupsByUuid = uiState.groupsByUuid,
                     dateFormatter = dateFormatter,
                     onWearingClick = { patch ->

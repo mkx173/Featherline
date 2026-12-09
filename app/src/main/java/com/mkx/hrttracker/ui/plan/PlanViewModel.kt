@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.patchFacts
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
@@ -42,7 +43,7 @@ class PlanViewModel @Inject constructor(
     medicationGroupRepository: MedicationGroupRepository,
     medicationLogRepository: MedicationLogRepository,
     private val settingsRepository: SettingsRepository,
-    appTimeSource: AppTimeSource,
+    private val appTimeSource: AppTimeSource,
     @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     private val selectedDate = MutableStateFlow<LocalDate?>(null)
@@ -149,6 +150,7 @@ class PlanViewModel @Inject constructor(
         return PlanUiState(
             isLoading = isLoading,
             now = now,
+            clockNow = appTimeSource.now(),
             today = today,
             groupsByUuid = groupsByUuid,
             calendarFirstDayOfWeek = calendarRange.firstDayOfWeek,
@@ -276,6 +278,8 @@ internal fun buildNextOccurrencesByGroup(
 data class PlanUiState(
     val isLoading: Boolean = true,
     val now: LocalDateTime = LocalDate.now().atStartOfDay(),
+    /** The instant [now] was read at, to the second: which patches are on (the Wearing rows). */
+    val clockNow: Instant? = null,
     val today: LocalDate = LocalDate.now(),
     /** Every plan, archived ones too: the record → plan lookup. */
     val groupsByUuid: Map<UUID, MedicationGroup>,

@@ -54,6 +54,7 @@ import com.mkx.hrttracker.util.medicationGroupScheduleDateFormatter
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
 import com.mkx.hrttracker.util.zoneDisplayName
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -80,7 +81,10 @@ fun homeCardHasData(uiState: MainUiState, type: HomeCardType): Boolean = when (t
  * its minute, so a patch put on in this minute is on, and an hour that repeats is the right one.
  */
 internal fun MainUiState.patchCardItemsNow(): List<Pair<MainPatchCardItem, PatchStatus>> =
-    patchCardItems.onCardAt(clockNow ?: now.atZone(ZoneId.systemDefault()).toInstant()) { item -> item.patch }
+    patchCardItems.onCardAt(clockInstant()) { item -> item.patch }
+
+/** The instant the state was built at, else its minute's. */
+internal fun MainUiState.clockInstant(): Instant = clockNow ?: now.atZone(ZoneId.systemDefault()).toInstant()
 
 /** Configured order, minus hidden cards, minus cards with no data to show. */
 fun visibleHomeCards(layout: HomeCardLayout, uiState: MainUiState): List<HomeCardType> =
@@ -311,6 +315,7 @@ private fun RenderHomeCard(
         HomeCardType.PATCH -> MainPatchCard(
             items = uiState.patchCardItemsNow(),
             now = uiState.now,
+            clockNow = uiState.clockInstant(),
             appLocale = appLocale,
             dateFormatter = dateFormatter,
             timeFormatter = timeFormatter,
