@@ -224,6 +224,34 @@ class PatchActionsTest {
     }
 
     @Test
+    fun removeNowStoresTheStartOfItsMinute_neverBeforeThePatchWentOn() = runTest {
+        // Removed at 18:00:40: off at 18:00, so a screen on the minute's clock sees it off at once.
+        val uuid = logPatch(at = h(0))
+        repository.removePatchNow(uuid, now = h(10).plusSeconds(40))
+        assertEquals(h(10), facts(uuid).record.patchRemovedAt)
+        assertEquals(PatchStatus.RemovedManually(h(10), null), facts(uuid).statusAt(h(10)))
+
+        // Put on at 08:00:20 and removed at 08:00:40: off when it went on, not at 08:00.
+        val quick = logPatch(at = h(20).plusSeconds(20))
+        repository.removePatchNow(quick, now = h(20).plusSeconds(40))
+        assertEquals(h(20).plusSeconds(20), facts(quick).record.patchRemovedAt)
+
+        // An edited time later in the minute than now is still refused, not removed when it went on.
+        val later = logPatch(at = h(30))
+        assertEquals(
+            PatchWriteRefusal.REMOVED_BEFORE_APPLIED,
+            refusal {
+                repository.removePatchNow(
+                    later,
+                    now = h(31).plusSeconds(10),
+                    appliedAt = h(31).plusSeconds(30).atZone(ZoneId.of("UTC")),
+                )
+            },
+        )
+        assertNull(facts(later).record.patchRemovedAt)
+    }
+
+    @Test
     fun theActionsSaveAnEditedApplicationTime() = runTest {
         val removed = logPatch(at = h(0))
         repository.removePatchNow(removed, now = h(10), appliedAt = h(2).atZone(ZoneId.of("Asia/Tokyo")))

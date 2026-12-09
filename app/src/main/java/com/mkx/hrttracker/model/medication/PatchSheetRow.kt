@@ -4,11 +4,8 @@ package com.mkx.hrttracker.model.medication
 enum class PatchSheetButton {
     REMOVE_NOW,
 
-    /** Delete, with its label. */
+    /** Delete; beside the split button, [patchSplitFit] says how it is drawn. */
     DELETE,
-
-    /** Delete as its icon alone, where the row is short of space. */
-    DELETE_ICON,
 
     /** The split button: Took it off now, and Still wearing it in its menu. */
     TOOK_IT_OFF_NOW,
@@ -17,17 +14,62 @@ enum class PatchSheetButton {
 
 /**
  * The patch sheet's bottom row, start to end, by the saved record's [status] (not the drafts')
- * and whether the sheet holds anything [unsaved]. Save shows only then; the last button is the
- * filled one, the others are tonal.
+ * and whether the sheet holds anything [unsaved]. Save shows only then; at rest the last button is
+ * the filled one, the others are tonal.
  */
 fun patchSheetRow(status: PatchStatus, unsaved: Boolean): List<PatchSheetButton> {
     val actions = when (status) {
         is PatchStatus.Wearing -> listOf(PatchSheetButton.REMOVE_NOW)
-        is PatchStatus.RemovedAutomatically -> listOf(
-            if (unsaved) PatchSheetButton.DELETE_ICON else PatchSheetButton.DELETE,
-            PatchSheetButton.TOOK_IT_OFF_NOW,
-        )
+        is PatchStatus.RemovedAutomatically -> listOf(PatchSheetButton.DELETE, PatchSheetButton.TOOK_IT_OFF_NOW)
         is PatchStatus.RemovedManually -> listOf(PatchSheetButton.DELETE)
     }
     return if (unsaved) actions + PatchSheetButton.SAVE else actions
+}
+
+/** How Delete and the split button share a row: the first step that shows Took it off now in full. */
+enum class PatchSplitFit(val deleteLabeled: Boolean, val checkIcon: Boolean) {
+    /** Delete as wide as the split's leading part. */
+    EVEN(deleteLabeled = true, checkIcon = true),
+
+    /** Delete as wide as its label; the leading part takes the rest. */
+    NARROW_DELETE(deleteLabeled = true, checkIcon = true),
+
+    /** As [NARROW_DELETE], the leading part without its check icon. */
+    NO_CHECK_ICON(deleteLabeled = true, checkIcon = false),
+
+    /** Delete as its icon alone; the leading part, with its icon, takes the rest. */
+    ICON_DELETE(deleteLabeled = false, checkIcon = true),
+
+    /**
+     * Delete as its icon alone, the leading part without its check icon: the most room the label
+     * gets, and only here is it cut short with an ellipsis, if it still does not fit.
+     */
+    MOST_ROOM(deleteLabeled = false, checkIcon = false),
+}
+
+/**
+ * The [PatchSplitFit] for [space], the row's width for Delete, the gap after it and the split
+ * button (Save and its gap taken out); [EVEN] only without Save. [splitTrailing] is the split's
+ * inner spacing and its chevron; the widths are what each needs to show its label in full. Any
+ * one unit, the same throughout.
+ */
+fun patchSplitFit(
+    space: Float,
+    gap: Float,
+    splitTrailing: Float,
+    deleteIconWidth: Float,
+    deleteWidth: Float,
+    leadingWidth: Float,
+    leadingWidthWithoutIcon: Float,
+    saveShown: Boolean,
+): PatchSplitFit {
+    // Delete and the split's leading part.
+    val both = space - gap - splitTrailing
+    return when {
+        !saveShown && both / 2 >= maxOf(deleteWidth, leadingWidth) -> PatchSplitFit.EVEN
+        both - deleteWidth >= leadingWidth -> PatchSplitFit.NARROW_DELETE
+        both - deleteWidth >= leadingWidthWithoutIcon -> PatchSplitFit.NO_CHECK_ICON
+        both - deleteIconWidth >= leadingWidth -> PatchSplitFit.ICON_DELETE
+        else -> PatchSplitFit.MOST_ROOM
+    }
 }

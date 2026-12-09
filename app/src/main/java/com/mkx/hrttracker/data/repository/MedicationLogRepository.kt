@@ -42,6 +42,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -485,11 +486,20 @@ class MedicationLogRepository @Inject internal constructor(
      * patch" record would end every legacy patch on then, the one just put on included.
      * [appliedAt], an application time edited on the sheet, is saved with it. Refused as
      * [PatchWriteRefusal] says.
+     *
+     * The removal is stored at the start of its minute, as the screens read the clock (Plan's
+     * minute), so the patch is not still on for the rest of that minute; never before it went on.
      */
     suspend fun removePatchNow(recordUuid: UUID, now: Instant, appliedAt: ZonedDateTime? = null) =
         updatePatch(recordUuid) { patch ->
-            patch.withAppliedAt(appliedAt)
-                .copy(patchWearHours = null, patchRemovedAtEpochMillis = now.toEpochMilli(), patchLegacy = false)
+            val after = patch.withAppliedAt(appliedAt)
+            val nowMillis = now.toEpochMilli()
+            // A patch put on after now stays refused: its removal stays now, before it.
+            val removedAt = maxOf(
+                now.truncatedTo(ChronoUnit.MINUTES).toEpochMilli(),
+                minOf(after.appliedAtEpochMillis, nowMillis),
+            )
+            after.copy(patchWearHours = null, patchRemovedAtEpochMillis = removedAt, patchLegacy = false)
         }
 
     /**

@@ -9,12 +9,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.minus
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -28,6 +33,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SplitButtonDefaults
@@ -41,26 +48,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.takeOrElse
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.PatchSheetButton
+import com.mkx.hrttracker.model.medication.PatchSplitFit
 import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.patchSheetRow
+import com.mkx.hrttracker.model.medication.patchSplitFit
 import com.mkx.hrttracker.ui.components.DatePickerModal
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HrtButton
@@ -353,10 +367,11 @@ private fun PatchRing(progress: Float, checked: Boolean) {
 }
 
 /**
- * The bottom row by [patchSheetRow], in an M3 standard (not connected) button group: its last
- * button filled, the others tonal. Save grows in at the row's end while something is [unsaved]
- * and goes again with the edit, in width and fade; Delete stays an icon until it has gone. After
- * the patch came off by its wear time, Delete is as wide as the split button's leading part.
+ * The bottom row by [patchSheetRow], in an M3 standard (not connected) button group. Save grows
+ * in at the row's end while something is [unsaved] and goes again with the edit: a pill as wide
+ * as it has grown, after the gap, fading in as the filled role moves to it from the action, all on
+ * one progress. Beside the split button, Delete is drawn by [patchSplitFit]. Every button is as
+ * tall as the tallest label needs, so they grow together with the font.
  */
 @Composable
 private fun PatchSheetButtons(
@@ -373,7 +388,10 @@ private fun PatchSheetButtons(
         label = "Save",
     )
     val shown = saveShare.coerceIn(0f, 1f)
-    val buttons = patchSheetRow(status, unsaved = unsaved || saveShare > 0f)
+    val saveShown = unsaved || saveShare > 0f
+    val buttons = patchSheetRow(status, saveShown)
+    // The one filled at rest: the filled role moves from it to Save, as Save grows in.
+    val action = patchSheetRow(status, unsaved = false).last()
     val split = PatchSheetButton.TOOK_IT_OFF_NOW in buttons
     val sources = remember { PatchSheetButton.entries.associateWith { MutableInteractionSource() } }
     var menuOpen by remember { mutableStateOf(false) }
@@ -387,12 +405,83 @@ private fun PatchSheetButtons(
     val saveText = stringResource(R.string.save)
     val filledColors = ButtonDefaults.buttonColors()
     val tonalColors = ButtonDefaults.filledTonalButtonColors()
+    val actionColors = filledColors.lerpTo(tonalColors, shown)
+    val saveColors = tonalColors.lerpTo(filledColors, shown)
 
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // The split's leading part, and Delete beside it with no Save: the rest of the row, halved.
-        val leadingWidth = (maxWidth - gap - SplitButtonDefaults.Spacing - SplitTrailingWidth) / 2
-        // Save beside Remove now or Delete, as wide as it.
-        val halfWidth = (maxWidth - gap) / 2
+    // What each button needs to show its label in full, and the row's height, measured as the
+    // buttons lay them out (in px).
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val textMeasurer = rememberTextMeasurer()
+    // As a button styles its label.
+    val textStyle = LocalTextStyle.current.merge(MaterialTheme.typography.labelLarge)
+    val sizes = remember(textMeasurer, textStyle, density, layoutDirection, deleteText, removeNowText, tookItOffText, saveText) {
+        with(density) {
+            val texts = listOf(deleteText, removeNowText, tookItOffText, saveText)
+                .associateWith { textMeasurer.measure(it, textStyle, maxLines = 1, softWrap = false).size }
+            val button = ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight)
+            val leading = SplitButtonDefaults.leadingButtonContentPaddingFor(SplitButtonDefaults.SmallContainerHeight)
+            val leadingStart = leading.calculateStartPadding(layoutDirection)
+            val leadingEnd = leading.calculateEndPadding(layoutDirection).roundToPx()
+            val buttonStart = button.calculateStartPadding(layoutDirection)
+            val buttonEnd = button.calculateEndPadding(layoutDirection).roundToPx()
+            val tookItOff = texts.getValue(tookItOffText).width
+            PatchRowSizes(
+                height = maxOf(
+                    ButtonDefaults.MinHeight.roundToPx(),
+                    texts.values.maxOf { it.height } +
+                        button.calculateTopPadding().roundToPx() + button.calculateBottomPadding().roundToPx(),
+                ),
+                // HrtButton's: its icon in a 24dp box, 2dp less padding on that side.
+                delete = (buttonStart - OpticalIconInset).roundToPx() + 24.dp.roundToPx() +
+                    ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight).roundToPx() +
+                    texts.getValue(deleteText).width + buttonEnd,
+                leading = (leadingStart - OpticalIconInset).roundToPx() + SplitButtonDefaults.LeadingIconSize.roundToPx() +
+                    ButtonDefaults.IconSpacing.roundToPx() + tookItOff + leadingEnd,
+                leadingWithoutIcon = leadingStart.roundToPx() + tookItOff + leadingEnd,
+                save = maxOf(
+                    ButtonDefaults.MinWidth.roundToPx(),
+                    buttonStart.roundToPx() + texts.getValue(saveText).width + buttonEnd,
+                ),
+            )
+        }
+    }
+    val rowHeight = with(density) { sizes.height.toDp() }
+
+    // At least a button's touch height, whatever the row's own; the box doesn't pass it on, so the
+    // buttons keep the row's height.
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = LocalMinimumInteractiveComponentSize.current.takeOrElse { 0.dp }),
+        contentAlignment = Alignment.Center,
+    ) {
+        val gapPx = with(density) { gap.roundToPx() }
+        val splitTrailingPx = with(density) { (SplitButtonDefaults.Spacing + SplitTrailingWidth).roundToPx() }
+        fun fit(withSave: Boolean) = patchSplitFit(
+            space = (constraints.maxWidth - if (withSave) gapPx + sizes.save else 0).toFloat(),
+            gap = gapPx.toFloat(),
+            splitTrailing = splitTrailingPx.toFloat(),
+            deleteIconWidth = with(density) { SplitTrailingWidth.toPx() },
+            deleteWidth = sizes.delete.toFloat(),
+            leadingWidth = sizes.leading.toFloat(),
+            leadingWidthWithoutIcon = sizes.leadingWithoutIcon.toFloat(),
+            saveShown = withSave,
+        )
+        val restFit = fit(withSave = false)
+        val saveFit = fit(withSave = true)
+        val fit = if (saveShown) saveFit else restFit
+        // Delete beside the split: as wide as its leading part, as its label, or its icon alone.
+        val evenWidth = (maxWidth - gap - SplitButtonDefaults.Spacing - SplitTrailingWidth) / 2
+        fun PatchSplitFit.deleteWidth(): Dp = when (this) {
+            PatchSplitFit.EVEN -> evenWidth
+            PatchSplitFit.NARROW_DELETE, PatchSplitFit.NO_CHECK_ICON -> with(density) { sizes.delete.toDp() }
+            PatchSplitFit.ICON_DELETE, PatchSplitFit.MOST_ROOM -> SplitTrailingWidth
+        }
+        val deleteWidth = lerp(restFit.deleteWidth(), saveFit.deleteWidth(), shown)
+        // Save beside the split at its own width, else as wide as Remove now or Delete.
+        val saveWidth = if (split) with(density) { sizes.save.toDp() } else (maxWidth - gap) / 2
+        val saveWidthPx = with(density) { saveWidth.roundToPx() }
         // ponytail: the widths always add up to the row's, so nothing overflows into a menu.
         ButtonGroup(
             overflowIndicator = { },
@@ -403,36 +492,45 @@ private fun PatchSheetButtons(
         ) {
             buttons.forEach { button ->
                 val source = sources.getValue(button)
-                val colors = if (button == buttons.last()) filledColors else tonalColors
+                val colors = if (button == action) actionColors else tonalColors
                 customItem(
                     menuContent = { },
                     buttonGroupContent = {
                         when (button) {
-                            PatchSheetButton.REMOVE_NOW, PatchSheetButton.DELETE -> HrtButton(
-                                text = if (button == PatchSheetButton.DELETE) deleteText else removeNowText,
-                                onClick = if (button == PatchSheetButton.DELETE) onDelete else onRemoveNow,
-                                iconPainter = deleteIcon.takeIf { button == PatchSheetButton.DELETE },
-                                iconModifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)),
-                                iconSpacing = ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight),
+                            PatchSheetButton.REMOVE_NOW -> HrtButton(
+                                text = removeNowText,
+                                onClick = onRemoveNow,
                                 colors = colors,
                                 interactionSource = source,
-                                modifier = (if (split) Modifier.width(leadingWidth) else Modifier.weight(1f))
-                                    .animateWidth(source),
+                                modifier = Modifier.weight(1f).height(rowHeight).animateWidth(source),
                             )
-                            // A button with only an icon: outside the Labeled Icon Rule.
-                            PatchSheetButton.DELETE_ICON -> FilledTonalButton(
-                                onClick = onDelete,
-                                interactionSource = source,
-                                contentPadding = PaddingValues(),
-                                modifier = Modifier
-                                    .width(lerp(leadingWidth, SplitTrailingWidth, shown))
-                                    .animateWidth(source),
-                            ) {
-                                Icon(
-                                    painter = deleteIcon,
-                                    contentDescription = deleteText,
-                                    modifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)),
+                            PatchSheetButton.DELETE -> if (!split || fit.deleteLabeled) {
+                                HrtButton(
+                                    text = deleteText,
+                                    onClick = onDelete,
+                                    iconPainter = deleteIcon,
+                                    iconModifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)),
+                                    iconSpacing = ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight),
+                                    colors = colors,
+                                    interactionSource = source,
+                                    modifier = (if (split) Modifier.width(deleteWidth) else Modifier.weight(1f))
+                                        .height(rowHeight)
+                                        .animateWidth(source),
                                 )
+                            } else {
+                                // A button with only an icon: outside the Labeled Icon Rule.
+                                FilledTonalButton(
+                                    onClick = onDelete,
+                                    interactionSource = source,
+                                    contentPadding = PaddingValues(),
+                                    modifier = Modifier.width(deleteWidth).height(rowHeight).animateWidth(source),
+                                ) {
+                                    Icon(
+                                        painter = deleteIcon,
+                                        contentDescription = deleteText,
+                                        modifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)),
+                                    )
+                                }
                             }
                             PatchSheetButton.TOOK_IT_OFF_NOW -> Box(
                                 Modifier
@@ -443,6 +541,8 @@ private fun PatchSheetButtons(
                                 PatchSplitButton(
                                     colors = colors,
                                     source = source,
+                                    height = rowHeight,
+                                    checkIcon = fit.checkIcon,
                                     tookItOffText = tookItOffText,
                                     stillWearingText = stillWearingText,
                                     moreText = moreText,
@@ -452,25 +552,31 @@ private fun PatchSheetButtons(
                                     onStillWearing = onStillWearing,
                                 )
                             }
-                            // Measured whole and shown as far as it has grown, from the row's end.
+                            // The gap, then a pill as wide as Save has grown, Save whole behind it
+                            // from its end, so its shape stays round.
                             PatchSheetButton.SAVE -> Box(
                                 Modifier
+                                    .width((gap + saveWidth) * shown)
                                     .animateWidth(source)
-                                    .graphicsLayer { alpha = shown }
-                                    .clipToBounds()
-                                    .layout { measurable, constraints ->
-                                        val whole = measurable.measure(Constraints(maxHeight = constraints.maxHeight))
-                                        val width = (whole.width * shown).roundToInt()
-                                        layout(width, whole.height) { whole.place(width - whole.width, 0) }
-                                    },
+                                    .padding(start = gap),
                             ) {
                                 HrtButton(
                                     text = saveText,
                                     onClick = onSave,
+                                    colors = saveColors,
                                     interactionSource = source,
                                     modifier = Modifier
-                                        .padding(start = gap)
-                                        .then(if (split) Modifier else Modifier.width(halfWidth)),
+                                        .fillMaxWidth()
+                                        .height(rowHeight)
+                                        .graphicsLayer { alpha = shown }
+                                        .clip(CircleShape)
+                                        .layout { measurable, constraints ->
+                                            val width = maxOf(constraints.maxWidth, saveWidthPx)
+                                            val whole = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                                            layout(constraints.maxWidth, whole.height) {
+                                                whole.place(constraints.maxWidth - whole.width, 0)
+                                            }
+                                        },
                                 )
                             }
                         }
@@ -481,15 +587,32 @@ private fun PatchSheetButtons(
     }
 }
 
+/** What the bottom row's buttons need, in px: its height, and the widths that show each label in full. */
+private class PatchRowSizes(
+    val height: Int,
+    val delete: Int,
+    val leading: Int,
+    val leadingWithoutIcon: Int,
+    val save: Int,
+)
+
+private fun ButtonColors.lerpTo(other: ButtonColors, fraction: Float) = copy(
+    containerColor = lerp(containerColor, other.containerColor, fraction),
+    contentColor = lerp(contentColor, other.contentColor, fraction),
+)
+
 /**
- * Took it off now, and Still wearing it in the menu: the M3 split button. Not an HrtButton: a
- * split button's parts are their own component, so the leading part keeps the Labeled Icon
- * Rule's centering by hand (2dp less padding on the icon's side), on one line.
+ * Took it off now, and Still wearing it in the menu: the M3 split button, [height] tall. Not an
+ * HrtButton: a split button's parts are their own component, so the leading part keeps the
+ * Labeled Icon Rule's centering by hand (2dp less padding on the icon's side), on one line. It
+ * drops its [checkIcon] where the row is short of space, before the label is cut short.
  */
 @Composable
 private fun PatchSplitButton(
     colors: ButtonColors,
     source: MutableInteractionSource,
+    height: Dp,
+    checkIcon: Boolean,
     tookItOffText: String,
     stillWearingText: String,
     moreText: String,
@@ -498,24 +621,25 @@ private fun PatchSplitButton(
     onTookItOffNow: () -> Unit,
     onStillWearing: () -> Unit,
 ) {
+    val padding = SplitButtonDefaults.leadingButtonContentPaddingFor(SplitButtonDefaults.SmallContainerHeight)
     SplitButtonLayout(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().height(height),
         leadingButton = {
             SplitButtonDefaults.LeadingButton(
                 onClick = onTookItOffNow,
                 modifier = Modifier.fillMaxWidth(),
                 colors = colors,
-                contentPadding = SplitButtonDefaults
-                    .leadingButtonContentPaddingFor(SplitButtonDefaults.SmallContainerHeight)
-                    .minus(PaddingValues(start = 2.dp)),
+                contentPadding = if (checkIcon) padding.minus(PaddingValues(start = OpticalIconInset)) else padding,
                 interactionSource = source,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_check_circle),
-                    contentDescription = null,
-                    modifier = Modifier.size(SplitButtonDefaults.LeadingIconSize),
-                )
-                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                if (checkIcon) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_check_circle),
+                        contentDescription = null,
+                        modifier = Modifier.size(SplitButtonDefaults.LeadingIconSize),
+                    )
+                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                }
                 Text(text = tookItOffText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         },
@@ -525,7 +649,8 @@ private fun PatchSplitButton(
                 SplitButtonDefaults.TrailingButton(
                     checked = menuOpen,
                     onCheckedChange = onMenuOpenChange,
-                    modifier = Modifier.width(SplitTrailingWidth),
+                    // As tall as the leading part: this box doesn't pass the row's height on.
+                    modifier = Modifier.width(SplitTrailingWidth).fillMaxHeight(),
                     colors = colors,
                     interactionSource = source,
                 ) {
@@ -555,6 +680,9 @@ private fun PatchSplitButton(
 
 /** The split button's chevron, and Delete as an icon alone. */
 private val SplitTrailingWidth = 48.dp
+
+/** The Labeled Icon Rule's: less padding on the icon's side, so icon and label read as centered. */
+private val OpticalIconInset = 2.dp
 
 @Composable
 private fun PatchErrorLine(text: String) {

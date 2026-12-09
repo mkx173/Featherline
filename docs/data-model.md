@@ -282,7 +282,8 @@ record of the compound after it,
 whichever comes first, as before. Any other patch ends at its removal time,
 else its wear time, else never; PATCH_OFF records never touch it. A manual
 patch is not legacy, and editing a record keeps its flag. Remove now or Took
-it off now sets a patch's removal time and clears its wear time, so it is no
+it off now sets a patch's removal time, at the start of the minute (as screens
+read the clock) but never before it went on, and clears its wear time, so it is no
 longer removed automatically (Still wearing it clears both). On a legacy patch
 it also clears its flag, so it ends alone: a "Remove patch" record would also
 end the patch put on just before it from a legacy plan. A plan's scheduled
