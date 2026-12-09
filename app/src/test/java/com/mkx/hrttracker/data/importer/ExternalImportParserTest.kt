@@ -1360,6 +1360,27 @@ class ExternalImportParserTest {
     }
 
     @Test
+    fun aSkippedDuplicatePatchTakesNoRemovalFromThePatchKept() {
+        val result = parser.parse(
+            """
+            {"gelProducts": [], "events": [
+              {"id": "dup", "route": "patchApply", "timeH": 0, "ester": "E2", "doseMG": 0, "extras": {"releaseRateUGPerDay": 100}},
+              {"id": "dup-off", "route": "patchRemove", "timeH": 20, "ester": "E2", "doseMG": 0, "extras": {"patchRemovalFor": "dup"}},
+              {"id": "dup", "route": "patchApply", "timeH": 30, "ester": "E2", "doseMG": 0, "extras": {"releaseRateUGPerDay": 100}},
+              {"id": "dup-off-2", "route": "patchRemove", "timeH": 50, "ester": "E2", "doseMG": 0, "extras": {"patchRemovalFor": "dup"}}
+            ]}
+            """.trimIndent(),
+        )
+
+        // The first "dup" is kept, with its own removal, not the skipped one's at hour 50.
+        assertEquals(
+            mapOf("dup" to 20 * HOUR_MS),
+            result.medicationDoses.associate { it.provenance.externalId to it.patchRemovedAtEpochMillis },
+        )
+        assertEquals(setOf("dup-off"), result.pairedPatchRemovalExternalIds)
+    }
+
+    @Test
     fun noMtfRemovalEndsEveryPatchOfItsHormoneOnBeforeIt() {
         val result = parser.parse(
             """

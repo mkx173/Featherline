@@ -65,6 +65,8 @@ data class MainUiState(
     val hasE2Estimate: Boolean = false,
     val homeSource: HomeInputSource? = null,
     val now: LocalDateTime = LocalDateTime.now(),
+    /** The instant [now] was read at, to the second: which patches are on (the Patch card). */
+    val clockNow: Instant? = null,
     val homeE2DisplayUnit: BloodUnitKey = BloodUnitKey.PG_ML,
     val homeE2ChartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
     /** Valid generation-bound calibration payload currently shaping Home's E2 projection. */

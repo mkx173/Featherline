@@ -278,9 +278,10 @@ before `appliedAtEpochMillis`; the importer writes it too, from the removal its
 source pairs with the patch (`PatchRemovalPairing.kt`). `patchLegacy` marks a
 legacy patch: every patch recorded before v15 and one logged from a plan with
 `patchLegacy`; a re-import clears it on that source's imported patches. A
-legacy patch ends at its wear time or the first "Remove patch" (PATCH_OFF)
-record of the compound after it,
-whichever comes first, as before. Any other patch ends at its removal time,
+legacy patch ends at the first "Remove patch" (PATCH_OFF) record of the
+compound after it, else never, as in 1.4.2: it has no wear time (none is
+written on one, and one already there counts for nothing; a legacy plan has
+none to give). Any other patch ends at its removal time,
 else its wear time, else never; PATCH_OFF records never touch it. A manual
 patch is not legacy, and editing a record keeps its flag. Remove now or Took
 it off now sets a patch's removal time, at the start of the minute (as screens

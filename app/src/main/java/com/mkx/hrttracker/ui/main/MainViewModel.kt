@@ -471,6 +471,7 @@ class MainViewModel @Inject constructor(
             hasE2Estimate = trendResult != null,
             homeSource = inputs.source,
             now = now,
+            clockNow = clockNow,
             homeE2DisplayUnit = homeE2DisplayUnit,
             homeE2ChartWindowOption = chartWindowOption,
             // Hero, notes and band come with the curve, from one estimate.

@@ -177,8 +177,8 @@ class PatchActionsTest {
         assertEquals(false, facts(old).record.patchLegacy)
         assertNull(facts(old).record.patchWearHours)
         assertEquals(PatchStatus.RemovedManually(h(10), null), facts(old).statusAt(h(11)))
-        // The next one stays on.
-        assertEquals(PatchStatus.Wearing(h(92)), facts(next).statusAt(h(11)))
+        // The next one stays on, until a "Remove patch": a legacy patch has no wear time.
+        assertEquals(PatchStatus.Wearing(null), facts(next).statusAt(h(11)))
         assertEquals(true, facts(next).record.patchLegacy)
     }
 
@@ -278,58 +278,16 @@ class PatchActionsTest {
     }
 
     @Test
-    fun tookItOffNowAfterALegacyPatchCameOffAutomatically() = runTest {
-        val uuid = logPatch(legacy = true)
-        assertEquals(PatchStatus.RemovedAutomatically(h(84)), facts(uuid).statusAt(h(90)))
-        repository.removePatchNow(uuid, now = h(90))
-        // Worn past its wear time, to its own removal time.
-        assertEquals(emptyList<Any>(), removals())
-        assertEquals(PatchStatus.RemovedManually(h(90), null), facts(uuid).statusAt(h(90)))
-
-        // Still wearing it, on another legacy patch: worn until the next "Remove patch".
-        val other = logPatch(at = h(200), legacy = true)
-        repository.keepWearingPatch(other)
-        assertEquals(PatchStatus.Wearing(null), facts(other).statusAt(h(300)))
-    }
-
-    @Test
-    fun undoPutsEachPatchBackExactlyAsItWas() = runTest {
-        val fresh = logPatch(at = h(0))
-        val freshBefore = facts(fresh).record
-        repository.removePatchNow(fresh, h(10), appliedAt = h(1).atZone(ZoneId.of("Asia/Tokyo")))
-        repository.restorePatch(freshBefore, facts(fresh).record)
-        assertEquals(freshBefore, facts(fresh).record)
-        assertEquals(PatchStatus.Wearing(h(84)), facts(fresh).statusAt(h(11)))
-
-        val legacy = logPatch(at = h(1), legacy = true)
-        val legacyBefore = facts(legacy).record
-        repository.removePatchNow(legacy, h(10))
-        repository.restorePatch(legacyBefore, facts(legacy).record)
-        assertEquals(legacyBefore, facts(legacy).record)
-        assertEquals(true, facts(legacy).record.patchLegacy)
-        assertEquals(PatchStatus.Wearing(h(85)), facts(legacy).statusAt(h(11)))
-
-        // Still wearing it, on a patch taken off by hand, edited time and all.
-        val removed = logPatch(at = h(2))
-        repository.removePatchNow(removed, h(5))
-        val removedBefore = facts(removed).record
-        repository.keepWearingPatch(removed, appliedAt = h(3).atZone(ZoneId.of("UTC")))
-        repository.restorePatch(removedBefore, facts(removed).record)
-        assertEquals(removedBefore, facts(removed).record)
-    }
-
-    @Test
-    fun undoLeavesAPatchEditedSinceItsAction() = runTest {
+    fun stillWearingItPutsAPatchTakenOffByHandBackOn() = runTest {
         val uuid = logPatch(at = h(0))
-        val before = facts(uuid).record
         repository.removePatchNow(uuid, h(10))
-        val after = facts(uuid).record
-        // Opened again and saved before Undo was pressed: that save stays.
-        save(uuid, removedAt = h(9))
-        val saved = facts(uuid).record
+        assertEquals(PatchStatus.RemovedManually(h(10), null), facts(uuid).statusAt(h(11)))
 
-        assertEquals(PatchWriteRefusal.EDITED_SINCE, refusal { repository.restorePatch(before, after) })
-        assertEquals(saved, facts(uuid).record)
+        // Worn until removed: Remove now turned its automatic removal off.
+        repository.keepWearingPatch(uuid)
+        assertEquals(PatchStatus.Wearing(null), facts(uuid).statusAt(h(11)))
+        assertNull(facts(uuid).record.patchRemovedAt)
+        assertNull(facts(uuid).record.patchWearHours)
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.mkx.hrttracker.model.medication
 import com.mkx.hrttracker.model.medication.PatchSheetButton.DELETE
 import com.mkx.hrttracker.model.medication.PatchSheetButton.REMOVE_NOW
 import com.mkx.hrttracker.model.medication.PatchSheetButton.SAVE
+import com.mkx.hrttracker.model.medication.PatchSheetButton.STILL_WEARING
 import com.mkx.hrttracker.model.medication.PatchSheetButton.TOOK_IT_OFF_NOW
 import com.mkx.hrttracker.model.medication.PatchSplitFit.EVEN
 import com.mkx.hrttracker.model.medication.PatchSplitFit.ICON_DELETE
@@ -20,38 +21,20 @@ class PatchSheetRowTest {
 
     @Test
     fun eachStatusAndUnsavedGivesItsRow() {
+        // Each status: the row at rest.
         val rows = mapOf(
-            (PatchStatus.Wearing(at) to false) to listOf(DELETE, REMOVE_NOW),
-            (PatchStatus.Wearing(at) to true) to listOf(DELETE, REMOVE_NOW, SAVE),
-            (PatchStatus.Wearing(null) to false) to listOf(DELETE, REMOVE_NOW),
-            (PatchStatus.Wearing(null) to true) to listOf(DELETE, REMOVE_NOW, SAVE),
-            (PatchStatus.RemovedAutomatically(at) to false) to listOf(DELETE, TOOK_IT_OFF_NOW),
-            (PatchStatus.RemovedAutomatically(at) to true) to listOf(DELETE, TOOK_IT_OFF_NOW, SAVE),
-            (PatchStatus.RemovedManually(at, null) to false) to listOf(DELETE),
-            (PatchStatus.RemovedManually(at, null) to true) to listOf(DELETE, SAVE),
-            (PatchStatus.RemovedManually(at, UUID(0, 1)) to false) to listOf(DELETE),
-            (PatchStatus.RemovedManually(at, UUID(0, 1)) to true) to listOf(DELETE, SAVE),
+            PatchStatus.Wearing(at) to listOf(DELETE, REMOVE_NOW),
+            PatchStatus.Wearing(null) to listOf(DELETE, REMOVE_NOW),
+            PatchStatus.RemovedAutomatically(at) to listOf(DELETE, TOOK_IT_OFF_NOW),
+            PatchStatus.RemovedManually(at, null) to listOf(DELETE, STILL_WEARING),
+            // A legacy patch's "Remove patch" record ended it.
+            PatchStatus.RemovedManually(at, UUID(0, 1)) to listOf(DELETE),
         )
-        rows.forEach { (case, row) ->
-            val (status, unsaved) = case
-            assertEquals("$status, unsaved $unsaved", row, patchSheetRow(status, unsaved))
+        rows.forEach { (status, row) ->
+            assertEquals("$status", row, patchSheetRow(status, unsaved = false))
+            // Save joins it, last, while something is unsaved.
+            assertEquals("$status, unsaved", row + SAVE, patchSheetRow(status, unsaved = true))
         }
-    }
-
-    @Test
-    fun theOneActionIsFilledUntilSaveShows() {
-        val statuses = listOf(
-            PatchStatus.Wearing(at),
-            PatchStatus.RemovedAutomatically(at),
-            PatchStatus.RemovedManually(at, null),
-        )
-        statuses.forEach { status ->
-            assertEquals(SAVE, patchSheetRow(status, unsaved = true).last())
-            assertEquals(false, SAVE in patchSheetRow(status, unsaved = false))
-        }
-        assertEquals(REMOVE_NOW, patchSheetRow(PatchStatus.Wearing(at), unsaved = false).last())
-        assertEquals(TOOK_IT_OFF_NOW, patchSheetRow(PatchStatus.RemovedAutomatically(at), unsaved = false).last())
-        assertEquals(DELETE, patchSheetRow(PatchStatus.RemovedManually(at, null), unsaved = false).last())
     }
 
     // Widths in dp, as at font scale 1: the gap 12, the split's spacing and chevron 2 + 48, Delete

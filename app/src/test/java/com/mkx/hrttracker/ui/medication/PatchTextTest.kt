@@ -25,6 +25,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -38,6 +39,7 @@ class PatchTextTest {
         appliedAt: Instant = at(sunday, 8),
         wearHours: Double? = 72.0,
         group: MedicationGroup? = null,
+        putOnIn: ZoneId = zone,
     ) = PatchFacts(
         MedicationLogEntry(
             uuid = UUID.randomUUID(),
@@ -53,6 +55,7 @@ class PatchTextTest {
             equivalentE2Mg = null,
             sourceGroupUuid = group?.uuid,
             appliedAt = appliedAt,
+            appliedAtTimeZoneId = putOnIn.id,
             patchWearHours = wearHours,
         ),
     )
@@ -137,6 +140,16 @@ class PatchTextTest {
         // Off at the very start of a day: not worn that day.
         val endsAtMidnight = patch(wearHours = 16.0) // Sun 08:00 to Mon 00:00
         assertTrue(wornOnDay(listOf(endsAtMidnight), sunday.plusDays(1), emptyMap(), zone).isEmpty())
+    }
+
+    @Test
+    fun `a patch keeps to the days of the time zone it was put on in`() {
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val losAngeles = ZoneId.of("America/Los_Angeles")
+        // Mon 00:30 in Tokyo, off at 06:30 there: Sunday afternoon in Los Angeles.
+        val worn = patch(appliedAt = sunday.plusDays(1).atTime(0, 30).atZone(tokyo).toInstant(), wearHours = 6.0, putOnIn = tokyo)
+        assertEquals(listOf(worn), wornOnDay(listOf(worn), sunday.plusDays(1), emptyMap(), losAngeles))
+        assertTrue(wornOnDay(listOf(worn), sunday, emptyMap(), losAngeles).isEmpty())
     }
 
     @Test

@@ -187,21 +187,30 @@ class PatchRemovalReminderTest {
         assertEquals(mapOf(uuid to h(96)), armed())
         assertEquals(1, alarmsSet())
 
-        // Remove now, then its Undo.
-        val before = checkNotNull(repository.getEntry(uuid))
+        // Remove now.
         repository.removePatchNow(uuid, h(2))
         scheduler.rescheduleAll()
         assertEquals(emptyMap<UUID, Instant>(), armed())
         assertEquals(0, alarmsSet())
-        repository.restorePatch(before, checkNotNull(repository.getEntry(uuid)))
-        scheduler.rescheduleAll()
-        assertEquals(mapOf(uuid to h(96)), armed())
 
-        // Still wearing it: no wear time.
+        // Still wearing it: on again, with no wear time.
         repository.keepWearingPatch(uuid)
         scheduler.rescheduleAll()
         assertEquals(emptyMap<UUID, Instant>(), armed())
         assertEquals(0, alarmsSet())
+
+        // A wear time again, on the worn patch's sheet.
+        repository.saveEntry(
+            uuid = uuid,
+            medicineUuid = patch.uuid,
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = DoseInstruction.WholeUnit,
+            sourceGroupUuid = plan.uuid,
+            appliedAt = t0,
+            patchWearHours = 96.0,
+        )
+        scheduler.rescheduleAll()
+        assertEquals(mapOf(uuid to h(96)), armed())
     }
 
     @Test

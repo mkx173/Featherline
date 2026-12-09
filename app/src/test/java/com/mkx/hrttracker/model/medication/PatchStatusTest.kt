@@ -46,13 +46,15 @@ class PatchStatusTest {
     )
 
     @Test
-    fun `the end rule - legacy takes the first of wear time and a later removal, a new patch ignores removals`() {
+    fun `the end rule - legacy takes the first later removal and no wear time, a new patch ignores removals`() {
         fun end(legacy: Boolean, wear: Double?, own: Double?, vararg removals: Double) =
             patchEnd(legacy, wear, own, removals.asSequence()) { it }
-        assertEquals(PatchEnd.RemovalRecord(40.0, 40.0), end(true, 84.0, null, 40.0, 50.0))
-        assertEquals(PatchEnd.WearTime(84.0), end(true, 84.0, null, 100.0))
-        // A tie goes to the record; one at the instant it went on is the previous patch's.
-        assertEquals(PatchEnd.RemovalRecord(84.0, 84.0), end(true, 84.0, null, 0.0, 84.0))
+        assertEquals(PatchEnd.RemovalRecord(40.0, 40.0), end(true, null, null, 40.0, 50.0))
+        // A wear time counts for nothing on a legacy patch, as before patches had one.
+        assertEquals(PatchEnd.RemovalRecord(100.0, 100.0), end(true, 84.0, null, 100.0))
+        assertEquals(PatchEnd.Never, end(true, 84.0, null))
+        // One at the instant it went on is the previous patch's.
+        assertEquals(PatchEnd.RemovalRecord(84.0, 84.0), end(true, null, null, 0.0, 84.0))
         assertEquals(PatchEnd.Never, end(true, null, 10.0, -5.0, 0.0))
         // A legacy patch ignores its own removal time; a new one ignores the records.
         assertEquals(PatchEnd.WearTime(84.0), end(false, 84.0, null, 40.0))
@@ -72,13 +74,13 @@ class PatchStatusTest {
         // Worn past its wear time, until taken off by hand.
         assertEquals(PatchStatus.Wearing(h(100)), PatchFacts(patch(wearHours = 84.0, removedAt = h(100))).statusAt(h(90)))
         val record = removal(h(40))
-        val legacy = PatchFacts(patch(wearHours = 84.0, legacy = true), record)
+        val legacy = PatchFacts(patch(legacy = true), record)
         assertEquals(PatchStatus.Wearing(h(40)), legacy.statusAt(h(39)))
         assertEquals(PatchStatus.RemovedManually(h(40), record.uuid), legacy.statusAt(h(41)))
-        assertEquals(
-            PatchStatus.RemovedAutomatically(h(84)),
-            PatchFacts(patch(wearHours = 84.0, legacy = true), removal(h(90))).statusAt(h(85)),
-        )
+        // A legacy patch is never removed automatically: worn until its "Remove patch".
+        val late = removal(h(90))
+        assertEquals(PatchStatus.Wearing(h(90)), PatchFacts(patch(wearHours = 84.0, legacy = true), late).statusAt(h(85)))
+        assertEquals(PatchStatus.Wearing(null), PatchFacts(patch(wearHours = 84.0, legacy = true)).statusAt(h(1000)))
     }
 
     @Test
@@ -130,5 +132,7 @@ class PatchStatusTest {
         assertNull(PatchFacts(patch()).wornShareAt(h(20)))
         // Worn past its wear time, until it is taken off: full.
         assertEquals(1.0, PatchFacts(patch(wearHours = 80.0, removedAt = h(100))).wornShareAt(h(90))!!, 0.0)
+        // A legacy patch has no wear time to wear.
+        assertNull(PatchFacts(patch(wearHours = 80.0, legacy = true)).wornShareAt(h(20)))
     }
 }

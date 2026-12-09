@@ -131,7 +131,7 @@ class MedicationLogEntryViewModel @Inject constructor(
         medicationLogRepository.removePatchNow(uuid, clock.instant(), appliedAt)
     }
 
-    /** "Still wearing it": worn until removed. */
+    /** "Still wearing it", after it came off by its wear time or by hand: worn until removed. */
     fun keepWearingPatch() = writePatch(R.string.patch_kept_on_snackbar) { uuid, appliedAt ->
         medicationLogRepository.keepWearingPatch(uuid, appliedAt)
     }
@@ -145,7 +145,7 @@ class MedicationLogEntryViewModel @Inject constructor(
     /**
      * One of the patch sheet's actions on the record being edited, held like a save, with the
      * date and time of application when they were edited. It closes the sheet, and
-     * [MedicationLogEntryUiState.patchUndo] offers Undo: the record back as it was.
+     * [MedicationLogEntryUiState.patchMessage] says what it did.
      */
     private fun writePatch(
         @StringRes message: Int,
@@ -158,21 +158,11 @@ class MedicationLogEntryViewModel @Inject constructor(
         val owner = session
         _uiState.update { it.copy(isSaving = true, patchErrorRes = null, saveEntryResult = null) }
         viewModelScope.launch {
-            val result = runCatching {
-                val before = medicationLogRepository.getEntry(uuid)
-                    ?: throw PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
-                write(uuid, appliedAt)
-                val after = medicationLogRepository.getEntry(uuid)
-                    ?: throw PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
-                PatchUndo(message) {
-                    medicationLogRepository.restorePatch(before, after)
-                    withContext(NonCancellable) { runCatching { medicationReminderScheduler.rescheduleAll() } }
-                }
-            }
+            val result = runCatching { write(uuid, appliedAt) }
             if (session === owner) {
                 _uiState.update { current ->
                     result.fold(
-                        onSuccess = { undo -> current.copy(isSaving = false, isSaved = true, patchUndo = undo) },
+                        onSuccess = { current.copy(isSaving = false, isSaved = true, patchMessage = message) },
                         onFailure = { failure ->
                             val refused = (failure as? PatchWriteRefusedException)?.refusal ==
                                 PatchWriteRefusal.REMOVED_BEFORE_APPLIED
@@ -202,8 +192,8 @@ class MedicationLogEntryViewModel @Inject constructor(
         _uiState.update { it.copy(patchErrorRes = null) }
     }
 
-    fun consumePatchUndo() {
-        _uiState.update { it.copy(patchUndo = null) }
+    fun consumePatchMessage() {
+        _uiState.update { it.copy(patchMessage = null) }
     }
 
     init {
@@ -357,6 +347,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                         sourceGroupName = group.name,
                         sourceGroupColorKey = group.colorKey,
                         sourceGroupIsArchived = group.isArchived(),
+                        patchLegacy = group.patchLegacy && applicationType == MedicationApplicationType.PATCH_ON,
                         sourceGroupPreviousScheduledFor = group.previousScheduledForBefore(
                             scheduledFor,
                         ),
@@ -861,6 +852,8 @@ data class MedicationLogEntryUiState(
     val sourceGroupName: String? = null,
     val sourceGroupColorKey: MedicationGroupColorKey? = null,
     val sourceGroupIsArchived: Boolean = false,
+    // A legacy patch, or one a legacy plan's slot logs: no wear time, a "Remove patch" ends it.
+    val patchLegacy: Boolean = false,
     val scheduledFor: LocalDateTime? = null,
     val sourceGroupPreviousScheduledFor: LocalDateTime? = null,
     val sourceGroupNextScheduledFor: LocalDateTime? = null,
@@ -888,8 +881,8 @@ data class MedicationLogEntryUiState(
     val patchErrorRes: Int? = null,
     // The patch sheet's Manually removed row, picked and not yet saved.
     val patchRemovedAtDraft: Instant? = null,
-    // Set by a patch sheet action as it closes the sheet, for the snackbar's Undo.
-    val patchUndo: PatchUndo? = null,
+    // Set by a patch sheet action as it closes the sheet: its snackbar's message.
+    @StringRes val patchMessage: Int? = null,
     // An edit's date and time as loaded, as appliedAt() read them then.
     val loadedAppliedAt: ZonedDateTime? = null,
 ) {
@@ -916,9 +909,10 @@ data class MedicationLogEntryUiState(
     val canDelete: Boolean
         get() = isEditing
 
-    // A bulk edit changes only the time, so it leaves each record's wear time alone.
+    // A bulk edit changes only the time, so it leaves each record's wear time alone; a legacy
+    // patch has none.
     val showsPatchWear: Boolean
-        get() = !isBulkEditing && resolvedApplicationTypeForDose(
+        get() = !isBulkEditing && !patchLegacy && resolvedApplicationTypeForDose(
             preparationType = resolvedMedicine?.preparation?.type
                 ?: doseInstructionDraft.preparationType,
             doseInstructionDraft = doseInstructionDraft,
@@ -1083,9 +1077,6 @@ private data class PendingSaveRequest(
     val patchRemovedAt: Instant?,
 )
 
-/** A patch sheet action that closed the sheet: its snackbar's [message], and its Undo. */
-class PatchUndo(@StringRes val message: Int, val undo: suspend () -> Unit)
-
 private data class PendingDeleteRequest(
     val editingEntryUuids: List<UUID>,
 )
@@ -1158,6 +1149,7 @@ internal fun buildEditingUiState(
             ?: sourceGroupColorKey?.takeIf { hasMatchingSourceGroupSnapshot },
         sourceGroupIsArchived = matchingSourceGroup?.isArchived()
             ?: (hasMatchingSourceGroupSnapshot && sourceGroupIsArchived),
+        patchLegacy = representativeEntry.patchLegacy,
         scheduledFor = representativeEntry.scheduledFor,
         // In the record's zone, as the status readers pick them (isEntryWithinScheduleFulfillmentWindow).
         // A loaded plan's neighbours win even when null: the snapshot's were picked in the device zone.

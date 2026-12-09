@@ -52,8 +52,8 @@ fun MedicationLogEntryScreen(
     onEntrySaved: (PostLogStockWarning?) -> Unit,
     // A PATCH_ON record opened from the Patch card or the Plan's Wearing row: the patch sheet.
     patchSheet: Boolean = false,
-    // A patch sheet action closed it; the host offers Undo.
-    onPatchChanged: (PatchUndo) -> Unit = { },
+    // A patch sheet action closed it; the host says what it did, by this message.
+    onPatchChanged: (Int) -> Unit = { },
     viewModel: MedicationLogEntryViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -96,12 +96,12 @@ fun MedicationLogEntryScreen(
     LaunchedEffect(uiState.isSaved) {
         if (uiState.isSaved) {
             val warning = uiState.postLogStockWarning
-            val patchUndo = uiState.patchUndo
+            val patchMessage = uiState.patchMessage
             hideBottomSheet(scope, sheetState) {
                 viewModel.consumeSavedState()
                 viewModel.consumePostLogStockWarning()
-                viewModel.consumePatchUndo()
-                if (patchUndo != null) onPatchChanged(patchUndo) else onEntrySaved(warning)
+                viewModel.consumePatchMessage()
+                if (patchMessage != null) onPatchChanged(patchMessage) else onEntrySaved(warning)
             }
         }
     }

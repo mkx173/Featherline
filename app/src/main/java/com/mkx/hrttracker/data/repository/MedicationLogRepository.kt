@@ -509,28 +509,6 @@ class MedicationLogRepository @Inject internal constructor(
             patch.withAppliedAt(appliedAt).copy(patchWearHours = null, patchRemovedAtEpochMillis = null)
         }
 
-    /**
-     * Undoes [removePatchNow] or [keepWearingPatch]: the patch back to [before], its application
-     * time and zone, wear time, removal time and rule. Refused when the patch is no longer as the
-     * action left it, [after]: an edit saved since stays.
-     */
-    suspend fun restorePatch(before: MedicationLogEntry, after: MedicationLogEntry) =
-        updatePatch(before.uuid) { patch ->
-            val untouched = patch.appliedAtEpochMillis == after.appliedAt.toEpochMilli() &&
-                patch.appliedAtTimeZoneId == after.appliedAtTimeZoneId &&
-                patch.patchWearHours == after.patchWearHours &&
-                patch.patchRemovedAtEpochMillis == after.patchRemovedAt?.toEpochMilli() &&
-                patch.patchLegacy == after.patchLegacy
-            if (!untouched) throw PatchWriteRefusedException(PatchWriteRefusal.EDITED_SINCE)
-            patch.copy(
-                appliedAtEpochMillis = before.appliedAt.toEpochMilli(),
-                appliedAtTimeZoneId = before.appliedAtTimeZoneId,
-                patchWearHours = before.patchWearHours,
-                patchRemovedAtEpochMillis = before.patchRemovedAt?.toEpochMilli(),
-                patchLegacy = before.patchLegacy,
-            )
-        }
-
     /** Writes [write]'s change to the patch [recordUuid]'s own times and rule, in one statement. */
     private suspend fun updatePatch(
         recordUuid: UUID,
@@ -811,7 +789,8 @@ class MedicationLogRepository @Inject internal constructor(
             count = count.coerceAtLeast(1),
             gelApplicationArea = MedicationGelApplicationArea.DEFAULT.name,
             doseAmountDelta = doseAmountDelta,
-            patchWearHours = patchWearHours,
+            // A legacy patch has no wear time: a "Remove patch" ends it.
+            patchWearHours = patchWearHours.takeUnless { patchLegacy },
             patchLegacy = patchLegacy,
         )
     }
@@ -923,9 +902,6 @@ enum class PatchWriteRefusal {
 
     /** The patch would be taken off before it went on. */
     REMOVED_BEFORE_APPLIED,
-
-    /** Undo found the patch edited since its action. */
-    EDITED_SINCE,
 }
 
 class PatchWriteRefusedException(val refusal: PatchWriteRefusal) :

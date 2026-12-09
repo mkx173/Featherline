@@ -28,10 +28,10 @@ sealed interface PatchEnd<out R> {
  * The one end rule, for the estimate and for a patch's status. [removals] are the "Remove patch"
  * events of the patch's hormone and compound, at [removalAfterH] hours after it went on.
  *
- * A legacy patch ends at its wear time or the first removal after it, whichever comes first (a
- * tie goes to the removal); one at the same instant as it went on ends the patch before it. Any
- * other patch ends at its own removal time, else its wear time, else never; removals never
- * touch it.
+ * A legacy patch ends at the first removal after it, else never, as before patches had a wear
+ * time (v1.4.2): its wear time, if it has one, counts for nothing. A removal at the same instant
+ * as it went on ends the patch before it. Any other patch ends at its own removal time, else its
+ * wear time, else never; removals never touch it.
  */
 fun <R> patchEnd(
     legacy: Boolean,
@@ -50,12 +50,8 @@ fun <R> patchEnd(
         .map { removal -> removal to removalAfterH(removal) }
         .filter { (_, afterH) -> afterH > 0.0 }
         .minByOrNull { (_, afterH) -> afterH }
-    return when {
-        removal != null && removal.second <= (wearH ?: Double.POSITIVE_INFINITY) ->
-            PatchEnd.RemovalRecord(removal.second, removal.first)
-        wearH != null -> PatchEnd.WearTime(wearH)
-        else -> PatchEnd.Never
-    }
+        ?: return PatchEnd.Never
+    return PatchEnd.RemovalRecord(removal.second, removal.first)
 }
 
 sealed interface PatchStatus {
@@ -108,8 +104,9 @@ data class PatchFacts(
         }
     }
 
-    /** How much of its wear time is worn, 0..1, for the ring; null when off or without one. */
+    /** How much of its wear time is worn, 0..1, for the ring; null when off or without one (legacy: always). */
     fun wornShareAt(now: Instant): Double? {
+        if (record.patchLegacy) return null
         val wearH = record.patchWearHours?.takeIf { it.isFinite() && it > 0.0 } ?: return null
         if (statusAt(now) !is PatchStatus.Wearing) return null
         return (hoursAfterApplied(now) / wearH).coerceIn(0.0, 1.0)

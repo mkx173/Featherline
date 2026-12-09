@@ -2791,7 +2791,6 @@ class MedicationLogEntryViewModelTest {
         coEvery { medicationLogRepository.getEntry(entry.uuid) } returns entry
         coEvery { medicationLogRepository.removePatchNow(any(), any(), any()) } returns Unit
         coEvery { medicationLogRepository.keepWearingPatch(any(), any()) } returns Unit
-        coEvery { medicationLogRepository.restorePatch(any(), any()) } returns Unit
         coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
         val viewModel = MedicationLogEntryViewModel(
             medicationLogRepository = medicationLogRepository,
@@ -2858,7 +2857,7 @@ class MedicationLogEntryViewModelTest {
     }
 
     @Test
-    fun patchSheet_removeNow_closesWithUndo_andUndoPutsTheRecordBack() = runTest(dispatcher) {
+    fun patchSheet_removeNow_closesWithItsMessage() = runTest(dispatcher) {
         val viewModel = patchSheet()
         viewModel.removePatchNow()
         advanceUntilIdle()
@@ -2867,12 +2866,8 @@ class MedicationLogEntryViewModelTest {
         coVerify(exactly = 1) { medicationLogRepository.removePatchNow(patchId, patchNow, null) }
         val state = viewModel.uiState.value
         assertTrue(state.isSaved)
-        assertEquals(R.string.patch_removed_snackbar, state.patchUndo?.message)
+        assertEquals(R.string.patch_removed_snackbar, state.patchMessage)
         coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
-
-        checkNotNull(state.patchUndo).undo()
-        coVerify(exactly = 1) { medicationLogRepository.restorePatch(patchEntry, patchEntry) }
-        coVerify(exactly = 2) { medicationReminderScheduler.rescheduleAll(any()) }
     }
 
     @Test
@@ -2894,10 +2889,8 @@ class MedicationLogEntryViewModelTest {
         val kept = slot<ZonedDateTime>()
         coVerify { medicationLogRepository.keepWearingPatch(patchId, capture(kept)) }
         assertEquals(patchOn.plus(Duration.ofDays(1)), kept.captured.toInstant())
-        assertEquals(R.string.patch_kept_on_snackbar, keptSheet.uiState.value.patchUndo?.message)
+        assertEquals(R.string.patch_kept_on_snackbar, keptSheet.uiState.value.patchMessage)
         assertTrue(keptSheet.uiState.value.isSaved)
-        checkNotNull(keptSheet.uiState.value.patchUndo).undo()
-        coVerify { medicationLogRepository.restorePatch(patchEntry, patchEntry) }
     }
 
     @Test
@@ -2911,7 +2904,7 @@ class MedicationLogEntryViewModelTest {
         val state = viewModel.uiState.value
         assertFalse(state.isSaved)
         assertFalse(state.isSaving)
-        assertNull(state.patchUndo)
+        assertNull(state.patchMessage)
         assertEquals(R.string.patch_error_applied_after_removal, state.patchErrorRes)
         coVerify(exactly = 0) { medicationReminderScheduler.rescheduleAll(any()) }
     }
@@ -2933,7 +2926,7 @@ class MedicationLogEntryViewModelTest {
         advanceUntilIdle()
         coVerify(exactly = 1) { anyPatchSave(patchRemovedAt = patchHour(12)) }
         assertTrue(viewModel.uiState.value.isSaved)
-        assertNull(viewModel.uiState.value.patchUndo)
+        assertNull(viewModel.uiState.value.patchMessage)
     }
 
     @Test

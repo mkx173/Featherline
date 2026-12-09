@@ -405,12 +405,14 @@ class ExternalImportParser @Inject constructor() {
     ): List<ExternalImportCandidate.MedicationDose> {
         val (removals, doses) = partition { it.applicationType == MedicationApplicationType.PATCH_OFF }
         if (removals.isEmpty()) return doses
-        // Every patch row of the file, skipped ones too: the source pairs them all.
+        // Every patch row of the file, skipped ones too (the source pairs them all), but the first
+        // of each id only, as the rows were parsed: a skipped duplicate takes no removal from it.
+        val seenIds = HashSet<String>()
         val events = rows.mapNotNull { row ->
             val fields = row.row ?: return@mapNotNull null
+            val id = rowId(fields)?.takeIf(seenIds::add) ?: return@mapNotNull null
             val route = routeFrom(text(fields["route"]) ?: text(fields["type"]) ?: text(fields["applicationType"]))
             if (route != ExternalRoute.PATCH_APPLY && route != ExternalRoute.PATCH_REMOVE) return@mapNotNull null
-            val id = rowId(fields) ?: return@mapNotNull null
             val timeH = number(fields["timeH"])?.takeIf { it.isFinite() } ?: return@mapNotNull null
             val extras = fields["extras"].asMap().orEmpty()
             ImportPatchEvent(

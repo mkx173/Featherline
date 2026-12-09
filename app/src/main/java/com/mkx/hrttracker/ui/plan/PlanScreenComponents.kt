@@ -89,6 +89,7 @@ import com.mkx.hrttracker.ui.medication.medicationLogScheduleOffset
 import com.mkx.hrttracker.ui.medication.medicationRouteLabel
 import com.mkx.hrttracker.ui.medication.patchTimeText
 import com.mkx.hrttracker.ui.medication.patchWearDurationText
+import com.mkx.hrttracker.util.displayZoneOf
 import com.mkx.hrttracker.util.LocalDateFormatter
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.ui.theme.rememberMedicationGroupColorScheme
@@ -326,8 +327,10 @@ private fun PlanWearingRow(
     onClick: () -> Unit,
 ) {
     val record = patch.record
-    val zone = ZoneId.systemDefault()
-    val status = patch.statusAt(now.atZone(zone).toInstant())
+    val deviceZone = ZoneId.systemDefault()
+    val status = patch.statusAt(now.atZone(deviceZone).toInstant())
+    // Its times on the clock it was put on by, as its record's row reads them (wornOnDay's days).
+    val zone = displayZoneOf(record, deviceZone)
     val timeText = { at: Instant ->
         patchTimeText(LocalDateTime.ofInstant(at, zone), date, appLocale, timeFormatter, dateFormatter)
     }

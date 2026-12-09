@@ -10,6 +10,7 @@ import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.model.medication.PatchWornAtMost
 import com.mkx.hrttracker.model.medication.dayBoundary
 import com.mkx.hrttracker.util.LocalDateFormatter
+import com.mkx.hrttracker.util.displayZoneOf
 import com.mkx.hrttracker.util.medicationDayStart
 import java.time.Instant
 import java.time.LocalDate
@@ -83,17 +84,19 @@ internal fun patchHistoryLine(record: MedicationLogEntry, now: Instant): PatchCa
 /**
  * The patches worn at some time on [date], oldest first: put on before the day ends and not off by
  * its start (one with no end, for [PatchWornAtMost]). A patch's day runs from its own plan's day
- * start (04:00 for a night-owl plan), as its record's row on the day list.
+ * start (04:00 for a night-owl plan), in the time zone it was put on in, as its record's row on
+ * the day list; [deviceZone] for a record whose zone is unknown.
  */
 internal fun wornOnDay(
     patches: List<PatchFacts>,
     date: LocalDate,
     groupsByUuid: Map<UUID, MedicationGroup>,
-    zoneId: ZoneId = ZoneId.systemDefault(),
+    deviceZone: ZoneId = ZoneId.systemDefault(),
 ): List<PatchFacts> = patches.filter { patch ->
     val boundary = patch.record.dayBoundary(groupsByUuid)
-    val start = medicationDayStart(date, boundary).atZone(zoneId).toInstant()
-    val end = medicationDayStart(date.plusDays(1), boundary).atZone(zoneId).toInstant()
+    val zone = displayZoneOf(patch.record, deviceZone)
+    val start = medicationDayStart(date, boundary).atZone(zone).toInstant()
+    val end = medicationDayStart(date.plusDays(1), boundary).atZone(zone).toInstant()
     patch.record.appliedAt.isBefore(end) &&
         (patch.endsAt?.isAfter(start) ?: !patch.record.appliedAt.isBefore(start.minus(PatchWornAtMost)))
 }.sortedBy { patch -> patch.record.appliedAt }

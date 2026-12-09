@@ -4,24 +4,34 @@ package com.mkx.hrttracker.model.medication
 enum class PatchSheetButton {
     REMOVE_NOW,
 
-    /** Delete; beside Remove now or the split button, [patchSplitFit] says how it is drawn. */
+    /** Delete; beside an action, [patchSplitFit] says how it is drawn. */
     DELETE,
 
     /** The split button: Took it off now, and Still wearing it in its menu. */
     TOOK_IT_OFF_NOW,
+
+    /** Still wearing it, on its own: back on after it was taken off by hand. */
+    STILL_WEARING,
     SAVE,
 }
 
 /**
  * The patch sheet's bottom row, start to end, by the saved record's [status] (not the drafts')
  * and whether the sheet holds anything [unsaved]. Save shows only then; at rest the last button is
- * the filled one, the others are tonal.
+ * the filled one, the others are tonal. A legacy patch is never removed automatically: it has no
+ * wear time.
  */
 fun patchSheetRow(status: PatchStatus, unsaved: Boolean): List<PatchSheetButton> {
     val actions = when (status) {
+        // Remove now on a legacy patch too: it ends that patch alone, under the new rule.
         is PatchStatus.Wearing -> listOf(PatchSheetButton.DELETE, PatchSheetButton.REMOVE_NOW)
         is PatchStatus.RemovedAutomatically -> listOf(PatchSheetButton.DELETE, PatchSheetButton.TOOK_IT_OFF_NOW)
-        is PatchStatus.RemovedManually -> listOf(PatchSheetButton.DELETE)
+        // A legacy patch's "Remove patch" record ends it, so only that record changes it.
+        is PatchStatus.RemovedManually -> if (status.legacyRemovalRecordUuid == null) {
+            listOf(PatchSheetButton.DELETE, PatchSheetButton.STILL_WEARING)
+        } else {
+            listOf(PatchSheetButton.DELETE)
+        }
     }
     return if (unsaved) actions + PatchSheetButton.SAVE else actions
 }

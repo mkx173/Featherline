@@ -5,7 +5,8 @@ import org.junit.Test
 import java.util.UUID
 
 class PatchWearTest {
-    // The rule from before patch v2: the tests below that use apply are about legacy patches.
+    // The rule of v1.4.2, before patches had a wear time: the tests below that use apply are about
+    // legacy patches, which only a removal ends.
     private fun apply(timeH: Double, plannedWearH: Double? = null) =
         event(PkRoute.PATCH_APPLY, timeH, plannedWearH).copy(patchLegacy = true)
     private fun newPatch(timeH: Double, plannedWearH: Double? = null, removedAtH: Double? = null) =
@@ -34,44 +35,37 @@ class PatchWearTest {
     }
 
     @Test
-    fun `a planned patch with no removal comes off on plan`() {
-        assertEquals(84.0, wear(apply(0.0, 84.0)), 0.0)
+    fun `a legacy patch's wear time counts for nothing, as before patches had one`() {
+        assertEquals(Double.POSITIVE_INFINITY, wear(apply(0.0, 84.0)), 0.0)
+        assertEquals(104.0, wear(apply(0.0, 84.0), remove(104.0)), 0.0)
     }
 
     @Test
-    fun `a removal before the wear time ends it, one after changes nothing`() {
-        assertEquals(40.0, wear(apply(0.0, 84.0), remove(40.0)), 0.0)
-        assertEquals(84.0, wear(apply(0.0, 84.0), remove(84.0 + 20.0)), 0.0)
-        assertEquals(84.0, wear(apply(0.0, 84.0), remove(200.0)), 0.0)
-    }
-
-    @Test
-    fun `a removal ends every patch on at its time, each no later than its own wear time`() {
+    fun `a removal ends every patch on at its time`() {
         val old = apply(0.0, 84.0)
         val newer = apply(84.0, 84.0)
         val removal = remove(120.0)
-        assertEquals(84.0, wear(old, newer, removal), 0.0)
+        assertEquals(120.0, wear(old, newer, removal), 0.0)
         assertEquals(36.0, wear(newer, old, removal), 0.0)
     }
 
     @Test
     fun `a removal at the same instant as an apply ends the previous patch only`() {
-        val old = apply(0.0, 84.0)
+        val old = apply(0.0)
         val swap = remove(84.0)
-        val next = apply(84.0, 84.0)
+        val next = apply(84.0)
         assertEquals(84.0, wear(old, swap, next), 0.0)
-        assertEquals(84.0, wear(next, old, swap), 0.0)
+        assertEquals(Double.POSITIVE_INFINITY, wear(next, old, swap), 0.0)
     }
 
     @Test
-    fun `a scheduled removal ends a patch early and never extends it`() {
+    fun `a scheduled removal ends a legacy patch at its time`() {
         assertEquals(40.0, wear(apply(0.0, 84.0), remove(40.0, isPlanned = true)), 0.0)
-        assertEquals(84.0, wear(apply(0.0, 84.0), remove(96.0, isPlanned = true)), 0.0)
-        assertEquals(84.0, wear(apply(0.0, 84.0), remove(168.0, isPlanned = true)), 0.0)
+        assertEquals(96.0, wear(apply(0.0, 84.0), remove(96.0, isPlanned = true)), 0.0)
     }
 
     @Test
-    fun `a scheduled removal after the wear time leaves the estimate before it unchanged`() {
+    fun `a scheduled removal leaves the estimate before it unchanged`() {
         val patch = apply(0.0, 84.0)
         fun estimateAt(hour: Double, vararg events: PkDoseEvent) = requireNotNull(
             PkSimulationEngine(

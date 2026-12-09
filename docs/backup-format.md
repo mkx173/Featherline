@@ -505,8 +505,8 @@ flattened into the parent's JSON.
   it is not a positive number), the nullable `patchRemovedAtEpochMillis`
   (v8, patch v2: when a PATCH_ON was taken off by hand; restore rejects it
   on any other route or before `appliedAtEpochMillis`), the nullable
-  `patchLegacy` (v8, patch v2: the patch also ends at the next PATCH_OFF,
-  as before; null restores as true on a PATCH_ON and false otherwise, and
+  `patchLegacy` (v8, patch v2: the patch ends at the next PATCH_OFF, as
+  before, and its wear time counts for nothing; null restores as true on a PATCH_ON and false otherwise, and
   restore rejects true on any other route; export always writes it; see
   [`MedicationLogEntryEntity`](data-model.md#medicationlogentryentity)),
   plus nullable `importSourceApp` / `importExternalId`

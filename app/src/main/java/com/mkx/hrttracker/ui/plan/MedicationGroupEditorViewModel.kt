@@ -1750,6 +1750,7 @@ private fun MedicationGroup.toEditorState(
     }
     return MedicationGroupEditorUiState(
         editingGroupId = uuid.toString(),
+        patchLegacy = patchLegacy,
         groupName = name,
         defaultGroupName = name,
         hasResolvedInitialGroupName = true,
@@ -2376,6 +2377,8 @@ data class MedicationGroupEditorUiState(
     val isArchiveConfirmationVisible: Boolean = false,
     val isDeleteConfirmationVisible: Boolean = false,
     val isDeleteRelatedEntriesConfirmationVisible: Boolean = false,
+    // A legacy plan (a copy of one too): its patches end at a "Remove patch", and have no wear time.
+    val patchLegacy: Boolean = false,
     // Set on an unsaved duplicate-of-archived draft: the archived source's id, persisted
     // so process death can re-derive the duplicate instead of reloading the source.
     val duplicateSourceGroupId: String? = null,

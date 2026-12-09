@@ -141,7 +141,6 @@ import com.mkx.hrttracker.ui.journal.MilestonesScreen
 import com.mkx.hrttracker.ui.log.MedicationLogEntryEditSnapshot
 import com.mkx.hrttracker.ui.log.MedicationLogEntryQuickLogRequest
 import com.mkx.hrttracker.ui.log.MedicationLogEntryScreen
-import com.mkx.hrttracker.ui.log.PatchUndo
 import com.mkx.hrttracker.ui.main.MainEditEntryRequest
 import com.mkx.hrttracker.ui.main.MainScreen
 import com.mkx.hrttracker.ui.plan.ArchivedMedicationGroupsScreen
@@ -844,27 +843,6 @@ fun HrtTrackerNavHost(
         snackbarScope.launch {
             navigationLock.awaitWindowsClosed()
             snackbarHostState.showSnackbar(DoneMessageVisuals(message))
-        }
-    }
-    // "Patch removed" or "Patch kept on", with Undo, after a patch sheet action.
-    @Suppress("LocalContextGetResourceValueCall")
-    val showPatchUndo: (PatchUndo) -> Unit = { patchUndo ->
-        val message = snackbarContext.getString(patchUndo.message)
-        val actionLabel = snackbarContext.getString(R.string.undo)
-        // Also when the patch was saved again or deleted since: the newer state stays.
-        val failure = snackbarContext.getString(R.string.patch_undo_failure)
-        snackbarScope.launch {
-            navigationLock.awaitWindowsClosed()
-            val result = snackbarHostState.showSnackbar(
-                message = message,
-                actionLabel = actionLabel,
-                withDismissAction = true,
-                // HrtSnackbar owns the countdown, as for the stock warning.
-                duration = SnackbarDuration.Indefinite,
-            )
-            if (result == SnackbarResult.ActionPerformed && runCatching { patchUndo.undo() }.isFailure) {
-                snackbarHostState.showSnackbar(ErrorMessageVisuals(failure))
-            }
         }
     }
     // The same, led by the error icon for something that failed.
@@ -2068,9 +2046,10 @@ fun HrtTrackerNavHost(
                             medicationLogEntrySheetRequest = null
                             warning?.let(showPostLogStockWarning)
                         },
-                        onPatchChanged = { patchUndo ->
+                        // "Patch removed" or "Patch kept on", after a patch sheet action.
+                        onPatchChanged = { message ->
                             medicationLogEntrySheetRequest = null
-                            showPatchUndo(patchUndo)
+                            showDoneMessage(snackbarContext.getString(message))
                         },
                     )
                 }

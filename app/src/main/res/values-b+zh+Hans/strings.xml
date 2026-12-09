@@ -365,10 +365,8 @@
     <string name="patch_remove_now">立即移除</string>
     <string name="patch_removed_snackbar">已移除贴片</string>
     <string name="patch_kept_on_snackbar">继续佩戴贴片</string>
-    <string name="patch_undo_failure">无法撤销</string>
     <string name="patch_status_removed">已移除</string>
     <string name="patch_put_on">%1$s 贴上</string>
-    <string name="undo">撤销</string>
     <string name="patch_error_applied_after_removal">请选择移除贴片之前的时间</string>
     <string name="patch_error_removal_before_applied">请选择用药之后的时间</string>
     <string name="medication_log_actual_amount">实际用量</string>

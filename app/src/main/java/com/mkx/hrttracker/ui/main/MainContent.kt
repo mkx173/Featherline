@@ -75,9 +75,12 @@ fun homeCardHasData(uiState: MainUiState, type: HomeCardType): Boolean = when (t
     HomeCardType.TIMELINE -> uiState.homeAnchor != null
 }
 
-/** The Patch card's rows at the state's minute, each with its status then. */
+/**
+ * The Patch card's rows when the state was built, each with its status then: at its instant, not
+ * its minute, so a patch put on in this minute is on, and an hour that repeats is the right one.
+ */
 internal fun MainUiState.patchCardItemsNow(): List<Pair<MainPatchCardItem, PatchStatus>> =
-    patchCardItems.onCardAt(now.atZone(ZoneId.systemDefault()).toInstant()) { item -> item.patch }
+    patchCardItems.onCardAt(clockNow ?: now.atZone(ZoneId.systemDefault()).toInstant()) { item -> item.patch }
 
 /** Configured order, minus hidden cards, minus cards with no data to show. */
 fun visibleHomeCards(layout: HomeCardLayout, uiState: MainUiState): List<HomeCardType> =
