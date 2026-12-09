@@ -56,7 +56,7 @@ internal data class PatchCardLine(@param:StringRes val textRes: Int, val at: Ins
 
 internal fun patchCardLine(status: PatchStatus): PatchCardLine = when (status) {
     is PatchStatus.Wearing -> status.until?.let { PatchCardLine(R.string.patch_card_removes_at, it) }
-        ?: PatchCardLine(R.string.patch_wear_until_removed, null)
+        ?: PatchCardLine(R.string.patch_status_until_removed, null)
     is PatchStatus.RemovedAutomatically -> PatchCardLine(R.string.patch_card_removed_ago, status.at, elapsed = true)
     // Never on the card (onCardAt leaves it off).
     is PatchStatus.RemovedManually -> PatchCardLine(R.string.patch_status_removed_manually, null)
@@ -72,7 +72,7 @@ internal fun patchHistoryLine(record: MedicationLogEntry, now: Instant): PatchCa
     // A new patch is ended by nothing but its own times, so it needs no "Remove patch" records.
     return when (val status = PatchFacts(record).statusAt(now)) {
         is PatchStatus.Wearing -> status.until?.let { PatchCardLine(R.string.patch_status_until, it) }
-            ?: PatchCardLine(R.string.patch_wear_until_removed, null)
+            ?: PatchCardLine(R.string.patch_status_until_removed, null)
         is PatchStatus.RemovedAutomatically -> PatchCardLine(R.string.patch_card_removes_at, status.at)
         is PatchStatus.RemovedManually -> PatchCardLine(R.string.patch_removed_manually_at, status.at)
     }

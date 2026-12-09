@@ -33,6 +33,9 @@ import com.mkx.hrttracker.R
 
 private const val SNACKBAR_DURATION_MS = 5_000
 
+// One with an action (Undo) waits as long as M3's long snackbar, so the action can be reached.
+private const val SNACKBAR_WITH_ACTION_DURATION_MS = 10_000
+
 /** A message for something done (Backup saved): a check leads it. */
 class DoneMessageVisuals(override val message: String) : SnackbarVisuals {
     override val actionLabel: String? = null
@@ -63,17 +66,18 @@ internal fun HrtSnackbar(snackbarData: SnackbarData) {
 
     // The host shows each one Indefinite; this is its one timer. No countdown is drawn: a ring
     // read as something still at work.
-    // Five seconds, or what the system's "Time to take action" setting and TalkBack ask for:
-    // longer for a snackbar with a button or the X, so its action stays reachable.
+    // Five seconds (ten with an action), or what the system's "Time to take action" setting and
+    // TalkBack ask for: longer for a snackbar with a button or the X, so its action stays reachable.
     val accessibilityManager = LocalAccessibilityManager.current
     val hasControls = actionLabel != null || visuals.withDismissAction
+    val durationMs = if (actionLabel != null) SNACKBAR_WITH_ACTION_DURATION_MS else SNACKBAR_DURATION_MS
     LaunchedEffect(snackbarData) {
         val timeout = accessibilityManager?.calculateRecommendedTimeoutMillis(
-            originalTimeoutMillis = SNACKBAR_DURATION_MS.toLong(),
+            originalTimeoutMillis = durationMs.toLong(),
             containsIcons = visuals is DoneMessageVisuals || visuals is ErrorMessageVisuals,
             containsText = true,
             containsControls = hasControls,
-        ) ?: SNACKBAR_DURATION_MS.toLong()
+        ) ?: durationMs.toLong()
         delay(timeout)
         snackbarData.dismiss()
     }

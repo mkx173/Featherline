@@ -99,9 +99,19 @@ internal fun PatchSheet(
     val timeText = { at: Instant ->
         patchTimeText(LocalDateTime.ofInstant(at, zone), today, appLocale, timeFormatter, dateFormatter)
     }
-    // Before the live record lands, as it opens: worn until removed.
-    val status = patch?.statusAt(now) ?: PatchStatus.Wearing(null)
-    val isWearing = status is PatchStatus.Wearing
+    // Before the live record lands, as it opens: worn until removed. The layout follows the saved
+    // record; the status row follows the drafted wear time and application time, as Save would.
+    val savedStatus = patch?.statusAt(now) ?: PatchStatus.Wearing(null)
+    val isWearing = savedStatus is PatchStatus.Wearing
+    val draft = patch?.let { facts ->
+        facts.copy(
+            record = facts.record.copy(
+                appliedAt = uiState.appliedAt().toInstant(),
+                patchWearHours = uiState.patchWear.hours,
+            ),
+        )
+    }
+    val status = draft?.statusAt(now) ?: PatchStatus.Wearing(null)
     val isSaving = uiState.isSaving || uiState.isDeleting || uiState.isSaved
     var isPatchWearScrolling by remember { mutableStateOf(false) }
 
@@ -154,7 +164,7 @@ internal fun PatchSheet(
         Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.list_segment_gap))) {
             PatchStatusRow(
                 status = status,
-                wornShare = patch?.wornShareAt(now),
+                wornShare = draft?.wornShareAt(now),
                 timeText = timeText,
                 count = if (isWearing) 2 else 1,
                 onRemovedAtChange = onRemovedAtChange,
@@ -192,7 +202,7 @@ internal fun PatchSheet(
                 ?.let { stringResource(it) },
         )
 
-        if (status is PatchStatus.RemovedAutomatically) {
+        if (savedStatus is PatchStatus.RemovedAutomatically) {
             Spacer(modifier = Modifier.height(16.dp))
             PatchRemovedChoices(
                 onTookItOffNow = { if (!isSaving) onTookItOffNow() },
@@ -216,7 +226,7 @@ private fun PatchStatusRow(
     val supporting = when (status) {
         is PatchStatus.Wearing -> status.until
             ?.let { until -> stringResource(R.string.patch_status_until, timeText(until)) }
-            ?: stringResource(R.string.patch_wear_until_removed)
+            ?: stringResource(R.string.patch_status_until_removed)
         is PatchStatus.RemovedAutomatically -> timeText(status.at)
         is PatchStatus.RemovedManually -> timeText(status.at)
     }
@@ -230,6 +240,7 @@ private fun PatchStatusRow(
             onDismiss = { pickingDate = false },
             initialSelectedDate = removedAt.toLocalDate(),
             minimumDate = appliedDate,
+            maximumDate = LocalDate.now(zone),
         )
     }
     val date = pickedDate

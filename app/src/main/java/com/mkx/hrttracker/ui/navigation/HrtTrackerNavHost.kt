@@ -1323,9 +1323,14 @@ fun HrtTrackerNavHost(
                                     highlightEffectsEnabled = latestHomeDeepLinkHighlightEffectsEnabled,
                                     onEntryClick = { request ->
                                         if (canOpenOverlaySheet(backStackEntry)) {
+                                            // One patch put on: the patch sheet, as from History.
+                                            val isPatch = request.entryUuids.size == 1 &&
+                                                request.snapshotEntries.singleOrNull()?.applicationType ==
+                                                MedicationApplicationType.PATCH_ON
                                             medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
                                                 entryIds = request.entryUuids.map(UUID::toString),
                                                 editSnapshot = request.toMedicationLogEntryEditSnapshot(),
+                                                patchSheet = isPatch,
                                             )
                                         }
                                     },

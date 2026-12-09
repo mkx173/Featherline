@@ -375,6 +375,7 @@
     <string name="patch_title">Patch</string>
     <string name="patch_status_wearing">Wearing</string>
     <string name="patch_status_until">Until %1$s</string>
+    <string name="patch_status_until_removed">Until removed</string>
     <string name="patch_status_removed_automatically">Automatically removed</string>
     <string name="patch_status_removed_manually">Manually removed</string>
     <string name="patch_card_removes_at">Automatically removed %1$s</string>

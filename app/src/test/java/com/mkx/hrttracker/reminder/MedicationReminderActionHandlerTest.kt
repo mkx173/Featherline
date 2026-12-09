@@ -987,7 +987,7 @@ class MedicationReminderActionHandlerTest {
         val record = patchRecord()
         val now = Instant.parse("2026-12-04T20:05:00Z")
         coEvery { logRepository.getEntry(record.uuid) } returns record
-        coEvery { logRepository.removePatchNow(record.uuid, now) } returns null
+        coEvery { logRepository.removePatchNow(record.uuid, now) } returns Unit
         coEvery { reminderScheduler.reschedulePatchRemovals(any()) } just Runs
 
         actionHandler.removePatchNow(record.uuid, now)

@@ -126,9 +126,9 @@ class MedicationLogEntryViewModel @Inject constructor(
 
     /** "Remove now": closes the sheet, and [MedicationLogEntryUiState.removedPatchUndo] undoes it. */
     fun removePatchNow() = writePatch(closesSheet = true) { uuid, before ->
-        val inserted = medicationLogRepository.removePatchNow(uuid, clock.instant())
+        medicationLogRepository.removePatchNow(uuid, clock.instant())
         val undo: suspend () -> Unit = {
-            medicationLogRepository.undoPatchRemoval(uuid, before.patchWearHours, before.patchRemovedAt, inserted)
+            medicationLogRepository.undoPatchRemoval(uuid, before.patchWearHours, before.patchRemovedAt, before.patchLegacy)
             withContext(NonCancellable) { runCatching { medicationReminderScheduler.rescheduleAll() } }
         }
         undo
@@ -468,7 +468,12 @@ class MedicationLogEntryViewModel @Inject constructor(
             return
         }
 
-        if (!skipFulfillmentWarning && currentState.shouldWarnScheduleWillNotBeFulfilled()) {
+        // An edit that keeps its time keeps its plan status: nothing to warn about.
+        if (
+            !skipFulfillmentWarning &&
+            appliedAtZoned != currentState.loadedAppliedAt &&
+            currentState.shouldWarnScheduleWillNotBeFulfilled()
+        ) {
             _uiState.update {
                 it.copy(
                     errorMessageRes = null,
@@ -886,6 +891,8 @@ data class MedicationLogEntryUiState(
     val patchErrorRes: Int? = null,
     // Set by "Remove now" as it closes the sheet, for the snackbar's Undo.
     val removedPatchUndo: (suspend () -> Unit)? = null,
+    // An edit's date and time as loaded, as appliedAt() read them then.
+    val loadedAppliedAt: ZonedDateTime? = null,
 ) {
     val count: Int
         get() = parseMedicationCountText(countText)
@@ -1169,7 +1176,7 @@ internal fun buildEditingUiState(
         appliedOffset = appliedAtZoned.offset,
         appliedDate = appliedAtLocal.toLocalDate(),
         appliedTime = appliedAtLocal.toLocalTime().withSecond(0).withNano(0)
-    )
+    ).let { state -> state.copy(loadedAppliedAt = state.appliedAt()) }
 }
 
 // Builds a picker draft from a logged entry. A PATCH_OFF log has no medicine;

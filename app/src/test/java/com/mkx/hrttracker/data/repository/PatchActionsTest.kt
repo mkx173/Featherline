@@ -129,28 +129,45 @@ class PatchActionsTest {
         assertEquals(PatchStatus.Wearing(null), facts(uuid).statusAt(h(500)))
     }
 
+    private suspend fun logRemoval(at: Instant): UUID {
+        repository.saveEntry(
+            uuid = null,
+            medicineUuid = null,
+            applicationType = MedicationApplicationType.PATCH_OFF,
+            doseInstruction = DoseInstruction.Noop,
+            sourceGroupUuid = null,
+            appliedAt = at,
+        )
+        return removals().single { it.appliedAt == at }.uuid
+    }
+
     @Test
-    fun aLegacyPatchIsRemovedByARemovePatchRecord() = runTest {
+    fun removeNowOnALegacyPatchEndsItAlone() = runTest {
+        val old = logPatch(at = h(0), legacy = true)
+        // The next one, put on before the old one comes off (as a legacy plan logs it).
+        val next = logPatch(at = h(8), legacy = true)
+        repository.removePatchNow(old, now = h(10))
+        // Its own removal time, under the new rule; no "Remove patch" record.
+        assertEquals(emptyList<Any>(), removals())
+        assertEquals(false, facts(old).record.patchLegacy)
+        assertEquals(84.0, facts(old).record.patchWearHours)
+        assertEquals(PatchStatus.RemovedManually(h(10), null), facts(old).statusAt(h(11)))
+        // The next one stays on.
+        assertEquals(PatchStatus.Wearing(h(92)), facts(next).statusAt(h(11)))
+        assertEquals(true, facts(next).record.patchLegacy)
+    }
+
+    @Test
+    fun aLegacyPatchEndedByARemovePatchRecordMovesThatRecord() = runTest {
         val uuid = logPatch(legacy = true)
-        repository.removePatchNow(uuid, now = h(10))
-        val removal = removals().single()
-        // As a "Remove patch" logged by hand.
-        assertNull(removal.medicine)
-        assertNull(removal.sourceGroupUuid)
-        assertEquals(h(10), removal.appliedAt)
-        assertEquals(84.0, facts(uuid).record.patchWearHours)
-        assertNull(facts(uuid).record.patchRemovedAt)
-        assertEquals(PatchStatus.RemovedManually(h(10), removal.uuid), facts(uuid).statusAt(h(11)))
+        val removal = logRemoval(h(10))
+        assertEquals(PatchStatus.RemovedManually(h(10), removal), facts(uuid).statusAt(h(11)))
 
-        // Editing the removal time moves that record.
+        // Editing the removal time moves that record, so it still ends every legacy patch on then.
         repository.setPatchRemovedAt(uuid, h(20))
-        assertEquals(listOf(removal.uuid to h(20)), removals().map { it.uuid to it.appliedAt })
-        assertEquals(PatchStatus.RemovedManually(h(20), removal.uuid), facts(uuid).statusAt(h(30)))
-
-        // Past its wear time: the wear time goes, so the record still ends it.
-        repository.setPatchRemovedAt(uuid, h(100))
-        assertNull(facts(uuid).record.patchWearHours)
-        assertEquals(PatchStatus.RemovedManually(h(100), removal.uuid), facts(uuid).statusAt(h(101)))
+        assertEquals(listOf(removal to h(20)), removals().map { it.uuid to it.appliedAt })
+        assertEquals(PatchStatus.RemovedManually(h(20), removal), facts(uuid).statusAt(h(30)))
+        assertEquals(true, facts(uuid).record.patchLegacy)
     }
 
     @Test
@@ -158,8 +175,9 @@ class PatchActionsTest {
         val uuid = logPatch(legacy = true)
         assertEquals(PatchStatus.RemovedAutomatically(h(84)), facts(uuid).statusAt(h(90)))
         repository.removePatchNow(uuid, now = h(90))
-        assertNull(facts(uuid).record.patchWearHours)
-        assertEquals(PatchStatus.RemovedManually(h(90), removals().single().uuid), facts(uuid).statusAt(h(90)))
+        // Worn past its wear time, to its own removal time.
+        assertEquals(emptyList<Any>(), removals())
+        assertEquals(PatchStatus.RemovedManually(h(90), null), facts(uuid).statusAt(h(90)))
 
         // Still wearing it, on another legacy patch: worn until the next "Remove patch".
         val other = logPatch(at = h(200), legacy = true)
@@ -170,15 +188,15 @@ class PatchActionsTest {
     @Test
     fun undoingRemoveNowPutsEachPatchBackAsItWas() = runTest {
         val fresh = logPatch(at = h(0))
-        assertNull(repository.removePatchNow(fresh, h(10)))
-        repository.undoPatchRemoval(fresh, patchWearHours = 84.0, patchRemovedAt = null, insertedRemoval = null)
+        repository.removePatchNow(fresh, h(10))
+        repository.undoPatchRemoval(fresh, patchWearHours = 84.0, patchRemovedAt = null, patchLegacy = false)
         assertEquals(PatchStatus.Wearing(h(84)), facts(fresh).statusAt(h(11)))
 
         val legacy = logPatch(at = h(1), legacy = true)
-        val inserted = repository.removePatchNow(legacy, h(10))
-        assertEquals(listOf(inserted), removals().map { it.uuid })
-        repository.undoPatchRemoval(legacy, patchWearHours = 84.0, patchRemovedAt = null, insertedRemoval = inserted)
-        assertEquals(emptyList<Any>(), removals())
+        repository.removePatchNow(legacy, h(10))
+        repository.undoPatchRemoval(legacy, patchWearHours = 84.0, patchRemovedAt = null, patchLegacy = true)
+        assertEquals(true, facts(legacy).record.patchLegacy)
+        assertNull(facts(legacy).record.patchRemovedAt)
         assertEquals(PatchStatus.Wearing(h(85)), facts(legacy).statusAt(h(11)))
     }
 
@@ -188,8 +206,7 @@ class PatchActionsTest {
         val legacy = logPatch(at = h(1), legacy = true)
         assertEquals(PatchWriteRefusal.REMOVED_BEFORE_APPLIED, refusal { repository.setPatchRemovedAt(fresh, h(-1)) })
         assertEquals(PatchWriteRefusal.REMOVED_BEFORE_APPLIED, refusal { repository.removePatchNow(fresh, h(-1)) })
-        // A legacy one's record must come after it: one at the same instant ends the patch before.
-        assertEquals(PatchWriteRefusal.REMOVED_BEFORE_APPLIED, refusal { repository.removePatchNow(legacy, h(1)) })
+        assertEquals(PatchWriteRefusal.REMOVED_BEFORE_APPLIED, refusal { repository.removePatchNow(legacy, h(0)) })
         assertEquals(emptyList<Any>(), removals())
         assertNull(facts(fresh).record.patchRemovedAt)
 

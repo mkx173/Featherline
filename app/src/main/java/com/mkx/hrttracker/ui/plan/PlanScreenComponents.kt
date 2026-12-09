@@ -79,6 +79,7 @@ import com.mkx.hrttracker.ui.medication.medicationEntryTitle
 import com.mkx.hrttracker.ui.medication.medicationLogScheduleOffset
 import com.mkx.hrttracker.ui.medication.medicationRouteLabel
 import com.mkx.hrttracker.ui.medication.patchTimeText
+import com.mkx.hrttracker.ui.medication.patchWearDurationText
 import com.mkx.hrttracker.util.LocalDateFormatter
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.ui.theme.rememberMedicationGroupColorScheme
@@ -293,7 +294,7 @@ private fun PlanWearingRow(
     val (valueText, keyText) = when (status) {
         is PatchStatus.Wearing -> stringResource(R.string.patch_status_wearing) to (
             status.until?.let { until -> stringResource(R.string.patch_status_until, timeText(until)) }
-                ?: stringResource(R.string.patch_wear_until_removed)
+                ?: stringResource(R.string.patch_status_until_removed)
             )
         is PatchStatus.RemovedAutomatically -> stringResource(R.string.patch_status_removed) to timeText(status.at)
         is PatchStatus.RemovedManually -> stringResource(R.string.patch_status_removed) to timeText(status.at)
@@ -892,6 +893,10 @@ internal fun RegimenGroupCard(
                                 count = medication.count,
                             )
                         },
+                        // A timed patch's wear time ("3 days"); until removed says nothing.
+                        medication.patchWearHours
+                            ?.takeIf { medication.applicationType == MedicationApplicationType.PATCH_ON }
+                            ?.let { hours -> patchWearDurationText(hours) },
                     ).joinToString(separator = " · ")
                     RegimenMedicationChip(
                         groupColorScheme = groupColorScheme,

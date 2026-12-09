@@ -2104,6 +2104,62 @@ class MedicationLogEntryViewModelTest {
         }
 
     @Test
+    fun saveEntry_forAnEditThatKeepsItsFarTime_doesNotWarnAgain() = runTest {
+        val groupId = UUID.fromString("67b2057c-9271-461d-a30d-b28fd7624fb6")
+        val entryId = UUID.fromString("73ef6a29-2149-4f13-8b2c-7f4baf23e3a6")
+        val scheduledFor = LocalDateTime.of(2026, 4, 22, 9, 0)
+        val doseInstruction = DoseInstruction.TabletFraction(1, 1)
+        // Already logged outside its window, so not counted as completed.
+        val entry = testMedicationLogEntry(
+            uuid = entryId,
+            medicine = estradiolMedicine,
+            applicationType = MedicationApplicationType.ORAL,
+            doseInstruction = doseInstruction,
+            equivalentE2Mg = 2.0,
+            sourceGroupUuid = groupId,
+            appliedAt = testInstant(LocalDateTime.of(2026, 4, 22, 10, 30)),
+            scheduledFor = scheduledFor
+        )
+        coEvery { medicationLogRepository.getEntries(listOf(entryId)) } returns listOf(entry)
+        coEvery { medicationGroupRepository.getGroup(groupId) } returns testMedicationGroup(
+            groupId = groupId,
+            name = "Morning estradiol",
+            colorKey = MedicationGroupColorKey.INDIGO,
+            times = listOf(LocalTime.of(9, 0), LocalTime.of(11, 0))
+        )
+        coEvery {
+            medicationLogRepository.saveEntry(
+                uuid = entryId,
+                medicineUuid = estradiolMedicine.uuid,
+                applicationType = MedicationApplicationType.ORAL,
+                doseInstruction = doseInstruction,
+                sourceGroupUuid = groupId,
+                scheduleTimeUuid = null,
+                appliedAt = any(),
+                scheduledFor = scheduledFor,
+                count = 1,
+            )
+        } returns Unit
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
+
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            medicineStockRepository = medicineStockRepository,
+        )
+        viewModel.initialize(listOf(entryId.toString()))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.shouldWarnScheduleWillNotBeFulfilled())
+
+        viewModel.saveEntry()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isScheduleFulfillmentWarningVisible)
+        assertTrue(viewModel.uiState.value.isSaved)
+    }
+
+    @Test
     fun saveEntry_whenRepositoryFails_updatesUiStateWithFailureResult() = runTest {
         val entryId = UUID.fromString("8cc17f1e-3343-45dd-b3ce-5c8f20686f2d")
         val entry = testMedicationLogEntry(

@@ -280,6 +280,25 @@ interface MedicationLogDao {
         patchRemovedAtEpochMillis: Long?,
     ): Int
 
+    /** As [updatePatchEnd], and which rule ends the patch: [patchLegacy] false for its own times alone. */
+    @Query(
+        """
+        UPDATE medication_log_entries
+        SET patchWearHours = :patchWearHours,
+            patchRemovedAtEpochMillis = :patchRemovedAtEpochMillis,
+            patchLegacy = :patchLegacy
+        WHERE uuid = :uuid
+          AND applicationType = 'PATCH_ON'
+          AND (:patchRemovedAtEpochMillis IS NULL OR :patchRemovedAtEpochMillis >= appliedAtEpochMillis)
+        """
+    )
+    suspend fun updatePatchEndAndRule(
+        uuid: String,
+        patchWearHours: Double?,
+        patchRemovedAtEpochMillis: Long?,
+        patchLegacy: Boolean,
+    ): Int
+
     /** The first "Remove patch" of [category] after [afterEpochMillis]: what can end a legacy patch put on then. */
     @Query(
         """

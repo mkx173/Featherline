@@ -354,6 +354,7 @@
     <string name="patch_title">貼片</string>
     <string name="patch_status_wearing">佩戴緊</string>
     <string name="patch_status_until">至 %1$s</string>
+    <string name="patch_status_until_removed">直至移除</string>
     <string name="patch_status_removed_automatically">已自動移除</string>
     <string name="patch_status_removed_manually">已手動移除</string>
     <string name="patch_card_removes_at">%1$s 自動移除</string>
