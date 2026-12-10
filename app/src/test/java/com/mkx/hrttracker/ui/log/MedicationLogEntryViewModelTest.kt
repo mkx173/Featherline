@@ -68,6 +68,7 @@ import com.mkx.hrttracker.data.repository.PatchWriteRefusal
 import com.mkx.hrttracker.data.repository.PatchWriteRefusedException
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PatchFacts
+import com.mkx.hrttracker.model.medication.PatchWearDraft
 import io.mockk.slot
 import java.time.Clock
 import java.time.Instant
@@ -3054,6 +3055,57 @@ class MedicationLogEntryViewModelTest {
         val edited = patchSheet(patchEntry.copy(appliedAt = onAt, patchWearHours = 24.0))
         edited.updateAppliedTime(LocalTime.of(7, 30))
         assertEquals(patchOn.minus(Duration.ofMinutes(30)), edited.uiState.value.appliedInstant())
+    }
+
+    @Test
+    fun patchSheet_save_keepsTheApplicationSeconds_untilTheTimeIsEdited() = runTest(dispatcher) {
+        // Put on at 08:00:45; only its wear time changes: Save keeps 08:00:45.
+        val onAt = patchOn.plusSeconds(45)
+        coEvery { anyPatchSave(patchRemovedAt = any()) } returns Unit
+        val viewModel = patchSheet(patchEntry.copy(appliedAt = onAt, patchWearHours = 24.0))
+        viewModel.setPatchWear(PatchWearDraft.of(48.0))
+        viewModel.saveEntry()
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            medicationLogRepository.saveEntry(
+                uuid = patchId,
+                medicineUuid = any(),
+                applicationType = any(),
+                doseInstruction = any(),
+                sourceGroupUuid = any(),
+                scheduleTimeUuid = any(),
+                appliedAt = onAt,
+                scheduledFor = any(),
+                count = any(),
+                appliedAtTimeZoneId = any(),
+                doseAmountDelta = any(),
+                patchWearHours = 48.0,
+                patchRemovedAt = any(),
+            )
+        }
+
+        // Edited, the minute picked applies.
+        val edited = patchSheet(patchEntry.copy(appliedAt = onAt, patchWearHours = 24.0))
+        edited.updateAppliedTime(LocalTime.of(7, 30))
+        edited.saveEntry()
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            medicationLogRepository.saveEntry(
+                uuid = patchId,
+                medicineUuid = any(),
+                applicationType = any(),
+                doseInstruction = any(),
+                sourceGroupUuid = any(),
+                scheduleTimeUuid = any(),
+                appliedAt = patchOn.minus(Duration.ofMinutes(30)),
+                scheduledFor = any(),
+                count = any(),
+                appliedAtTimeZoneId = any(),
+                doseAmountDelta = any(),
+                patchWearHours = any(),
+                patchRemovedAt = any(),
+            )
+        }
     }
 
     @Test

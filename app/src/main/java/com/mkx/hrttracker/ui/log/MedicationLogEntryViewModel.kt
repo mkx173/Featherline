@@ -464,7 +464,13 @@ class MedicationLogEntryViewModel @Inject constructor(
             return
         }
         val appliedAtZoned = currentState.appliedAt()
-        val appliedAt = appliedAtZoned.toInstant()
+        // One record keeps its own instant, to the second, until its time is edited; several
+        // share the minute picked (loadedAppliedInstant is only one of theirs).
+        val appliedAt = if (currentState.editingEntryIds.size <= 1) {
+            currentState.appliedInstant()
+        } else {
+            appliedAtZoned.toInstant()
+        }
         val appliedAtTimeZoneId = currentState.appliedZoneId.id
         val applicationType = resolvedApplicationType(currentState)
         val preparationType = resolvedPreparationType(currentState)
