@@ -148,9 +148,13 @@ internal fun HrtSheetFrame(
     }
 }
 
-/** Under a sheet's title row, then above its buttons: HrtSheetScaffold's gaps, in every sheet. */
+/**
+ * Under a sheet's title row, then above its buttons: HrtSheetScaffold's gaps, in every sheet. The
+ * buttons sit in a 48dp touch box 4dp taller than them each side, so the gap reads 12dp, as the
+ * sheets built on their own Column (WeightSheet's 8dp spacedBy) read too.
+ */
 internal val SheetTitleGap = 8.dp
-internal val SheetButtonsGap = 14.dp
+internal val SheetButtonsGap = 8.dp
 
 @Composable
 private fun HrtSheetHead(title: String, subtitle: String? = null) {
