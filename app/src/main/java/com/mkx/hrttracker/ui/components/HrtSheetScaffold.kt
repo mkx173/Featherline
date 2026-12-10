@@ -285,30 +285,27 @@ internal fun HrtSheetScaffold(
                         // click handlers no-op so a second tap can't fire a duplicate save
                         // / delete. The sheet dismissal lock keeps the buttons in view
                         // until ROOM finishes.
-                        val hasDestructiveAction =
-                            destructiveButtonText != null && onDestructiveAction != null
-                        if (hasDestructiveAction) {
-                            val destructiveAction = checkNotNull(onDestructiveAction)
-                            HrtSheetButtons {
-                                HrtFilledTonalButton(
-                                    text = destructiveButtonText,
-                                    onClick = { if (!locked) destructiveAction() },
-                                    modifier = Modifier.weight(1f),
-                                )
+                        // The confirm alone is a group of one, as wide as the row.
+                        HrtSheetButtons {
+                            if (destructiveButtonText != null && onDestructiveAction != null) {
+                                button { modifier, interactionSource ->
+                                    HrtFilledTonalButton(
+                                        text = destructiveButtonText,
+                                        onClick = { if (!locked) onDestructiveAction() },
+                                        modifier = modifier,
+                                        interactionSource = interactionSource,
+                                    )
+                                }
+                            }
+                            button { modifier, interactionSource ->
                                 HrtButton(
                                     text = confirmButtonText,
                                     onClick = { if (!locked) onConfirm() },
                                     enabled = confirmEnabled,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = modifier,
+                                    interactionSource = interactionSource,
                                 )
                             }
-                        } else {
-                            HrtButton(
-                                text = confirmButtonText,
-                                onClick = { if (!locked) onConfirm() },
-                                enabled = confirmEnabled,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
                         }
                     }
                 }
