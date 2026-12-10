@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +66,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -324,7 +327,6 @@ internal fun PatchSheet(
             errorText = uiState.patchErrorRes
                 ?.takeIf { it == R.string.patch_error_applied_after_removal }
                 ?.let { stringResource(it) },
-            sectionLabel = stringResource(R.string.patch_put_on_label),
         )
     }
 }
@@ -412,13 +414,18 @@ private fun PatchRemovalRow(
     val actionText = stringResource(if (open) R.string.patch_status_collapse else R.string.patch_status_expand)
 
     val removedAtZoned = removedAt.atZone(zone)
+    // As the application fields do: a closed picker leaves no field focused.
+    val focusManager = LocalFocusManager.current
     var pickingDate by remember { mutableStateOf(false) }
     var pickingTime by remember { mutableStateOf(false) }
     if (pickingDate) {
         DatePickerModal(
             // The time of day stays.
             onDateSelected = { date -> onRemovedAtChange(date.atTime(removedAtZoned.toLocalTime()).atZone(zone).toInstant()) },
-            onDismiss = { pickingDate = false },
+            onDismiss = {
+                pickingDate = false
+                focusManager.clearFocus()
+            },
             initialSelectedDate = removedAtZoned.toLocalDate(),
             minimumDate = appliedDate,
             maximumDate = LocalDate.now(zone),
@@ -431,7 +438,10 @@ private fun PatchRemovalRow(
                 onRemovedAtChange(removedAtZoned.toLocalDate().atTime(time).atZone(zone).toInstant())
                 true
             },
-            onDismiss = { pickingTime = false },
+            onDismiss = {
+                pickingTime = false
+                focusManager.clearFocus()
+            },
             initialTime = removedAtZoned.toLocalTime(),
             is24Hour = rememberUses24HourTimeFormat(),
         )
@@ -443,11 +453,18 @@ private fun PatchRemovalRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(0.dp),
     ) {
-        Column {
+        // The header takes the tap, but its ripple covers the whole card, opened fields included.
+        val headerSource = remember { MutableInteractionSource() }
+        Column(modifier = Modifier.indication(headerSource, ripple())) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = canOpen, onClickLabel = actionText) { expanded = !open }
+                    .clickable(
+                        interactionSource = headerSource,
+                        indication = null,
+                        enabled = canOpen,
+                        onClickLabel = actionText,
+                    ) { expanded = !open }
                     .semantics { if (canOpen) stateDescription = stateText }
                     .padding(start = start, end = end, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
                 verticalAlignment = Alignment.CenterVertically,

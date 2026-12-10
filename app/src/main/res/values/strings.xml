@@ -386,7 +386,6 @@
     <string name="patch_remove_now">Remove now</string>
     <string name="patch_confirm">Confirm</string>
     <string name="patch_now">Now</string>
-    <string name="patch_put_on_label">Put on</string>
     <string name="patch_removed_label">Removed</string>
     <string name="patch_status_expand">Expand</string>
     <string name="patch_status_collapse">Collapse</string>

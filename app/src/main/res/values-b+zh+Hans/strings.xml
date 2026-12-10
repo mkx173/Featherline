@@ -365,7 +365,6 @@
     <string name="patch_remove_now">立即移除</string>
     <string name="patch_confirm">确认</string>
     <string name="patch_now">现在</string>
-    <string name="patch_put_on_label">贴上时间</string>
     <string name="patch_removed_label">移除时间</string>
     <string name="patch_status_expand">展开</string>
     <string name="patch_status_collapse">折叠</string>
