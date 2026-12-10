@@ -40,6 +40,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,6 +66,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -75,11 +77,15 @@ import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.isValidPatchRemoval
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.PatchRowFit
+import com.mkx.hrttracker.model.medication.PatchSectionLabel
 import com.mkx.hrttracker.model.medication.PatchSheetButton
 import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.model.medication.PatchWearDraft
+import com.mkx.hrttracker.model.medication.patchActionSplit
 import com.mkx.hrttracker.model.medication.patchRowFit
+import com.mkx.hrttracker.model.medication.patchSectionLabel
 import com.mkx.hrttracker.model.medication.patchSheetRow
+import com.mkx.hrttracker.model.medication.patchShowsWearTime
 import com.mkx.hrttracker.ui.components.DatePickerModal
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HrtButton
@@ -96,6 +102,7 @@ import com.mkx.hrttracker.ui.medication.patchTimeText
 import com.mkx.hrttracker.ui.medication.sourceGroupScheduleOffset
 import com.mkx.hrttracker.ui.medication.toDoseInstructionOrNull
 import com.mkx.hrttracker.util.dateLabelFormatter
+import com.mkx.hrttracker.util.formatEditorZoneLabel
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
 import com.mkx.hrttracker.util.rememberUses24HourTimeFormat
@@ -112,11 +119,12 @@ import kotlinx.coroutines.delay
  * The patch sheet: a PATCH_ON record's plan and medication, its wear time as a status row (and,
  * while worn or after it came off by its wear time, the Remove automatically row), and when it went
  * on. Its bottom row ([patchSheetRow]): Delete and Remove now while worn; after it came off by its
- * wear time, Delete and Confirm; after it was taken off by hand, Delete and Still wearing it (after
- * a legacy patch's "Remove patch" record: Delete alone). Save joins them while something is
- * unsaved. Once it came off, the status row opens to edit the removal time by hand (not a legacy
- * patch's: its "Remove patch" record holds it). A legacy patch has no wear time, so no Remove
- * automatically row. [patch] is the live record.
+ * wear time, Delete, Still wearing it and Confirm; after it was taken off by hand, Delete and Still
+ * wearing it (after a legacy patch's "Remove patch" record: Delete alone). Save joins them while
+ * something is unsaved. Once it came off, the status row opens to edit the removal time by hand
+ * (not a legacy patch's: its "Remove patch" record holds it). A legacy patch has no wear time, so
+ * no Remove automatically row; nor has a patch taken off by hand, drafted or saved, whose section
+ * reads Removed. [patch] is the live record.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -150,8 +158,7 @@ internal fun PatchSheet(
     // Before the live record lands, as it opens: worn until removed. The layout follows the saved
     // record; the status row follows the drafts, as Save would write them.
     val savedStatus = patch?.statusAt(now) ?: PatchStatus.Wearing(null)
-    // Its wear time, while worn or after it ran out; a legacy patch has none (as it opens: shown).
-    val showsWearTime = savedStatus !is PatchStatus.RemovedManually && patch?.record?.patchLegacy != true
+    val legacy = patch?.record?.patchLegacy == true
     val removedAtDraft = uiState.patchRemovedAtDraft
     val appliedAtDraft = uiState.appliedAt().toInstant()
     // None while the drafted times would take the patch off before it went on: Save says so, and
@@ -170,6 +177,11 @@ internal fun PatchSheet(
     val status = draft?.statusAt(now)
         ?: removedAtDraft?.let { at -> PatchStatus.RemovedManually(at, null) }
         ?: savedStatus
+    // Its wear time, while worn or after it ran out (as it opens: shown); a legacy patch has none.
+    // A removal by hand drafted after it ran out hides it, as Save would leave the sheet. Only that
+    // animates: the saved record's layout is there as the sheet opens.
+    val hasWearTimeRow = patchShowsWearTime(savedStatus, savedStatus, legacy)
+    val showsWearTime = patchShowsWearTime(savedStatus, status, legacy)
     // The removal time the status row edits by hand, drafted or saved (after it came off by its
     // wear time: that time, until one is picked). Not a legacy patch's: its "Remove patch" record
     // holds that time, and is edited itself.
@@ -242,8 +254,15 @@ internal fun PatchSheet(
         )
 
         Spacer(modifier = Modifier.height(8.dp))
-        MedicationEditorSectionLabel(stringResource(R.string.patch_wear_time))
-        Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.list_segment_gap))) {
+        MedicationEditorSectionLabel(
+            stringResource(
+                when (patchSectionLabel(savedStatus, status, legacy)) {
+                    PatchSectionLabel.WEAR_TIME -> R.string.patch_wear_time
+                    PatchSectionLabel.REMOVED -> R.string.patch_removed_label
+                },
+            ),
+        )
+        Column {
             val count = if (showsWearTime) 2 else 1
             if (removedAt != null) {
                 PatchRemovalRow(
@@ -256,6 +275,7 @@ internal fun PatchSheet(
                     // Where the date pickers' days are: the phone's zone, not the record's.
                     appliedDate = appliedAtDraft.atZone(zone).toLocalDate(),
                     zone = zone,
+                    recordZone = uiState.appliedZoneId,
                     dateText = dateFormatter,
                     timeFormatter = timeFormatter,
                 )
@@ -267,16 +287,24 @@ internal fun PatchSheet(
                     count = count,
                 )
             }
-            if (showsWearTime) {
-                PatchWearCard(
-                    draft = uiState.patchWear,
-                    isSaving = isSaving,
-                    onDraftChange = { draft -> if (!isSaving) onPatchWearChange(draft) },
-                    onScrollingChange = { scrolling -> isPatchWearScrolling = scrolling },
-                    showsSectionLabel = false,
-                    index = 1,
-                    count = 2,
-                )
+            if (hasWearTimeRow) {
+                // As the open status row opens and shuts; the gap goes with it.
+                AnimatedVisibility(
+                    visible = showsWearTime,
+                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                ) {
+                    PatchWearCard(
+                        draft = uiState.patchWear,
+                        isSaving = isSaving,
+                        onDraftChange = { draft -> if (!isSaving) onPatchWearChange(draft) },
+                        onScrollingChange = { scrolling -> isPatchWearScrolling = scrolling },
+                        modifier = Modifier.padding(top = dimensionResource(R.dimen.list_segment_gap)),
+                        showsSectionLabel = false,
+                        index = 1,
+                        count = 2,
+                    )
+                }
             }
         }
         if (uiState.patchErrorRes == R.string.patch_error_removal_before_applied) {
@@ -365,6 +393,7 @@ private fun PatchRemovalRow(
     onNow: () -> Unit,
     appliedDate: LocalDate,
     zone: ZoneId,
+    recordZone: ZoneId,
     dateText: (LocalDate) -> String,
     timeFormatter: DateTimeFormatter,
 ) {
@@ -451,29 +480,103 @@ private fun PatchRemovalRow(
                 enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                 exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
             ) {
-                Row(
-                    modifier = Modifier.padding(start = start, end = end, bottom = padding.calculateBottomPadding()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HrtPickerField(
-                        value = dateText(removedAtZoned.toLocalDate()),
-                        description = stringResource(R.string.select_date),
-                        onOpen = { pickingDate = true },
-                        modifier = Modifier.weight(1f),
-                    )
-                    HrtPickerField(
-                        value = removedAtZoned.toLocalTime().format(timeFormatter),
-                        description = stringResource(R.string.select_time),
-                        onOpen = { pickingTime = true },
-                        modifier = Modifier.weight(1f),
-                    )
-                    HrtFilledTonalButton(text = stringResource(R.string.patch_now), onClick = onNow, compact = true)
+                Column(modifier = Modifier.padding(start = start, end = end, bottom = padding.calculateBottomPadding())) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(FieldGap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RemovalFields(
+                            dateValue = dateText(removedAtZoned.toLocalDate()),
+                            timeValue = removedAtZoned.toLocalTime().format(timeFormatter),
+                            onPickDate = { pickingDate = true },
+                            onPickTime = { pickingTime = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                        HrtFilledTonalButton(text = stringResource(R.string.patch_now), onClick = onNow, compact = true)
+                    }
+                    // As under Put on: the fields are in the phone's zone, which the record's may not be.
+                    val locale = rememberAppLocale()
+                    val zoneNote = remember(removedAt, zone, recordZone, locale) {
+                        formatEditorZoneLabel(zone, removedAt, deviceZone = recordZone, locale = locale)
+                    }
+                    if (zoneNote != null) {
+                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_xsmall)))
+                        Text(
+                            text = zoneNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/**
+ * The removal's date and time, as wide as each other, with Put on's calendar and clock icons when
+ * each value still shows in full beside its icon; else without them. Measured as M3's TextField
+ * lays out a leading icon: in its touch box, the value after the start padding less the icon's
+ * own inset there.
+ */
+@Composable
+private fun RemovalFields(
+    dateValue: String,
+    timeValue: String,
+    onPickDate: () -> Unit,
+    onPickTime: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val textMeasurer = rememberTextMeasurer()
+    // As HrtTextField styles its value.
+    val textStyle = MaterialTheme.typography.bodyLarge
+    val iconBox = LocalMinimumInteractiveComponentSize.current.takeOrElse { 0.dp }
+    val fieldPadding = TextFieldDefaults.contentPaddingWithoutLabel()
+    BoxWithConstraints(modifier = modifier) {
+        val fieldWidth = (maxWidth - FieldGap) / 2
+        val showsIcons = remember(textMeasurer, textStyle, density, layoutDirection, iconBox, fieldWidth, dateValue, timeValue) {
+            val iconInset = ((iconBox - FieldIconSize) / 2).coerceAtLeast(0.dp)
+            val chrome = iconBox +
+                (fieldPadding.calculateStartPadding(layoutDirection) - iconInset).coerceAtLeast(0.dp) +
+                fieldPadding.calculateEndPadding(layoutDirection)
+            listOf(dateValue, timeValue).all { value ->
+                val text = with(density) { textMeasurer.measure(value, textStyle, maxLines = 1, softWrap = false).size.width.toDp() }
+                chrome + text <= fieldWidth
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(FieldGap)) {
+            HrtPickerField(
+                value = dateValue,
+                description = stringResource(R.string.select_date),
+                onOpen = onPickDate,
+                modifier = Modifier.weight(1f),
+                leadingIcon = if (showsIcons) {
+                    { Icon(painter = painterResource(R.drawable.ic_calendar_month), contentDescription = null) }
+                } else {
+                    null
+                },
+            )
+            HrtPickerField(
+                value = timeValue,
+                description = stringResource(R.string.select_time),
+                onOpen = onPickTime,
+                modifier = Modifier.weight(1f),
+                leadingIcon = if (showsIcons) {
+                    { Icon(painter = painterResource(R.drawable.ic_schedule), contentDescription = null) }
+                } else {
+                    null
+                },
+            )
+        }
+    }
+}
+
+private val FieldGap = 8.dp
+
+/** M3's icon in a text field. */
+private val FieldIconSize = 24.dp
 
 /**
  * The worn share of the wear time; full with a check once it came off by it. A whole track, no
@@ -511,9 +614,12 @@ private fun PatchRing(progress: Float, checked: Boolean) {
  * The bottom row by [patchSheetRow], in an M3 standard (not connected) button group. Save grows
  * in at the row's end while something is [unsaved] and goes again with the edit: a pill as wide
  * as it has grown, after the gap, fading in as the filled role moves to it from the action, all on
- * one progress. Beside an action, Delete is drawn by [patchRowFit]. A [draft] of another kind
- * takes the action out: it fades as Delete and Save take its room. Every button is as tall as the
- * tallest label needs, so they grow together with the font.
+ * one progress. After it came off by its wear time, Still wearing it sits tonal between Delete and
+ * Confirm, and leaves as Save grows in: it shrinks from its end, fading, on Save's progress. Beside
+ * the actions, Delete is drawn by [patchRowFit], and the two actions share their room by
+ * [patchActionSplit]. A [draft] of another kind takes the action out: it fades as Delete and Save
+ * take its room. Every button is as tall as the tallest label needs, so they grow together with
+ * the font.
  */
 @Composable
 private fun PatchSheetButtons(
@@ -531,8 +637,10 @@ private fun PatchSheetButtons(
     val saveShown = unsaved || saveShare > 0f
     // The saved record's action, the one filled at rest: the filled role moves from it to Save, as
     // Save grows in. None beside Delete alone, which stays tonal.
-    val action = patchSheetRow(status, unsaved = false).firstOrNull { it != PatchSheetButton.DELETE }
-    val actionLive = action != null && action in patchSheetRow(status, unsaved, draft)
+    val restRow = patchSheetRow(status, unsaved = false)
+    val liveRow = patchSheetRow(status, unsaved, draft)
+    val action = restRow.lastOrNull { it != PatchSheetButton.DELETE }
+    val actionLive = action != null && action in liveRow
     val actionShare by animateFloatAsState(
         targetValue = if (actionLive) 1f else 0f,
         animationSpec = spec,
@@ -542,19 +650,32 @@ private fun PatchSheetButtons(
     // goes to Delete and Save gradually.
     val paired = action != null && actionShare > 0f
     val actionKept = actionShare.coerceIn(0f, 1f)
-    val buttons = patchSheetRow(status, saveShown, if (paired) status else draft)
+    // The tonal action before it at rest (Still wearing it, before Confirm), which leaves as Save
+    // grows in.
+    val second = restRow.firstOrNull { it != PatchSheetButton.DELETE && it != action }
+    val secondLive = second != null && second in liveRow
+    val secondShare by animateFloatAsState(
+        targetValue = if (secondLive) 1f else 0f,
+        animationSpec = spec,
+        label = "Second",
+    )
+    val secondKept = secondShare.coerceIn(0f, 1f)
+    val secondShown = second != null && paired && secondShare > 0f
+    val buttons = buildList {
+        add(PatchSheetButton.DELETE)
+        if (secondShown) add(second!!)
+        if (paired) add(action!!)
+        if (saveShown) add(PatchSheetButton.SAVE)
+    }
     // A leaving action takes no click.
     val actionClick = { if (actionLive && action != null) onAction(action) }
+    val secondClick = { if (secondLive && second != null) onAction(second) }
     val sources = remember { PatchSheetButton.entries.associateWith { MutableInteractionSource() } }
     val gap = ButtonGroupDefaults.HorizontalArrangement.spacing
     val deleteText = stringResource(R.string.delete_entries_confirm)
     val deleteIcon = painterResource(R.drawable.ic_delete)
-    val actionText = when (action) {
-        PatchSheetButton.REMOVE_NOW -> stringResource(R.string.patch_remove_now)
-        PatchSheetButton.CONFIRM -> stringResource(R.string.patch_confirm)
-        PatchSheetButton.STILL_WEARING -> stringResource(R.string.patch_still_wearing)
-        else -> ""
-    }
+    val actionText = actionTextRes(action)?.let { stringResource(it) }.orEmpty()
+    val secondText = actionTextRes(second)?.let { stringResource(it) }.orEmpty()
     val saveText = stringResource(R.string.save)
     val filledColors = ButtonDefaults.buttonColors()
     val tonalColors = ButtonDefaults.filledTonalButtonColors()
@@ -568,15 +689,16 @@ private fun PatchSheetButtons(
     val textMeasurer = rememberTextMeasurer()
     // As a button styles its label.
     val textStyle = LocalTextStyle.current.merge(MaterialTheme.typography.labelLarge)
-    val sizes = remember(textMeasurer, textStyle, density, layoutDirection, deleteText, actionText, saveText) {
+    val sizes = remember(textMeasurer, textStyle, density, layoutDirection, deleteText, actionText, secondText, saveText) {
         with(density) {
-            val texts = listOf(deleteText, actionText, saveText)
+            val texts = listOf(deleteText, actionText, secondText, saveText)
                 .associateWith { textMeasurer.measure(it, textStyle, maxLines = 1, softWrap = false).size }
             val button = ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight)
             val buttonStart = button.calculateStartPadding(layoutDirection)
             val buttonEnd = button.calculateEndPadding(layoutDirection).roundToPx()
             PatchRowSizes(
                 action = buttonStart.roundToPx() + texts.getValue(actionText).width + buttonEnd,
+                second = buttonStart.roundToPx() + texts.getValue(secondText).width + buttonEnd,
                 height = maxOf(
                     ButtonDefaults.MinHeight.roundToPx(),
                     texts.values.maxOf { it.height } +
@@ -604,22 +726,33 @@ private fun PatchSheetButtons(
         contentAlignment = Alignment.Center,
     ) {
         val gapPx = with(density) { gap.roundToPx() }
+        // At rest, Still wearing it too; with Save, the action alone.
+        val restActions = listOfNotNull(sizes.second.takeIf { second != null }, sizes.action).map(Int::toFloat)
         fun fit(withSave: Boolean) = patchRowFit(
             space = (constraints.maxWidth - if (withSave) gapPx + sizes.save else 0).toFloat(),
             gap = gapPx.toFloat(),
             deleteWidth = sizes.delete.toFloat(),
-            actionWidth = sizes.action.toFloat(),
+            actionWidths = if (withSave) listOf(sizes.action.toFloat()) else restActions,
             saveShown = withSave,
         )
         val restFit = fit(withSave = false)
         val saveFit = fit(withSave = true)
-        val fit = if (saveShown) saveFit else restFit
-        // Delete beside its action: as wide as the action, as its label, or its icon alone.
-        fun PatchRowFit.deleteWidth(): Dp = when (this) {
-            PatchRowFit.EVEN -> (maxWidth - gap) / 2
+        // Delete beside the actions: as wide as each, as its label, or its icon alone.
+        fun PatchRowFit.deleteWidth(count: Int): Dp = when (this) {
+            PatchRowFit.EVEN -> (maxWidth - gap * (count - 1)) / count
             PatchRowFit.NARROW_DELETE -> with(density) { sizes.delete.toDp() }
             PatchRowFit.ICON_DELETE -> DeleteIconWidth
         }
+        val restDeleteWidth = restFit.deleteWidth(count = 1 + restActions.size)
+        // Still wearing it's share of the room Delete leaves the two actions at rest.
+        val secondWidth = with(density) {
+            patchActionSplit(
+                room = (maxWidth - restDeleteWidth - gap * 2).toPx(),
+                firstWidth = sizes.second.toFloat(),
+                lastWidth = sizes.action.toFloat(),
+            ).toDp()
+        }
+        val secondWidthPx = with(density) { secondWidth.roundToPx() }
         // Save beside a pair at its own width, else as wide as Delete; Delete alone takes what Save
         // leaves. As the action leaves, each moves from the one to the other, and the action keeps
         // what is left.
@@ -627,11 +760,16 @@ private fun PatchSheetButtons(
         val saveWidth = if (paired) lerp(loneSaveWidth, with(density) { sizes.save.toDp() }, actionKept) else loneSaveWidth
         val deleteWidth = lerp(
             maxWidth - (gap + loneSaveWidth) * shown,
-            lerp(restFit.deleteWidth(), saveFit.deleteWidth(), shown),
+            lerp(restDeleteWidth, saveFit.deleteWidth(count = 2), shown),
             actionKept,
         )
-        // Its label once it has the room, as the action leaves.
-        val deleteLabeled = !paired || fit.deleteLabeled || deleteWidth >= with(density) { sizes.delete.toDp() }
+        // Its label where both ends of Save's progress give it one, or once it has the room.
+        val fitLabeled = when {
+            !saveShown -> restFit.deleteLabeled
+            shown >= 1f -> saveFit.deleteLabeled
+            else -> restFit.deleteLabeled && saveFit.deleteLabeled
+        }
+        val deleteLabeled = !paired || fitLabeled || deleteWidth >= with(density) { sizes.delete.toDp() }
         val saveWidthPx = with(density) { saveWidth.roundToPx() }
         // ponytail: the widths always add up to the row's, so nothing overflows into a menu.
         ButtonGroup(
@@ -648,6 +786,32 @@ private fun PatchSheetButtons(
                     menuContent = { },
                     buttonGroupContent = {
                         when (button) {
+                            // The gap, then a pill as wide as it has kept, the button whole behind it
+                            // from its start, as Save grows in. Only its label may end in an ellipsis.
+                            second -> Box(
+                                Modifier
+                                    .width((gap + secondWidth) * secondKept)
+                                    .animateWidth(source)
+                                    .padding(start = gap),
+                            ) {
+                                FilledTonalButton(
+                                    onClick = secondClick,
+                                    interactionSource = source,
+                                    contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(rowHeight)
+                                        .graphicsLayer { alpha = secondKept }
+                                        .clip(CircleShape)
+                                        .layout { measurable, constraints ->
+                                            val width = maxOf(constraints.maxWidth, secondWidthPx)
+                                            val whole = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                                            layout(constraints.maxWidth, whole.height) { whole.placeRelative(0, 0) }
+                                        },
+                                ) {
+                                    Text(text = secondText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                             // After Delete: the gap is its own, outside the button.
                             PatchSheetButton.REMOVE_NOW, PatchSheetButton.CONFIRM, PatchSheetButton.STILL_WEARING -> HrtButton(
                                 text = actionText,
@@ -724,10 +888,18 @@ private fun PatchSheetButtons(
     }
 }
 
+private fun actionTextRes(button: PatchSheetButton?): Int? = when (button) {
+    PatchSheetButton.REMOVE_NOW -> R.string.patch_remove_now
+    PatchSheetButton.CONFIRM -> R.string.patch_confirm
+    PatchSheetButton.STILL_WEARING -> R.string.patch_still_wearing
+    PatchSheetButton.DELETE, PatchSheetButton.SAVE, null -> null
+}
+
 /** What the bottom row's buttons need, in px: its height, and the widths that show each label in full. */
 private class PatchRowSizes(
     val height: Int,
     val action: Int,
+    val second: Int,
     val delete: Int,
     val save: Int,
 )

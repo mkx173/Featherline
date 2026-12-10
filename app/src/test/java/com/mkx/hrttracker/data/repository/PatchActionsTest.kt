@@ -165,6 +165,21 @@ class PatchActionsTest {
         assertEquals(PatchStatus.RemovedManually(h(84), null), facts(uuid).statusAt(h(90)))
     }
 
+    @Test
+    fun stillWearingItPutsAPatchRemovedAutomaticallyBackOn() = runTest {
+        val uuid = logPatch(at = h(0))
+        assertEquals(PatchStatus.RemovedAutomatically(h(84)), facts(uuid).statusAt(h(90)))
+
+        // Its wear time goes, so it is worn until removed, with the edited time it went on.
+        repository.keepWearingPatch(uuid, appliedAt = h(2).atZone(ZoneId.of("Asia/Tokyo")))
+        val record = facts(uuid).record
+        assertNull(record.patchWearHours)
+        assertNull(record.patchRemovedAt)
+        assertEquals(h(2), record.appliedAt)
+        assertEquals("Asia/Tokyo", record.appliedAtTimeZoneId)
+        assertEquals(PatchStatus.Wearing(null), facts(uuid).statusAt(h(90)))
+    }
+
     private suspend fun logRemoval(at: Instant): UUID {
         repository.saveEntry(
             uuid = null,

@@ -2894,6 +2894,20 @@ class MedicationLogEntryViewModelTest {
     }
 
     @Test
+    fun patchSheet_stillWearingIt_afterItCameOffByItsWearTime_keepsItOn() = runTest(dispatcher) {
+        // Removed automatically at 84 hours, the sheet opened 2 hours later.
+        val viewModel = patchSheet()
+        viewModel.keepWearingPatch()
+        advanceUntilIdle()
+        // Nothing edited: the stored time stays as it is.
+        coVerify(exactly = 1) { medicationLogRepository.keepWearingPatch(patchId, null) }
+        val state = viewModel.uiState.value
+        assertTrue(state.isSaved)
+        assertEquals(R.string.patch_kept_on_snackbar, state.patchMessage)
+        coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
+    }
+
+    @Test
     fun patchSheet_anActionWithATimeOutsideItsPlanSlot_asksFirst_asSaveDoes() = runTest(dispatcher) {
         // A daily plan at 08:00: its Dec 1 slot is met only near that time.
         val groupId = UUID.fromString("5a7c0000-0000-0000-0000-000000000003")
@@ -3004,7 +3018,7 @@ class MedicationLogEntryViewModelTest {
         advanceUntilIdle()
         coVerify(exactly = 1) { medicationLogRepository.confirmPatchRemoval(patchId, patchHour(84), null) }
         assertTrue(viewModel.uiState.value.isSaved)
-        assertEquals(R.string.patch_removed_snackbar, viewModel.uiState.value.patchMessage)
+        assertEquals(R.string.patch_confirmed_snackbar, viewModel.uiState.value.patchMessage)
         coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
 
         // Put on half an hour earlier: 84 hours after that, saved with it.

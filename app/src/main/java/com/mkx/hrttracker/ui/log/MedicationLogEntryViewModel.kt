@@ -142,7 +142,7 @@ class MedicationLogEntryViewModel @Inject constructor(
         val state = _uiState.value
         val wearHours = state.patchWear.hours ?: return
         val removedAt = patchWearEndsAt(state.appliedAt().toInstant(), wearHours)
-        writePatch(R.string.patch_removed_snackbar, R.string.patch_confirm) { uuid, appliedAt ->
+        writePatch(R.string.patch_confirmed_snackbar, R.string.patch_confirm) { uuid, appliedAt ->
             medicationLogRepository.confirmPatchRemoval(uuid, removedAt, appliedAt)
         }
     }

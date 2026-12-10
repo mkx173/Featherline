@@ -386,10 +386,12 @@
     <string name="patch_confirm">Confirm</string>
     <string name="patch_now">Now</string>
     <string name="patch_put_on_label">Put on</string>
+    <string name="patch_removed_label">Removed</string>
     <string name="patch_status_expand">Expand</string>
     <string name="patch_status_collapse">Collapse</string>
     <string name="patch_removed_snackbar">Patch removed</string>
     <string name="patch_kept_on_snackbar">Patch kept on</string>
+    <string name="patch_confirmed_snackbar">Removal confirmed</string>
     <string name="patch_status_removed">Removed</string>
     <string name="patch_put_on">Put on %1$s</string>
     <string name="patch_error_applied_after_removal">Choose a time before the patch was removed</string>
