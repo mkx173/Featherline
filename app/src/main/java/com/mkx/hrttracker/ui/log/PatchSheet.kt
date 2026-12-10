@@ -166,6 +166,12 @@ internal fun PatchSheet(
     val timeText = { at: Instant ->
         patchTimeText(LocalDateTime.ofInstant(at, zone), today, appLocale, timeFormatter, dateFormatter)
     }
+    // The removal row names its day by date, not weekday, as its date field reads once opened.
+    val removalTimeText = { at: Instant ->
+        val local = LocalDateTime.ofInstant(at, zone)
+        val time = local.format(timeFormatter)
+        if (local.toLocalDate() == today) time else "${dateFormatter(local.toLocalDate())} $time"
+    }
     // Before the live record lands, as it opens: worn until removed. The layout follows the saved
     // record; the status row follows the drafts, as Save would write them.
     val patch = sheetPatch?.facts
@@ -278,7 +284,7 @@ internal fun PatchSheet(
             if (removedAt != null) {
                 PatchRemovalRow(
                     status = status,
-                    timeText = timeText,
+                    timeText = removalTimeText,
                     count = count,
                     removedAt = removedAt,
                     onRemovedAtChange = { at -> if (!isSaving) onRemovedAtChange(at) },
