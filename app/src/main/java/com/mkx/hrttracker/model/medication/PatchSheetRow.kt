@@ -57,6 +57,12 @@ fun patchSheetRow(status: PatchStatus, unsaved: Boolean, draft: PatchStatus = st
             listOf(PatchSheetButton.DELETE)
         }
     }
+    // Automatically removed, at rest: as with Save, Delete and Still wearing it as icons beside
+    // Confirm at half the row.
+    if (!unsaved && buttons.last() == PatchSheetButton.CONFIRM) {
+        return buttons.dropLast(1).map { PatchRowSlot(it, iconOnly = true, share = 0.25f) } +
+            PatchRowSlot(PatchSheetButton.CONFIRM, filled = true, share = 0.5f)
+    }
     if (!unsaved) {
         return buttons.map { PatchRowSlot(it, filled = it != PatchSheetButton.DELETE && it == buttons.last()) }
     }

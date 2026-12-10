@@ -50,8 +50,15 @@ class PatchSheetRowTest {
     @Test
     fun removedAutomaticallyShowsConfirmOnlyAtRest() {
         val auto = PatchStatus.RemovedAutomatically(at)
-        // At rest, three: Still wearing it between Delete and Confirm, Confirm filled.
-        assertEquals(rest(DELETE, STILL_WEARING, CONFIRM), patchSheetRow(auto, unsaved = false))
+        // At rest: Delete and Still wearing it as icons, Confirm filled at half the row.
+        assertEquals(
+            listOf(
+                PatchRowSlot(DELETE, iconOnly = true, share = 0.25f),
+                PatchRowSlot(STILL_WEARING, iconOnly = true, share = 0.25f),
+                PatchRowSlot(CONFIRM, filled = true, share = 0.5f),
+            ),
+            patchSheetRow(auto, unsaved = false),
+        )
         // An unsaved edit of the same kind, as a patch removed by hand: Delete and Still wearing it
         // as icons beside Save, no Confirm.
         assertEquals(withSave(DELETE, STILL_WEARING), patchSheetRow(auto, unsaved = true))
