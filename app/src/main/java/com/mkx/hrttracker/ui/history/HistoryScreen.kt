@@ -154,6 +154,7 @@ import com.mkx.hrttracker.util.calendarMonthTitleFormatter
 import com.mkx.hrttracker.util.dateLabelFormatter
 import com.mkx.hrttracker.util.historyEntryGroupDateFormatter
 import com.mkx.hrttracker.util.historyMonthLabelFormatter
+import com.mkx.hrttracker.util.displayZoneOf
 import com.mkx.hrttracker.util.isCrossZone
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
@@ -2230,7 +2231,7 @@ private fun historyPatchText(
         stringResource(
             line.textRes,
             patchTimeText(
-                LocalDateTime.ofInstant(at, ZoneId.systemDefault()),
+                LocalDateTime.ofInstant(at, displayZoneOf(entry)),
                 dayDate,
                 appLocale,
                 timeFormatter,
