@@ -352,7 +352,7 @@ private fun PatchStatusRow(
         index = 0,
         count = count,
         modifier = Modifier.fillMaxWidth(),
-        leadingContent = { PatchStickerIcon() },
+        leadingContent = { PatchStickerIcon(status) },
         supportingContent = { Text(patchStatusSupporting(status, timeText)) },
         trailingContent = if (status is PatchStatus.RemovedAutomatically) {
             { PatchRing(1f, checked = true) }
@@ -365,9 +365,10 @@ private fun PatchStatusRow(
 }
 
 @Composable
-private fun PatchStickerIcon() {
+private fun PatchStickerIcon(status: PatchStatus) {
     Icon(
-        painter = painterResource(R.drawable.ic_sticker),
+        // Once it came off, by its wear time or by hand: the "Remove patch" icon.
+        painter = painterResource(if (status is PatchStatus.Wearing) R.drawable.ic_sticker else R.drawable.ic_tab_close_inactive),
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -434,7 +435,7 @@ private fun PatchRemovalRow(
                     .padding(start = start, end = end, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PatchStickerIcon()
+                PatchStickerIcon(status)
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
