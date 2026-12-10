@@ -439,15 +439,7 @@ class MedicationLogEntryViewModel @Inject constructor(
     }
 
     fun setPatchWear(patchWear: PatchWearDraft) {
-        _uiState.update {
-            it.copy(
-                patchWear = patchWear,
-                isPatchWearEdited = true,
-                // Off is still wearing it: worn until removed, so no removal by hand either. On
-                // again, the wear time comes back, and with it the automatic removal.
-                patchRemovedAtDraft = it.patchRemovedAtDraft.takeIf { patchWear.isOn },
-            )
-        }
+        _uiState.update { it.copy(patchWear = patchWear, isPatchWearEdited = true) }
     }
 
     fun setDoseAmountDelta(delta: Double?) {

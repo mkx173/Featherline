@@ -117,14 +117,13 @@ import kotlinx.coroutines.delay
 
 /**
  * The patch sheet: a PATCH_ON record's plan and medication, its wear time as a status row (and,
- * while worn or after it came off by its wear time, the Remove automatically row), and when it went
- * on. Its bottom row ([patchSheetRow]): Delete and Remove now while worn; after it came off by its
+ * while worn, the Remove automatically row), and when it went on. Its bottom row ([patchSheetRow]): Delete and Remove now while worn; after it came off by its
  * wear time, Delete, Still wearing it and Confirm; after it was taken off by hand, Delete and Still
  * wearing it (after a legacy patch's "Remove patch" record: Delete alone). Save joins them while
  * something is unsaved. Once it came off, the status row opens to edit the removal time by hand
  * (not a legacy patch's: its "Remove patch" record holds it). A legacy patch has no wear time, so
- * no Remove automatically row; nor has a patch taken off by hand, drafted or saved, whose section
- * reads Removed. [patch] is the live record.
+ * no Remove automatically row; nor has a removed patch, whose section reads Removed: Still wearing
+ * it keeps that one on. [patch] is the live record.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -177,11 +176,8 @@ internal fun PatchSheet(
     val status = draft?.statusAt(now)
         ?: removedAtDraft?.let { at -> PatchStatus.RemovedManually(at, null) }
         ?: savedStatus
-    // Its wear time, while worn or after it ran out (as it opens: shown); a legacy patch has none.
-    // A removal by hand drafted after it ran out hides it, as Save would leave the sheet. Only that
-    // animates: the saved record's layout is there as the sheet opens.
-    val hasWearTimeRow = patchShowsWearTime(savedStatus, savedStatus, legacy)
-    val showsWearTime = patchShowsWearTime(savedStatus, status, legacy)
+    // Its wear time, only while worn (as it opens: shown); a legacy patch has none.
+    val showsWearTime = patchShowsWearTime(savedStatus, legacy)
     // The removal time the status row edits by hand, drafted or saved (after it came off by its
     // wear time: that time, until one is picked). Not a legacy patch's: its "Remove patch" record
     // holds that time, and is edited itself.
@@ -256,13 +252,13 @@ internal fun PatchSheet(
         Spacer(modifier = Modifier.height(8.dp))
         MedicationEditorSectionLabel(
             stringResource(
-                when (patchSectionLabel(savedStatus, status, legacy)) {
+                when (patchSectionLabel(savedStatus)) {
                     PatchSectionLabel.WEAR_TIME -> R.string.patch_wear_time
                     PatchSectionLabel.REMOVED -> R.string.patch_removed_label
                 },
             ),
         )
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.list_segment_gap))) {
             val count = if (showsWearTime) 2 else 1
             if (removedAt != null) {
                 PatchRemovalRow(
@@ -287,24 +283,16 @@ internal fun PatchSheet(
                     count = count,
                 )
             }
-            if (hasWearTimeRow) {
-                // As the open status row opens and shuts; the gap goes with it.
-                AnimatedVisibility(
-                    visible = showsWearTime,
-                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-                ) {
-                    PatchWearCard(
-                        draft = uiState.patchWear,
-                        isSaving = isSaving,
-                        onDraftChange = { draft -> if (!isSaving) onPatchWearChange(draft) },
-                        onScrollingChange = { scrolling -> isPatchWearScrolling = scrolling },
-                        modifier = Modifier.padding(top = dimensionResource(R.dimen.list_segment_gap)),
-                        showsSectionLabel = false,
-                        index = 1,
-                        count = 2,
-                    )
-                }
+            if (showsWearTime) {
+                PatchWearCard(
+                    draft = uiState.patchWear,
+                    isSaving = isSaving,
+                    onDraftChange = { draft -> if (!isSaving) onPatchWearChange(draft) },
+                    onScrollingChange = { scrolling -> isPatchWearScrolling = scrolling },
+                    showsSectionLabel = false,
+                    index = 1,
+                    count = 2,
+                )
             }
         }
         if (uiState.patchErrorRes == R.string.patch_error_removal_before_applied) {
@@ -379,9 +367,9 @@ private fun PatchStickerIcon() {
 /**
  * The status row once the patch came off, by its wear time or by hand: Automatically or Manually
  * removed, and when. A tap opens it, with the chevron, to a date, a time and Now, which draft a
- * removal by hand at [removedAt]'s other half kept. While the draft is worn (Remove automatically
- * turned off) it reads Wearing and stays shut. As SplitSwitchListItem draws the row under it, so
- * the two match.
+ * removal by hand at [removedAt]'s other half kept. While the draft is worn (a later put-on time)
+ * it reads Wearing and stays shut. Drawn as SplitSwitchListItem draws the worn sheet's Remove
+ * automatically row, so the two sheets match.
  */
 @Composable
 private fun PatchRemovalRow(

@@ -3205,7 +3205,7 @@ private fun MainPatchRow(
     val record = item.patch.record
     // A patch with no plan takes the neutral scheme, as a manual row does.
     val groupColorScheme = rememberMedicationGroupColorScheme(colorKey = item.groupColorKey)
-    val line = patchCardLine(status)
+    val line = patchCardLine(status, record.appliedAt)
     val lineText = line.at?.let { at ->
         val atLocal = LocalDateTime.ofInstant(at, ZoneId.systemDefault())
         stringResource(

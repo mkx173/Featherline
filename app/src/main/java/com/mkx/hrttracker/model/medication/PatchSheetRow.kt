@@ -98,26 +98,20 @@ fun patchActionSplit(room: Float, firstWidth: Float, lastWidth: Float): Float = 
 
 /** The patch sheet's section label over its status row. */
 enum class PatchSectionLabel {
-    /** "Wear time": over the Remove automatically row, or while worn. */
+    /** "Wear time": while worn, over the Remove automatically row. */
     WEAR_TIME,
 
-    /** "Removed": a removed patch with no Remove automatically row. */
+    /** "Removed": a removed patch, which has no Remove automatically row. */
     REMOVED,
 }
 
 /**
- * Whether the patch sheet shows the Remove automatically row under its status row: not on a
- * legacy patch (it has no wear time), nor once taken off by hand, saved ([status]) or drafted
- * ([draft]: Now or a picked removal time after it came off by its wear time), so the sheet shows
- * what Save would write.
+ * Whether the patch sheet shows the Remove automatically row under its status row: only while the
+ * saved record's [status] is worn, and not on a legacy patch (it has no wear time). Once it came
+ * off, by its wear time or by hand, Still wearing it is what keeps it on.
  */
-fun patchShowsWearTime(status: PatchStatus, draft: PatchStatus, legacy: Boolean): Boolean =
-    !legacy && status !is PatchStatus.RemovedManually && draft !is PatchStatus.RemovedManually
+fun patchShowsWearTime(status: PatchStatus, legacy: Boolean): Boolean = !legacy && status is PatchStatus.Wearing
 
-/** "Removed" over a removed patch's status row with no Remove automatically row under it. */
-fun patchSectionLabel(status: PatchStatus, draft: PatchStatus, legacy: Boolean): PatchSectionLabel =
-    if (status !is PatchStatus.Wearing && !patchShowsWearTime(status, draft, legacy)) {
-        PatchSectionLabel.REMOVED
-    } else {
-        PatchSectionLabel.WEAR_TIME
-    }
+/** "Removed" over a removed patch's status row, by the saved record's [status]; else "Wear time". */
+fun patchSectionLabel(status: PatchStatus): PatchSectionLabel =
+    if (status is PatchStatus.Wearing) PatchSectionLabel.WEAR_TIME else PatchSectionLabel.REMOVED

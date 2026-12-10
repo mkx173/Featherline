@@ -2840,11 +2840,13 @@ class MedicationLogEntryViewModelTest {
         assertTrue(unsaved())
         viewModel.updateAppliedDate(LocalDate.of(2026, 12, 1))
         assertFalse(unsaved())
-        // The wear time, switched off and on again.
-        viewModel.setPatchWear(viewModel.uiState.value.patchWear.switched(false))
-        assertTrue(unsaved())
-        viewModel.setPatchWear(viewModel.uiState.value.patchWear.switched(true))
-        assertFalse(unsaved())
+        // The wear time, on a worn patch (only its sheet has the switch): off, then on again.
+        val worn = PatchFacts(patchEntry.copy(patchWearHours = 168.0))
+        val wornSheet = patchSheet(worn.record)
+        wornSheet.setPatchWear(wornSheet.uiState.value.patchWear.switched(false))
+        assertTrue(wornSheet.uiState.value.hasUnsavedPatchEdit(worn))
+        wornSheet.setPatchWear(wornSheet.uiState.value.patchWear.switched(true))
+        assertFalse(wornSheet.uiState.value.hasUnsavedPatchEdit(worn))
 
         // The removal time, on a patch taken off by hand: another time, then its own again.
         val removed = PatchFacts(patchEntry.copy(patchWearHours = null, patchRemovedAt = patchHour(10)))
@@ -3070,24 +3072,11 @@ class MedicationLogEntryViewModelTest {
     }
 
     @Test
-    fun patchSheet_removeAutomaticallyOff_isStillWearingIt_andOnAgainRestoresTheDraft() = runTest(dispatcher) {
-        val viewModel = patchSheet()
-        val patch = PatchFacts(patchEntry)
-        viewModel.setPatchRemovedNow()
-        // Off: no wear time, and no removal by hand either.
+    fun patchSheet_removeAutomaticallyOffOnAWornPatch_savesItWornUntilRemoved() = runTest(dispatcher) {
+        // Worn for a week, the sheet opened on its fourth day.
+        val viewModel = patchSheet(patchEntry.copy(patchWearHours = 168.0))
         viewModel.setPatchWear(viewModel.uiState.value.patchWear.switched(false))
-        assertNull(viewModel.uiState.value.patchRemovedAtDraft)
         assertNull(viewModel.uiState.value.patchWear.hours)
-        assertTrue(viewModel.uiState.value.hasUnsavedPatchEdit(patch))
-
-        // On again before Save: the wear time, and with it the automatic removal, as saved.
-        viewModel.setPatchWear(viewModel.uiState.value.patchWear.switched(true))
-        assertEquals(84.0, viewModel.uiState.value.patchWear.hours)
-        assertNull(viewModel.uiState.value.patchRemovedAtDraft)
-        assertFalse(viewModel.uiState.value.hasUnsavedPatchEdit(patch))
-
-        // Off and saved: worn until removed.
-        viewModel.setPatchWear(viewModel.uiState.value.patchWear.switched(false))
         coEvery { anyPatchSave(patchRemovedAt = any()) } returns Unit
         viewModel.saveEntry()
         advanceUntilIdle()

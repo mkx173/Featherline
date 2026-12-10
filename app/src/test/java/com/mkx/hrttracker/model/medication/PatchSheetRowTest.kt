@@ -129,27 +129,27 @@ class PatchSheetRowTest {
     }
 
     @Test
-    fun aRemovedPatchWithoutItsWearTimeRowIsLabeledRemoved() {
+    fun onlyAWornPatchShowsItsWearTimeRow_aRemovedOneIsLabeledRemoved() {
         val auto = PatchStatus.RemovedAutomatically(at)
         val manual = PatchStatus.RemovedManually(at, null)
         val legacyEnded = PatchStatus.RemovedManually(at, UUID(0, 1))
         val wearing = PatchStatus.Wearing(null)
-        fun label(status: PatchStatus, draft: PatchStatus = status, legacy: Boolean = false) =
-            patchSectionLabel(status, draft, legacy)
+        val wearingUntil = PatchStatus.Wearing(at)
 
-        // With the Remove automatically row: Wear time.
-        assertEquals(true, patchShowsWearTime(auto, auto, legacy = false))
-        assertEquals(PatchSectionLabel.WEAR_TIME, label(auto))
-        assertEquals(PatchSectionLabel.WEAR_TIME, label(auto, draft = wearing))
-        assertEquals(PatchSectionLabel.WEAR_TIME, label(wearing))
+        // Worn: the Remove automatically row, under Wear time.
+        assertEquals(true, patchShowsWearTime(wearing, legacy = false))
+        assertEquals(true, patchShowsWearTime(wearingUntil, legacy = false))
+        assertEquals(PatchSectionLabel.WEAR_TIME, patchSectionLabel(wearing))
+        assertEquals(PatchSectionLabel.WEAR_TIME, patchSectionLabel(wearingUntil))
         // A worn legacy patch has no such row, but is not removed.
-        assertEquals(PatchSectionLabel.WEAR_TIME, label(wearing, legacy = true))
-        // A removal by hand drafted after it came off by its wear time hides the row.
-        assertEquals(false, patchShowsWearTime(auto, manual, legacy = false))
-        assertEquals(PatchSectionLabel.REMOVED, label(auto, draft = manual))
+        assertEquals(false, patchShowsWearTime(wearing, legacy = true))
+        // Came off by its wear time: no row (Still wearing it keeps it on), and Removed.
+        assertEquals(false, patchShowsWearTime(auto, legacy = false))
+        assertEquals(PatchSectionLabel.REMOVED, patchSectionLabel(auto))
         // Taken off by hand, and a legacy patch ended by its record.
-        assertEquals(false, patchShowsWearTime(manual, manual, legacy = false))
-        assertEquals(PatchSectionLabel.REMOVED, label(manual))
-        assertEquals(PatchSectionLabel.REMOVED, label(legacyEnded, legacy = true))
+        assertEquals(false, patchShowsWearTime(manual, legacy = false))
+        assertEquals(PatchSectionLabel.REMOVED, patchSectionLabel(manual))
+        assertEquals(false, patchShowsWearTime(legacyEnded, legacy = true))
+        assertEquals(PatchSectionLabel.REMOVED, patchSectionLabel(legacyEnded))
     }
 }
