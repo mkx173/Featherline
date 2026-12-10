@@ -274,7 +274,7 @@ internal fun HrtSheetScaffold(
                     }
 
                     if (disclaimerKinds.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                        Spacer(modifier = Modifier.height(SheetDisclaimerGap))
                         MedicalDisclaimerText(kinds = disclaimerKinds)
                     }
 

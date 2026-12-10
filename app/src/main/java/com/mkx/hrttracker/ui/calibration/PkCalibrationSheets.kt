@@ -54,6 +54,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerText
+import com.mkx.hrttracker.ui.components.SheetDisclaimerGap
 import androidx.compose.ui.res.dimensionResource
 import com.mkx.hrttracker.ui.components.HrtPillSize
 import com.mkx.hrttracker.ui.components.HrtPill
@@ -433,7 +434,7 @@ fun PkCalibrationEduSheet(
                 }
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
                 if (shownPage == 1) PkCalibrationCoachingPage() else PkCalibrationEduPage()
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                Spacer(modifier = Modifier.height(SheetDisclaimerGap))
                 MedicalDisclaimerText(
                     kinds = listOf(
                         if (shownPage == 1) MedicalDisclaimerKind.LAB_ADJUSTMENT_COACHING

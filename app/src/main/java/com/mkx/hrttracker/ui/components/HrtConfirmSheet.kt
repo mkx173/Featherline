@@ -156,6 +156,9 @@ internal fun HrtSheetFrame(
 internal val SheetTitleGap = 8.dp
 internal val SheetButtonsGap = 8.dp
 
+/** Above a sheet's medical disclaimer: 12dp, as the gap under it to the buttons reads. */
+internal val SheetDisclaimerGap = 12.dp
+
 @Composable
 private fun HrtSheetHead(title: String, subtitle: String? = null) {
     // No icon: every sheet opens on its question, the same way. The title sits in a row as
