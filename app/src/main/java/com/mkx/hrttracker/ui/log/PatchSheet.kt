@@ -509,13 +509,13 @@ private fun PatchRing(progress: Float, checked: Boolean) {
     val label = if (checked) null else stringResource(R.string.patch_ring_worn_share, (progress * 100).roundToInt())
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(32.dp)
             .clearAndSetSemantics { label?.let { contentDescription = it } },
         contentAlignment = Alignment.Center,
     ) {
         CircularProgressIndicator(
             progress = { progress },
-            modifier = Modifier.size(36.dp),
+            modifier = Modifier.size(32.dp),
         )
         if (checked) {
             Icon(
