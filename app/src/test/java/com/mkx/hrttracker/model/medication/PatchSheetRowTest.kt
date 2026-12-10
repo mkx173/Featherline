@@ -52,10 +52,12 @@ class PatchSheetRowTest {
         val auto = PatchStatus.RemovedAutomatically(at)
         // At rest, three: Still wearing it between Delete and Confirm, Confirm filled.
         assertEquals(rest(DELETE, STILL_WEARING, CONFIRM), patchSheetRow(auto, unsaved = false))
-        // Any unsaved edit, the same kind or not: Delete with its label, and Save, halves.
+        // An unsaved edit of the same kind, as a patch removed by hand: Delete and Still wearing it
+        // as icons beside Save, no Confirm.
+        assertEquals(withSave(DELETE, STILL_WEARING), patchSheetRow(auto, unsaved = true))
+        assertEquals(withSave(DELETE, STILL_WEARING), patchSheetRow(auto, unsaved = true, draft = PatchStatus.RemovedAutomatically(later)))
+        // A draft of another kind: Delete with its label, and Save, halves.
         val deleteAndSave = listOf(PatchRowSlot(DELETE, share = 0.5f), PatchRowSlot(SAVE, filled = true, share = 0.5f))
-        assertEquals(deleteAndSave, patchSheetRow(auto, unsaved = true))
-        assertEquals(deleteAndSave, patchSheetRow(auto, unsaved = true, draft = PatchStatus.RemovedAutomatically(later)))
         assertEquals(deleteAndSave, patchSheetRow(auto, unsaved = true, draft = PatchStatus.Wearing(null)))
         assertEquals(deleteAndSave, patchSheetRow(auto, unsaved = true, draft = PatchStatus.RemovedManually(later, null)))
     }

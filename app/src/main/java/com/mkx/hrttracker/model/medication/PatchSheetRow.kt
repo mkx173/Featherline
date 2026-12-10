@@ -43,8 +43,10 @@ fun patchSheetRow(status: PatchStatus, unsaved: Boolean, draft: PatchStatus = st
     val buttons = if (draft::class != status::class) listOf(PatchSheetButton.DELETE) else when (status) {
         // Remove now on a legacy patch too: it ends that patch alone, under the new rule.
         is PatchStatus.Wearing -> listOf(PatchSheetButton.DELETE, PatchSheetButton.REMOVE_NOW)
+        // With an unsaved edit, as a patch removed by hand: Delete and Still wearing it beside Save,
+        // never Confirm (Save keeps the automatic time).
         is PatchStatus.RemovedAutomatically -> if (unsaved) {
-            listOf(PatchSheetButton.DELETE)
+            listOf(PatchSheetButton.DELETE, PatchSheetButton.STILL_WEARING)
         } else {
             listOf(PatchSheetButton.DELETE, PatchSheetButton.STILL_WEARING, PatchSheetButton.CONFIRM)
         }
