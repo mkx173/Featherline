@@ -115,7 +115,8 @@ fun EditorSegmentedListItem(
             disabledLeadingContentColor = MaterialTheme.colorScheme.onSurface,
             disabledTrailingContentColor = MaterialTheme.colorScheme.onSurface,
             disabledOverlineContentColor = MaterialTheme.colorScheme.onSurface,
-            disabledSupportingContentColor = MaterialTheme.colorScheme.onSurface,
+            // As a clickable row's supporting line: onSurfaceVariant.
+            disabledSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     // A field in the row goes one step above the row.
