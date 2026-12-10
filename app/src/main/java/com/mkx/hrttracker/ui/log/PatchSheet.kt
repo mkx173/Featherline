@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -33,6 +36,7 @@ import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -41,7 +45,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
@@ -92,7 +95,6 @@ import com.mkx.hrttracker.model.medication.patchSlotWidth
 import com.mkx.hrttracker.ui.components.DatePickerModal
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HrtButton
-import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.components.HrtTooltipBox
 import com.mkx.hrttracker.ui.components.HrtPickerField
@@ -379,6 +381,7 @@ private fun PatchStickerIcon() {
  * it reads Wearing and stays shut. Drawn as SplitSwitchListItem draws the worn sheet's Remove
  * automatically row, so the two sheets match.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PatchRemovalRow(
     status: PatchStatus,
@@ -477,18 +480,41 @@ private fun PatchRemovalRow(
                 exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
             ) {
                 Column(modifier = Modifier.padding(start = start, end = end, bottom = padding.calculateBottomPadding())) {
+                    // The date, then the time with Now at its end, each with Put on's icon.
+                    HrtPickerField(
+                        value = dateText(removedAtZoned.toLocalDate()),
+                        description = stringResource(R.string.select_date),
+                        onOpen = { pickingDate = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        leadingIcon = { Icon(painter = painterResource(R.drawable.ic_calendar_month), contentDescription = null) },
+                    )
+                    Spacer(modifier = Modifier.height(FieldGap))
+                    // Now a circle as tall as the field, which grows with the font.
                     Row(
+                        modifier = Modifier.height(IntrinsicSize.Min),
                         horizontalArrangement = Arrangement.spacedBy(FieldGap),
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RemovalFields(
-                            dateValue = dateText(removedAtZoned.toLocalDate()),
-                            timeValue = removedAtZoned.toLocalTime().format(timeFormatter),
-                            onPickDate = { pickingDate = true },
-                            onPickTime = { pickingTime = true },
+                        HrtPickerField(
+                            value = removedAtZoned.toLocalTime().format(timeFormatter),
+                            description = stringResource(R.string.select_time),
+                            onOpen = { pickingTime = true },
                             modifier = Modifier.weight(1f),
+                            leadingIcon = { Icon(painter = painterResource(R.drawable.ic_schedule), contentDescription = null) },
                         )
-                        HrtFilledTonalButton(text = stringResource(R.string.patch_now), onClick = onNow, compact = true)
+                        val nowText = stringResource(R.string.patch_now)
+                        // As the bottom row's icon buttons: a long press shows the label and takes no click.
+                        HrtTooltipBox(
+                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                            tooltip = { PlainTooltip { Text(nowText) } },
+                            state = rememberTooltipState(),
+                        ) {
+                            FilledTonalIconButton(
+                                onClick = onNow,
+                                modifier = Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true),
+                            ) {
+                                Icon(painter = painterResource(R.drawable.ic_refresh), contentDescription = nowText)
+                            }
+                        }
                     }
                     // As under Put on: the fields are in the phone's zone, which the record's may not be.
                     val locale = rememberAppLocale()
@@ -509,70 +535,7 @@ private fun PatchRemovalRow(
     }
 }
 
-/**
- * The removal's date and time, as wide as each other, with Put on's calendar and clock icons when
- * each value still shows in full beside its icon; else without them. Measured as M3's TextField
- * lays out a leading icon: in its touch box, the value after the start padding less the icon's
- * own inset there.
- */
-@Composable
-private fun RemovalFields(
-    dateValue: String,
-    timeValue: String,
-    onPickDate: () -> Unit,
-    onPickTime: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val density = LocalDensity.current
-    val layoutDirection = LocalLayoutDirection.current
-    val textMeasurer = rememberTextMeasurer()
-    // As HrtTextField styles its value.
-    val textStyle = MaterialTheme.typography.bodyLarge
-    val iconBox = LocalMinimumInteractiveComponentSize.current.takeOrElse { 0.dp }
-    val fieldPadding = TextFieldDefaults.contentPaddingWithoutLabel()
-    BoxWithConstraints(modifier = modifier) {
-        val fieldWidth = (maxWidth - FieldGap) / 2
-        val showsIcons = remember(textMeasurer, textStyle, density, layoutDirection, iconBox, fieldWidth, dateValue, timeValue) {
-            val iconInset = ((iconBox - FieldIconSize) / 2).coerceAtLeast(0.dp)
-            val chrome = iconBox +
-                (fieldPadding.calculateStartPadding(layoutDirection) - iconInset).coerceAtLeast(0.dp) +
-                fieldPadding.calculateEndPadding(layoutDirection)
-            listOf(dateValue, timeValue).all { value ->
-                val text = with(density) { textMeasurer.measure(value, textStyle, maxLines = 1, softWrap = false).size.width.toDp() }
-                chrome + text <= fieldWidth
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(FieldGap)) {
-            HrtPickerField(
-                value = dateValue,
-                description = stringResource(R.string.select_date),
-                onOpen = onPickDate,
-                modifier = Modifier.weight(1f),
-                leadingIcon = if (showsIcons) {
-                    { Icon(painter = painterResource(R.drawable.ic_calendar_month), contentDescription = null) }
-                } else {
-                    null
-                },
-            )
-            HrtPickerField(
-                value = timeValue,
-                description = stringResource(R.string.select_time),
-                onOpen = onPickTime,
-                modifier = Modifier.weight(1f),
-                leadingIcon = if (showsIcons) {
-                    { Icon(painter = painterResource(R.drawable.ic_schedule), contentDescription = null) }
-                } else {
-                    null
-                },
-            )
-        }
-    }
-}
-
 private val FieldGap = 8.dp
-
-/** M3's icon in a text field. */
-private val FieldIconSize = 24.dp
 
 /**
  * The worn share of the wear time; full with a check once it came off by it. A whole track, no
