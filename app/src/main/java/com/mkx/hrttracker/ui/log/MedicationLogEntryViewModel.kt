@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -112,14 +113,20 @@ class MedicationLogEntryViewModel @Inject constructor(
     // The patch sheet's record, live: its status follows every write, the sheet's own included.
     private val patchUuid = MutableStateFlow<UUID?>(null)
 
+    // The record the sheet opened with (Home's card, Plan), until the live records land: a patch
+    // sheet opened on a cold start shows its ring and status at once. Not a legacy patch's, whose
+    // end is its "Remove patch" record, which the snapshot does not carry.
+    private val patchSnapshot = MutableStateFlow<MedicationLogEntry?>(null)
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    val patch: StateFlow<PatchSheetFacts?> = patchUuid
-        .flatMapLatest { uuid ->
+    val patch: StateFlow<PatchSheetFacts?> = combine(patchUuid, patchSnapshot) { uuid, snapshot -> uuid to snapshot }
+        .flatMapLatest { (uuid, snapshot) ->
             if (uuid == null) {
                 flowOf(null)
             } else {
                 medicationLogRepository.observeEntries().map { entries ->
                     entries?.let { records -> patchSheetFacts(records, uuid) }
+                        ?: snapshot?.takeIf { it.uuid == uuid }?.let { PatchSheetFacts(PatchFacts(it)) }
                 }
             }
         }
@@ -267,6 +274,8 @@ class MedicationLogEntryViewModel @Inject constructor(
         pendingDelete = null
         val normalizedEntryUuids = normalizedEntryIds.map(UUID::fromString)
         val matchingEditSnapshot = editSnapshot?.matchingEntries(normalizedEntryUuids)
+        patchSnapshot.value = matchingEditSnapshot?.entries?.singleOrNull()
+            ?.takeIf { it.applicationType == MedicationApplicationType.PATCH_ON && !it.patchLegacy }
         val initialEditingState = matchingEditSnapshot?.toEditingUiState()
         val initialState = initialEditingState
             ?.copy(isLoading = normalizedEntryIds.isNotEmpty())

@@ -2806,6 +2806,40 @@ class MedicationLogEntryViewModelTest {
         return viewModel
     }
 
+    @Test
+    fun patchSheet_opensOnItsSnapshotUntilTheRecordsLand() = runTest(dispatcher) {
+        // A cold start: the live records not loaded yet.
+        every { medicationLogRepository.observeEntries() } returns flowOf(null)
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
+        )
+        val worn = patchEntry.copy(patchWearHours = 84.0)
+        coEvery { medicationLogRepository.getEntries(listOf(worn.uuid)) } returns listOf(worn)
+        viewModel.observePatch(worn.uuid)
+        viewModel.initialize(listOf(worn.uuid.toString()), MedicationLogEntryEditSnapshot(entries = listOf(worn)))
+        advanceUntilIdle()
+        assertEquals(PatchFacts(worn), viewModel.patch.value?.facts)
+
+        // A legacy patch's end is its "Remove patch" record: no snapshot for it.
+        val legacy = patchEntry.copy(patchLegacy = true)
+        coEvery { medicationLogRepository.getEntries(listOf(legacy.uuid)) } returns listOf(legacy)
+        val legacySheet = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
+        )
+        legacySheet.observePatch(legacy.uuid)
+        legacySheet.initialize(listOf(legacy.uuid.toString()), MedicationLogEntryEditSnapshot(entries = listOf(legacy)))
+        advanceUntilIdle()
+        assertNull(legacySheet.patch.value)
+    }
+
     private suspend fun MockKMatcherScope.anyPatchSave(patchRemovedAt: Instant?) = medicationLogRepository.saveEntry(
         uuid = patchId,
         medicineUuid = any(),
