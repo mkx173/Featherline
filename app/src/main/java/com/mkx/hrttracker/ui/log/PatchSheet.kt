@@ -38,6 +38,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.LocalTextStyle
@@ -96,6 +97,8 @@ import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.components.HrtTooltipBox
+import com.mkx.hrttracker.ui.components.LocalContainerTone
+import com.mkx.hrttracker.ui.components.toneAbove
 import com.mkx.hrttracker.ui.components.HrtPickerField
 import com.mkx.hrttracker.ui.components.TimePickerModal
 import com.mkx.hrttracker.ui.medication.MedicationEditorSectionLabel
@@ -508,9 +511,14 @@ private fun PatchRemovalRow(
                             tooltip = { PlainTooltip { Text(nowText) } },
                             state = rememberTooltipState(),
                         ) {
+                            // The time field's own plate and icon colour, so it reads as part of the field.
                             FilledTonalIconButton(
                                 onClick = onNow,
                                 modifier = Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.toneAbove(LocalContainerTone.current),
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
                             ) {
                                 Icon(painter = painterResource(R.drawable.ic_refresh), contentDescription = nowText)
                             }
