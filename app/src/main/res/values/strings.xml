@@ -381,6 +381,7 @@
     <string name="patch_card_removes_at">Automatically removed %1$s</string>
     <string name="patch_card_removed_ago">Automatically removed · %1$s ago</string>
     <string name="patch_card_on_for">Wearing · %1$s</string>
+    <string name="patch_card_until">Wearing · until %1$s</string>
     <string name="patch_removed_manually_at">Manually removed %1$s</string>
     <string name="patch_still_wearing">Still wearing it</string>
     <string name="patch_remove_now">Remove now</string>

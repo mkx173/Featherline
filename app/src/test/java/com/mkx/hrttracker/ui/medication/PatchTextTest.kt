@@ -65,7 +65,7 @@ class PatchTextTest {
     fun `the Home line names the removal ahead, the time since it went on, or the time since it came off`() {
         val applied = at(sunday, 8)
         val wed = at(sunday.plusDays(3), 8)
-        assertEquals(PatchCardLine(R.string.patch_status_until, wed), patchCardLine(PatchStatus.Wearing(wed), applied))
+        assertEquals(PatchCardLine(R.string.patch_card_until, wed), patchCardLine(PatchStatus.Wearing(wed), applied))
         // No wear time: "On for 4d", counted from when it went on, not "Until removed".
         assertEquals(
             PatchCardLine(R.string.patch_card_on_for, applied, elapsed = true),
