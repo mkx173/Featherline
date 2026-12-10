@@ -1,5 +1,9 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.foundation.interaction.Interaction
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -11,9 +15,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import com.mkx.hrttracker.ui.medication.MedicationLogAppliedAtFields
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,6 +102,56 @@ class HrtPickerFieldTest {
     fun aTapOnTheDateOfApplicationStillOpensItsPicker() {
         appliedAtFields()
         composeRule.onNodeWithContentDescription("Select date", substring = true).performClick()
+        composeRule.onNode(isDialog()).assertExists()
+    }
+
+    /** A press held past the tap timeout rounds a segment; a quick tap, or a scroll's start, does not. */
+    @Test
+    fun onlyAHeldPressReachesThePressSource() {
+        val source = MutableInteractionSource()
+        val seen = mutableListOf<Interaction>()
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                LaunchedEffect(source) { source.interactions.collect { seen += it } }
+                HrtPickerField(value = "Dec 9", description = "Select date", onOpen = {}, pressInteractions = source)
+            }
+        }
+        val field = composeRule.onNodeWithContentDescription("Select date")
+
+        field.performClick()
+        composeRule.waitForIdle()
+        assertEquals(emptyList<Interaction>(), seen)
+
+        field.performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeBy(300)
+        assertTrue(seen.single() is PressInteraction.Press)
+        field.performTouchInput { up() }
+        composeRule.waitForIdle()
+        assertTrue(seen.last() is PressInteraction.Release)
+    }
+
+    @Test
+    fun theRemovalGroupsNowSegmentTakesItsTapAndTheFieldsStillOpenTheirPickers() {
+        var nows = 0
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                HrtDateTimeGroup(
+                    date = LocalDate.of(2026, 12, 9),
+                    time = LocalTime.of(8, 0),
+                    dateText = "Dec 9",
+                    timeText = "08:00",
+                    onDateChange = {},
+                    onTimeChange = {},
+                    onNow = { nows++ },
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Now").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, nows)
+        composeRule.onNodeWithContentDescription("Select time", substring = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "08:00"))
+            .performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNode(isDialog()).assertExists()
     }
 }

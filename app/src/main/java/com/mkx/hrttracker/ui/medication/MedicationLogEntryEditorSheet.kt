@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -43,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.R
-import com.mkx.hrttracker.ui.components.HrtPickerField
+import com.mkx.hrttracker.ui.components.HrtDateTimeGroup
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
@@ -58,18 +57,15 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.scheduleOffsetMinutes
-import com.mkx.hrttracker.ui.components.DatePickerModal
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.MedicationCardMissingGroupColorTreatment
 import com.mkx.hrttracker.ui.components.MedicationCardWithStockSubcard
-import com.mkx.hrttracker.ui.components.TimePickerModal
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.ui.theme.rememberMedicationGroupColorScheme
 import com.mkx.hrttracker.util.dateLabelFormatter
 import com.mkx.hrttracker.util.formatEditorZoneLabel
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
-import com.mkx.hrttracker.util.rememberUses24HourTimeFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -437,58 +433,14 @@ internal fun MedicationLogAppliedAtFields(
     sectionLabel: String = stringResource(R.string.field_time_of_application),
 ) {
     MedicationEditorSectionLabel(sectionLabel)
-    val uses24HourFormat = rememberUses24HourTimeFormat()
-    val focusManager = LocalFocusManager.current
-    var showDatePickerModal by remember { mutableStateOf(false) }
-    var showTimePickerModal by remember { mutableStateOf(false) }
-
-    if (showDatePickerModal) {
-        DatePickerModal(
-            onDateSelected = onAppliedDateChange,
-            onDismiss = {
-                showDatePickerModal = false
-                focusManager.clearFocus()
-            },
-            initialSelectedDate = appliedDate,
-        )
-    }
-
-    HrtPickerField(
-        value = appliedDateText,
-        description = stringResource(R.string.select_date),
-        onOpen = { showDatePickerModal = true },
-        modifier = Modifier.fillMaxWidth(),
-        leadingIcon = {
-            Icon(painter = painterResource(R.drawable.ic_calendar_month), contentDescription = null)
-        },
-    )
-
-    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
-
-    if (showTimePickerModal) {
-        TimePickerModal(
-            onTimeSelected = { selectedTime ->
-                onAppliedTimeChange(selectedTime)
-                true
-            },
-            onDismiss = {
-                showTimePickerModal = false
-                focusManager.clearFocus()
-            },
-            initialTime = appliedTime,
-            is24Hour = uses24HourFormat,
-        )
-    }
-
-    HrtPickerField(
-        value = appliedTimeText,
-        description = stringResource(R.string.select_time),
-        onOpen = { showTimePickerModal = true },
-        modifier = Modifier.fillMaxWidth(),
-        leadingIcon = {
-            Icon(painter = painterResource(R.drawable.ic_schedule), contentDescription = null)
-        },
-        errorText = errorText,
+    HrtDateTimeGroup(
+        date = appliedDate,
+        time = appliedTime,
+        dateText = appliedDateText,
+        timeText = appliedTimeText,
+        onDateChange = onAppliedDateChange,
+        onTimeChange = onAppliedTimeChange,
+        timeErrorText = errorText,
     )
 
     val deviceZone = remember { ZoneId.systemDefault() }

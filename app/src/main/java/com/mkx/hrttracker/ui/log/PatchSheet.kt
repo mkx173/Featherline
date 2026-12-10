@@ -13,14 +13,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -37,9 +34,7 @@ import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.LocalTextStyle
@@ -66,7 +61,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -95,15 +89,11 @@ import com.mkx.hrttracker.model.medication.patchSectionLabel
 import com.mkx.hrttracker.model.medication.patchSheetRow
 import com.mkx.hrttracker.model.medication.patchShowsWearTime
 import com.mkx.hrttracker.model.medication.patchSlotWidth
-import com.mkx.hrttracker.ui.components.DatePickerModal
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.components.HrtTooltipBox
-import com.mkx.hrttracker.ui.components.LocalContainerTone
-import com.mkx.hrttracker.ui.components.toneAbove
-import com.mkx.hrttracker.ui.components.HrtPickerField
-import com.mkx.hrttracker.ui.components.TimePickerModal
+import com.mkx.hrttracker.ui.components.HrtDateTimeGroup
 import com.mkx.hrttracker.ui.medication.MedicationEditorSectionLabel
 import com.mkx.hrttracker.ui.medication.MedicationLogAppliedAtFields
 import com.mkx.hrttracker.ui.medication.MedicationLogEntryLinkedMedicationSummary
@@ -116,7 +106,6 @@ import com.mkx.hrttracker.util.dateLabelFormatter
 import com.mkx.hrttracker.util.formatEditorZoneLabel
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
-import com.mkx.hrttracker.util.rememberUses24HourTimeFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -420,47 +409,17 @@ private fun PatchRemovalRow(
     val actionText = stringResource(if (open) R.string.patch_status_collapse else R.string.patch_status_expand)
 
     val removedAtZoned = removedAt.atZone(zone)
-    // As the application fields do: a closed picker leaves no field focused.
-    val focusManager = LocalFocusManager.current
-    var pickingDate by remember { mutableStateOf(false) }
-    var pickingTime by remember { mutableStateOf(false) }
-    if (pickingDate) {
-        DatePickerModal(
-            // The time of day stays.
-            onDateSelected = { date -> onRemovedAtChange(date.atTime(removedAtZoned.toLocalTime()).atZone(zone).toInstant()) },
-            onDismiss = {
-                pickingDate = false
-                focusManager.clearFocus()
-            },
-            initialSelectedDate = removedAtZoned.toLocalDate(),
-            minimumDate = appliedDate,
-            maximumDate = LocalDate.now(zone),
-        )
-    }
-    if (pickingTime) {
-        TimePickerModal(
-            // The date stays.
-            onTimeSelected = { time ->
-                onRemovedAtChange(removedAtZoned.toLocalDate().atTime(time).atZone(zone).toInstant())
-                true
-            },
-            onDismiss = {
-                pickingTime = false
-                focusManager.clearFocus()
-            },
-            initialTime = removedAtZoned.toLocalTime(),
-            is24Hour = rememberUses24HourTimeFormat(),
-        )
-    }
+    // The header takes the tap, but its ripple covers the whole card, opened fields included, and
+    // its press rounds the card's corners, as a clickable row's does.
+    val headerSource = remember { MutableInteractionSource() }
 
     EditorSegmentedListItem(
         index = 0,
         count = count,
         modifier = Modifier.fillMaxWidth(),
+        pressInteractions = headerSource,
         contentPadding = PaddingValues(0.dp),
     ) {
-        // The header takes the tap, but its ripple covers the whole card, opened fields included.
-        val headerSource = remember { MutableInteractionSource() }
         Column(modifier = Modifier.indication(headerSource, ripple())) {
             Row(
                 modifier = Modifier
@@ -506,47 +465,20 @@ private fun PatchRemovalRow(
             ) {
                 // 6dp more than the row's own 10dp bottom inset: 16dp, as the fields sit from its start.
                 Column(modifier = Modifier.padding(start = start, end = end, bottom = padding.calculateBottomPadding() + 6.dp)) {
-                    // The date, then the time with Now at its end, each with Put on's icon.
-                    HrtPickerField(
-                        value = dateText(removedAtZoned.toLocalDate()),
-                        description = stringResource(R.string.select_date),
-                        onOpen = { pickingDate = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        leadingIcon = { Icon(painter = painterResource(R.drawable.ic_calendar_month), contentDescription = null) },
+                    // As Put on's, with Now after the time.
+                    HrtDateTimeGroup(
+                        date = removedAtZoned.toLocalDate(),
+                        time = removedAtZoned.toLocalTime(),
+                        dateText = dateText(removedAtZoned.toLocalDate()),
+                        timeText = removedAtZoned.toLocalTime().format(timeFormatter),
+                        // The time of day stays.
+                        onDateChange = { date -> onRemovedAtChange(date.atTime(removedAtZoned.toLocalTime()).atZone(zone).toInstant()) },
+                        // The date stays.
+                        onTimeChange = { time -> onRemovedAtChange(removedAtZoned.toLocalDate().atTime(time).atZone(zone).toInstant()) },
+                        minimumDate = appliedDate,
+                        maximumDate = LocalDate.now(zone),
+                        onNow = onNow,
                     )
-                    Spacer(modifier = Modifier.height(FieldGap))
-                    // Now a circle as tall as the field, which grows with the font.
-                    Row(
-                        modifier = Modifier.height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(FieldGap),
-                    ) {
-                        HrtPickerField(
-                            value = removedAtZoned.toLocalTime().format(timeFormatter),
-                            description = stringResource(R.string.select_time),
-                            onOpen = { pickingTime = true },
-                            modifier = Modifier.weight(1f),
-                            leadingIcon = { Icon(painter = painterResource(R.drawable.ic_schedule), contentDescription = null) },
-                        )
-                        val nowText = stringResource(R.string.patch_now)
-                        // As the bottom row's icon buttons: a long press shows the label and takes no click.
-                        HrtTooltipBox(
-                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                            tooltip = { PlainTooltip { Text(nowText) } },
-                            state = rememberTooltipState(),
-                        ) {
-                            // The time field's own plate and icon colour, so it reads as part of the field.
-                            FilledTonalIconButton(
-                                onClick = onNow,
-                                modifier = Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true),
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.toneAbove(LocalContainerTone.current),
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                ),
-                            ) {
-                                Icon(painter = painterResource(R.drawable.ic_refresh), contentDescription = nowText)
-                            }
-                        }
-                    }
                     // As under Put on: the fields are in the phone's zone, which the record's may not be.
                     val locale = rememberAppLocale()
                     val zoneNote = remember(removedAt, zone, recordZone, locale) {
@@ -565,8 +497,6 @@ private fun PatchRemovalRow(
         }
     }
 }
-
-private val FieldGap = 8.dp
 
 /**
  * The worn share of the wear time; full with a check once it came off by it. M3 Expressive's

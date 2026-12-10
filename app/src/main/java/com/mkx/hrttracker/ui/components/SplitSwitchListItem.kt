@@ -71,13 +71,14 @@ fun SplitSwitchListItem(
     val switchInteractions = remember { MutableInteractionSource() }
     // The text side's tap, on or off, is the card's: its ripple is drawn by an indication on the
     // whole card that stays when an off tap turns the row on and the toggle around it goes, so the
-    // ripple plays out.
+    // ripple plays out. Its press rounds the card's corners, as a clickable row's does.
     val rowInteractions = remember { MutableInteractionSource() }
     // A static container: on, each side is its own target; off, the row inside it is the switch.
     EditorSegmentedListItem(
         index = index,
         count = count,
         modifier = modifier,
+        pressInteractions = rowInteractions,
         contentPadding = PaddingValues(0.dp),
     ) {
         // ponytail: in RTL the text side starts after the switch, so an on tap's ripple starts
