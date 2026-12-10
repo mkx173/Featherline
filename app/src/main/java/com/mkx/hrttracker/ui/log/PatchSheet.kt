@@ -478,8 +478,8 @@ private fun PatchRemovalRow(
                 enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                 exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
             ) {
-                // 4dp more at the bottom than the row's own inset, so the fields sit square in the row.
-                Column(modifier = Modifier.padding(start = start, end = end, bottom = padding.calculateBottomPadding() + 4.dp)) {
+                // 6dp more than the row's own 10dp bottom inset: 16dp, as the fields sit from its start.
+                Column(modifier = Modifier.padding(start = start, end = end, bottom = padding.calculateBottomPadding() + 6.dp)) {
                     // The date, then the time with Now at its end, each with Put on's icon.
                     HrtPickerField(
                         value = dateText(removedAtZoned.toLocalDate()),
