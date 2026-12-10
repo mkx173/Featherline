@@ -95,6 +95,41 @@ class PatchStatusTest {
     }
 
     @Test
+    fun `a drafted application time pairs with the first removal after it`() {
+        // Put on at 10:00, "Remove patch" at 11:00 and 12:00; moved to 11:30, it ends at 12:00.
+        val eleven = removal(h(3))
+        val noon = removal(h(4))
+        val removals = listOf(noon, eleven)
+        val saved = patch(at = h(2), legacy = true)
+        assertEquals(eleven, legacyRemovalOf(saved, removals))
+        val drafted = saved.copy(appliedAt = h(3).plus(Duration.ofMinutes(30)))
+        assertEquals(noon, legacyRemovalOf(drafted, removals))
+        assertNull(legacyRemovalOf(saved.copy(appliedAt = h(5)), removals))
+        // A new patch pairs with none.
+        assertNull(legacyRemovalOf(saved.copy(patchLegacy = false), removals))
+    }
+
+    @Test
+    fun `the removals still ending a legacy patch are the ones that must stay`() {
+        val e2 = MedicationCategory.ESTRADIOL
+        val aa = MedicationCategory.ANTIANDROGEN
+        val removals = linkedMapOf(
+            "kept-12" to (e2 to h(12)),
+            "paired-12" to (e2 to h(12)),
+            "paired-20" to (e2 to h(20)),
+            "paired-30" to (e2 to h(30)),
+            "aa-25" to (aa to h(25)),
+        )
+        // Ends at 12 (a tie: the one listed first), at 20, and none.
+        val needed = removalsEndingLegacyPatches(listOf(e2 to h(10), e2 to h(15), e2 to h(40)), removals)
+        assertEquals(setOf("kept-12", "paired-20"), needed)
+        // At its own instant a removal is the previous patch's: the next one ends it.
+        assertEquals(setOf("paired-30"), removalsEndingLegacyPatches(listOf(e2 to h(20)), removals))
+        assertEquals(setOf("aa-25"), removalsEndingLegacyPatches(listOf(aa to h(0)), removals))
+        assertEquals(emptySet<String>(), removalsEndingLegacyPatches(emptyList(), removals))
+    }
+
+    @Test
     fun `the card lists the patches on and the ones removed automatically in the last 24 hours, oldest first`() {
         val now = h(100)
         val wearingNewer = PatchFacts(patch(at = h(90)))

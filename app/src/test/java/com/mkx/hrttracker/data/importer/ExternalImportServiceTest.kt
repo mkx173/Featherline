@@ -818,6 +818,67 @@ class ExternalImportServiceTest {
     }
 
     @Test
+    fun reImportKeepsAnImportedRemovalRecordThatStillEndsAHandLoggedLegacyPatch() = runTest {
+        val json = transmtfJson(
+            events = """
+                { "id": "patch-on", "timeH": 10, "route": "patchApply", "ester": "E2", "doseMG": 0,
+                  "extras": { "releaseRateUGPerDay": 100 } },
+                { "id": "patch-remove", "timeH": 12, "route": "patchRemove", "ester": "E2", "doseMG": 0 }
+            """.trimIndent(),
+            labs = "",
+        )
+        service.commit(service.buildPreview(json, now = NOW), now = NOW)
+        // As an import made before patch v2 left it, beside a legacy patch logged by hand at 11:00
+        // whose first later "Remove patch" is the imported one at 12:00.
+        val dao = database.medicationLogDao()
+        val patch = dao.getImportedEntry("transmtf", "patch-on")!!
+        dao.insertEntry(patch.copy(patchRemovedAtEpochMillis = null, patchLegacy = true))
+        val handLogged = patch.copy(
+            uuid = "00000000-0000-0000-0000-000000000311",
+            appliedAtEpochMillis = 11 * 3_600_000L,
+            importSourceApp = null,
+            importExternalId = null,
+            patchRemovedAtEpochMillis = null,
+            patchLegacy = true,
+        )
+        val imported = MedicationLogEntryEntity(
+            uuid = "00000000-0000-0000-0000-000000000312",
+            category = MedicationCategory.ESTRADIOL.name,
+            medicineUuid = null,
+            applicationType = MedicationApplicationType.PATCH_OFF.name,
+            doseInstructionKind = DoseInstructionKind.NOOP.name,
+            tabletFractionNumerator = null,
+            tabletFractionDenominator = null,
+            doseVolumeMl = null,
+            doseWeightGrams = null,
+            equivalentE2Mg = null,
+            sourceGroupUuid = null,
+            appliedAtEpochMillis = 12 * 3_600_000L,
+            appliedAtTimeZoneId = ZoneId.systemDefault().id,
+            importSourceApp = "transmtf",
+            importExternalId = "patch-remove",
+        )
+        dao.insertEntries(listOf(handLogged, imported))
+
+        val preview = service.buildPreview(json, now = NOW)
+        assertEquals(1, preview.medicationRowsToUpdate)
+        assertEquals(0, preview.medicationRowsToRemove)
+
+        val result = service.commit(preview, now = NOW)
+
+        assertEquals(1, result.medicationRowsUpdated)
+        assertEquals(preview.medicationRowsToRemove, result.medicationRowsRemoved)
+        assertEquals(false, dao.getImportedEntry("transmtf", "patch-on")!!.patchLegacy)
+        // The hand-logged patch still ends at 12:00.
+        val firstRemovalAfterIt = dao.getEntries()
+            .filter { it.applicationType == MedicationApplicationType.PATCH_OFF.name }
+            .filter { it.appliedAtEpochMillis > handLogged.appliedAtEpochMillis }
+            .minBy { it.appliedAtEpochMillis }
+        assertEquals(imported, firstRemovalAfterIt)
+        assertEquals(handLogged, dao.getEntry(handLogged.uuid))
+    }
+
+    @Test
     fun sameExternalIdsFromDifferentSourceAppsStaySeparateAndUpdateBySource() = runTest {
         service.commit(
             service.buildPreview(

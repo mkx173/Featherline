@@ -122,19 +122,50 @@ fun patchWearEndsAt(appliedAt: Instant, wearHours: Double): Instant =
 
 /** Every PATCH_ON in [records] with the first PATCH_OFF of its category after it, when legacy. */
 fun patchFacts(records: List<MedicationLogEntry>): List<PatchFacts> {
-    val removals = records
-        .filter { record -> record.applicationType == MedicationApplicationType.PATCH_OFF }
-        .sortedBy(MedicationLogEntry::appliedAt)
+    val removals = records.filter { record -> record.applicationType == MedicationApplicationType.PATCH_OFF }
     return records
         .filter { record -> record.applicationType == MedicationApplicationType.PATCH_ON }
-        .map { patch ->
-            PatchFacts(
-                record = patch,
-                laterRemoval = removals.takeIf { patch.patchLegacy }?.firstOrNull { removal ->
-                    removal.category == patch.category && removal.appliedAt.isAfter(patch.appliedAt)
-                },
-            )
-        }
+        .map { patch -> PatchFacts(record = patch, laterRemoval = legacyRemovalOf(patch, removals)) }
+}
+
+/**
+ * The one pairing rule: a legacy patch of [category] put on at [appliedAt] ends at the first of
+ * [removals] of its category after it (of two at the same instant, the first listed).
+ */
+fun <R, C> firstRemovalAfter(
+    category: C,
+    appliedAt: Instant,
+    removals: Iterable<R>,
+    categoryOf: (R) -> C,
+    removedAt: (R) -> Instant,
+): R? = removals.asSequence()
+    .filter { removal -> categoryOf(removal) == category && removedAt(removal).isAfter(appliedAt) }
+    .minByOrNull(removedAt)
+
+/** The "Remove patch" record of [removals] that ends [patch] ([firstRemovalAfter]); null unless it is legacy. */
+fun legacyRemovalOf(patch: MedicationLogEntry, removals: Iterable<MedicationLogEntry>): MedicationLogEntry? =
+    if (!patch.patchLegacy) {
+        null
+    } else {
+        firstRemovalAfter(
+            patch.category,
+            patch.appliedAt,
+            removals.asSequence().filter { removal -> removal.applicationType == MedicationApplicationType.PATCH_OFF }.asIterable(),
+            MedicationLogEntry::category,
+            MedicationLogEntry::appliedAt,
+        )
+    }
+
+/**
+ * The keys of [removals] that end one of [legacyPatches] ([firstRemovalAfter]). Deleting any other
+ * removal moves none of those patches' ends; list the removals to keep first, so a tie keeps one of
+ * them. Each patch and removal is its category and its time.
+ */
+fun <K, C> removalsEndingLegacyPatches(
+    legacyPatches: Iterable<Pair<C, Instant>>,
+    removals: Map<K, Pair<C, Instant>>,
+): Set<K> = legacyPatches.mapNotNullTo(mutableSetOf()) { (category, appliedAt) ->
+    firstRemovalAfter(category, appliedAt, removals.entries, { it.value.first }, { it.value.second })?.key
 }
 
 /**

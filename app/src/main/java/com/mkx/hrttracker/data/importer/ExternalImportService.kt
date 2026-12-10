@@ -5,6 +5,7 @@ import com.mkx.hrttracker.data.local.BloodTestPanelEntity
 import com.mkx.hrttracker.data.local.BloodTestResultEntity
 import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.local.HrtTrackerDatabase
+import com.mkx.hrttracker.data.local.MedicationLogDao
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.data.local.MedicineEntity
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
@@ -16,6 +17,7 @@ import com.mkx.hrttracker.model.medication.MedicationGelApplicationArea
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit
 import com.mkx.hrttracker.model.medication.MedicineStock
+import com.mkx.hrttracker.model.medication.removalsEndingLegacyPatches
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import java.time.Instant
 import java.util.UUID
@@ -72,6 +74,10 @@ class ExternalImportService @Inject constructor(
                 .mapValues { (_, medicine) -> medicine.uuid },
             sourceApp = sourceApp,
             pairedPatchRemovalExternalIds = parseResult.pairedPatchRemovalExternalIds,
+            patchRecords = medicationDao.patchRecordsFor(
+                parseResult.pairedPatchRemovalExternalIds,
+                existingEntriesByExternalId,
+            ),
         )
 
         // Run the same reconciliation commit uses, as a read-only dry run that
@@ -201,6 +207,10 @@ class ExternalImportService @Inject constructor(
                 .mapValues { (_, medicine) -> medicine.uuid },
             sourceApp = sourceApp,
             pairedPatchRemovalExternalIds = parseResult.pairedPatchRemovalExternalIds,
+            patchRecords = medicationDao.patchRecordsFor(
+                parseResult.pairedPatchRemovalExternalIds,
+                existingEntriesByExternalId,
+            ),
         )
         if (medicationPlan.entryUuidsToDelete.isNotEmpty()) {
             medicationDao.deleteEntries(medicationPlan.entryUuidsToDelete)
@@ -243,7 +253,9 @@ class ExternalImportService @Inject constructor(
      * never unchanged, identically in both passes.
      *
      * A removal row now paired with a patch, as its removal time, deletes the "Remove patch"
-     * record it was imported as before: only that source's imported rows, never the user's.
+     * record it was imported as before: only that source's imported rows, never the user's. Not
+     * while it still ends a legacy patch the import leaves in place (the first of its category
+     * after it): that one would stay on. [patchRecords] are every patch and "Remove patch" stored.
      */
     private fun planMedicationImport(
         doses: List<ExternalImportCandidate.MedicationDose>,
@@ -251,6 +263,7 @@ class ExternalImportService @Inject constructor(
         medicineUuidByIdentityKey: Map<String, String>,
         sourceApp: String,
         pairedPatchRemovalExternalIds: Set<String>,
+        patchRecords: List<MedicationLogEntryEntity>,
     ): MedicationImportPlan {
         var created = 0
         var updated = 0
@@ -272,11 +285,21 @@ class ExternalImportService @Inject constructor(
             }
             candidate
         }
-        val entryUuidsToDelete = pairedPatchRemovalExternalIds.mapNotNull { externalId ->
-            existingEntriesByExternalId[externalId]
-                ?.takeIf { it.applicationType == MedicationApplicationType.PATCH_OFF.name }
-                ?.uuid
-        }
+        val pairedRemovalUuids = pairedRemovalsOf(pairedPatchRemovalExternalIds, existingEntriesByExternalId)
+            .mapTo(linkedSetOf(), MedicationLogEntryEntity::uuid)
+        // As stored after the import: the rows written replace theirs.
+        val afterImport = (patchRecords + entriesToInsert).associateBy(MedicationLogEntryEntity::uuid).values
+        val stillEnding = removalsEndingLegacyPatches(
+            legacyPatches = afterImport
+                .filter { it.applicationType == MedicationApplicationType.PATCH_ON.name && it.patchLegacy }
+                .map(MedicationLogEntryEntity::categoryAndTime),
+            removals = afterImport
+                .filter { it.applicationType == MedicationApplicationType.PATCH_OFF.name }
+                // The ones kept first: of two at one instant, a legacy patch ends at a kept one.
+                .sortedBy { it.uuid in pairedRemovalUuids }
+                .associate { it.uuid to it.categoryAndTime() },
+        )
+        val entryUuidsToDelete = pairedRemovalUuids.filterNot { it in stillEnding }
         return MedicationImportPlan(
             created = created,
             updated = updated,
@@ -284,6 +307,24 @@ class ExternalImportService @Inject constructor(
             entriesToInsert = entriesToInsert,
             entryUuidsToDelete = entryUuidsToDelete,
         )
+    }
+
+    /** Every patch and "Remove patch" stored, when the import has a paired removal record to delete; else none. */
+    private suspend fun MedicationLogDao.patchRecordsFor(
+        pairedPatchRemovalExternalIds: Set<String>,
+        existingEntriesByExternalId: Map<String, MedicationLogEntryEntity>,
+    ): List<MedicationLogEntryEntity> {
+        if (pairedRemovalsOf(pairedPatchRemovalExternalIds, existingEntriesByExternalId).isEmpty()) return emptyList()
+        val patchTypes = setOf(MedicationApplicationType.PATCH_ON.name, MedicationApplicationType.PATCH_OFF.name)
+        return getEntries().filter { it.applicationType in patchTypes }
+    }
+
+    private fun pairedRemovalsOf(
+        pairedPatchRemovalExternalIds: Set<String>,
+        existingEntriesByExternalId: Map<String, MedicationLogEntryEntity>,
+    ): List<MedicationLogEntryEntity> = pairedPatchRemovalExternalIds.mapNotNull { externalId ->
+        existingEntriesByExternalId[externalId]
+            ?.takeIf { it.applicationType == MedicationApplicationType.PATCH_OFF.name }
     }
 
     private suspend fun reconcileLabResults(
@@ -709,3 +750,6 @@ private val ExternalTrackerSourceApp.label: String
         ExternalTrackerSourceApp.NOMTF -> "HRT Recorder"
         ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE -> "hrt.transmtf.com"
     }
+
+private fun MedicationLogEntryEntity.categoryAndTime(): Pair<String, Instant> =
+    category to Instant.ofEpochMilli(appliedAtEpochMillis)
