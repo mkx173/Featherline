@@ -24,8 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.InlineTextContent
-import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -50,14 +48,7 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.Placeholder
-import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -69,7 +60,8 @@ import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.PatchFacts
-import com.mkx.hrttracker.model.medication.PatchStatus
+import com.mkx.hrttracker.model.medication.PatchRecordStatus
+import com.mkx.hrttracker.model.medication.patchRecordStatus
 import com.mkx.hrttracker.model.medication.PlanDaySchedule
 import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
 import com.mkx.hrttracker.model.medication.dayBoundary
@@ -87,10 +79,7 @@ import com.mkx.hrttracker.ui.medication.medicationEntrySupportingText
 import com.mkx.hrttracker.ui.medication.medicationEntryTitle
 import com.mkx.hrttracker.ui.medication.medicationLogScheduleOffset
 import com.mkx.hrttracker.ui.medication.medicationRouteLabel
-import com.mkx.hrttracker.ui.medication.patchTimeText
 import com.mkx.hrttracker.ui.medication.patchWearDurationText
-import com.mkx.hrttracker.util.displayZoneOf
-import com.mkx.hrttracker.util.LocalDateFormatter
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.ui.theme.rememberMedicationGroupColorScheme
 import com.mkx.hrttracker.util.appliedAtAsLocalDateTime
@@ -156,24 +145,19 @@ internal fun LazyListScope.selectedDaySectionItems(
     timeFormatter: DateTimeFormatter,
     onScheduledClick: (PlanDayScheduleEntry) -> Unit,
     onUnplannedClick: (MedicationLogEntry) -> Unit,
-    // The patches worn on the day, on top; not counted in the day's done and total.
-    wearing: List<PatchFacts> = emptyList(),
+    // Every patch shown: a row of a patch's put-on record reads Wearing or Removed under its time.
+    patches: List<PatchFacts> = emptyList(),
     now: LocalDateTime = LocalDateTime.now(),
     // The instant of [now], to the second; else [now]'s, which picks the first pass of an hour
     // that repeats.
     clockNow: Instant? = null,
-    groupsByUuid: Map<UUID, MedicationGroup> = emptyMap(),
-    dateFormatter: LocalDateFormatter = { it.toString() },
-    onWearingClick: (PatchFacts) -> Unit = { },
 ) {
     val scheduledRows = rows.filterIsInstance<SelectedDayRowModel.Scheduled>()
     val scheduledCount = scheduledRows.size
     val completedScheduledCount = scheduledRows.count { it.entry.isFulfilled }
     val offPlanCount = rows.size - scheduledCount
-    // One row per patch: a worn patch's own record row folds into its Wearing row (counts keep it).
-    val folded = foldedPatchRows(wearing, rows)
-    val foldedRows = folded.values.toSet()
-    val shownRows = rows.filterNot(foldedRows::contains)
+    val patchesByUuid = patches.associateBy { patch -> patch.record.uuid }
+    val nowInstant = clockNow ?: now.atZone(ZoneId.systemDefault()).toInstant()
     val countLabel = selectedDayHeaderCountLabel(
         date = date,
         today = today,
@@ -198,36 +182,7 @@ internal fun LazyListScope.selectedDaySectionItems(
         )
     }
 
-    wearing.forEachIndexed { index, patch ->
-        item(
-            key = "selected-day-wearing-${patch.record.uuid}",
-            contentType = "selected-day-row"
-        ) {
-            Column(modifier = Modifier.testTag("plan_day_row")) {
-                Spacer(
-                    modifier = Modifier.height(
-                        dimensionResource(if (index == 0) R.dimen.padding_xsmall else R.dimen.list_segment_gap)
-                    )
-                )
-                PlanWearingRow(
-                    patch = patch,
-                    date = date,
-                    now = now,
-                    clockNow = clockNow,
-                    groupColorKey = patch.record.sourceGroupUuid?.let(groupsByUuid::get)?.colorKey,
-                    index = index,
-                    itemCount = wearing.size + shownRows.size,
-                    putOn = folded[patch.record.uuid],
-                    appLocale = appLocale,
-                    timeFormatter = timeFormatter,
-                    dateFormatter = dateFormatter,
-                    onClick = { onWearingClick(patch) },
-                )
-            }
-        }
-    }
-
-    if (shownRows.isEmpty() && wearing.isEmpty()) {
+    if (rows.isEmpty()) {
         item(
             key = "selected-day-empty",
             contentType = "selected-day-empty"
@@ -241,8 +196,7 @@ internal fun LazyListScope.selectedDaySectionItems(
             }
         }
     } else {
-        shownRows.forEachIndexed { rowIndex, row ->
-            val index = wearing.size + rowIndex
+        rows.forEachIndexed { index, row ->
             item(
                 key = selectedDayRowKey(row),
                 contentType = "selected-day-row"
@@ -266,8 +220,11 @@ internal fun LazyListScope.selectedDaySectionItems(
                                 today = today,
                                 row = row,
                                 index = index,
-                                itemCount = wearing.size + shownRows.size,
+                                itemCount = rows.size,
                                 timeFormatter = timeFormatter,
+                                patchStatus = row.entry.takeIf { it.isFulfilled }?.let { entry ->
+                                    patchRecordStatus(entry.fulfillingEntryUuids, patchesByUuid, nowInstant)
+                                },
                                 onClick = { onScheduledClick(row.entry) }
                             )
                         }
@@ -278,8 +235,9 @@ internal fun LazyListScope.selectedDaySectionItems(
                                 today = today,
                                 row = row,
                                 index = index,
-                                itemCount = wearing.size + shownRows.size,
+                                itemCount = rows.size,
                                 timeFormatter = timeFormatter,
+                                patchStatus = patchRecordStatus(listOf(row.entry.uuid), patchesByUuid, nowInstant),
                                 onClick = { onUnplannedClick(row.entry) }
                             )
                         }
@@ -290,172 +248,6 @@ internal fun LazyListScope.selectedDaySectionItems(
     }
 }
 
-/**
- * The worn patch each folded record row belongs to: an off-plan record of the patch, or a fulfilled plan slot
- * once every record fulfilling it is a worn patch (a slot still short of patches keeps its own row).
- */
-internal fun foldedPatchRows(
-    wearing: List<PatchFacts>,
-    rows: List<SelectedDayRowModel>,
-): Map<UUID, SelectedDayRowModel> {
-    val worn = wearing.mapTo(HashSet()) { it.record.uuid }
-    return buildMap {
-        rows.forEach { row ->
-            when (row) {
-                is SelectedDayRowModel.Scheduled -> {
-                    val ids = row.entry.fulfillingEntryUuids
-                    if (row.entry.isFulfilled && ids.isNotEmpty() && worn.containsAll(ids)) ids.forEach { put(it, row) }
-                }
-                is SelectedDayRowModel.Unplanned -> if (row.entry.uuid in worn) put(row.entry.uuid, row)
-            }
-        }
-    }
-}
-
-/**
- * A patch worn on the day: "Wearing · until Wed 08:00", or "Removed" and when, once it is off. On the day it
- * went on, [putOn] is its folded record row: the line reads "Put on 08:02", with the plan's done check.
- */
-@Composable
-private fun PlanWearingRow(
-    patch: PatchFacts,
-    date: LocalDate,
-    now: LocalDateTime,
-    clockNow: Instant?,
-    groupColorKey: MedicationGroupColorKey?,
-    index: Int,
-    itemCount: Int,
-    putOn: SelectedDayRowModel?,
-    appLocale: Locale,
-    timeFormatter: DateTimeFormatter,
-    dateFormatter: LocalDateFormatter,
-    onClick: () -> Unit,
-) {
-    val record = patch.record
-    val deviceZone = ZoneId.systemDefault()
-    val status = patch.statusAt(clockNow ?: now.atZone(deviceZone).toInstant())
-    // Its times on the clock it was put on by, as its record's row reads them (wornOnDay's days).
-    val zone = displayZoneOf(record, deviceZone)
-    val timeText = { at: Instant ->
-        patchTimeText(LocalDateTime.ofInstant(at, zone), date, appLocale, timeFormatter, dateFormatter)
-    }
-    val (valueText, keyText) = when (status) {
-        is PatchStatus.Wearing -> stringResource(R.string.patch_status_wearing) to (
-            status.until?.let { until -> stringResource(R.string.patch_status_until, timeText(until)) }
-                ?: stringResource(R.string.patch_status_until_removed)
-            )
-        is PatchStatus.RemovedAutomatically -> stringResource(R.string.patch_status_removed) to timeText(status.at)
-        is PatchStatus.RemovedManually -> stringResource(R.string.patch_status_removed) to timeText(status.at)
-    }
-    EditorSegmentedListItem(
-        index = index,
-        count = itemCount,
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            SelectedDayMedicationIconSurface(
-                state = SelectedDayRowState.PLANNED,
-                medicine = record.medicine,
-                applicationType = record.applicationType,
-                colorScheme = rememberMedicationGroupColorScheme(colorKey = groupColorKey),
-                iconRes = R.drawable.ic_sticker,
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = medicationEntryTitle(record.medicine, record.applicationType),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier
-                            .weight(1f)
-                            .alignByBaseline(),
-                        fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = valueText,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        modifier = Modifier.alignByBaseline()
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val supporting = if (putOn == null) {
-                        AnnotatedString(
-                            medicationEntrySupportingText(
-                                medicine = record.medicine,
-                                doseInstruction = record.doseInstruction,
-                                applicationType = record.applicationType,
-                                count = record.count,
-                                doseAmountDelta = record.doseAmountDelta,
-                            )
-                        )
-                    } else {
-                        val putOnText = stringResource(R.string.patch_put_on, timeText(record.appliedAt))
-                        val doseText = record.medicine?.let {
-                            doseInstructionSummary(it, record.doseInstruction, record.count, record.doseAmountDelta)
-                        }
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)) {
-                                if (putOn is SelectedDayRowModel.Scheduled) appendInlineContent(PUT_ON_CHECK, "✓")
-                                append(putOnText)
-                            }
-                            doseText?.let { append(" · "); append(it) }
-                        }
-                    }
-                    Text(
-                        text = supporting,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        inlineContent = putOnCheckContent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .alignByBaseline(),
-                    )
-                    Text(
-                        text = keyText.uppercase(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        modifier = Modifier.alignByBaseline()
-                    )
-                }
-            }
-        }
-    }
-}
-
-private const val PUT_ON_CHECK = "put-on-check"
-
-// The plan's done check before "Put on 08:02", in the line's primary color.
-private val putOnCheckContent = mapOf(
-    PUT_ON_CHECK to InlineTextContent(Placeholder(1.5.em, 1.2.em, PlaceholderVerticalAlign.TextCenter)) {
-        Icon(
-            painter = painterResource(R.drawable.ic_check),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(end = 4.dp).fillMaxSize(),
-        )
-    }
-)
-
 @Composable
 private fun SelectedDayRow(
     date: LocalDate,
@@ -464,6 +256,8 @@ private fun SelectedDayRow(
     index: Int,
     itemCount: Int,
     timeFormatter: DateTimeFormatter,
+    // A patch's put-on record: Wearing or Removed in place of its logged status.
+    patchStatus: PatchRecordStatus? = null,
     onClick: () -> Unit
 ) {
     val rowColorScheme = rememberMedicationGroupColorScheme(colorKey = row.groupColorKey)
@@ -517,7 +311,14 @@ private fun SelectedDayRow(
     }
     val scheduleOffsetText = selectedDayRowScheduleOffset(row, displayedLoggedAt)
         ?.let { offset -> stringResource(offset.labelRes, offset.value) }
-    val labelDisplayText = if (scheduleOffsetText == null) {
+    val labelDisplayText = if (patchStatus != null) {
+        stringResource(
+            when (patchStatus) {
+                PatchRecordStatus.WEARING -> R.string.patch_status_wearing
+                PatchRecordStatus.REMOVED -> R.string.patch_status_removed
+            }
+        ).uppercase()
+    } else if (scheduleOffsetText == null) {
         labelText.uppercase()
     } else {
         "${labelText.uppercase()} $scheduleOffsetText"

@@ -3,24 +3,17 @@ package com.mkx.hrttracker.ui.medication
 import androidx.annotation.StringRes
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
-import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.PatchStatus
-import com.mkx.hrttracker.model.medication.PatchWornAtMost
-import com.mkx.hrttracker.model.medication.dayBoundary
 import com.mkx.hrttracker.util.LocalDateFormatter
-import com.mkx.hrttracker.util.displayZoneOf
-import com.mkx.hrttracker.util.medicationDayStart
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
-import java.util.UUID
 import kotlin.math.abs
 
 /** How a patch's time reads beside [reference]: "08:00" that day, "Wed 08:00" within the week, else with its date. */
@@ -82,26 +75,6 @@ internal fun patchHistoryLine(record: MedicationLogEntry, now: Instant): PatchCa
         is PatchStatus.RemovedManually -> PatchCardLine(R.string.patch_removed_manually_at, status.at)
     }
 }
-
-/**
- * The patches worn at some time on [date], oldest first: put on before the day ends and not off by
- * its start (one with no end, for [PatchWornAtMost]). A patch's day runs from its own plan's day
- * start (04:00 for a night-owl plan), in the time zone it was put on in, as its record's row on
- * the day list; [deviceZone] for a record whose zone is unknown.
- */
-internal fun wornOnDay(
-    patches: List<PatchFacts>,
-    date: LocalDate,
-    groupsByUuid: Map<UUID, MedicationGroup>,
-    deviceZone: ZoneId = ZoneId.systemDefault(),
-): List<PatchFacts> = patches.filter { patch ->
-    val boundary = patch.record.dayBoundary(groupsByUuid)
-    val zone = displayZoneOf(patch.record, deviceZone)
-    val start = medicationDayStart(date, boundary).atZone(zone).toInstant()
-    val end = medicationDayStart(date.plusDays(1), boundary).atZone(zone).toInstant()
-    patch.record.appliedAt.isBefore(end) &&
-        (patch.endsAt?.isAfter(start) ?: !patch.record.appliedAt.isBefore(start.minus(PatchWornAtMost)))
-}.sortedBy { patch -> patch.record.appliedAt }
 
 internal fun patchStatusTitleRes(status: PatchStatus): Int = when (status) {
     is PatchStatus.Wearing -> R.string.patch_status_wearing

@@ -116,6 +116,27 @@ data class PatchFacts(
         Duration.between(record.appliedAt, at).toMillis() / MILLIS_PER_HOUR
 }
 
+/** The status line of a day-list row that shows a patch's put-on record. */
+enum class PatchRecordStatus { WEARING, REMOVED }
+
+/**
+ * What the day-list row of the records [recordUuids] reads under its time: Wearing while one of
+ * their patches is on at [now], Removed once they are all off; null when none is a patch, for the
+ * row's usual status.
+ */
+fun patchRecordStatus(
+    recordUuids: Collection<UUID>,
+    patchesByUuid: Map<UUID, PatchFacts>,
+    now: Instant,
+): PatchRecordStatus? {
+    val patches = recordUuids.mapNotNull(patchesByUuid::get).ifEmpty { return null }
+    return if (patches.any { patch -> patch.statusAt(now) is PatchStatus.Wearing }) {
+        PatchRecordStatus.WEARING
+    } else {
+        PatchRecordStatus.REMOVED
+    }
+}
+
 /** When a patch put on at [appliedAt] comes off by its wear time of [wearHours]. */
 fun patchWearEndsAt(appliedAt: Instant, wearHours: Double): Instant =
     appliedAt.plusMillis((wearHours * MILLIS_PER_HOUR).roundToLong())

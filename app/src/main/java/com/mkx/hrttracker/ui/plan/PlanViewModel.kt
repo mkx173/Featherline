@@ -304,6 +304,6 @@ data class PlanUiState(
         unplannedEntries = emptyList()
     ),
     val nextOccurrencesByGroup: Map<UUID, List<LocalDateTime>> = emptyMap(),
-    /** Every patch shown, for the day list's Wearing rows. */
+    /** Every patch shown: its put-on record's row reads Wearing or Removed and opens the patch sheet. */
     val patches: List<PatchFacts> = emptyList(),
 )

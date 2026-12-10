@@ -394,7 +394,6 @@
     <string name="patch_kept_on_snackbar">Patch kept on</string>
     <string name="patch_confirmed_snackbar">Removal confirmed</string>
     <string name="patch_status_removed">Removed</string>
-    <string name="patch_put_on">Put on %1$s</string>
     <string name="patch_error_applied_after_removal">Choose a time before the patch was removed</string>
     <string name="patch_error_removal_before_applied">Choose a time after the patch was applied</string>
     <string name="medication_log_actual_amount">Actual amount</string>

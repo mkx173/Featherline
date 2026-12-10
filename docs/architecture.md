@@ -233,7 +233,7 @@ in `data/backup`.
   rule for how a patch ends (`patchEnd`, shared by the estimate and the
   UI) and `PatchFacts`, a patch's status (wearing, removed automatically
   or by hand) at a time, which the Patch card, the patch sheet, the
-  Plan's Wearing row, History and the removal reminder read. Stock domain types live here
+  Plan's patch records, History and the removal reminder read. Stock domain types live here
   too: `MedicineStock` (the per-medicine stock state),
   `MedicineStockState` (HEALTHY / USER_LOW / IMMINENT / OUT / UNTRACKED
   / NO_RUNWAY), and `MedicineStockProjection` (the derived UI payload —

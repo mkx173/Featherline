@@ -84,6 +84,30 @@ class PatchStatusTest {
     }
 
     @Test
+    fun `a put-on record's row reads Wearing while its patch is on, then Removed`() {
+        val worn = PatchFacts(patch(wearHours = 84.0))
+        val byHand = PatchFacts(patch(removedAt = h(10)))
+        val legacy = patch(legacy = true)
+        val legacyFacts = PatchFacts(legacy, removal(h(40)))
+        val byUuid = listOf(worn, byHand, legacyFacts).associateBy { it.record.uuid }
+        fun status(vararg patches: PatchFacts, at: Instant) =
+            patchRecordStatus(patches.map { it.record.uuid }, byUuid, at)
+
+        assertEquals(PatchRecordStatus.WEARING, status(worn, at = h(83)))
+        // Automatically, at its wear time; by hand, at its removal time.
+        assertEquals(PatchRecordStatus.REMOVED, status(worn, at = h(84)))
+        assertEquals(PatchRecordStatus.REMOVED, status(byHand, at = h(11)))
+        // A legacy patch, by its "Remove patch" record.
+        assertEquals(PatchRecordStatus.WEARING, status(legacyFacts, at = h(39)))
+        assertEquals(PatchRecordStatus.REMOVED, status(legacyFacts, at = h(41)))
+        // A slot of two patches: Wearing while either is on.
+        assertEquals(PatchRecordStatus.WEARING, status(byHand, worn, at = h(20)))
+        // Not a patch: the row's usual status.
+        assertNull(patchRecordStatus(listOf(UUID.randomUUID()), byUuid, h(0)))
+        assertNull(patchRecordStatus(emptyList(), byUuid, h(0)))
+    }
+
+    @Test
     fun `patchFacts pairs a legacy patch with the first removal of its category after it`() {
         val legacy = patch(legacy = true)
         val fresh = patch()

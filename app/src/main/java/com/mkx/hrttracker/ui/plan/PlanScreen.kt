@@ -87,7 +87,6 @@ import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
 import com.mkx.hrttracker.model.medication.buildPlanDaySchedule
-import com.mkx.hrttracker.ui.medication.wornOnDay
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
@@ -262,10 +261,7 @@ private fun PlanScreenContent(
     }
     val displayedDate = daySchedule.date
     val selectedDayRowModels = rememberSelectedDayRows(daySchedule, uiState.groupsByUuid)
-    val wearingPatches = remember(displayedDate, uiState.patches, uiState.groupsByUuid) {
-        wornOnDay(uiState.patches, displayedDate, uiState.groupsByUuid)
-    }
-    // A patch's record opens the patch sheet, as its Wearing row does; any other, the record sheet.
+    // A patch's put-on record opens the patch sheet; any other, the record sheet.
     val openEntries: (Set<UUID>) -> Unit = { ids ->
         val patch = ids.singleOrNull()?.let { id -> uiState.patches.firstOrNull { it.record.uuid == id } }
         if (patch != null) {
@@ -474,14 +470,9 @@ private fun PlanScreenContent(
                     onUnplannedClick = { entry ->
                         openEntries(unplannedEntryEditorIds(entry))
                     },
-                    wearing = wearingPatches,
+                    patches = uiState.patches,
                     now = uiState.now,
                     clockNow = uiState.clockNow,
-                    groupsByUuid = uiState.groupsByUuid,
-                    dateFormatter = dateFormatter,
-                    onWearingClick = { patch ->
-                        onPatchClick(patch.record, patch.record.sourceGroupUuid?.let(uiState.groupsByUuid::get))
-                    },
                 )
 
                 regimenSectionItems(
