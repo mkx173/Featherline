@@ -26,21 +26,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,14 +72,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.takeOrElse
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.isValidPatchRemoval
 import com.mkx.hrttracker.model.medication.PatchRowFit
+import com.mkx.hrttracker.model.medication.PatchRowSlot
 import com.mkx.hrttracker.model.medication.PatchSectionLabel
 import com.mkx.hrttracker.model.medication.PatchSheetButton
 import com.mkx.hrttracker.model.medication.PatchStatus
@@ -85,11 +88,13 @@ import com.mkx.hrttracker.model.medication.patchRowFit
 import com.mkx.hrttracker.model.medication.patchSectionLabel
 import com.mkx.hrttracker.model.medication.patchSheetRow
 import com.mkx.hrttracker.model.medication.patchShowsWearTime
+import com.mkx.hrttracker.model.medication.patchSlotWidth
 import com.mkx.hrttracker.ui.components.DatePickerModal
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
+import com.mkx.hrttracker.ui.components.HrtTooltipBox
 import com.mkx.hrttracker.ui.components.HrtPickerField
 import com.mkx.hrttracker.ui.components.TimePickerModal
 import com.mkx.hrttracker.ui.medication.MedicationEditorSectionLabel
@@ -119,7 +124,8 @@ import kotlinx.coroutines.delay
  * while worn, the Remove automatically row), and when it went on. Its bottom row ([patchSheetRow]): Delete and Remove now while worn; after it came off by its
  * wear time, Delete, Still wearing it and Confirm; after it was taken off by hand, Delete and Still
  * wearing it (after a legacy patch's "Remove patch" record: Delete alone). Save joins them while
- * something is unsaved. Once it came off, the status row opens to edit the removal time by hand
+ * something is unsaved, half the row, with Delete and the action as icons beside it (after it came
+ * off by its wear time, Delete alone). Once it came off, the status row opens to edit the removal time by hand
  * (not a legacy patch's: its "Remove patch" record holds it). A legacy patch has no wear time, so
  * no Remove automatically row; nor has a removed patch, whose section reads Removed: Still wearing
  * it keeps that one on. [sheetPatch] is the live record.
@@ -601,16 +607,17 @@ private fun PatchRing(progress: Float, checked: Boolean) {
 }
 
 /**
- * The bottom row by [patchSheetRow], in an M3 standard (not connected) button group. Save grows
- * in at the row's end while something is [unsaved] and goes again with the edit: a pill as wide
- * as it has grown, after the gap, fading in as the filled role moves to it from the action, all on
- * one progress. After it came off by its wear time, Still wearing it sits tonal between Delete and
- * Confirm, and leaves as Save grows in: it shrinks from its end, fading, on Save's progress. Beside
- * the actions, Delete is drawn by [patchRowFit], and the two actions share their room by
- * [patchActionSplit]. A [draft] of another kind takes the action out: it fades as Delete and Save
- * take its room. Every button is as tall as the tallest label needs, so they grow together with
- * the font.
+ * The bottom row by [patchSheetRow], in an M3 standard (not connected) button group. At rest the
+ * labels share the row by [patchRowFit] and [patchActionSplit]. While something is [unsaved],
+ * Save grows in at the row's end to half of it, a pill as wide as it has grown, Save whole behind
+ * it from its end, fading in as the filled role moves to it from the action. Beside it Delete and
+ * the action shrink to a quarter each, their labels giving way to their icons, or the actions fade
+ * out as Delete takes their room. Each button's part of the row moves on one spring, so the parts
+ * add up to the row all along. A button as its icon alone shows its label in a tooltip on a long
+ * press, which takes no click. Every button is as tall as the tallest label needs, so they grow
+ * together with the font.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PatchSheetButtons(
     status: PatchStatus,
@@ -622,55 +629,25 @@ private fun PatchSheetButtons(
     onSave: () -> Unit,
 ) {
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val saveShare by animateFloatAsState(targetValue = if (unsaved) 1f else 0f, animationSpec = spec, label = "Save")
-    val shown = saveShare.coerceIn(0f, 1f)
-    val saveShown = unsaved || saveShare > 0f
-    // The saved record's action, the one filled at rest: the filled role moves from it to Save, as
-    // Save grows in. None beside Delete alone, which stays tonal.
     val restRow = patchSheetRow(status, unsaved = false)
-    val liveRow = patchSheetRow(status, unsaved, draft)
-    val action = restRow.lastOrNull { it != PatchSheetButton.DELETE }
-    val actionLive = action != null && action in liveRow
-    val actionShare by animateFloatAsState(
-        targetValue = if (actionLive) 1f else 0f,
-        animationSpec = spec,
-        label = "Action",
-    )
-    // Delete beside its action, drawn by patchRowFit; still while the action leaves, so its room
-    // goes to Delete and Save gradually.
-    val paired = action != null && actionShare > 0f
-    val actionKept = actionShare.coerceIn(0f, 1f)
-    // The tonal action before it at rest (Still wearing it, before Confirm), which leaves as Save
-    // grows in.
-    val second = restRow.firstOrNull { it != PatchSheetButton.DELETE && it != action }
-    val secondLive = second != null && second in liveRow
-    val secondShare by animateFloatAsState(
-        targetValue = if (secondLive) 1f else 0f,
-        animationSpec = spec,
-        label = "Second",
-    )
-    val secondKept = secondShare.coerceIn(0f, 1f)
-    val secondShown = second != null && paired && secondShare > 0f
-    val buttons = buildList {
-        add(PatchSheetButton.DELETE)
-        if (secondShown) add(second!!)
-        if (paired) add(action!!)
-        if (saveShown) add(PatchSheetButton.SAVE)
-    }
-    // A leaving action takes no click.
-    val actionClick = { if (actionLive && action != null) onAction(action) }
-    val secondClick = { if (secondLive && second != null) onAction(second) }
-    val sources = remember { PatchSheetButton.entries.associateWith { MutableInteractionSource() } }
-    val gap = ButtonGroupDefaults.HorizontalArrangement.spacing
-    val deleteText = stringResource(R.string.delete_entries_confirm)
-    val deleteIcon = painterResource(R.drawable.ic_delete)
-    val actionText = actionTextRes(action)?.let { stringResource(it) }.orEmpty()
-    val secondText = actionTextRes(second)?.let { stringResource(it) }.orEmpty()
-    val saveText = stringResource(R.string.save)
+    val liveRow = patchSheetRow(status, unsaved, draft).associateBy { it.button }
+    // How a leaving action shows as it goes: as it would beside Save in its own kind.
+    val sameKindRow = patchSheetRow(status, unsaved).associateBy { it.button }
+    val saveProgress by animateFloatAsState(targetValue = if (unsaved) 1f else 0f, animationSpec = spec, label = "Save")
+    val shown = saveProgress.coerceIn(0f, 1f)
+    // The action filled at rest: the filled role moves from it to Save, as Save grows in. None
+    // beside Delete alone, which stays tonal.
+    val filledAtRest = restRow.firstOrNull { it.filled }?.button
     val filledColors = ButtonDefaults.buttonColors()
     val tonalColors = ButtonDefaults.filledTonalButtonColors()
     val actionColors = filledColors.lerpTo(tonalColors, shown)
     val saveColors = tonalColors.lerpTo(filledColors, shown)
+    val sources = remember { PatchSheetButton.entries.associateWith { MutableInteractionSource() } }
+    val tooltips = PatchSheetButton.entries.associateWith { rememberTooltipState() }
+    val tooltipPosition = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above)
+    val labels = PatchSheetButton.entries.associateWith { stringResource(it.labelRes) }
+    val gap = ButtonGroupDefaults.HorizontalArrangement.spacing
+    val labelPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight)
 
     // What each button needs to show its label in full, and the row's height, measured as the
     // buttons lay them out (in px).
@@ -679,28 +656,19 @@ private fun PatchSheetButtons(
     val textMeasurer = rememberTextMeasurer()
     // As a button styles its label.
     val textStyle = LocalTextStyle.current.merge(MaterialTheme.typography.labelLarge)
-    val sizes = remember(textMeasurer, textStyle, density, layoutDirection, deleteText, actionText, secondText, saveText) {
+    val sizes = remember(textMeasurer, textStyle, density, layoutDirection, labels) {
         with(density) {
-            val texts = listOf(deleteText, actionText, secondText, saveText)
-                .associateWith { textMeasurer.measure(it, textStyle, maxLines = 1, softWrap = false).size }
-            val button = ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight)
-            val buttonStart = button.calculateStartPadding(layoutDirection)
-            val buttonEnd = button.calculateEndPadding(layoutDirection).roundToPx()
+            val texts = labels.mapValues { (_, text) ->
+                textMeasurer.measure(text, textStyle, maxLines = 1, softWrap = false).size
+            }
+            val sides = labelPadding.calculateStartPadding(layoutDirection).roundToPx() +
+                labelPadding.calculateEndPadding(layoutDirection).roundToPx()
             PatchRowSizes(
-                action = buttonStart.roundToPx() + texts.getValue(actionText).width + buttonEnd,
-                second = buttonStart.roundToPx() + texts.getValue(secondText).width + buttonEnd,
+                widths = texts.mapValues { (_, text) -> (sides + text.width).toFloat() },
                 height = maxOf(
                     ButtonDefaults.MinHeight.roundToPx(),
                     texts.values.maxOf { it.height } +
-                        button.calculateTopPadding().roundToPx() + button.calculateBottomPadding().roundToPx(),
-                ),
-                // HrtButton's: its icon in a 24dp box, 2dp less padding on that side.
-                delete = (buttonStart - OpticalIconInset).roundToPx() + 24.dp.roundToPx() +
-                    ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight).roundToPx() +
-                    texts.getValue(deleteText).width + buttonEnd,
-                save = maxOf(
-                    ButtonDefaults.MinWidth.roundToPx(),
-                    buttonStart.roundToPx() + texts.getValue(saveText).width + buttonEnd,
+                        labelPadding.calculateTopPadding().roundToPx() + labelPadding.calculateBottomPadding().roundToPx(),
                 ),
             )
         }
@@ -715,144 +683,83 @@ private fun PatchSheetButtons(
             .heightIn(min = LocalMinimumInteractiveComponentSize.current.takeOrElse { 0.dp }),
         contentAlignment = Alignment.Center,
     ) {
-        val gapPx = with(density) { gap.roundToPx() }
-        // At rest, Still wearing it too; with Save, the action alone.
-        val restActions = listOfNotNull(sizes.second.takeIf { second != null }, sizes.action).map(Int::toFloat)
-        fun fit(withSave: Boolean) = patchRowFit(
-            space = (constraints.maxWidth - if (withSave) gapPx + sizes.save else 0).toFloat(),
-            gap = gapPx.toFloat(),
-            deleteWidth = sizes.delete.toFloat(),
-            actionWidths = if (withSave) listOf(sizes.action.toFloat()) else restActions,
-            saveShown = withSave,
-        )
-        val restFit = fit(withSave = false)
-        val saveFit = fit(withSave = true)
-        // Delete beside the actions: as wide as each, as its label, or its icon alone.
-        fun PatchRowFit.deleteWidth(count: Int): Dp = when (this) {
-            PatchRowFit.EVEN -> (maxWidth - gap * (count - 1)) / count
-            PatchRowFit.NARROW_DELETE -> with(density) { sizes.delete.toDp() }
-            PatchRowFit.ICON_DELETE -> DeleteIconWidth
+        val width = constraints.maxWidth.toFloat()
+        val gapPx = with(density) { gap.toPx() }
+        // At rest: Delete as wide as each action, as its label, or as its icon alone, and the
+        // actions share the rest.
+        val actions = restRow.map { it.button } - PatchSheetButton.DELETE
+        val fit = if (actions.isEmpty()) {
+            null
+        } else {
+            patchRowFit(width, gapPx, sizes.widths.getValue(PatchSheetButton.DELETE), actions.map(sizes.widths::getValue))
         }
-        val restDeleteWidth = restFit.deleteWidth(count = 1 + restActions.size)
-        // Still wearing it's share of the room Delete leaves the two actions at rest.
-        val secondWidth = with(density) {
-            patchActionSplit(
-                room = (maxWidth - restDeleteWidth - gap * 2).toPx(),
-                firstWidth = sizes.second.toFloat(),
-                lastWidth = sizes.action.toFloat(),
-            ).toDp()
+        val restDelete = when (fit) {
+            null -> width
+            PatchRowFit.EVEN -> (width - gapPx * actions.size) / (actions.size + 1)
+            PatchRowFit.NARROW_DELETE -> sizes.widths.getValue(PatchSheetButton.DELETE)
+            PatchRowFit.ICON_DELETE -> with(density) { DeleteIconWidth.toPx() }
         }
-        val secondWidthPx = with(density) { secondWidth.roundToPx() }
-        // Save beside a pair at its own width, else as wide as Delete; Delete alone takes what Save
-        // leaves. As the action leaves, each moves from the one to the other, and the action keeps
-        // what is left.
-        val loneSaveWidth = (maxWidth - gap) / 2
-        val saveWidth = if (paired) lerp(loneSaveWidth, with(density) { sizes.save.toDp() }, actionKept) else loneSaveWidth
-        val deleteWidth = lerp(
-            maxWidth - (gap + loneSaveWidth) * shown,
-            lerp(restDeleteWidth, saveFit.deleteWidth(count = 2), shown),
-            actionKept,
-        )
-        // Its label where both ends of Save's progress give it one, or once it has the room.
-        val fitLabeled = when {
-            !saveShown -> restFit.deleteLabeled
-            shown >= 1f -> saveFit.deleteLabeled
-            else -> restFit.deleteLabeled && saveFit.deleteLabeled
+        val room = width - restDelete - gapPx * actions.size
+        val restWidths = when (actions.size) {
+            0 -> emptyMap()
+            1 -> mapOf(actions[0] to room)
+            else -> {
+                val first = patchActionSplit(room, sizes.widths.getValue(actions[0]), sizes.widths.getValue(actions[1]))
+                mapOf(actions[0] to first, actions[1] to room - first)
+            }
         }
-        val deleteLabeled = !paired || fitLabeled || deleteWidth >= with(density) { sizes.delete.toDp() }
-        val saveWidthPx = with(density) { saveWidth.roundToPx() }
-        // ponytail: the widths always add up to the row's, so nothing overflows into a menu.
+        fun PatchRowSlot.showsIcon() =
+            iconOnly || (button == PatchSheetButton.DELETE && share == null && fit == PatchRowFit.ICON_DELETE)
+
+        // Each button's part of the row and the gap before it, of the row and a gap; Delete takes
+        // what the others leave. Its presence, and how far its label has given way to its icon.
+        val parts = PatchSheetButton.entries.associateWith { button ->
+            val slot = liveRow[button]
+            val target = when {
+                slot == null -> 0f
+                slot.share != null -> slot.share
+                else -> (restWidths[button] ?: 0f).plus(gapPx) / (width + gapPx)
+            }
+            animateFloatAsState(targetValue = target, animationSpec = spec, label = "Part $button").value.coerceAtLeast(0f)
+        }
+        val presence = PatchSheetButton.entries.associateWith { button ->
+            val target = if (button in liveRow) 1f else 0f
+            animateFloatAsState(targetValue = target, animationSpec = spec, label = "In $button").value.coerceIn(0f, 1f)
+        }
+        val iconProgress = PatchSheetButton.entries.associateWith { button ->
+            val target = if ((liveRow[button] ?: sameKindRow[button])?.showsIcon() == true) 1f else 0f
+            animateFloatAsState(targetValue = target, animationSpec = spec, label = "Icon $button").value.coerceIn(0f, 1f)
+        }
+        val saveWidthPx = patchSlotWidth(0.5f, width, gapPx).roundToInt()
+        val buttons = PatchSheetButton.entries.filter { it == PatchSheetButton.DELETE || it in liveRow || parts.getValue(it) > 0f }
+        // ponytail: the parts always add up to the row's, so nothing overflows into a menu.
         ButtonGroup(
             overflowIndicator = { },
             modifier = Modifier.fillMaxWidth(),
-            // Each gap is in the button after it, so Save brings its own as it grows in.
+            // Each gap is in the button after it, so a button brings its own as it grows in.
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             buttons.forEach { button ->
                 val source = sources.getValue(button)
-                val colors = if (button == action) actionColors else tonalColors
+                val label = labels.getValue(button)
                 customItem(
                     menuContent = { },
                     buttonGroupContent = {
-                        when (button) {
-                            // The gap, then a pill as wide as it has kept, the button whole behind it
-                            // from its start, as Save grows in. Only its label may end in an ellipsis.
-                            second -> Box(
-                                Modifier
-                                    .width((gap + secondWidth) * secondKept)
-                                    .animateWidth(source)
-                                    .padding(start = gap),
-                            ) {
-                                FilledTonalButton(
-                                    onClick = secondClick,
-                                    interactionSource = source,
-                                    contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(rowHeight)
-                                        .graphicsLayer { alpha = secondKept }
-                                        .clip(CircleShape)
-                                        .layout { measurable, constraints ->
-                                            val width = maxOf(constraints.maxWidth, secondWidthPx)
-                                            val whole = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                                            layout(constraints.maxWidth, whole.height) { whole.placeRelative(0, 0) }
-                                        },
-                                ) {
-                                    Text(text = secondText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            // After Delete: the gap is its own, outside the button.
-                            PatchSheetButton.REMOVE_NOW, PatchSheetButton.CONFIRM, PatchSheetButton.STILL_WEARING -> HrtButton(
-                                text = actionText,
-                                onClick = actionClick,
-                                colors = colors,
-                                interactionSource = source,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .animateWidth(source)
-                                    .graphicsLayer { alpha = actionKept }
-                                    .padding(start = gap)
-                                    .height(rowHeight),
-                            )
-                            PatchSheetButton.DELETE -> if (deleteLabeled) {
+                        val itemModifier = if (button == PatchSheetButton.DELETE) {
+                            Modifier.weight(1f).animateWidth(source)
+                        } else {
+                            Modifier
+                                .width(with(density) { (parts.getValue(button) * (width + gapPx)).toDp() })
+                                .animateWidth(source)
+                                .padding(start = gap)
+                        }
+                        Box(itemModifier) {
+                            if (button == PatchSheetButton.SAVE) {
+                                // A pill as wide as Save has grown, Save whole behind it from its
+                                // end, so its shape stays round.
                                 HrtButton(
-                                    text = deleteText,
-                                    onClick = onDelete,
-                                    iconPainter = deleteIcon,
-                                    iconModifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)),
-                                    iconSpacing = ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight),
-                                    colors = colors,
-                                    interactionSource = source,
-                                    modifier = (if (paired) Modifier.width(deleteWidth) else Modifier.weight(1f))
-                                        .height(rowHeight)
-                                        .animateWidth(source),
-                                )
-                            } else {
-                                // A button with only an icon: outside the Labeled Icon Rule.
-                                FilledTonalButton(
-                                    onClick = onDelete,
-                                    interactionSource = source,
-                                    contentPadding = PaddingValues(),
-                                    modifier = Modifier.width(deleteWidth).height(rowHeight).animateWidth(source),
-                                ) {
-                                    Icon(
-                                        painter = deleteIcon,
-                                        contentDescription = deleteText,
-                                        modifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)),
-                                    )
-                                }
-                            }
-                            // The gap, then a pill as wide as Save has grown, Save whole behind it
-                            // from its end, so its shape stays round.
-                            PatchSheetButton.SAVE -> Box(
-                                Modifier
-                                    .width((gap + saveWidth) * shown)
-                                    .animateWidth(source)
-                                    .padding(start = gap),
-                            ) {
-                                HrtButton(
-                                    text = saveText,
+                                    text = label,
                                     onClick = onSave,
                                     colors = saveColors,
                                     interactionSource = source,
@@ -862,13 +769,67 @@ private fun PatchSheetButtons(
                                         .graphicsLayer { alpha = shown }
                                         .clip(CircleShape)
                                         .layout { measurable, constraints ->
-                                            val width = maxOf(constraints.maxWidth, saveWidthPx)
-                                            val whole = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                                            layout(constraints.maxWidth, whole.height) {
-                                                whole.place(constraints.maxWidth - whole.width, 0)
+                                            val whole = maxOf(constraints.maxWidth, saveWidthPx)
+                                            val placeable = measurable.measure(constraints.copy(minWidth = whole, maxWidth = whole))
+                                            layout(constraints.maxWidth, placeable.height) {
+                                                placeable.place(constraints.maxWidth - placeable.width, 0)
                                             }
                                         },
                                 )
+                            } else {
+                                val icon = iconProgress.getValue(button)
+                                val iconOnly = (liveRow[button] ?: sameKindRow[button])?.showsIcon() == true
+                                // A leaving action takes no click.
+                                val onClick = when {
+                                    button == PatchSheetButton.DELETE -> onDelete
+                                    button in liveRow -> { -> onAction(button) }
+                                    else -> { -> }
+                                }
+                                HrtTooltipBox(
+                                    positionProvider = tooltipPosition,
+                                    tooltip = { PlainTooltip { Text(label) } },
+                                    state = tooltips.getValue(button),
+                                    enableUserInput = iconOnly,
+                                ) {
+                                    Button(
+                                        onClick = onClick,
+                                        colors = if (button == filledAtRest) actionColors else tonalColors,
+                                        interactionSource = source,
+                                        contentPadding = PaddingValues(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(rowHeight)
+                                            .graphicsLayer { alpha = presence.getValue(button) },
+                                    ) {
+                                        // The label, giving way to the icon in its place: only one
+                                        // of them at rest, read out by TalkBack.
+                                        Box(contentAlignment = Alignment.Center) {
+                                            if (icon < 1f) {
+                                                Text(
+                                                    text = label,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier
+                                                        .padding(
+                                                            start = labelPadding.calculateStartPadding(layoutDirection),
+                                                            end = labelPadding.calculateEndPadding(layoutDirection),
+                                                        )
+                                                        .graphicsLayer { alpha = 1f - icon },
+                                                )
+                                            }
+                                            val iconRes = button.iconRes
+                                            if (icon > 0f && iconRes != null) {
+                                                Icon(
+                                                    painter = painterResource(iconRes),
+                                                    contentDescription = label,
+                                                    modifier = Modifier
+                                                        .size(ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight))
+                                                        .graphicsLayer { alpha = icon },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     },
@@ -878,20 +839,29 @@ private fun PatchSheetButtons(
     }
 }
 
-private fun actionTextRes(button: PatchSheetButton?): Int? = when (button) {
-    PatchSheetButton.REMOVE_NOW -> R.string.patch_remove_now
-    PatchSheetButton.CONFIRM -> R.string.patch_confirm
-    PatchSheetButton.STILL_WEARING -> R.string.patch_still_wearing
-    PatchSheetButton.DELETE, PatchSheetButton.SAVE, null -> null
-}
+private val PatchSheetButton.labelRes: Int
+    get() = when (this) {
+        PatchSheetButton.DELETE -> R.string.delete_entries_confirm
+        PatchSheetButton.REMOVE_NOW -> R.string.patch_remove_now
+        PatchSheetButton.STILL_WEARING -> R.string.patch_still_wearing
+        PatchSheetButton.CONFIRM -> R.string.patch_confirm
+        PatchSheetButton.SAVE -> R.string.save
+    }
+
+/** Its icon, shown in place of its label as an icon-only button; Confirm and Save are never one. */
+private val PatchSheetButton.iconRes: Int?
+    get() = when (this) {
+        PatchSheetButton.DELETE -> R.drawable.ic_delete
+        // As the "Remove patch" and the put-on patch records show.
+        PatchSheetButton.REMOVE_NOW -> R.drawable.ic_tab_close_inactive
+        PatchSheetButton.STILL_WEARING -> R.drawable.ic_sticker_add
+        PatchSheetButton.CONFIRM, PatchSheetButton.SAVE -> null
+    }
 
 /** What the bottom row's buttons need, in px: its height, and the widths that show each label in full. */
 private class PatchRowSizes(
+    val widths: Map<PatchSheetButton, Float>,
     val height: Int,
-    val action: Int,
-    val second: Int,
-    val delete: Int,
-    val save: Int,
 )
 
 private fun ButtonColors.lerpTo(other: ButtonColors, fraction: Float) = copy(
@@ -899,11 +869,8 @@ private fun ButtonColors.lerpTo(other: ButtonColors, fraction: Float) = copy(
     contentColor = lerp(contentColor, other.contentColor, fraction),
 )
 
-/** Delete as an icon alone. */
+/** Delete as an icon alone, at rest when the row is short of room. */
 private val DeleteIconWidth = 48.dp
-
-/** The Labeled Icon Rule's: less padding on the icon's side, so icon and label read as centered. */
-private val OpticalIconInset = 2.dp
 
 @Composable
 private fun PatchErrorLine(text: String) {

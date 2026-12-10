@@ -1,38 +1,50 @@
 package com.mkx.hrttracker.model.medication
 
-/** A button of the patch sheet's bottom row. */
+/** A button of the patch sheet's bottom row, in the order the row holds them. */
 enum class PatchSheetButton {
-    REMOVE_NOW,
-
-    /** Delete; beside an action, [patchRowFit] says how it is drawn. */
     DELETE,
-
-    /** Confirm, after it came off by its wear time: removed by hand at that same instant. */
-    CONFIRM,
+    REMOVE_NOW,
 
     /**
      * Still wearing it: back on, worn until removed, after it was taken off by hand or came off by
-     * its wear time (there beside Confirm, and only while nothing is unsaved).
+     * its wear time (there beside Confirm, and only at rest).
      */
     STILL_WEARING,
+
+    /** Confirm, after it came off by its wear time: removed by hand at that same instant. */
+    CONFIRM,
     SAVE,
 }
 
 /**
- * The patch sheet's bottom row, start to end, by the saved record's [status] and whether the sheet
- * holds anything [unsaved]. Save shows only then; at rest an action is the filled button, the
- * others are tonal (Delete alone is tonal too). After it came off by its wear time, Still wearing
- * it sits between Delete and Confirm at rest and leaves as Save comes, so the row never holds four.
- * A legacy patch is never removed automatically: it has no wear time. While the [draft]'s status,
- * what Save would write, is another kind than the saved one, the row holds no action: it would
- * contradict the status row, which shows the draft.
+ * A button of the row and how it shows: its label, or its icon alone ([iconOnly]: its label then
+ * in a tooltip), [filled] or tonal, and its [share] of the row ([patchSlotWidth]). At rest the
+ * share is null: the labels share the row by [patchRowFit] and [patchActionSplit], and there
+ * Delete may still give way to its icon.
  */
-fun patchSheetRow(status: PatchStatus, unsaved: Boolean, draft: PatchStatus = status): List<PatchSheetButton> {
-    val actions = if (draft::class != status::class) listOf(PatchSheetButton.DELETE) else when (status) {
+data class PatchRowSlot(
+    val button: PatchSheetButton,
+    val iconOnly: Boolean = false,
+    val filled: Boolean = false,
+    val share: Float? = null,
+)
+
+/**
+ * The patch sheet's bottom row, start to end, by the saved record's [status] and whether the sheet
+ * holds anything [unsaved]. At rest every button shows its label, and the last action is filled
+ * (Delete alone stays tonal). Save shows only while something is unsaved: filled, half the row.
+ * Beside it, Delete and the sheet's action share the other half as two icons; after it came off by
+ * its wear time, Delete alone: Confirm and Still wearing it show only at rest. A legacy patch is
+ * never removed automatically: it has no wear time. While the [draft]'s status, what Save would
+ * write, is another kind than the saved one, the row holds no action: it would contradict the
+ * status row, which shows the draft.
+ */
+fun patchSheetRow(status: PatchStatus, unsaved: Boolean, draft: PatchStatus = status): List<PatchRowSlot> {
+    val buttons = if (draft::class != status::class) listOf(PatchSheetButton.DELETE) else when (status) {
         // Remove now on a legacy patch too: it ends that patch alone, under the new rule.
         is PatchStatus.Wearing -> listOf(PatchSheetButton.DELETE, PatchSheetButton.REMOVE_NOW)
         is PatchStatus.RemovedAutomatically -> if (unsaved) {
-            listOf(PatchSheetButton.DELETE, PatchSheetButton.CONFIRM)
+            listOf(PatchSheetButton.DELETE)
         } else {
             listOf(PatchSheetButton.DELETE, PatchSheetButton.STILL_WEARING, PatchSheetButton.CONFIRM)
         }
@@ -43,10 +55,21 @@ fun patchSheetRow(status: PatchStatus, unsaved: Boolean, draft: PatchStatus = st
             listOf(PatchSheetButton.DELETE)
         }
     }
-    return if (unsaved) actions + PatchSheetButton.SAVE else actions
+    if (!unsaved) {
+        return buttons.map { PatchRowSlot(it, filled = it != PatchSheetButton.DELETE && it == buttons.last()) }
+    }
+    val share = 0.5f / buttons.size
+    return buttons.map { PatchRowSlot(it, iconOnly = buttons.size > 1, share = share) } +
+        PatchRowSlot(PatchSheetButton.SAVE, filled = true, share = 0.5f)
 }
 
-/** How Delete and the actions beside it share a row: the first step that shows their labels in full. */
+/**
+ * A button's width for its [share] of a row [width] wide, [gap] between its buttons: each button
+ * and a gap take their share of the row and one gap more, so the shares of a row add up to 1.
+ */
+fun patchSlotWidth(share: Float, width: Float, gap: Float): Float = share * (width + gap) - gap
+
+/** How Delete and the actions beside it share the row at rest: the first step that shows their labels in full. */
 enum class PatchRowFit(val deleteLabeled: Boolean) {
     /** Delete as wide as each action. */
     EVEN(deleteLabeled = true),
@@ -62,23 +85,16 @@ enum class PatchRowFit(val deleteLabeled: Boolean) {
 }
 
 /**
- * The [PatchRowFit] for [space], the row's width for Delete, the gaps and the actions beside it,
- * one or two, needing [actionWidths] (Save and its gap taken out); [PatchRowFit.EVEN] only
- * without Save. The widths are what each needs to show its label in full. Any one unit, the same
- * throughout.
+ * The [PatchRowFit] for [space], the row's width for Delete, the gaps and the actions beside it at
+ * rest, one or two, needing [actionWidths]. The widths are what each needs to show its label in
+ * full. Any one unit, the same throughout.
  */
-fun patchRowFit(
-    space: Float,
-    gap: Float,
-    deleteWidth: Float,
-    actionWidths: List<Float>,
-    saveShown: Boolean,
-): PatchRowFit {
+fun patchRowFit(space: Float, gap: Float, deleteWidth: Float, actionWidths: List<Float>): PatchRowFit {
     val count = 1 + actionWidths.size
     // Delete and the actions, the gaps between them taken out.
     val buttons = space - gap * (count - 1)
     return when {
-        !saveShown && buttons / count >= maxOf(deleteWidth, actionWidths.max()) -> PatchRowFit.EVEN
+        buttons / count >= maxOf(deleteWidth, actionWidths.max()) -> PatchRowFit.EVEN
         buttons - deleteWidth >= actionWidths.sum() -> PatchRowFit.NARROW_DELETE
         else -> PatchRowFit.ICON_DELETE
     }

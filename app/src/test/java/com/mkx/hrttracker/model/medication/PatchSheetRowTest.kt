@@ -13,107 +13,123 @@ import org.junit.Test
 import java.time.Instant
 import java.util.UUID
 
-/** The patch sheet's bottom row for every saved status, with and without something unsaved, and how Delete fits beside its action. */
+/** The patch sheet's bottom row for every saved status, with and without something unsaved, and how its buttons share the row. */
 class PatchSheetRowTest {
     private val at = Instant.parse("2026-12-09T08:00:00Z")
+    private val later = at.plusSeconds(3_600)
+
+    // At rest: each its label, the last action filled.
+    private fun rest(vararg buttons: PatchSheetButton) =
+        buttons.map { PatchRowSlot(it, filled = it != DELETE && it == buttons.last()) }
+
+    // With Save: Save filled, half the row; the rest share the other half, as icons when two.
+    private fun withSave(vararg buttons: PatchSheetButton) =
+        buttons.map { PatchRowSlot(it, iconOnly = buttons.size > 1, share = 0.5f / buttons.size) } +
+            PatchRowSlot(SAVE, filled = true, share = 0.5f)
 
     @Test
-    fun eachStatusAndUnsavedGivesItsRow() {
-        // Each status: the row at rest.
-        val rows = mapOf(
-            PatchStatus.Wearing(at) to listOf(DELETE, REMOVE_NOW),
-            PatchStatus.Wearing(null) to listOf(DELETE, REMOVE_NOW),
-            PatchStatus.RemovedManually(at, null) to listOf(DELETE, STILL_WEARING),
-            // A legacy patch's "Remove patch" record ended it.
-            PatchStatus.RemovedManually(at, UUID(0, 1)) to listOf(DELETE),
+    fun wornShowsDeleteAndRemoveNow_withSaveBothAsIcons() {
+        val wearing = PatchStatus.Wearing(at)
+        assertEquals(
+            listOf(PatchRowSlot(DELETE), PatchRowSlot(REMOVE_NOW, filled = true)),
+            patchSheetRow(wearing, unsaved = false),
         )
-        rows.forEach { (status, row) ->
-            assertEquals("$status", row, patchSheetRow(status, unsaved = false))
-            // Save joins it, last, while something is unsaved.
-            assertEquals("$status, unsaved", row + SAVE, patchSheetRow(status, unsaved = true))
-        }
+        assertEquals(rest(DELETE, REMOVE_NOW), patchSheetRow(PatchStatus.Wearing(null), unsaved = false))
+        // Its wear time edited: Delete and Remove now as two icons, a quarter each, then Save.
+        assertEquals(
+            listOf(
+                PatchRowSlot(DELETE, iconOnly = true, share = 0.25f),
+                PatchRowSlot(REMOVE_NOW, iconOnly = true, share = 0.25f),
+                PatchRowSlot(SAVE, filled = true, share = 0.5f),
+            ),
+            patchSheetRow(wearing, unsaved = true, draft = PatchStatus.Wearing(later)),
+        )
+        assertEquals(withSave(DELETE, REMOVE_NOW), patchSheetRow(PatchStatus.Wearing(null), unsaved = true))
     }
 
     @Test
-    fun afterItCameOffByItsWearTimeStillWearingItGivesWayToSave() {
+    fun removedAutomaticallyShowsConfirmOnlyAtRest() {
         val auto = PatchStatus.RemovedAutomatically(at)
-        // At rest, three: Still wearing it between Delete and Confirm.
-        assertEquals(listOf(DELETE, STILL_WEARING, CONFIRM), patchSheetRow(auto, unsaved = false))
-        // Something unsaved of the same kind: Still wearing it leaves as Save comes, never four.
-        assertEquals(listOf(DELETE, CONFIRM, SAVE), patchSheetRow(auto, unsaved = true))
+        // At rest, three: Still wearing it between Delete and Confirm, Confirm filled.
+        assertEquals(rest(DELETE, STILL_WEARING, CONFIRM), patchSheetRow(auto, unsaved = false))
+        // Any unsaved edit, the same kind or not: Delete with its label, and Save, halves.
+        val deleteAndSave = listOf(PatchRowSlot(DELETE, share = 0.5f), PatchRowSlot(SAVE, filled = true, share = 0.5f))
+        assertEquals(deleteAndSave, patchSheetRow(auto, unsaved = true))
+        assertEquals(deleteAndSave, patchSheetRow(auto, unsaved = true, draft = PatchStatus.RemovedAutomatically(later)))
+        assertEquals(deleteAndSave, patchSheetRow(auto, unsaved = true, draft = PatchStatus.Wearing(null)))
+        assertEquals(deleteAndSave, patchSheetRow(auto, unsaved = true, draft = PatchStatus.RemovedManually(later, null)))
+    }
+
+    @Test
+    fun removedByHandShowsStillWearingIt_withSaveAsItsIcon() {
+        val manual = PatchStatus.RemovedManually(at, null)
+        assertEquals(rest(DELETE, STILL_WEARING), patchSheetRow(manual, unsaved = false))
         assertEquals(
-            listOf(DELETE, CONFIRM, SAVE),
-            patchSheetRow(auto, unsaved = true, draft = PatchStatus.RemovedAutomatically(at.plusSeconds(60))),
+            withSave(DELETE, STILL_WEARING),
+            patchSheetRow(manual, unsaved = true, draft = PatchStatus.RemovedManually(later, null)),
         )
-        // Another kind: Delete and Save.
-        assertEquals(listOf(DELETE, SAVE), patchSheetRow(auto, unsaved = true, draft = PatchStatus.Wearing(null)))
-        assertEquals(listOf(DELETE, SAVE), patchSheetRow(auto, unsaved = true, draft = PatchStatus.RemovedManually(at, null)))
+    }
+
+    @Test
+    fun aLegacyPatchEndedByItsRecordShowsDeleteAlone() {
+        val legacyEnded = PatchStatus.RemovedManually(at, UUID(0, 1))
+        // Tonal, its label, the whole row.
+        assertEquals(listOf(PatchRowSlot(DELETE)), patchSheetRow(legacyEnded, unsaved = false))
+        assertEquals(withSave(DELETE), patchSheetRow(legacyEnded, unsaved = true))
     }
 
     @Test
     fun aDraftOfAnotherKindLeavesDeleteAndSave() {
-        val later = at.plusSeconds(3_600)
         val wearing = PatchStatus.Wearing(at)
         val auto = PatchStatus.RemovedAutomatically(at)
         val manual = PatchStatus.RemovedManually(at, null)
         // Remove automatically turned on past its wear time: the status row reads Automatically
         // removed, so no Remove now beside Save.
-        assertEquals(listOf(DELETE, SAVE), patchSheetRow(wearing, unsaved = true, draft = auto))
-        // After it came off by its wear time: Remove automatically turned off (still wearing it),
-        // or Now or a picked time (removed by hand).
-        assertEquals(listOf(DELETE, SAVE), patchSheetRow(auto, unsaved = true, draft = PatchStatus.Wearing(null)))
-        assertEquals(listOf(DELETE, SAVE), patchSheetRow(auto, unsaved = true, draft = PatchStatus.RemovedManually(later, null)))
-        assertEquals(listOf(DELETE, SAVE), patchSheetRow(manual, unsaved = true, draft = wearing))
-        // The same kind, its time edited: the row as it was.
-        assertEquals(
-            listOf(DELETE, STILL_WEARING, SAVE),
-            patchSheetRow(manual, unsaved = true, draft = PatchStatus.RemovedManually(later, null)),
-        )
-        assertEquals(listOf(DELETE, REMOVE_NOW, SAVE), patchSheetRow(wearing, unsaved = true, draft = PatchStatus.Wearing(later)))
-        // An edited application date that still leaves it removed automatically.
-        assertEquals(
-            listOf(DELETE, CONFIRM, SAVE),
-            patchSheetRow(auto, unsaved = true, draft = PatchStatus.RemovedAutomatically(later)),
-        )
+        assertEquals(withSave(DELETE), patchSheetRow(wearing, unsaved = true, draft = auto))
+        assertEquals(withSave(DELETE), patchSheetRow(manual, unsaved = true, draft = wearing))
+        // Delete keeps its label.
+        assertEquals(false, patchSheetRow(manual, unsaved = true, draft = wearing).first().iconOnly)
     }
 
-    // Widths in dp, as at font scale 1: the gap 12, Delete 94 with its label, Remove now 113.
-    private fun fit(space: Float, saveShown: Boolean = false, action: Float = 113f) =
-        patchRowFit(space = space, gap = 12f, deleteWidth = 94f, actionWidths = listOf(action), saveShown = saveShown)
+    @Test
+    fun sharesAddUpToTheRow() {
+        // 328 wide, gaps of 8: Save half of it, the gap before it split between the halves.
+        assertEquals(160f, patchSlotWidth(0.5f, width = 328f, gap = 8f))
+        // Two quarters and their gap make the other half.
+        assertEquals(76f, patchSlotWidth(0.25f, width = 328f, gap = 8f))
+        assertEquals(328f, 2 * 76f + 8f + 8f + 160f)
+        assertEquals(328f, patchSlotWidth(1f, width = 328f, gap = 8f))
+    }
+
+    // Widths in dp, as at font scale 1: the gap 12, Delete 70 with its label, Remove now 113.
+    private fun fit(space: Float, action: Float = 113f) =
+        patchRowFit(space = space, gap = 12f, deleteWidth = 70f, actionWidths = listOf(action))
 
     @Test
     fun theFirstStepThatShowsTheLabelInFullWins() {
-        // Delete and the action share 2 × 113: as wide as each other.
+        // Delete and the action share 2 x 113: as wide as each other.
         assertEquals(EVEN, fit(space = 12f + 2 * 113f))
         assertEquals(EVEN, fit(space = 412f - 48f))
         // 1 short of that: Delete at its own width, the action takes the rest.
         assertEquals(NARROW_DELETE, fit(space = 12f + 2 * 113f - 1f))
-        assertEquals(NARROW_DELETE, fit(space = 12f + 94f + 113f))
+        assertEquals(NARROW_DELETE, fit(space = 12f + 70f + 113f))
         // Then Delete as its icon, the label cut short only if even that is too narrow.
-        assertEquals(ICON_DELETE, fit(space = 12f + 94f + 113f - 1f))
+        assertEquals(ICON_DELETE, fit(space = 12f + 70f + 113f - 1f))
         assertEquals(ICON_DELETE, fit(space = 0f))
-    }
-
-    @Test
-    fun withSaveShownDeleteIsNeverAsWideAsTheAction() {
-        // Room for even, but Save is shown: step 1 is left out.
-        assertEquals(EVEN, fit(space = 400f))
-        assertEquals(NARROW_DELETE, fit(space = 400f, saveShown = true))
-        assertEquals(ICON_DELETE, fit(space = 100f, saveShown = true))
     }
 
     // Delete | Still wearing it | Confirm: Still wearing it 150, Confirm 100.
     private fun fitThree(space: Float) =
-        patchRowFit(space = space, gap = 12f, deleteWidth = 94f, actionWidths = listOf(150f, 100f), saveShown = false)
+        patchRowFit(space = space, gap = 12f, deleteWidth = 70f, actionWidths = listOf(150f, 100f))
 
     @Test
     fun threeButtonsGiveDeleteItsIconFirst() {
         // Three of 150 and two gaps.
         assertEquals(EVEN, fitThree(space = 3 * 150f + 2 * 12f))
         assertEquals(NARROW_DELETE, fitThree(space = 3 * 150f + 2 * 12f - 1f))
-        assertEquals(NARROW_DELETE, fitThree(space = 94f + 150f + 100f + 2 * 12f))
+        assertEquals(NARROW_DELETE, fitThree(space = 70f + 150f + 100f + 2 * 12f))
         // Then Delete as its icon, before any label is cut.
-        assertEquals(ICON_DELETE, fitThree(space = 94f + 150f + 100f + 2 * 12f - 1f))
+        assertEquals(ICON_DELETE, fitThree(space = 70f + 150f + 100f + 2 * 12f - 1f))
     }
 
     @Test
