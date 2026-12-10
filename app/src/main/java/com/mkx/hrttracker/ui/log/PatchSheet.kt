@@ -478,7 +478,8 @@ private fun PatchRemovalRow(
                 enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                 exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
             ) {
-                Column(modifier = Modifier.padding(start = start, end = end, bottom = padding.calculateBottomPadding())) {
+                // 2dp more at the bottom, so the fields sit as far from the row's bottom as from its sides.
+                Column(modifier = Modifier.padding(start = start, end = end, bottom = padding.calculateBottomPadding() + 2.dp)) {
                     // The date, then the time with Now at its end, each with Put on's icon.
                     HrtPickerField(
                         value = dateText(removedAtZoned.toLocalDate()),
