@@ -121,15 +121,17 @@ enum class PatchRecordStatus { WEARING, REMOVED }
 
 /**
  * What the day-list row of the records [recordUuids] reads under its time: Wearing while one of
- * their patches is on at [now], Removed once they are all off; null when none is a patch, for the
- * row's usual status.
+ * their patches is on at [now], Removed once they are all off; null when none is a patch put on by
+ * [now] (a record logged ahead of time), for the row's usual status.
  */
 fun patchRecordStatus(
     recordUuids: Collection<UUID>,
     patchesByUuid: Map<UUID, PatchFacts>,
     now: Instant,
 ): PatchRecordStatus? {
-    val patches = recordUuids.mapNotNull(patchesByUuid::get).ifEmpty { return null }
+    val patches = recordUuids.mapNotNull(patchesByUuid::get)
+        .filter { patch -> !patch.record.appliedAt.isAfter(now) }
+        .ifEmpty { return null }
     return if (patches.any { patch -> patch.statusAt(now) is PatchStatus.Wearing }) {
         PatchRecordStatus.WEARING
     } else {

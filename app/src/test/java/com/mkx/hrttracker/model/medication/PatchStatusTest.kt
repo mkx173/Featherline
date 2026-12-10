@@ -93,6 +93,9 @@ class PatchStatusTest {
         fun status(vararg patches: PatchFacts, at: Instant) =
             patchRecordStatus(patches.map { it.record.uuid }, byUuid, at)
 
+        // Logged ahead of time: the row's usual status until it goes on, then Wearing.
+        assertNull(status(worn, at = h(-1)))
+        assertEquals(PatchRecordStatus.WEARING, status(worn, at = h(0)))
         assertEquals(PatchRecordStatus.WEARING, status(worn, at = h(83)))
         // Automatically, at its wear time; by hand, at its removal time.
         assertEquals(PatchRecordStatus.REMOVED, status(worn, at = h(84)))
