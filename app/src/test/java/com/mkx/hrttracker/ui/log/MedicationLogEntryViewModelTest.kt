@@ -6,6 +6,7 @@ import com.mkx.hrttracker.data.repository.MedicineStockRepository
 import com.mkx.hrttracker.data.repository.ScheduledDoseAlreadyLoggedException
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
+import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
@@ -3033,6 +3034,55 @@ class MedicationLogEntryViewModelTest {
             medicationLogRepository.confirmPatchRemoval(patchId, patchHour(84).minus(Duration.ofMinutes(30)), capture(edited))
         }
         assertEquals(patchOn.minus(Duration.ofMinutes(30)), edited.captured.toInstant())
+    }
+
+    @Test
+    fun patchSheet_confirm_keepsTheApplicationSeconds_untilTheTimeIsEdited() = runTest(dispatcher) {
+        coEvery { medicationLogRepository.confirmPatchRemoval(any(), any(), any()) } returns Unit
+        // Put on at 08:00:45 for 24 hours: removed automatically at 08:00:45 the next day.
+        val onAt = patchOn.plusSeconds(45)
+        val viewModel = patchSheet(patchEntry.copy(appliedAt = onAt, patchWearHours = 24.0))
+        assertEquals(onAt, viewModel.uiState.value.appliedInstant())
+        viewModel.confirmPatchRemoval()
+        advanceUntilIdle()
+        // The application time is not written: the record keeps its seconds.
+        coVerify(exactly = 1) {
+            medicationLogRepository.confirmPatchRemoval(patchId, onAt.plus(Duration.ofHours(24)), null)
+        }
+
+        // Edited, the minute picked applies.
+        val edited = patchSheet(patchEntry.copy(appliedAt = onAt, patchWearHours = 24.0))
+        edited.updateAppliedTime(LocalTime.of(7, 30))
+        assertEquals(patchOn.minus(Duration.ofMinutes(30)), edited.uiState.value.appliedInstant())
+    }
+
+    @Test
+    fun patchSheet_aLegacyPatchDraftedLaterPairsWithTheFirstRemovalAfterIt() {
+        // Put on at 10:00, "Remove patch" at 11:00 and 12:00; moved to 11:30, it ends at 12:00.
+        fun removal(at: Instant, category: MedicationCategory = MedicationCategory.ESTRADIOL) = MedicationLogEntry(
+            uuid = UUID.randomUUID(),
+            medicine = null,
+            category = category,
+            applicationType = MedicationApplicationType.PATCH_OFF,
+            doseInstruction = DoseInstruction.Noop,
+            equivalentE2Mg = null,
+            sourceGroupUuid = null,
+            appliedAt = at,
+        )
+        val legacy = patchEntry.copy(appliedAt = patchHour(2), patchWearHours = null, patchLegacy = true)
+        val eleven = removal(patchHour(3))
+        val noon = removal(patchHour(4))
+        val otherCategory = removal(patchHour(3).plus(Duration.ofMinutes(45)), MedicationCategory.ANTIANDROGEN)
+        val sheet = patchSheetFacts(listOf(noon, legacy, eleven, otherCategory), patchId)!!
+        assertEquals(PatchFacts(legacy, eleven), sheet.facts)
+        val drafted = sheet.drafted(legacy.copy(appliedAt = patchHour(3).plus(Duration.ofMinutes(30))))
+        assertEquals(noon, drafted.laterRemoval)
+        assertEquals(patchHour(4), drafted.endsAt)
+
+        // A new patch carries no removals, so a draft of it pairs with none.
+        val fresh = patchSheetFacts(listOf(noon, patchEntry, eleven), patchId)!!
+        assertEquals(emptyList<MedicationLogEntry>(), fresh.removals)
+        assertNull(fresh.drafted(patchEntry.copy(appliedAt = patchHour(3))).laterRemoval)
     }
 
     @Test

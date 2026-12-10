@@ -23,7 +23,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.Medicine
-import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineStock
@@ -60,7 +59,7 @@ fun MedicationLogEntryScreen(
     val patchUuid = entryIds.singleOrNull()?.takeIf { patchSheet }?.let(UUID::fromString)
     LaunchedEffect(patchUuid) { viewModel.observePatch(patchUuid) }
     val observedPatch by viewModel.patch.collectAsStateWithLifecycle()
-    val patch = observedPatch?.takeIf { it.record.uuid == patchUuid }
+    val patch = observedPatch?.takeIf { it.facts.record.uuid == patchUuid }
     // The sheet holds still while it saves or deletes (HrtSheetScaffold's isSaving). This one is
     // for Back on the page's own window: while the sheet's window is held off screen (its page not
     // shown, the app locked) a save still running must not let Back leave the page.
@@ -241,7 +240,7 @@ private fun MedicationLogEntryScreenBody(
     onSaveAfterFulfillmentWarningClick: () -> Unit,
     onScheduleFulfillmentWarningDismiss: () -> Unit,
     patchSheet: Boolean = false,
-    patch: PatchFacts? = null,
+    patch: PatchSheetFacts? = null,
     onRemovePatchNow: () -> Unit = { },
     onConfirmPatchRemoval: () -> Unit = { },
     onKeepWearingPatch: () -> Unit = { },
@@ -283,7 +282,7 @@ private fun MedicationLogEntryScreenBody(
 
     if (patchSheet) PatchSheet(
         uiState = uiState,
-        patch = patch,
+        sheetPatch = patch,
         sheetState = sheetState,
         sourceGroupScheduleOffsetOutsideFulfillmentWindow = sourceGroupScheduleOffsetOutsideFulfillmentWindow,
         onDismissRequest = onDismissRequest,

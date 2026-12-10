@@ -75,7 +75,6 @@ import androidx.compose.ui.unit.takeOrElse
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.isValidPatchRemoval
-import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.PatchRowFit
 import com.mkx.hrttracker.model.medication.PatchSectionLabel
 import com.mkx.hrttracker.model.medication.PatchSheetButton
@@ -123,13 +122,13 @@ import kotlinx.coroutines.delay
  * something is unsaved. Once it came off, the status row opens to edit the removal time by hand
  * (not a legacy patch's: its "Remove patch" record holds it). A legacy patch has no wear time, so
  * no Remove automatically row; nor has a removed patch, whose section reads Removed: Still wearing
- * it keeps that one on. [patch] is the live record.
+ * it keeps that one on. [sheetPatch] is the live record.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PatchSheet(
     uiState: MedicationLogEntryUiState,
-    patch: PatchFacts?,
+    sheetPatch: PatchSheetFacts?,
     sheetState: SheetState,
     sourceGroupScheduleOffsetOutsideFulfillmentWindow: Boolean,
     onDismissRequest: () -> Unit,
@@ -156,17 +155,20 @@ internal fun PatchSheet(
     }
     // Before the live record lands, as it opens: worn until removed. The layout follows the saved
     // record; the status row follows the drafts, as Save would write them.
+    val patch = sheetPatch?.facts
     val savedStatus = patch?.statusAt(now) ?: PatchStatus.Wearing(null)
     val legacy = patch?.record?.patchLegacy == true
     val removedAtDraft = uiState.patchRemovedAtDraft
-    val appliedAtDraft = uiState.appliedAt().toInstant()
+    val appliedAtDraft = uiState.appliedInstant()
     // None while the drafted times would take the patch off before it went on: Save says so, and
     // the status row keeps the saved record's, or the picked removal, so its error reads against it.
-    val draft = patch?.let { facts ->
-        val removedAtOrSaved = removedAtDraft ?: facts.record.patchRemovedAt
+    // A legacy patch pairs anew with the first "Remove patch" after its drafted application time.
+    val draft = sheetPatch?.let { sheet ->
+        val record = sheet.facts.record
+        val removedAtOrSaved = removedAtDraft ?: record.patchRemovedAt
         if (!isValidPatchRemoval(MedicationApplicationType.PATCH_ON, appliedAtDraft, removedAtOrSaved)) return@let null
-        facts.copy(
-            record = facts.record.copy(
+        sheet.drafted(
+            record.copy(
                 appliedAt = appliedAtDraft,
                 patchWearHours = uiState.patchWear.hours,
                 patchRemovedAt = removedAtOrSaved,

@@ -22,6 +22,7 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.PatchFacts
+import com.mkx.hrttracker.model.medication.legacyRemovalOf
 import com.mkx.hrttracker.model.medication.patchFacts
 import com.mkx.hrttracker.model.medication.patchWearEndsAt
 import com.mkx.hrttracker.model.medication.isArchived
@@ -112,13 +113,13 @@ class MedicationLogEntryViewModel @Inject constructor(
     private val patchUuid = MutableStateFlow<UUID?>(null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val patch: StateFlow<PatchFacts?> = patchUuid
+    val patch: StateFlow<PatchSheetFacts?> = patchUuid
         .flatMapLatest { uuid ->
             if (uuid == null) {
                 flowOf(null)
             } else {
                 medicationLogRepository.observeEntries().map { entries ->
-                    entries?.let(::patchFacts)?.firstOrNull { facts -> facts.record.uuid == uuid }
+                    entries?.let { records -> patchSheetFacts(records, uuid) }
                 }
             }
         }
@@ -141,7 +142,7 @@ class MedicationLogEntryViewModel @Inject constructor(
     fun confirmPatchRemoval() {
         val state = _uiState.value
         val wearHours = state.patchWear.hours ?: return
-        val removedAt = patchWearEndsAt(state.appliedAt().toInstant(), wearHours)
+        val removedAt = patchWearEndsAt(state.appliedInstant(), wearHours)
         writePatch(R.string.patch_confirmed_snackbar, R.string.patch_confirm) { uuid, appliedAt ->
             medicationLogRepository.confirmPatchRemoval(uuid, removedAt, appliedAt)
         }
@@ -928,6 +929,8 @@ data class MedicationLogEntryUiState(
     @StringRes val patchMessage: Int? = null,
     // An edit's date and time as loaded, as appliedAt() read them then.
     val loadedAppliedAt: ZonedDateTime? = null,
+    // The edited record's own application instant, seconds and all: the pickers drop them.
+    val loadedAppliedInstant: Instant? = null,
 ) {
     /**
      * Whether the patch sheet holds something its Save would write: a date or time of application
@@ -1022,6 +1025,12 @@ data class MedicationLogEntryUiState(
     /** The date and time drafted, in [appliedZoneId], on [appliedOffset]'s pass of a repeated hour. */
     fun appliedAt(): ZonedDateTime =
         ZonedDateTime.ofLocal(LocalDateTime.of(appliedDate, appliedTime), appliedZoneId, appliedOffset)
+
+    /** The drafted application instant: the record's own, to the second, until its date or time is edited. */
+    fun appliedInstant(): Instant {
+        val drafted = appliedAt()
+        return loadedAppliedInstant?.takeIf { drafted == loadedAppliedAt } ?: drafted.toInstant()
+    }
 
     fun shouldWarnScheduleWillNotBeFulfilled(): Boolean {
         return shouldWarnScheduleWillNotBeFulfilled(
@@ -1226,7 +1235,9 @@ internal fun buildEditingUiState(
         appliedOffset = appliedAtZoned.offset,
         appliedDate = appliedAtLocal.toLocalDate(),
         appliedTime = appliedAtLocal.toLocalTime().withSecond(0).withNano(0)
-    ).let { state -> state.copy(loadedAppliedAt = state.appliedAt()) }
+    ).let { state ->
+        state.copy(loadedAppliedAt = state.appliedAt(), loadedAppliedInstant = representativeEntry.appliedAt)
+    }
 }
 
 // Builds a picker draft from a logged entry. A PATCH_OFF log has no medicine;
@@ -1398,5 +1409,32 @@ internal fun shouldWarnScheduleWillNotBeFulfilled(
         appliedAt = appliedAt,
         previousScheduledFor = sourceGroupPreviousScheduledFor,
         nextScheduledFor = sourceGroupNextScheduledFor
+    )
+}
+
+/**
+ * The patch sheet's record as saved ([facts]), and, when it is legacy, the "Remove patch" records
+ * of its category: the one that ends it moves with a drafted application time.
+ */
+data class PatchSheetFacts(
+    val facts: PatchFacts,
+    val removals: List<MedicationLogEntry> = emptyList(),
+) {
+    /** [record], the patch as drafted, with what would end it ([legacyRemovalOf]). */
+    fun drafted(record: MedicationLogEntry): PatchFacts = PatchFacts(record, legacyRemovalOf(record, removals))
+}
+
+internal fun patchSheetFacts(records: List<MedicationLogEntry>, uuid: UUID): PatchSheetFacts? {
+    val facts = patchFacts(records).firstOrNull { facts -> facts.record.uuid == uuid } ?: return null
+    val patch = facts.record
+    return PatchSheetFacts(
+        facts = facts,
+        removals = if (!patch.patchLegacy) {
+            emptyList()
+        } else {
+            records.filter { record ->
+                record.applicationType == MedicationApplicationType.PATCH_OFF && record.category == patch.category
+            }
+        },
     )
 }
