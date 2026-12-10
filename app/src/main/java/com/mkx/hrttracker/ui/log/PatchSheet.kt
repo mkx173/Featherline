@@ -59,7 +59,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
@@ -538,8 +537,8 @@ private fun PatchRemovalRow(
 private val FieldGap = 8.dp
 
 /**
- * The worn share of the wear time; full with a check once it came off by it. A whole track, no
- * gap and flat ends, so it reads as a measure and not as M3's loading arc.
+ * The worn share of the wear time; full with a check once it came off by it. M3 Expressive's
+ * determinate ring as it comes: rounded ends and a gap to the track.
  */
 @Composable
 private fun PatchRing(progress: Float, checked: Boolean) {
@@ -554,9 +553,6 @@ private fun PatchRing(progress: Float, checked: Boolean) {
         CircularProgressIndicator(
             progress = { progress },
             modifier = Modifier.size(36.dp),
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            strokeCap = StrokeCap.Butt,
-            gapSize = 0.dp,
         )
         if (checked) {
             Icon(
