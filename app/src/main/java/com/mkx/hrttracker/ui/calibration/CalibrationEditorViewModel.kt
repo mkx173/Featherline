@@ -1,9 +1,12 @@
 package com.mkx.hrttracker.ui.calibration
 
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.ui.components.UnsavedChangesState
+import com.mkx.hrttracker.data.reportscan.BloodReportScanStage
+import com.mkx.hrttracker.data.reportscan.BloodReportScanSupport
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
 import com.mkx.hrttracker.data.repository.MedicationLogRepository
@@ -17,6 +20,8 @@ import com.mkx.hrttracker.model.bloodtest.BloodTestResultAnalyte
 import com.mkx.hrttracker.model.bloodtest.BloodTestResultInput
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.bloodtest.CustomBloodAnalyte
+import com.mkx.hrttracker.model.bloodtest.scan.BloodReportScan
+import com.mkx.hrttracker.model.bloodtest.scan.BloodReportScanOutcome
 import com.mkx.hrttracker.model.medication.timeSinceEntryMillis
 import com.mkx.hrttracker.model.pk.E2CalibrationDisposition
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
@@ -54,6 +59,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import java.util.Optional
 import java.util.UUID
 import javax.inject.Inject
 
@@ -81,6 +87,8 @@ class CalibrationEditorViewModel @Inject constructor(
     private val e2EstimateRepository: E2EstimateRepository,
     private val appTimeSource: AppTimeSource,
     unsavedChanges: UnsavedChangesState = UnsavedChangesState(),
+    // Its scanner is present in the play flavor only; see BloodReportScanner.
+    private val reportScanSupport: BloodReportScanSupport = BloodReportScanSupport(Optional.empty()),
 ) : ViewModel() {
     private val savedStateHandle: SavedStateHandle = savedStateHandle
     private val draftSnapshotAdapter =
@@ -112,7 +120,12 @@ class CalibrationEditorViewModel @Inject constructor(
     // death in the post-save window would restore the committed entry as a new unsaved
     // draft and duplicate it on re-save.
     private var draftPersistenceJob: Job? = null
-    private val _uiState = MutableStateFlow(buildInitialEditorState())
+    private val _uiState = MutableStateFlow(
+        buildInitialEditorState().copy(
+            // Known before the editor opens (the list asked), so the button is there from the first frame.
+            canScanReport = editingPanelUuid == null && reportScanSupport.isSupported.value,
+        ),
+    )
     val uiState: StateFlow<CalibrationEditorUiState> = _uiState.asStateFlow()
 
     // The form as it first loaded, against which leaving asks to discard. Persisted with the
@@ -157,6 +170,105 @@ class CalibrationEditorViewModel @Inject constructor(
                 editingPanelUuid?.let(::loadPanelForEditing)
             }
         }
+        if (editingPanelUuid == null) {
+            viewModelScope.launch {
+                reportScanSupport.check()
+                reportScanSupport.isSupported.collect { supported ->
+                    _uiState.update { state -> state.copy(canScanReport = supported) }
+                }
+            }
+        }
+    }
+
+    private var scanJob: Job? = null
+    private var modelDownloadJob: Job? = null
+
+    /** Opens the scan sheet: its model row shows while the models are not on the phone. */
+    fun openScanSheet() {
+        if (reportScanSupport.scanner == null || isCalibrationEditorBusy(uiState.value)) return
+        val model = if (reportScanSupport.isModelReady.value) null else ReportScanModel.NEEDED
+        _uiState.update { state -> state.copy(scanSheet = ReportScanSheetUiState(model = model)) }
+    }
+
+    fun downloadScanModel() {
+        val scanner = reportScanSupport.scanner ?: return
+        if (modelDownloadJob?.isActive == true) return
+        updateScanSheet { sheet -> sheet.copy(model = ReportScanModel.DOWNLOADING, modelProgress = 0f) }
+        modelDownloadJob = viewModelScope.launch {
+            val model = try {
+                scanner.downloadModel { progress -> updateScanSheet { sheet -> sheet.copy(modelProgress = progress) } }
+                reportScanSupport.markModelReady()
+                ReportScanModel.DOWNLOADED
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ReportScanModel.FAILED
+            }
+            updateScanSheet { sheet -> sheet.copy(model = model) }
+        }
+    }
+
+    fun stopScanModelDownload() {
+        modelDownloadJob?.cancel()
+        updateScanSheet { sheet -> sheet.copy(model = ReportScanModel.NEEDED) }
+    }
+
+    /**
+     * Reads photographed pages of one report, one after the other, and fills the form with what
+     * it can trust from them all; the sheet then says what it filled, and the user checks and saves.
+     */
+    fun scanReport(images: List<Uri>) {
+        val scanner = reportScanSupport.scanner ?: return
+        if (images.isEmpty() || scanJob?.isActive == true) return
+        // The camera can come back to a new ViewModel after a process death: the sheet then opens here.
+        _uiState.update { state ->
+            state.copy(
+                scanSheet = (state.scanSheet ?: ReportScanSheetUiState()).copy(
+                    step = ReportScanStep.READING, image = 1, imageCount = images.size,
+                    stage = BloodReportScanStage.READING, result = null,
+                ),
+            )
+        }
+        scanJob = viewModelScope.launch {
+            val result = try {
+                val outcome = BloodReportScan.merge(
+                    images.mapIndexed { index, image ->
+                        // The stage starts over with the image, or the bar would count this image
+                        // as half read for the moment the last one's stage lingers.
+                        updateScanSheet { sheet -> sheet.copy(image = index + 1, stage = BloodReportScanStage.READING) }
+                        BloodReportScan.read(scanner.scan(image) { stage -> updateScanSheet { sheet -> sheet.copy(stage = stage) } })
+                    },
+                )
+                if (outcome.results.isEmpty()) {
+                    CalibrationScanResult.NothingFound
+                } else {
+                    _uiState.update { state -> state.withScannedResults(outcome, latestSettingsState) }
+                    outcome.collectedAt?.let { refreshTimeSinceLastEstradiolDose() }
+                    CalibrationScanResult.Filled(filled = outcome.results.size, skipped = outcome.skipped.size)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                CalibrationScanResult.Failed
+            }
+            updateScanSheet { sheet -> sheet.copy(step = ReportScanStep.DONE, result = result) }
+        }
+    }
+
+    /** Back to choosing images, after a scan that failed. */
+    fun retryScan() {
+        updateScanSheet { sheet -> sheet.copy(step = ReportScanStep.SOURCE, result = null) }
+    }
+
+    /** Closes the scan sheet, stopping a scan or a download it runs; the form keeps what it was given. */
+    fun closeScanSheet() {
+        scanJob?.cancel()
+        modelDownloadJob?.cancel()
+        _uiState.update { state -> state.copy(scanSheet = null) }
+    }
+
+    private fun updateScanSheet(change: (ReportScanSheetUiState) -> ReportScanSheetUiState) {
+        _uiState.update { state -> state.scanSheet?.let { state.copy(scanSheet = change(it)) } ?: state }
     }
 
     /** The saved E2 result's lab-adjustment state, from the same estimate as the list. */
@@ -770,7 +882,75 @@ data class CalibrationEditorUiState(
     val pkReviewFlag: PkCalibrationLabRowFlag? = null,
     val isUpdatingPkReview: Boolean = false,
     val pkReviewFailed: Boolean = false,
+    /** Whether this phone can scan a report into a new entry. */
+    val canScanReport: Boolean = false,
+    /** The scan sheet; null when it is closed. */
+    val scanSheet: ReportScanSheetUiState? = null,
 )
+
+/** The scan sheet: choosing images (with the model row while the models are missing), reading, done. */
+data class ReportScanSheetUiState(
+    val step: ReportScanStep = ReportScanStep.SOURCE,
+    /** The model row; null when the models were on the phone as the sheet opened. */
+    val model: ReportScanModel? = null,
+    val modelProgress: Float = 0f,
+    /** Which of [imageCount] images the scan is on, from 1, and how far into it. */
+    val image: Int = 0,
+    val imageCount: Int = 0,
+    val stage: BloodReportScanStage = BloodReportScanStage.READING,
+    val result: CalibrationScanResult? = null,
+)
+
+enum class ReportScanStep { SOURCE, READING, DONE }
+
+enum class ReportScanModel { NEEDED, DOWNLOADING, FAILED, DOWNLOADED }
+
+sealed interface CalibrationScanResult {
+    data class Filled(val filled: Int, val skipped: Int) : CalibrationScanResult
+    data object NothingFound : CalibrationScanResult
+    data object Failed : CalibrationScanResult
+}
+
+/**
+ * The form with a scan's results in it: the collected date and time when the report gives
+ * them, and each result's value and unit. A blank row the scan did not fill goes, since an
+ * empty row keeps Save off; a value the user typed stays.
+ */
+internal fun CalibrationEditorUiState.withScannedResults(
+    outcome: BloodReportScanOutcome,
+    settingsState: SettingsState,
+): CalibrationEditorUiState {
+    val scanned = outcome.results.associateBy { result -> result.analyteKey }
+    val kept = drafts.filterNot { draft -> draft.valueText.isBlank() && draft.analyteKey !in scanned }
+    val filled = kept.map { draft ->
+        val result = scanned[draft.analyteKey] ?: return@map draft
+        draft.copy(
+            valueText = formatCalibrationNumericValue(result.value),
+            unit = result.unit,
+            isUnitUserSelected = true,
+        )
+    }
+    val added = outcome.results
+        .filter { result -> kept.none { draft -> draft.analyteKey == result.analyteKey } }
+        .sortedBy { result -> calibrationAnalytes.indexOf(result.analyteKey) }
+        .map { result ->
+            CalibrationResultDraftUiState(
+                analyteKey = result.analyteKey,
+                valueText = formatCalibrationNumericValue(result.value),
+                unit = result.unit,
+                defaultUnit = defaultCalibrationUnitFor(result.analyteKey, settingsState),
+                isUnitUserSelected = true,
+            )
+        }
+    val filledKeys = scanned.keys.map(BloodAnalyteKey::storageValue).toSet()
+    return copy(
+        drafts = filled + added,
+        invalidDraftKeys = invalidDraftKeys - filledKeys,
+        collectedDate = outcome.collectedAt?.toLocalDate() ?: collectedDate,
+        collectedTime = outcome.collectedAt?.toLocalTime() ?: collectedTime,
+        collectedOffset = if (outcome.collectedAt != null) null else collectedOffset,
+    )
+}
 
 enum class CalibrationSaveEntryResult {
     FAILURE,
@@ -819,6 +999,7 @@ internal fun canSaveCalibrationEditorState(state: CalibrationEditorUiState): Boo
 
 internal fun isCalibrationEditorBusy(state: CalibrationEditorUiState): Boolean {
     return state.isLoading ||
+            state.scanSheet != null ||
             state.isUpdatingPkReview ||
             state.isSaving ||
             state.isDeleting ||

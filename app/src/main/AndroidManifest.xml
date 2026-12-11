@@ -161,6 +161,17 @@
         <!-- C1 Scan: zxing's scanner under FLAG_SECURE, declared as the library
              declares its own but without the landscape lock, as
              ScanOptions.setOrientationLocked(false) expects. -->
+        <!-- The camera writes a blood test report photo here for the report scan (play flavor). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.reportscan"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/report_scan_paths" />
+        </provider>
+
         <activity
             android:name=".ui.settings.RecoveryKeyScanActivity"
             android:exported="false"

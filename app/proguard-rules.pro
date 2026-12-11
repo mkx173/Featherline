@@ -31,3 +31,9 @@
 # -keepnames is insufficient (it blocks renaming, not merging); pin every
 # GlanceAppWidget subclass so R8 keeps them as distinct classes.
 -keep class * extends androidx.glance.appwidget.GlanceAppWidget
+# Blood test report scan (play flavor). genai-schema ships no rules of its own: it finds the
+# generated providers through ServiceLoader and builds the @Generable classes from the property
+# names they list, so neither may be renamed or stripped.
+-keep class * implements com.google.mlkit.genai.schema.guided.GenerableProvider { *; }
+-keep class com.mkx.hrttracker.data.reportscan.ExtractedReport { *; }
+-keep class com.mkx.hrttracker.data.reportscan.ExtractedResult { *; }

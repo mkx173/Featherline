@@ -1,0 +1,35 @@
+package com.mkx.hrttracker.data.reportscan
+
+import java.util.Optional
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Whether this phone can scan a report, and whether its models are on it, asked once per
+ * process. The calibration list asks, so the editor it opens already knows: its scan button
+ * does not pop in, nor the scan sheet's model row.
+ */
+@Singleton
+class BloodReportScanSupport @Inject constructor(scanner: Optional<BloodReportScanner>) {
+    val scanner: BloodReportScanner? = scanner.orElse(null)
+    private val asked = AtomicBoolean(false)
+    private val _isSupported = MutableStateFlow(false)
+    val isSupported: StateFlow<Boolean> = _isSupported.asStateFlow()
+    private val _isModelReady = MutableStateFlow(false)
+    val isModelReady: StateFlow<Boolean> = _isModelReady.asStateFlow()
+
+    suspend fun check() {
+        val scanner = scanner ?: return
+        if (!asked.compareAndSet(false, true)) return
+        _isSupported.value = scanner.isSupported()
+        if (_isSupported.value) _isModelReady.value = scanner.isModelReady()
+    }
+
+    fun markModelReady() {
+        _isModelReady.value = true
+    }
+}
