@@ -248,7 +248,7 @@ internal fun HrtSheetScaffold(
                     val columnScope = this
                     if (title != null || onCloseClick != null) {
                         // As tall as the Cancel button whether or not it is shown, so the
-                        // title sits at the same height in every sheet (HrtSheetHead too).
+                        // title sits at the same height in every sheet.
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

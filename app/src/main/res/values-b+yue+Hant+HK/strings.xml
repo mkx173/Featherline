@@ -760,7 +760,7 @@
     <string name="settings_backup_choose_not_now_title">淨係用復原密鑰？</string>
     <string name="settings_backup_choose_not_now_message">只有復原密鑰先可以開啟你嘅備份</string>
     <string name="settings_backup_choose_go_back">返回</string>
-    <string name="settings_backup_choose_not_now_confirm">淨係用復原密鑰</string>
+    <string name="settings_backup_choose_not_now_confirm">繼續</string>
     <string name="settings_backup_choose_title">揀解鎖方式</string>
     <string name="settings_backup_choose_message">之後仲可以新增其他解鎖方式</string>
     <string name="settings_backup_setup_done_title">備份已設定</string>

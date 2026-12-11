@@ -760,7 +760,7 @@
     <string name="settings_backup_choose_not_now_title">只使用恢复密钥？</string>
     <string name="settings_backup_choose_not_now_message">只有恢复密钥能打开你的备份</string>
     <string name="settings_backup_choose_go_back">返回</string>
-    <string name="settings_backup_choose_not_now_confirm">只使用恢复密钥</string>
+    <string name="settings_backup_choose_not_now_confirm">继续</string>
     <string name="settings_backup_choose_title">选择解锁方式</string>
     <string name="settings_backup_choose_message">之后还可以添加其他解锁方式</string>
     <string name="settings_backup_setup_done_title">备份已设置</string>

@@ -47,19 +47,20 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.hideBottomSheet
 
 /**
- * The app's sheet that asks one question (DESIGN.md, "Confirmations are bottom sheets"):
- * [title] (with [subtitle]), [content], then the dismiss and confirm buttons side by side.
- * While [isInProgress] the confirm looks disabled and neither the buttons, Back, a scrim tap
- * nor a drag close it. An editor or a picker is [HrtSheetScaffold] instead.
+ * The app's sheet that asks one question (DESIGN.md, "Confirmations are bottom sheets"): an
+ * [HrtStateSheet] with [icon], [title] and [detail], [content], then the dismiss and confirm
+ * buttons side by side. While [isInProgress] the circle waits, the confirm looks disabled and
+ * neither the buttons, Back, a scrim tap nor a drag close it. An editor is [HrtSheetScaffold].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HrtConfirmSheet(
+    icon: ImageVector,
     title: String,
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    subtitle: String? = null,
+    detail: String? = null,
     dismissLabel: String = stringResource(R.string.cancel),
     isInProgress: Boolean = false,
     // The confirm deletes something: it is drawn in the error container.
@@ -75,11 +76,14 @@ internal fun HrtConfirmSheet(
     )
     val scope = rememberCoroutineScope()
     val dismiss = { if (!locked) onDismiss() }
-    HrtSheetFrame(
+    HrtStateSheet(
         sheetState = sheetState,
         onDismiss = dismiss,
+        icon = icon,
         title = title,
-        subtitle = subtitle,
+        detail = detail,
+        // Held as long as the confirm's disabled look, so the two change together.
+        isWaiting = rememberShownAtLeast(isInProgress),
         buttons = {
             button { modifier ->
                 HrtActionButton(
@@ -107,56 +111,6 @@ internal fun HrtConfirmSheet(
 }
 
 /**
- * The frame [HrtConfirmSheet] is built on, for a sheet in its family that isn't a question
- * (a wait, a result): padding, Esc as Back, and in a scrolling column the [title] (with
- * [subtitle]), the [content] with 16dp gaps, then the [buttons] side by side. The title and
- * the buttons keep HrtSheetScaffold's gaps: [SheetTitleGap] under the title, [SheetButtonsGap]
- * above the buttons.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun HrtSheetFrame(
-    sheetState: SheetState,
-    onDismiss: () -> Unit,
-    title: String? = null,
-    subtitle: String? = null,
-    buttons: (HrtSheetButtonsScope.() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    HazeModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = Modifier.consumeWindowInsets(WindowInsets.navigationBars),
-    ) {
-        EscapeAsBackEffect(onDismiss)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = dimensionResource(R.dimen.padding_large),
-                    end = dimensionResource(R.dimen.padding_large),
-                    bottom = sheetBottomPadding(),
-                ),
-        ) {
-            if (title != null) {
-                HrtSheetHead(title = title, subtitle = subtitle)
-                Spacer(modifier = Modifier.height(SheetTitleGap))
-            }
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
-                content = content,
-            )
-            if (buttons != null) {
-                Spacer(modifier = Modifier.height(SheetButtonsGap))
-                HrtSheetButtons(content = buttons)
-            }
-        }
-    }
-}
-
-/**
  * Under a sheet's title row, then above its buttons: HrtSheetScaffold's gaps, in every sheet. The
  * buttons sit in a 48dp touch box 4dp taller than them each side, so the gap reads 12dp, as the
  * sheets built on their own Column (WeightSheet's 8dp spacedBy) read too.
@@ -167,28 +121,7 @@ internal val SheetButtonsGap = 8.dp
 /** Above a sheet's medical disclaimer: 12dp, as the gap under it to the buttons reads. */
 internal val SheetDisclaimerGap = 12.dp
 
-@Composable
-private fun HrtSheetHead(title: String, subtitle: String? = null) {
-    // No icon: every sheet opens on its question, the same way. The title sits in a row as
-    // tall as HrtSheetScaffold's Cancel, so it is at the same height in every sheet.
-    Column {
-        Box(
-            modifier = Modifier.heightIn(min = ButtonDefaults.MinHeight),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Text(text = title, style = MaterialTheme.typography.titleLarge)
-        }
-        subtitle?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/** The one line on what happens. */
+/** The one line on what happens, on a page. */
 @Composable
 internal fun HrtSheetLine(text: String) {
     Text(
@@ -210,11 +143,20 @@ internal class HrtSheetButtonsScope {
 
 /**
  * A sheet's bottom buttons in an M3 standard (not connected) button group, as the patch sheet's:
- * equal shares of the row. One button alone fills the row.
+ * equal shares of the row. One button alone fills the row. [stacked]: full width, one above the
+ * other, for ways in of which none is the main one (Take photo, Choose images).
  */
 @Composable
-internal fun HrtSheetButtons(content: HrtSheetButtonsScope.() -> Unit) {
+internal fun HrtSheetButtons(stacked: Boolean = false, content: HrtSheetButtonsScope.() -> Unit) {
     val buttons = HrtSheetButtonsScope().apply(content).buttons
+    if (stacked) {
+        // Each button's 48dp touch box is 4dp taller than it on each side, so 4dp between the
+        // boxes reads 12dp, as the gap from the content above to the first button does.
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            buttons.forEach { button -> button(Modifier.fillMaxWidth()) }
+        }
+        return
+    }
     // ponytail: equal weights always fit the row, so nothing overflows into a menu.
     ButtonGroup(overflowIndicator = { }, modifier = Modifier.fillMaxWidth()) {
         buttons.forEach { button ->
