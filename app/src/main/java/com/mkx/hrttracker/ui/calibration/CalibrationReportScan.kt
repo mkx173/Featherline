@@ -5,10 +5,20 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -230,6 +240,12 @@ private fun ReportScanModelRow(model: ReportScanModel, progress: Float, onDownlo
     )
 }
 
+/**
+ * The model row's end, one 48dp button whose face changes: Download in its circle; the ring
+ * filling with Stop inside it; on a failure the ring stays where it stopped, in red, with Try
+ * again inside it; then the check in its circle. The ring fades in and out, and each face's
+ * icon fades into the next.
+ */
 @Composable
 private fun ReportScanModelButton(
     model: ReportScanModel,
@@ -238,29 +254,70 @@ private fun ReportScanModelButton(
     onDownload: () -> Unit,
     onStop: () -> Unit,
 ) {
-    when (model) {
-        ReportScanModel.NEEDED, ReportScanModel.FAILED -> IconButton(onClick = onDownload) {
-            ReportScanModelCircle(R.drawable.ic_file_download, stringResource(R.string.calibration_scan_model_download))
+    val scheme = MaterialTheme.colorScheme
+    val isFailed = model == ReportScanModel.FAILED
+    val shown by animateFloatAsState(progress, ProgressIndicatorDefaults.ProgressAnimationSpec)
+    val ringColor by animateColorAsState(if (isFailed) scheme.error else scheme.primary, label = "modelRingColor")
+    val onClick = when (model) {
+        ReportScanModel.NEEDED, ReportScanModel.FAILED -> onDownload
+        ReportScanModel.DOWNLOADING -> onStop
+        ReportScanModel.DOWNLOADED -> null
+    }
+    val label = when (model) {
+        ReportScanModel.NEEDED -> stringResource(R.string.calibration_scan_model_download)
+        ReportScanModel.DOWNLOADING -> stringResource(R.string.calibration_scan_model_stop)
+        ReportScanModel.FAILED -> stringResource(R.string.calibration_scan_try_again)
+        ReportScanModel.DOWNLOADED -> null
+    }
+    val progressText = stringResource(R.string.calibration_scan_model_downloading, percent)
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+                } else {
+                    Modifier
+                }
+            )
+            .semantics {
+                label?.let { contentDescription = it }
+                if (model == ReportScanModel.DOWNLOADING) stateDescription = progressText
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedVisibility(
+            visible = model == ReportScanModel.DOWNLOADING || isFailed,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            CircularProgressIndicator(progress = { shown }, color = ringColor, modifier = Modifier.size(40.dp))
         }
-        ReportScanModel.DOWNLOADING -> {
-            val shown by animateFloatAsState(progress, ProgressIndicatorDefaults.ProgressAnimationSpec)
-            val progressText = stringResource(R.string.calibration_scan_model_downloading, percent)
-            IconButton(onClick = onStop, modifier = Modifier.semantics { stateDescription = progressText }) {
-                Box(contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(progress = { shown }, modifier = Modifier.size(40.dp))
-                    Icon(
-                        imageVector = ImageVector.vectorResource(R.drawable.ic_stop),
-                        contentDescription = stringResource(R.string.calibration_scan_model_stop),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
+        // Every face in the same centred 40dp box: Crossfade lays its faces out from the top start,
+        // so a small icon fading in beside a circle would sit in the corner until the circle left.
+        Crossfade(targetState = model, modifier = Modifier.size(40.dp), label = "modelButtonFace") { face ->
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                when (face) {
+                    ReportScanModel.NEEDED -> ReportScanModelCircle(R.drawable.ic_file_download, null)
+                    ReportScanModel.DOWNLOADING -> ReportScanModelRingIcon(R.drawable.ic_stop, scheme.primary)
+                    ReportScanModel.FAILED -> ReportScanModelRingIcon(R.drawable.ic_refresh, scheme.error)
+                    ReportScanModel.DOWNLOADED -> ReportScanModelCircle(R.drawable.ic_check, null)
                 }
             }
         }
-        ReportScanModel.DOWNLOADED -> Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            ReportScanModelCircle(R.drawable.ic_check, null)
-        }
     }
+}
+
+// The icon inside the ring: Stop while it fills, Try again when it failed.
+@Composable
+private fun ReportScanModelRingIcon(icon: Int, tint: Color) {
+    Icon(
+        imageVector = ImageVector.vectorResource(icon),
+        contentDescription = null,
+        tint = tint,
+        modifier = Modifier.size(20.dp),
+    )
 }
 
 /** One of the sheet's lines on what a scan does. */
