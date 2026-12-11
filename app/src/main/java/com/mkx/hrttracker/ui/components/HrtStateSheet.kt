@@ -1,0 +1,229 @@
+// LoadingIndicator, in the state circle of a sheet that waits.
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
+package com.mkx.hrttracker.ui.components
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.mkx.hrttracker.R
+
+/**
+ * Every sheet in the backup flow and the report scan: [icon] in its circle, [title] and
+ * [detail] centred under it, the [content] (a [HrtSheetItem], rows that choose, a field),
+ * then the [buttons] side by side, or one above the other when [stackedButtons].
+ * [isWaiting] puts the loading indicator in the icon's place; [progress], a bar under the
+ * detail. The sheet's state changes by changing these: the circle stays still and its face
+ * changes. A sheet that asks one question is [HrtConfirmSheet], built on this.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HrtStateSheet(
+    sheetState: SheetState,
+    onDismiss: () -> Unit,
+    icon: ImageVector,
+    title: String,
+    detail: String? = null,
+    isWaiting: Boolean = false,
+    progress: (() -> Float)? = null,
+    buttons: (HrtSheetButtonsScope.() -> Unit)? = null,
+    stackedButtons: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
+    HazeModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        modifier = Modifier.consumeWindowInsets(WindowInsets.navigationBars),
+    ) {
+        EscapeAsBackEffect(onDismiss)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = dimensionResource(R.dimen.padding_large),
+                    end = dimensionResource(R.dimen.padding_large),
+                    bottom = sheetBottomPadding(),
+                ),
+        ) {
+            // The head and the content 16dp apart; with no content, the buttons come right under the head.
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
+            ) {
+                HrtStateSheetHead(icon = icon, title = title, detail = detail, isWaiting = isWaiting, progress = progress)
+                content()
+            }
+            if (buttons != null) {
+                Spacer(modifier = Modifier.height(SheetButtonsGap))
+                HrtSheetButtons(stacked = stackedButtons, content = buttons)
+            }
+        }
+    }
+}
+
+// The circle, the title and the detail, read out as one when they change.
+@Composable
+private fun HrtStateSheetHead(
+    icon: ImageVector,
+    title: String,
+    detail: String?,
+    isWaiting: Boolean,
+    progress: (() -> Float)?,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 4.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        HrtStateIcon(icon, isWaiting = isWaiting)
+        Text(text = title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        detail?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        progress?.let {
+            LinearProgressIndicator(progress = it, modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp))
+        }
+    }
+}
+
+/**
+ * [icon] in a 64dp secondaryContainer circle; [isWaiting], the loading indicator in its place.
+ * A new face fades in and grows from 80% while the old one fades out; the circle stays still.
+ */
+@Composable
+internal fun HrtStateIcon(icon: ImageVector, isWaiting: Boolean = false) {
+    Box(
+        modifier = Modifier
+            .size(64.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.secondaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = icon to isWaiting,
+            transitionSpec = { checkInTransition(motion) },
+            // While it waits, a change of icon behind the indicator doesn't restart it.
+            contentKey = { (shownIcon, shownWaiting) -> if (shownWaiting) null else shownIcon },
+            contentAlignment = Alignment.Center,
+            label = "state-icon",
+        ) { (shownIcon, shownWaiting) ->
+            if (shownWaiting) {
+                // At its own size, 48dp, in the icon's place: the circle is the indicator's container.
+                LoadingIndicator()
+            } else {
+                Icon(
+                    imageVector = shownIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+        }
+    }
+}
+
+// The new content fades in and grows from 80% while the old fades out; a change of size eases
+// rather than jumps. The state circle uses it.
+private fun AnimatedContentTransitionScope<*>.checkInTransition(motion: MotionScheme): ContentTransform =
+    (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.8f)) togetherWith
+        fadeOut(motion.fastEffectsSpec()) using
+        SizeTransform(clip = false) { _, _ -> motion.fastSpatialSpec() }
+
+/**
+ * The one thing a sheet is about, in a card: a key, a backup's device and time, a file. [icon],
+ * then [title] over [supportingText]. A file name is [monospace] and wraps whole: a name
+ * shortened in its middle can't tell two backups of one day apart.
+ */
+@Composable
+internal fun HrtSheetItem(
+    icon: ImageVector,
+    title: String,
+    supportingText: String? = null,
+    monospace: Boolean = false,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column {
+                Text(
+                    text = title,
+                    style = if (monospace) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
+                    fontFamily = if (monospace) FontFamily.Monospace else null,
+                )
+                supportingText?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}

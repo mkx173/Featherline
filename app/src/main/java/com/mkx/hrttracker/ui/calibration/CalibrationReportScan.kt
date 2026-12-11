@@ -8,18 +8,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -29,14 +24,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -48,12 +41,10 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.reportscan.BloodReportScanStage
 import com.mkx.hrttracker.ui.components.HrtActionButton
 import com.mkx.hrttracker.ui.components.HrtSection
-import com.mkx.hrttracker.ui.components.HrtSheetButtons
-import com.mkx.hrttracker.ui.components.HrtSheetScaffold
+import com.mkx.hrttracker.ui.components.HrtStateSheet
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.settings.SettingsLeadingIconSlot
 import com.mkx.hrttracker.ui.hideBottomSheet
-import com.mkx.hrttracker.ui.settings.BackupSheetState
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -69,9 +60,10 @@ internal fun ReportScanButton(onClick: () -> Unit) {
 }
 
 /**
- * The scan sheet: what a scan does, the model row while the models
- * are missing, Take photo and Choose images; then reading; then what it filled in, or why not.
- * Closing it at any point stops the scan or download and keeps the form as it is.
+ * The scan sheet: what a scan does, the model row while the models are missing, Take photo
+ * and Choose images; then reading; then what it filled in, or why not. One [HrtStateSheet]
+ * whose head changes. Closing it at any point stops the scan or download and keeps the form
+ * as it is.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,142 +86,124 @@ internal fun ReportScanSheet(
         (sheet.step == ReportScanStep.DONE && sheet.imageCount > 1 && !isBarFull)
     val result = sheet.result
     val canChoose = sheet.model == null || sheet.model == ReportScanModel.DOWNLOADED
-    val takePhoto = stringResource(R.string.calibration_scan_take_photo)
-    val chooseImages = stringResource(R.string.calibration_scan_choose_images)
-    val cancel = stringResource(R.string.cancel)
-    val done = stringResource(R.string.calibration_scan_done)
-    val tryAgain = stringResource(R.string.calibration_scan_try_again)
-    val close = stringResource(R.string.calibration_scan_close)
     val isSource = !isReading && sheet.step == ReportScanStep.SOURCE
-    // HrtSheetScaffold: the title row's Cancel on the first step, the sheet's own buttons below.
-    HrtSheetScaffold(
-        title = if (isSource) stringResource(R.string.calibration_scan_title) else null,
+    val hasBar = isReading && sheet.imageCount > 1
+    // A new bar starts empty. Each image counts as reading, then extracting: halfway through one
+    // at extracting.
+    val barProgress = remember(hasBar) { Animatable(0f) }
+    if (hasBar) {
+        val finished = sheet.step != ReportScanStep.READING
+        val done = when {
+            finished -> sheet.imageCount.toFloat()
+            sheet.stage == BloodReportScanStage.EXTRACTING -> sheet.image - 0.5f
+            else -> sheet.image - 1f
+        }
+        LaunchedEffect(done, finished) {
+            barProgress.animateTo(done / sheet.imageCount, ProgressIndicatorDefaults.ProgressAnimationSpec)
+            if (finished) isBarFull = true
+        }
+    }
+    HrtStateSheet(
         sheetState = sheetState,
-        confirmButtonText = null,
-        onDismissRequest = onClose,
-        onCloseClick = if (isSource) hide else null,
-        fillAvailableHeight = false,
-        isSaving = false,
-        bottomRow = {
-            if (isSource) {
-                // Stacked, each with its icon: two ways in, neither the main one.
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        onDismiss = onClose,
+        icon = ImageVector.vectorResource(
+            when {
+                isSource || isReading -> R.drawable.ic_add_a_photo
+                result is CalibrationScanResult.Filled -> R.drawable.ic_check
+                else -> R.drawable.ic_error
+            }
+        ),
+        title = when {
+            isSource -> stringResource(R.string.calibration_scan_title)
+            isReading -> stringResource(R.string.calibration_scan_reading)
+            result is CalibrationScanResult.Filled ->
+                pluralStringResource(R.plurals.calibration_scan_filled_count, result.filled, result.filled)
+            else -> stringResource(R.string.calibration_scan_failed)
+        },
+        detail = when {
+            isSource -> null
+            isReading -> if (sheet.imageCount > 1) {
+                stringResource(R.string.calibration_scan_image_count, sheet.image, sheet.imageCount)
+            } else {
+                null
+            }
+            result is CalibrationScanResult.Filled -> if (result.skipped == 0) {
+                stringResource(R.string.calibration_scan_check)
+            } else {
+                pluralStringResource(R.plurals.calibration_scan_unused_check, result.skipped, result.skipped)
+            }
+            result == CalibrationScanResult.NothingFound -> stringResource(R.string.calibration_scan_nothing_found)
+            else -> null
+        },
+        isWaiting = isReading,
+        progress = if (hasBar) { { barProgress.value } } else null,
+        // Two ways in, neither the main one: one above the other, each with its icon.
+        stackedButtons = isSource,
+        buttons = {
+            when {
+                isSource -> {
+                    button { modifier ->
+                        HrtActionButton(
+                            text = stringResource(R.string.calibration_scan_take_photo), onClick = onTakePhoto,
+                            enabled = canChoose, icon = ImageVector.vectorResource(R.drawable.ic_photo_camera),
+                            modifier = modifier,
+                        )
+                    }
+                    button { modifier ->
+                        HrtActionButton(
+                            text = stringResource(R.string.calibration_scan_choose_images), onClick = onChooseImages,
+                            enabled = canChoose, tonal = true, icon = ImageVector.vectorResource(R.drawable.ic_photo_library),
+                            modifier = modifier,
+                        )
+                    }
+                }
+                isReading -> button { modifier ->
                     HrtActionButton(
-                        text = takePhoto, onClick = onTakePhoto, enabled = canChoose,
-                        icon = ImageVector.vectorResource(R.drawable.ic_photo_camera),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    HrtActionButton(
-                        text = chooseImages, onClick = onChooseImages, enabled = canChoose, tonal = true,
-                        icon = ImageVector.vectorResource(R.drawable.ic_photo_library),
-                        modifier = Modifier.fillMaxWidth(),
+                        text = stringResource(R.string.cancel), onClick = hide, tonal = true,
+                        modifier = modifier,
                     )
                 }
-            } else {
-                HrtSheetButtons {
-                    when {
-                        isReading -> button { modifier ->
-                            HrtActionButton(text = cancel, onClick = hide, tonal = true, modifier = modifier)
-                        }
-                        result is CalibrationScanResult.Filled -> button { modifier ->
-                            HrtActionButton(text = done, onClick = hide, modifier = modifier)
-                        }
-                        else -> {
-                            button { modifier ->
-                                HrtActionButton(text = tryAgain, onClick = onRetry, modifier = modifier)
-                            }
-                            button { modifier ->
-                                HrtActionButton(text = close, onClick = hide, tonal = true, modifier = modifier)
-                            }
-                        }
+                result is CalibrationScanResult.Filled -> button { modifier ->
+                    HrtActionButton(
+                        text = stringResource(R.string.calibration_scan_done), onClick = hide,
+                        modifier = modifier,
+                    )
+                }
+                else -> {
+                    button { modifier ->
+                        HrtActionButton(
+                            text = stringResource(R.string.calibration_scan_try_again), onClick = onRetry,
+                            modifier = modifier,
+                        )
+                    }
+                    button { modifier ->
+                        HrtActionButton(
+                            text = stringResource(R.string.calibration_scan_close), onClick = hide, tonal = true,
+                            modifier = modifier,
+                        )
                     }
                 }
             }
         },
     ) {
         if (isSource) {
-            Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium))) {
+            HrtSection(title = null, topPadding = false) {
+                item { ReportScanLine(R.drawable.ic_device_swoosh_star, R.string.calibration_scan_point_on_device) }
+                item { ReportScanLine(R.drawable.ic_shield_lock, R.string.calibration_scan_point_local) }
+                item { ReportScanLine(R.drawable.ic_fact_check, R.string.calibration_scan_check) }
+            }
+            sheet.model?.let { model ->
                 HrtSection(title = null, topPadding = false) {
-                    item { ReportScanLine(R.drawable.ic_device_swoosh_star, R.string.calibration_scan_point_on_device) }
-                    item { ReportScanLine(R.drawable.ic_shield_lock, R.string.calibration_scan_point_local) }
-                    item { ReportScanLine(R.drawable.ic_fact_check, R.string.calibration_scan_check) }
-                }
-                sheet.model?.let { model ->
-                    HrtSection(title = null, topPadding = false) {
-                        item {
-                            ReportScanModelRow(
-                                model = model,
-                                progress = sheet.modelProgress,
-                                onDownload = onDownloadModel,
-                                onStop = onStopDownload,
-                            )
-                        }
+                    item {
+                        ReportScanModelRow(
+                            model = model,
+                            progress = sheet.modelProgress,
+                            onDownload = onDownloadModel,
+                            onStop = onStopDownload,
+                        )
                     }
                 }
             }
-        } else {
-            // One state circle from reading to the result: only its face changes.
-            ReportScanState(sheet = sheet, isReading = isReading, onBarFull = { isBarFull = true })
-        }
-    }
-}
-
-/**
- * Reading, then how it went, in one state circle. With several images, a bar under it fills,
- * then calls [onBarFull].
- */
-@Composable
-private fun ReportScanState(sheet: ReportScanSheetUiState, isReading: Boolean, onBarFull: () -> Unit) {
-    val result = sheet.result
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        BackupSheetState(
-            icon = ImageVector.vectorResource(
-                when {
-                    isReading -> R.drawable.ic_add_a_photo
-                    result is CalibrationScanResult.Filled -> R.drawable.ic_check
-                    else -> R.drawable.ic_error
-                }
-            ),
-            line = when {
-                isReading -> stringResource(R.string.calibration_scan_reading)
-                result is CalibrationScanResult.Filled ->
-                    pluralStringResource(R.plurals.calibration_scan_filled_count, result.filled, result.filled)
-                else -> stringResource(R.string.calibration_scan_failed)
-            },
-            detail = when {
-                isReading -> if (sheet.imageCount > 1) {
-                    stringResource(R.string.calibration_scan_image_count, sheet.image, sheet.imageCount)
-                } else {
-                    null
-                }
-                result is CalibrationScanResult.Filled -> if (result.skipped == 0) {
-                    stringResource(R.string.calibration_scan_check)
-                } else {
-                    pluralStringResource(R.plurals.calibration_scan_unused_check, result.skipped, result.skipped)
-                }
-                result == CalibrationScanResult.NothingFound -> stringResource(R.string.calibration_scan_nothing_found)
-                else -> null
-            },
-            hasSpinner = isReading,
-        )
-        if (isReading && sheet.imageCount > 1) {
-            // Each image counts as reading, then extracting: halfway through one at extracting.
-            val finished = sheet.step != ReportScanStep.READING
-            val done = when {
-                finished -> sheet.imageCount.toFloat()
-                sheet.stage == BloodReportScanStage.EXTRACTING -> sheet.image - 0.5f
-                else -> sheet.image - 1f
-            }
-            val progress = remember { Animatable(0f) }
-            val currentOnBarFull by rememberUpdatedState(onBarFull)
-            LaunchedEffect(done, finished) {
-                progress.animateTo(done / sheet.imageCount, ProgressIndicatorDefaults.ProgressAnimationSpec)
-                if (finished) currentOnBarFull()
-            }
-            LinearProgressIndicator(
-                progress = { progress.value },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp),
-            )
         }
     }
 }

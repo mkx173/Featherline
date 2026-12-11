@@ -788,7 +788,7 @@
     <string name="settings_backup_choose_not_now_title">Use only your recovery key?</string>
     <string name="settings_backup_choose_not_now_message">Only your recovery key can open your backups.</string>
     <string name="settings_backup_choose_go_back">Go back</string>
-    <string name="settings_backup_choose_not_now_confirm">Use only the recovery key</string>
+    <string name="settings_backup_choose_not_now_confirm">Continue</string>
     <string name="settings_backup_choose_title">Choose how to unlock</string>
     <string name="settings_backup_choose_message">You can add other ways to unlock later.</string>
     <string name="settings_backup_setup_done_title">Backups are set up</string>
