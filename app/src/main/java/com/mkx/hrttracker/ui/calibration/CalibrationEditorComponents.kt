@@ -19,12 +19,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.WaterDrop
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,13 +32,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -86,55 +82,27 @@ internal fun CalibrationEditorCard(
     }
 }
 
+// Under the collection date and time: how long since the last estradiol dose, and the zone the
+// time is in when it isn't the phone's. Nothing when neither applies.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CalibrationDateTimeCard(
-    dateLabel: String,
-    timeLabel: String,
+internal fun CalibrationCollectedPills(
     timeSinceLastEstradiolDoseMillis: Long?,
-    onDateClick: () -> Unit,
-    onTimeClick: () -> Unit,
-    crossZoneLabel: String? = null,
+    crossZoneLabel: String?,
 ) {
-    CalibrationEditorCard(
-        modifier = Modifier.padding(vertical = 6.dp)
+    if (timeSinceLastEstradiolDoseMillis == null && crossZoneLabel == null) return
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = dimensionResource(R.dimen.padding_small)),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_small)),
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_small)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                CalibrationMetadataChip(
-                    label = stringResource(R.string.settings_calibration_date_label).uppercase(),
-                    value = dateLabel,
-                    iconPainter = painterResource(R.drawable.ic_calendar_month),
-                    onClick = onDateClick,
-                    modifier = Modifier.weight(1f),
-                )
-                CalibrationMetadataChip(
-                    label = stringResource(R.string.settings_calibration_time_label).uppercase(),
-                    value = timeLabel,
-                    iconPainter = painterResource(R.drawable.ic_schedule),
-                    onClick = onTimeClick,
-                )
-            }
-            if (timeSinceLastEstradiolDoseMillis != null || crossZoneLabel != null) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    timeSinceLastEstradiolDoseMillis?.let { elapsedMillis ->
-                        CalibrationElapsedEstradiolDosePill(elapsedMillis = elapsedMillis)
-                    }
-                    crossZoneLabel?.let { label ->
-                        CalibrationCrossZonePill(label = label)
-                    }
-                }
-            }
+        timeSinceLastEstradiolDoseMillis?.let { elapsedMillis ->
+            CalibrationElapsedEstradiolDosePill(elapsedMillis = elapsedMillis)
+        }
+        crossZoneLabel?.let { label ->
+            CalibrationCrossZonePill(label = label)
         }
     }
 }
@@ -588,71 +556,6 @@ private fun CalibrationRangeStatusChip(
         icon = { Icon(iconPainter, contentDescription = null, modifier = iconModifier) },
         fontWeight = FontWeight.Medium,
     )
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun CalibrationMetadataChip(
-    modifier: Modifier = Modifier,
-    label: String,
-    value: String,
-    icon: ImageVector? = null,
-    iconPainter: Painter? = null,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        onClick = onClick,
-        modifier = modifier
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .padding(vertical = 10.dp, horizontal = 16.dp)
-                .clip(MaterialTheme.shapes.small)
-        ) {
-            if (iconPainter != null) {
-                Icon(
-                    painter = iconPainter,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Column {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-        }
-    }
-}
-
-@Preview(showBackground = true, widthDp = 420)
-@Composable
-private fun CalibrationDateTimeCardPreview() {
-    HrtTrackerTheme(dynamicColor = false) {
-        CalibrationDateTimeCard(
-            dateLabel = "Apr 24, 2026",
-            timeLabel = "9:30 AM",
-            timeSinceLastEstradiolDoseMillis = 34_200_000L,
-            onDateClick = { },
-            onTimeClick = { },
-        )
-    }
 }
 
 @Preview(showBackground = true, widthDp = 420)

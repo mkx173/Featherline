@@ -60,19 +60,18 @@ import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.bloodtest.CustomBloodAnalyte
 import com.mkx.hrttracker.ui.components.AppContentContainer
-import com.mkx.hrttracker.ui.components.DatePickerModal
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
+import com.mkx.hrttracker.ui.components.HrtDateTimeGroup
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerSets
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerText
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
-import com.mkx.hrttracker.ui.components.TimePickerModal
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
@@ -88,7 +87,6 @@ import com.mkx.hrttracker.util.formatEditorZoneLabel
 import com.mkx.hrttracker.util.localizedShortTimeFormatter
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
-import com.mkx.hrttracker.util.rememberUses24HourTimeFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -118,9 +116,6 @@ fun CalibrationEditorScreen(
         dateLabelFormatter(appLocale, today)
     }
     val timeFormatter = rememberLocalizedShortTimeFormatter(appLocale)
-    val is24Hour = rememberUses24HourTimeFormat()
-    var isDatePickerVisible by rememberSaveable { mutableStateOf(false) }
-    var isTimePickerVisible by rememberSaveable { mutableStateOf(false) }
     var addAnalyteSheetOptions by remember {
         mutableStateOf<List<CalibrationAddAnalyteOption>?>(null)
     }
@@ -219,26 +214,6 @@ fun CalibrationEditorScreen(
         )
     }
 
-    if (isDatePickerVisible) {
-        DatePickerModal(
-            onDateSelected = viewModel::updateCollectedDate,
-            onDismiss = { isDatePickerVisible = false },
-            initialSelectedDate = uiState.collectedDate,
-        )
-    }
-
-    if (isTimePickerVisible) {
-        TimePickerModal(
-            onTimeSelected = { selectedTime ->
-                viewModel.updateCollectedTime(selectedTime)
-                true
-            },
-            onDismiss = { isTimePickerVisible = false },
-            initialTime = uiState.collectedTime,
-            is24Hour = is24Hour,
-        )
-    }
-
     if (isDeleteDialogVisible && uiState.isEditing) {
         HazeAlertDialog(
             onDismissRequest = { isDeleteDialogVisible = false },
@@ -277,8 +252,8 @@ fun CalibrationEditorScreen(
         dateFormatter = dateFormatter,
         timeFormatter = timeFormatter,
         onNavigateBack = navigateBackAskingFirst,
-        onDateClick = { isDatePickerVisible = true },
-        onTimeClick = { isTimePickerVisible = true },
+        onDateChange = viewModel::updateCollectedDate,
+        onTimeChange = viewModel::updateCollectedTime,
         onNotesCommit = viewModel::updateNotes,
         onPkAcceptLab = viewModel::acceptPkLab,
         onPkExcludeLab = viewModel::excludePkLab,
@@ -334,8 +309,8 @@ private fun CalibrationEditorScreenContent(
     dateFormatter: LocalDateFormatter,
     timeFormatter: DateTimeFormatter,
     onNavigateBack: () -> Unit,
-    onDateClick: () -> Unit,
-    onTimeClick: () -> Unit,
+    onDateChange: (LocalDate) -> Unit,
+    onTimeChange: (LocalTime) -> Unit,
     onNotesCommit: (String) -> Unit,
     onBuiltinAnalyteValueChange: (BloodAnalyteKey, String) -> Unit,
     onCustomAnalyteValueChange: (UUID, String) -> Unit,
@@ -481,18 +456,20 @@ private fun CalibrationEditorScreenContent(
                     HrtSection(
                         title = stringResource(R.string.settings_calibration_collection_time),
                         topPadding = uiState.pkReviewFlag != null,
-                    ) {
-                        item {
-                            CalibrationDateTimeCard(
-                                dateLabel = dateFormatter(uiState.collectedDate),
-                                timeLabel = uiState.collectedTime.format(timeFormatter),
-                                timeSinceLastEstradiolDoseMillis = uiState.timeSinceLastEstradiolDoseMillis,
-                                onDateClick = onDateClick,
-                                onTimeClick = onTimeClick,
-                                crossZoneLabel = crossZoneLabel,
-                            )
-                        }
-                    }
+                    ) {}
+                    // As a record's date and time: the patch sheet's and the dose editor's group.
+                    HrtDateTimeGroup(
+                        date = uiState.collectedDate,
+                        time = uiState.collectedTime,
+                        dateText = dateFormatter(uiState.collectedDate),
+                        timeText = uiState.collectedTime.format(timeFormatter),
+                        onDateChange = onDateChange,
+                        onTimeChange = onTimeChange,
+                    )
+                    CalibrationCollectedPills(
+                        timeSinceLastEstradiolDoseMillis = uiState.timeSinceLastEstradiolDoseMillis,
+                        crossZoneLabel = crossZoneLabel,
+                    )
 
                     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
                     val totalCount = uiState.drafts.size
@@ -767,8 +744,8 @@ private fun CalibrationEditorScreenPreview() {
             dateFormatter = previewCalibrationEditorDateFormatter(),
             timeFormatter = previewCalibrationEditorTimeFormatter(),
             onNavigateBack = { },
-            onDateClick = { },
-            onTimeClick = { },
+            onDateChange = { },
+            onTimeChange = { },
             onNotesCommit = { _ -> },
             onBuiltinAnalyteValueChange = { _, _ -> },
             onCustomAnalyteValueChange = { _, _ -> },
