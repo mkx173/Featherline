@@ -37,12 +37,18 @@ data class PatchRowSlot(
  * its wear time, Delete alone: Confirm and Still wearing it show only at rest. A legacy patch is
  * never removed automatically: it has no wear time. While the [draft]'s status, what Save would
  * write, is another kind than the saved one, the row holds no action: it would contradict the
- * status row, which shows the draft.
+ * status row, which shows the draft. Nor has a patch not [started], one logged ahead of time,
+ * Remove now: it is not on yet.
  */
-fun patchSheetRow(status: PatchStatus, unsaved: Boolean, draft: PatchStatus = status): List<PatchRowSlot> {
+fun patchSheetRow(
+    status: PatchStatus,
+    unsaved: Boolean,
+    draft: PatchStatus = status,
+    started: Boolean = true,
+): List<PatchRowSlot> {
     val buttons = if (draft::class != status::class) listOf(PatchSheetButton.DELETE) else when (status) {
         // Remove now on a legacy patch too: it ends that patch alone, under the new rule.
-        is PatchStatus.Wearing -> listOf(PatchSheetButton.DELETE, PatchSheetButton.REMOVE_NOW)
+        is PatchStatus.Wearing -> listOfNotNull(PatchSheetButton.DELETE, PatchSheetButton.REMOVE_NOW.takeIf { started })
         // With an unsaved edit, as a patch removed by hand: Delete and Still wearing it beside Save,
         // never Confirm (Save keeps the automatic time).
         is PatchStatus.RemovedAutomatically -> if (unsaved) {

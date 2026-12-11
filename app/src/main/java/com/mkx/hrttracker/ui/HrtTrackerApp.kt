@@ -4,12 +4,12 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.reminder.PostLogStockWarning
 import com.mkx.hrttracker.ui.navigation.HrtTrackerNavHost
 import com.mkx.hrttracker.ui.navigation.Screen
 import com.mkx.hrttracker.util.medicineDisplayName
-import java.util.UUID
 
 @Composable
 fun HrtTrackerApp(
@@ -19,8 +19,8 @@ fun HrtTrackerApp(
     onConsumeMilestonesDeepLink: () -> Boolean = { false },
     onMilestonesDeepLinkSettled: () -> Unit = {},
     onDropHomeDeepLinkHighlight: (Int) -> Unit = {},
-    patchSheetDeepLink: UUID? = null,
-    onConsumePatchSheetDeepLink: (UUID) -> Boolean = { false },
+    patchSheetDeepLink: MedicationLogEntry? = null,
+    onConsumePatchSheetDeepLink: (MedicationLogEntry) -> Boolean = { false },
     highlightEffectsEnabled: Boolean,
     classicNavigationBar: Boolean,
 ) {

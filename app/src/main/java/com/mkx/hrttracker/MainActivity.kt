@@ -624,10 +624,10 @@ class MainActivity : AppCompatActivity() {
         // A patch removal reminder's tap: Home, with the patch's sheet over it while the record is there.
         patchRemovalReminderRecordUuid(intent.dataString)?.let { recordUuid ->
             lifecycleScope.launch {
-                val isPatch = withContext(Dispatchers.IO) {
+                val record = withContext(Dispatchers.IO) {
                     runCatching { medicationLogRepository.getEntry(recordUuid) }.getOrNull()
-                }?.applicationType == MedicationApplicationType.PATCH_ON
-                mainViewModel.requestPatchSheet(recordUuid.takeIf { isPatch })
+                }?.takeIf { it.applicationType == MedicationApplicationType.PATCH_ON }
+                mainViewModel.requestPatchSheet(record)
             }
         }
         if (intent.getBooleanExtra(EXTRA_OPEN_MILESTONES, false)) {

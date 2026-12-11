@@ -111,6 +111,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -186,8 +187,9 @@ internal fun PatchSheet(
     val status = draft?.statusAt(now)
         ?: removedAtDraft?.let { at -> PatchStatus.RemovedManually(at, null) }
         ?: savedStatus
-    // Its wear time, only while worn (as it opens: shown); a legacy patch has none.
-    val showsWearTime = patchShowsWearTime(savedStatus, legacy)
+    // Its wear time, only while worn (as it opens: shown); a legacy patch has none. It stays while
+    // its wheels hold an edit, when the wear time runs out with the sheet open.
+    val showsWearTime = patchShowsWearTime(savedStatus, legacy) || (!legacy && uiState.isPatchWearEdited)
     // The removal time the status row edits by hand, drafted or saved (after it came off by its
     // wear time: that time, until one is picked). Not a legacy patch's: its "Remove patch" record
     // holds that time, and is edited itself.
@@ -213,6 +215,8 @@ internal fun PatchSheet(
             PatchSheetButtons(
                 status = savedStatus,
                 draft = status,
+                // A patch logged ahead of time is not on yet: nothing to remove.
+                started = !appliedAtDraft.isAfter(now),
                 unsaved = uiState.hasUnsavedPatchEdit(patch),
                 onAction = { button ->
                     if (!locked) {
@@ -262,7 +266,7 @@ internal fun PatchSheet(
         Spacer(modifier = Modifier.height(8.dp))
         MedicationEditorSectionLabel(
             stringResource(
-                when (patchSectionLabel(savedStatus)) {
+                when (if (showsWearTime) PatchSectionLabel.WEAR_TIME else patchSectionLabel(savedStatus)) {
                     PatchSectionLabel.WEAR_TIME -> R.string.patch_wear_time
                     PatchSectionLabel.REMOVED -> R.string.patch_removed_label
                 },
@@ -472,10 +476,18 @@ private fun PatchRemovalRow(
                         time = removedAtZoned.toLocalTime(),
                         dateText = dateText(removedAtZoned.toLocalDate()),
                         timeText = removedAtZoned.toLocalTime().format(timeFormatter),
-                        // The time of day stays.
-                        onDateChange = { date -> onRemovedAtChange(date.atTime(removedAtZoned.toLocalTime()).atZone(zone).toInstant()) },
+                        // The time of day stays; on its own pass of an hour the clocks repeat, as Put on's.
+                        onDateChange = { date ->
+                            onRemovedAtChange(
+                                ZonedDateTime.ofLocal(date.atTime(removedAtZoned.toLocalTime()), zone, removedAtZoned.offset).toInstant(),
+                            )
+                        },
                         // The date stays.
-                        onTimeChange = { time -> onRemovedAtChange(removedAtZoned.toLocalDate().atTime(time).atZone(zone).toInstant()) },
+                        onTimeChange = { time ->
+                            onRemovedAtChange(
+                                ZonedDateTime.ofLocal(removedAtZoned.toLocalDate().atTime(time), zone, removedAtZoned.offset).toInstant(),
+                            )
+                        },
                         minimumDate = appliedDate,
                         maximumDate = LocalDate.now(zone),
                         onNow = onNow,
@@ -544,6 +556,7 @@ private fun PatchRing(progress: Float, checked: Boolean) {
 private fun PatchSheetButtons(
     status: PatchStatus,
     draft: PatchStatus,
+    started: Boolean,
     unsaved: Boolean,
     // The saved record's action: Remove now, Confirm or Still wearing it.
     onAction: (PatchSheetButton) -> Unit,
@@ -551,10 +564,10 @@ private fun PatchSheetButtons(
     onSave: () -> Unit,
 ) {
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val restRow = patchSheetRow(status, unsaved = false)
-    val liveRow = patchSheetRow(status, unsaved, draft).associateBy { it.button }
+    val restRow = patchSheetRow(status, unsaved = false, started = started)
+    val liveRow = patchSheetRow(status, unsaved, draft, started).associateBy { it.button }
     // How a leaving action shows as it goes: as it would beside Save in its own kind.
-    val sameKindRow = patchSheetRow(status, unsaved).associateBy { it.button }
+    val sameKindRow = patchSheetRow(status, unsaved, started = started).associateBy { it.button }
     val saveProgress by animateFloatAsState(targetValue = if (unsaved) 1f else 0f, animationSpec = spec, label = "Save")
     val shown = saveProgress.coerceIn(0f, 1f)
     // The action filled at rest: the filled role moves from it to Save, as Save grows in. None
@@ -679,7 +692,8 @@ private fun PatchSheetButtons(
                         Box(itemModifier) {
                             if (button == PatchSheetButton.SAVE) {
                                 // A pill as wide as Save has grown, Save whole behind it from its
-                                // end, so its shape stays round.
+                                // end, so its shape stays round. Once grown it is the pill's own
+                                // width, so a neighbor's press squeezes it with its label centered.
                                 HrtButton(
                                     text = label,
                                     onClick = onSave,
@@ -691,7 +705,7 @@ private fun PatchSheetButtons(
                                         .graphicsLayer { alpha = shown }
                                         .clip(CircleShape)
                                         .layout { measurable, constraints ->
-                                            val whole = maxOf(constraints.maxWidth, saveWidthPx)
+                                            val whole = if (shown < 1f) maxOf(constraints.maxWidth, saveWidthPx) else constraints.maxWidth
                                             val placeable = measurable.measure(constraints.copy(minWidth = whole, maxWidth = whole))
                                             layout(constraints.maxWidth, placeable.height) {
                                                 placeable.place(constraints.maxWidth - placeable.width, 0)

@@ -337,7 +337,6 @@ class MedicationLogRepository @Inject internal constructor(
                             uuid = uuid.toString(),
                             appliedAtEpochMillis = appliedAt.toEpochMilli(),
                             appliedAtTimeZoneId = appliedAtTimeZoneId,
-                            patchWearHours = patchWearHours,
                             removedAtEpochMillis = patchRemovedAt.toEpochMilli(),
                         )
                     } else {
@@ -550,7 +549,8 @@ class MedicationLogRepository @Inject internal constructor(
 
     /**
      * The patch sheet's Save with a removal time: [removedAtEpochMillis] as the patch's own, with
-     * the application time and wear time, under the new rule. A "Remove patch" record never moves:
+     * the application time, under the new rule and with no wear time, as Remove now and Confirm
+     * leave it: it was taken off by hand. A "Remove patch" record never moves:
      * the sheet does not edit a legacy patch's removal, that record does. 0 when the patch is gone,
      * or it would come off before it went on.
      */
@@ -558,13 +558,12 @@ class MedicationLogRepository @Inject internal constructor(
         uuid: String,
         appliedAtEpochMillis: Long,
         appliedAtTimeZoneId: String,
-        patchWearHours: Double?,
         removedAtEpochMillis: Long,
     ): Int {
         getEntry(uuid)?.takeIf { entry -> entry.applicationType == MedicationApplicationType.PATCH_ON.name }
             ?: return 0
         return updatePatch(
-            uuid, appliedAtEpochMillis, appliedAtTimeZoneId, patchWearHours, removedAtEpochMillis,
+            uuid, appliedAtEpochMillis, appliedAtTimeZoneId, patchWearHours = null, removedAtEpochMillis,
             patchLegacy = false,
         )
     }

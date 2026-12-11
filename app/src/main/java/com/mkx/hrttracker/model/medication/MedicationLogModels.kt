@@ -19,14 +19,14 @@ data class MedicationLogEntry(
     val count: Int = 1,
     val scheduleTimeUuid: UUID? = null,
     val doseAmountDelta: Double? = null,
-    // Hours a PATCH_ON is planned to stay on; null = until a PATCH_OFF.
+    // Hours a PATCH_ON is planned to stay on; null = until it is removed. None on a legacy patch.
     val patchWearHours: Double? = null,
     val importSourceApp: String? = null,
     val importExternalId: String? = null,
     // PATCH_ON only: when the patch was taken off by hand; it ends the patch (see patchLegacy).
     val patchRemovedAt: Instant? = null,
     // PATCH_ON only: a patch from before patch v2, or logged from a plan made before it. It ends
-    // at its wear time or the next PATCH_OFF, as before; any other patch ignores PATCH_OFF.
+    // at the next PATCH_OFF, else never, as in 1.4.2; any other patch ignores PATCH_OFF.
     val patchLegacy: Boolean = false,
 ) {
     init {

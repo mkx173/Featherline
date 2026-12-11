@@ -111,14 +111,15 @@ class PatchStatusTest {
     }
 
     @Test
-    fun `patchFacts pairs a legacy patch with the first removal of its category after it`() {
+    fun `patchFacts pairs a legacy patch with the first removal after it, whatever its hormone`() {
         val legacy = patch(legacy = true)
         val fresh = patch()
         val atTheSameInstant = removal(t0)
         val first = removal(h(10))
-        val other = removal(h(5)).copy(category = MedicationCategory.ANTIANDROGEN)
-        val facts = patchFacts(listOf(removal(h(20)), legacy, fresh, first, atTheSameInstant, other))
-        assertEquals(listOf(PatchFacts(legacy, first), PatchFacts(fresh, null)), facts)
+        // "Remove patch" records are all stored as estradiol: one ends a testosterone patch too.
+        val testosterone = patch(legacy = true).copy(category = MedicationCategory.TESTOSTERONE)
+        val facts = patchFacts(listOf(removal(h(20)), legacy, fresh, testosterone, first, atTheSameInstant))
+        assertEquals(listOf(PatchFacts(legacy, first), PatchFacts(fresh, null), PatchFacts(testosterone, first)), facts)
     }
 
     @Test
@@ -138,21 +139,17 @@ class PatchStatusTest {
 
     @Test
     fun `the removals still ending a legacy patch are the ones that must stay`() {
-        val e2 = MedicationCategory.ESTRADIOL
-        val aa = MedicationCategory.ANTIANDROGEN
         val removals = linkedMapOf(
-            "kept-12" to (e2 to h(12)),
-            "paired-12" to (e2 to h(12)),
-            "paired-20" to (e2 to h(20)),
-            "paired-30" to (e2 to h(30)),
-            "aa-25" to (aa to h(25)),
+            "kept-12" to h(12),
+            "paired-12" to h(12),
+            "paired-20" to h(20),
+            "paired-30" to h(30),
         )
         // Ends at 12 (a tie: the one listed first), at 20, and none.
-        val needed = removalsEndingLegacyPatches(listOf(e2 to h(10), e2 to h(15), e2 to h(40)), removals)
+        val needed = removalsEndingLegacyPatches(listOf(h(10), h(15), h(40)), removals)
         assertEquals(setOf("kept-12", "paired-20"), needed)
         // At its own instant a removal is the previous patch's: the next one ends it.
-        assertEquals(setOf("paired-30"), removalsEndingLegacyPatches(listOf(e2 to h(20)), removals))
-        assertEquals(setOf("aa-25"), removalsEndingLegacyPatches(listOf(aa to h(0)), removals))
+        assertEquals(setOf("paired-30"), removalsEndingLegacyPatches(listOf(h(20)), removals))
         assertEquals(emptySet<String>(), removalsEndingLegacyPatches(emptyList(), removals))
     }
 

@@ -1092,6 +1092,8 @@ private fun HistoryScreenContent(
                                     )
                                     HistoryEntryCardItem(
                                         entry = entry,
+                                        // As the screen's clock ticks: a patch's line follows it.
+                                        now = uiState.now.atZone(ZoneId.systemDefault()).toInstant(),
                                         dayDate = date,
                                         dayBoundary = entry.dayBoundary(uiState.groupsByUuid),
                                         timeFormatter = timeFormatter,
@@ -2222,10 +2224,11 @@ private fun historyIndicatorColor(
 @Composable
 private fun historyPatchText(
     entry: MedicationLogEntry,
+    now: Instant,
     dayDate: LocalDate,
     timeFormatter: DateTimeFormatter,
 ): String? {
-    val line = patchHistoryLine(entry, Instant.now()) ?: return null
+    val line = patchHistoryLine(entry, now) ?: return null
     val appLocale = rememberAppLocale()
     return line.at?.let { at ->
         stringResource(
@@ -2244,6 +2247,8 @@ private fun historyPatchText(
 @Composable
 internal fun HistoryEntryCardItem(
     entry: MedicationLogEntry,
+    /** When a patch's status line is read. */
+    now: Instant,
     timeFormatter: DateTimeFormatter,
     dayDate: LocalDate,
     /** The record's own plan's day ending (midnight for one not from a plan): its moon and day label follow it. */
@@ -2261,6 +2266,7 @@ internal fun HistoryEntryCardItem(
     key(entry.uuid) {
         HistoryEntryCard(
             entry = entry,
+            now = now,
             dayDate = dayDate,
             dayBoundary = dayBoundary,
             timeFormatter = timeFormatter,
@@ -2281,6 +2287,8 @@ internal fun HistoryEntryCardItem(
 @Composable
 private fun HistoryEntryCard(
     entry: MedicationLogEntry,
+    /** When a patch's status line is read. */
+    now: Instant,
     timeFormatter: DateTimeFormatter,
     dayDate: LocalDate,
     /** The record's own plan's day ending (midnight for one not from a plan): its moon and day label follow it. */
@@ -2301,7 +2309,7 @@ private fun HistoryEntryCard(
         MaterialTheme.colorScheme.surfaceContainerLow
     }
 
-    val patchText = historyPatchText(entry, dayDate, timeFormatter)
+    val patchText = historyPatchText(entry, now, dayDate, timeFormatter)
 
     MedicationCard(
         medicine = entry.medicine,

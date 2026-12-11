@@ -178,8 +178,8 @@ class MedicationReminderScheduler private constructor(
                 "reminder_reschedule_all_complete groups=${groups.size} entries=0 plans=0 stored=0"
             )
             reconcileDoseReminderNotifications(remindersEnabled = false)
-            schedulePatchRemovals(now, remindersEnabled = false)
-            if (settlesReconcile) reminderScheduleStore.setReconcilePending(false)
+            val patchesSettled = patchRemovalsScheduled(now, remindersEnabled = false)
+            if (settlesReconcile && patchesSettled) reminderScheduleStore.setReconcilePending(false)
             return@withReminderScheduleLock
         }
 
@@ -208,8 +208,8 @@ class MedicationReminderScheduler private constructor(
                     "entries=${entries.size} plans=${plans.size} cancel=${uuidsToCancel.size}"
         )
         reconcileDoseReminderNotifications(remindersEnabled = true, repostAll = repostAll)
-        schedulePatchRemovals(now, remindersEnabled = true, repostShown = repostAll)
-        if (settlesReconcile) reminderScheduleStore.setReconcilePending(false)
+        val patchesSettled = patchRemovalsScheduled(now, remindersEnabled = true, repostShown = repostAll)
+        if (settlesReconcile && patchesSettled) reminderScheduleStore.setReconcilePending(false)
     }
 
     /**
@@ -561,7 +561,19 @@ class MedicationReminderScheduler private constructor(
         remindersEnabled: Boolean,
         repostShown: Boolean = false,
     ) {
-        try {
+        patchRemovalsScheduled(now, remindersEnabled, repostShown)
+    }
+
+    /**
+     * [schedulePatchRemovals], and whether it went through. When not, a reconcile owed stays
+     * owed, so startup's next pass is a full one, with these.
+     */
+    private suspend fun patchRemovalsScheduled(
+        now: Instant,
+        remindersEnabled: Boolean,
+        repostShown: Boolean = false,
+    ): Boolean {
+        return try {
             // Every read before the cancel, as in scheduleGroupReminder.
             val stored = reminderScheduleStore.getPatchRemovalAlarms()
             val groupsByUuid = if (remindersEnabled) {
@@ -598,10 +610,12 @@ class MedicationReminderScheduler private constructor(
                 "patch_removal_reschedule_complete patches=${records.size} alarms=${alarms.size} " +
                         "cancelled=${stored.size} shown=${shown.size} shownCancelled=${cancelled.size}"
             )
+            true
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             diagnosticsLogger.warning(TAG, "patch_removal_reschedule_failed now=$now", error)
+            false
         }
     }
 

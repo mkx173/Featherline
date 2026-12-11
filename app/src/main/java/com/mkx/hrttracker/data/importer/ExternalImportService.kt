@@ -254,8 +254,8 @@ class ExternalImportService @Inject constructor(
      *
      * A removal row now paired with a patch, as its removal time, deletes the "Remove patch"
      * record it was imported as before: only that source's imported rows, never the user's. Not
-     * while it still ends a legacy patch the import leaves in place (the first of its category
-     * after it): that one would stay on. [patchRecords] are every patch and "Remove patch" stored.
+     * while it still ends a legacy patch the import leaves in place (the first after it): that
+     * one would stay on. [patchRecords] are every patch and "Remove patch" stored.
      */
     private fun planMedicationImport(
         doses: List<ExternalImportCandidate.MedicationDose>,
@@ -292,12 +292,12 @@ class ExternalImportService @Inject constructor(
         val stillEnding = removalsEndingLegacyPatches(
             legacyPatches = afterImport
                 .filter { it.applicationType == MedicationApplicationType.PATCH_ON.name && it.patchLegacy }
-                .map(MedicationLogEntryEntity::categoryAndTime),
+                .map(MedicationLogEntryEntity::appliedAt),
             removals = afterImport
                 .filter { it.applicationType == MedicationApplicationType.PATCH_OFF.name }
                 // The ones kept first: of two at one instant, a legacy patch ends at a kept one.
                 .sortedBy { it.uuid in pairedRemovalUuids }
-                .associate { it.uuid to it.categoryAndTime() },
+                .associate { it.uuid to it.appliedAt() },
         )
         val entryUuidsToDelete = pairedRemovalUuids.filterNot { it in stillEnding }
         return MedicationImportPlan(
@@ -751,5 +751,4 @@ private val ExternalTrackerSourceApp.label: String
         ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE -> "hrt.transmtf.com"
     }
 
-private fun MedicationLogEntryEntity.categoryAndTime(): Pair<String, Instant> =
-    category to Instant.ofEpochMilli(appliedAtEpochMillis)
+private fun MedicationLogEntryEntity.appliedAt(): Instant = Instant.ofEpochMilli(appliedAtEpochMillis)

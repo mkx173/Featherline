@@ -106,6 +106,11 @@ class MedicationReminderSchedulerTest {
         }
         coEvery { reminderScheduleStore.clearSkippedThrough() } answers { skippedThrough.clear() }
         every { notificationManager.activeDoseReminders() } returns emptyMap()
+        // The patch removal pass, with no patch to remind of.
+        coEvery { reminderScheduleStore.getPatchRemovalAlarms() } returns emptyMap()
+        coEvery { reminderScheduleStore.replacePatchRemovalAlarms(any()) } just Runs
+        coEvery { logRepository.getPlannedPatchesWithWearTime() } returns emptyList()
+        every { notificationManager.activePatchRemovalReminders() } returns emptyMap()
 
         scheduler = MedicationReminderScheduler(
             context = context,
@@ -533,6 +538,20 @@ class MedicationReminderSchedulerTest {
 
         runCatching { scheduler.rescheduleAll(testInstant(reminderNow)) }
 
+        coVerify(exactly = 0) { reminderScheduleStore.setReconcilePending(false) }
+    }
+
+    @Test
+    fun rescheduleAll_leaves_the_reconcile_pending_when_the_patch_removal_pass_fails() = runTest {
+        coEvery { settingsRepository.getCurrentSettings() } returns SettingsState(remindersEnabled = true)
+        coEvery { groupRepository.getGroups() } returns emptyList()
+        coEvery { logRepository.getScheduledGroupEntriesSince(any()) } returns emptyList()
+        coEvery { logRepository.getPlannedPatchesWithWearTime() } throws IllegalStateException("database closed")
+
+        // Logged, not thrown: the doses' alarms are armed all the same.
+        scheduler.rescheduleAll(testInstant(reminderNow))
+
+        coVerify(exactly = 1) { reminderScheduleStore.replaceScheduledReminders(any()) }
         coVerify(exactly = 0) { reminderScheduleStore.setReconcilePending(false) }
     }
 

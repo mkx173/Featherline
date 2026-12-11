@@ -911,6 +911,8 @@ data class MedicationLogEntryUiState(
     val sourceGroupIsArchived: Boolean = false,
     // A legacy patch, or one a legacy plan's slot logs: no wear time, a "Remove patch" ends it.
     val patchLegacy: Boolean = false,
+    // The edited patch has its own removal time: taken off by hand, so no wear time ends it.
+    val patchRemovedByHand: Boolean = false,
     val scheduledFor: LocalDateTime? = null,
     val sourceGroupPreviousScheduledFor: LocalDateTime? = null,
     val sourceGroupNextScheduledFor: LocalDateTime? = null,
@@ -972,9 +974,10 @@ data class MedicationLogEntryUiState(
         get() = isEditing
 
     // A bulk edit changes only the time, so it leaves each record's wear time alone; a legacy
-    // patch has none.
+    // patch has none, nor one taken off by hand (the record sheet opens on one for a slot of
+    // several records logged apart).
     val showsPatchWear: Boolean
-        get() = !isBulkEditing && !patchLegacy && resolvedApplicationTypeForDose(
+        get() = !isBulkEditing && !patchLegacy && !patchRemovedByHand && resolvedApplicationTypeForDose(
             preparationType = resolvedMedicine?.preparation?.type
                 ?: doseInstructionDraft.preparationType,
             doseInstructionDraft = doseInstructionDraft,
@@ -1218,6 +1221,7 @@ internal fun buildEditingUiState(
         sourceGroupIsArchived = matchingSourceGroup?.isArchived()
             ?: (hasMatchingSourceGroupSnapshot && sourceGroupIsArchived),
         patchLegacy = representativeEntry.patchLegacy,
+        patchRemovedByHand = representativeEntry.patchRemovedAt != null,
         scheduledFor = representativeEntry.scheduledFor,
         // In the record's zone, as the status readers pick them (isEntryWithinScheduleFulfillmentWindow).
         // A loaded plan's neighbours win even when null: the snapshot's were picked in the device zone.
@@ -1428,8 +1432,8 @@ internal fun shouldWarnScheduleWillNotBeFulfilled(
 }
 
 /**
- * The patch sheet's record as saved ([facts]), and, when it is legacy, the "Remove patch" records
- * of its category: the one that ends it moves with a drafted application time.
+ * The patch sheet's record as saved ([facts]), and, when it is legacy, the "Remove patch"
+ * records: the one that ends it moves with a drafted application time.
  */
 data class PatchSheetFacts(
     val facts: PatchFacts,
@@ -1447,9 +1451,7 @@ internal fun patchSheetFacts(records: List<MedicationLogEntry>, uuid: UUID): Pat
         removals = if (!patch.patchLegacy) {
             emptyList()
         } else {
-            records.filter { record ->
-                record.applicationType == MedicationApplicationType.PATCH_OFF && record.category == patch.category
-            }
+            records.filter { record -> record.applicationType == MedicationApplicationType.PATCH_OFF }
         },
     )
 }

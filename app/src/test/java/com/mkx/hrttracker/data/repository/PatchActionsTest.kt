@@ -100,7 +100,7 @@ class PatchActionsTest {
     private suspend fun facts(uuid: UUID): PatchFacts =
         patchFacts(repository.getEntries()).single { it.record.uuid == uuid }
 
-    /** The patch sheet's Save: [removedAt] with the application time and wear time, as drafted. */
+    /** The patch sheet's Save: [removedAt] with the application time and wear time, as drafted (a removal drops the wear time). */
     private suspend fun save(
         uuid: UUID,
         removedAt: Instant? = null,
@@ -152,6 +152,17 @@ class PatchActionsTest {
         assertNull(record.patchWearHours)
         assertNull(record.patchRemovedAt)
         assertEquals(PatchStatus.Wearing(null), facts(uuid).statusAt(h(500)))
+    }
+
+    @Test
+    fun saveWithARemovalTimeDropsTheWearTime_asRemoveNowAndConfirmDo() = runTest {
+        val uuid = logPatch()
+        assertEquals(PatchStatus.RemovedAutomatically(h(84)), facts(uuid).statusAt(h(90)))
+        // The removal row's time, edited and saved: the wear time the sheet still held goes.
+        save(uuid, removedAt = h(80))
+        val record = facts(uuid).record
+        assertEquals(h(80), record.patchRemovedAt)
+        assertNull(record.patchWearHours)
     }
 
     @Test
@@ -231,7 +242,8 @@ class PatchActionsTest {
         save(uuid, appliedAt = h(12), wearHours = 24.0, removedAt = h(20))
         val record = facts(uuid).record
         assertEquals(h(12), record.appliedAt)
-        assertEquals(24.0, record.patchWearHours)
+        // Taken off by hand: the wear time the sheet held is not written with it.
+        assertNull(record.patchWearHours)
         assertEquals(h(20), record.patchRemovedAt)
         assertEquals(PatchStatus.RemovedManually(h(20), null), facts(uuid).statusAt(h(30)))
 

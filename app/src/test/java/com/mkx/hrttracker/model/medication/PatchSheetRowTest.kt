@@ -48,6 +48,16 @@ class PatchSheetRowTest {
     }
 
     @Test
+    fun aPatchLoggedAheadOfTimeHasNoRemoveNow() {
+        val wearing = PatchStatus.Wearing(at)
+        assertEquals(rest(DELETE), patchSheetRow(wearing, unsaved = false, started = false))
+        assertEquals(withSave(DELETE), patchSheetRow(wearing, unsaved = true, started = false))
+        // Once it came off it has started: the flag changes nothing there.
+        val auto = PatchStatus.RemovedAutomatically(at)
+        assertEquals(patchSheetRow(auto, unsaved = false), patchSheetRow(auto, unsaved = false, started = false))
+    }
+
+    @Test
     fun removedAutomaticallyShowsConfirmOnlyAtRest() {
         val auto = PatchStatus.RemovedAutomatically(at)
         // At rest: Delete and Still wearing it as icons, Confirm filled at half the row.

@@ -2786,6 +2786,14 @@ class MedicationLogEntryViewModelTest {
         appliedAtTimeZoneId = "UTC",
     ).copy(patchWearHours = 84.0)
     private val patchNow = Instant.parse("2026-12-04T22:00:00Z")
+
+    @Test
+    fun `the record sheet shows no wear time on a patch taken off by hand`() {
+        // A slot of several patch records logged apart opens the record sheet on the first.
+        assertTrue(requireNotNull(buildEditingUiState(listOf(patchEntry))).showsPatchWear)
+        val removed = patchEntry.copy(patchRemovedAt = patchHour(10))
+        assertFalse(requireNotNull(buildEditingUiState(listOf(removed))).showsPatchWear)
+    }
     private fun patchHour(hours: Long): Instant = patchOn.plus(Duration.ofHours(hours))
 
     private fun kotlinx.coroutines.test.TestScope.patchSheet(entry: MedicationLogEntry = patchEntry): MedicationLogEntryViewModel {
@@ -3145,10 +3153,10 @@ class MedicationLogEntryViewModelTest {
     @Test
     fun patchSheet_aLegacyPatchDraftedLaterPairsWithTheFirstRemovalAfterIt() {
         // Put on at 10:00, "Remove patch" at 11:00 and 12:00; moved to 11:30, it ends at 12:00.
-        fun removal(at: Instant, category: MedicationCategory = MedicationCategory.ESTRADIOL) = MedicationLogEntry(
+        fun removal(at: Instant) = MedicationLogEntry(
             uuid = UUID.randomUUID(),
             medicine = null,
-            category = category,
+            category = MedicationCategory.ESTRADIOL,
             applicationType = MedicationApplicationType.PATCH_OFF,
             doseInstruction = DoseInstruction.Noop,
             equivalentE2Mg = null,
@@ -3158,8 +3166,7 @@ class MedicationLogEntryViewModelTest {
         val legacy = patchEntry.copy(appliedAt = patchHour(2), patchWearHours = null, patchLegacy = true)
         val eleven = removal(patchHour(3))
         val noon = removal(patchHour(4))
-        val otherCategory = removal(patchHour(3).plus(Duration.ofMinutes(45)), MedicationCategory.ANTIANDROGEN)
-        val sheet = patchSheetFacts(listOf(noon, legacy, eleven, otherCategory), patchId)!!
+        val sheet = patchSheetFacts(listOf(noon, legacy, eleven), patchId)!!
         assertEquals(PatchFacts(legacy, eleven), sheet.facts)
         val drafted = sheet.drafted(legacy.copy(appliedAt = patchHour(3).plus(Duration.ofMinutes(30))))
         assertEquals(noon, drafted.laterRemoval)

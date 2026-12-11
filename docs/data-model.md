@@ -267,19 +267,21 @@ patch preparation directly), and PATCH_OFF. The nullable
 administered amount and the scheduled amount (set by the actual-amount
 ruler at log time); it is folded into stock deduction and `equivalentE2Mg`
 at insert, and null means the dose was taken as planned. The nullable
-`patchWearHours` is a PATCH_ON record's planned wear time in hours: with no
-removal the patch counts as removed that long after it went on, and a
-removal still ends it (see `resolvePatchWearH` in `PkSimulation.kt`). A record
-logged for a plan slot copies the plan item's own `patchWearHours`; null keeps
-the patch on until a removal.
+`patchWearHours` is a PATCH_ON record's planned wear time in hours: a patch
+with no removal time of its own counts as removed that long after it went on
+(see `patchEnd` in `PatchStatus.kt`, which `resolvePatchWearH` in
+`PkSimulation.kt` and the screens share). A record logged for a plan slot
+copies the plan item's own `patchWearHours`; null keeps the patch on until it
+is removed. A removal time saved by hand clears it.
 Two PATCH_ON-only columns (patch v2) decide how a patch ends. The nullable
 `patchRemovedAtEpochMillis` is when the patch was taken off by hand, never
 before `appliedAtEpochMillis`; the importer writes it too, from the removal its
 source pairs with the patch (`PatchRemovalPairing.kt`). `patchLegacy` marks a
 legacy patch: every patch recorded before v15 and one logged from a plan with
 `patchLegacy`; a re-import clears it on that source's imported patches. A
-legacy patch ends at the first "Remove patch" (PATCH_OFF) record of the
-compound after it, else never, as in 1.4.2: it has no wear time (none is
+legacy patch ends at the first "Remove patch" (PATCH_OFF) record after it,
+else never, as in 1.4.2 (on the screens whatever its hormone: those records
+are all stored as estradiol; in the estimate, of its compound): it has no wear time (none is
 written on one, and one already there counts for nothing; a legacy plan has
 none to give). Any other patch ends at its removal time,
 else its wear time, else never; PATCH_OFF records never touch it. A manual

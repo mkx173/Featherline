@@ -698,8 +698,8 @@ fun HrtTrackerNavHost(
     onDropHomeDeepLinkHighlight: (Int) -> Unit = {},
     // A patch removal reminder's tap: the record whose patch sheet opens once its Home deep link
     // has landed, and the consume that marks it opened.
-    patchSheetDeepLink: UUID? = null,
-    onConsumePatchSheetDeepLink: (UUID) -> Boolean = { false },
+    patchSheetDeepLink: MedicationLogEntry? = null,
+    onConsumePatchSheetDeepLink: (MedicationLogEntry) -> Boolean = { false },
     highlightEffectsEnabled: Boolean = true,
     classicNavigationBar: Boolean = false,
     modifier: Modifier = Modifier,
@@ -1113,7 +1113,7 @@ fun HrtTrackerNavHost(
 
     // On Home once its deep link has landed (the modals over it closed): the patch sheet over it.
     LaunchedEffect(patchSheetDeepLink, currentRoute, homeDeepLinkSignal, readyHomeDeepLinkHighlightSignal) {
-        val recordUuid = patchSheetDeepLink ?: return@LaunchedEffect
+        val record = patchSheetDeepLink ?: return@LaunchedEffect
         if (
             normalizeNavigationRoute(currentRoute) != Screen.Main.route ||
             homeDeepLinkSignal > readyHomeDeepLinkHighlightSignal
@@ -1121,11 +1121,9 @@ fun HrtTrackerNavHost(
             return@LaunchedEffect
         }
         navigationLock.dismissModalsAndAwait { latestAppLocked }
-        if (!onConsumePatchSheetDeepLink(recordUuid)) return@LaunchedEffect
-        medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
-            entryIds = listOf(recordUuid.toString()),
-            patchSheet = true,
-        )
+        if (!onConsumePatchSheetDeepLink(record)) return@LaunchedEffect
+        // With the record the tap read, so the sheet opens as Automatically removed, not as worn.
+        medicationLogEntrySheetRequest = patchSheetRequest(record, groupName = null, groupColorKey = null)
     }
 
     val homeDeepLinkHighlightEffectsEnabled = homeDeepLinkHighlightEffectsEnabled(
