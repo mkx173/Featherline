@@ -1414,7 +1414,7 @@
     <string name="calibration_scan_point_local">資料僅在本機處理</string>
     <string name="calibration_scan_check">儲存前請核對數值</string>
     <string name="calibration_scan_model">辨識模型</string>
-    <string name="calibration_scan_model_needed">只需下載一次</string>
+    <string name="calibration_scan_model_needed">首次使用前需要下載</string>
     <string name="calibration_scan_model_downloading">正在下載 · %1$d%%</string>
     <string name="calibration_scan_model_failed">無法下載</string>
     <string name="calibration_scan_model_downloaded">已下載</string>

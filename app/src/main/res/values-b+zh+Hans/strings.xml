@@ -1414,7 +1414,7 @@
     <string name="calibration_scan_point_local">数据仅在本地处理</string>
     <string name="calibration_scan_check">保存前请核对数值</string>
     <string name="calibration_scan_model">识别模型</string>
-    <string name="calibration_scan_model_needed">只需下载一次</string>
+    <string name="calibration_scan_model_needed">首次使用前需要下载</string>
     <string name="calibration_scan_model_downloading">正在下载 · %1$d%%</string>
     <string name="calibration_scan_model_failed">无法下载</string>
     <string name="calibration_scan_model_downloaded">已下载</string>

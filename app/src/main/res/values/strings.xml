@@ -1513,7 +1513,7 @@
     <string name="calibration_scan_point_local">Data is processed locally</string>
     <string name="calibration_scan_check">Check the values before saving</string>
     <string name="calibration_scan_model">Reading model</string>
-    <string name="calibration_scan_model_needed">Needed once to read reports</string>
+    <string name="calibration_scan_model_needed">Download before first use</string>
     <string name="calibration_scan_model_downloading">Downloading · %1$d%%</string>
     <string name="calibration_scan_model_failed">Unable to download</string>
     <string name="calibration_scan_model_downloaded">Downloaded</string>
