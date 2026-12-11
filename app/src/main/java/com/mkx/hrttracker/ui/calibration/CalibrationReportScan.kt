@@ -225,7 +225,7 @@ private fun ReportScanModelRow(model: ReportScanModel, progress: Float, onDownlo
         title = stringResource(R.string.calibration_scan_model),
         supportingText = line,
         supportingTextColor = MaterialTheme.colorScheme.error.takeIf { model == ReportScanModel.FAILED },
-        leadingContent = { SettingsLeadingIconSlot(icon = ImageVector.vectorResource(R.drawable.ic_view_in_ar)) },
+        leadingContent = { SettingsLeadingIconSlot(icon = ImageVector.vectorResource(R.drawable.ic_sdk)) },
         trailingContent = { ReportScanModelButton(model, progress, percent, onDownload, onStop) },
     )
 }
