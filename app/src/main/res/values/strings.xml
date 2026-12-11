@@ -1505,4 +1505,35 @@
     <string name="unsaved_changes_title">Discard changes</string>
     <string name="unsaved_changes_confirmation">Discard your unsaved changes?</string>
     <string name="unsaved_changes_discard">Discard</string>
+
+    <!-- Blood test report scan (play flavor) -->
+    <string name="calibration_scan_report">Scan report</string>
+    <string name="calibration_scan_title">Scan a report</string>
+    <string name="calibration_scan_point_on_device">Uses Gemini Nano on your device</string>
+    <string name="calibration_scan_point_local">Data is processed locally</string>
+    <string name="calibration_scan_check">Check the values before saving</string>
+    <string name="calibration_scan_model">Reading model</string>
+    <string name="calibration_scan_model_needed">Needed once to read reports</string>
+    <string name="calibration_scan_model_downloading">Downloading · %1$d%%</string>
+    <string name="calibration_scan_model_failed">Unable to download</string>
+    <string name="calibration_scan_model_downloaded">Downloaded</string>
+    <string name="calibration_scan_model_download">Download reading model</string>
+    <string name="calibration_scan_model_stop">Stop download</string>
+    <string name="calibration_scan_take_photo">Take photo</string>
+    <string name="calibration_scan_choose_images">Choose images</string>
+    <string name="calibration_scan_reading">Reading report</string>
+    <string name="calibration_scan_image_count">Image %1$d of %2$d</string>
+    <string name="calibration_scan_done">Done</string>
+    <string name="calibration_scan_try_again">Try again</string>
+    <string name="calibration_scan_close">Close</string>
+    <string name="calibration_scan_failed">Unable to read the report</string>
+    <string name="calibration_scan_nothing_found">No results found</string>
+    <plurals name="calibration_scan_filled_count">
+        <item quantity="one">Filled in 1 result</item>
+        <item quantity="other">Filled in %1$d results</item>
+    </plurals>
+    <plurals name="calibration_scan_unused_check">
+        <item quantity="one">1 result not used. Check the values before saving.</item>
+        <item quantity="other">%1$d results not used. Check the values before saving.</item>
+    </plurals>
 </resources>

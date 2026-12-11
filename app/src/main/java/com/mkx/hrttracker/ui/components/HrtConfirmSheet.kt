@@ -5,6 +5,10 @@ import android.view.Window
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
@@ -238,12 +242,20 @@ internal fun HrtActionButton(
     destructive: Boolean = false,
     // Another action is at work: the button keeps its look and its tap does nothing.
     blocked: Boolean = false,
+    // Before the label, at Material's button icon size.
+    icon: ImageVector? = null,
 ) {
     // Its own work: the disabled look until it ends, held a moment so that quick work
     // doesn't make it flicker.
     val isWorking = rememberShownAtLeast(isInProgress)
     val guardedClick = { if (!isWorking && !blocked) onClick() }
-    val label: @Composable RowScope.() -> Unit = { Text(text = text) }
+    val label: @Composable RowScope.() -> Unit = {
+        if (icon != null) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+            Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+        }
+        Text(text = text)
+    }
     if (tonal) {
         FilledTonalButton(
             onClick = guardedClick,

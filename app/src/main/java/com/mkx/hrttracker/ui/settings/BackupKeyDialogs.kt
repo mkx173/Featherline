@@ -3414,8 +3414,9 @@ internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit, onClo
 
 // A sheet's centered state: the icon in its circle, a line, a detail under it. A state that
 // waits ([hasSpinner]) shows the loading indicator in the circle; the line stays plain text.
+// Also the blood test report scan's.
 @Composable
-private fun BackupSheetState(icon: ImageVector, line: String, detail: String? = null, hasSpinner: Boolean = false) {
+internal fun BackupSheetState(icon: ImageVector, line: String, detail: String? = null, hasSpinner: Boolean = false) {
     Column(
         modifier = Modifier
             .fillMaxWidth()

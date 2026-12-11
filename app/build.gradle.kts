@@ -223,6 +223,12 @@ kotlin {
     }
 }
 
+// KSP makes its per-variant configurations after this script runs. Only the play flavor's
+// @Generable classes (the blood test report scan) need the schema compiler.
+configurations.matching { it.name == "kspPlayDebug" || it.name == "kspPlayRelease" }.configureEach {
+    dependencies.add(project.dependencies.create(libs.mlkit.genai.schema.compiler.get()))
+}
+
 dependencies {
 
     implementation(libs.androidx.core.ktx)
@@ -271,6 +277,10 @@ dependencies {
     // Play Services bridge for passkeys on Android 9-13. Not in arm64/x64
     // (F-Droid): there Android 14+ is the bridge, and below it there is none.
     "playImplementation"(libs.androidx.credentials.play.services.auth)
+    // Blood test report scan: Gemini Nano (AICore) and ML Kit OCR, both through Google Play
+    // services, so not in arm64/x64 (F-Droid). The OCR model downloads on first use.
+    "playImplementation"(libs.mlkit.genai.prompt)
+    "playImplementation"(libs.mlkit.text.recognition.chinese)
     // Security keys (CTAP2 over NFC and USB), every flavor: Apache-2, no Play Services.
     implementation(libs.yubikit.android)
     implementation(libs.yubikit.fido)

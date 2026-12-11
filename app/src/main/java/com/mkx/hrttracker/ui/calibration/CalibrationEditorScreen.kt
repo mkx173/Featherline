@@ -203,6 +203,22 @@ fun CalibrationEditorScreen(
         }
     }
 
+    val scanLaunchers = rememberReportScanLaunchers(
+        onImages = viewModel::scanReport,
+        isScanning = uiState.scanSheet?.step == ReportScanStep.READING,
+    )
+    uiState.scanSheet?.let { sheet ->
+        ReportScanSheet(
+            sheet = sheet,
+            onDownloadModel = viewModel::downloadScanModel,
+            onStopDownload = viewModel::stopScanModelDownload,
+            onTakePhoto = scanLaunchers.takePhoto,
+            onChooseImages = scanLaunchers.chooseImages,
+            onRetry = viewModel::retryScan,
+            onClose = viewModel::closeScanSheet,
+        )
+    }
+
     if (isDatePickerVisible) {
         DatePickerModal(
             onDateSelected = viewModel::updateCollectedDate,
@@ -288,6 +304,7 @@ fun CalibrationEditorScreen(
             viewModel.updateNotes(notes)
             viewModel.save()
         },
+        onScanClick = viewModel::openScanSheet,
         modifier = modifier,
     )
 
@@ -329,6 +346,7 @@ private fun CalibrationEditorScreenContent(
     onDeleteClick: () -> Unit,
     onSaveClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onScanClick: () -> Unit = {},
     onPkAcceptLab: (UUID) -> Unit = {},
     onPkExcludeLab: (UUID) -> Unit = {},
     onPkReincludeLab: (UUID) -> Unit = {},
@@ -386,6 +404,9 @@ private fun CalibrationEditorScreenContent(
                     }
                 },
                 actions = {
+                    if (uiState.canScanReport) {
+                        ReportScanButton(onClick = onScanClick)
+                    }
                     HrtButton(
                         text = stringResource(R.string.save),
                         onClick = {

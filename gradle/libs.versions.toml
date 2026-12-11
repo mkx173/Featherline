@@ -39,8 +39,14 @@ reorderable = "2.5.1"
 zxingAndroidEmbedded = "4.3.0"
 credentials = "1.6.0"
 yubikit = "3.2.1"
+mlkitGenaiPrompt = "1.0.0"
+mlkitGenaiSchema = "1.0.0"
+mlkitTextRecognitionChinese = "16.0.2"
 
 [libraries]
+mlkit-genai-prompt = { module = "com.google.mlkit:genai-prompt", version.ref = "mlkitGenaiPrompt" }
+mlkit-genai-schema-compiler = { module = "com.google.mlkit:genai-schema-compiler", version.ref = "mlkitGenaiSchema" }
+mlkit-text-recognition-chinese = { module = "com.google.android.gms:play-services-mlkit-text-recognition-chinese", version.ref = "mlkitTextRecognitionChinese" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

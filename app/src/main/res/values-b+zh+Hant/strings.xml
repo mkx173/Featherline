@@ -1406,4 +1406,33 @@
     <string name="unsaved_changes_title">捨棄變更</string>
     <string name="unsaved_changes_confirmation">要捨棄未儲存的變更嗎？</string>
     <string name="unsaved_changes_discard">捨棄</string>
+
+    <!-- Blood test report scan (play flavor) -->
+    <string name="calibration_scan_report">掃描報告單</string>
+    <string name="calibration_scan_title">掃描報告單</string>
+    <string name="calibration_scan_point_on_device">使用裝置上的 Gemini Nano</string>
+    <string name="calibration_scan_point_local">資料僅在本機處理</string>
+    <string name="calibration_scan_check">儲存前請核對數值</string>
+    <string name="calibration_scan_model">辨識模型</string>
+    <string name="calibration_scan_model_needed">只需下載一次</string>
+    <string name="calibration_scan_model_downloading">正在下載 · %1$d%%</string>
+    <string name="calibration_scan_model_failed">無法下載</string>
+    <string name="calibration_scan_model_downloaded">已下載</string>
+    <string name="calibration_scan_model_download">下載辨識模型</string>
+    <string name="calibration_scan_model_stop">停止下載</string>
+    <string name="calibration_scan_take_photo">拍照</string>
+    <string name="calibration_scan_choose_images">選擇圖片</string>
+    <string name="calibration_scan_reading">正在讀取報告單</string>
+    <string name="calibration_scan_image_count">第 %1$d 張，共 %2$d 張</string>
+    <string name="calibration_scan_done">完成</string>
+    <string name="calibration_scan_try_again">重試</string>
+    <string name="calibration_scan_close">關閉</string>
+    <string name="calibration_scan_failed">無法讀取報告單</string>
+    <string name="calibration_scan_nothing_found">沒有找到結果</string>
+    <plurals name="calibration_scan_filled_count">
+        <item quantity="other">已填入 %1$d 項結果</item>
+    </plurals>
+    <plurals name="calibration_scan_unused_check">
+        <item quantity="other">%1$d 項結果未使用，儲存前請核對數值</item>
+    </plurals>
 </resources>
