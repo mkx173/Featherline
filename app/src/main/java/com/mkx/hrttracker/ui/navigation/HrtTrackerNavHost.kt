@@ -2323,7 +2323,6 @@ private fun saveMedicationLogEntry(entry: MedicationLogEntry): ArrayList<Any?> {
         entry.scheduleTimeUuid?.toString(),
         entry.patchWearHours,
         entry.patchRemovedAt?.toEpochMilli(),
-        entry.patchLegacy,
     )
 }
 
@@ -2345,7 +2344,6 @@ private fun restoreMedicationLogEntry(saved: Any): MedicationLogEntry {
         scheduleTimeUuid = (list[11] as? String)?.let(UUID::fromString),
         patchWearHours = list.getOrNull(12) as? Double,
         patchRemovedAt = (list.getOrNull(13) as? Long)?.let(Instant::ofEpochMilli),
-        patchLegacy = list.getOrNull(14) as? Boolean ?: false,
     )
 }
 

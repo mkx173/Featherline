@@ -39,14 +39,13 @@ class PatchRemovalReminderPlannerTest {
         source: UUID? = plan.uuid,
         wearHours: Double? = 84.0,
         removedAt: Instant? = null,
-        legacy: Boolean = false,
     ): MedicationLogEntry = testMedicationLogEntry(
         medicine = patchMedicine,
         applicationType = MedicationApplicationType.PATCH_ON,
         doseInstruction = DoseInstruction.WholeUnit,
         sourceGroupUuid = source,
         appliedAt = t0,
-    ).copy(patchWearHours = wearHours, patchRemovedAt = removedAt, patchLegacy = legacy)
+    ).copy(patchWearHours = wearHours, patchRemovedAt = removedAt)
 
     private fun group(uuid: UUID, notificationsEnabled: Boolean, archivedAt: Instant? = null) = MedicationGroup(
         uuid = uuid,
@@ -69,15 +68,14 @@ class PatchRemovalReminderPlannerTest {
         buildPatchRemovalAlarms(records.toList(), groups, now, armed)
 
     @Test
-    fun aNewPlannedPatchWithAWearTime_isRemindedAtItsAutomaticRemoval() {
+    fun aPlannedPatchWithAWearTime_isRemindedAtItsAutomaticRemoval() {
         val record = patch()
         assertEquals(h(84), patchRemovalReminderAt(record, plan))
         assertEquals(mapOf(record.uuid to h(84)), alarms(record))
     }
 
     @Test
-    fun noReminder_forALegacyManualMutedRemovedOrEndlessPatch() {
-        assertNull(patchRemovalReminderAt(patch(legacy = true), plan))
+    fun noReminder_forAManualMutedRemovedOrEndlessPatch() {
         assertNull(patchRemovalReminderAt(patch(source = null), null))
         assertNull(patchRemovalReminderAt(patch(source = mutedPlan.uuid), mutedPlan))
         assertNull(patchRemovalReminderAt(patch(removedAt = h(10)), plan))
@@ -88,7 +86,6 @@ class PatchRemovalReminderPlannerTest {
         assertEquals(
             emptyMap<UUID, Instant>(),
             alarms(
-                patch(legacy = true),
                 patch(source = null),
                 patch(source = mutedPlan.uuid),
                 patch(removedAt = h(10)),

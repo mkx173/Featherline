@@ -13,7 +13,7 @@ format used for manual backups, and the plain JSON export, see
 - [`HrtTrackerDatabase`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt)
   is the Room database at schema version 15. It declares 13 entities
   and exposes 8 DAOs. `exportSchema` is on; compiler-produced schema
-  JSON for each schema version (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's removal time and legacy flag) is committed under `app/schemas` and
+  JSON for each schema version (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time) is committed under `app/schemas` and
   is also packaged as an instrumentation-test asset for Room migration
   validation.
 - [`DatabaseHolder`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabaseHolder.kt)
@@ -103,13 +103,12 @@ from them lives in the stock repositories (see
 
 The PATCH_OFF sentinel — a singleton row with
 `identityKey = "P|PATCH_OFF"`, `selectionKind = CATALOG`,
-`preparationType = PATCH_OFF`, `category = ESTRADIOL` — was
-auto-created the first time a patch medicine was inserted, before
-patch v2. It is no longer created, and the medicine manager (also the
-picker for Add record and a plan's new step) never lists it, so no new
-"Remove patch" step or record can be made; an existing row is kept for
-legacy steps and records and for restore compatibility. App-created
-PATCH_OFF slot/log rows do not FK to it.
+`preparationType = PATCH_OFF`, `category = ESTRADIOL` — is
+auto-created the first time any patch medicine is inserted. Current
+app-created PATCH_OFF slot/log rows do not FK to it; the row serves
+the catalog manager, find-or-create lifecycle, and restore
+compatibility. The repository enforces one-row-per-database semantics
+by looking up that fixed key before inserting.
 
 External tracker imports create or reuse hidden support medicines with
 `importedFromExternalTracker = true`. They are not archived by default;
@@ -181,11 +180,7 @@ a reminder schedule. Stores `name`,
 `colorKey`, `notificationsEnabled`, schedule type / interval / weekly
 anchor, `includePastScheduledSlots`, and `dayEndsAtFourAm` (the plan's
 own day ending: false ends its day at midnight, true at 04:00 for night
-owl; it can't change once the plan has records or is archived), and
-`patchLegacy` (a plan from before patch v2 that holds a patch step, put on
-or remove; a PATCH_ON logged from it is a legacy patch, see
-`MedicationLogEntryEntity`). A new plan has it false; a saved plan keeps
-its own, and a copy of a legacy plan is legacy too. Soft-deleted via
+owl; it can't change once the plan has records or is archived). Soft-deleted via
 `archivedAtEpochMillis` and `archivedAtLocalIso` (both null while
 active); the archived-at timestamp also acts as the plan's
 slot-generation end cutoff, and is user-selectable — it may be
@@ -273,26 +268,23 @@ with no removal time of its own counts as removed that long after it went on
 `PkSimulation.kt` and the screens share). A record logged for a plan slot
 copies the plan item's own `patchWearHours`; null keeps the patch on until it
 is removed. A removal time saved by hand clears it.
-Two PATCH_ON-only columns (patch v2) decide how a patch ends. The nullable
-`patchRemovedAtEpochMillis` is when the patch was taken off by hand, never
-before `appliedAtEpochMillis`; the importer writes it too, from the removal its
-source pairs with the patch (`PatchRemovalPairing.kt`). `patchLegacy` marks a
-legacy patch: every patch recorded before v15 and one logged from a plan with
-`patchLegacy`; a re-import clears it on that source's imported patches. A
-legacy patch ends at the first "Remove patch" (PATCH_OFF) record after it,
-else never, as in 1.4.2 (on the screens whatever its hormone: those records
-are all stored as estradiol; in the estimate, of its compound): it has no wear time (none is
-written on one, and one already there counts for nothing; a legacy plan has
-none to give). Any other patch ends at its removal time,
-else its wear time, else never; PATCH_OFF records never touch it. A manual
-patch is not legacy, and editing a record keeps its flag. Remove now sets a
+The nullable PATCH_ON-only `patchRemovedAtEpochMillis` is when the patch was
+taken off by hand, never before `appliedAtEpochMillis`; the importer writes it
+too, from the removal its source pairs with the patch
+(`PatchRemovalPairing.kt`), and a re-import keeps the stored one when the
+file gives the patch none. One rule ends every patch (`patchEnd`): its own
+end is its removal time, else its wear time; it ends then, or at the first
+"Remove patch" (PATCH_OFF) record after it went on when that comes sooner
+(on the screens whatever its hormone: those records are all stored as
+estradiol; in the estimate, of its compound, recorded or scheduled), else
+never. A patch from 1.4.2 has neither a wear time nor a removal time, so it
+ends at the next "Remove patch", as it did there. Remove now sets a
 patch's removal time, at the start of the minute (as screens read the clock)
 but never before it went on, and Confirm (after it came off by its wear time)
 sets it to the instant its wear time ran out; both clear its wear time, so it is
-no longer removed automatically (Still wearing it clears both). On a legacy patch
-it also clears its flag, so it ends alone: a "Remove patch" record would also
-end the patch put on just before it from a legacy plan. A plan's scheduled
-(not yet logged) patch takes its plan's flag in the estimate. Wall-clock timing is
+no longer removed automatically (Still wearing it clears both). Remove now
+ends that patch alone: a "Remove patch" record ends every patch on at its
+time, the one put on just before it included. Wall-clock timing is
 `appliedAtEpochMillis` plus `appliedAtTimeZoneId` so backups
 round-trip the originating zone.
 The slot-fulfillment link is `sourceGroupUuid` / `scheduleTimeUuid` /
@@ -637,11 +629,9 @@ file through Room to exercise the runtime identity hash.
 none and stay on until a removal, as before (`Migration12To13Test`).
 `MIGRATION_13_14` puts a named medication's name in its `identityKey`
 (`Migration13To14Test`).
-`MIGRATION_14_15` adds the nullable `patchRemovedAtEpochMillis INTEGER` and
-`patchLegacy INTEGER NOT NULL DEFAULT 0` to `medication_log_entries`, and
-`patchLegacy INTEGER NOT NULL DEFAULT 0` to `medication_groups`, then sets
-`patchLegacy = 1` on every PATCH_ON record and on every plan with a PATCH_ON
-or PATCH_OFF item, so they keep today's rule (`Migration14To15Test`).
+`MIGRATION_14_15` adds the nullable `patchRemovedAtEpochMillis INTEGER` to
+`medication_log_entries`; no existing record has one, so each patch still ends
+at the next "Remove patch" record (`Migration14To15Test`).
 These migrations are additive and do not rewrite existing tables.
 The reset
 deliberately did not register a `MIGRATION_29_*` shim, and no

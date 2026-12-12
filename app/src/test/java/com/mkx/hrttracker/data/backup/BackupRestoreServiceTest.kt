@@ -2553,8 +2553,7 @@ class BackupRestoreServiceTest {
         assertEquals(1, validated.medicines.size)
         assertEquals(1, validated.medicationLogs.size)
         assertEquals("00000000-0000-0000-0000-000000000921", validated.medicationLogs.single().uuid)
-        // Written before patch v2's fields: its record (an injection) is not a patch, so not legacy.
-        assertEquals(false, validated.medicationLogs.single().patchLegacy)
+        // Written before a patch had a removal time of its own.
         assertNull(validated.medicationLogs.single().patchRemovedAtEpochMillis)
     }
 

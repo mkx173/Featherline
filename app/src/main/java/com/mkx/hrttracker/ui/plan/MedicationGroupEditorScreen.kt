@@ -1451,7 +1451,7 @@ private fun MedicationGroupEditorScreenContent(
                                             applicationType = medication.applicationType,
                                             medicationCount = medication.count,
                                             groupColorKey = uiState.groupColorKey,
-                                            showsPatchWear = !uiState.patchLegacy,
+                                            showsPatchWear = true,
                                             patchWearHours = medication.patchWearHours,
                                             // Null onClick drops the ripple on
                                             // medication cards while the group is
@@ -1829,8 +1829,7 @@ private fun MedicationGroupEditorScreenContent(
             resolvedMedicine,
             medication.resolvedApplicationType(),
         )
-        // A legacy plan's patches have no wear time.
-        val showsPatchWear = !areFieldsRenderedLocked && !uiState.patchLegacy &&
+        val showsPatchWear = !areFieldsRenderedLocked &&
                 medication.resolvedApplicationType() == MedicationApplicationType.PATCH_ON
         var isPatchWearScrolling by remember(medication.localId) { mutableStateOf(false) }
         MedicationGroupSlotEditorSheet(

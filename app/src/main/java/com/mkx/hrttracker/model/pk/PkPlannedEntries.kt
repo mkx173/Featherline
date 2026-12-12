@@ -1,7 +1,6 @@
 package com.mkx.hrttracker.model.pk
 
 import com.mkx.hrttracker.model.medication.DoseInstructionCalculator
-import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
@@ -141,8 +140,6 @@ private fun MedicationGroup.virtualEntriesForOccurrence(
             count = remaining,
             patchWearHours = templateMedication.patchWearHours,
             scheduleTimeUuid = occurrence.scheduleTimeUuid,
-            // As a patch logged from this plan would be.
-            patchLegacy = patchLegacy && templateMedication.applicationType == MedicationApplicationType.PATCH_ON,
         )
     }
 }

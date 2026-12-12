@@ -24,8 +24,6 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -135,106 +133,5 @@ class PatchWearWriteTest {
             patchWearHours = null,
         )
         assertEquals(null, database.medicationLogDao().getEntries().single().patchWearHours)
-    }
-
-    @Test
-    fun aPatchLoggedFromALegacyPlanIsLegacyAndAnyOtherIsNot() = runTest {
-        database.medicineDao().insert(patch.toEntity())
-        val legacyPlan = savePatchPlan(uuid = null)
-        val newPlan = savePatchPlan(uuid = null)
-        // As MIGRATION_14_15 leaves a plan that had a patch step.
-        database.openHelper.writableDatabase.execSQL(
-            "UPDATE medication_groups SET patchLegacy = 1 WHERE uuid = '$legacyPlan'",
-        )
-
-        suspend fun logFrom(plan: UUID?, at: LocalDateTime) = MedicationLogEntryInput(
-            medicineUuid = patch.uuid,
-            applicationType = MedicationApplicationType.PATCH_ON,
-            doseInstruction = DoseInstruction.WholeUnit,
-            sourceGroupUuid = plan,
-            scheduleTimeUuid = plan?.let { uuid ->
-                database.medicationGroupDao().getGroup(uuid.toString())!!.scheduleTimes.single().uuid
-            }?.let(UUID::fromString),
-            appliedAt = testInstant(at),
-            scheduledFor = at.takeIf { plan != null },
-        )
-        logRepository.saveNewEntries(listOf(logFrom(legacyPlan, scheduledAt), logFrom(newPlan, scheduledAt)))
-        // The record sheet, from a plan and by hand.
-        logRepository.saveEntry(
-            uuid = null,
-            medicineUuid = patch.uuid,
-            applicationType = MedicationApplicationType.PATCH_ON,
-            doseInstruction = DoseInstruction.WholeUnit,
-            sourceGroupUuid = legacyPlan,
-            appliedAt = testInstant(scheduledAt.plusHours(1)),
-        )
-        logRepository.saveEntry(
-            uuid = null,
-            medicineUuid = patch.uuid,
-            applicationType = MedicationApplicationType.PATCH_ON,
-            doseInstruction = DoseInstruction.WholeUnit,
-            sourceGroupUuid = null,
-            appliedAt = testInstant(scheduledAt.plusHours(2)),
-        )
-        val legacyByPlan = database.medicationLogDao().getEntries()
-            .groupBy({ it.sourceGroupUuid }, { it.patchLegacy })
-        assertEquals(listOf(true, true), legacyByPlan[legacyPlan.toString()])
-        assertEquals(listOf(false), legacyByPlan[newPlan.toString()])
-        assertEquals(listOf(false), legacyByPlan[null])
-
-        // An edit keeps a record's flag, and a plan's.
-        val legacyRecord = database.medicationLogDao().getEntries().first { it.sourceGroupUuid == legacyPlan.toString() }
-        logRepository.saveEntry(
-            uuid = UUID.fromString(legacyRecord.uuid),
-            medicineUuid = patch.uuid,
-            applicationType = MedicationApplicationType.PATCH_ON,
-            doseInstruction = DoseInstruction.WholeUnit,
-            sourceGroupUuid = legacyPlan,
-            appliedAt = testInstant(scheduledAt.minusHours(1)),
-            scheduledFor = scheduledAt,
-        )
-        assertTrue(database.medicationLogDao().getEntries().first { it.uuid == legacyRecord.uuid }.patchLegacy)
-        savePatchPlan(uuid = newPlan, patchLegacy = true)
-        assertFalse(checkNotNull(groupRepository.getGroup(newPlan)).patchLegacy)
-        // A copy of a legacy plan is legacy.
-        assertTrue(checkNotNull(groupRepository.getGroup(savePatchPlan(uuid = null, patchLegacy = true))).patchLegacy)
-        assertTrue(checkNotNull(groupRepository.getGroup(legacyPlan)).patchLegacy)
-    }
-
-    private suspend fun savePatchPlan(uuid: UUID?, patchLegacy: Boolean = false): UUID {
-        val time = LocalTime.of(8, 0)
-        return groupRepository.saveGroup(
-            uuid = uuid,
-            name = "Patch",
-            colorKey = MedicationGroupColorKey.ROSE,
-            schedule = MedicationGroupScheduleInput(
-                type = MedicationGroupScheduleType.DAILY,
-                interval = 1,
-                since = LocalDate.of(2026, 11, 2),
-                weeklyDaysOfWeek = emptySet(),
-                times = listOf(time),
-                timeSlots = listOf(
-                    MedicationGroupScheduleTimeInput(
-                        uuid = uuid?.let { groupUuid ->
-                            database.medicationGroupDao().getGroup(groupUuid.toString())!!.scheduleTimes.single().uuid
-                        }?.let(UUID::fromString),
-                        time = time,
-                    ),
-                ),
-            ),
-            medications = listOf(
-                MedicationGroupMedicationInput(
-                    uuid = uuid?.let { groupUuid ->
-                        database.medicationGroupDao().getGroup(groupUuid.toString())!!.items.single().uuid
-                    }?.let(UUID::fromString),
-                    medicineUuid = patch.uuid,
-                    applicationType = MedicationApplicationType.PATCH_ON,
-                    doseInstruction = DoseInstruction.WholeUnit,
-                    count = 1,
-                ),
-            ),
-            now = testInstant(LocalDateTime.of(2026, 11, 1, 7, 0)),
-            patchLegacy = patchLegacy,
-        )
     }
 }

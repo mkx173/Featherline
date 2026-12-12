@@ -13,6 +13,7 @@ import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.toEntity
 import com.mkx.hrttracker.model.medication.DoseInstructionKind
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
+import com.mkx.hrttracker.model.medication.firstRemovalAfter
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicinePreparation
@@ -750,11 +751,10 @@ class ExternalImportServiceTest {
         assertEquals("patch-on", log.importExternalId)
         assertEquals(MedicationApplicationType.PATCH_ON.name, log.applicationType)
         assertEquals(12 * 3_600_000L, log.patchRemovedAtEpochMillis)
-        assertEquals(false, log.patchLegacy)
     }
 
     @Test
-    fun reImportMakesLegacyPatchesNewAndDeletesOnlyTheirImportedRemovalRecords() = runTest {
+    fun reImportGivesPatchesTheirOwnRemovalAndDeletesOnlyTheirImportedRemovalRecords() = runTest {
         val json = transmtfJson(
             events = """
                 { "id": "patch-on", "timeH": 10, "route": "patchApply", "ester": "E2", "doseMG": 0,
@@ -764,10 +764,10 @@ class ExternalImportServiceTest {
             labs = "",
         )
         service.commit(service.buildPreview(json, now = NOW), now = NOW)
-        // As an import made before patch v2 left it: a legacy patch and a "Remove patch" record.
+        // As an import made in 1.4.2 left it: a patch with no end of its own and a "Remove patch" record.
         val dao = database.medicationLogDao()
         val patch = dao.getImportedEntry("transmtf", "patch-on")!!
-        dao.insertEntry(patch.copy(patchRemovedAtEpochMillis = null, patchLegacy = true))
+        dao.insertEntry(patch.copy(patchRemovedAtEpochMillis = null))
         fun removalRecord(uuid: String, sourceApp: String?, externalId: String?) = MedicationLogEntryEntity(
             uuid = uuid,
             category = MedicationCategory.ESTRADIOL.name,
@@ -803,7 +803,6 @@ class ExternalImportServiceTest {
         assertEquals(1, result.medicationRowsRemoved)
         val converted = dao.getImportedEntry("transmtf", "patch-on")!!
         assertEquals(patch.uuid, converted.uuid)
-        assertEquals(false, converted.patchLegacy)
         assertEquals(12 * 3_600_000L, converted.patchRemovedAtEpochMillis)
         assertEquals(
             setOf(patch.uuid, users.uuid, otherSource.uuid),
@@ -818,7 +817,88 @@ class ExternalImportServiceTest {
     }
 
     @Test
-    fun reImportKeepsAnImportedRemovalRecordThatStillEndsAHandLoggedLegacyPatch() = runTest {
+    fun reImportLeavesAPatchEndedByTheUsersOwnRemovePatchRecord() = runTest {
+        // The file has the patch still on; its removal was logged in the app afterwards.
+        val json = transmtfJson(
+            events = """
+                { "id": "patch-on", "timeH": 10, "route": "patchApply", "ester": "E2", "doseMG": 0,
+                  "extras": { "releaseRateUGPerDay": 100 } }
+            """.trimIndent(),
+            labs = "",
+        )
+        service.commit(service.buildPreview(json, now = NOW), now = NOW)
+        val dao = database.medicationLogDao()
+        val users = MedicationLogEntryEntity(
+            uuid = "00000000-0000-0000-0000-000000000321",
+            category = MedicationCategory.ESTRADIOL.name,
+            medicineUuid = null,
+            applicationType = MedicationApplicationType.PATCH_OFF.name,
+            doseInstructionKind = DoseInstructionKind.NOOP.name,
+            tabletFractionNumerator = null,
+            tabletFractionDenominator = null,
+            doseVolumeMl = null,
+            doseWeightGrams = null,
+            equivalentE2Mg = null,
+            sourceGroupUuid = null,
+            appliedAtEpochMillis = 12 * 3_600_000L,
+            appliedAtTimeZoneId = ZoneId.systemDefault().id,
+        )
+        dao.insertEntry(users)
+
+        val preview = service.buildPreview(json, now = NOW)
+        assertEquals(1, preview.medicationRowsUnchanged)
+        assertEquals(0, preview.medicationRowsToRemove)
+        service.commit(preview, now = NOW)
+
+        // No end of its own, as the file has it: the user's record, the first "Remove patch" after
+        // it, still ends it.
+        val patch = dao.getImportedEntry("transmtf", "patch-on")!!
+        assertEquals(null, patch.patchRemovedAtEpochMillis)
+        assertEquals(null, patch.patchWearHours)
+        val removals = dao.getEntries().filter { it.applicationType == MedicationApplicationType.PATCH_OFF.name }
+        assertEquals(
+            users,
+            firstRemovalAfter(Instant.ofEpochMilli(patch.appliedAtEpochMillis), removals) { removal ->
+                Instant.ofEpochMilli(removal.appliedAtEpochMillis)
+            },
+        )
+    }
+
+    @Test
+    fun reImportKeepsARemovalSetInTheAppWhenTheFileHasNone() = runTest {
+        fun json(removal: String) = transmtfJson(
+            events = """
+                { "id": "patch-on", "timeH": 10, "route": "patchApply", "ester": "E2", "doseMG": 0,
+                  "extras": { "releaseRateUGPerDay": 100 } }$removal
+            """.trimIndent(),
+            labs = "",
+        )
+        service.commit(service.buildPreview(json(""), now = NOW), now = NOW)
+        // Remove now, at 12:00.
+        val dao = database.medicationLogDao()
+        val removed = dao.getImportedEntry("transmtf", "patch-on")!!.copy(patchRemovedAtEpochMillis = 12 * 3_600_000L)
+        dao.insertEntry(removed)
+
+        // The same file again: nothing to change, and the removal stays.
+        val same = service.buildPreview(json(""), now = NOW)
+        assertEquals(1, same.medicationRowsUnchanged)
+        assertEquals(0, same.medicationRowsToUpdate)
+        service.commit(same, now = NOW)
+        assertEquals(removed, dao.getImportedEntry("transmtf", "patch-on"))
+
+        // A file that names its removal wins.
+        val named = service.buildPreview(
+            json(""",
+                { "id": "patch-remove", "timeH": 14, "route": "patchRemove", "ester": "E2", "doseMG": 0 }"""),
+            now = NOW,
+        )
+        assertEquals(1, named.medicationRowsToUpdate)
+        service.commit(named, now = NOW)
+        assertEquals(14 * 3_600_000L, dao.getImportedEntry("transmtf", "patch-on")!!.patchRemovedAtEpochMillis)
+    }
+
+    @Test
+    fun reImportKeepsAnImportedRemovalRecordThatStillEndsAHandLoggedPatch() = runTest {
         val json = transmtfJson(
             events = """
                 { "id": "patch-on", "timeH": 10, "route": "patchApply", "ester": "E2", "doseMG": 0,
@@ -828,18 +908,17 @@ class ExternalImportServiceTest {
             labs = "",
         )
         service.commit(service.buildPreview(json, now = NOW), now = NOW)
-        // As an import made before patch v2 left it, beside a legacy patch logged by hand at 11:00
+        // As an import made in 1.4.2 left it, beside a patch logged by hand at 11:00
         // whose first later "Remove patch" is the imported one at 12:00.
         val dao = database.medicationLogDao()
         val patch = dao.getImportedEntry("transmtf", "patch-on")!!
-        dao.insertEntry(patch.copy(patchRemovedAtEpochMillis = null, patchLegacy = true))
+        dao.insertEntry(patch.copy(patchRemovedAtEpochMillis = null))
         val handLogged = patch.copy(
             uuid = "00000000-0000-0000-0000-000000000311",
             appliedAtEpochMillis = 11 * 3_600_000L,
             importSourceApp = null,
             importExternalId = null,
             patchRemovedAtEpochMillis = null,
-            patchLegacy = true,
         )
         val imported = MedicationLogEntryEntity(
             uuid = "00000000-0000-0000-0000-000000000312",
@@ -868,7 +947,7 @@ class ExternalImportServiceTest {
 
         assertEquals(1, result.medicationRowsUpdated)
         assertEquals(preview.medicationRowsToRemove, result.medicationRowsRemoved)
-        assertEquals(false, dao.getImportedEntry("transmtf", "patch-on")!!.patchLegacy)
+        assertEquals(12 * 3_600_000L, dao.getImportedEntry("transmtf", "patch-on")!!.patchRemovedAtEpochMillis)
         // The hand-logged patch still ends at 12:00.
         val firstRemovalAfterIt = dao.getEntries()
             .filter { it.applicationType == MedicationApplicationType.PATCH_OFF.name }

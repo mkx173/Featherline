@@ -26,8 +26,6 @@ data class MedicationGroup(
     val includePastScheduledSlots: Boolean = true,
     val replacedByGroupUuid: UUID? = null,
     val recreatedFromGroupUuid: UUID? = null,
-    // A plan from before patch v2 that holds a patch step: patches logged from it are legacy.
-    val patchLegacy: Boolean = false,
 )
 
 data class MedicationGroupMedication(

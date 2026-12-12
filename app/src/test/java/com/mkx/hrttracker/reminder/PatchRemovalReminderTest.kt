@@ -243,6 +243,42 @@ class PatchRemovalReminderTest {
     }
 
     @Test
+    fun aRemovePatchRecordBeforeTheWearTime_endsThePatch_soNoReminderComes() = runTest {
+        suspend fun logRemoval(at: Instant): UUID {
+            val before = database.medicationLogDao().getEntries().map { it.uuid }.toSet()
+            repository.saveEntry(
+                uuid = null,
+                medicineUuid = null,
+                applicationType = MedicationApplicationType.PATCH_OFF,
+                doseInstruction = DoseInstruction.Noop,
+                sourceGroupUuid = null,
+                appliedAt = at,
+            )
+            return UUID.fromString(database.medicationLogDao().getEntries().single { it.uuid !in before }.uuid)
+        }
+        val uuid = logPatch()
+        scheduler.rescheduleAll()
+        assertEquals(mapOf(uuid to h(84)), armed())
+
+        // One after the wear time changes nothing.
+        val late = logRemoval(h(90))
+        scheduler.rescheduleAll()
+        assertEquals(mapOf(uuid to h(84)), armed())
+        repository.deleteEntries(listOf(late))
+
+        // One before it ends the patch. With the alarm still armed (no pass since), its delivery
+        // posts nothing; the pass after it arms none.
+        logRemoval(h(40))
+        clock = h(84).plusSeconds(5)
+        deliver(uuid, h(84))
+        verify(exactly = 0) { notificationManager.showPatchRemovalNotification(any(), any(), any(), any()) }
+        assertEquals(emptyMap<UUID, Instant>(), armed())
+        clock = h(41)
+        scheduler.rescheduleAll()
+        assertEquals(emptyMap<UUID, Instant>(), armed())
+    }
+
+    @Test
     fun theDelivery_postsOnce_andAReminderOnScreenGoesWhenThePatchIsRemoved() = runTest {
         val uuid = logPatch(wearHours = 2.0)
         scheduler.rescheduleAll()

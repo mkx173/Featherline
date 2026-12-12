@@ -19,7 +19,6 @@ class PatchStatusTest {
         at: Instant = t0,
         wearHours: Double? = null,
         removedAt: Instant? = null,
-        legacy: Boolean = false,
     ) = MedicationLogEntry(
         uuid = UUID.randomUUID(),
         medicine = patchMedicine,
@@ -31,7 +30,6 @@ class PatchStatusTest {
         appliedAt = at,
         patchWearHours = wearHours,
         patchRemovedAt = removedAt,
-        patchLegacy = legacy,
     )
 
     private fun removal(at: Instant) = MedicationLogEntry(
@@ -46,20 +44,26 @@ class PatchStatusTest {
     )
 
     @Test
-    fun `the end rule - legacy takes the first later removal and no wear time, a new patch ignores removals`() {
-        fun end(legacy: Boolean, wear: Double?, own: Double?, vararg removals: Double) =
-            patchEnd(legacy, wear, own, removals.asSequence()) { it }
-        assertEquals(PatchEnd.RemovalRecord(40.0, 40.0), end(true, null, null, 40.0, 50.0))
-        // A wear time counts for nothing on a legacy patch, as before patches had one.
-        assertEquals(PatchEnd.RemovalRecord(100.0, 100.0), end(true, 84.0, null, 100.0))
-        assertEquals(PatchEnd.Never, end(true, 84.0, null))
+    fun `the end rule - its own removal, else its wear time, or the first later removal record when sooner`() {
+        fun end(wear: Double?, own: Double?, vararg removals: Double) =
+            patchEnd(wear, own, removals.asSequence()) { it }
+        // No end of its own: the first "Remove patch" after it, else never, as in 1.4.2.
+        assertEquals(PatchEnd.RemovalRecord(40.0, 40.0), end(null, null, 40.0, 50.0))
+        assertEquals(PatchEnd.Never, end(null, null))
         // One at the instant it went on is the previous patch's.
-        assertEquals(PatchEnd.RemovalRecord(84.0, 84.0), end(true, null, null, 0.0, 84.0))
-        assertEquals(PatchEnd.Never, end(true, null, 10.0, -5.0, 0.0))
-        // A legacy patch ignores its own removal time; a new one ignores the records.
-        assertEquals(PatchEnd.WearTime(84.0), end(false, 84.0, null, 40.0))
-        assertEquals(PatchEnd.OwnRemoval(100.0), end(false, 84.0, 100.0, 40.0))
-        assertEquals(PatchEnd.Never, end(false, null, null, 40.0))
+        assertEquals(PatchEnd.RemovalRecord(84.0, 84.0), end(null, null, 0.0, 84.0))
+        assertEquals(PatchEnd.OwnRemoval(10.0), end(null, 10.0, -5.0, 0.0))
+        // Its wear time, unless a record comes sooner; a later record changes nothing.
+        assertEquals(PatchEnd.WearTime(84.0), end(84.0, null))
+        assertEquals(PatchEnd.WearTime(84.0), end(84.0, null, 100.0))
+        assertEquals(PatchEnd.RemovalRecord(40.0, 40.0), end(84.0, null, 40.0))
+        // Its own removal time stands in for the wear time, earlier or later.
+        assertEquals(PatchEnd.OwnRemoval(100.0), end(84.0, 100.0))
+        assertEquals(PatchEnd.OwnRemoval(30.0), end(84.0, 30.0, 40.0))
+        assertEquals(PatchEnd.RemovalRecord(40.0, 40.0), end(84.0, 100.0, 40.0))
+        // A tie stays its own.
+        assertEquals(PatchEnd.OwnRemoval(40.0), end(null, 40.0, 40.0))
+        assertEquals(PatchEnd.WearTime(84.0), end(84.0, null, 84.0))
     }
 
     @Test
@@ -73,23 +77,31 @@ class PatchStatusTest {
         )
         // Worn past its wear time, until taken off by hand.
         assertEquals(PatchStatus.Wearing(h(100)), PatchFacts(patch(wearHours = 84.0, removedAt = h(100))).statusAt(h(90)))
+        // By a "Remove patch" record.
         val record = removal(h(40))
-        val legacy = PatchFacts(patch(legacy = true), record)
-        assertEquals(PatchStatus.Wearing(h(40)), legacy.statusAt(h(39)))
-        assertEquals(PatchStatus.RemovedManually(h(40), record.uuid), legacy.statusAt(h(41)))
-        // A legacy patch is never removed automatically: worn until its "Remove patch".
+        val ended = PatchFacts(patch(), record)
+        assertEquals(PatchStatus.Wearing(h(40)), ended.statusAt(h(39)))
+        assertEquals(PatchStatus.RemovedManually(h(40), record.uuid), ended.statusAt(h(41)))
+        // The record comes before its wear time, so it ends it; one after changes nothing.
+        assertEquals(
+            PatchStatus.RemovedManually(h(40), record.uuid),
+            PatchFacts(patch(wearHours = 84.0), record).statusAt(h(41)),
+        )
         val late = removal(h(90))
-        assertEquals(PatchStatus.Wearing(h(90)), PatchFacts(patch(wearHours = 84.0, legacy = true), late).statusAt(h(85)))
-        assertEquals(PatchStatus.Wearing(null), PatchFacts(patch(wearHours = 84.0, legacy = true)).statusAt(h(1000)))
+        assertEquals(PatchStatus.RemovedAutomatically(h(84)), PatchFacts(patch(wearHours = 84.0), late).statusAt(h(95)))
+        // Taken off by hand before the record: its own removal.
+        assertEquals(
+            PatchStatus.RemovedManually(h(30), null),
+            PatchFacts(patch(removedAt = h(30)), record).statusAt(h(41)),
+        )
     }
 
     @Test
     fun `a put-on record's row reads Wearing while its patch is on, then Removed`() {
         val worn = PatchFacts(patch(wearHours = 84.0))
         val byHand = PatchFacts(patch(removedAt = h(10)))
-        val legacy = patch(legacy = true)
-        val legacyFacts = PatchFacts(legacy, removal(h(40)))
-        val byUuid = listOf(worn, byHand, legacyFacts).associateBy { it.record.uuid }
+        val byRecord = PatchFacts(patch(), removal(h(40)))
+        val byUuid = listOf(worn, byHand, byRecord).associateBy { it.record.uuid }
         fun status(vararg patches: PatchFacts, at: Instant) =
             patchRecordStatus(patches.map { it.record.uuid }, byUuid, at)
 
@@ -100,9 +112,9 @@ class PatchStatusTest {
         // Automatically, at its wear time; by hand, at its removal time.
         assertEquals(PatchRecordStatus.REMOVED, status(worn, at = h(84)))
         assertEquals(PatchRecordStatus.REMOVED, status(byHand, at = h(11)))
-        // A legacy patch, by its "Remove patch" record.
-        assertEquals(PatchRecordStatus.WEARING, status(legacyFacts, at = h(39)))
-        assertEquals(PatchRecordStatus.REMOVED, status(legacyFacts, at = h(41)))
+        // By a "Remove patch" record.
+        assertEquals(PatchRecordStatus.WEARING, status(byRecord, at = h(39)))
+        assertEquals(PatchRecordStatus.REMOVED, status(byRecord, at = h(41)))
         // A slot of two patches: Wearing while either is on.
         assertEquals(PatchRecordStatus.WEARING, status(byHand, worn, at = h(20)))
         // Not a patch: the row's usual status.
@@ -111,15 +123,22 @@ class PatchStatusTest {
     }
 
     @Test
-    fun `patchFacts pairs a legacy patch with the first removal after it, whatever its hormone`() {
-        val legacy = patch(legacy = true)
-        val fresh = patch()
+    fun `patchFacts pairs each patch with the first removal after it, whatever its hormone`() {
+        val early = patch()
+        val late = patch(at = h(15))
+        val last = patch(at = h(20))
         val atTheSameInstant = removal(t0)
         val first = removal(h(10))
+        val second = removal(h(20))
+        // Of two at one instant, the first listed.
+        val secondTwin = removal(h(20))
         // "Remove patch" records are all stored as estradiol: one ends a testosterone patch too.
-        val testosterone = patch(legacy = true).copy(category = MedicationCategory.TESTOSTERONE)
-        val facts = patchFacts(listOf(removal(h(20)), legacy, fresh, testosterone, first, atTheSameInstant))
-        assertEquals(listOf(PatchFacts(legacy, first), PatchFacts(fresh, null), PatchFacts(testosterone, first)), facts)
+        val testosterone = patch().copy(category = MedicationCategory.TESTOSTERONE)
+        val facts = patchFacts(listOf(second, early, late, last, testosterone, secondTwin, first, atTheSameInstant))
+        assertEquals(
+            listOf(PatchFacts(early, first), PatchFacts(late, second), PatchFacts(last, null), PatchFacts(testosterone, first)),
+            facts,
+        )
     }
 
     @Test
@@ -128,29 +147,31 @@ class PatchStatusTest {
         val eleven = removal(h(3))
         val noon = removal(h(4))
         val removals = listOf(noon, eleven)
-        val saved = patch(at = h(2), legacy = true)
-        assertEquals(eleven, legacyRemovalOf(saved, removals))
+        val saved = patch(at = h(2))
+        assertEquals(eleven, removalOf(saved, removals))
         val drafted = saved.copy(appliedAt = h(3).plus(Duration.ofMinutes(30)))
-        assertEquals(noon, legacyRemovalOf(drafted, removals))
-        assertNull(legacyRemovalOf(saved.copy(appliedAt = h(5)), removals))
-        // A new patch pairs with none.
-        assertNull(legacyRemovalOf(saved.copy(patchLegacy = false), removals))
+        assertEquals(noon, removalOf(drafted, removals))
+        assertNull(removalOf(saved.copy(appliedAt = h(5)), removals))
     }
 
     @Test
-    fun `the removals still ending a legacy patch are the ones that must stay`() {
+    fun `the removals still ending a patch are the ones that must stay`() {
         val removals = linkedMapOf(
             "kept-12" to h(12),
             "paired-12" to h(12),
             "paired-20" to h(20),
             "paired-30" to h(30),
         )
+        fun endless(vararg appliedAt: Instant) = appliedAt.map { it to null }
         // Ends at 12 (a tie: the one listed first), at 20, and none.
-        val needed = removalsEndingLegacyPatches(listOf(h(10), h(15), h(40)), removals)
+        val needed = removalsEndingPatches(endless(h(10), h(15), h(40)), removals)
         assertEquals(setOf("kept-12", "paired-20"), needed)
         // At its own instant a removal is the previous patch's: the next one ends it.
-        assertEquals(setOf("paired-30"), removalsEndingLegacyPatches(listOf(h(20)), removals))
-        assertEquals(emptySet<String>(), removalsEndingLegacyPatches(emptyList(), removals))
+        assertEquals(setOf("paired-30"), removalsEndingPatches(endless(h(20)), removals))
+        assertEquals(emptySet<String>(), removalsEndingPatches(emptyList(), removals))
+        // A patch whose own end comes first, or at the same instant, needs none of them.
+        assertEquals(emptySet<String>(), removalsEndingPatches(listOf(h(10) to h(11), h(15) to h(20)), removals))
+        assertEquals(setOf("paired-20"), removalsEndingPatches(listOf(h(15) to h(25)), removals))
     }
 
     @Test
@@ -173,9 +194,10 @@ class PatchStatusTest {
     }
 
     @Test
-    fun `a patch with no end leaves the card after the estimate's lookback`() {
+    fun `a patch with no end leaves the card after seven days`() {
         val endless = PatchFacts(patch(at = h(0)))
-        val lookbackH = PatchWornAtMost.toHours()
+        assertEquals(Duration.ofDays(7), EndlessPatchOnCardFor)
+        val lookbackH = EndlessPatchOnCardFor.toHours()
         assertEquals(listOf(endless), listOf(endless).onCardAt(h(lookbackH)) { it }.map { it.first })
         assertEquals(emptyList<PatchFacts>(), listOf(endless).onCardAt(h(lookbackH + 1)) { it })
         // Its status still reads worn: only the screens leave it out.
@@ -191,7 +213,7 @@ class PatchStatusTest {
         assertNull(PatchFacts(patch()).wornShareAt(h(20)))
         // Worn past its wear time, until it is taken off: full.
         assertEquals(1.0, PatchFacts(patch(wearHours = 80.0, removedAt = h(100))).wornShareAt(h(90))!!, 0.0)
-        // A legacy patch has no wear time to wear.
-        assertNull(PatchFacts(patch(wearHours = 80.0, legacy = true)).wornShareAt(h(20)))
+        // Off once a "Remove patch" record ends it.
+        assertNull(PatchFacts(patch(wearHours = 80.0), removal(h(10))).wornShareAt(h(20)))
     }
 }

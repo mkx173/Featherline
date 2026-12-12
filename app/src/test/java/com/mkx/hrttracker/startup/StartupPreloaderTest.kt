@@ -55,6 +55,9 @@ class StartupPreloaderTest {
     private val homeSnapshotRepository: HomeSnapshotRepository = mockk()
     private val medicationGroupRepository: MedicationGroupRepository = mockk()
     private val medicationLogRepository: MedicationLogRepository = mockk()
+    private val medicineRepository: com.mkx.hrttracker.data.repository.MedicineRepository = mockk {
+        coEvery { getAll() } returns emptyList()
+    }
     private val userProfileRepository: UserProfileRepository = mockk()
     private val settingsRepository: SettingsRepository = mockk()
     private val medicationReminderScheduler: MedicationReminderScheduler = mockk()
@@ -80,6 +83,7 @@ class StartupPreloaderTest {
             homeSnapshotRepository = homeSnapshotRepository,
             medicationGroupRepository = medicationGroupRepository,
             medicationLogRepository = medicationLogRepository,
+            medicineRepository = medicineRepository,
             userProfileRepository = userProfileRepository,
             settingsRepository = settingsRepository,
             medicationReminderScheduler = medicationReminderScheduler,
@@ -109,6 +113,7 @@ class StartupPreloaderTest {
             homeSnapshotRepository = homeSnapshotRepository,
             medicationGroupRepository = medicationGroupRepository,
             medicationLogRepository = medicationLogRepository,
+            medicineRepository = medicineRepository,
             userProfileRepository = userProfileRepository,
             settingsRepository = settingsRepository,
             medicationReminderScheduler = medicationReminderScheduler,
@@ -143,6 +148,7 @@ class StartupPreloaderTest {
                 homeSnapshotRepository = homeSnapshotRepository,
                 medicationGroupRepository = medicationGroupRepository,
                 medicationLogRepository = medicationLogRepository,
+                medicineRepository = medicineRepository,
                 userProfileRepository = userProfileRepository,
                 settingsRepository = settingsRepository,
                 medicationReminderScheduler = medicationReminderScheduler,
@@ -182,6 +188,7 @@ class StartupPreloaderTest {
             homeSnapshotRepository = homeSnapshotRepository,
             medicationGroupRepository = medicationGroupRepository,
             medicationLogRepository = medicationLogRepository,
+            medicineRepository = medicineRepository,
             userProfileRepository = userProfileRepository,
             settingsRepository = settingsRepository,
             medicationReminderScheduler = medicationReminderScheduler,
@@ -241,6 +248,7 @@ class StartupPreloaderTest {
             homeSnapshotRepository = homeSnapshotRepository,
             medicationGroupRepository = medicationGroupRepository,
             medicationLogRepository = medicationLogRepository,
+            medicineRepository = medicineRepository,
             userProfileRepository = userProfileRepository,
             settingsRepository = settingsRepository,
             medicationReminderScheduler = schedulerOfAProcess(),
@@ -276,6 +284,7 @@ class StartupPreloaderTest {
         homeSnapshotRepository = homeSnapshotRepository,
         medicationGroupRepository = medicationGroupRepository,
         medicationLogRepository = medicationLogRepository,
+        medicineRepository = medicineRepository,
         userProfileRepository = userProfileRepository,
         settingsRepository = settingsRepository,
         medicationReminderScheduler = medicationReminderScheduler,
@@ -294,6 +303,7 @@ class StartupPreloaderTest {
             homeSnapshotRepository = homeSnapshotRepository,
             medicationGroupRepository = medicationGroupRepository,
             medicationLogRepository = medicationLogRepository,
+            medicineRepository = medicineRepository,
             userProfileRepository = userProfileRepository,
             settingsRepository = settingsRepository,
             medicationReminderScheduler = medicationReminderScheduler,
@@ -390,7 +400,7 @@ class StartupPreloaderTest {
         verify(exactly = 0) { ToastManager.showMessageRes(any()) }
     }
 
-    // The widget's path: the open alone finds the key lost, with no warm-up or
+    // The widget's path: the open alone finds the key lost, with no warm-up, backfill or
     // reschedule; and a later full startup doesn't open again.
     @Test
     fun startDatabaseOpen_findsALostKey_withoutRunningTheRestOfTheStartup() = runBlocking {
@@ -411,6 +421,7 @@ class StartupPreloaderTest {
         coVerify(exactly = 0) { medicationLogRepository.getEntries() }
         coVerify(exactly = 0) { userProfileRepository.getCurrentProfile() }
         coVerify(exactly = 0) { settingsRepository.getCurrentSettings() }
+        coVerify(exactly = 0) { medicineRepository.getAll() }
         coVerify(exactly = 0) { medicationReminderScheduler.rescheduleAll(any(), any()) }
 
         preloader.startAfterFirstHomeFrame()

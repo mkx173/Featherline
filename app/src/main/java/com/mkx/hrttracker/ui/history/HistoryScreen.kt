@@ -121,6 +121,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
+import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.dayBoundary
 import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.ui.components.AppContentContainer
@@ -1092,6 +1093,7 @@ private fun HistoryScreenContent(
                                     )
                                     HistoryEntryCardItem(
                                         entry = entry,
+                                        patch = uiState.patchesByUuid[entry.uuid],
                                         // As the screen's clock ticks: a patch's line follows it.
                                         now = uiState.clockNow,
                                         dayDate = date,
@@ -2220,15 +2222,16 @@ private fun historyIndicatorColor(
     }
 }
 
-/** A new patch's end for its row ([patchHistoryLine]), its time read beside the row's day; null otherwise. */
+/** A patch's end for its row ([patchHistoryLine]), its time read beside the row's day; null for any other record. */
 @Composable
 private fun historyPatchText(
     entry: MedicationLogEntry,
+    patch: PatchFacts?,
     now: Instant,
     dayDate: LocalDate,
     timeFormatter: DateTimeFormatter,
 ): String? {
-    val line = patchHistoryLine(entry, now) ?: return null
+    val line = patch?.let { patchHistoryLine(it, now) } ?: return null
     val appLocale = rememberAppLocale()
     return line.at?.let { at ->
         stringResource(
@@ -2247,6 +2250,8 @@ private fun historyPatchText(
 @Composable
 internal fun HistoryEntryCardItem(
     entry: MedicationLogEntry,
+    /** A patch record's patch, with the "Remove patch" record that can end it; null for any other record. */
+    patch: PatchFacts? = null,
     /** When a patch's status line is read. */
     now: Instant,
     timeFormatter: DateTimeFormatter,
@@ -2266,6 +2271,7 @@ internal fun HistoryEntryCardItem(
     key(entry.uuid) {
         HistoryEntryCard(
             entry = entry,
+            patch = patch,
             now = now,
             dayDate = dayDate,
             dayBoundary = dayBoundary,
@@ -2287,6 +2293,8 @@ internal fun HistoryEntryCardItem(
 @Composable
 private fun HistoryEntryCard(
     entry: MedicationLogEntry,
+    /** A patch record's patch, with the "Remove patch" record that can end it; null for any other record. */
+    patch: PatchFacts? = null,
     /** When a patch's status line is read. */
     now: Instant,
     timeFormatter: DateTimeFormatter,
@@ -2309,7 +2317,7 @@ private fun HistoryEntryCard(
         MaterialTheme.colorScheme.surfaceContainerLow
     }
 
-    val patchText = historyPatchText(entry, now, dayDate, timeFormatter)
+    val patchText = historyPatchText(entry, patch, now, dayDate, timeFormatter)
 
     MedicationCard(
         medicine = entry.medicine,
@@ -2318,7 +2326,7 @@ private fun HistoryEntryCard(
         medicationCount = entry.count,
         groupColorKey = groupColorKey,
         doseAmountDelta = entry.doseAmountDelta,
-        // A new patch says how it ends in place of its wear time; a legacy one keeps the wear time.
+        // A patch says how it ends in place of its wear time.
         showsPatchWear = patchText == null,
         patchWearHours = entry.patchWearHours,
         extraSupportingText = patchText,

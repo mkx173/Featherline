@@ -35,11 +35,10 @@ data class PatchRowSlot(
  * (Delete alone stays tonal). Save shows while something is unsaved ([patchSheetShowsSave] says
  * when else, so Delete never shows alone): filled, half the row.
  * Beside it, Delete and the sheet's action share the other half as two icons; after it came off by
- * its wear time, Delete alone: Confirm and Still wearing it show only at rest. A legacy patch is
- * never removed automatically: it has no wear time. While the [draft]'s status, what Save would
- * write, is another kind than the saved one, the row holds no action: it would contradict the
- * status row, which shows the draft. Nor has a patch not [started], one logged ahead of time,
- * Remove now: it is not on yet.
+ * its wear time, Delete alone: Confirm and Still wearing it show only at rest. While the [draft]'s
+ * status, what Save would write, is another kind than the saved one, the row holds no action: it
+ * would contradict the status row, which shows the draft. Nor has a patch not [started], one
+ * logged ahead of time, Remove now: it is not on yet.
  */
 fun patchSheetRow(
     status: PatchStatus,
@@ -48,7 +47,7 @@ fun patchSheetRow(
     started: Boolean = true,
 ): List<PatchRowSlot> {
     val buttons = if (draft::class != status::class) listOf(PatchSheetButton.DELETE) else when (status) {
-        // Remove now on a legacy patch too: it ends that patch alone, under the new rule.
+        // Remove now ends that patch alone: a "Remove patch" record ends every patch on.
         is PatchStatus.Wearing -> listOfNotNull(PatchSheetButton.DELETE, PatchSheetButton.REMOVE_NOW.takeIf { started })
         // With an unsaved edit, as a patch removed by hand: Delete and Still wearing it beside Save,
         // never Confirm (Save keeps the automatic time).
@@ -57,8 +56,8 @@ fun patchSheetRow(
         } else {
             listOf(PatchSheetButton.DELETE, PatchSheetButton.STILL_WEARING, PatchSheetButton.CONFIRM)
         }
-        // A legacy patch's "Remove patch" record ends it, so only that record changes it.
-        is PatchStatus.RemovedManually -> if (status.legacyRemovalRecordUuid == null) {
+        // A "Remove patch" record ended it, so only that record changes it.
+        is PatchStatus.RemovedManually -> if (status.removalRecordUuid == null) {
             listOf(PatchSheetButton.DELETE, PatchSheetButton.STILL_WEARING)
         } else {
             listOf(PatchSheetButton.DELETE)
@@ -81,7 +80,7 @@ fun patchSheetRow(
 /**
  * Whether the row holds Save: while something is [unsaved], and always where Delete would stand
  * alone at rest, which looks unfinished: a worn patch not [started] (one logged ahead of time, with
- * no Remove now), and a legacy patch its "Remove patch" record ended.
+ * no Remove now), and a patch a "Remove patch" record ended.
  */
 fun patchSheetShowsSave(status: PatchStatus, unsaved: Boolean, started: Boolean): Boolean =
     unsaved || patchSheetRow(status, unsaved = false, started = started).size == 1
@@ -158,10 +157,10 @@ enum class PatchSectionLabel {
 
 /**
  * Whether the patch sheet shows the Remove automatically row under its status row: only while the
- * saved record's [status] is worn, and not on a legacy patch (it has no wear time). Once it came
- * off, by its wear time or by hand, Still wearing it is what keeps it on.
+ * saved record's [status] is worn. Once it came off, by its wear time or by hand, Still wearing it
+ * is what keeps it on.
  */
-fun patchShowsWearTime(status: PatchStatus, legacy: Boolean): Boolean = !legacy && status is PatchStatus.Wearing
+fun patchShowsWearTime(status: PatchStatus): Boolean = status is PatchStatus.Wearing
 
 /** "Removed" over a removed patch's status row, by the saved record's [status]; else "Wear time". */
 fun patchSectionLabel(status: PatchStatus): PatchSectionLabel =

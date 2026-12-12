@@ -422,7 +422,6 @@ class MedicationLogRepository @Inject internal constructor(
                         appliedAtTimeZoneId = appliedAtTimeZoneId,
                         doseAmountDelta = doseAmountDelta,
                         patchWearHours = patchWearHours,
-                        patchLegacy = database.isLegacyPatch(applicationType, sourceGroupUuid),
                     )
                 )
             }
@@ -477,9 +476,9 @@ class MedicationLogRepository @Inject internal constructor(
     }
 
     /**
-     * "Remove now" on the patch [recordUuid]: removed at [now], and no longer
-     * removed automatically. A legacy patch takes the new rule with it, so it ends alone: a "Remove
-     * patch" record would end every legacy patch on then, the one just put on included.
+     * "Remove now" on the patch [recordUuid]: removed at [now], and no longer removed
+     * automatically. It ends that patch alone: a "Remove patch" record would end every patch on
+     * then, the one just put on included.
      * [appliedAt], an application time edited on the sheet, is saved with it. Refused as
      * [PatchWriteRefusal] says.
      *
@@ -505,7 +504,7 @@ class MedicationLogRepository @Inject internal constructor(
                 now.truncatedTo(ChronoUnit.MINUTES).toEpochMilli(),
                 minOf(after.appliedAtEpochMillis, nowMillis),
             )
-            after.copy(patchWearHours = null, patchRemovedAtEpochMillis = removedAt, patchLegacy = false)
+            after.copy(patchWearHours = null, patchRemovedAtEpochMillis = removedAt)
         }
 
     /**
@@ -520,15 +519,14 @@ class MedicationLogRepository @Inject internal constructor(
 
     /**
      * "Still wearing it": the patch [recordUuid] loses its wear time and removal time, so it is
-     * worn until removed (a legacy one, until the next "Remove patch"). [appliedAt] as in
-     * [removePatchNow].
+     * worn until removed, or until the next "Remove patch". [appliedAt] as in [removePatchNow].
      */
     suspend fun keepWearingPatch(recordUuid: UUID, appliedAt: ZonedDateTime? = null) =
         updatePatch(recordUuid) { patch ->
             patch.withAppliedAt(appliedAt).copy(patchWearHours = null, patchRemovedAtEpochMillis = null)
         }
 
-    /** Writes [write]'s change to the patch [recordUuid]'s own times and rule, in one statement. */
+    /** Writes [write]'s change to the patch [recordUuid]'s own times, in one statement. */
     private suspend fun updatePatch(
         recordUuid: UUID,
         write: (MedicationLogEntryEntity) -> MedicationLogEntryEntity,
@@ -546,7 +544,6 @@ class MedicationLogRepository @Inject internal constructor(
                     appliedAtTimeZoneId = after.appliedAtTimeZoneId,
                     patchWearHours = after.patchWearHours,
                     patchRemovedAtEpochMillis = after.patchRemovedAtEpochMillis,
-                    patchLegacy = after.patchLegacy,
                 )
                 if (updated == 0) throw PatchWriteRefusedException(PatchWriteRefusal.REMOVED_BEFORE_APPLIED)
             }
@@ -559,10 +556,10 @@ class MedicationLogRepository @Inject internal constructor(
 
     /**
      * The patch sheet's Save with a removal time: [removedAtEpochMillis] as the patch's own, with
-     * the application time, under the new rule and with no wear time, as Remove now and Confirm
-     * leave it: it was taken off by hand. A "Remove patch" record never moves:
-     * the sheet does not edit a legacy patch's removal, that record does. 0 when the patch is gone,
-     * or it would come off before it went on.
+     * the application time and with no wear time, as Remove now and Confirm leave it: it was
+     * taken off by hand. A "Remove patch" record never moves: the sheet does not edit the removal
+     * of a patch such a record ended, that record does. 0 when the patch is gone, or it would come
+     * off before it went on.
      */
     private suspend fun MedicationLogDao.savePatchWithRemoval(
         uuid: String,
@@ -572,10 +569,7 @@ class MedicationLogRepository @Inject internal constructor(
     ): Int {
         getEntry(uuid)?.takeIf { entry -> entry.applicationType == MedicationApplicationType.PATCH_ON.name }
             ?: return 0
-        return updatePatch(
-            uuid, appliedAtEpochMillis, appliedAtTimeZoneId, patchWearHours = null, removedAtEpochMillis,
-            patchLegacy = false,
-        )
+        return updatePatch(uuid, appliedAtEpochMillis, appliedAtTimeZoneId, patchWearHours = null, removedAtEpochMillis)
     }
 
     /**
@@ -664,8 +658,6 @@ class MedicationLogRepository @Inject internal constructor(
                         count = entry.count.coerceAtLeast(1),
                         appliedAtTimeZoneId = entry.appliedAtTimeZoneId,
                         patchWearHours = entry.patchWearHours,
-                        patchLegacy = entry.patchLegacy ||
-                            database.isLegacyPatch(entry.applicationType, entry.sourceGroupUuid),
                     )
                 }
                 database.medicationLogDao().insertEntries(entities)
@@ -753,13 +745,6 @@ class MedicationLogRepository @Inject internal constructor(
         ).associateTo(mutableMapOf()) { missing -> missing.signature() to missing.count }
     }
 
-    /** A patch logged from a plan made before patch v2 is legacy, as the plan is; any other is not. */
-    private suspend fun HrtTrackerDatabase.isLegacyPatch(
-        applicationType: MedicationApplicationType,
-        sourceGroupUuid: UUID?,
-    ): Boolean = applicationType == MedicationApplicationType.PATCH_ON && sourceGroupUuid != null &&
-        medicationGroupDao().getPatchLegacy(sourceGroupUuid.toString()) == true
-
     private fun buildEntryEntity(
         uuid: UUID,
         medicine: Medicine?,
@@ -773,7 +758,6 @@ class MedicationLogRepository @Inject internal constructor(
         appliedAtTimeZoneId: String,
         doseAmountDelta: Double? = null,
         patchWearHours: Double? = null,
-        patchLegacy: Boolean,
     ): MedicationLogEntryEntity {
         validateMedicationCompatibility(
             fieldPrefix = "medication log",
@@ -809,9 +793,7 @@ class MedicationLogRepository @Inject internal constructor(
             count = count.coerceAtLeast(1),
             gelApplicationArea = MedicationGelApplicationArea.DEFAULT.name,
             doseAmountDelta = doseAmountDelta,
-            // A legacy patch has no wear time: a "Remove patch" ends it.
-            patchWearHours = patchWearHours.takeUnless { patchLegacy },
-            patchLegacy = patchLegacy,
+            patchWearHours = patchWearHours,
         )
     }
 }
@@ -903,15 +885,10 @@ data class MedicationLogEntryInput(
     val appliedAtTimeZoneId: String = ZoneId.systemDefault().id,
     // Null on a plan slot's record takes the plan item's wear time.
     val patchWearHours: Double? = null,
-    // A slot's record takes its plan's; a pre-start backfill row, off the plan, carries it.
-    val patchLegacy: Boolean = false,
 ) {
     init {
         require(medicineUuid != null || applicationType == MedicationApplicationType.PATCH_OFF) {
             "Only a PATCH_OFF log may omit its medicine."
-        }
-        require(!patchLegacy || applicationType == MedicationApplicationType.PATCH_ON) {
-            "Only a PATCH_ON log may be legacy."
         }
         requireValidPatchWearHours(applicationType, patchWearHours)
     }

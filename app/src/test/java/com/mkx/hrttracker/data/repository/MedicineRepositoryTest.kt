@@ -233,14 +233,14 @@ class MedicineRepositoryTest {
         assertEquals("Bedtime", inserted.captured.displayName)
     }
 
-    // Patch v2: "Remove patch" is no longer offered, so a new patch medicine makes no
-    // PATCH_OFF singleton beside it.
     @Test
-    fun findOrCreateForCatalog_patchMedicineDoesNotCreatePatchOffSingleton() = runTest {
+    fun findOrCreateForCatalog_patchMedicineAutoCreatesPatchOffSingleton() = runTest {
         val now = Instant.ofEpochMilli(500)
         val patchKey = "C|ESTRADIOL_PATCH|PATCH|patchTotalMg=4"
+        val patchOffKey = "P|PATCH_OFF"
         val insertedEntities = mutableListOf<MedicineEntity>()
         coEvery { dao.getByIdentityKey(patchKey) } returns null
+        coEvery { dao.getByIdentityKey(patchOffKey) } returns null
         coEvery { dao.insert(capture(insertedEntities)) } returns Unit
 
         repository.findOrCreateForCatalog(
@@ -251,8 +251,68 @@ class MedicineRepositoryTest {
             now = now,
         )
 
-        assertEquals(listOf(patchKey), insertedEntities.map(MedicineEntity::identityKey))
-        coVerify(exactly = 0) { dao.getByIdentityKey("P|PATCH_OFF") }
+        // Both the patch medicine and the singleton must have been inserted.
+        val identities = insertedEntities.map(MedicineEntity::identityKey)
+        assertTrue(
+            "Expected $patchOffKey alongside $patchKey, got $identities",
+            patchOffKey in identities && patchKey in identities,
+        )
+        val patchOffEntity = insertedEntities.first { it.identityKey == patchOffKey }
+        assertEquals("PATCH_OFF", patchOffEntity.preparationType)
+        assertEquals("ESTRADIOL", patchOffEntity.category)
+        assertNull(patchOffEntity.patchTotalMg)
+        assertNull(patchOffEntity.patchReleaseRateMcgPerDay)
+        // Round-trip back through the model to prove selection + preparation
+        // hydrate as PatchOff, not as a catalog row with stray columns.
+        val patchOffModel = patchOffEntity.toMedicineModel()
+        assertTrue(
+            "Expected PatchOff selection, got ${patchOffModel.selection}",
+            patchOffModel.selection is MedicineSelection.PatchOff,
+        )
+        assertTrue(
+            "Expected PatchOff preparation, got ${patchOffModel.preparation}",
+            patchOffModel.preparation is MedicinePreparation.PatchOff,
+        )
+        assertEquals(MedicationCategory.ESTRADIOL, patchOffModel.category)
+    }
+
+    @Test
+    fun findOrCreateForCatalog_patchMedicineDoesNotInsertSecondPatchOff() = runTest {
+        val now = Instant.ofEpochMilli(500)
+        val existingPatchOff = patchOffMedicineEntity()
+        coEvery { dao.getByIdentityKey("C|ESTRADIOL_PATCH|PATCH|patchTotalMg=4") } returns null
+        coEvery { dao.getByIdentityKey("P|PATCH_OFF") } returns existingPatchOff
+        val insertedEntities = mutableListOf<MedicineEntity>()
+        coEvery { dao.insert(capture(insertedEntities)) } returns Unit
+
+        repository.findOrCreateForCatalog(
+            medicationKey = MedicationKey.ESTRADIOL_PATCH,
+            preparation = MedicinePreparation.Patch(
+                MedicinePreparation.PatchSpecification.TotalMg(4.0),
+            ),
+            now = now,
+        )
+
+        // Only the new patch medicine inserts; the existing singleton is reused.
+        val identities = insertedEntities.map(MedicineEntity::identityKey)
+        assertEquals(listOf("C|ESTRADIOL_PATCH|PATCH|patchTotalMg=4"), identities)
+    }
+
+    @Test
+    fun findOrCreatePatchOff_isIdempotentAcrossCalls() = runTest {
+        val now = Instant.ofEpochMilli(500)
+        val existingPatchOff = patchOffMedicineEntity()
+        coEvery { dao.getByIdentityKey("P|PATCH_OFF") } returnsMany listOf(null, existingPatchOff)
+        val inserted = slot<MedicineEntity>()
+        coEvery { dao.insert(capture(inserted)) } returns Unit
+
+        val first = repository.findOrCreatePatchOff(now)
+        val second = repository.findOrCreatePatchOff(now)
+
+        assertEquals(UUID.fromString(inserted.captured.uuid), first.uuid)
+        // Second call hits the existing-row path and never re-inserts.
+        assertEquals(UUID.fromString(existingPatchOff.uuid), second.uuid)
+        coVerify(exactly = 1) { dao.insert(any()) }
     }
 
     @Test
@@ -1319,6 +1379,21 @@ class MedicineRepositoryTest {
             category = MedicationCategory.CUSTOM.name,
             strengthMgPerTablet = 100.0,
             identityKey = "X|progesterone|PILL|strengthMgPerTablet=100",
+        )
+    }
+
+    private fun patchOffMedicineEntity(): MedicineEntity {
+        // Mirrors what MedicineRepository.findOrCreatePatchOff inserts.
+        return medicineEntity().copy(
+            uuid = "cccccccc-0000-0000-0000-000000000000",
+            selectionKind = "CATALOG",
+            medicationKey = null,
+            customMedicationName = null,
+            customMedicationNameNormalized = null,
+            category = MedicationCategory.ESTRADIOL.name,
+            preparationType = "PATCH_OFF",
+            strengthMgPerTablet = null,
+            identityKey = "P|PATCH_OFF",
         )
     }
 

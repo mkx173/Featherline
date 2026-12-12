@@ -79,10 +79,8 @@ data class PkDoseEvent(
     val sublingualTheta: Double? = null,
     // PATCH_APPLY only: hours the patch is planned to stay on (see resolvePatchWearH).
     val plannedWearH: Double? = null,
-    // PATCH_APPLY only: when it was taken off by hand, on the timeH scale. A legacy patch ignores it.
+    // PATCH_APPLY only: when it was taken off by hand, on the timeH scale.
     val patchRemovedAtH: Double? = null,
-    // PATCH_APPLY only: ends at a PATCH_REMOVE too, as every patch did before patch v2.
-    val patchLegacy: Boolean = false,
     // True when this event came from a synthesized future-schedule slot rather
     // than a user-logged entry. Drives the dose marker color in the UI.
     val isPlanned: Boolean = false,
@@ -1190,14 +1188,12 @@ internal fun MedicationLogEntry.buildEstradiolPkDoseEvent(
         areaCm2 = DefaultGelAreaCm2,
         plannedWearH = patchWearHours,
         patchRemovedAtH = patchRemovedAt?.let { removedAt -> Duration.between(anchor, removedAt).toMillis() / 3_600_000.0 },
-        patchLegacy = patchLegacy,
         isPlanned = isPlanned,
     )
 }
 
 /** Hours [apply] stays on, by [patchEnd] over the removals of its hormone and compound, recorded or scheduled. */
 internal fun resolvePatchWearH(apply: PkDoseEvent, allEvents: List<PkDoseEvent>): Double = patchEnd(
-    legacy = apply.patchLegacy,
     wearHours = apply.plannedWearH,
     ownRemovalAfterH = apply.patchRemovedAtH?.minus(apply.timeH),
     removals = allEvents.asSequence().filter {

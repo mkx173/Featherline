@@ -22,7 +22,7 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.PatchFacts
-import com.mkx.hrttracker.model.medication.legacyRemovalOf
+import com.mkx.hrttracker.model.medication.removalOf
 import com.mkx.hrttracker.model.medication.patchWearEndsAt
 import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.model.medication.isCompatibleWith
@@ -115,8 +115,8 @@ class MedicationLogEntryViewModel @Inject constructor(
     private val patchUuid = MutableStateFlow<UUID?>(null)
 
     // The record the sheet opened with (Home's card, Plan), until the live records land: a patch
-    // sheet opened on a cold start shows its ring and status at once. Not a legacy patch's, whose
-    // end is its "Remove patch" record, which the snapshot does not carry.
+    // sheet opened on a cold start shows its ring and status at once. A "Remove patch" record that
+    // ended it is not in the snapshot: that end lands with the live records.
     private val patchSnapshot = MutableStateFlow<MedicationLogEntry?>(null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -292,7 +292,7 @@ class MedicationLogEntryViewModel @Inject constructor(
         val normalizedEntryUuids = normalizedEntryIds.map(UUID::fromString)
         val matchingEditSnapshot = editSnapshot?.matchingEntries(normalizedEntryUuids)
         patchSnapshot.value = matchingEditSnapshot?.entries?.singleOrNull()
-            ?.takeIf { it.applicationType == MedicationApplicationType.PATCH_ON && !it.patchLegacy }
+            ?.takeIf { it.applicationType == MedicationApplicationType.PATCH_ON }
         val initialEditingState = matchingEditSnapshot?.toEditingUiState()
         val initialState = initialEditingState
             ?.copy(isLoading = normalizedEntryIds.isNotEmpty())
@@ -409,7 +409,6 @@ class MedicationLogEntryViewModel @Inject constructor(
                         sourceGroupName = group.name,
                         sourceGroupColorKey = group.colorKey,
                         sourceGroupIsArchived = group.isArchived(),
-                        patchLegacy = group.patchLegacy && applicationType == MedicationApplicationType.PATCH_ON,
                         sourceGroupPreviousScheduledFor = group.previousScheduledForBefore(
                             scheduledFor,
                         ),
@@ -948,8 +947,6 @@ data class MedicationLogEntryUiState(
     val sourceGroupName: String? = null,
     val sourceGroupColorKey: MedicationGroupColorKey? = null,
     val sourceGroupIsArchived: Boolean = false,
-    // A legacy patch, or one a legacy plan's slot logs: no wear time, a "Remove patch" ends it.
-    val patchLegacy: Boolean = false,
     // The edited patch has its own removal time: taken off by hand, so no wear time ends it.
     val patchRemovedByHand: Boolean = false,
     val scheduledFor: LocalDateTime? = null,
@@ -1012,11 +1009,11 @@ data class MedicationLogEntryUiState(
     val canDelete: Boolean
         get() = isEditing
 
-    // A bulk edit changes only the time, so it leaves each record's wear time alone; a legacy
-    // patch has none, nor one taken off by hand (the record sheet opens on one for a slot of
-    // several records logged apart).
+    // A bulk edit changes only the time, so it leaves each record's wear time alone; a patch
+    // taken off by hand has none (the record sheet opens on one for a slot of several records
+    // logged apart).
     val showsPatchWear: Boolean
-        get() = !isBulkEditing && !patchLegacy && !patchRemovedByHand && resolvedApplicationTypeForDose(
+        get() = !isBulkEditing && !patchRemovedByHand && resolvedApplicationTypeForDose(
             preparationType = resolvedMedicine?.preparation?.type
                 ?: doseInstructionDraft.preparationType,
             doseInstructionDraft = doseInstructionDraft,
@@ -1259,7 +1256,6 @@ internal fun buildEditingUiState(
             ?: sourceGroupColorKey?.takeIf { hasMatchingSourceGroupSnapshot },
         sourceGroupIsArchived = matchingSourceGroup?.isArchived()
             ?: (hasMatchingSourceGroupSnapshot && sourceGroupIsArchived),
-        patchLegacy = representativeEntry.patchLegacy,
         patchRemovedByHand = representativeEntry.patchRemovedAt != null,
         scheduledFor = representativeEntry.scheduledFor,
         // In the record's zone, as the status readers pick them (isEntryWithinScheduleFulfillmentWindow).
@@ -1471,26 +1467,22 @@ internal fun shouldWarnScheduleWillNotBeFulfilled(
 }
 
 /**
- * The patch sheet's record as saved ([facts]), and, when it is legacy, the "Remove patch"
- * records: the one that ends it moves with a drafted application time.
+ * The patch sheet's record as saved ([facts]), and the "Remove patch" records: the one that can
+ * end it moves with a drafted application time.
  */
 data class PatchSheetFacts(
     val facts: PatchFacts,
     val removals: List<MedicationLogEntry> = emptyList(),
 ) {
-    /** [record], the patch as drafted, with what would end it ([legacyRemovalOf]). */
-    fun drafted(record: MedicationLogEntry): PatchFacts = PatchFacts(record, legacyRemovalOf(record, removals))
+    /** [record], the patch as drafted, with the record that could end it ([removalOf]). */
+    fun drafted(record: MedicationLogEntry): PatchFacts = PatchFacts(record, removalOf(record, removals))
 }
 
-// The one patch first, then only its removal: pairing every patch is quadratic in old-style ones.
+// The one patch first, then only its removal: pairing every patch is quadratic.
 internal fun patchSheetFacts(records: List<MedicationLogEntry>, uuid: UUID): PatchSheetFacts? {
     val patch = records.firstOrNull { record ->
         record.uuid == uuid && record.applicationType == MedicationApplicationType.PATCH_ON
     } ?: return null
-    val removals = if (!patch.patchLegacy) {
-        emptyList()
-    } else {
-        records.filter { record -> record.applicationType == MedicationApplicationType.PATCH_OFF }
-    }
-    return PatchSheetFacts(facts = PatchFacts(patch, legacyRemovalOf(patch, removals)), removals = removals)
+    val removals = records.filter { record -> record.applicationType == MedicationApplicationType.PATCH_OFF }
+    return PatchSheetFacts(facts = PatchFacts(patch, removalOf(patch, removals)), removals = removals)
 }

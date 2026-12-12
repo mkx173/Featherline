@@ -1606,10 +1606,9 @@ class MedicationGroupEditorLoadStateTest {
         )
     }
 
-    // Patch v2: "Remove patch" can't be added any more, but a legacy plan's existing step
-    // still shows, saves as it was, and can be deleted.
+    // A plan's "Remove patch" step shows, saves as it was, and can be deleted.
     @Test
-    fun legacyPlan_keepsItsRemovePatchStepAndCanDeleteIt() = runTest {
+    fun aPlan_keepsItsRemovePatchStepAndCanDeleteIt() = runTest {
         val groupUuid = UUID.fromString("bbbbbbbb-0000-0000-0000-0000000000a4")
         val patchOffUuid = UUID.fromString("2fd98ab6-f411-43bc-9a87-d943b42ff5a4")
         val patchMedicine = testMedicine(
@@ -1637,7 +1636,6 @@ class MedicationGroupEditorLoadStateTest {
                     count = 1,
                 ),
             ),
-            patchLegacy = true,
         )
         every { medicationGroupRepository.getCachedGroup(groupUuid) } returns group
         every { medicationGroupRepository.observeGroups() } returns flowOf(listOf(group))

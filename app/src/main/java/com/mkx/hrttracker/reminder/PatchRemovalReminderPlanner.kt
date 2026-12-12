@@ -9,13 +9,14 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * When the patch [record] comes off by its wear time, if it gets a removal reminder then: a
- * new-style patch (a legacy one has its plan's "Remove patch" step) logged from a plan, [group],
- * whose reminders are on, archived or not, as the patch is still worn; not removed by hand, and
- * with a wear time. Null otherwise. The time is the shared end rule's, [PatchFacts.endsAt].
+ * When the patch [record] comes off by its wear time, if it gets a removal reminder then: a patch
+ * logged from a plan, [group], whose reminders are on, archived or not, as the patch is still
+ * worn; not removed by hand, and with a wear time. Null otherwise. The time is the shared end
+ * rule's, [PatchFacts.endsAt]. A "Remove patch" record that ends it first is not read here: the
+ * records come from MedicationLogDao.getPlannedPatchesWithWearTime, which leaves such a patch out.
  */
 internal fun patchRemovalReminderAt(record: MedicationLogEntry, group: MedicationGroup?): Instant? {
-    if (record.applicationType != MedicationApplicationType.PATCH_ON || record.patchLegacy) return null
+    if (record.applicationType != MedicationApplicationType.PATCH_ON) return null
     if (group == null || group.uuid != record.sourceGroupUuid || !group.notificationsEnabled) return null
     val facts = PatchFacts(record)
     return facts.endsAt.takeIf { facts.end is PatchEnd.WearTime }

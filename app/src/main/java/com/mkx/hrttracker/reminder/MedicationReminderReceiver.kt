@@ -266,7 +266,9 @@ internal fun handlePatchRemovalReminder(
             withReminderScheduleLock {
                 val now = clock()
                 if (medicationReminderScheduler.awaitsPatchRemovalDelivery(recordUuid, alertAt)) {
-                    val record = medicationLogRepository.getEntry(recordUuid)
+                    // From the patches a removal reminder can be for: not one a "Remove patch" ended first.
+                    val record = medicationLogRepository.getPlannedPatchesWithWearTime()
+                        .firstOrNull { patch -> patch.uuid == recordUuid }
                     val group = record?.sourceGroupUuid?.let { uuid -> medicationGroupRepository.getGroup(uuid) }
                     val settings = settingsRepository.getCurrentSettings()
                     if (record != null && group != null && settings.remindersEnabled &&

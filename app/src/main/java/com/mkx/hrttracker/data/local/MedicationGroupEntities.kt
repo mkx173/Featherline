@@ -29,9 +29,6 @@ data class MedicationGroupEntity(
 
     @ColumnInfo(defaultValue = "0")
     val dayEndsAtFourAm: Boolean = false,
-
-    @ColumnInfo(defaultValue = "0")
-    val patchLegacy: Boolean = false,
 )
 
 @Entity(

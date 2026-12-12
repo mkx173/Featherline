@@ -17,7 +17,8 @@ import com.mkx.hrttracker.model.medication.MedicationGelApplicationArea
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit
 import com.mkx.hrttracker.model.medication.MedicineStock
-import com.mkx.hrttracker.model.medication.removalsEndingLegacyPatches
+import com.mkx.hrttracker.model.medication.patchWearEndsAt
+import com.mkx.hrttracker.model.medication.removalsEndingPatches
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import java.time.Instant
 import java.util.UUID
@@ -254,8 +255,9 @@ class ExternalImportService @Inject constructor(
      *
      * A removal row now paired with a patch, as its removal time, deletes the "Remove patch"
      * record it was imported as before: only that source's imported rows, never the user's. Not
-     * while it still ends a legacy patch the import leaves in place (the first after it): that
-     * one would stay on. [patchRecords] are every patch and "Remove patch" stored.
+     * while it still ends a patch the import leaves in place (the first after it, before that
+     * patch's own end): that one would stay on. A patch the import writes ends as the file says.
+     * [patchRecords] are every patch and "Remove patch" stored.
      */
     private fun planMedicationImport(
         doses: List<ExternalImportCandidate.MedicationDose>,
@@ -277,7 +279,7 @@ class ExternalImportService @Inject constructor(
                 uuid = existing?.uuid ?: UUID.randomUUID().toString(),
                 medicineUuid = resolvedMedicineUuid,
                 sourceApp = sourceApp,
-            )
+            ).keepingRemovalOf(existing)
             when {
                 existing == null -> created += 1
                 !referencesUnresolvedMedicine && candidate == existing -> unchanged += 1
@@ -289,13 +291,14 @@ class ExternalImportService @Inject constructor(
             .mapTo(linkedSetOf(), MedicationLogEntryEntity::uuid)
         // As stored after the import: the rows written replace theirs.
         val afterImport = (patchRecords + entriesToInsert).associateBy(MedicationLogEntryEntity::uuid).values
-        val stillEnding = removalsEndingLegacyPatches(
-            legacyPatches = afterImport
-                .filter { it.applicationType == MedicationApplicationType.PATCH_ON.name && it.patchLegacy }
-                .map(MedicationLogEntryEntity::appliedAt),
+        val writtenUuids = entriesToInsert.mapTo(hashSetOf(), MedicationLogEntryEntity::uuid)
+        val stillEnding = removalsEndingPatches(
+            patches = patchRecords
+                .filter { it.applicationType == MedicationApplicationType.PATCH_ON.name && it.uuid !in writtenUuids }
+                .map { patch -> patch.appliedAt() to patch.ownEnd() },
             removals = afterImport
                 .filter { it.applicationType == MedicationApplicationType.PATCH_OFF.name }
-                // The ones kept first: of two at one instant, a legacy patch ends at a kept one.
+                // The ones kept first: of two at one instant, a patch ends at a kept one.
                 .sortedBy { it.uuid in pairedRemovalUuids }
                 .associate { it.uuid to it.appliedAt() },
         )
@@ -675,10 +678,8 @@ class ExternalImportService @Inject constructor(
             patchWearHours = patchWearHours,
             importSourceApp = sourceApp,
             importExternalId = provenance.externalId,
-            // A new-style patch, ended by its own removal time or wear time. One imported before
-            // as legacy becomes new-style on re-import.
+            // The removal the source pairs it with, as the patch's own removal time.
             patchRemovedAtEpochMillis = patchRemovedAtEpochMillis,
-            patchLegacy = false,
         )
     }
 
@@ -752,3 +753,20 @@ private val ExternalTrackerSourceApp.label: String
     }
 
 private fun MedicationLogEntryEntity.appliedAt(): Instant = Instant.ofEpochMilli(appliedAtEpochMillis)
+
+/**
+ * This imported patch with the removal time [existing], the record it replaces, holds, when the
+ * file gives it none: one set in the app (Remove now, the patch sheet) is not wiped by importing
+ * the file again. Not when the file now puts the patch on after it.
+ */
+private fun MedicationLogEntryEntity.keepingRemovalOf(existing: MedicationLogEntryEntity?): MedicationLogEntryEntity {
+    val kept = existing?.patchRemovedAtEpochMillis?.takeIf { removedAt ->
+        applicationType == MedicationApplicationType.PATCH_ON.name &&
+            patchRemovedAtEpochMillis == null && removedAt >= appliedAtEpochMillis
+    } ?: return this
+    return copy(patchRemovedAtEpochMillis = kept)
+}
+
+/** A patch's own end, as patchEnd has it: its removal time, else its wear time's end; null with neither. */
+private fun MedicationLogEntryEntity.ownEnd(): Instant? = patchRemovedAtEpochMillis?.let(Instant::ofEpochMilli)
+    ?: patchWearHours?.takeIf { it.isFinite() && it > 0.0 }?.let { hours -> patchWearEndsAt(appliedAt(), hours) }

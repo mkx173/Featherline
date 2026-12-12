@@ -274,23 +274,10 @@ internal val MIGRATION_13_14: Migration = object : Migration(13, 14) {
     }
 }
 
-// v14 -> v15: patch v2. A patch ends at its own removal time or wear time, and a "Remove patch"
-// record no longer ends it, except for a legacy patch: every patch logged before, and every one
-// logged from a plan made before that holds a patch step (put on or remove).
+// v14 -> v15: a patch's own removal time, when it was taken off by hand. Null on every patch
+// logged before: those end at the next "Remove patch" record, as they did.
 internal val MIGRATION_14_15: Migration = object : Migration(14, 15) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN patchRemovedAtEpochMillis INTEGER")
-        db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN patchLegacy INTEGER NOT NULL DEFAULT 0")
-        db.execSQL("ALTER TABLE medication_groups ADD COLUMN patchLegacy INTEGER NOT NULL DEFAULT 0")
-        db.execSQL("UPDATE medication_log_entries SET patchLegacy = 1 WHERE applicationType = 'PATCH_ON'")
-        db.execSQL(
-            """
-            UPDATE medication_groups SET patchLegacy = 1
-            WHERE uuid IN (
-                SELECT groupUuid FROM medication_group_items
-                WHERE applicationType IN ('PATCH_ON', 'PATCH_OFF')
-            )
-            """.trimIndent()
-        )
     }
 }

@@ -444,9 +444,9 @@ class PlanBatchAddViewModelTest {
         assertEquals(LocalDateTime.of(2026, 4, 10, 9, 0), entries[1].scheduledFor)
     }
 
-    // Off the plan, a patch still comes off by its plan's rule: the wear time, or a legacy plan's removals.
+    // Off the plan, a patch still comes off by its plan item's wear time.
     @Test
-    fun buildPlanBatchAddEntries_beforePlanStart_keepsThePlansPatchRule() {
+    fun buildPlanBatchAddEntries_beforePlanStart_keepsThePlansWearTime() {
         val putOn = testMedicationGroupMedication(
             medicine = testMedicine(
                 key = MedicationKey.ESTRADIOL_PATCH,
@@ -471,12 +471,11 @@ class PlanBatchAddViewModelTest {
 
         val timed = preStart(preStartBatchAddGroup(medications = listOf(putOn))).single()
         assertEquals(24.0, timed.patchWearHours)
-        assertEquals(false, timed.patchLegacy)
 
-        val legacy = preStart(preStartBatchAddGroup(medications = listOf(putOn, takeOff)).copy(patchLegacy = true))
+        val withRemoval = preStart(preStartBatchAddGroup(medications = listOf(putOn, takeOff)))
         assertEquals(
-            listOf(MedicationApplicationType.PATCH_ON to true, MedicationApplicationType.PATCH_OFF to false),
-            legacy.map { it.applicationType to it.patchLegacy },
+            listOf(MedicationApplicationType.PATCH_ON to 24.0, MedicationApplicationType.PATCH_OFF to null),
+            withRemoval.map { it.applicationType to it.patchWearHours },
         )
     }
 

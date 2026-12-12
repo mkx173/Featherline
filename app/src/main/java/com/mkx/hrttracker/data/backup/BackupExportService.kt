@@ -481,7 +481,6 @@ class BackupExportService @Inject constructor(
             replacedByGroupUuid = replacedByGroupUuid?.toString(),
             recreatedFromGroupUuid = recreatedFromGroupUuid?.toString(),
             dayEndsAtFourAm = schedule.dayBoundary.endsAtFourAm,
-            patchLegacy = patchLegacy,
         )
     }
 
@@ -527,7 +526,6 @@ class BackupExportService @Inject constructor(
             importSourceApp = importSourceApp,
             importExternalId = importExternalId,
             patchRemovedAtEpochMillis = patchRemovedAt?.toEpochMilli(),
-            patchLegacy = patchLegacy,
         )
     }
 

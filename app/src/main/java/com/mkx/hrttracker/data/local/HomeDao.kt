@@ -99,7 +99,7 @@ interface HomeDao {
             doseWeightGrams, equivalentE2Mg, sourceGroupUuid, scheduleTimeUuid,
             appliedAtEpochMillis, appliedAtTimeZoneId, scheduledForIso, count,
             gelApplicationArea, doseAmountDelta, patchWearHours,
-            patchRemovedAtEpochMillis, patchLegacy
+            patchRemovedAtEpochMillis
         FROM (
             SELECT *, ROW_NUMBER() OVER (
                 PARTITION BY applicationType, medicineUuid, sourceGroupUuid,
@@ -127,7 +127,7 @@ interface HomeDao {
             doseWeightGrams, equivalentE2Mg, sourceGroupUuid, scheduleTimeUuid,
             appliedAtEpochMillis, appliedAtTimeZoneId, scheduledForIso, count,
             gelApplicationArea, doseAmountDelta, patchWearHours,
-            patchRemovedAtEpochMillis, patchLegacy
+            patchRemovedAtEpochMillis
         FROM (
             SELECT *, ROW_NUMBER() OVER (
                 PARTITION BY applicationType, medicineUuid, sourceGroupUuid,

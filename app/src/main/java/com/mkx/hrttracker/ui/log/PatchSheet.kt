@@ -122,14 +122,14 @@ import kotlinx.coroutines.delay
  * The patch sheet: a PATCH_ON record's plan and medication, its wear time as a status row (and,
  * while worn, the Remove automatically row), and when it went on. Its bottom row ([patchSheetRow]): Delete and Remove now while worn; after it came off by its
  * wear time, Delete, Still wearing it and Confirm; after it was taken off by hand, Delete and Still
- * wearing it (after a legacy patch's "Remove patch" record: Delete). Save joins them while
+ * wearing it (after a "Remove patch" record ended it: Delete). Save joins them while
  * something is unsaved, half the row, with Delete and the action as icons beside it (after it came
  * off by its wear time, Delete alone), and always where Delete would stand alone at rest
- * ([patchSheetShowsSave]): a patch logged ahead of time, which has no Remove now, and a legacy
- * patch its record ended. Once it came off, the status row opens to edit the removal time by hand
- * (not a legacy patch's: its "Remove patch" record holds it). A legacy patch has no wear time, so
- * no Remove automatically row; nor has a removed patch, whose section reads Removed: Still wearing
- * it keeps that one on. [sheetPatch] is the live record.
+ * ([patchSheetShowsSave]): a patch logged ahead of time, which has no Remove now, and a patch a
+ * "Remove patch" record ended. Once it came off, the status row opens to edit the removal time by
+ * hand (not one a "Remove patch" record ended: that record holds it). A removed patch has no
+ * Remove automatically row, and its section reads Removed: Still wearing it keeps that one on.
+ * [sheetPatch] is the live record.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -170,12 +170,11 @@ internal fun PatchSheet(
     // record; the status row follows the drafts, as Save would write them.
     val patch = sheetPatch?.facts
     val savedStatus = patch?.statusAt(now) ?: PatchStatus.Wearing(null)
-    val legacy = patch?.record?.patchLegacy == true
     val removedAtDraft = uiState.patchRemovedAtDraft
     val appliedAtDraft = uiState.appliedInstant()
     // None while the drafted times would take the patch off before it went on: Save says so, and
     // the status row keeps the saved record's, or the picked removal, so its error reads against it.
-    // A legacy patch pairs anew with the first "Remove patch" after its drafted application time.
+    // It pairs anew with the first "Remove patch" after its drafted application time.
     val draft = sheetPatch?.let { sheet ->
         val record = sheet.facts.record
         val removedAtOrSaved = removedAtDraft ?: record.patchRemovedAt
@@ -191,16 +190,16 @@ internal fun PatchSheet(
     val status = draft?.statusAt(now)
         ?: removedAtDraft?.let { at -> PatchStatus.RemovedManually(at, null) }
         ?: savedStatus
-    // Its wear time, only while worn (as it opens: shown); a legacy patch has none. It stays while
-    // its wheels hold an edit, when the wear time runs out with the sheet open.
-    val showsWearTime = patchShowsWearTime(savedStatus, legacy) || (!legacy && uiState.isPatchWearEdited)
+    // Its wear time, only while worn (as it opens: shown). It stays while its wheels hold an edit,
+    // when the wear time runs out with the sheet open.
+    val showsWearTime = patchShowsWearTime(savedStatus) || uiState.isPatchWearEdited
     // The removal time the status row edits by hand, drafted or saved (after it came off by its
-    // wear time: that time, until one is picked). Not a legacy patch's: its "Remove patch" record
-    // holds that time, and is edited itself.
+    // wear time: that time, until one is picked). Not one a "Remove patch" record ended: that
+    // record holds the time, and is edited itself.
     val removedAt = when (savedStatus) {
         // The drafted automatic time, as the row shows it (an edited application time moves it).
         is PatchStatus.RemovedAutomatically -> removedAtDraft ?: (status as? PatchStatus.RemovedAutomatically)?.at ?: savedStatus.at
-        is PatchStatus.RemovedManually -> savedStatus.takeIf { it.legacyRemovalRecordUuid == null }
+        is PatchStatus.RemovedManually -> savedStatus.takeIf { it.removalRecordUuid == null }
             ?.let { removed -> removedAtDraft ?: removed.at }
         is PatchStatus.Wearing -> null
     }
@@ -352,8 +351,8 @@ private fun patchStatusSupporting(status: PatchStatus, timeText: (Instant) -> St
 
 /**
  * Wearing, with its ring, or its preview Automatically removed, with its check, as Remove
- * automatically turned on past its wear time drafts it. Or a legacy patch's Manually removed,
- * which its record edits.
+ * automatically turned on past its wear time drafts it. Or Manually removed by a "Remove patch"
+ * record, which that record edits.
  */
 @Composable
 private fun PatchStatusRow(

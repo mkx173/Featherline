@@ -115,18 +115,25 @@ interface MedicationLogDao {
     suspend fun getScheduledGroupEntriesSince(sinceIso: String): List<MedicationLogEntryEntity>
 
     /**
-     * The new-style patches from a plan that are on and come off by their wear time: those a
-     * removal reminder can be for. ponytail: one that came off automatically stays here for
-     * good, a few a week; bound it by its end if that grows.
+     * The patches from a plan that come off by their wear time: those a removal reminder can be
+     * for. Not one taken off by hand, nor one a "Remove patch" record ends first (before its wear
+     * time's end, as patchEnd has it). ponytail: one that came off automatically
+     * stays here for good, a few a week; bound it by its end if that grows.
      */
     @Query(
         """
-        SELECT * FROM medication_log_entries
+        SELECT * FROM medication_log_entries AS patch
         WHERE applicationType = 'PATCH_ON'
-          AND patchLegacy = 0
           AND sourceGroupUuid IS NOT NULL
           AND patchRemovedAtEpochMillis IS NULL
           AND patchWearHours IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM medication_log_entries AS removal
+              WHERE removal.applicationType = 'PATCH_OFF'
+                AND removal.appliedAtEpochMillis > patch.appliedAtEpochMillis
+                AND removal.appliedAtEpochMillis <
+                    patch.appliedAtEpochMillis + CAST(ROUND(patch.patchWearHours * 3600000.0) AS INTEGER)
+          )
         """
     )
     suspend fun getPlannedPatchesWithWearTime(): List<MedicationLogEntryEntity>
@@ -264,8 +271,8 @@ interface MedicationLogDao {
     ): Int
 
     /**
-     * A patch's application time, wear time, removal time and which rule ends it ([patchLegacy]
-     * false for its own times alone), all at once, so no order of them is refused on the way.
+     * A patch's application time, wear time and removal time, all at once, so no order of them is
+     * refused on the way.
      * 0 when it is gone, or the removal would come before it went on.
      */
     @Query(
@@ -274,8 +281,7 @@ interface MedicationLogDao {
         SET appliedAtEpochMillis = :appliedAtEpochMillis,
             appliedAtTimeZoneId = :appliedAtTimeZoneId,
             patchWearHours = :patchWearHours,
-            patchRemovedAtEpochMillis = :patchRemovedAtEpochMillis,
-            patchLegacy = :patchLegacy
+            patchRemovedAtEpochMillis = :patchRemovedAtEpochMillis
         WHERE uuid = :uuid
           AND applicationType = 'PATCH_ON'
           AND (:patchRemovedAtEpochMillis IS NULL OR :patchRemovedAtEpochMillis >= :appliedAtEpochMillis)
@@ -287,7 +293,6 @@ interface MedicationLogDao {
         appliedAtTimeZoneId: String,
         patchWearHours: Double?,
         patchRemovedAtEpochMillis: Long?,
-        patchLegacy: Boolean,
     ): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

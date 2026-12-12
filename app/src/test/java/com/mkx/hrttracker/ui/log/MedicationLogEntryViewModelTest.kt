@@ -2838,21 +2838,6 @@ class MedicationLogEntryViewModelTest {
         viewModel.initialize(listOf(worn.uuid.toString()), MedicationLogEntryEditSnapshot(entries = listOf(worn)))
         advanceUntilIdle()
         assertEquals(PatchFacts(worn), viewModel.patch.value?.facts)
-
-        // A legacy patch's end is its "Remove patch" record: no snapshot for it.
-        val legacy = patchEntry.copy(patchLegacy = true)
-        coEvery { medicationLogRepository.getEntries(listOf(legacy.uuid)) } returns listOf(legacy)
-        val legacySheet = MedicationLogEntryViewModel(
-            medicationLogRepository = medicationLogRepository,
-            medicationGroupRepository = medicationGroupRepository,
-            medicineStockRepository = medicineStockRepository,
-            medicationReminderScheduler = medicationReminderScheduler,
-            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
-        )
-        legacySheet.observePatch(legacy.uuid)
-        legacySheet.initialize(listOf(legacy.uuid.toString()), MedicationLogEntryEditSnapshot(entries = listOf(legacy)))
-        advanceUntilIdle()
-        assertNull(legacySheet.patch.value)
     }
 
     private suspend fun MockKMatcherScope.anyPatchSave(patchRemovedAt: Instant?) = medicationLogRepository.saveEntry(
@@ -3217,7 +3202,7 @@ class MedicationLogEntryViewModelTest {
     }
 
     @Test
-    fun patchSheet_aLegacyPatchDraftedLaterPairsWithTheFirstRemovalAfterIt() {
+    fun patchSheet_aPatchDraftedLaterPairsWithTheFirstRemovalAfterIt() {
         // Put on at 10:00, "Remove patch" at 11:00 and 12:00; moved to 11:30, it ends at 12:00.
         fun removal(at: Instant) = MedicationLogEntry(
             uuid = UUID.randomUUID(),
@@ -3229,19 +3214,14 @@ class MedicationLogEntryViewModelTest {
             sourceGroupUuid = null,
             appliedAt = at,
         )
-        val legacy = patchEntry.copy(appliedAt = patchHour(2), patchWearHours = null, patchLegacy = true)
+        val patch = patchEntry.copy(appliedAt = patchHour(2), patchWearHours = null)
         val eleven = removal(patchHour(3))
         val noon = removal(patchHour(4))
-        val sheet = patchSheetFacts(listOf(noon, legacy, eleven), patchId)!!
-        assertEquals(PatchFacts(legacy, eleven), sheet.facts)
-        val drafted = sheet.drafted(legacy.copy(appliedAt = patchHour(3).plus(Duration.ofMinutes(30))))
+        val sheet = patchSheetFacts(listOf(noon, patch, eleven), patchId)!!
+        assertEquals(PatchFacts(patch, eleven), sheet.facts)
+        val drafted = sheet.drafted(patch.copy(appliedAt = patchHour(3).plus(Duration.ofMinutes(30))))
         assertEquals(noon, drafted.laterRemoval)
         assertEquals(patchHour(4), drafted.endsAt)
-
-        // A new patch carries no removals, so a draft of it pairs with none.
-        val fresh = patchSheetFacts(listOf(noon, patchEntry, eleven), patchId)!!
-        assertEquals(emptyList<MedicationLogEntry>(), fresh.removals)
-        assertNull(fresh.drafted(patchEntry.copy(appliedAt = patchHour(3))).laterRemoval)
     }
 
     @Test

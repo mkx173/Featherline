@@ -78,30 +78,45 @@ class PatchTextTest {
     }
 
     @Test
-    fun `History says how a new patch ends, and leaves a legacy patch to its wear time`() {
+    fun `History says how a patch ends`() {
         val record = patch().record // Sun 08:00, 72 h: off Wed 08:00
+        fun line(record: MedicationLogEntry, now: Instant) = patchHistoryLine(PatchFacts(record), now)
         val wed = at(sunday.plusDays(3), 8)
         val monday = at(sunday.plusDays(1), 8)
-        assertEquals(PatchCardLine(R.string.patch_status_until, wed), patchHistoryLine(record, monday))
+        assertEquals(PatchCardLine(R.string.patch_status_until, wed), line(record, monday))
         assertEquals(
             PatchCardLine(R.string.patch_status_until_removed, null),
-            patchHistoryLine(record.copy(patchWearHours = null), monday),
+            line(record.copy(patchWearHours = null), monday),
         )
         assertEquals(
             PatchCardLine(R.string.patch_card_removes_at, wed),
-            patchHistoryLine(record, at(sunday.plusDays(4), 8)),
+            line(record, at(sunday.plusDays(4), 8)),
         )
         val tuesday = at(sunday.plusDays(2), 10)
         assertEquals(
             PatchCardLine(R.string.patch_removed_manually_at, tuesday),
-            patchHistoryLine(record.copy(patchRemovedAt = tuesday), monday.plusSeconds(3_600L * 72)),
+            line(record.copy(patchRemovedAt = tuesday), monday.plusSeconds(3_600L * 72)),
         )
         // Before its removal time it is still worn, until then.
         assertEquals(
             PatchCardLine(R.string.patch_status_until, tuesday),
-            patchHistoryLine(record.copy(patchRemovedAt = tuesday), monday),
+            line(record.copy(patchRemovedAt = tuesday), monday),
         )
-        assertEquals(null, patchHistoryLine(record.copy(patchLegacy = true), monday))
+        // A "Remove patch" record on Tuesday ends it before its wear time.
+        val removal = MedicationLogEntry(
+            uuid = UUID.randomUUID(),
+            medicine = null,
+            category = MedicationCategory.ESTRADIOL,
+            applicationType = MedicationApplicationType.PATCH_OFF,
+            doseInstruction = DoseInstruction.Noop,
+            equivalentE2Mg = null,
+            sourceGroupUuid = null,
+            appliedAt = tuesday,
+        )
+        assertEquals(
+            PatchCardLine(R.string.patch_removed_manually_at, tuesday),
+            patchHistoryLine(PatchFacts(record, removal), at(sunday.plusDays(4), 8)),
+        )
     }
 
     @Test

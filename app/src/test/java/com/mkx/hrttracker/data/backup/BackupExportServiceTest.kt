@@ -997,7 +997,6 @@ class BackupExportServiceTest {
                 notificationsEnabled = false,
                 createdAt = Instant.parse("2026-04-01T00:00:00Z"),
                 updatedAt = Instant.parse("2026-04-01T00:00:00Z"),
-                patchLegacy = true,
             )
         )
         coEvery { medicationLogRepository.getEntries() } returns listOf(
@@ -1031,9 +1030,6 @@ class BackupExportServiceTest {
         assertEquals("PATCH_OFF", patchOffLog.applicationType)
         assertEquals("NOOP", patchOffLog.doseInstructionKind)
         assertEquals(null, patchOffLog.equivalentE2Mg)
-        // Patch v2's fields are always written, so a restore never reads them as absent.
-        assertEquals(true, snapshot.medicationGroups.single().patchLegacy)
-        assertEquals(false, patchOffLog.patchLegacy)
     }
 
     @Test

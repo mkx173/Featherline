@@ -565,47 +565,6 @@ class PkPlannedEntriesTest {
         )
     }
 
-    @Test
-    fun build_aPlannedPatchFollowsItsPlansPatchRule() {
-        val now = LocalDateTime.of(2026, 5, 6, 10, 0)
-        val patch = testMedicine(
-            key = MedicationKey.ESTRADIOL_PATCH,
-            preparation = MedicinePreparation.Patch(
-                MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0),
-            ),
-        )
-        val patchPlan = dailyEstradiolGroup().copy(
-            medications = listOf(
-                testMedicationGroupMedication(
-                    medicine = patch,
-                    applicationType = MedicationApplicationType.PATCH_ON,
-                    doseInstruction = DoseInstruction.WholeUnit,
-                ),
-                testMedicationGroupMedication(
-                    medicine = null,
-                    applicationType = MedicationApplicationType.PATCH_OFF,
-                    doseInstruction = DoseInstruction.Noop,
-                ),
-            ),
-        )
-        fun plannedLegacy(plan: MedicationGroup) = buildEstradiolPkSimulationEntries(
-            realEntries = emptyList(),
-            activeGroups = listOf(plan),
-            now = now,
-            horizon = now.plusDays(1),
-            zoneId = zoneId,
-        ).planned.associate { entry -> entry.applicationType to entry.patchLegacy }
-
-        assertEquals(
-            mapOf(MedicationApplicationType.PATCH_ON to true, MedicationApplicationType.PATCH_OFF to false),
-            plannedLegacy(patchPlan.copy(patchLegacy = true)),
-        )
-        assertEquals(
-            mapOf(MedicationApplicationType.PATCH_ON to false, MedicationApplicationType.PATCH_OFF to false),
-            plannedLegacy(patchPlan),
-        )
-    }
-
     private fun dailyEstradiolGroup(
         since: LocalDate = LocalDate.of(2026, 5, 1),
         time: LocalTime = LocalTime.of(8, 0),

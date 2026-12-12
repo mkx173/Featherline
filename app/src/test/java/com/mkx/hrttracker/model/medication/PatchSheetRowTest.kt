@@ -61,8 +61,8 @@ class PatchSheetRowTest {
         assertTrue(patchSheetShowsSave(wearing, unsaved = false, started = false))
         assertFalse(patchSheetShowsSave(wearing, unsaved = false, started = true))
         assertFalse(patchSheetShowsSave(auto, unsaved = false, started = false))
-        // Nor on a legacy patch its "Remove patch" record ended, which has no action either.
-        val byRecord = PatchStatus.RemovedManually(at, legacyRemovalRecordUuid = java.util.UUID.randomUUID())
+        // Nor on a patch a "Remove patch" record ended, which has no action either.
+        val byRecord = PatchStatus.RemovedManually(at, removalRecordUuid = java.util.UUID.randomUUID())
         assertTrue(patchSheetShowsSave(byRecord, unsaved = false, started = true))
         assertEquals(withSave(DELETE), patchSheetRow(byRecord, unsaved = true))
         assertFalse(patchSheetShowsSave(PatchStatus.RemovedManually(at, null), unsaved = false, started = true))
@@ -102,11 +102,11 @@ class PatchSheetRowTest {
     }
 
     @Test
-    fun aLegacyPatchEndedByItsRecordShowsDeleteAlone() {
-        val legacyEnded = PatchStatus.RemovedManually(at, UUID(0, 1))
+    fun aPatchEndedByARemovePatchRecordShowsDeleteAlone() {
+        val endedByRecord = PatchStatus.RemovedManually(at, UUID(0, 1))
         // Tonal, its label, the whole row.
-        assertEquals(listOf(PatchRowSlot(DELETE)), patchSheetRow(legacyEnded, unsaved = false))
-        assertEquals(withSave(DELETE), patchSheetRow(legacyEnded, unsaved = true))
+        assertEquals(listOf(PatchRowSlot(DELETE)), patchSheetRow(endedByRecord, unsaved = false))
+        assertEquals(withSave(DELETE), patchSheetRow(endedByRecord, unsaved = true))
     }
 
     @Test
@@ -124,16 +124,16 @@ class PatchSheetRowTest {
 
     @Test
     fun aDraftOfAnotherKindTurnsTheFilledActionIntoSave() {
-        val legacyWorn = PatchStatus.Wearing(null)
+        val worn = PatchStatus.Wearing(null)
         val endedByRecord = PatchStatus.RemovedManually(later, UUID(0, 1))
-        // A legacy patch's start moved back across a "Remove patch" record: Remove now becomes Save.
-        assertEquals(REMOVE_NOW, patchSaveReplaces(legacyWorn, unsaved = true, draft = endedByRecord))
-        assertEquals(STILL_WEARING, patchSaveReplaces(PatchStatus.RemovedManually(at, null), unsaved = true, draft = legacyWorn))
-        assertEquals(CONFIRM, patchSaveReplaces(PatchStatus.RemovedAutomatically(at), unsaved = true, draft = legacyWorn))
+        // A worn patch's start moved back across a "Remove patch" record: Remove now becomes Save.
+        assertEquals(REMOVE_NOW, patchSaveReplaces(worn, unsaved = true, draft = endedByRecord))
+        assertEquals(STILL_WEARING, patchSaveReplaces(PatchStatus.RemovedManually(at, null), unsaved = true, draft = worn))
+        assertEquals(CONFIRM, patchSaveReplaces(PatchStatus.RemovedAutomatically(at), unsaved = true, draft = worn))
         // The same kind: Save grows in beside the action.
-        assertEquals(null, patchSaveReplaces(legacyWorn, unsaved = true, draft = PatchStatus.Wearing(later)))
+        assertEquals(null, patchSaveReplaces(worn, unsaved = true, draft = PatchStatus.Wearing(later)))
         // Nothing filled at rest: Save already stands beside Delete.
-        assertEquals(null, patchSaveReplaces(endedByRecord, unsaved = true, draft = legacyWorn))
+        assertEquals(null, patchSaveReplaces(endedByRecord, unsaved = true, draft = worn))
         assertEquals(null, patchSaveReplaces(PatchStatus.Wearing(at), unsaved = true, draft = endedByRecord, started = false))
     }
 
@@ -194,24 +194,22 @@ class PatchSheetRowTest {
     fun onlyAWornPatchShowsItsWearTimeRow_aRemovedOneIsLabeledRemoved() {
         val auto = PatchStatus.RemovedAutomatically(at)
         val manual = PatchStatus.RemovedManually(at, null)
-        val legacyEnded = PatchStatus.RemovedManually(at, UUID(0, 1))
+        val endedByRecord = PatchStatus.RemovedManually(at, UUID(0, 1))
         val wearing = PatchStatus.Wearing(null)
         val wearingUntil = PatchStatus.Wearing(at)
 
         // Worn: the Remove automatically row, under Wear time.
-        assertEquals(true, patchShowsWearTime(wearing, legacy = false))
-        assertEquals(true, patchShowsWearTime(wearingUntil, legacy = false))
+        assertEquals(true, patchShowsWearTime(wearing))
+        assertEquals(true, patchShowsWearTime(wearingUntil))
         assertEquals(PatchSectionLabel.WEAR_TIME, patchSectionLabel(wearing))
         assertEquals(PatchSectionLabel.WEAR_TIME, patchSectionLabel(wearingUntil))
-        // A worn legacy patch has no such row, but is not removed.
-        assertEquals(false, patchShowsWearTime(wearing, legacy = true))
         // Came off by its wear time: no row (Still wearing it keeps it on), and Removed.
-        assertEquals(false, patchShowsWearTime(auto, legacy = false))
+        assertEquals(false, patchShowsWearTime(auto))
         assertEquals(PatchSectionLabel.REMOVED, patchSectionLabel(auto))
-        // Taken off by hand, and a legacy patch ended by its record.
-        assertEquals(false, patchShowsWearTime(manual, legacy = false))
+        // Taken off by hand, and one a "Remove patch" record ended.
+        assertEquals(false, patchShowsWearTime(manual))
         assertEquals(PatchSectionLabel.REMOVED, patchSectionLabel(manual))
-        assertEquals(false, patchShowsWearTime(legacyEnded, legacy = true))
-        assertEquals(PatchSectionLabel.REMOVED, patchSectionLabel(legacyEnded))
+        assertEquals(false, patchShowsWearTime(endedByRecord))
+        assertEquals(PatchSectionLabel.REMOVED, patchSectionLabel(endedByRecord))
     }
 }

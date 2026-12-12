@@ -7,8 +7,10 @@ import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
+import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.dayBoundary
 import com.mkx.hrttracker.model.medication.isActive
+import com.mkx.hrttracker.model.medication.patchFacts
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
 import com.mkx.hrttracker.model.settings.SettingsState
@@ -374,6 +376,8 @@ private fun buildHistoryUiState(
         clockNow = clockNow,
         today = today,
         entries = entries,
+        // Ended by every record, a hidden plan's "Remove patch" too.
+        patchesByUuid = patchFacts(allEntries).associateBy { patch -> patch.record.uuid },
         allEntryCount = allEntries.size,
         hiddenArchivedGroupRecordCount = hiddenArchivedGroupRecordCount,
         showArchivedGroupRecords = settingsState.showArchivedGroupRecords,
@@ -414,6 +418,8 @@ data class HistoryUiState(
     val clockNow: Instant = now.atZone(ZoneId.systemDefault()).toInstant(),
     val today: LocalDate = now.toLocalDate(),
     val entries: List<MedicationLogEntry> = emptyList(),
+    /** Each patch record's patch, with the "Remove patch" record that can end it. */
+    val patchesByUuid: Map<UUID, PatchFacts> = emptyMap(),
     val allEntryCount: Int = entries.size,
     val hiddenArchivedGroupRecordCount: Int = 0,
     val showArchivedGroupRecords: Boolean = true,

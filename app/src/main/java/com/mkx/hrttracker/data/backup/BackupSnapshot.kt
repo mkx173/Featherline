@@ -151,9 +151,6 @@ data class BackupMedicationGroupSnapshot(
     // Added in v8: the plan's own day ending (night owl). A backup without it
     // restores the plan at midnight, as it was before the setting existed.
     val dayEndsAtFourAm: Boolean = false,
-    // Added in v8 (patch v2): patches logged from this plan follow the rule from before patch v2.
-    // Null (a backup made before it) means legacy when the plan holds a PATCH_ON or PATCH_OFF item.
-    val patchLegacy: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -222,12 +219,9 @@ data class BackupMedicationLogSnapshot(
     val count: Int,
     val importSourceApp: String? = null,
     val importExternalId: String? = null,
-    // Added in v8 (patch v2), PATCH_ON only: when the patch was taken off by hand, no earlier
-    // than appliedAtEpochMillis.
+    // Added in v8, PATCH_ON only: when the patch was taken off by hand, no earlier than
+    // appliedAtEpochMillis. Absent (a backup made before it) means it has none.
     val patchRemovedAtEpochMillis: Long? = null,
-    // Added in v8 (patch v2), PATCH_ON only: the patch follows the rule from before patch v2
-    // (a PATCH_OFF ends it). Null (a backup made before it) means legacy on a PATCH_ON.
-    val patchLegacy: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -334,10 +328,9 @@ data class BackupNoteSnapshot(
 // carries patchWearHours on plan items and records: a pre-v8 app would drop it and
 // keep timed patches on until a removal.
 //
-// Patch v2 adds patchRemovedAtEpochMillis and patchLegacy to records and patchLegacy to plans
-// within v8, without a bump: v8 was never released (1.4.2 shipped v7), so no app reads v8
-// without them. Absent means legacy (a PATCH_ON record, a plan with a patch step), so a v8
-// file written before them restores as it behaved then.
+// v8 also carries patchRemovedAtEpochMillis on records, without a bump: v8 was never released
+// (1.4.2 shipped v7), so no app reads v8 without it. A backup without it restores patches that
+// end at the next PATCH_OFF record, as they did.
 //
 const val CURRENT_BACKUP_SNAPSHOT_VERSION = 8
 

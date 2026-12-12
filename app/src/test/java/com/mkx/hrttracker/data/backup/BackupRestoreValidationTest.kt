@@ -1239,12 +1239,11 @@ class BackupRestoreValidationTest {
         assertEquals(Math.round(1.8e9 * 3_600_000.0), result.bloodTestPanels.single().collectedAtInstantEpochMillis)
     }
 
-    // Patch v2's fields arrived inside v8: a file without them restores as it behaved then.
+    // A patch's own removal time arrived inside v8: a file without it restores patches that end
+    // at the next "Remove patch" record, as they did.
     @Test
-    fun toValidatedSnapshot_restoresPatchesAndPatchPlansWithoutTheFlagAsLegacy() {
+    fun toValidatedSnapshot_restoresPatchesWithoutARemovalTimeOfTheirOwn() {
         val patchUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a0")
-        val pillUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a1")
-        val pillPlanUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a2")
         val patchOff = patchOffSnapshot(
             groupUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a3"),
             itemUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a4"),
@@ -1252,35 +1251,24 @@ class BackupRestoreValidationTest {
         )
         val json = BackupSnapshotJsonCodec.encode(
             patchOff.copy(
-                medicines = listOf(patchMedicineSnapshot(patchUuid), catalogMedicineSnapshot(pillUuid)),
-                medicationGroups = patchOff.medicationGroups + baselineMedicationGroupSnapshot(
-                    groupUuid = pillPlanUuid,
-                    item = pillWholeUnitGroupItemSnapshot(UUID.fromString("00000000-0000-0000-0000-0000000005a6"), pillUuid),
-                ),
+                medicines = listOf(patchMedicineSnapshot(patchUuid)),
                 medicationLogs = patchOff.medicationLogs + patchOnLogSnapshot(
                     UUID.fromString("00000000-0000-0000-0000-0000000005a7"),
                     patchUuid,
                 ),
             ),
-        ).replace(Regex(",?\"patch(Legacy|RemovedAtEpochMillis)\":null"), "")
-        assertTrue("patchLegacy" !in json && "patchRemovedAtEpochMillis" !in json)
+        ).replace(Regex(",?\"patchRemovedAtEpochMillis\":null"), "")
+        assertTrue("patchRemovedAtEpochMillis" !in json)
 
         val validated = checkNotNull(BackupSnapshotJsonCodec.decode(json))
             .toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
 
-        assertEquals(
-            mapOf("PATCH_OFF" to false, "PATCH_ON" to true),
-            validated.medicationLogs.associate { it.applicationType to it.patchLegacy },
-        )
+        assertEquals(setOf("PATCH_OFF", "PATCH_ON"), validated.medicationLogs.mapTo(mutableSetOf()) { it.applicationType })
         assertTrue(validated.medicationLogs.all { it.patchRemovedAtEpochMillis == null })
-        assertEquals(
-            mapOf("Patch removals" to true, "Group" to false),
-            validated.medicationGroups.associate { it.name to it.patchLegacy },
-        )
     }
 
     @Test
-    fun toValidatedSnapshot_keepsAPatchsOwnRemovalTimeAndFlagThroughJson() {
+    fun toValidatedSnapshot_keepsAPatchsOwnRemovalTimeThroughJson() {
         val patchUuid = UUID.fromString("00000000-0000-0000-0000-0000000005b0")
         val snapshot = validationSnapshot(
             medicines = listOf(patchMedicineSnapshot(patchUuid)),
@@ -1292,11 +1280,11 @@ class BackupRestoreValidationTest {
                         patchUuid,
                         "PATCH_ON",
                     ),
-                ).copy(patchLegacy = false),
+                ),
             ),
             medicationLogs = listOf(
                 patchOnLogSnapshot(UUID.fromString("00000000-0000-0000-0000-0000000005b3"), patchUuid)
-                    .copy(patchRemovedAtEpochMillis = 200L, patchLegacy = false),
+                    .copy(patchRemovedAtEpochMillis = 200L),
             ),
         )
 
@@ -1305,12 +1293,10 @@ class BackupRestoreValidationTest {
 
         val log = validated.medicationLogs.single()
         assertEquals(200L, log.patchRemovedAtEpochMillis)
-        assertEquals(false, log.patchLegacy)
-        assertEquals(false, validated.medicationGroups.single().patchLegacy)
     }
 
     @Test
-    fun toValidatedSnapshot_rejectsARemovalTimeOrLegacyFlagThatIsNotAPatchs() {
+    fun toValidatedSnapshot_rejectsARemovalTimeThatIsNotAPatchs() {
         val patchUuid = UUID.fromString("00000000-0000-0000-0000-0000000005c0")
         val pillUuid = UUID.fromString("00000000-0000-0000-0000-0000000005c1")
         fun snapshot(log: BackupMedicationLogSnapshot) = validationSnapshot(
@@ -1323,7 +1309,6 @@ class BackupRestoreValidationTest {
 
         assertRejects(snapshot(patch.copy(patchRemovedAtEpochMillis = 199L)), "invalid patch removal time")
         assertRejects(snapshot(pill.copy(patchRemovedAtEpochMillis = 300L)), "invalid patch removal time")
-        assertRejects(snapshot(pill.copy(patchLegacy = true)), "legacy patch but not a patch")
     }
 
     private fun patchMedicineSnapshot(uuid: UUID): BackupMedicineSnapshot {

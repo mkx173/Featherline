@@ -73,7 +73,6 @@ internal fun MedicationGroupWithItemsEntity.toMedicationGroupModel(
         includePastScheduledSlots = group.includePastScheduledSlots,
         replacedByGroupUuid = group.replacedByGroupUuid?.let(UUID::fromString),
         recreatedFromGroupUuid = group.recreatedFromGroupUuid?.let(UUID::fromString),
-        patchLegacy = group.patchLegacy,
     )
 }
 
@@ -132,7 +131,6 @@ internal fun MedicationLogEntryEntity.toMedicationLogEntryModel(
         // without it rather than failing every record's load.
         patchRemovedAt = patchRemovedAtEpochMillis?.let(Instant::ofEpochMilli)
             ?.takeIf { removedAt -> isValidPatchRemoval(applicationType, appliedAt, removedAt) },
-        patchLegacy = patchLegacy,
     )
 }
 

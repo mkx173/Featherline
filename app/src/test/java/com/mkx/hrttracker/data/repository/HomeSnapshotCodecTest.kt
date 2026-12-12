@@ -88,7 +88,7 @@ class HomeSnapshotCodecTest {
         )
         val record = minimalRecord().copy(
             patches = listOf(
-                PatchFacts(patch.copy(patchWearHours = 84.0, patchLegacy = true), removal),
+                PatchFacts(patch.copy(patchWearHours = 84.0), removal),
                 PatchFacts(patch.copy(uuid = UUID.randomUUID(), patchRemovedAt = appliedAt.plusSeconds(60))),
             ),
         )

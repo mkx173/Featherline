@@ -139,7 +139,7 @@ pin-on-create support, one-note-per-day note writes, and backup
 read-through methods),
 `MedicationGroupRepository`, `MedicationLogRepository`,
 `MedicineRepository` (find-or-create dedup over `MedicineIdentityKey`,
-plus the global PATCH_OFF singleton, kept for legacy rows but no longer created),
+plus the global PATCH_OFF singleton lifecycle),
 `MedicineStockRepository` (derives the per-medicine
 `MedicineStockProjection` — total units, runway, state — from the stock
 columns plus the active schedule), `PkCalibrationStorageRepository`
@@ -189,8 +189,7 @@ Connect `weightMeasuredAtEpochMillis` column on `user_profile`, and
 on `medication_groups`, `MIGRATION_12_13` added `patchWearHours`, a
 patch's planned wear time, on plan items and records, `MIGRATION_13_14`
 put a named medication's name in its identity key, and `MIGRATION_14_15`
-added a patch's own removal time and the legacy flag, on records and plans
-(patch v2)).
+added a patch's own removal time on records).
 See
 [data-model.md](data-model.md) for the per-entity breakdown.
 
@@ -605,12 +604,12 @@ so a part from before such a reset never matches the new generation 0.
   the latest antiandrogen doses, the profile, the stock-tracked medicines
   and the scheduled doses logged in the stock window, the hero anchor and
   the latest estradiol entry. The codec is at
-  `SNAPSHOT_CODEC_VERSION = 35` and the schema record at
+  `SNAPSHOT_CODEC_VERSION = 36` and the schema record at
   `HOME_SNAPSHOT_SCHEMA_VERSION = 9`. It is valid when the schema is
   current, its epoch and generation are the durable ones, its zone is the
   device's, and today is within ten days of its anchor date.
 - It persists the E2 inputs, `E2InputsRecord`, in `home_e2_inputs.pb`,
-  with its own codec, `E2_INPUTS_CODEC_VERSION = 7`: the logged estradiol
+  with its own codec, `E2_INPUTS_CODEC_VERSION = 8`: the logged estradiol
   doses from 17 + 180 days back, with no upper bound, so one read serves
   every chart option and the calibration page; the active groups with an
   estradiol dose, whose slots after now are Home's planned doses; the

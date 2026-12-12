@@ -306,11 +306,12 @@ had.
 
 ## Patch removal reminders
 
-A new-style patch (patch v2) logged from a plan whose reminders are on,
-archived or not, with a wear time and no removal time of its own, gets
-one alarm at its automatic removal time, the shared end rule's
-(`PatchFacts.endsAt`). Legacy patches keep their plans' "Remove patch"
-steps; manual patches get none. `PatchRemovalReminderPlanner.kt` (pure)
+A patch logged from a plan whose reminders are on, archived or not, with
+a wear time and no removal time of its own, gets one alarm at its
+automatic removal time, the shared end rule's (`PatchFacts.endsAt`),
+unless a "Remove patch" record ends it first
+(`MedicationLogDao.getPlannedPatchesWithWearTime`). A plan's "Remove
+patch" step keeps its own dose reminder; manual patches get none. `PatchRemovalReminderPlanner.kt` (pure)
 plans one alarm per patch record (store key `patch_removal_alarms`);
 every pass but the Home snapshot's re-plans them, and an armed alarm
 that passed undelivered posts within the hour, as a dose alert. A

@@ -15,8 +15,8 @@ import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
 /**
- * Patch v2: every patch record from before is legacy, and so is every plan with a patch step
- * (put on or remove). Nothing else is, and no record has a removal time.
+ * A patch's own removal time: the column is added, and no record from before has one, so each
+ * patch still ends at the next "Remove patch" record.
  */
 @RunWith(AndroidJUnit4::class)
 class Migration14To15Test {
@@ -44,7 +44,7 @@ class Migration14To15Test {
     }
 
     @Test
-    fun migrate14To15_existingPatchesAndPatchPlansAreLegacy() {
+    fun migrate14To15_noExistingRecordHasARemovalTime() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         context.deleteDatabase(testDb)
 
@@ -78,13 +78,10 @@ class Migration14To15Test {
 
     private fun assertMigrated(db: SupportSQLiteDatabase) {
         assertEquals(
-            listOf(listOf(1L, null), listOf(0L, null), listOf(0L, null)),
-            db.rows("SELECT patchLegacy, patchRemovedAtEpochMillis FROM medication_log_entries ORDER BY uuid"),
+            listOf(listOf<Long?>(null), listOf(null), listOf(null)),
+            db.rows("SELECT patchRemovedAtEpochMillis FROM medication_log_entries ORDER BY uuid"),
         )
-        assertEquals(
-            listOf(listOf(1L), listOf(1L), listOf(0L), listOf(0L)),
-            db.rows("SELECT patchLegacy FROM medication_groups ORDER BY uuid"),
-        )
+        assertEquals(listOf(listOf<Long?>(4L)), db.rows("SELECT COUNT(*) FROM medication_groups"))
     }
 
     private fun uuid(suffix: String) = "00000000-0000-0000-0000-00000000001$suffix"
