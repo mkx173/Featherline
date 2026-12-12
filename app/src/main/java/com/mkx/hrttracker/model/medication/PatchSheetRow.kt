@@ -87,6 +87,18 @@ fun patchSheetShowsSave(status: PatchStatus, unsaved: Boolean, started: Boolean)
     unsaved || patchSheetRow(status, unsaved = false, started = started).size == 1
 
 /**
+ * The action that turns into Save where it stands, rather than giving way to Save growing in at the
+ * row's end: the one filled at rest, while the [draft] is another kind than the saved [status], so
+ * the row holds no action beside Save. Null otherwise, and where none is filled at rest.
+ */
+fun patchSaveReplaces(status: PatchStatus, unsaved: Boolean, draft: PatchStatus, started: Boolean = true): PatchSheetButton? =
+    if (!unsaved || draft::class == status::class) {
+        null
+    } else {
+        patchSheetRow(status, unsaved = false, started = started).firstOrNull { it.filled }?.button
+    }
+
+/**
  * A button's width for its [share] of a row [width] wide, [gap] between its buttons: each button
  * and a gap take their share of the row and one gap more, so the shares of a row add up to 1.
  */

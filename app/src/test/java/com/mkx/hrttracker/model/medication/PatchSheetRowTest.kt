@@ -123,6 +123,21 @@ class PatchSheetRowTest {
     }
 
     @Test
+    fun aDraftOfAnotherKindTurnsTheFilledActionIntoSave() {
+        val legacyWorn = PatchStatus.Wearing(null)
+        val endedByRecord = PatchStatus.RemovedManually(later, UUID(0, 1))
+        // A legacy patch's start moved back across a "Remove patch" record: Remove now becomes Save.
+        assertEquals(REMOVE_NOW, patchSaveReplaces(legacyWorn, unsaved = true, draft = endedByRecord))
+        assertEquals(STILL_WEARING, patchSaveReplaces(PatchStatus.RemovedManually(at, null), unsaved = true, draft = legacyWorn))
+        assertEquals(CONFIRM, patchSaveReplaces(PatchStatus.RemovedAutomatically(at), unsaved = true, draft = legacyWorn))
+        // The same kind: Save grows in beside the action.
+        assertEquals(null, patchSaveReplaces(legacyWorn, unsaved = true, draft = PatchStatus.Wearing(later)))
+        // Nothing filled at rest: Save already stands beside Delete.
+        assertEquals(null, patchSaveReplaces(endedByRecord, unsaved = true, draft = legacyWorn))
+        assertEquals(null, patchSaveReplaces(PatchStatus.Wearing(at), unsaved = true, draft = endedByRecord, started = false))
+    }
+
+    @Test
     fun sharesAddUpToTheRow() {
         // 328 wide, gaps of 8: Save half of it, the gap before it split between the halves.
         assertEquals(160f, patchSlotWidth(0.5f, width = 328f, gap = 8f))

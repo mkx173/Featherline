@@ -85,6 +85,7 @@ import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.model.medication.PatchWearDraft
 import com.mkx.hrttracker.model.medication.patchActionSplit
 import com.mkx.hrttracker.model.medication.patchRowFit
+import com.mkx.hrttracker.model.medication.patchSaveReplaces
 import com.mkx.hrttracker.model.medication.patchSectionLabel
 import com.mkx.hrttracker.model.medication.patchSheetRow
 import com.mkx.hrttracker.model.medication.patchSheetShowsSave
@@ -555,8 +556,9 @@ private fun PatchRing(progress: Float, checked: Boolean) {
  * Save grows in at the row's end to half of it, a pill as wide as it has grown, Save whole behind
  * it from its end, fading in as the filled role moves to it from the action. Beside it Delete and
  * the action shrink to a quarter each, their labels giving way to their icons, or the actions fade
- * out as Delete takes their room. Each button's part of the row moves on one spring, so the parts
- * add up to the row all along. A button as its icon alone shows its label in a tooltip on a long
+ * out as Delete takes their room. While the draft is another kind, the action filled at rest
+ * turns into Save where it stands instead, its label crossfading ([patchSaveReplaces]). Each
+ * button's part of the row moves on one spring, so the parts add up to the row all along. A button as its icon alone shows its label in a tooltip on a long
  * press, which takes no click. Every button is as tall as the tallest label needs, so they grow
  * together with the font.
  */
@@ -574,10 +576,18 @@ private fun PatchSheetButtons(
 ) {
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val restRow = patchSheetRow(status, unsaved = false, started = started)
-    val liveRow = patchSheetRow(status, unsaved, draft, started).associateBy { it.button }
+    val replaced = patchSaveReplaces(status, unsaved, draft, started)
+    // Save's slot given to the action that turns into it, if any.
+    val liveRow = patchSheetRow(status, unsaved, draft, started)
+        .map { if (replaced != null && it.button == PatchSheetButton.SAVE) it.copy(button = replaced) else it }
+        .associateBy { it.button }
     // How a leaving action shows as it goes: as it would beside Save in its own kind.
     val sameKindRow = patchSheetRow(status, unsaved, started = started).associateBy { it.button }
-    val saveProgress by animateFloatAsState(targetValue = if (unsaved) 1f else 0f, animationSpec = spec, label = "Save")
+    val saveProgress by animateFloatAsState(
+        targetValue = if (unsaved && replaced == null) 1f else 0f,
+        animationSpec = spec,
+        label = "Save",
+    )
     val shown = saveProgress.coerceIn(0f, 1f)
     // The action filled at rest: the filled role moves from it to Save, as Save grows in. None
     // beside Delete alone, which stays tonal.
@@ -673,6 +683,11 @@ private fun PatchSheetButtons(
             val target = if ((liveRow[button] ?: sameKindRow[button])?.showsIcon() == true) 1f else 0f
             animateFloatAsState(targetValue = target, animationSpec = spec, label = "Icon $button").value.coerceIn(0f, 1f)
         }
+        // How far an action's label has turned into Save's.
+        val saveLabelProgress = PatchSheetButton.entries.associateWith { button ->
+            val target = if (button == replaced) 1f else 0f
+            animateFloatAsState(targetValue = target, animationSpec = spec, label = "As Save $button").value.coerceIn(0f, 1f)
+        }
         val saveWidthPx = patchSlotWidth(0.5f, width, gapPx).roundToInt()
         val buttons = PatchSheetButton.entries.filter { it == PatchSheetButton.DELETE || it in liveRow || parts.getValue(it) > 0f }
         // ponytail: the parts always add up to the row's, so nothing overflows into a menu.
@@ -723,6 +738,7 @@ private fun PatchSheetButtons(
                                 // A leaving action takes no click.
                                 val onClick = when {
                                     button == PatchSheetButton.DELETE -> onDelete
+                                    button == replaced -> onSave
                                     button in liveRow -> { -> onAction(button) }
                                     else -> { -> }
                                 }
@@ -741,30 +757,38 @@ private fun PatchSheetButtons(
                                             .height(rowHeight)
                                             .graphicsLayer { alpha = presence.getValue(button) },
                                     ) {
-                                        // The label, giving way to the icon in its place: only one
-                                        // of them at rest, read out by TalkBack.
+                                        // The label, giving way to the icon or to Save's label in its
+                                        // place: only one of them at rest, read out by TalkBack.
+                                        val asSave = saveLabelProgress.getValue(button)
+                                        val texts = listOf(
+                                            label to (1f - icon) * (1f - asSave),
+                                            labels.getValue(PatchSheetButton.SAVE) to asSave,
+                                        )
                                         Box(contentAlignment = Alignment.Center) {
-                                            if (icon < 1f) {
-                                                Text(
-                                                    text = label,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier
-                                                        .padding(
-                                                            start = labelPadding.calculateStartPadding(layoutDirection),
-                                                            end = labelPadding.calculateEndPadding(layoutDirection),
-                                                        )
-                                                        .graphicsLayer { alpha = 1f - icon },
-                                                )
+                                            for ((text, textAlpha) in texts) {
+                                                if (textAlpha > 0f) {
+                                                    Text(
+                                                        text = text,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier
+                                                            .padding(
+                                                                start = labelPadding.calculateStartPadding(layoutDirection),
+                                                                end = labelPadding.calculateEndPadding(layoutDirection),
+                                                            )
+                                                            .graphicsLayer { alpha = textAlpha },
+                                                    )
+                                                }
                                             }
                                             val iconRes = button.iconRes
-                                            if (icon > 0f && iconRes != null) {
+                                            val iconAlpha = icon * (1f - asSave)
+                                            if (iconAlpha > 0f && iconRes != null) {
                                                 Icon(
                                                     painter = painterResource(iconRes),
                                                     contentDescription = label,
                                                     modifier = Modifier
                                                         .size(ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight))
-                                                        .graphicsLayer { alpha = icon },
+                                                        .graphicsLayer { alpha = iconAlpha },
                                                 )
                                             }
                                         }
