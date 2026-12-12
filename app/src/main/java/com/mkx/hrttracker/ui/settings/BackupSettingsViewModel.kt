@@ -64,6 +64,7 @@ import com.mkx.hrttracker.data.backup.uniqueSecurityKeyName
 import com.mkx.hrttracker.data.importer.ExternalImportCommitResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportService
+import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.data.importer.ImportSource
 import com.mkx.hrttracker.data.importer.WrongImportSourceException
 import com.mkx.hrttracker.data.importer.isFeatherlineSnapshot
@@ -113,6 +114,7 @@ class BackupSettingsViewModel @Inject constructor(
     private val backupExportService: BackupExportService,
     private val backupRestoreService: BackupRestoreService,
     private val externalImportService: ExternalImportService,
+    private val medicationReminderScheduler: MedicationReminderScheduler,
     private val backupKeyStore: BackupKeyStore,
     private val keyringCrypto: KeyringCrypto,
     private val passkeySlots: PasskeySlots,
@@ -2232,6 +2234,8 @@ class BackupSettingsViewModel @Inject constructor(
             try {
                 val result = externalImportService.commit(preview)
                 externalImportEventsInternal.tryEmit(ExternalImportEvent.Success(result))
+                // An imported patch still on gets its removal reminder, as one logged here does.
+                runCatching { medicationReminderScheduler.reschedulePatchRemovals() }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
