@@ -392,6 +392,49 @@ class PatchActionsTest {
     }
 
     @Test
+    fun theReminderRemoveNowLeavesARemovalByHandAsItIs() = runTest {
+        val uuid = logPatch()
+        repository.removePatchNow(uuid, now = h(8))
+        // The reminder's Remove now, tapped later: refused in the write, the earlier removal stays.
+        assertEquals(
+            PatchWriteRefusal.ALREADY_REMOVED,
+            refusal { repository.removePatchNow(uuid, h(14), unlessRemoved = true) },
+        )
+        assertEquals(PatchStatus.RemovedManually(h(8), null), facts(uuid).statusAt(h(15)))
+    }
+
+    @Test
+    fun aBackfillRowOffThePlanKeepsItsPlansPatchRule() = runTest {
+        // Batch Add's rows before a plan's start: off the plan, legacy or with a wear time as it is.
+        repository.saveBackfillEntries(
+            listOf(
+                MedicationLogEntryInput(
+                    medicineUuid = patch.uuid,
+                    applicationType = MedicationApplicationType.PATCH_ON,
+                    doseInstruction = DoseInstruction.WholeUnit,
+                    sourceGroupUuid = null,
+                    appliedAt = h(0),
+                    patchLegacy = true,
+                ),
+                MedicationLogEntryInput(
+                    medicineUuid = patch.uuid,
+                    applicationType = MedicationApplicationType.PATCH_ON,
+                    doseInstruction = DoseInstruction.WholeUnit,
+                    sourceGroupUuid = null,
+                    appliedAt = h(1),
+                    patchWearHours = 24.0,
+                ),
+            ),
+        )
+        val removal = logRemoval(h(10))
+        val (legacy, timed) = repository.getEntries()
+            .filter { it.applicationType == MedicationApplicationType.PATCH_ON }
+            .sortedBy { it.appliedAt }
+        assertEquals(PatchStatus.RemovedManually(h(10), removal), facts(legacy.uuid).statusAt(h(11)))
+        assertEquals(PatchStatus.RemovedAutomatically(h(25)), facts(timed.uuid).statusAt(h(26)))
+    }
+
+    @Test
     fun aDeletedPatchIsRefused() = runTest {
         val uuid = logPatch()
         repository.deleteEntries(listOf(uuid))

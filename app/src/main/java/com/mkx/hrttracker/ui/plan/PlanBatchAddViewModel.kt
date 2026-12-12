@@ -654,6 +654,10 @@ internal fun buildPlanBatchAddEntryPlan(
                 scheduledFor = null,
                 count = medication.count,
                 appliedAtTimeZoneId = zoneId.id,
+                // Off the plan, a patch still comes off by the plan's rule: its wear time, or a
+                // legacy plan's "Remove patch" records.
+                patchWearHours = medication.patchWearHours,
+                patchLegacy = group.patchLegacy && medication.applicationType == MedicationApplicationType.PATCH_ON,
             )
         }
     }

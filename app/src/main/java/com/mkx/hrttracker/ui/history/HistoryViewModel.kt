@@ -18,9 +18,11 @@ import com.mkx.hrttracker.util.systemLocale
 import com.mkx.hrttracker.util.tickWhileSubscribed
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
+import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.NonCancellable
@@ -59,6 +61,7 @@ class HistoryViewModel @Inject constructor(
                 month = YearMonth.from(now),
                 selectedDay = null,
                 now = now,
+                clockNow = appTimeSource.now(),
             )
         }
     )
@@ -127,6 +130,7 @@ class HistoryViewModel @Inject constructor(
                     month = month,
                     selectedDay = selectedDay,
                     now = now,
+                    clockNow = appTimeSource.now(),
                 )
             }.collect { state ->
                 _uiState.value = state
@@ -321,6 +325,7 @@ private fun buildHistoryUiState(
     month: YearMonth,
     selectedDay: LocalDate?,
     now: LocalDateTime,
+    clockNow: Instant = now.atZone(ZoneId.systemDefault()).toInstant(),
 ): HistoryUiState {
     val isLoading = entriesOrNull == null || groupsOrNull == null
     val allGroups = groupsOrNull.orEmpty()
@@ -366,6 +371,7 @@ private fun buildHistoryUiState(
     return HistoryUiState(
         isLoading = isLoading,
         now = now,
+        clockNow = clockNow,
         today = today,
         entries = entries,
         allEntryCount = allEntries.size,
@@ -404,6 +410,8 @@ data class HistoryUiState(
     val isLoading: Boolean = true,
     /** Ticks each minute, so a day turns missed once its dose is past due. */
     val now: LocalDateTime = LocalDateTime.now(),
+    /** The instant [now] was read at, to the second: a repeated hour's [now] names two. */
+    val clockNow: Instant = now.atZone(ZoneId.systemDefault()).toInstant(),
     val today: LocalDate = now.toLocalDate(),
     val entries: List<MedicationLogEntry> = emptyList(),
     val allEntryCount: Int = entries.size,

@@ -485,9 +485,19 @@ class MedicationLogRepository @Inject internal constructor(
      *
      * The removal is stored at the start of its minute, as the screens read the clock (Plan's
      * minute), so the patch is not still on for the rest of that minute; never before it went on.
+     * With [unlessRemoved], a patch already removed by hand is refused as
+     * [PatchWriteRefusal.ALREADY_REMOVED], decided in the write's transaction.
      */
-    suspend fun removePatchNow(recordUuid: UUID, now: Instant, appliedAt: ZonedDateTime? = null) =
+    suspend fun removePatchNow(
+        recordUuid: UUID,
+        now: Instant,
+        appliedAt: ZonedDateTime? = null,
+        unlessRemoved: Boolean = false,
+    ) =
         updatePatch(recordUuid) { patch ->
+            if (unlessRemoved && patch.patchRemovedAtEpochMillis != null) {
+                throw PatchWriteRefusedException(PatchWriteRefusal.ALREADY_REMOVED)
+            }
             val after = patch.withAppliedAt(appliedAt)
             val nowMillis = now.toEpochMilli()
             // A patch put on after now stays refused: its removal stays now, before it.
@@ -654,7 +664,8 @@ class MedicationLogRepository @Inject internal constructor(
                         count = entry.count.coerceAtLeast(1),
                         appliedAtTimeZoneId = entry.appliedAtTimeZoneId,
                         patchWearHours = entry.patchWearHours,
-                        patchLegacy = database.isLegacyPatch(entry.applicationType, entry.sourceGroupUuid),
+                        patchLegacy = entry.patchLegacy ||
+                            database.isLegacyPatch(entry.applicationType, entry.sourceGroupUuid),
                     )
                 }
                 database.medicationLogDao().insertEntries(entities)
@@ -892,10 +903,15 @@ data class MedicationLogEntryInput(
     val appliedAtTimeZoneId: String = ZoneId.systemDefault().id,
     // Null on a plan slot's record takes the plan item's wear time.
     val patchWearHours: Double? = null,
+    // A slot's record takes its plan's; a pre-start backfill row, off the plan, carries it.
+    val patchLegacy: Boolean = false,
 ) {
     init {
         require(medicineUuid != null || applicationType == MedicationApplicationType.PATCH_OFF) {
             "Only a PATCH_OFF log may omit its medicine."
+        }
+        require(!patchLegacy || applicationType == MedicationApplicationType.PATCH_ON) {
+            "Only a PATCH_ON log may be legacy."
         }
         requireValidPatchWearHours(applicationType, patchWearHours)
     }
@@ -911,6 +927,9 @@ enum class PatchWriteRefusal {
 
     /** The patch would be taken off before it went on. */
     REMOVED_BEFORE_APPLIED,
+
+    /** The patch was removed by hand meanwhile. */
+    ALREADY_REMOVED,
 }
 
 class PatchWriteRefusedException(val refusal: PatchWriteRefusal) :

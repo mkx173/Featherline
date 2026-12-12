@@ -444,6 +444,42 @@ class PlanBatchAddViewModelTest {
         assertEquals(LocalDateTime.of(2026, 4, 10, 9, 0), entries[1].scheduledFor)
     }
 
+    // Off the plan, a patch still comes off by its plan's rule: the wear time, or a legacy plan's removals.
+    @Test
+    fun buildPlanBatchAddEntries_beforePlanStart_keepsThePlansPatchRule() {
+        val putOn = testMedicationGroupMedication(
+            medicine = testMedicine(
+                key = MedicationKey.ESTRADIOL_PATCH,
+                preparation = MedicinePreparation.Patch(
+                    MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0),
+                ),
+            ),
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = DoseInstruction.WholeUnit,
+        ).copy(patchWearHours = 24.0)
+        val takeOff = testMedicationGroupMedication(
+            medicine = null,
+            applicationType = MedicationApplicationType.PATCH_OFF,
+            doseInstruction = DoseInstruction.Noop,
+        )
+        fun preStart(group: MedicationGroup) = buildPlanBatchAddEntries(
+            group = group,
+            startDate = LocalDate.of(2026, 4, 8),
+            endDate = LocalDate.of(2026, 4, 8),
+            zoneId = ZoneId.of("UTC"),
+        )
+
+        val timed = preStart(preStartBatchAddGroup(medications = listOf(putOn))).single()
+        assertEquals(24.0, timed.patchWearHours)
+        assertEquals(false, timed.patchLegacy)
+
+        val legacy = preStart(preStartBatchAddGroup(medications = listOf(putOn, takeOff)).copy(patchLegacy = true))
+        assertEquals(
+            listOf(MedicationApplicationType.PATCH_ON to true, MedicationApplicationType.PATCH_OFF to false),
+            legacy.map { it.applicationType to it.patchLegacy },
+        )
+    }
+
     // F9: pre-start occurrences aren't matched against manual rows, so a rerun before the
     // plan's start adds them again: the accepted duplicate.
     @Test

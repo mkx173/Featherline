@@ -986,15 +986,14 @@ class MedicationReminderActionHandlerTest {
     fun removePatchNow_removesThePatch_thenTidiesTheReminderAndTheAlarms() = runTest {
         val record = patchRecord()
         val now = Instant.parse("2026-12-04T20:05:00Z")
-        coEvery { logRepository.getEntry(record.uuid) } returns record
-        coEvery { logRepository.removePatchNow(record.uuid, now) } returns Unit
+        coEvery { logRepository.removePatchNow(record.uuid, now, null, true) } returns Unit
         coEvery { reminderScheduler.reschedulePatchRemovals(any()) } just Runs
 
         actionHandler.removePatchNow(record.uuid, now)
 
         // The write first, outside the lock: it takes the Home mutation gate.
         coVerifyOrder {
-            logRepository.removePatchNow(record.uuid, now)
+            logRepository.removePatchNow(record.uuid, now, null, true)
             notificationManager.cancelPatchRemovalNotification(record.uuid)
             notificationManager.showPatchRemovedToast()
             reminderScheduler.reschedulePatchRemovals(any())
@@ -1005,14 +1004,16 @@ class MedicationReminderActionHandlerTest {
     fun removePatchNow_onAPatchRemovedSinceOrGone_writesNothing_andStillTidies() = runTest {
         val removed = patchRecord(removedAt = Instant.parse("2026-12-04T19:00:00Z"))
         val gone = UUID.randomUUID()
-        coEvery { logRepository.getEntry(removed.uuid) } returns removed
-        coEvery { logRepository.getEntry(gone) } returns null
+        // The repository decides both in its transaction, so a removal by hand just before stays.
+        coEvery { logRepository.removePatchNow(removed.uuid, any(), null, true) } throws
+            PatchWriteRefusedException(PatchWriteRefusal.ALREADY_REMOVED)
+        coEvery { logRepository.removePatchNow(gone, any(), null, true) } throws
+            PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
         coEvery { reminderScheduler.reschedulePatchRemovals(any()) } just Runs
 
         actionHandler.removePatchNow(removed.uuid)
         actionHandler.removePatchNow(gone)
 
-        coVerify(exactly = 0) { logRepository.removePatchNow(any(), any()) }
         verify(exactly = 0) { notificationManager.showPatchRemovedToast() }
         verify { notificationManager.cancelPatchRemovalNotification(removed.uuid) }
         verify { notificationManager.cancelPatchRemovalNotification(gone) }
@@ -1022,9 +1023,8 @@ class MedicationReminderActionHandlerTest {
     @Test
     fun removePatchNow_refused_showsNoToast_andTidies() = runTest {
         val record = patchRecord()
-        coEvery { logRepository.getEntry(record.uuid) } returns record
-        coEvery { logRepository.removePatchNow(record.uuid, any()) } throws
-            PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
+        coEvery { logRepository.removePatchNow(record.uuid, any(), null, true) } throws
+            PatchWriteRefusedException(PatchWriteRefusal.REMOVED_BEFORE_APPLIED)
         coEvery { reminderScheduler.reschedulePatchRemovals(any()) } just Runs
 
         actionHandler.removePatchNow(record.uuid)

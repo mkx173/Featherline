@@ -852,9 +852,10 @@ class MedicationLogEntryViewModel @Inject constructor(
                 performDelete(drainedDelete)
                 return@launch
             }
-            // A wear time changed on the snapshot while Room was read stays, as on the quick-log path.
+            // What was edited on the snapshot while Room was read stays, as on the quick-log path.
             val shownState = _uiState.value
-            _uiState.value = buildEditingUiState(
+            val seededState = editSnapshot?.toEditingUiState()
+            var loadedState = buildEditingUiState(
                 entries = entries,
                 sourceGroup = sourceGroup,
                 sourceGroupName = editSnapshot?.sourceGroupName,
@@ -862,14 +863,26 @@ class MedicationLogEntryViewModel @Inject constructor(
                 sourceGroupIsArchived = editSnapshot?.sourceGroupIsArchived ?: false,
                 sourceGroupPreviousScheduledFor = editSnapshot?.sourceGroupPreviousScheduledFor,
                 sourceGroupNextScheduledFor = editSnapshot?.sourceGroupNextScheduledFor,
-            ) ?: editSnapshot
-                ?.toEditingUiState()
-                ?.copy(isLoading = false)
-                    ?: MedicationLogEntryUiState()
+            ) ?: seededState?.copy(isLoading = false)
+                ?: MedicationLogEntryUiState()
             if (shownState.isPatchWearEdited) {
-                _uiState.update { it.copy(patchWear = shownState.patchWear, isPatchWearEdited = true) }
+                loadedState = loadedState.copy(patchWear = shownState.patchWear, isPatchWearEdited = true)
             }
-            _uiState.value = _uiState.value.withSelectedStockProjection()
+            if (seededState != null) {
+                if (shownState.appliedDate != seededState.appliedDate) {
+                    loadedState = loadedState.copy(appliedDate = shownState.appliedDate)
+                }
+                if (shownState.appliedTime != seededState.appliedTime) {
+                    loadedState = loadedState.copy(appliedTime = shownState.appliedTime)
+                }
+                if (shownState.doseAmountDelta != seededState.doseAmountDelta) {
+                    loadedState = loadedState.copy(doseAmountDelta = shownState.doseAmountDelta)
+                }
+            }
+            shownState.patchRemovedAtDraft?.let { removedAt ->
+                loadedState = loadedState.copy(patchRemovedAtDraft = removedAt)
+            }
+            _uiState.value = loadedState.withSelectedStockProjection()
         }
     }
 

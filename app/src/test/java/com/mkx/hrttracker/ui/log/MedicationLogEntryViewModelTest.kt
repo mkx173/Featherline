@@ -1143,9 +1143,9 @@ class MedicationLogEntryViewModelTest {
         assertEquals(groupId, fallbackState.sourceGroupUuid)
     }
 
-    // Home opens the editor from a snapshot: a wear time changed before Room answers is the one saved.
+    // Home opens the editor from a snapshot: what is changed before Room answers is the one saved.
     @Test
-    fun initialize_keepsAWearTimeChangedBeforeTheRecordLoads() = runTest {
+    fun initialize_keepsEditsMadeBeforeTheRecordLoads() = runTest {
         val entryId = UUID.fromString("0d4f6a43-37c1-4d55-9d8c-53a8b1d3f0e1")
         val patch = testMedicine(
             key = MedicationKey.ESTRADIOL_PATCH,
@@ -1173,11 +1173,18 @@ class MedicationLogEntryViewModelTest {
         )
         assertEquals(84.0, viewModel.uiState.value.patchWear.hours)
         viewModel.setPatchWear(viewModel.uiState.value.patchWear.picked(168.0))
+        viewModel.updateAppliedTime(LocalTime.of(20, 30))
+        val removedAt = testInstant(LocalDateTime.of(2026, 4, 23, 8, 0))
+        viewModel.setPatchRemovedAt(removedAt)
 
         advanceUntilIdle()
 
-        assertFalse(viewModel.uiState.value.isLoading)
-        assertEquals(168.0, viewModel.uiState.value.patchWear.hours)
+        val loaded = viewModel.uiState.value
+        assertFalse(loaded.isLoading)
+        assertEquals(168.0, loaded.patchWear.hours)
+        assertEquals(LocalTime.of(20, 30), loaded.appliedTime)
+        assertEquals(LocalDate.of(2026, 4, 22), loaded.appliedDate)
+        assertEquals(removedAt, loaded.patchRemovedAtDraft)
     }
 
     @Test

@@ -1093,7 +1093,7 @@ private fun HistoryScreenContent(
                                     HistoryEntryCardItem(
                                         entry = entry,
                                         // As the screen's clock ticks: a patch's line follows it.
-                                        now = uiState.now.atZone(ZoneId.systemDefault()).toInstant(),
+                                        now = uiState.clockNow,
                                         dayDate = date,
                                         dayBoundary = entry.dayBoundary(uiState.groupsByUuid),
                                         timeFormatter = timeFormatter,

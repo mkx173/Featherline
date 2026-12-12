@@ -209,13 +209,9 @@ class MedicationReminderActionHandler @Inject constructor(
         // First: the toast reads the app language from it.
         settingsRepository.getCurrentSettings()
         val removed = try {
-            val record = medicationLogRepository.getEntry(recordUuid)
-            if (record != null && record.patchRemovedAt == null) {
-                medicationLogRepository.removePatchNow(recordUuid, now)
-                true
-            } else {
-                false
-            }
+            // Checked in the write's transaction: a removal by hand meanwhile stays.
+            medicationLogRepository.removePatchNow(recordUuid, now, unlessRemoved = true)
+            true
         } catch (error: PatchWriteRefusedException) {
             diagnosticsLogger.info(TAG, "reminder_action_patch_remove_refused recordUuid=$recordUuid refusal=${error.refusal}")
             false
