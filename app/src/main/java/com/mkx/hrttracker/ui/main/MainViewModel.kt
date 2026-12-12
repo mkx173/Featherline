@@ -26,6 +26,7 @@ import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.lowStockSeverityRank
+import com.mkx.hrttracker.model.medication.shownFrom
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkCalibrationRoute
@@ -65,6 +66,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.UUID
 import javax.inject.Inject
 
 @HiltViewModel
@@ -450,6 +452,7 @@ class MainViewModel @Inject constructor(
             hasE2Estimate = trendResult != null,
             homeSource = inputs.source,
             now = now,
+            clockNow = clockNow,
             homeE2DisplayUnit = homeE2DisplayUnit,
             homeE2ChartWindowOption = chartWindowOption,
             // Hero, notes and band come with the curve, from one estimate.
@@ -499,6 +502,11 @@ class MainViewModel @Inject constructor(
                 )
                 cards.takeIf { it.isNotEmpty() }
                     ?.let { MainMedicationCategorySection(category = category, cards = it) }
+            },
+            // Pruned at the build; the card reads the status at the time it shows.
+            patchCardItems = inputs.patches.shownFrom(clockNow) { patch -> patch }.map { patch ->
+                val group = allGroups.firstOrNull { group -> group.uuid == patch.record.sourceGroupUuid }
+                MainPatchCardItem(patch = patch, groupName = group?.name, groupColorKey = group?.colorKey)
             },
             todaySection = doseSections.today,
             lastNightSection = doseSections.lastNight,

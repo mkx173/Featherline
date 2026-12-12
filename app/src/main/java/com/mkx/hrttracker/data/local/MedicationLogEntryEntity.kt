@@ -37,6 +37,7 @@ data class MedicationLogEntryEntity(
     val patchWearHours: Double? = null,
     val importSourceApp: String? = null,
     val importExternalId: String? = null,
+    val patchRemovedAtEpochMillis: Long? = null,
 )
 
 data class ScheduledEntryEntity(

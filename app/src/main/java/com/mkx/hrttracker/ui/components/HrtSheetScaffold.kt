@@ -5,6 +5,7 @@ import androidx.compose.ui.composed
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.focusable
@@ -156,6 +157,9 @@ internal fun HrtSheetScaffold(
     onDestructiveAction: (() -> Unit)? = null,
     disclaimerKinds: List<MedicalDisclaimerKind> = emptyList(),
     onConfirm: () -> Unit = {},
+    // The sheet's own bottom row, in place of the confirm and destructive buttons. [locked]: its
+    // clicks do nothing, as theirs.
+    bottomRow: (@Composable (locked: Boolean) -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // Latest values: Material3 keeps the first onDismissRequest its swipe-to-dismiss was given.
@@ -221,84 +225,96 @@ internal fun HrtSheetScaffold(
                     .focusRequester(dismissFocusAnchor)
                     .focusable(),
             )
+            val horizontalPadding = dimensionResource(R.dimen.padding_large)
+            val bottomPadding = sheetBottomPadding()
             Column(
                 modifier = Modifier
-                    .then(
-                        if (fillAvailableHeight) Modifier.fillMaxSize()
-                        else Modifier,
-                    )
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(
-                        start = dimensionResource(R.dimen.padding_large),
-                        end = dimensionResource(R.dimen.padding_large),
-                        bottom = sheetBottomPadding(),
-                    ),
+                    .then(if (fillAvailableHeight) Modifier.fillMaxSize() else Modifier)
+                    .fillMaxWidth(),
             ) {
-                val columnScope = this
-                if (title != null || onCloseClick != null) {
-                    // As tall as the Cancel button whether or not it is shown, so the
-                    // title sits at the same height in every sheet (HrtSheetHead too).
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = ButtonDefaults.MinHeight),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        title?.let { Text(text = it, style = MaterialTheme.typography.titleLarge) }
-                        if (onCloseClick != null) {
-                            HrtFilledTonalButton(
-                                text = stringResource(R.string.cancel),
-                                onClick = { if (!locked) onCloseClick() },
-                                compact = true
-                            )
+                // The content scrolls above the bottom row, which stays right on the bar: inside the
+                // scroll, a sheet grown to full height (a large font) left it under the gesture handle.
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = fillAvailableHeight)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            start = horizontalPadding,
+                            end = horizontalPadding,
+                            bottom = if (bottomRow != null) 0.dp else bottomPadding,
+                        ),
+                ) {
+                    val columnScope = this
+                    if (title != null || onCloseClick != null) {
+                        // As tall as the Cancel button whether or not it is shown, so the
+                        // title sits at the same height in every sheet (HrtSheetHead too).
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = ButtonDefaults.MinHeight),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            title?.let { Text(text = it, style = MaterialTheme.typography.titleLarge) }
+                            if (onCloseClick != null) {
+                                HrtFilledTonalButton(
+                                    text = stringResource(R.string.cancel),
+                                    onClick = { if (!locked) onCloseClick() },
+                                    compact = true
+                                )
+                            }
                         }
+
+                        Spacer(modifier = Modifier.height(SheetTitleGap))
                     }
 
-                    Spacer(modifier = Modifier.height(SheetTitleGap))
-                }
+                    CompositionLocalProvider(LocalSheetDismissFocusRequester provides dismissFocusAnchor) {
+                        with(columnScope) { content() }
+                    }
 
-                CompositionLocalProvider(LocalSheetDismissFocusRequester provides dismissFocusAnchor) {
-                    with(columnScope) { content() }
-                }
+                    if (disclaimerKinds.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(SheetDisclaimerGap))
+                        MedicalDisclaimerText(kinds = disclaimerKinds)
+                    }
 
-                if (disclaimerKinds.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
-                    MedicalDisclaimerText(kinds = disclaimerKinds)
-                }
+                    if (bottomRow == null && confirmButtonText != null) {
+                        Spacer(modifier = Modifier.height(SheetButtonsGap))
 
-                if (confirmButtonText != null) {
-                    Spacer(modifier = Modifier.height(SheetButtonsGap))
-
-                    // Buttons stay visually enabled while a save is in flight; the
-                    // click handlers no-op so a second tap can't fire a duplicate save
-                    // / delete. The sheet dismissal lock keeps the buttons in view
-                    // until ROOM finishes.
-                    val hasDestructiveAction =
-                        destructiveButtonText != null && onDestructiveAction != null
-                    if (hasDestructiveAction) {
-                        val destructiveAction = checkNotNull(onDestructiveAction)
+                        // Buttons stay visually enabled while a save is in flight; the
+                        // click handlers no-op so a second tap can't fire a duplicate save
+                        // / delete. The sheet dismissal lock keeps the buttons in view
+                        // until ROOM finishes.
+                        // The confirm alone is a group of one, as wide as the row.
                         HrtSheetButtons {
-                            HrtFilledTonalButton(
-                                text = destructiveButtonText,
-                                onClick = { if (!locked) destructiveAction() },
-                                modifier = Modifier.weight(1f),
-                            )
-                            HrtButton(
-                                text = confirmButtonText,
-                                onClick = { if (!locked) onConfirm() },
-                                enabled = confirmEnabled,
-                                modifier = Modifier.weight(1f),
-                            )
+                            if (destructiveButtonText != null && onDestructiveAction != null) {
+                                button { modifier ->
+                                    HrtFilledTonalButton(
+                                        text = destructiveButtonText,
+                                        onClick = { if (!locked) onDestructiveAction() },
+                                        modifier = modifier,
+                                    )
+                                }
+                            }
+                            button { modifier ->
+                                HrtButton(
+                                    text = confirmButtonText,
+                                    onClick = { if (!locked) onConfirm() },
+                                    enabled = confirmEnabled,
+                                    modifier = modifier,
+                                )
+                            }
                         }
-                    } else {
-                        HrtButton(
-                            text = confirmButtonText,
-                            onClick = { if (!locked) onConfirm() },
-                            enabled = confirmEnabled,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    }
+                }
+                if (bottomRow != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = horizontalPadding, end = horizontalPadding, bottom = bottomPadding),
+                    ) {
+                        Spacer(modifier = Modifier.height(SheetButtonsGap))
+                        bottomRow(locked)
                     }
                 }
             }

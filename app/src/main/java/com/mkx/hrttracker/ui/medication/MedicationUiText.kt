@@ -181,7 +181,7 @@ fun medicationEntrySupportingText(
     count: Int,
     extraSupportingText: String? = null,
     doseAmountDelta: Double? = null,
-    // Surfaces for a dose (a record, a plan item) show a patch's wear time; null is "Until removed".
+    // Surfaces for a dose (a record, a plan item) show a timed patch's wear time, nothing for none.
     showsPatchWear: Boolean = false,
     patchWearHours: Double? = null,
 ): String {
@@ -222,10 +222,12 @@ internal fun shouldIncludeApplicationTypeInSupportingText(
     return hasMedicine || applicationType == MedicationApplicationType.PATCH_OFF
 }
 
-/** A patch's wear time for a dose line: "Until removed", "2 days", "3 days 12 hours"; null for other routes. */
+/**
+ * A timed patch's wear time for a dose line: "2 days", "3 days 12 hours"; null for no wear time
+ * and other routes. "Until removed" there read as the patch's state; the status rows say that.
+ */
 @Composable
 fun patchWearText(applicationType: MedicationApplicationType, patchWearHours: Double?): String? {
     if (applicationType != MedicationApplicationType.PATCH_ON) return null
     return patchWearHours?.let { hours -> patchWearDurationText(hours) }
-        ?: stringResource(R.string.patch_wear_until_removed)
 }

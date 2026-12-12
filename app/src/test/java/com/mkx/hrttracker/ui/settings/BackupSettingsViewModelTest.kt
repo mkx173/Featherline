@@ -66,6 +66,7 @@ import com.mkx.hrttracker.data.importer.ExternalImportFatalException
 import com.mkx.hrttracker.data.importer.ExternalImportParseResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportService
+import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.data.importer.ExternalTrackerSourceApp
 import com.mkx.hrttracker.util.AppLockSecurityManager
 import com.mkx.hrttracker.util.FakeAppTimeSource
@@ -126,6 +127,7 @@ class BackupSettingsViewModelTest {
     private val backupExportService: BackupExportService = mockk()
     private val backupRestoreService: BackupRestoreService = mockk()
     private val externalImportService: ExternalImportService = mockk()
+    private val medicationReminderScheduler: MedicationReminderScheduler = mockk(relaxed = true)
     private val backupKeyStore: BackupKeyStore = mockk()
     private val keyringCrypto = KeyringCrypto(BackupCrypto(TestBackupArgon2KeyDeriver()))
     private val passkeySlots: PasskeySlots = mockk()
@@ -782,6 +784,8 @@ class BackupSettingsViewModelTest {
         assertNull(viewModel.uiState.value.pendingExternalImportPreview)
         assertFalse(viewModel.uiState.value.isExternalImportInProgress)
         coVerify(exactly = 1) { externalImportService.commit(preview, any()) }
+        // An imported patch still on is armed its removal reminder.
+        coVerify(exactly = 1) { medicationReminderScheduler.reschedulePatchRemovals(any()) }
     }
 
     @Test
@@ -4530,6 +4534,7 @@ class BackupSettingsViewModelTest {
             backupExportService = backupExportService,
             backupRestoreService = backupRestoreService,
             externalImportService = externalImportService,
+            medicationReminderScheduler = medicationReminderScheduler,
             backupKeyStore = backupKeyStore,
             keyringCrypto = keyringCrypto,
             passkeySlots = passkeySlots,

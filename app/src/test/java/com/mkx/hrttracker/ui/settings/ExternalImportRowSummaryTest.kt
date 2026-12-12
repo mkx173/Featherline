@@ -61,4 +61,32 @@ class ExternalImportRowSummaryTest {
             ),
         )
     }
+
+    @Test
+    fun showsRemovedAfterUpdatedOnlyWhenPositive() {
+        assertEquals(
+            "4 new · 1 updated · 2 removed · 3 existing",
+            externalImportRowSummary(
+                newText = "4 new",
+                updatedText = "1 updated",
+                updatedCount = 1,
+                existingText = "3 existing",
+                existingCount = 3,
+                removedText = "2 removed",
+                removedCount = 2,
+            ),
+        )
+        assertEquals(
+            "4 new · 3 existing",
+            externalImportRowSummary(
+                newText = "4 new",
+                updatedText = "0 updated",
+                updatedCount = 0,
+                existingText = "3 existing",
+                existingCount = 3,
+                removedText = "0 removed",
+                removedCount = 0,
+            ),
+        )
+    }
 }

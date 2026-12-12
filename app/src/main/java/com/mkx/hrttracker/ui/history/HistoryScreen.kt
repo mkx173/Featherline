@@ -121,6 +121,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
+import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.dayBoundary
 import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.ui.components.AppContentContainer
@@ -146,12 +147,15 @@ import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.components.updateSelectionFabScrollState
 import com.mkx.hrttracker.ui.plan.PlanCalendarDayStatus
+import com.mkx.hrttracker.ui.medication.patchHistoryLine
+import com.mkx.hrttracker.ui.medication.patchTimeText
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.calendarMonthTitleFormatter
 import com.mkx.hrttracker.util.dateLabelFormatter
 import com.mkx.hrttracker.util.historyEntryGroupDateFormatter
 import com.mkx.hrttracker.util.historyMonthLabelFormatter
+import com.mkx.hrttracker.util.displayZoneOf
 import com.mkx.hrttracker.util.isCrossZone
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
@@ -249,6 +253,8 @@ private fun HistoryEntryCrossZoneIndicatorIcon(modifier: Modifier = Modifier) {
 fun HistoryScreen(
     modifier: Modifier = Modifier,
     onEntryClick: (Set<UUID>) -> Unit,
+    // A patch record opens the patch sheet.
+    onPatchClick: (UUID) -> Unit,
     onNavigateBack: (() -> Unit)? = null,
     viewModel: HistoryViewModel = hiltViewModel(
         viewModelStoreOwner = LocalActivity.current as ComponentActivity
@@ -277,7 +283,11 @@ fun HistoryScreen(
         uiState = uiState,
         onEntryClick = { entry ->
             when (historyEntryTapAction(uiState.selectedEntryIds)) {
-                HistoryEntryTapAction.OPEN_EDITOR -> onEntryClick(setOf(entry.uuid))
+                HistoryEntryTapAction.OPEN_EDITOR -> if (entry.applicationType == MedicationApplicationType.PATCH_ON) {
+                    onPatchClick(entry.uuid)
+                } else {
+                    onEntryClick(setOf(entry.uuid))
+                }
                 HistoryEntryTapAction.TOGGLE_SELECTION -> {
                     viewModel.toggleEntrySelection(entry.uuid)
                 }
@@ -1083,6 +1093,9 @@ private fun HistoryScreenContent(
                                     )
                                     HistoryEntryCardItem(
                                         entry = entry,
+                                        patch = uiState.patchesByUuid[entry.uuid],
+                                        // As the screen's clock ticks: a patch's line follows it.
+                                        now = uiState.clockNow,
                                         dayDate = date,
                                         dayBoundary = entry.dayBoundary(uiState.groupsByUuid),
                                         timeFormatter = timeFormatter,
@@ -2209,9 +2222,37 @@ private fun historyIndicatorColor(
     }
 }
 
+/** A patch's end for its row ([patchHistoryLine]), its time read beside the row's day; null for any other record. */
+@Composable
+private fun historyPatchText(
+    entry: MedicationLogEntry,
+    patch: PatchFacts?,
+    now: Instant,
+    dayDate: LocalDate,
+    timeFormatter: DateTimeFormatter,
+): String? {
+    val line = patch?.let { patchHistoryLine(it, now) } ?: return null
+    val appLocale = rememberAppLocale()
+    return line.at?.let { at ->
+        stringResource(
+            line.textRes,
+            patchTimeText(
+                LocalDateTime.ofInstant(at, displayZoneOf(entry)),
+                dayDate,
+                timeFormatter,
+                dateLabelFormatter(appLocale, dayDate),
+            ),
+        )
+    } ?: stringResource(line.textRes)
+}
+
 @Composable
 internal fun HistoryEntryCardItem(
     entry: MedicationLogEntry,
+    /** A patch record's patch, with the "Remove patch" record that can end it; null for any other record. */
+    patch: PatchFacts? = null,
+    /** When a patch's status line is read. */
+    now: Instant,
     timeFormatter: DateTimeFormatter,
     dayDate: LocalDate,
     /** The record's own plan's day ending (midnight for one not from a plan): its moon and day label follow it. */
@@ -2229,6 +2270,8 @@ internal fun HistoryEntryCardItem(
     key(entry.uuid) {
         HistoryEntryCard(
             entry = entry,
+            patch = patch,
+            now = now,
             dayDate = dayDate,
             dayBoundary = dayBoundary,
             timeFormatter = timeFormatter,
@@ -2249,6 +2292,10 @@ internal fun HistoryEntryCardItem(
 @Composable
 private fun HistoryEntryCard(
     entry: MedicationLogEntry,
+    /** A patch record's patch, with the "Remove patch" record that can end it; null for any other record. */
+    patch: PatchFacts? = null,
+    /** When a patch's status line is read. */
+    now: Instant,
     timeFormatter: DateTimeFormatter,
     dayDate: LocalDate,
     /** The record's own plan's day ending (midnight for one not from a plan): its moon and day label follow it. */
@@ -2269,6 +2316,8 @@ private fun HistoryEntryCard(
         MaterialTheme.colorScheme.surfaceContainerLow
     }
 
+    val patchText = historyPatchText(entry, patch, now, dayDate, timeFormatter)
+
     MedicationCard(
         medicine = entry.medicine,
         doseInstruction = entry.doseInstruction,
@@ -2276,8 +2325,10 @@ private fun HistoryEntryCard(
         medicationCount = entry.count,
         groupColorKey = groupColorKey,
         doseAmountDelta = entry.doseAmountDelta,
-        showsPatchWear = true,
+        // A patch says how it ends in place of its wear time.
+        showsPatchWear = patchText == null,
         patchWearHours = entry.patchWearHours,
+        extraSupportingText = patchText,
         // Manual entries have no source group; render the leading icon in
         // the neutral group palette to match other manual-log surfaces
         // instead of falling through to secondaryContainer.

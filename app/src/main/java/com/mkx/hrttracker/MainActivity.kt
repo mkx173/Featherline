@@ -50,6 +50,7 @@ import com.mkx.hrttracker.data.repository.JournalRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityReconciler
 import com.mkx.hrttracker.reminder.ReminderCapabilityReconciler
+import com.mkx.hrttracker.reminder.patchRemovalReminderRecordUuid
 import com.mkx.hrttracker.startup.StartupPreloader
 import com.mkx.hrttracker.startup.StartupTiming
 import com.mkx.hrttracker.ui.HrtTrackerApp
@@ -608,6 +609,10 @@ class MainActivity : AppCompatActivity() {
         val keys = parseDoseRowHighlightIntent(intent)
         if (keys.isNotEmpty()) {
             mainViewModel.requestDoseRowHighlight(keys)
+        }
+        // A patch removal reminder's tap: Home, at the patch's row on the Patch card.
+        patchRemovalReminderRecordUuid(intent.dataString)?.let { recordUuid ->
+            mainViewModel.requestDoseRowHighlight(listOf(DoseRowHighlightKey.Patch(recordUuid)))
         }
         if (intent.getBooleanExtra(EXTRA_OPEN_MILESTONES, false)) {
             // Milestones needs Room data to replace its snapshot seed, but the SQLCipher

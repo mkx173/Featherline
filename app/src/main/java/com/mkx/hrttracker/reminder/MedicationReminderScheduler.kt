@@ -178,7 +178,8 @@ class MedicationReminderScheduler private constructor(
                 "reminder_reschedule_all_complete groups=${groups.size} entries=0 plans=0 stored=0"
             )
             reconcileDoseReminderNotifications(remindersEnabled = false)
-            if (settlesReconcile) reminderScheduleStore.setReconcilePending(false)
+            val patchesSettled = patchRemovalsScheduled(now, remindersEnabled = false)
+            if (settlesReconcile && patchesSettled) reminderScheduleStore.setReconcilePending(false)
             return@withReminderScheduleLock
         }
 
@@ -207,7 +208,8 @@ class MedicationReminderScheduler private constructor(
                     "entries=${entries.size} plans=${plans.size} cancel=${uuidsToCancel.size}"
         )
         reconcileDoseReminderNotifications(remindersEnabled = true, repostAll = repostAll)
-        if (settlesReconcile) reminderScheduleStore.setReconcilePending(false)
+        val patchesSettled = patchRemovalsScheduled(now, remindersEnabled = true, repostShown = repostAll)
+        if (settlesReconcile && patchesSettled) reminderScheduleStore.setReconcilePending(false)
     }
 
     /**
@@ -361,9 +363,11 @@ class MedicationReminderScheduler private constructor(
         // Every way out, an archived, deleted or muted plan included, leaves a
         // reminder on screen that may name doses no longer pending.
         scheduleGroupReminder(groupUuid, after)
-        reconcileDoseReminderNotifications(
-            remindersEnabled = settingsRepository.getCurrentSettings().remindersEnabled
-        )
+        val remindersEnabled = settingsRepository.getCurrentSettings().remindersEnabled
+        reconcileDoseReminderNotifications(remindersEnabled = remindersEnabled)
+        // A Log now or a quick-log can log a patch, and a save can turn the plan's reminders
+        // on or off.
+        schedulePatchRemovals(after, remindersEnabled)
     }
 
     private suspend fun scheduleGroupReminder(groupUuid: UUID, after: Instant) {
@@ -515,18 +519,112 @@ class MedicationReminderScheduler private constructor(
      * details, or the app language.
      */
     suspend fun refreshDoseReminderNotifications() = withReminderScheduleLock {
-        reconcileDoseReminderNotifications(
-            remindersEnabled = settingsRepository.getCurrentSettings().remindersEnabled,
-            repostAll = true,
-        )
+        val remindersEnabled = settingsRepository.getCurrentSettings().remindersEnabled
+        reconcileDoseReminderNotifications(remindersEnabled = remindersEnabled, repostAll = true)
+        schedulePatchRemovals(instantNow(), remindersEnabled, repostShown = true)
     }
 
     suspend fun cancelReminder(groupUuid: UUID) = withReminderScheduleLock {
         cancelReminderSchedule(groupUuid)
         // A deleted plan reaches only this, not a reschedule.
-        reconcileDoseReminderNotifications(
-            remindersEnabled = settingsRepository.getCurrentSettings().remindersEnabled
-        )
+        val remindersEnabled = settingsRepository.getCurrentSettings().remindersEnabled
+        reconcileDoseReminderNotifications(remindersEnabled = remindersEnabled)
+        schedulePatchRemovals(instantNow(), remindersEnabled)
+    }
+
+    /**
+     * Arms each patch's removal reminder again and tidies those on screen: after a
+     * removal alarm's delivery, and after its Confirm action.
+     */
+    suspend fun reschedulePatchRemovals(now: Instant? = null) = withReminderScheduleLock {
+        schedulePatchRemovals(now ?: instantNow(), settingsRepository.getCurrentSettings().remindersEnabled)
+    }
+
+    /** Whether [recordUuid]'s removal alarm armed for [alertAt] still stands, as [awaitsReminderDelivery]. */
+    suspend fun awaitsPatchRemovalDelivery(recordUuid: UUID, alertAt: Instant): Boolean =
+        withReminderScheduleLock { reminderScheduleStore.getPatchRemovalAlarms()[recordUuid] == alertAt }
+
+    /** Drops [recordUuid]'s stored removal alarm once delivered, as [markReminderDelivered]. */
+    suspend fun markPatchRemovalDelivered(recordUuid: UUID, alertAt: Instant) = withReminderScheduleLock {
+        if (reminderScheduleStore.getPatchRemovalAlarms()[recordUuid] == alertAt) {
+            reminderScheduleStore.removePatchRemovalAlarm(recordUuid)
+        }
+    }
+
+    /**
+     * The removal reminders, one alarm per patch ([buildPatchRemovalAlarms]), in every pass but
+     * the one from the Home snapshot, which startup's rescheduleAll follows. A failure here is
+     * logged, not thrown, so it costs no dose its alarm; the next pass arms them again.
+     */
+    private suspend fun schedulePatchRemovals(
+        now: Instant,
+        remindersEnabled: Boolean,
+        repostShown: Boolean = false,
+    ) {
+        patchRemovalsScheduled(now, remindersEnabled, repostShown)
+    }
+
+    /**
+     * [schedulePatchRemovals], and whether it went through. When not, a reconcile owed stays
+     * owed, so startup's next pass is a full one, with these.
+     */
+    private suspend fun patchRemovalsScheduled(
+        now: Instant,
+        remindersEnabled: Boolean,
+        repostShown: Boolean = false,
+    ): Boolean {
+        return try {
+            // Every read before the cancel, as in scheduleGroupReminder.
+            val stored = reminderScheduleStore.getPatchRemovalAlarms()
+            val groupsByUuid = if (remindersEnabled) {
+                medicationGroupRepository.getGroups().associateBy { group -> group.uuid }
+            } else {
+                emptyMap()
+            }
+            val records = if (remindersEnabled) medicationLogRepository.getPatchesWithWearTime() else emptyList()
+            val alarms = buildPatchRemovalAlarms(records, groupsByUuid, now, armed = stored)
+            // Stored first, as in rescheduleAll.
+            reminderScheduleStore.replacePatchRemovalAlarms(alarms)
+            stored.keys.forEach(::cancelPatchRemovalAlarm)
+            alarms.forEach { (recordUuid, alertAt) ->
+                diagnosticsLogger.info(TAG, "patch_removal_alarm_schedule recordUuid=$recordUuid alertAt=$alertAt")
+                setAlarm(alertAt, buildPatchRemovalPendingIntent(recordUuid, alertAt))
+            }
+
+            val shown = reminderNotificationManager.activePatchRemovalReminders()
+            val cancelled = patchRemovalRemindersToCancel(shown, records, groupsByUuid, now)
+            cancelled.forEach(reminderNotificationManager::cancelPatchRemovalNotification)
+            // One still due is reposted silently when it no longer reads as it would now (a plan
+            // or medication renamed, the phone's zone changed), as a dose reminder; all, when asked.
+            val stillShown = records.filter { record -> record.uuid in shown && record.uuid !in cancelled }
+            if (stillShown.isNotEmpty()) {
+                val hideMedicationDetails = settingsRepository.getCurrentSettings().hideMedicationDetails
+                stillShown.forEach { record ->
+                    val group = record.sourceGroupUuid?.let(groupsByUuid::get)
+                    if (repostShown ||
+                        !reminderNotificationManager.patchRemovalReminderIsCurrent(record, group, hideMedicationDetails)
+                    ) {
+                        reminderNotificationManager.showPatchRemovalNotification(
+                            record = record,
+                            group = group,
+                            hideMedicationDetails = hideMedicationDetails,
+                            silent = true,
+                        )
+                    }
+                }
+            }
+            diagnosticsLogger.info(
+                TAG,
+                "patch_removal_reschedule_complete patches=${records.size} alarms=${alarms.size} " +
+                        "cancelled=${stored.size} shown=${shown.size} shownCancelled=${cancelled.size}"
+            )
+            true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            diagnosticsLogger.warning(TAG, "patch_removal_reschedule_failed now=$now", error)
+            false
+        }
     }
 
     private suspend fun cancelReminderSchedule(groupUuid: UUID) {
@@ -541,17 +639,19 @@ class MedicationReminderScheduler private constructor(
     }
 
     private fun scheduleReminder(plan: MedicationReminderPlan) {
-        val triggerAtMillis = plan.alertAt.toEpochMilli()
         val pendingIntent = buildReminderPendingIntent(groupUuid = plan.groupUuid, alertAt = plan.alertAt)
 
-        val exactAlarm = canScheduleExactReminders()
         diagnosticsLogger.info(
             TAG,
             "reminder_alarm_schedule groupUuid=${plan.groupUuid} doseAt=${plan.doseAt} " +
-                    "alertAt=${plan.alertAt} exact=$exactAlarm"
+                    "alertAt=${plan.alertAt} exact=${canScheduleExactReminders()}"
         )
+        setAlarm(plan.alertAt, pendingIntent)
+    }
 
-        if (exactAlarm) {
+    private fun setAlarm(alertAt: Instant, pendingIntent: PendingIntent) {
+        val triggerAtMillis = alertAt.toEpochMilli()
+        if (canScheduleExactReminders()) {
             try {
                 alarmManager.setExactAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
@@ -563,12 +663,7 @@ class MedicationReminderScheduler private constructor(
                 // capability check and the setExact call. Fall back to inexact
                 // so the alarm still fires (with reduced precision) instead of
                 // the exception propagating up to BroadcastReceiver crash.
-                diagnosticsLogger.warning(
-                    TAG,
-                    "reminder_alarm_schedule_exact_revoked groupUuid=${plan.groupUuid} " +
-                            "alertAt=${plan.alertAt}",
-                    error,
-                )
+                diagnosticsLogger.warning(TAG, "reminder_alarm_schedule_exact_revoked alertAt=$alertAt", error)
                 alarmManager.setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
                     triggerAtMillis,
@@ -606,6 +701,26 @@ class MedicationReminderScheduler private constructor(
     private fun cancelReminderAlarm(groupUuid: UUID) {
         diagnosticsLogger.info(TAG, "reminder_alarm_cancel groupUuid=$groupUuid")
         alarmManager.cancel(buildReminderPendingIntent(groupUuid))
+    }
+
+    /** One per patch, told apart by its data: the alarm's identity is the record. */
+    private fun buildPatchRemovalPendingIntent(recordUuid: UUID, alertAt: Instant? = null): PendingIntent {
+        val intent = Intent(context, MedicationReminderReceiver::class.java).apply {
+            action = ACTION_PATCH_REMOVAL_REMINDER
+            data = "$PATCH_REMOVAL_INTENT_URI_PREFIX/$recordUuid".toUri()
+            putExtra(EXTRA_PATCH_RECORD_UUID, recordUuid.toString())
+            alertAt?.let { value -> putExtra(EXTRA_ALERT_AT, value.toEpochMilli()) }
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            REMINDER_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun cancelPatchRemovalAlarm(recordUuid: UUID) {
+        alarmManager.cancel(buildPatchRemovalPendingIntent(recordUuid))
     }
 
     private companion object {
@@ -647,6 +762,10 @@ private fun Map<UUID, Instant?>.armedAlerts(): Map<UUID, Instant> {
 
 private const val REMINDER_REQUEST_CODE = 0
 private const val REMINDER_INTENT_URI_PREFIX = "hrttracker://medication-reminder"
+private const val PATCH_REMOVAL_INTENT_URI_PREFIX = "hrttracker://patch-removal-reminder"
+/** A patch's automatic removal time has come. */
+const val ACTION_PATCH_REMOVAL_REMINDER = "com.mkx.hrttracker.action.PATCH_REMOVAL_REMINDER"
+const val EXTRA_PATCH_RECORD_UUID = "patchRecordUuid"
 const val ACTION_MEDICATION_REMINDER = "com.mkx.hrttracker.action.MEDICATION_REMINDER"
 const val EXTRA_GROUP_UUID = "groupUuid"
 /** The alert's instant, in epoch millis: what the delivery is identified by. */

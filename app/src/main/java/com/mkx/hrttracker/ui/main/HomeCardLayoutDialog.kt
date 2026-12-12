@@ -47,6 +47,7 @@ import androidx.core.view.ViewCompat
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.home.HomeCardLayout
 import com.mkx.hrttracker.model.home.HomeCardType
+import com.mkx.hrttracker.model.home.canHide
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import kotlinx.coroutines.delay
 import sh.calvin.reorderable.ReorderableColumn
@@ -137,7 +138,7 @@ fun HomeCardLayoutDialog(
                         hidden = hidden,
                         onToggleHidden = {
                             draftHidden = if (hidden) draftHidden - type else draftHidden + type
-                        },
+                        }.takeIf { type.canHide },
                         gripModifier = Modifier.draggableHandle(
                             interactionSource = gripInteraction,
                             onDragStopped = onDragStopped,
@@ -179,7 +180,8 @@ private fun HomeCardLayoutRow(
     leadingPainter: Painter,
     leadingIconSize: Dp,
     hidden: Boolean,
-    onToggleHidden: () -> Unit,
+    // Null for a card that can't be hidden: no visibility toggle, and a tap does nothing.
+    onToggleHidden: (() -> Unit)?,
     gripModifier: Modifier,
     modifier: Modifier = Modifier,
 ) {
@@ -202,7 +204,8 @@ private fun HomeCardLayoutRow(
         label = "homeCardRowContent",
     )
     Surface(
-        onClick = onToggleHidden,
+        onClick = onToggleHidden ?: { },
+        enabled = onToggleHidden != null,
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
         color = containerColor,
@@ -242,7 +245,7 @@ private fun HomeCardLayoutRow(
             ) {
                 // Visibility toggle first, then drag grip — same cluster order/styling as the
                 // journal pinned tray's unpin -> grip cluster (EditTrailingCluster).
-                IconButton(
+                if (onToggleHidden != null) IconButton(
                     onClick = onToggleHidden,
                     modifier = Modifier.size(36.dp)
                 ) {
@@ -283,6 +286,7 @@ private fun homeCardNameRes(type: HomeCardType): Int = when (type) {
     HomeCardType.LOW_STOCK -> R.string.home_card_name_low_stock
     HomeCardType.E2_HERO -> R.string.home_card_name_e2_hero
     HomeCardType.E2_CHART -> R.string.home_card_name_e2_chart
+    HomeCardType.PATCH -> R.string.patch_title
     HomeCardType.ANTIANDROGEN -> R.string.home_card_name_antiandrogen
     HomeCardType.TIMELINE -> R.string.home_card_name_timeline
 }
@@ -292,6 +296,7 @@ private fun homeCardLeadingPainter(type: HomeCardType): Painter = when (type) {
     HomeCardType.LOW_STOCK -> painterResource(R.drawable.ic_inventory_2)
     HomeCardType.E2_HERO -> rememberVectorPainter(Icons.Rounded.MonitorHeart)
     HomeCardType.E2_CHART -> rememberVectorPainter(Icons.AutoMirrored.Rounded.ShowChart)
+    HomeCardType.PATCH -> painterResource(R.drawable.ic_sticker)
     HomeCardType.ANTIANDROGEN -> painterResource(R.drawable.ic_medication)
     HomeCardType.TIMELINE -> painterResource(R.drawable.ic_event)
 }

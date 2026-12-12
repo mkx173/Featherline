@@ -52,6 +52,7 @@ import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.MedicineStock
+import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.personalization.WeightUnit
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
@@ -222,6 +223,8 @@ data class HomeSnapshotRecord(
     val homeAnchor: TrackedDate? = null,
     /** The latest estradiol dose at build time, for Home's hero; null when none is logged. */
     val latestEstradiolEntry: MedicationLogEntry? = null,
+    /** The patches that may be on the Patch card from build time on; their status is read at the time shown. */
+    val patches: List<PatchFacts> = emptyList(),
 )
 
 /**
@@ -356,6 +359,10 @@ internal object HomeSnapshotCodec {
             }
             stream.writeTrackedDate(record.homeAnchor)
             stream.writeMedicationLogEntry(record.latestEstradiolEntry)
+            stream.writeList(record.patches) { patch ->
+                writeMedicationLogEntry(patch.record)
+                writeMedicationLogEntry(patch.laterRemoval)
+            }
         }
         return output.toByteArray()
     }
@@ -382,6 +389,9 @@ internal object HomeSnapshotCodec {
                 stockFulfillmentEntries = stream.readList { checkNotNull(readMedicationLogEntry()) },
                 homeAnchor = stream.readTrackedDate(),
                 latestEstradiolEntry = stream.readMedicationLogEntry(),
+                patches = stream.readList {
+                    PatchFacts(record = checkNotNull(readMedicationLogEntry()), laterRemoval = readMedicationLogEntry())
+                },
             )
         }
     }
@@ -713,6 +723,7 @@ internal object HomeSnapshotCodec {
             writeNullableDouble(event.areaCm2)
             writeNullableDouble(event.sublingualTheta)
             writeNullableDouble(event.plannedWearH)
+            writeNullableLong(event.patchRemovedAtH?.let { hours -> anchorEpochMillis + (hours * 3_600_000.0).roundToLong() })
             writeBoolean(event.isPlanned)
         }
     }
@@ -895,6 +906,7 @@ internal object HomeSnapshotCodec {
         writeNullableDouble(entry.patchWearHours)
         writeNullableString(entry.importSourceApp)
         writeNullableString(entry.importExternalId)
+        writeNullableLong(entry.patchRemovedAt?.toEpochMilli())
     }
 
     private fun DataInputStream.readMedicationLogEntryBody(
@@ -918,6 +930,7 @@ internal object HomeSnapshotCodec {
             patchWearHours = readNullableDouble(),
             importSourceApp = readNullableString(),
             importExternalId = readNullableString(),
+            patchRemovedAt = readNullableLong()?.let(Instant::ofEpochMilli),
         )
     }
 
@@ -1400,12 +1413,17 @@ private const val TAG = "HomeSnapshotStore"
 // v31 appends each plan's own day ending (night owl) to its schedule.
 // v32 adds the metadata epoch after the generation.
 // v33 appends a patch's wear time to each record and plan item.
-private const val SNAPSHOT_CODEC_VERSION = 33
+// v34 appends a patch's removal time to each record.
+// v35 appends the Patch card's patches, each with the "Remove patch" record that can end it.
+// v36: v34 and v35 as above; development builds wrote them with a flag that is gone.
+private const val SNAPSHOT_CODEC_VERSION = 36
 // The E2 inputs record's own version, separate from the snapshot's. A bump
 // drops the inputs part, fit included, so the next run re-solves.
 // v5 adds the metadata epoch after the generation.
 // v6 appends a patch's wear time to each record.
-private const val E2_INPUTS_CODEC_VERSION = 6
+// v7 appends a patch's removal time to each record.
+// v8: v7 as above; development builds wrote it with a flag that is gone.
+private const val E2_INPUTS_CODEC_VERSION = 8
 // The Home E2 estimate record's own version, separate from the snapshot's.
 private const val HOME_E2_ESTIMATE_CODEC_VERSION = 1
 private const val FIT_OUTCOME_SOLVED = 0

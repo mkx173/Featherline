@@ -5,6 +5,8 @@ import com.mkx.hrttracker.model.journal.TrackedDate
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
+import com.mkx.hrttracker.model.medication.PatchFacts
+import com.mkx.hrttracker.model.medication.patchFacts
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
@@ -107,6 +109,7 @@ class HomeRepository @Inject constructor(
                 latestEstradiolEntry = homeData.latestEstradiolEntry,
                 stockWarnings = stockWarnings,
                 homeAnchor = homeData.homeAnchor,
+                patches = homeData.patches,
                 source = HomeInputSource.SNAPSHOT,
                 now = now,
             )
@@ -177,6 +180,7 @@ class HomeRepository @Inject constructor(
                     latestEstradiolEntry = inputs.latestEstradiolEntry,
                     stockWarnings = stockWarnings,
                     homeAnchor = stockAndAnchorInputs.homeAnchor,
+                    patches = inputs.patches,
                     source = HomeInputSource.ROOM,
                     now = now,
                 )
@@ -328,8 +332,15 @@ class HomeRepository @Inject constructor(
                             )
                         }
                     }.filterNotNull(),
-                ) { basics, latestEstradiolEntry ->
-                    basics.copy(latestEstradiolEntry = latestEstradiolEntry.entry)
+                    // Every patch, whatever the time: Home reads which are on at its own.
+                    combine(homeDao.observePatchEntries(), medicineChangeVersion) { entries, _ ->
+                        suppressInconsistentHomeEmission("patch_entries") {
+                            val medicinesByUuid = database.resolveMedicinesForEntries(entries)
+                            patchFacts(entries.map { it.toMedicationLogEntryModel(medicinesByUuid) })
+                        }
+                    }.filterNotNull(),
+                ) { basics, latestEstradiolEntry, patches ->
+                    basics.copy(latestEstradiolEntry = latestEstradiolEntry.entry, patches = patches)
                 }
             )
         }
@@ -414,6 +425,7 @@ data class HomeStartupInputs(
     val antiandrogenHistoryEntries: List<MedicationLogEntry>,
     val settings: SettingsState,
     val latestEstradiolEntry: MedicationLogEntry?,
+    val patches: List<PatchFacts> = emptyList(),
 )
 
 /** Home's data apart from the E2 estimate, which E2EstimateRepository derives. */
@@ -427,6 +439,8 @@ data class HomeInputs(
     val latestEstradiolEntry: MedicationLogEntry?,
     val stockWarnings: List<MedicineStockProjection> = emptyList(),
     val homeAnchor: TrackedDate? = null,
+    /** The patch records the Patch card reads its patches from, at the time it shows. */
+    val patches: List<PatchFacts> = emptyList(),
     val source: HomeInputSource,
     val now: LocalDateTime,
 )

@@ -135,6 +135,7 @@ fun PlanScreen(
     onArchivedGroupsClick: () -> Unit,
     onMedicinesClick: () -> Unit,
     scrollToTopSignal: Int = 0,
+    onPatchClick: (MedicationLogEntry, MedicationGroup?) -> Unit = { _, _ -> },
     viewModel: PlanViewModel = hiltViewModel(
         viewModelStoreOwner = LocalActivity.current as ComponentActivity
     )
@@ -151,6 +152,7 @@ fun PlanScreen(
         onBatchAddClick = onBatchAddClick,
         onArchivedGroupsClick = onArchivedGroupsClick,
         onMedicinesClick = onMedicinesClick,
+        onPatchClick = onPatchClick,
         onDateSelected = viewModel::toggleSelectedDate,
         onDateSelectionReset = viewModel::clearSelectedDate,
         scrollToTopSignal = scrollToTopSignal,
@@ -171,6 +173,7 @@ private fun PlanScreenContent(
     onBatchAddClick: () -> Unit,
     onArchivedGroupsClick: () -> Unit,
     onMedicinesClick: () -> Unit,
+    onPatchClick: (MedicationLogEntry, MedicationGroup?) -> Unit,
     onDateSelected: (LocalDate) -> Unit,
     onDateSelectionReset: () -> Unit,
     scrollToTopSignal: Int = 0,
@@ -258,6 +261,15 @@ private fun PlanScreenContent(
     }
     val displayedDate = daySchedule.date
     val selectedDayRowModels = rememberSelectedDayRows(daySchedule, uiState.groupsByUuid)
+    // A patch's put-on record opens the patch sheet; any other, the record sheet.
+    val openEntries: (Set<UUID>) -> Unit = { ids ->
+        val patch = ids.singleOrNull()?.let { id -> uiState.patches.firstOrNull { it.record.uuid == id } }
+        if (patch != null) {
+            onPatchClick(patch.record, patch.record.sourceGroupUuid?.let(uiState.groupsByUuid::get))
+        } else {
+            onEntryClick(ids)
+        }
+    }
 
     LaunchedEffect(
         visibleWeekStartDate,
@@ -441,7 +453,7 @@ private fun PlanScreenContent(
                             editingEntryIds.isNotEmpty() &&
                             (scheduled.isFulfilled || scheduled.hasOutsideScheduleWindowEntry)
                         ) {
-                            onEntryClick(editingEntryIds)
+                            openEntries(editingEntryIds)
                         } else {
                             onQuickLogClick(
                                 scheduled.groupUuid,
@@ -456,8 +468,11 @@ private fun PlanScreenContent(
                         }
                     },
                     onUnplannedClick = { entry ->
-                        onEntryClick(unplannedEntryEditorIds(entry))
-                    }
+                        openEntries(unplannedEntryEditorIds(entry))
+                    },
+                    patches = uiState.patches,
+                    now = uiState.now,
+                    clockNow = uiState.clockNow,
                 )
 
                 regimenSectionItems(
@@ -1187,6 +1202,7 @@ private fun PlanScreenPreview() {
             onBatchAddClick = { },
             onArchivedGroupsClick = { },
             onMedicinesClick = { },
+            onPatchClick = { _, _ -> },
             onDateSelected = { },
             onDateSelectionReset = { }
         )

@@ -172,6 +172,7 @@ class HomeWidgetSnapshotModelReplayTest {
             coEvery { getScheduleEntries(any(), any(), any(), any()) } returns emptyList()
             coEvery { getLatestAntiandrogenEntriesOnOrBefore(any()) } returns emptyList()
             coEvery { getLatestEstradiolEntryOnOrBefore(any()) } returns null
+            coEvery { getPatchEntries() } returns emptyList()
             coEvery { getEstradiolPkEntries(any(), any()) } returns emptyList()
         }
         every { database.homeDao() } returns homeDao

@@ -9,7 +9,8 @@ import com.mkx.hrttracker.util.medicationRouteLabel
 
 fun medicationDetailLine(
     context: Context,
-    groupName: String,
+    // Null for a record logged with no plan.
+    groupName: String?,
     medication: MedicationGroupMedication,
 ): String {
     // A PATCH_OFF slot has no medicine; medicine == null suppresses the dose line.

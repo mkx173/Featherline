@@ -69,6 +69,7 @@ class HistoryEntryCardIdentityTest {
 
                 HistoryEntryCardItem(
                     entry = visibleEntry,
+                    now = Instant.now(),
                     timeFormatter = DateTimeFormatter.ofPattern("HH:mm"),
                     dayDate = appliedAtAsLocalDateTime(visibleEntry).toLocalDate(),
                     dayBoundary = MedicationDayBoundary.Midnight,

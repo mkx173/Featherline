@@ -4,6 +4,8 @@ import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicationLogEntryInput
 import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.MedicineStockRepository
+import com.mkx.hrttracker.data.repository.PatchWriteRefusal
+import com.mkx.hrttracker.data.repository.PatchWriteRefusedException
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -14,6 +16,7 @@ import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.RunwayProjection
@@ -966,6 +969,56 @@ class MedicationReminderActionHandlerTest {
             scheduledFor = scheduledFor,
             count = count,
         )
+    }
+
+    private fun patchRecord(removedAt: Instant? = null): MedicationLogEntry = testMedicationLogEntry(
+        medicine = testMedicine(
+            key = MedicationKey.ESTRADIOL_PATCH,
+            preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0)),
+        ),
+        applicationType = MedicationApplicationType.PATCH_ON,
+        doseInstruction = DoseInstruction.WholeUnit,
+        sourceGroupUuid = UUID.randomUUID(),
+        appliedAt = Instant.parse("2026-12-01T08:00:00Z"),
+    ).copy(patchWearHours = 84.0, patchRemovedAt = removedAt)
+
+    @Test
+    fun confirmPatchRemoval_recordsTheRemoval_thenTidiesTheReminderAndTheAlarms() = runTest {
+        val record = patchRecord()
+        val removedAt = Instant.parse("2026-12-04T20:00:00Z")
+        coEvery { logRepository.confirmPatchRemoval(record.uuid, removedAt, null, true) } returns Unit
+        coEvery { reminderScheduler.reschedulePatchRemovals(any()) } just Runs
+
+        actionHandler.confirmPatchRemoval(record.uuid, removedAt)
+
+        // The write first, outside the lock: it takes the Home mutation gate.
+        coVerifyOrder {
+            logRepository.confirmPatchRemoval(record.uuid, removedAt, null, true)
+            notificationManager.cancelPatchRemovalNotification(record.uuid)
+            notificationManager.showPatchRemovalConfirmedToast()
+            reminderScheduler.reschedulePatchRemovals(any())
+        }
+    }
+
+    @Test
+    fun confirmPatchRemoval_onAPatchChangedSinceGoneOrRefused_showsNoToast_andStillTidies() = runTest {
+        val removedAt = Instant.parse("2026-12-04T20:00:00Z")
+        // The repository decides each in its transaction, so a removal by hand just before stays.
+        val refused = listOf(
+            PatchWriteRefusal.CHANGED_SINCE,
+            PatchWriteRefusal.RECORD_DELETED,
+            PatchWriteRefusal.REMOVED_BEFORE_APPLIED,
+        ).associateBy { UUID.randomUUID() }
+        refused.forEach { (uuid, refusal) ->
+            coEvery { logRepository.confirmPatchRemoval(uuid, any(), null, true) } throws PatchWriteRefusedException(refusal)
+        }
+        coEvery { reminderScheduler.reschedulePatchRemovals(any()) } just Runs
+
+        refused.keys.forEach { uuid -> actionHandler.confirmPatchRemoval(uuid, removedAt) }
+
+        verify(exactly = 0) { notificationManager.showPatchRemovalConfirmedToast() }
+        refused.keys.forEach { uuid -> verify { notificationManager.cancelPatchRemovalNotification(uuid) } }
+        coVerify(exactly = 3) { reminderScheduler.reschedulePatchRemovals(any()) }
     }
 
     private fun stockProjection(

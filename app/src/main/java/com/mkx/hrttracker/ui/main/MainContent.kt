@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.home.HomeCardLayout
 import com.mkx.hrttracker.model.home.HomeCardType
+import com.mkx.hrttracker.model.medication.PatchStatus
+import com.mkx.hrttracker.model.medication.onCardAt
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerKind
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerSets
@@ -52,7 +54,9 @@ import com.mkx.hrttracker.util.medicationGroupScheduleDateFormatter
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
 import com.mkx.hrttracker.util.zoneDisplayName
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
@@ -67,9 +71,20 @@ fun homeCardHasData(uiState: MainUiState, type: HomeCardType): Boolean = when (t
     HomeCardType.LOW_STOCK -> uiState.stockWarnings.isNotEmpty()
     HomeCardType.E2_HERO -> true
     HomeCardType.E2_CHART -> true
+    HomeCardType.PATCH -> uiState.patchCardItemsNow().isNotEmpty()
     HomeCardType.ANTIANDROGEN -> uiState.antiandrogenGroupSections.isNotEmpty()
     HomeCardType.TIMELINE -> uiState.homeAnchor != null
 }
+
+/**
+ * The Patch card's rows when the state was built, each with its status then: at its instant, not
+ * its minute, so a patch put on in this minute is on, and an hour that repeats is the right one.
+ */
+internal fun MainUiState.patchCardItemsNow(): List<Pair<MainPatchCardItem, PatchStatus>> =
+    patchCardItems.onCardAt(clockInstant()) { item -> item.patch }
+
+/** The instant the state was built at, else its minute's. */
+internal fun MainUiState.clockInstant(): Instant = clockNow ?: now.atZone(ZoneId.systemDefault()).toInstant()
 
 /** Configured order, minus hidden cards, minus cards with no data to show. */
 fun visibleHomeCards(layout: HomeCardLayout, uiState: MainUiState): List<HomeCardType> =
@@ -91,6 +106,7 @@ fun MainContent(
     onE2ChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit = { },
     onLowStockSectionExpandedChange: (Boolean) -> Unit = { },
     onOpenTimeline: () -> Unit = { },
+    onPatchClick: (MainPatchCardItem) -> Unit = { },
     onCalibrationClick: () -> Unit = { },
     claimE2ChartIntroAnimation: () -> Boolean = { false },
     contentPadding: PaddingValues? = null,
@@ -174,7 +190,11 @@ fun MainContent(
                     onE2ChartWindowOptionSelected = onE2ChartWindowOptionSelected,
                     claimE2ChartIntroAnimation = claimE2ChartIntroAnimation,
                     onOpenTimeline = onOpenTimeline,
+                    onPatchClick = onPatchClick,
                     onCalibrationClick = onCalibrationClick,
+                    highlightRequest = highlightRequest.takeIf { highlightEffectsEnabled },
+                    highlightFlashReady = highlightFlashReady,
+                    highlightScrollTargetKey = highlightScrollTargetKey,
                 )
             }
 
@@ -259,7 +279,12 @@ private fun RenderHomeCard(
     onE2ChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit,
     claimE2ChartIntroAnimation: () -> Boolean,
     onOpenTimeline: () -> Unit,
+    onPatchClick: (MainPatchCardItem) -> Unit,
     onCalibrationClick: () -> Unit,
+    // A removal reminder's tap, for the Patch card's rows.
+    highlightRequest: DoseRowHighlightRequest?,
+    highlightFlashReady: Boolean,
+    highlightScrollTargetKey: String?,
 ) {
     when (type) {
         HomeCardType.LOW_STOCK -> MainLowStockSection(
@@ -292,6 +317,18 @@ private fun RenderHomeCard(
             hideReferenceRanges = uiState.hideReferenceRanges,
             onChartWindowOptionSelected = onE2ChartWindowOptionSelected,
             claimIntroAnimation = claimE2ChartIntroAnimation,
+        )
+
+        HomeCardType.PATCH -> MainPatchCard(
+            items = uiState.patchCardItemsNow(),
+            now = uiState.now,
+            clockNow = uiState.clockInstant(),
+            dateFormatter = dateFormatter,
+            timeFormatter = timeFormatter,
+            onPatchClick = onPatchClick,
+            highlightRequest = highlightRequest,
+            highlightFlashReady = highlightFlashReady,
+            highlightScrollTargetKey = highlightScrollTargetKey,
         )
 
         HomeCardType.ANTIANDROGEN -> Column(

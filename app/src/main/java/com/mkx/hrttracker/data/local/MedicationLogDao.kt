@@ -114,6 +114,29 @@ interface MedicationLogDao {
     )
     suspend fun getScheduledGroupEntriesSince(sinceIso: String): List<MedicationLogEntryEntity>
 
+    /**
+     * The patches that come off by their wear time, from a plan or not: those a removal reminder
+     * can be for. Not one taken off by hand, nor one a "Remove patch" record ends first (before
+     * its wear time's end, as patchEnd has it). ponytail: one that came off automatically
+     * stays here for good, a few a week and an import's; bound it by its end if that grows.
+     */
+    @Query(
+        """
+        SELECT * FROM medication_log_entries AS patch
+        WHERE applicationType = 'PATCH_ON'
+          AND patchRemovedAtEpochMillis IS NULL
+          AND patchWearHours IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM medication_log_entries AS removal
+              WHERE removal.applicationType = 'PATCH_OFF'
+                AND removal.appliedAtEpochMillis > patch.appliedAtEpochMillis
+                AND removal.appliedAtEpochMillis <
+                    patch.appliedAtEpochMillis + CAST(ROUND(patch.patchWearHours * 3600000.0) AS INTEGER)
+          )
+        """
+    )
+    suspend fun getPatchesWithWearTime(): List<MedicationLogEntryEntity>
+
     @Query(
         """
         SELECT COUNT(*) FROM medication_log_entries
@@ -216,15 +239,17 @@ interface MedicationLogDao {
             scheduledForIso = :scheduledForIso,
             patchWearHours = :patchWearHours
         WHERE uuid = :uuid
+          AND (patchRemovedAtEpochMillis IS NULL OR patchRemovedAtEpochMillis >= :appliedAtEpochMillis)
         """
     )
+    /** 0 when the record is gone, or its removal time would come before it went on. */
     suspend fun updateEditableLogFields(
         uuid: String,
         appliedAtEpochMillis: Long,
         appliedAtTimeZoneId: String,
         scheduledForIso: String?,
         patchWearHours: Double?,
-    )
+    ): Int
 
     @Query(
         """
@@ -233,14 +258,41 @@ interface MedicationLogDao {
             appliedAtTimeZoneId = :appliedAtTimeZoneId,
             scheduledForIso = :scheduledForIso
         WHERE uuid IN (:uuids)
+          AND (patchRemovedAtEpochMillis IS NULL OR patchRemovedAtEpochMillis >= :appliedAtEpochMillis)
         """
     )
+    /** How many it changed: not one whose removal time would come before it went on. */
     suspend fun updateEditableLogFieldsForUuids(
         uuids: List<String>,
         appliedAtEpochMillis: Long,
         appliedAtTimeZoneId: String,
         scheduledForIso: String?,
+    ): Int
+
+    /**
+     * A patch's application time, wear time and removal time, all at once, so no order of them is
+     * refused on the way.
+     * 0 when it is gone, or the removal would come before it went on.
+     */
+    @Query(
+        """
+        UPDATE medication_log_entries
+        SET appliedAtEpochMillis = :appliedAtEpochMillis,
+            appliedAtTimeZoneId = :appliedAtTimeZoneId,
+            patchWearHours = :patchWearHours,
+            patchRemovedAtEpochMillis = :patchRemovedAtEpochMillis
+        WHERE uuid = :uuid
+          AND applicationType = 'PATCH_ON'
+          AND (:patchRemovedAtEpochMillis IS NULL OR :patchRemovedAtEpochMillis >= :appliedAtEpochMillis)
+        """
     )
+    suspend fun updatePatch(
+        uuid: String,
+        appliedAtEpochMillis: Long,
+        appliedAtTimeZoneId: String,
+        patchWearHours: Double?,
+        patchRemovedAtEpochMillis: Long?,
+    ): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEntry(entry: MedicationLogEntryEntity)

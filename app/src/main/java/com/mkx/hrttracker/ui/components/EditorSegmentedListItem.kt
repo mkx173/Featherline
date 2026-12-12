@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material3.ColorScheme
@@ -68,6 +70,9 @@ fun EditorSegmentedListItem(
     // corners (via segmentedListItemShape's per-corner springs) between grouped
     // and detached -- e.g. an editable list that separates its rows in edit mode.
     fullyRounded: Boolean = false,
+    // For a static row (null onClick) whose content takes its own tap: that tap's source, so a
+    // press rounds the card's corners as a clickable row's press does.
+    pressInteractions: InteractionSource? = null,
     leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     supportingContent: (@Composable () -> Unit)? = null,
@@ -80,12 +85,13 @@ fun EditorSegmentedListItem(
 ) {
     val position = currentSegmentPosition(explicitSegmentPosition(index, count))
     val shapes = segmentedListItemShapes(pressedShape)
+    val pressed = pressInteractions?.collectIsPressedAsState()?.value == true
     // Clipped from outside, so the item's own shapes stay put while these corners animate.
     val segmentShape = segmentedListItemShape(
         index = position.index,
         count = position.count,
         cornerShape = cornerShape,
-        fullyRounded = fullyRounded,
+        fullyRounded = fullyRounded || pressed,
     )
     val taggedModifier = modifier.segmentPositionSemantics(position).clip(segmentShape)
 
@@ -109,7 +115,8 @@ fun EditorSegmentedListItem(
             disabledLeadingContentColor = MaterialTheme.colorScheme.onSurface,
             disabledTrailingContentColor = MaterialTheme.colorScheme.onSurface,
             disabledOverlineContentColor = MaterialTheme.colorScheme.onSurface,
-            disabledSupportingContentColor = MaterialTheme.colorScheme.onSurface,
+            // As a clickable row's supporting line: onSurfaceVariant.
+            disabledSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     // A field in the row goes one step above the row.

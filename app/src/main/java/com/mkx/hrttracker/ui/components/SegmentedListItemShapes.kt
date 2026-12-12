@@ -43,32 +43,69 @@ private fun animatedSegmentedCornerShape(
     middleShape: CornerBasedShape,
     fullyRounded: Boolean = false,
 ): Shape {
+    val isTop = fullyRounded || count <= 1 || index == 0
+    val isBottom = fullyRounded || count <= 1 || index == count - 1
+    val topCorners = if (isTop) cornerShape else middleShape
+    val bottomCorners = if (isBottom) cornerShape else middleShape
+    return animatedCornerShape(
+        topStart = topCorners.topStart,
+        topEnd = topCorners.topEnd,
+        bottomEnd = bottomCorners.bottomEnd,
+        bottomStart = bottomCorners.bottomStart,
+    )
+}
+
+/** Four corners, each on Material's `fastSpatial` spring, so a change morphs instead of snapping. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun animatedCornerShape(
+    topStart: CornerSize,
+    topEnd: CornerSize,
+    bottomEnd: CornerSize,
+    bottomStart: CornerSize,
+): Shape {
     val density = LocalDensity.current
 
     // List-item corners are dp-based (shapes.large = 16.dp, the middle shape = 4.dp),
     // so corner px is size-independent and Size.Zero resolves them correctly.
     fun px(corner: CornerSize) = corner.toPx(Size.Zero, density)
 
-    val isTop = fullyRounded || count <= 1 || index == 0
-    val isBottom = fullyRounded || count <= 1 || index == count - 1
-    val topCorners = if (isTop) cornerShape else middleShape
-    val bottomCorners = if (isBottom) cornerShape else middleShape
-
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val topStart by animateFloatAsState(px(topCorners.topStart), spec, label = "segTopStart")
-    val topEnd by animateFloatAsState(px(topCorners.topEnd), spec, label = "segTopEnd")
-    val bottomStart by animateFloatAsState(
-        px(bottomCorners.bottomStart),
-        spec,
-        label = "segBottomStart"
-    )
-    val bottomEnd by animateFloatAsState(px(bottomCorners.bottomEnd), spec, label = "segBottomEnd")
+    val topStartPx by animateFloatAsState(px(topStart), spec, label = "segTopStart")
+    val topEndPx by animateFloatAsState(px(topEnd), spec, label = "segTopEnd")
+    val bottomStartPx by animateFloatAsState(px(bottomStart), spec, label = "segBottomStart")
+    val bottomEndPx by animateFloatAsState(px(bottomEnd), spec, label = "segBottomEnd")
 
     return RoundedCornerShape(
-        topStart = topStart,
-        topEnd = topEnd,
-        bottomEnd = bottomEnd,
-        bottomStart = bottomStart,
+        topStart = topStartPx,
+        topEnd = topEndPx,
+        bottomEnd = bottomEndPx,
+        bottomStart = bottomStartPx,
+    )
+}
+
+/**
+ * A segment of a group laid out in two dimensions, as [HrtDateTimeGroup]'s: a corner that is the
+ * group's outer corner is large (shapes.large), the others M3's small list-item corner, and all
+ * four go large while [pressed], as a SegmentedListItem's do.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun segmentCornerShape(
+    pressed: Boolean,
+    topStart: Boolean = false,
+    topEnd: Boolean = false,
+    bottomEnd: Boolean = false,
+    bottomStart: Boolean = false,
+): Shape {
+    val large = MaterialTheme.shapes.large
+    val small = ListItemDefaults.shapes().shape as? CornerBasedShape ?: MaterialTheme.shapes.extraSmall
+    fun pick(outer: Boolean) = if (pressed || outer) large else small
+    return animatedCornerShape(
+        topStart = pick(topStart).topStart,
+        topEnd = pick(topEnd).topEnd,
+        bottomEnd = pick(bottomEnd).bottomEnd,
+        bottomStart = pick(bottomStart).bottomStart,
     )
 }
 

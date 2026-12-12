@@ -20,6 +20,7 @@ import com.mkx.hrttracker.model.medication.MedicineIdentityKey
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.MedicineStock
+import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.testCustomMedicine
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
@@ -60,6 +61,37 @@ class HomeSnapshotCodecTest {
     fun encodeDecode_roundTripsTheMetadataEpoch() {
         // Lost, every cold start would reject the file and rebuild.
         val record = minimalRecord().copy(generation = 4L, epoch = -7_301_234_567_890L)
+        assertEquals(record, HomeSnapshotCodec.decode(HomeSnapshotCodec.encode(record)))
+    }
+
+    @Test
+    fun encodeDecode_roundTripsThePatchCardsPatches() {
+        val patchMedicine = testMedicine(
+            key = MedicationKey.ESTRADIOL_PATCH,
+            preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0)),
+        )
+        val appliedAt = Instant.parse("2026-12-01T08:00:00Z")
+        val patch = testMedicationLogEntry(
+            medicine = patchMedicine,
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = DoseInstruction.WholeUnit,
+            sourceGroupUuid = UUID.randomUUID(),
+            appliedAt = appliedAt,
+            scheduledFor = LocalDateTime.of(2026, 12, 1, 17, 0),
+        )
+        val removal = testMedicationLogEntry(
+            medicine = null,
+            applicationType = MedicationApplicationType.PATCH_OFF,
+            doseInstruction = DoseInstruction.Noop,
+            sourceGroupUuid = null,
+            appliedAt = appliedAt.plusSeconds(3_600),
+        )
+        val record = minimalRecord().copy(
+            patches = listOf(
+                PatchFacts(patch.copy(patchWearHours = 84.0), removal),
+                PatchFacts(patch.copy(uuid = UUID.randomUUID(), patchRemovedAt = appliedAt.plusSeconds(60))),
+            ),
+        )
         assertEquals(record, HomeSnapshotCodec.decode(HomeSnapshotCodec.encode(record)))
     }
 

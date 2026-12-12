@@ -22,7 +22,7 @@ import com.mkx.hrttracker.model.medication.MedicineIdentityKey
         TrackedDateEntity::class,
         NoteEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class HrtTrackerDatabase : RoomDatabase() {
@@ -271,5 +271,13 @@ internal val MIGRATION_13_14: Migration = object : Migration(13, 14) {
         renamed.forEach { (uuid, identityKey) ->
             db.execSQL("UPDATE medicines SET identityKey = ? WHERE uuid = ?", arrayOf(identityKey, uuid))
         }
+    }
+}
+
+// v14 -> v15: a patch's own removal time, when it was taken off by hand. Null on every patch
+// logged before: those end at the next "Remove patch" record, as they did.
+internal val MIGRATION_14_15: Migration = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN patchRemovedAtEpochMillis INTEGER")
     }
 }

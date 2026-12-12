@@ -498,7 +498,12 @@ flattened into the parent's JSON.
   (the actual-vs-scheduled amount difference; null when taken as
   planned), the nullable `patchWearHours` (a PATCH_ON record's planned
   wear time in hours, v8; restore rejects it on any other route or when
-  it is not a positive number), plus nullable `importSourceApp` / `importExternalId`
+  it is not a positive number), the nullable `patchRemovedAtEpochMillis`
+  (v8: when a PATCH_ON was taken off by hand; restore rejects it on any
+  other route or before `appliedAtEpochMillis`; absent, the patch has none
+  and ends at the next PATCH_OFF record or its wear time; see
+  [`MedicationLogEntryEntity`](data-model.md#medicationlogentryentity)),
+  plus nullable `importSourceApp` / `importExternalId`
   provenance for imported external rows. The pre-refactor denormalized
   identity fields (`selectionKind`, `medicationKey`,
   `customMedicationName`, `doseKind`, `doseValueMg`, `customDoseUnit`,
@@ -921,7 +926,10 @@ backgrounds are preserved across backup restore. The v7 → v8 bump added
 day ending; an older app would ignore it and silently move the plan's
 doses before 04:00 to the next day. The same unreleased bump carries
 `patchWearHours` on plan items and records, which an older app would drop,
-keeping timed patches on until a removal. The validator gates
+keeping timed patches on until a removal. v8 also carries
+`patchRemovedAtEpochMillis` on records, added without a bump: v8 never
+shipped (1.4.2 wrote v7), and a file without it restores patches that end at
+the next PATCH_OFF record, as they did. The validator gates
 on `snapshotVersion in MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION..CURRENT_BACKUP_SNAPSHOT_VERSION`,
 so bumping `MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION` is how we drop
 support for a version when carrying its reader logic is no longer

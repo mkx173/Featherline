@@ -11,9 +11,9 @@ format used for manual backups, and the plain JSON export, see
 ## Database setup
 
 - [`HrtTrackerDatabase`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt)
-  is the Room database at schema version 13. It declares 13 entities
+  is the Room database at schema version 15. It declares 13 entities
   and exposes 8 DAOs. `exportSchema` is on; compiler-produced schema
-  JSON for each schema version (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time) is committed under `app/schemas` and
+  JSON for each schema version (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time) is committed under `app/schemas` and
   is also packaged as an instrumentation-test asset for Room migration
   validation.
 - [`DatabaseHolder`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabaseHolder.kt)
@@ -21,8 +21,9 @@ format used for manual backups, and the plain JSON export, see
   `SupportOpenHelperFactory` from SQLCipher's `net.zetetic` artifact,
   and registers `MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`,
   `MIGRATION_4_5`, `MIGRATION_5_6`, `MIGRATION_6_7`, `MIGRATION_7_8`,
-  `MIGRATION_8_9`, `MIGRATION_9_10`, `MIGRATION_10_11`, and
-  `MIGRATION_11_12`.
+  `MIGRATION_8_9`, `MIGRATION_9_10`, `MIGRATION_10_11`,
+  `MIGRATION_11_12`, `MIGRATION_12_13`, `MIGRATION_13_14`, and
+  `MIGRATION_14_15`.
   No `fallbackToDestructiveMigration`
   is wired — a missing migration crashes loudly in every build, debug
   and release, so silent data loss can't slip through.
@@ -261,11 +262,30 @@ patch preparation directly), and PATCH_OFF. The nullable
 administered amount and the scheduled amount (set by the actual-amount
 ruler at log time); it is folded into stock deduction and `equivalentE2Mg`
 at insert, and null means the dose was taken as planned. The nullable
-`patchWearHours` is a PATCH_ON record's planned wear time in hours: with no
-removal the patch counts as removed that long after it went on, and a
-removal still ends it (see `resolvePatchWearH` in `PkSimulation.kt`). A record
-logged for a plan slot copies the plan item's own `patchWearHours`; null keeps
-the patch on until a removal. Wall-clock timing is
+`patchWearHours` is a PATCH_ON record's planned wear time in hours: a patch
+with no removal time of its own counts as removed that long after it went on
+(see `patchEnd` in `PatchStatus.kt`, which `resolvePatchWearH` in
+`PkSimulation.kt` and the screens share). A record logged for a plan slot
+copies the plan item's own `patchWearHours`; null keeps the patch on until it
+is removed. A removal time saved by hand clears it.
+The nullable PATCH_ON-only `patchRemovedAtEpochMillis` is when the patch was
+taken off by hand, never before `appliedAtEpochMillis`; the importer writes it
+too, from the removal its source pairs with the patch
+(`PatchRemovalPairing.kt`), and a re-import keeps the stored one, and a stored wear
+time, when the file gives the patch none. One rule ends every patch (`patchEnd`): its own
+end is its removal time, else its wear time; it ends then, or at the first
+"Remove patch" (PATCH_OFF) record after it went on when that comes sooner
+(on the screens whatever its hormone: those records are all stored as
+estradiol; in the estimate, of its compound, recorded or scheduled), else
+never. A patch from 1.4.2 has neither a wear time nor a removal time, so it
+ends at the next "Remove patch", as it did there. Remove now sets a
+patch's removal time, at the start of the minute (as screens read the clock)
+but never before it went on, and Confirm (after it came off by its wear time)
+sets it to the instant its wear time ran out; both clear its wear time, so it is
+no longer removed automatically (Still wearing it, the X on a removed patch's
+status row, clears both when the sheet is saved). Remove now
+ends that patch alone: a "Remove patch" record ends every patch on at its
+time, the one put on just before it included. Wall-clock timing is
 `appliedAtEpochMillis` plus `appliedAtTimeZoneId` so backups
 round-trip the originating zone.
 The slot-fulfillment link is `sourceGroupUuid` / `scheduleTimeUuid` /
@@ -569,7 +589,8 @@ fresh at v1 and bumps via `Migration` objects declared inline in
 The chain today is `MIGRATION_1_2` → `MIGRATION_2_3` → `MIGRATION_3_4`
 → `MIGRATION_4_5` → `MIGRATION_5_6` → `MIGRATION_6_7` →
 `MIGRATION_7_8` → `MIGRATION_8_9` → `MIGRATION_9_10` → `MIGRATION_10_11`
-→ `MIGRATION_11_12`.
+→ `MIGRATION_11_12` → `MIGRATION_12_13` → `MIGRATION_13_14` →
+`MIGRATION_14_15`.
 `MIGRATION_1_2` adds the `displayDoseUnit` column to `medicines` with a
 `MG` default. `MIGRATION_2_3` adds the stock feature: the six stock
 columns on `medicines` (see [`MedicineEntity`](#medicineentity) above),
@@ -607,6 +628,11 @@ file through Room to exercise the runtime identity hash.
 `MIGRATION_12_13` adds the nullable `patchWearHours REAL` to
 `medication_group_items` and `medication_log_entries`; existing patches have
 none and stay on until a removal, as before (`Migration12To13Test`).
+`MIGRATION_13_14` puts a named medication's name in its `identityKey`
+(`Migration13To14Test`).
+`MIGRATION_14_15` adds the nullable `patchRemovedAtEpochMillis INTEGER` to
+`medication_log_entries`; no existing record has one, so each patch still ends
+at the next "Remove patch" record (`Migration14To15Test`).
 These migrations are additive and do not rewrite existing tables.
 The reset
 deliberately did not register a `MIGRATION_29_*` shim, and no

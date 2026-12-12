@@ -53,14 +53,20 @@ internal fun PatchWearCard(
     onDraftChange: (PatchWearDraft) -> Unit,
     modifier: Modifier = Modifier,
     onScrollingChange: (Boolean) -> Unit = {},
+    // The patch sheet draws the label above its own block and joins this row under its status row.
+    showsSectionLabel: Boolean = true,
+    index: Int? = null,
+    count: Int? = null,
 ) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     var wheelsScrolling by remember { mutableStateOf(false) }
     // A close request takes effect after the wheels commit their last turn.
     val wheelsVisible = draft.isOn && (isOpen || wheelsScrolling)
     Column(modifier = modifier) {
-        MedicationEditorSectionLabel(stringResource(R.string.patch_wear_time))
+        if (showsSectionLabel) MedicationEditorSectionLabel(stringResource(R.string.patch_wear_time))
         SplitSwitchListItem(
+            index = index,
+            count = count,
             title = stringResource(R.string.patch_wear_remove_automatically),
             supportingText = if (draft.isOn) {
                 stringResource(R.string.patch_wear_remove_after, patchWearDurationText(draft.pickedHours))

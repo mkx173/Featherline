@@ -2759,31 +2759,39 @@ internal fun BackupPasskeyVerifySheet(
         ),
         buttons = {
             if (state.isLeaveShown) {
-                HrtActionButton(
-                    text = stringResource(R.string.settings_backup_choose_go_back),
-                    onClick = onDismissLeave,
-                    tonal = true,
-                    modifier = Modifier.weight(1f),
-                )
-                HrtActionButton(
-                    text = stringResource(R.string.settings_backup_passkey_stop),
-                    onClick = onStop,
-                    modifier = Modifier.weight(1f),
-                )
+                button { modifier ->
+                    HrtActionButton(
+                        text = stringResource(R.string.settings_backup_choose_go_back),
+                        onClick = onDismissLeave,
+                        tonal = true,
+                        modifier = modifier,
+                    )
+                }
+                button { modifier ->
+                    HrtActionButton(
+                        text = stringResource(R.string.settings_backup_passkey_stop),
+                        onClick = onStop,
+                        modifier = modifier,
+                    )
+                }
             } else {
-                HrtActionButton(
-                    text = stringResource(R.string.cancel),
-                    onClick = onLeave,
-                    blocked = isInProgress,
-                    tonal = true,
-                    modifier = Modifier.weight(1f),
-                )
-                HrtActionButton(
-                    text = stringResource(R.string.settings_backup_use_passkey),
-                    onClick = onUsePasskey,
-                    isInProgress = isInProgress,
-                    modifier = Modifier.weight(1f),
-                )
+                button { modifier ->
+                    HrtActionButton(
+                        text = stringResource(R.string.cancel),
+                        onClick = onLeave,
+                        blocked = isInProgress,
+                        tonal = true,
+                        modifier = modifier,
+                    )
+                }
+                button { modifier ->
+                    HrtActionButton(
+                        text = stringResource(R.string.settings_backup_use_passkey),
+                        onClick = onUsePasskey,
+                        isInProgress = isInProgress,
+                        modifier = modifier,
+                    )
+                }
             }
         },
     ) {
@@ -3256,28 +3264,34 @@ internal fun BackupSecurityKeySheet(
             added != null -> null
             prompt.needsPin -> {
                 {
-                    HrtActionButton(
-                        text = stringResource(R.string.cancel),
-                        onClick = onCancel,
-                        tonal = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    HrtActionButton(
-                        text = stringResource(R.string.settings_backup_add_passkey_continue),
-                        onClick = { onSubmitPin(pin) },
-                        enabled = pin.isNotEmpty(),
-                        modifier = Modifier.weight(1f),
-                    )
+                    button { modifier ->
+                        HrtActionButton(
+                            text = stringResource(R.string.cancel),
+                            onClick = onCancel,
+                            tonal = true,
+                            modifier = modifier,
+                        )
+                    }
+                    button { modifier ->
+                        HrtActionButton(
+                            text = stringResource(R.string.settings_backup_add_passkey_continue),
+                            onClick = { onSubmitPin(pin) },
+                            enabled = pin.isNotEmpty(),
+                            modifier = modifier,
+                        )
+                    }
                 }
             }
             status != SecurityKeyStatus.DONE -> {
                 {
-                    HrtActionButton(
-                        text = stringResource(R.string.cancel),
-                        onClick = onCancel,
-                        tonal = true,
-                        modifier = Modifier.weight(1f),
-                    )
+                    button { modifier ->
+                        HrtActionButton(
+                            text = stringResource(R.string.cancel),
+                            onClick = onCancel,
+                            tonal = true,
+                            modifier = modifier,
+                        )
+                    }
                 }
             }
             else -> null
@@ -3375,17 +3389,19 @@ internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit, onClo
         sheetState = sheetState,
         onDismiss = { onCancel(); onClosed() },
         buttons = {
-            HrtActionButton(
-                text = stringResource(R.string.cancel),
-                // Given up at the tap, then the sheet slides away: a save or read that ends
-                // during the slide must not win over the Cancel.
-                onClick = {
-                    onCancel()
-                    hideBottomSheet(scope, sheetState, onClosed)
-                },
-                tonal = true,
-                modifier = Modifier.weight(1f),
-            )
+            button { modifier ->
+                HrtActionButton(
+                    text = stringResource(R.string.cancel),
+                    // Given up at the tap, then the sheet slides away: a save or read that ends
+                    // during the slide must not win over the Cancel.
+                    onClick = {
+                        onCancel()
+                        hideBottomSheet(scope, sheetState, onClosed)
+                    },
+                    tonal = true,
+                    modifier = modifier,
+                )
+            }
         },
     ) {
         BackupSheetState(

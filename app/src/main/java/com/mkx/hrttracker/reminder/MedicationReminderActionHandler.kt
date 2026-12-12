@@ -4,6 +4,7 @@ import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicationLogEntryInput
 import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.MedicineStockRepository
+import com.mkx.hrttracker.data.repository.PatchWriteRefusedException
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
@@ -196,6 +197,29 @@ class MedicationReminderActionHandler @Inject constructor(
         diagnosticsLogger.info(TAG, "reminder_action_dismissed slots=${slots.size} nextAlertAt=$nextAlertAt")
         // None armed, or one due now: no toast.
         nextAlertAt?.let(reminderNotificationManager::showNextReminderToast)
+    }
+
+    /**
+     * A removal reminder's Confirm: the patch [recordUuid] is recorded as removed at [removedAt],
+     * the automatic time the reminder was for, as the patch sheet's Confirm, unless it no longer
+     * comes off then by its wear time or is gone. The reminder goes, and the removal alarms follow
+     * the write. The write takes the Home mutation gate, so it runs before the lock, not under it.
+     */
+    suspend fun confirmPatchRemoval(recordUuid: UUID, removedAt: Instant) {
+        // First: the toast reads the app language from it.
+        settingsRepository.getCurrentSettings()
+        val confirmed = try {
+            // Checked in the write's transaction: a removal by hand or a new wear time meanwhile stays.
+            medicationLogRepository.confirmPatchRemoval(recordUuid, removedAt, unlessChanged = true)
+            true
+        } catch (error: PatchWriteRefusedException) {
+            diagnosticsLogger.info(TAG, "reminder_action_patch_confirm_refused recordUuid=$recordUuid refusal=${error.refusal}")
+            false
+        }
+        diagnosticsLogger.info(TAG, "reminder_action_patch_confirm recordUuid=$recordUuid confirmed=$confirmed")
+        reminderNotificationManager.cancelPatchRemovalNotification(recordUuid)
+        if (confirmed) reminderNotificationManager.showPatchRemovalConfirmedToast()
+        medicationReminderScheduler.reschedulePatchRemovals()
     }
 
     // No archive or notifications gate for the explicit Log now: once a notification has

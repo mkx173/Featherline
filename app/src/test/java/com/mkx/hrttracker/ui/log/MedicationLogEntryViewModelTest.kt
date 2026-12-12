@@ -6,6 +6,7 @@ import com.mkx.hrttracker.data.repository.MedicineStockRepository
 import com.mkx.hrttracker.data.repository.ScheduledDoseAlreadyLoggedException
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
+import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
@@ -62,6 +63,16 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 import kotlin.math.abs
+import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.repository.PatchWriteRefusal
+import com.mkx.hrttracker.data.repository.PatchWriteRefusedException
+import com.mkx.hrttracker.model.medication.MedicationLogEntry
+import com.mkx.hrttracker.model.medication.PatchFacts
+import com.mkx.hrttracker.model.medication.PatchWearDraft
+import io.mockk.slot
+import java.time.Clock
+import java.time.Instant
+import java.time.ZonedDateTime
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MedicationLogEntryViewModelTest {
@@ -1132,9 +1143,9 @@ class MedicationLogEntryViewModelTest {
         assertEquals(groupId, fallbackState.sourceGroupUuid)
     }
 
-    // Home opens the editor from a snapshot: a wear time changed before Room answers is the one saved.
+    // Home opens the editor from a snapshot: what is changed before Room answers is the one saved.
     @Test
-    fun initialize_keepsAWearTimeChangedBeforeTheRecordLoads() = runTest {
+    fun initialize_keepsEditsMadeBeforeTheRecordLoads() = runTest {
         val entryId = UUID.fromString("0d4f6a43-37c1-4d55-9d8c-53a8b1d3f0e1")
         val patch = testMedicine(
             key = MedicationKey.ESTRADIOL_PATCH,
@@ -1162,11 +1173,18 @@ class MedicationLogEntryViewModelTest {
         )
         assertEquals(84.0, viewModel.uiState.value.patchWear.hours)
         viewModel.setPatchWear(viewModel.uiState.value.patchWear.picked(168.0))
+        viewModel.updateAppliedTime(LocalTime.of(20, 30))
+        val removedAt = testInstant(LocalDateTime.of(2026, 4, 23, 8, 0))
+        viewModel.setPatchRemovedAt(removedAt)
 
         advanceUntilIdle()
 
-        assertFalse(viewModel.uiState.value.isLoading)
-        assertEquals(168.0, viewModel.uiState.value.patchWear.hours)
+        val loaded = viewModel.uiState.value
+        assertFalse(loaded.isLoading)
+        assertEquals(168.0, loaded.patchWear.hours)
+        assertEquals(LocalTime.of(20, 30), loaded.appliedTime)
+        assertEquals(LocalDate.of(2026, 4, 22), loaded.appliedDate)
+        assertEquals(removedAt, loaded.patchRemovedAtDraft)
     }
 
     @Test
@@ -2104,6 +2122,62 @@ class MedicationLogEntryViewModelTest {
         }
 
     @Test
+    fun saveEntry_forAnEditThatKeepsItsFarTime_doesNotWarnAgain() = runTest {
+        val groupId = UUID.fromString("67b2057c-9271-461d-a30d-b28fd7624fb6")
+        val entryId = UUID.fromString("73ef6a29-2149-4f13-8b2c-7f4baf23e3a6")
+        val scheduledFor = LocalDateTime.of(2026, 4, 22, 9, 0)
+        val doseInstruction = DoseInstruction.TabletFraction(1, 1)
+        // Already logged outside its window, so not counted as completed.
+        val entry = testMedicationLogEntry(
+            uuid = entryId,
+            medicine = estradiolMedicine,
+            applicationType = MedicationApplicationType.ORAL,
+            doseInstruction = doseInstruction,
+            equivalentE2Mg = 2.0,
+            sourceGroupUuid = groupId,
+            appliedAt = testInstant(LocalDateTime.of(2026, 4, 22, 10, 30)),
+            scheduledFor = scheduledFor
+        )
+        coEvery { medicationLogRepository.getEntries(listOf(entryId)) } returns listOf(entry)
+        coEvery { medicationGroupRepository.getGroup(groupId) } returns testMedicationGroup(
+            groupId = groupId,
+            name = "Morning estradiol",
+            colorKey = MedicationGroupColorKey.INDIGO,
+            times = listOf(LocalTime.of(9, 0), LocalTime.of(11, 0))
+        )
+        coEvery {
+            medicationLogRepository.saveEntry(
+                uuid = entryId,
+                medicineUuid = estradiolMedicine.uuid,
+                applicationType = MedicationApplicationType.ORAL,
+                doseInstruction = doseInstruction,
+                sourceGroupUuid = groupId,
+                scheduleTimeUuid = null,
+                appliedAt = any(),
+                scheduledFor = scheduledFor,
+                count = 1,
+            )
+        } returns Unit
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
+
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            medicineStockRepository = medicineStockRepository,
+        )
+        viewModel.initialize(listOf(entryId.toString()))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.shouldWarnScheduleWillNotBeFulfilled())
+
+        viewModel.saveEntry()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isScheduleFulfillmentWarningVisible)
+        assertTrue(viewModel.uiState.value.isSaved)
+    }
+
+    @Test
     fun saveEntry_whenRepositoryFails_updatesUiStateWithFailureResult() = runTest {
         val entryId = UUID.fromString("8cc17f1e-3343-45dd-b3ce-5c8f20686f2d")
         val entry = testMedicationLogEntry(
@@ -2702,6 +2776,562 @@ class MedicationLogEntryViewModelTest {
         appliedAtTimeZoneId = any(),
         doseAmountDelta = any(),
     )
+
+    // The patch sheet: a patch put on Dec 1 at 08:00 UTC for 84 hours, its sheet opened Dec 4.
+    private val patchId = UUID.fromString("5a7c0000-0000-0000-0000-000000000002")
+    private val patchOn = Instant.parse("2026-12-01T08:00:00Z")
+    private val patchEntry = testMedicationLogEntry(
+        uuid = patchId,
+        medicine = testMedicine(
+            key = MedicationKey.ESTRADIOL_PATCH,
+            preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.TotalMg(valueMg = 4.0)),
+        ),
+        applicationType = MedicationApplicationType.PATCH_ON,
+        doseInstruction = DoseInstruction.WholeUnit,
+        sourceGroupUuid = null,
+        appliedAt = patchOn,
+        appliedAtTimeZoneId = "UTC",
+    ).copy(patchWearHours = 84.0)
+    private val patchNow = Instant.parse("2026-12-04T22:00:00Z")
+
+    @Test
+    fun `the record sheet shows no wear time on a patch taken off by hand`() {
+        // A slot of several patch records logged apart opens the record sheet on the first.
+        assertTrue(requireNotNull(buildEditingUiState(listOf(patchEntry))).showsPatchWear)
+        val removed = patchEntry.copy(patchRemovedAt = patchHour(10))
+        assertFalse(requireNotNull(buildEditingUiState(listOf(removed))).showsPatchWear)
+    }
+    private fun patchHour(hours: Long): Instant = patchOn.plus(Duration.ofHours(hours))
+
+    private fun kotlinx.coroutines.test.TestScope.patchSheet(entry: MedicationLogEntry = patchEntry): MedicationLogEntryViewModel {
+        coEvery { medicationLogRepository.getEntries(listOf(entry.uuid)) } returns listOf(entry)
+        coEvery { medicationLogRepository.getEntry(entry.uuid) } returns entry
+        coEvery { medicationLogRepository.removePatchNow(any(), any(), any()) } returns Unit
+        coEvery { medicationLogRepository.keepWearingPatch(any(), any()) } returns Unit
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
+        )
+        viewModel.initialize(listOf(entry.uuid.toString()))
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    @Test
+    fun patchSheet_opensOnItsSnapshotUntilTheRecordsLand() = runTest(dispatcher) {
+        // A cold start: the live records not loaded yet.
+        every { medicationLogRepository.observeEntries() } returns flowOf(null)
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
+        )
+        val worn = patchEntry.copy(patchWearHours = 84.0)
+        coEvery { medicationLogRepository.getEntries(listOf(worn.uuid)) } returns listOf(worn)
+        viewModel.observePatch(worn.uuid)
+        viewModel.initialize(listOf(worn.uuid.toString()), MedicationLogEntryEditSnapshot(entries = listOf(worn)))
+        advanceUntilIdle()
+        assertEquals(PatchFacts(worn), viewModel.patch.value?.facts)
+    }
+
+    private suspend fun MockKMatcherScope.anyPatchSave(patchRemovedAt: Instant?) = medicationLogRepository.saveEntry(
+        uuid = patchId,
+        medicineUuid = any(),
+        applicationType = any(),
+        doseInstruction = any(),
+        sourceGroupUuid = any(),
+        scheduleTimeUuid = any(),
+        appliedAt = any(),
+        scheduledFor = any(),
+        count = any(),
+        appliedAtTimeZoneId = any(),
+        doseAmountDelta = any(),
+        patchWearHours = any(),
+        patchRemovedAt = patchRemovedAt,
+    )
+
+    @Test
+    fun patchSheet_somethingIsUnsavedWhileADraftDiffersFromTheRecord() = runTest(dispatcher) {
+        val viewModel = patchSheet()
+        val patch = PatchFacts(patchEntry)
+        fun unsaved() = viewModel.uiState.value.hasUnsavedPatchEdit(patch)
+        assertFalse(unsaved())
+        // Before the record is loaded, or before the live record lands: nothing to save yet.
+        assertFalse(MedicationLogEntryUiState().hasUnsavedPatchEdit(patch))
+        viewModel.updateAppliedTime(LocalTime.of(7, 30))
+        assertFalse(viewModel.uiState.value.hasUnsavedPatchEdit(null))
+
+        // The time, then back: Save goes again.
+        assertTrue(unsaved())
+        viewModel.updateAppliedTime(LocalTime.of(8, 0))
+        assertFalse(unsaved())
+        // The date.
+        viewModel.updateAppliedDate(LocalDate.of(2026, 11, 30))
+        assertTrue(unsaved())
+        viewModel.updateAppliedDate(LocalDate.of(2026, 12, 1))
+        assertFalse(unsaved())
+        // The wear time, on a worn patch (only its sheet has the switch): off, then on again.
+        val worn = PatchFacts(patchEntry.copy(patchWearHours = 168.0))
+        val wornSheet = patchSheet(worn.record)
+        wornSheet.setPatchWear(wornSheet.uiState.value.patchWear.switched(false))
+        assertTrue(wornSheet.uiState.value.hasUnsavedPatchEdit(worn))
+        wornSheet.setPatchWear(wornSheet.uiState.value.patchWear.switched(true))
+        assertFalse(wornSheet.uiState.value.hasUnsavedPatchEdit(worn))
+
+        // The removal time, on a patch taken off by hand: another time, then its own again.
+        val removed = PatchFacts(patchEntry.copy(patchWearHours = null, patchRemovedAt = patchHour(10)))
+        val removedSheet = patchSheet(removed.record)
+        assertFalse(removedSheet.uiState.value.hasUnsavedPatchEdit(removed))
+        removedSheet.setPatchRemovedAt(patchHour(12))
+        assertTrue(removedSheet.uiState.value.hasUnsavedPatchEdit(removed))
+        removedSheet.setPatchRemovedAt(patchHour(10))
+        assertFalse(removedSheet.uiState.value.hasUnsavedPatchEdit(removed))
+    }
+
+    @Test
+    fun patchSheet_removeNow_closesWithItsMessage() = runTest(dispatcher) {
+        val viewModel = patchSheet()
+        viewModel.removePatchNow()
+        advanceUntilIdle()
+
+        // The time was not edited: the stored one stays as it is.
+        coVerify(exactly = 1) { medicationLogRepository.removePatchNow(patchId, patchNow, null) }
+        val state = viewModel.uiState.value
+        assertTrue(state.isSaved)
+        assertEquals(R.string.patch_removed_snackbar, state.patchMessage)
+        coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
+    }
+
+    // A cold start opens the sheet on its snapshot: an action tapped then waits for Room, as Save does.
+    @Test
+    fun patchSheet_anActionBeforeTheRecordLoads_waitsForIt() = runTest(dispatcher) {
+        coEvery { medicationLogRepository.getEntries(listOf(patchId)) } returns listOf(patchEntry)
+        coEvery { medicationLogRepository.removePatchNow(any(), any(), any()) } returns Unit
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
+        )
+        viewModel.initialize(
+            entryIds = listOf(patchId.toString()),
+            editSnapshot = MedicationLogEntryEditSnapshot(entries = listOf(patchEntry)),
+        )
+        assertTrue(viewModel.uiState.value.isLoading)
+        viewModel.removePatchNow()
+        assertTrue(viewModel.uiState.value.isSaving)
+        coVerify(exactly = 0) { medicationLogRepository.removePatchNow(any(), any(), any()) }
+
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { medicationLogRepository.removePatchNow(patchId, patchNow, null) }
+        assertTrue(viewModel.uiState.value.isSaved)
+        assertEquals(R.string.patch_removed_snackbar, viewModel.uiState.value.patchMessage)
+    }
+
+    @Test
+    fun patchSheet_removeNowFromHistoryWhileLoading_preservesApplicationTime() = runTest(dispatcher) {
+        // History already has the patch, but opens the sheet by ID while its own read is pending.
+        val worn = patchEntry.copy(patchWearHours = 120.0)
+        val load = CompletableDeferred<List<MedicationLogEntry>>()
+        every { medicationLogRepository.observeEntries() } returns flowOf(listOf(worn))
+        coEvery { medicationLogRepository.getEntries(listOf(patchId)) } coAnswers { load.await() }
+        coEvery { medicationLogRepository.removePatchNow(any(), any(), any()) } returns Unit
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
+        )
+        viewModel.observePatch(patchId)
+        viewModel.initialize(listOf(patchId.toString()))
+        advanceUntilIdle()
+        assertEquals(worn, viewModel.patch.value?.facts?.record)
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        viewModel.removePatchNow()
+        load.complete(listOf(worn))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { medicationLogRepository.removePatchNow(patchId, patchNow, null) }
+        assertTrue(viewModel.uiState.value.isSaved)
+    }
+
+    @Test
+    fun patchSheet_theActionsSaveAnEditedDateAndTime() = runTest(dispatcher) {
+        val edited = slot<ZonedDateTime>()
+        val viewModel = patchSheet()
+        viewModel.updateAppliedTime(LocalTime.of(7, 30))
+        viewModel.removePatchNow()
+        advanceUntilIdle()
+        coVerify { medicationLogRepository.removePatchNow(patchId, patchNow, capture(edited)) }
+        assertEquals(patchOn.minus(Duration.ofMinutes(30)), edited.captured.toInstant())
+        assertEquals("UTC", edited.captured.zone.id)
+
+        // Still wearing it, after it came off by its wear time: Save writes it, with the date.
+        val keptSheet = patchSheet()
+        keptSheet.updateAppliedDate(LocalDate.of(2026, 12, 2))
+        keptSheet.keepWearingPatch()
+        keptSheet.saveEntry()
+        advanceUntilIdle()
+        val kept = slot<ZonedDateTime>()
+        coVerify { medicationLogRepository.keepWearingPatch(patchId, capture(kept)) }
+        assertEquals(patchOn.plus(Duration.ofDays(1)), kept.captured.toInstant())
+        assertEquals("UTC", kept.captured.zone.id)
+        assertTrue(keptSheet.uiState.value.isSaved)
+    }
+
+    @Test
+    fun patchSheet_stillWearingIt_isADraftThatSaveWrites() = runTest(dispatcher) {
+        // Removed automatically at 84 hours, the sheet opened 2 hours later.
+        val viewModel = patchSheet()
+        val saved = PatchFacts(patchEntry)
+        assertFalse(viewModel.uiState.value.hasUnsavedPatchEdit(saved))
+        // The X on the status row: nothing is written, and the sheet has something to save.
+        viewModel.keepWearingPatch()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { medicationLogRepository.keepWearingPatch(any(), any()) }
+        assertTrue(viewModel.uiState.value.patchEndCleared)
+        assertTrue(viewModel.uiState.value.hasUnsavedPatchEdit(saved))
+        assertFalse(viewModel.uiState.value.isSaved)
+
+        viewModel.saveEntry()
+        advanceUntilIdle()
+        // Nothing else edited: the stored time, to the second, in its zone.
+        val kept = slot<ZonedDateTime>()
+        coVerify(exactly = 1) { medicationLogRepository.keepWearingPatch(patchId, capture(kept)) }
+        assertEquals(patchOn, kept.captured.toInstant())
+        assertEquals("UTC", kept.captured.zone.id)
+        coVerify(exactly = 0) { medicationLogRepository.saveEntry(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        val state = viewModel.uiState.value
+        assertTrue(state.isSaved)
+        assertNull(state.patchMessage)
+        coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
+    }
+
+    @Test
+    fun patchSheet_stillWearingIt_switchesTheWearTimeOff_andSaveWritesOnePickedSince() = runTest(dispatcher) {
+        coEvery { medicationLogRepository.keepWearingPatch(any(), any(), any()) } returns Unit
+        // Removed automatically at 84 hours: the X leaves its wear time off, the wheels where they were.
+        val viewModel = patchSheet()
+        assertEquals(84.0, viewModel.uiState.value.patchWear.hours)
+        viewModel.keepWearingPatch()
+        assertNull(viewModel.uiState.value.patchWear.hours)
+        assertEquals(84.0, viewModel.uiState.value.patchWear.pickedHours, 0.0)
+
+        // A wear time given again on the row that came back: saved with "Still wearing it".
+        viewModel.setPatchWear(viewModel.uiState.value.patchWear.picked(96.0))
+        assertTrue(viewModel.uiState.value.patchEndCleared)
+        viewModel.saveEntry()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { medicationLogRepository.keepWearingPatch(patchId, any(), 96.0) }
+        assertTrue(viewModel.uiState.value.isSaved)
+    }
+
+    @Test
+    fun patchSheet_aRemovalTimePickedAfterStillWearingIt_takesItsPlace() = runTest(dispatcher) {
+        val viewModel = patchSheet()
+        viewModel.keepWearingPatch()
+        viewModel.setPatchRemovedAt(patchHour(80))
+        val state = viewModel.uiState.value
+        assertFalse(state.patchEndCleared)
+        assertEquals(patchHour(80), state.patchRemovedAtDraft)
+    }
+
+    @Test
+    fun patchSheet_anActionWithATimeOutsideItsPlanSlot_asksFirst_asSaveDoes() = runTest(dispatcher) {
+        // A daily plan at 08:00: its Dec 1 slot is met only near that time.
+        val groupId = UUID.fromString("5a7c0000-0000-0000-0000-000000000003")
+        val group = testMedicationGroup(
+            groupId = groupId,
+            name = "Patch",
+            colorKey = MedicationGroupColorKey.INDIGO,
+            times = listOf(LocalTime.of(8, 0)),
+        )
+        coEvery { medicationGroupRepository.getGroup(groupId) } returns group
+        val planned = patchEntry.copy(sourceGroupUuid = groupId, scheduledFor = LocalDateTime.of(2026, 12, 1, 8, 0))
+        val viewModel = patchSheet(planned)
+        viewModel.updateAppliedDate(LocalDate.of(2026, 12, 3))
+        viewModel.removePatchNow()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isScheduleFulfillmentWarningVisible)
+        // Its confirm button repeats the action, not Save.
+        assertEquals(R.string.patch_remove_now, viewModel.uiState.value.scheduleFulfillmentWarningConfirmRes)
+        coVerify(exactly = 0) { medicationLogRepository.removePatchNow(any(), any(), any()) }
+        viewModel.dismissScheduleFulfillmentWarning()
+        viewModel.confirmPatchRemoval()
+        assertEquals(R.string.patch_confirm, viewModel.uiState.value.scheduleFulfillmentWarningConfirmRes)
+        // Save asks with Save.
+        viewModel.dismissScheduleFulfillmentWarning()
+        viewModel.saveEntry()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isScheduleFulfillmentWarningVisible)
+        assertEquals(R.string.save, viewModel.uiState.value.scheduleFulfillmentWarningConfirmRes)
+
+        // Dismissed, nothing is written; asked again and confirmed, the action runs.
+        viewModel.dismissScheduleFulfillmentWarning()
+        assertFalse(viewModel.uiState.value.isScheduleFulfillmentWarningVisible)
+        coVerify(exactly = 0) { medicationLogRepository.removePatchNow(any(), any(), any()) }
+        viewModel.removePatchNow()
+        viewModel.saveEntryAfterFulfillmentWarning()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { medicationLogRepository.removePatchNow(patchId, patchNow, any()) }
+        val state = viewModel.uiState.value
+        assertFalse(state.isScheduleFulfillmentWarningVisible)
+        assertTrue(state.isSaved)
+        assertEquals(R.string.patch_removed_snackbar, state.patchMessage)
+    }
+
+    @Test
+    fun patchSheet_anEditedTimeAfterNow_isRefusedUnderTheTime() = runTest(dispatcher) {
+        val viewModel = patchSheet()
+        coEvery { medicationLogRepository.removePatchNow(any(), any(), any()) } throws
+            PatchWriteRefusedException(PatchWriteRefusal.REMOVED_BEFORE_APPLIED)
+        viewModel.updateAppliedDate(LocalDate.of(2026, 12, 5))
+        viewModel.removePatchNow()
+        advanceUntilIdle()
+        val state = viewModel.uiState.value
+        assertFalse(state.isSaved)
+        assertFalse(state.isSaving)
+        assertNull(state.patchMessage)
+        assertEquals(R.string.patch_error_applied_after_removal, state.patchErrorRes)
+        coVerify(exactly = 0) { medicationReminderScheduler.rescheduleAll(any()) }
+    }
+
+    @Test
+    fun patchSheet_theRemovalTimeIsADraft_writtenOnlyBySave() = runTest(dispatcher) {
+        val removed = patchEntry.copy(patchWearHours = null, patchRemovedAt = patchHour(10))
+        val viewModel = patchSheet(removed)
+        coEvery { anyPatchSave(patchRemovedAt = any()) } returns Unit
+
+        viewModel.setPatchRemovedAt(patchHour(12))
+        advanceUntilIdle()
+        assertEquals(patchHour(12), viewModel.uiState.value.patchRemovedAtDraft)
+        assertFalse(viewModel.uiState.value.isSaving)
+        coVerify(exactly = 0) { anyPatchSave(patchRemovedAt = any()) }
+        coVerify(exactly = 0) { medicationReminderScheduler.rescheduleAll(any()) }
+
+        viewModel.saveEntry()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { anyPatchSave(patchRemovedAt = patchHour(12)) }
+        assertTrue(viewModel.uiState.value.isSaved)
+        assertNull(viewModel.uiState.value.patchMessage)
+    }
+
+    @Test
+    fun patchSheet_aRemovalTimeAfterNow_isNow() = runTest(dispatcher) {
+        val viewModel = patchSheet(patchEntry.copy(patchWearHours = null, patchRemovedAt = patchHour(10)))
+        viewModel.setPatchRemovedAt(patchNow.plus(Duration.ofHours(3)))
+        assertEquals(patchNow, viewModel.uiState.value.patchRemovedAtDraft)
+    }
+
+    @Test
+    fun patchSheet_aRemovalTimeBeforeTheApplication_isRefusedUnderTheRemovalRow() = runTest(dispatcher) {
+        val viewModel = patchSheet(patchEntry.copy(patchWearHours = null, patchRemovedAt = patchHour(10)))
+        coEvery { anyPatchSave(patchRemovedAt = any()) } throws
+            PatchWriteRefusedException(PatchWriteRefusal.REMOVED_BEFORE_APPLIED)
+        viewModel.setPatchRemovedAt(patchHour(-1))
+        viewModel.saveEntry()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isSaved)
+        assertEquals(R.string.patch_error_removal_before_applied, viewModel.uiState.value.patchErrorRes)
+        // Picking again clears it.
+        viewModel.setPatchRemovedAt(patchHour(1))
+        assertNull(viewModel.uiState.value.patchErrorRes)
+    }
+
+    @Test
+    fun patchSheet_confirm_writesTheAutomaticInstant_fromAnEditedApplicationTimeToo() = runTest(dispatcher) {
+        coEvery { medicationLogRepository.confirmPatchRemoval(any(), any(), any()) } returns Unit
+        // Removed automatically at 84 hours: Confirm keeps that instant.
+        val viewModel = patchSheet()
+        viewModel.confirmPatchRemoval()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { medicationLogRepository.confirmPatchRemoval(patchId, patchHour(84), null) }
+        assertTrue(viewModel.uiState.value.isSaved)
+        assertEquals(R.string.patch_confirmed_snackbar, viewModel.uiState.value.patchMessage)
+        coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
+
+        // Put on half an hour earlier: 84 hours after that, saved with it.
+        val edited = slot<ZonedDateTime>()
+        val editedSheet = patchSheet()
+        editedSheet.updateAppliedTime(LocalTime.of(7, 30))
+        editedSheet.confirmPatchRemoval()
+        advanceUntilIdle()
+        coVerify {
+            medicationLogRepository.confirmPatchRemoval(patchId, patchHour(84).minus(Duration.ofMinutes(30)), capture(edited))
+        }
+        assertEquals(patchOn.minus(Duration.ofMinutes(30)), edited.captured.toInstant())
+    }
+
+    @Test
+    fun patchSheet_confirm_keepsTheApplicationSeconds_untilTheTimeIsEdited() = runTest(dispatcher) {
+        coEvery { medicationLogRepository.confirmPatchRemoval(any(), any(), any()) } returns Unit
+        // Put on at 08:00:45 for 24 hours: removed automatically at 08:00:45 the next day.
+        val onAt = patchOn.plusSeconds(45)
+        val viewModel = patchSheet(patchEntry.copy(appliedAt = onAt, patchWearHours = 24.0))
+        assertEquals(onAt, viewModel.uiState.value.appliedInstant())
+        viewModel.confirmPatchRemoval()
+        advanceUntilIdle()
+        // The application time is not written: the record keeps its seconds.
+        coVerify(exactly = 1) {
+            medicationLogRepository.confirmPatchRemoval(patchId, onAt.plus(Duration.ofHours(24)), null)
+        }
+
+        // Edited, the minute picked applies.
+        val edited = patchSheet(patchEntry.copy(appliedAt = onAt, patchWearHours = 24.0))
+        edited.updateAppliedTime(LocalTime.of(7, 30))
+        assertEquals(patchOn.minus(Duration.ofMinutes(30)), edited.uiState.value.appliedInstant())
+    }
+
+    @Test
+    fun patchSheet_save_keepsTheApplicationSeconds_untilTheTimeIsEdited() = runTest(dispatcher) {
+        // Put on at 08:00:45; only its wear time changes: Save keeps 08:00:45.
+        val onAt = patchOn.plusSeconds(45)
+        coEvery { anyPatchSave(patchRemovedAt = any()) } returns Unit
+        val viewModel = patchSheet(patchEntry.copy(appliedAt = onAt, patchWearHours = 24.0))
+        viewModel.setPatchWear(PatchWearDraft.of(48.0))
+        viewModel.saveEntry()
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            medicationLogRepository.saveEntry(
+                uuid = patchId,
+                medicineUuid = any(),
+                applicationType = any(),
+                doseInstruction = any(),
+                sourceGroupUuid = any(),
+                scheduleTimeUuid = any(),
+                appliedAt = onAt,
+                scheduledFor = any(),
+                count = any(),
+                appliedAtTimeZoneId = any(),
+                doseAmountDelta = any(),
+                patchWearHours = 48.0,
+                patchRemovedAt = any(),
+            )
+        }
+
+        // Edited, the minute picked applies.
+        val edited = patchSheet(patchEntry.copy(appliedAt = onAt, patchWearHours = 24.0))
+        edited.updateAppliedTime(LocalTime.of(7, 30))
+        edited.saveEntry()
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            medicationLogRepository.saveEntry(
+                uuid = patchId,
+                medicineUuid = any(),
+                applicationType = any(),
+                doseInstruction = any(),
+                sourceGroupUuid = any(),
+                scheduleTimeUuid = any(),
+                appliedAt = patchOn.minus(Duration.ofMinutes(30)),
+                scheduledFor = any(),
+                count = any(),
+                appliedAtTimeZoneId = any(),
+                doseAmountDelta = any(),
+                patchWearHours = any(),
+                patchRemovedAt = any(),
+            )
+        }
+    }
+
+    @Test
+    fun patchSheet_aPatchDraftedLaterPairsWithTheFirstRemovalAfterIt() {
+        // Put on at 10:00, "Remove patch" at 11:00 and 12:00; moved to 11:30, it ends at 12:00.
+        fun removal(at: Instant) = MedicationLogEntry(
+            uuid = UUID.randomUUID(),
+            medicine = null,
+            category = MedicationCategory.ESTRADIOL,
+            applicationType = MedicationApplicationType.PATCH_OFF,
+            doseInstruction = DoseInstruction.Noop,
+            equivalentE2Mg = null,
+            sourceGroupUuid = null,
+            appliedAt = at,
+        )
+        val patch = patchEntry.copy(appliedAt = patchHour(2), patchWearHours = null)
+        val eleven = removal(patchHour(3))
+        val noon = removal(patchHour(4))
+        val sheet = patchSheetFacts(listOf(noon, patch, eleven), patchId)!!
+        assertEquals(PatchFacts(patch, eleven), sheet.facts)
+        val drafted = sheet.drafted(patch.copy(appliedAt = patchHour(3).plus(Duration.ofMinutes(30))))
+        assertEquals(noon, drafted.laterRemoval)
+        assertEquals(patchHour(4), drafted.endsAt)
+    }
+
+    @Test
+    fun patchSheet_confirmWithATimeOutsideItsPlanSlot_asksWithConfirm() = runTest(dispatcher) {
+        val groupId = UUID.fromString("5a7c0000-0000-0000-0000-000000000004")
+        coEvery { medicationGroupRepository.getGroup(groupId) } returns testMedicationGroup(
+            groupId = groupId,
+            name = "Patch",
+            colorKey = MedicationGroupColorKey.INDIGO,
+            times = listOf(LocalTime.of(8, 0)),
+        )
+        coEvery { medicationLogRepository.confirmPatchRemoval(any(), any(), any()) } returns Unit
+        val planned = patchEntry.copy(sourceGroupUuid = groupId, scheduledFor = LocalDateTime.of(2026, 12, 1, 8, 0))
+        val viewModel = patchSheet(planned)
+        viewModel.updateAppliedDate(LocalDate.of(2026, 11, 30))
+        viewModel.confirmPatchRemoval()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isScheduleFulfillmentWarningVisible)
+        assertEquals(R.string.patch_confirm, viewModel.uiState.value.scheduleFulfillmentWarningConfirmRes)
+        coVerify(exactly = 0) { medicationLogRepository.confirmPatchRemoval(any(), any(), any()) }
+        viewModel.saveEntryAfterFulfillmentWarning()
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            medicationLogRepository.confirmPatchRemoval(patchId, patchHour(84).minus(Duration.ofDays(1)), any())
+        }
+    }
+
+    @Test
+    fun patchSheet_now_draftsARemovalAtNow() = runTest(dispatcher) {
+        val viewModel = patchSheet()
+        viewModel.setPatchRemovedNow()
+        assertEquals(patchNow, viewModel.uiState.value.patchRemovedAtDraft)
+        assertTrue(viewModel.uiState.value.hasUnsavedPatchEdit(PatchFacts(patchEntry)))
+        // Picked at the very instant it came off by its wear time: still a removal by hand to save.
+        viewModel.setPatchRemovedAt(patchHour(84))
+        assertTrue(viewModel.uiState.value.hasUnsavedPatchEdit(PatchFacts(patchEntry)))
+    }
+
+    @Test
+    fun patchSheet_removeAutomaticallyOffOnAWornPatch_savesItWornUntilRemoved() = runTest(dispatcher) {
+        // Worn for a week, the sheet opened on its fourth day.
+        val viewModel = patchSheet(patchEntry.copy(patchWearHours = 168.0))
+        viewModel.setPatchWear(viewModel.uiState.value.patchWear.switched(false))
+        assertNull(viewModel.uiState.value.patchWear.hours)
+        coEvery { anyPatchSave(patchRemovedAt = any()) } returns Unit
+        viewModel.saveEntry()
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            medicationLogRepository.saveEntry(
+                uuid = patchId,
+                medicineUuid = any(),
+                applicationType = any(),
+                doseInstruction = any(),
+                sourceGroupUuid = any(),
+                scheduleTimeUuid = any(),
+                appliedAt = any(),
+                scheduledFor = any(),
+                count = any(),
+                appliedAtTimeZoneId = any(),
+                doseAmountDelta = any(),
+                patchWearHours = null,
+                patchRemovedAt = null,
+            )
+        }
+        assertTrue(viewModel.uiState.value.isSaved)
+    }
 }
 
 private fun testMedicationGroup(

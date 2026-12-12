@@ -30,6 +30,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
+import com.mkx.hrttracker.model.medication.PatchFacts
+import com.mkx.hrttracker.model.medication.patchFacts
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
@@ -40,7 +43,7 @@ class PlanViewModel @Inject constructor(
     medicationGroupRepository: MedicationGroupRepository,
     medicationLogRepository: MedicationLogRepository,
     private val settingsRepository: SettingsRepository,
-    appTimeSource: AppTimeSource,
+    private val appTimeSource: AppTimeSource,
     @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     private val selectedDate = MutableStateFlow<LocalDate?>(null)
@@ -147,6 +150,7 @@ class PlanViewModel @Inject constructor(
         return PlanUiState(
             isLoading = isLoading,
             now = now,
+            clockNow = appTimeSource.now(),
             today = today,
             groupsByUuid = groupsByUuid,
             calendarFirstDayOfWeek = calendarRange.firstDayOfWeek,
@@ -169,7 +173,11 @@ class PlanViewModel @Inject constructor(
                 groupsByUuid = groupsByUuid,
             ),
             daySchedule = daySchedule,
-            nextOccurrencesByGroup = nextOccurrencesByGroup
+            nextOccurrencesByGroup = nextOccurrencesByGroup,
+            // Ended by every record, a hidden plan's "Remove patch" too; shown for the visible ones.
+            patches = entries.mapTo(HashSet(), MedicationLogEntry::uuid).let { visible ->
+                patchFacts(entriesOrNull.orEmpty()).filter { patch -> patch.record.uuid in visible }
+            },
         )
     }
 
@@ -270,6 +278,8 @@ internal fun buildNextOccurrencesByGroup(
 data class PlanUiState(
     val isLoading: Boolean = true,
     val now: LocalDateTime = LocalDate.now().atStartOfDay(),
+    /** The instant [now] was read at, to the second: which patches are on (the Wearing rows). */
+    val clockNow: Instant? = null,
     val today: LocalDate = LocalDate.now(),
     /** Every plan, archived ones too: the record → plan lookup. */
     val groupsByUuid: Map<UUID, MedicationGroup>,
@@ -294,4 +304,6 @@ data class PlanUiState(
         unplannedEntries = emptyList()
     ),
     val nextOccurrencesByGroup: Map<UUID, List<LocalDateTime>> = emptyMap(),
+    /** Every patch shown: its put-on record's row reads Wearing or Removed and opens the patch sheet. */
+    val patches: List<PatchFacts> = emptyList(),
 )

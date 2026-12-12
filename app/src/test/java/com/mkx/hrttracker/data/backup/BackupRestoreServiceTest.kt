@@ -2336,6 +2336,7 @@ class BackupRestoreServiceTest {
                 HomeCardType.E2_HERO,
                 HomeCardType.LOW_STOCK,
                 HomeCardType.E2_CHART,
+                HomeCardType.PATCH,
                 HomeCardType.ANTIANDROGEN,
                 HomeCardType.TIMELINE,
             ),
@@ -2552,6 +2553,8 @@ class BackupRestoreServiceTest {
         assertEquals(1, validated.medicines.size)
         assertEquals(1, validated.medicationLogs.size)
         assertEquals("00000000-0000-0000-0000-000000000921", validated.medicationLogs.single().uuid)
+        // Written before a patch had a removal time of its own.
+        assertNull(validated.medicationLogs.single().patchRemovedAtEpochMillis)
     }
 
     // databaseHolder is a strict mock, so either test would fail on any database call.

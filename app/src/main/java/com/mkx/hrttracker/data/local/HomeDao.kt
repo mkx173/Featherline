@@ -98,7 +98,8 @@ interface HomeDao {
             tabletFractionNumerator, tabletFractionDenominator, doseVolumeMl,
             doseWeightGrams, equivalentE2Mg, sourceGroupUuid, scheduleTimeUuid,
             appliedAtEpochMillis, appliedAtTimeZoneId, scheduledForIso, count,
-            gelApplicationArea, doseAmountDelta, patchWearHours
+            gelApplicationArea, doseAmountDelta, patchWearHours,
+            patchRemovedAtEpochMillis
         FROM (
             SELECT *, ROW_NUMBER() OVER (
                 PARTITION BY applicationType, medicineUuid, sourceGroupUuid,
@@ -125,7 +126,8 @@ interface HomeDao {
             tabletFractionNumerator, tabletFractionDenominator, doseVolumeMl,
             doseWeightGrams, equivalentE2Mg, sourceGroupUuid, scheduleTimeUuid,
             appliedAtEpochMillis, appliedAtTimeZoneId, scheduledForIso, count,
-            gelApplicationArea, doseAmountDelta, patchWearHours
+            gelApplicationArea, doseAmountDelta, patchWearHours,
+            patchRemovedAtEpochMillis
         FROM (
             SELECT *, ROW_NUMBER() OVER (
                 PARTITION BY applicationType, medicineUuid, sourceGroupUuid,
@@ -184,4 +186,24 @@ interface HomeDao {
     suspend fun getLatestEstradiolEntryOnOrBefore(
         onOrBeforeEpochMillis: Long,
     ): MedicationLogEntryEntity?
+
+    // Every patch and "Remove patch" record, for the Patch card: a patch worn until removed
+    // can date from any time. ponytail: a few hundred rows a year; bound it if that grows.
+    @Query(
+        """
+        SELECT * FROM medication_log_entries
+        WHERE applicationType IN ('PATCH_ON', 'PATCH_OFF')
+        ORDER BY appliedAtEpochMillis ASC
+        """
+    )
+    fun observePatchEntries(): Flow<List<MedicationLogEntryEntity>>
+
+    @Query(
+        """
+        SELECT * FROM medication_log_entries
+        WHERE applicationType IN ('PATCH_ON', 'PATCH_OFF')
+        ORDER BY appliedAtEpochMillis ASC
+        """
+    )
+    suspend fun getPatchEntries(): List<MedicationLogEntryEntity>
 }

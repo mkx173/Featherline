@@ -59,6 +59,9 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.medication.PatchFacts
+import com.mkx.hrttracker.model.medication.PatchRecordStatus
+import com.mkx.hrttracker.model.medication.patchRecordStatus
 import com.mkx.hrttracker.model.medication.PlanDaySchedule
 import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
 import com.mkx.hrttracker.model.medication.dayBoundary
@@ -76,6 +79,7 @@ import com.mkx.hrttracker.ui.medication.medicationEntrySupportingText
 import com.mkx.hrttracker.ui.medication.medicationEntryTitle
 import com.mkx.hrttracker.ui.medication.medicationLogScheduleOffset
 import com.mkx.hrttracker.ui.medication.medicationRouteLabel
+import com.mkx.hrttracker.ui.medication.patchWearDurationText
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.ui.theme.rememberMedicationGroupColorScheme
 import com.mkx.hrttracker.util.appliedAtAsLocalDateTime
@@ -140,12 +144,20 @@ internal fun LazyListScope.selectedDaySectionItems(
     appLocale: Locale,
     timeFormatter: DateTimeFormatter,
     onScheduledClick: (PlanDayScheduleEntry) -> Unit,
-    onUnplannedClick: (MedicationLogEntry) -> Unit
+    onUnplannedClick: (MedicationLogEntry) -> Unit,
+    // Every patch shown: a row of a patch's put-on record reads Wearing or Removed under its time.
+    patches: List<PatchFacts> = emptyList(),
+    now: LocalDateTime = LocalDateTime.now(),
+    // The instant of [now], to the second; else [now]'s, which picks the first pass of an hour
+    // that repeats.
+    clockNow: Instant? = null,
 ) {
     val scheduledRows = rows.filterIsInstance<SelectedDayRowModel.Scheduled>()
     val scheduledCount = scheduledRows.size
     val completedScheduledCount = scheduledRows.count { it.entry.isFulfilled }
     val offPlanCount = rows.size - scheduledCount
+    val patchesByUuid = patches.associateBy { patch -> patch.record.uuid }
+    val nowInstant = clockNow ?: now.atZone(ZoneId.systemDefault()).toInstant()
     val countLabel = selectedDayHeaderCountLabel(
         date = date,
         today = today,
@@ -210,6 +222,9 @@ internal fun LazyListScope.selectedDaySectionItems(
                                 index = index,
                                 itemCount = rows.size,
                                 timeFormatter = timeFormatter,
+                                patchStatus = row.entry.takeIf { it.isFulfilled }?.let { entry ->
+                                    patchRecordStatus(entry.fulfillingEntryUuids, patchesByUuid, nowInstant)
+                                },
                                 onClick = { onScheduledClick(row.entry) }
                             )
                         }
@@ -222,6 +237,7 @@ internal fun LazyListScope.selectedDaySectionItems(
                                 index = index,
                                 itemCount = rows.size,
                                 timeFormatter = timeFormatter,
+                                patchStatus = patchRecordStatus(listOf(row.entry.uuid), patchesByUuid, nowInstant),
                                 onClick = { onUnplannedClick(row.entry) }
                             )
                         }
@@ -240,6 +256,8 @@ private fun SelectedDayRow(
     index: Int,
     itemCount: Int,
     timeFormatter: DateTimeFormatter,
+    // A patch's put-on record: Wearing or Removed in place of its logged status.
+    patchStatus: PatchRecordStatus? = null,
     onClick: () -> Unit
 ) {
     val rowColorScheme = rememberMedicationGroupColorScheme(colorKey = row.groupColorKey)
@@ -293,7 +311,14 @@ private fun SelectedDayRow(
     }
     val scheduleOffsetText = selectedDayRowScheduleOffset(row, displayedLoggedAt)
         ?.let { offset -> stringResource(offset.labelRes, offset.value) }
-    val labelDisplayText = if (scheduleOffsetText == null) {
+    val labelDisplayText = if (patchStatus != null) {
+        stringResource(
+            when (patchStatus) {
+                PatchRecordStatus.WEARING -> R.string.patch_status_wearing
+                PatchRecordStatus.REMOVED -> R.string.patch_status_removed
+            }
+        ).uppercase()
+    } else if (scheduleOffsetText == null) {
         labelText.uppercase()
     } else {
         "${labelText.uppercase()} $scheduleOffsetText"
@@ -749,6 +774,10 @@ internal fun RegimenGroupCard(
                                 count = medication.count,
                             )
                         },
+                        // A timed patch's wear time ("3 days"); until removed says nothing.
+                        medication.patchWearHours
+                            ?.takeIf { medication.applicationType == MedicationApplicationType.PATCH_ON }
+                            ?.let { hours -> patchWearDurationText(hours) },
                     ).joinToString(separator = " · ")
                     RegimenMedicationChip(
                         groupColorScheme = groupColorScheme,
@@ -873,6 +902,8 @@ private fun SelectedDayMedicationIconSurface(
     applicationType: MedicationApplicationType,
     colorScheme: ColorScheme,
     showUnreadLoggedBadge: Boolean = false,
+    // In place of the route's glyph (the Wearing row's plain sticker).
+    iconRes: Int? = null,
 ) {
     // Announce what the row's visible route text says ("Custom" for a
     // CUSTOM-category medicine), not the raw route, so TalkBack matches the screen.
@@ -898,13 +929,21 @@ private fun SelectedDayMedicationIconSurface(
                 modifier = Modifier.size(36.dp),
                 contentAlignment = Alignment.Center
             ) {
-                MedicationApplicationIcon(
-                    applicationType = applicationType,
-                    contentDescription = applicationTypeLabel,
-                    modifier = Modifier.size(20.dp),
-                    medicine = medicine,
-                    outlined = useOutlinedIcon,
-                )
+                if (iconRes != null) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = applicationTypeLabel,
+                        modifier = Modifier.size(20.dp),
+                    )
+                } else {
+                    MedicationApplicationIcon(
+                        applicationType = applicationType,
+                        contentDescription = applicationTypeLabel,
+                        modifier = Modifier.size(20.dp),
+                        medicine = medicine,
+                        outlined = useOutlinedIcon,
+                    )
+                }
             }
         }
         if (showLoggedBadge) {

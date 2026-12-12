@@ -10,6 +10,8 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Instant
+import java.util.UUID
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
@@ -32,7 +34,27 @@ class MedicationReminderActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val deadline = TimeSource.Monotonic.markNow() + HANDLE_BUDGET_MS.milliseconds
-        val slots = intent.getStringArrayListExtra(EXTRA_REMINDER_SLOTS)
+        if (intent.action == ACTION_PATCH_REMOVAL_CONFIRM) {
+            val recordUuid = intent.getStringExtra(EXTRA_PATCH_RECORD_UUID)
+                ?.let { value -> runCatching { UUID.fromString(value) }.getOrNull() }
+                ?: return
+            // The automatic removal time the reminder was posted for.
+            val removedAt = intent.getLongExtra(EXTRA_PATCH_REMOVAL_AT, -1L).takeIf { it >= 0 }
+                ?.let(Instant::ofEpochMilli)
+                ?: return
+            val pendingResult = goAsync()
+            appScope.launch {
+                runCatching {
+                    actionHandler.confirmPatchRemoval(recordUuid, removedAt)
+                    // As Log now: Home shows the patch removed at the next open.
+                    withTimeoutOrNull(-deadline.elapsedNow()) { homeSnapshotRepository.rebuildNow() }
+                }.onFailure { throwable ->
+                    diagnosticsLogger.warning(TAG, "patch_removal_confirm_failed recordUuid=$recordUuid", throwable)
+                }.also { pendingResult.finish() }
+            }
+            return
+        }
+        val slots =intent.getStringArrayListExtra(EXTRA_REMINDER_SLOTS)
             .orEmpty()
             .mapNotNull(::medicationReminderSlotFromStorageValue)
         if (slots.isEmpty()) {
@@ -157,6 +179,9 @@ const val ACTION_MEDICATION_REMINDER_SKIP =
 /** The notification's delete intent: you swiped it away, or tapped Clear all. */
 const val ACTION_MEDICATION_REMINDER_DISMISSED =
     "com.mkx.hrttracker.action.MEDICATION_REMINDER_DISMISSED"
+/** A patch removal reminder's Confirm. */
+const val ACTION_PATCH_REMOVAL_CONFIRM =
+    "com.mkx.hrttracker.action.PATCH_REMOVAL_CONFIRM"
 const val EXTRA_REMINDER_SLOTS = "reminderSlots"
 const val EXTRA_REMINDER_LOG_TARGETS = "reminderLogTargets"
 const val EXTRA_NOTIFICATION_TAG = "notificationTag"

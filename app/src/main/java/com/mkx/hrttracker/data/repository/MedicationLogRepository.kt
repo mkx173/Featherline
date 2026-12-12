@@ -2,9 +2,11 @@ package com.mkx.hrttracker.data.repository
 
 import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.local.HrtTrackerDatabase
+import com.mkx.hrttracker.data.local.MedicationLogDao
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.model.medication.DoseInstruction
+import com.mkx.hrttracker.model.medication.patchWearEndsAt
 import com.mkx.hrttracker.model.medication.DoseInstructionCalculator
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
@@ -38,6 +40,8 @@ import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -260,6 +264,14 @@ class MedicationLogRepository @Inject internal constructor(
         return entities.map { it.toMedicationLogEntryModel(medicinesByUuid) }
     }
 
+    /** The patches a removal reminder can be for (see MedicationLogDao.getPatchesWithWearTime). */
+    suspend fun getPatchesWithWearTime(): List<MedicationLogEntry> {
+        val database = databaseHolder.get()
+        val entities = database.medicationLogDao().getPatchesWithWearTime()
+        val medicinesByUuid = database.resolveMedicinesForEntries(entities)
+        return entities.map { it.toMedicationLogEntryModel(medicinesByUuid) }
+    }
+
     suspend fun getEntry(uuid: UUID): MedicationLogEntry? {
         val database = databaseHolder.get()
         val entity = database.medicationLogDao().getEntry(uuid.toString()) ?: return null
@@ -310,6 +322,8 @@ class MedicationLogRepository @Inject internal constructor(
         appliedAtTimeZoneId: String = ZoneId.systemDefault().id,
         doseAmountDelta: Double? = null,
         patchWearHours: Double? = null,
+        // An edit on the patch sheet: when it was taken off by hand, written with the rest.
+        patchRemovedAt: Instant? = null,
     ) {
         requireValidPatchWearHours(applicationType, patchWearHours)
         if (uuid != null) {
@@ -317,13 +331,29 @@ class MedicationLogRepository @Inject internal constructor(
             // the date/time and a patch's wear time may change. The sheet has no count editor, and its
             // count is 1 for a vial or gel container, so the stored count stays.
             homeSnapshotRepository.runHomeDataMutation {
-                databaseHolder.get().medicationLogDao().updateEditableLogFields(
-                    uuid = uuid.toString(),
-                    appliedAtEpochMillis = appliedAt.toEpochMilli(),
-                    appliedAtTimeZoneId = appliedAtTimeZoneId,
-                    scheduledForIso = scheduledFor?.toString(),
-                    patchWearHours = patchWearHours,
-                )
+                databaseHolder.withTransaction { database ->
+                    val dao = database.medicationLogDao()
+                    val updated = if (patchRemovedAt != null) {
+                        dao.savePatchWithRemoval(
+                            uuid = uuid.toString(),
+                            appliedAtEpochMillis = appliedAt.toEpochMilli(),
+                            appliedAtTimeZoneId = appliedAtTimeZoneId,
+                            removedAtEpochMillis = patchRemovedAt.toEpochMilli(),
+                        )
+                    } else {
+                        dao.updateEditableLogFields(
+                            uuid = uuid.toString(),
+                            appliedAtEpochMillis = appliedAt.toEpochMilli(),
+                            appliedAtTimeZoneId = appliedAtTimeZoneId,
+                            scheduledForIso = scheduledFor?.toString(),
+                            patchWearHours = patchWearHours,
+                        )
+                    }
+                    // A record deleted meanwhile stays deleted, as before.
+                    if (updated == 0 && dao.getEntry(uuid.toString()) != null) {
+                        throw PatchWriteRefusedException(PatchWriteRefusal.REMOVED_BEFORE_APPLIED)
+                    }
+                }
             }
             return
         }
@@ -431,14 +461,122 @@ class MedicationLogRepository @Inject internal constructor(
         homeSnapshotRepository.runHomeDataMutation {
             databaseHolder.withTransaction { database ->
                 // Each record keeps its own count, as in a single edit.
-                database.medicationLogDao().updateEditableLogFieldsForUuids(
+                val dao = database.medicationLogDao()
+                val updated = dao.updateEditableLogFieldsForUuids(
                     uuids = targetUuids.map(UUID::toString),
                     appliedAtEpochMillis = appliedAt.toEpochMilli(),
                     appliedAtTimeZoneId = appliedAtTimeZoneId,
                     scheduledForIso = scheduledFor?.toString(),
                 )
+                // All or none: the throw rolls the others back.
+                if (updated < dao.getEntriesByIds(targetUuids.map(UUID::toString)).size) {
+                    throw PatchWriteRefusedException(PatchWriteRefusal.REMOVED_BEFORE_APPLIED)
+                }
             }
         }
+    }
+
+    /**
+     * "Remove now" on the patch [recordUuid]: removed at [now], and no longer removed
+     * automatically. It ends that patch alone: a "Remove patch" record would end every patch on
+     * then, the one just put on included.
+     * [appliedAt], an application time edited on the sheet, is saved with it. Refused as
+     * [PatchWriteRefusal] says.
+     *
+     * The removal is stored at the start of its minute, as the screens read the clock (Plan's
+     * minute), so the patch is not still on for the rest of that minute; never before it went on.
+     */
+    suspend fun removePatchNow(recordUuid: UUID, now: Instant, appliedAt: ZonedDateTime? = null) =
+        updatePatch(recordUuid) { patch ->
+            val after = patch.withAppliedAt(appliedAt)
+            val nowMillis = now.toEpochMilli()
+            // A patch put on after now stays refused: its removal stays now, before it.
+            val removedAt = maxOf(
+                now.truncatedTo(ChronoUnit.MINUTES).toEpochMilli(),
+                minOf(after.appliedAtEpochMillis, nowMillis),
+            )
+            after.copy(patchWearHours = null, patchRemovedAtEpochMillis = removedAt)
+        }
+
+    /**
+     * "Confirm" on the patch [recordUuid], after it came off by its wear time: removed by hand at
+     * [removedAt], that automatic instant, so it is no longer removed automatically. [appliedAt]
+     * as in [removePatchNow]. With [unlessChanged], the reminder's Confirm, a patch that no longer
+     * comes off at [removedAt] by its wear time (removed by hand since, or its wear time or
+     * application time changed) is refused as [PatchWriteRefusal.CHANGED_SINCE], decided in the
+     * write's transaction.
+     */
+    suspend fun confirmPatchRemoval(
+        recordUuid: UUID,
+        removedAt: Instant,
+        appliedAt: ZonedDateTime? = null,
+        unlessChanged: Boolean = false,
+    ) =
+        updatePatch(recordUuid) { patch ->
+            val automaticAt = patch.patchWearHours?.takeIf { patch.patchRemovedAtEpochMillis == null }
+                ?.let { hours -> patchWearEndsAt(Instant.ofEpochMilli(patch.appliedAtEpochMillis), hours) }
+            if (unlessChanged && automaticAt != removedAt) {
+                throw PatchWriteRefusedException(PatchWriteRefusal.CHANGED_SINCE)
+            }
+            patch.withAppliedAt(appliedAt).copy(patchWearHours = null, patchRemovedAtEpochMillis = removedAt.toEpochMilli())
+        }
+
+    /**
+     * "Still wearing it": the patch [recordUuid] loses its wear time and removal time, so it is
+     * worn until removed, or until the next "Remove patch". [appliedAt] as in [removePatchNow].
+     * [wearHours] is a wear time given since on the sheet: it is on until then instead.
+     */
+    suspend fun keepWearingPatch(recordUuid: UUID, appliedAt: ZonedDateTime? = null, wearHours: Double? = null) {
+        requireValidPatchWearHours(MedicationApplicationType.PATCH_ON, wearHours)
+        updatePatch(recordUuid) { patch ->
+            patch.withAppliedAt(appliedAt).copy(patchWearHours = wearHours, patchRemovedAtEpochMillis = null)
+        }
+    }
+
+    /** Writes [write]'s change to the patch [recordUuid]'s own times, in one statement. */
+    private suspend fun updatePatch(
+        recordUuid: UUID,
+        write: (MedicationLogEntryEntity) -> MedicationLogEntryEntity,
+    ) {
+        homeSnapshotRepository.runHomeDataMutation {
+            databaseHolder.withTransaction { database ->
+                val dao = database.medicationLogDao()
+                val patch = dao.getEntry(recordUuid.toString())
+                    ?.takeIf { entry -> entry.applicationType == MedicationApplicationType.PATCH_ON.name }
+                    ?: throw PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
+                val after = write(patch)
+                val updated = dao.updatePatch(
+                    uuid = after.uuid,
+                    appliedAtEpochMillis = after.appliedAtEpochMillis,
+                    appliedAtTimeZoneId = after.appliedAtTimeZoneId,
+                    patchWearHours = after.patchWearHours,
+                    patchRemovedAtEpochMillis = after.patchRemovedAtEpochMillis,
+                )
+                if (updated == 0) throw PatchWriteRefusedException(PatchWriteRefusal.REMOVED_BEFORE_APPLIED)
+            }
+        }
+    }
+
+    private fun MedicationLogEntryEntity.withAppliedAt(appliedAt: ZonedDateTime?) = appliedAt?.let {
+        copy(appliedAtEpochMillis = it.toInstant().toEpochMilli(), appliedAtTimeZoneId = it.zone.id)
+    } ?: this
+
+    /**
+     * The patch sheet's Save with a removal time: [removedAtEpochMillis] as the patch's own, with
+     * the application time and with no wear time, as Remove now and Confirm leave it: it was
+     * taken off by hand. A "Remove patch" record never moves: the sheet does not edit the removal
+     * of a patch such a record ended, that record does. 0 when the patch is gone, or it would come
+     * off before it went on.
+     */
+    private suspend fun MedicationLogDao.savePatchWithRemoval(
+        uuid: String,
+        appliedAtEpochMillis: Long,
+        appliedAtTimeZoneId: String,
+        removedAtEpochMillis: Long,
+    ): Int {
+        getEntry(uuid)?.takeIf { entry -> entry.applicationType == MedicationApplicationType.PATCH_ON.name }
+            ?: return 0
+        return updatePatch(uuid, appliedAtEpochMillis, appliedAtTimeZoneId, patchWearHours = null, removedAtEpochMillis)
     }
 
     /**
@@ -765,6 +903,21 @@ data class MedicationLogEntryInput(
 
 private fun MedicationLogEntryInput.signature(): MedicationSignature =
     MedicationSignature.fromValues(medicineUuid, applicationType, doseInstruction)
+
+/** Why a patch write is refused, for the sheet to say. */
+enum class PatchWriteRefusal {
+    /** The record was deleted meanwhile. */
+    RECORD_DELETED,
+
+    /** The patch would be taken off before it went on. */
+    REMOVED_BEFORE_APPLIED,
+
+    /** The patch no longer comes off by its wear time at the time a reminder was for. */
+    CHANGED_SINCE,
+}
+
+class PatchWriteRefusedException(val refusal: PatchWriteRefusal) :
+    IllegalStateException("The patch write is refused: $refusal.")
 
 /** A new record for a plan slot found nothing of its dose still missing there. */
 class ScheduledDoseAlreadyLoggedException : IllegalStateException(

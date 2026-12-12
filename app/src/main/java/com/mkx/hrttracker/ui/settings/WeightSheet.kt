@@ -29,6 +29,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -426,41 +428,56 @@ internal fun WeightSheetContent(
 
         // Same height in every state. Clear/Cancel shares Save's width and
         // animates its width away while syncing, so Save grows to fill the row.
+        // An M3 standard button group, as HrtSheetButtons.
         val leftWeight by animateFloatAsState(
             targetValue = if (syncOn) 0f else 1f,
             label = "weightSheetLeftButton",
         )
-        Row(modifier = Modifier.fillMaxWidth()) {
+        // ponytail: the weights always fit the row, so nothing overflows into a menu.
+        ButtonGroup(
+            overflowIndicator = { },
+            modifier = Modifier.fillMaxWidth(),
+            // The gap goes with Clear/Cancel's slot, so the two are equal halves at rest.
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.HorizontalArrangement.spacing * leftWeight),
+        ) {
             if (leftWeight > 0f) {
-                Box(
-                    modifier = Modifier
-                        .weight(leftWeight)
-                        .clipToBounds()
-                        .graphicsLayer { alpha = leftWeight },
-                ) {
-                    HrtFilledTonalButton(
-                        text = stringResource(
-                            if (hasWeight) R.string.personalization_weight_dialog_clear else R.string.cancel
-                        ),
-                        onClick = {
-                            if (!isInProgress) {
-                                if (hasWeight) onClearRequest() else onClose()
-                            }
-                        },
-                        // Shrinks with its slot down to its natural width, then
-                        // clips, so the label never wraps mid-animation.
-                        modifier = Modifier
-                            .atLeastNaturalWidth()
-                            .padding(end = 8.dp),
-                    )
-                }
+                customItem(
+                    buttonGroupContent = {
+                        Box(
+                            modifier = Modifier
+                                .weight(leftWeight)
+                                .clipToBounds()
+                                .graphicsLayer { alpha = leftWeight },
+                        ) {
+                            HrtFilledTonalButton(
+                                text = stringResource(
+                                    if (hasWeight) R.string.personalization_weight_dialog_clear else R.string.cancel
+                                ),
+                                onClick = {
+                                    if (!isInProgress) {
+                                        if (hasWeight) onClearRequest() else onClose()
+                                    }
+                                },
+                                // Shrinks with its slot down to its natural width, then
+                                // clips, so the label never wraps mid-animation.
+                                modifier = Modifier.atLeastNaturalWidth(),
+                            )
+                        }
+                    },
+                    menuContent = { },
+                )
             }
-            HrtButton(
-                text = stringResource(
-                    if (syncOn) R.string.confirm else R.string.personalization_weight_dialog_save
-                ),
-                onClick = { if (syncOn) onClose() else submit() },
-                modifier = Modifier.weight(1f),
+            customItem(
+                buttonGroupContent = {
+                    HrtButton(
+                        text = stringResource(
+                            if (syncOn) R.string.confirm else R.string.personalization_weight_dialog_save
+                        ),
+                        onClick = { if (syncOn) onClose() else submit() },
+                        modifier = Modifier.weight(1f),
+                    )
+                },
+                menuContent = { },
             )
         }
     }

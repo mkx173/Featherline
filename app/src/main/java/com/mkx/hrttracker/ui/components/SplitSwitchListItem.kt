@@ -40,6 +40,12 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
+/** The hairline between a split row's two sides: this row's, and the patch sheet's removed status row's. */
+@Composable
+fun SplitRowDivider(modifier: Modifier = Modifier) {
+    VerticalDivider(modifier = modifier.height(32.dp))
+}
+
 /**
  * A segmented row split in two while [checked]: the text side opens something ([onClick]), the
  * switch side only toggles, and a hairline divides them. Off, there is nothing to open: the
@@ -71,13 +77,14 @@ fun SplitSwitchListItem(
     val switchInteractions = remember { MutableInteractionSource() }
     // The text side's tap, on or off, is the card's: its ripple is drawn by an indication on the
     // whole card that stays when an off tap turns the row on and the toggle around it goes, so the
-    // ripple plays out.
+    // ripple plays out. Its press rounds the card's corners, as a clickable row's does.
     val rowInteractions = remember { MutableInteractionSource() }
     // A static container: on, each side is its own target; off, the row inside it is the switch.
     EditorSegmentedListItem(
         index = index,
         count = count,
         modifier = modifier,
+        pressInteractions = rowInteractions,
         contentPadding = PaddingValues(0.dp),
     ) {
         // ponytail: in RTL the text side starts after the switch, so an on tap's ripple starts
@@ -128,7 +135,7 @@ fun SplitSwitchListItem(
                     }
                 }
                 // 1: Hairline divider
-                VerticalDivider(modifier = Modifier.height(32.dp).graphicsLayer { alpha = if (checked) 1f else 0f })
+                SplitRowDivider(modifier = Modifier.graphicsLayer { alpha = if (checked) 1f else 0f })
                 // 2: Persistent Switch target & SemanticsNode (same LayoutNode across checked =
                 //    false <-> true so TalkBack keeps focus and announces checked-state changes).
                 Box(

@@ -17,6 +17,7 @@ import com.mkx.hrttracker.model.medication.MedicationSignature
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
+import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.PlanDaySchedule
 import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
 import com.mkx.hrttracker.model.medication.planDayScheduleEntryComparator
@@ -64,6 +65,8 @@ data class MainUiState(
     val hasE2Estimate: Boolean = false,
     val homeSource: HomeInputSource? = null,
     val now: LocalDateTime = LocalDateTime.now(),
+    /** The instant [now] was read at, to the second: which patches are on (the Patch card). */
+    val clockNow: Instant? = null,
     val homeE2DisplayUnit: BloodUnitKey = BloodUnitKey.PG_ML,
     val homeE2ChartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
     /** Valid generation-bound calibration payload currently shaping Home's E2 projection. */
@@ -80,6 +83,8 @@ data class MainUiState(
     // whole grouped card has nothing to show. Reorder/hide treats all as one unit
     // via the single HomeCardType.ANTIANDROGEN.
     val antiandrogenGroupSections: List<MainMedicationCategorySection> = emptyList(),
+    /** The Patch card's patches; it reads which are on, and their status, at [now] (see onCardAt). */
+    val patchCardItems: List<MainPatchCardItem> = emptyList(),
     val todaySection: MainTodaySectionUiState = MainTodaySectionUiState(
         date = now.toLocalDate()
     ),
@@ -98,6 +103,13 @@ data class MainUiState(
 data class MainMedicationCategorySection(
     val category: MedicationCategory,
     val cards: List<MainAntiandrogenCardUiState>,
+)
+
+/** A patch for the Patch card, with the plan it was logged from, if any. */
+data class MainPatchCardItem(
+    val patch: PatchFacts,
+    val groupName: String? = null,
+    val groupColorKey: MedicationGroupColorKey? = null,
 )
 
 data class MainTodaySectionUiState(
@@ -1407,6 +1419,11 @@ sealed interface DoseRowHighlightKey {
     data class Manual(
         val entryUuid: UUID,
     ) : DoseRowHighlightKey
+
+    /** A patch's row on the Patch card: where its removal reminder's tap lands. */
+    data class Patch(
+        val recordUuid: UUID,
+    ) : DoseRowHighlightKey
 }
 
 data class DoseRowHighlightRequest(
@@ -1427,7 +1444,13 @@ internal fun DoseRowHighlightKey.matches(row: MainTodayDoseRowUiState): Boolean 
 
         is DoseRowHighlightKey.Manual ->
             row.isManualRecord && entryUuid in row.fulfillingEntryUuids
+
+        is DoseRowHighlightKey.Patch -> false
     }
+
+/** Whether the request names the patch [recordUuid]'s row on the Patch card. */
+internal fun DoseRowHighlightRequest.matchesPatch(recordUuid: UUID): Boolean =
+    keys.any { key -> key is DoseRowHighlightKey.Patch && key.recordUuid == recordUuid }
 
 internal fun DoseRowHighlightKey.matches(row: MainUpcomingDoseRowUiState): Boolean =
     this is DoseRowHighlightKey.Scheduled &&

@@ -53,6 +53,24 @@ class MedicationReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val deadline = TimeSource.Monotonic.markNow() + HANDLE_BUDGET_MS.milliseconds
         val pendingResult = goAsync()
+        if (intent.action == ACTION_PATCH_REMOVAL_REMINDER) {
+            val recordUuid = intent.getStringExtra(EXTRA_PATCH_RECORD_UUID)
+                ?.let { value -> runCatching { UUID.fromString(value) }.getOrNull() }
+            if (recordUuid == null || !intent.hasExtra(EXTRA_ALERT_AT)) return pendingResult.finish()
+            diagnosticsLogger.info(TAG, "patch_removal_receiver_received recordUuid=$recordUuid")
+            return handlePatchRemovalReminder(
+                recordUuid = recordUuid,
+                alertAt = Instant.ofEpochMilli(intent.getLongExtra(EXTRA_ALERT_AT, 0L)),
+                appScope = appScope,
+                settingsRepository = settingsRepository,
+                medicationGroupRepository = medicationGroupRepository,
+                medicationLogRepository = medicationLogRepository,
+                medicationReminderScheduler = medicationReminderScheduler,
+                reminderNotificationManager = reminderNotificationManager,
+                diagnosticsLogger = diagnosticsLogger,
+                pendingResult = pendingResult,
+            )
+        }
         val groupUuid = intent.getStringExtra(EXTRA_GROUP_UUID)
             ?.let { value -> runCatching { UUID.fromString(value) }.getOrNull() }
             ?: return pendingResult.finish().also {
@@ -219,6 +237,60 @@ internal fun handleDoseReminder(
                 "reminder_receiver_failed groupUuid=$groupUuid alertAt=$alertAt",
                 throwable,
             )
+        }.also {
+            pendingResult.finish()
+        }
+    }
+}
+
+/**
+ * Posts the removal reminder of the patch [recordUuid] for the alarm armed at [alertAt], once:
+ * in one hold of the lock it checks the alarm still stands, posts while [patchRemovalDue], marks
+ * it delivered and arms the removal alarms again, as a dose delivery does. One alert, no repeats.
+ */
+internal fun handlePatchRemovalReminder(
+    recordUuid: UUID,
+    alertAt: Instant,
+    clock: () -> Instant = Instant::now,
+    appScope: CoroutineScope,
+    settingsRepository: SettingsRepository,
+    medicationGroupRepository: MedicationGroupRepository,
+    medicationLogRepository: MedicationLogRepository,
+    medicationReminderScheduler: MedicationReminderScheduler,
+    reminderNotificationManager: ReminderNotificationManager,
+    diagnosticsLogger: AppDiagnosticsLogger,
+    pendingResult: BroadcastReceiver.PendingResult,
+) {
+    appScope.launch {
+        runCatching {
+            withReminderScheduleLock {
+                val now = clock()
+                if (medicationReminderScheduler.awaitsPatchRemovalDelivery(recordUuid, alertAt)) {
+                    // From the patches a removal reminder can be for: not one a "Remove patch" ended first.
+                    val record = medicationLogRepository.getPatchesWithWearTime()
+                        .firstOrNull { patch -> patch.uuid == recordUuid }
+                    val group = record?.sourceGroupUuid?.let { uuid -> medicationGroupRepository.getGroup(uuid) }
+                    val settings = settingsRepository.getCurrentSettings()
+                    if (record != null && settings.remindersEnabled &&
+                        patchRemovalDue(record, group, alertAt, now)
+                    ) {
+                        reminderNotificationManager.showPatchRemovalNotification(
+                            record = record,
+                            group = group,
+                            hideMedicationDetails = settings.hideMedicationDetails,
+                            silent = !medicationReminderScheduler.claimAlertSound(alertAt),
+                        )
+                    } else {
+                        diagnosticsLogger.info(TAG, "patch_removal_receiver_skipped reason=not_due recordUuid=$recordUuid")
+                    }
+                } else {
+                    diagnosticsLogger.info(TAG, "patch_removal_receiver_skipped reason=delivered recordUuid=$recordUuid")
+                }
+                medicationReminderScheduler.markPatchRemovalDelivered(recordUuid, alertAt)
+                medicationReminderScheduler.reschedulePatchRemovals(now)
+            }
+        }.onFailure { throwable ->
+            diagnosticsLogger.warning(TAG, "patch_removal_receiver_failed recordUuid=$recordUuid", throwable)
         }.also {
             pendingResult.finish()
         }

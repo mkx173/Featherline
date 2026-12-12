@@ -174,6 +174,7 @@ class HomeSnapshotRepositoryTest {
         }
         coEvery { homeDao.getArchivedGroups() } returns emptyList()
         coEvery { homeDao.getScheduleEntries(any(), any(), any(), any()) } returns emptyList()
+        coEvery { homeDao.getPatchEntries() } returns emptyList()
         coEvery { homeDao.getLatestAntiandrogenEntriesOnOrBefore(any()) } answers { room.antiandrogens }
         coEvery { homeDao.getEstradiolPkEntries(any(), any()) } answers {
             val bounds = firstArg<Long>()..secondArg<Long>()

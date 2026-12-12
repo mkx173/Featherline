@@ -35,8 +35,10 @@ import com.mkx.hrttracker.ui.medication.MedicationLogEntryEditorSheet
 import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import com.mkx.hrttracker.ui.medication.stockMutationPreviewDoseMagnitude
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,9 +49,17 @@ fun MedicationLogEntryScreen(
     editSnapshot: MedicationLogEntryEditSnapshot? = null,
     onDismissRequest: () -> Unit,
     onEntrySaved: (PostLogStockWarning?) -> Unit,
+    // A PATCH_ON record opened from the Patch card or the Plan's Wearing row: the patch sheet.
+    patchSheet: Boolean = false,
+    // A patch sheet action closed it; the host says what it did, by this message.
+    onPatchChanged: (Int) -> Unit = { },
     viewModel: MedicationLogEntryViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val patchUuid = entryIds.singleOrNull()?.takeIf { patchSheet }?.let(UUID::fromString)
+    LaunchedEffect(patchUuid) { viewModel.observePatch(patchUuid) }
+    val observedPatch by viewModel.patch.collectAsStateWithLifecycle()
+    val patch = observedPatch?.takeIf { it.facts.record.uuid == patchUuid }
     // The sheet holds still while it saves or deletes (HrtSheetScaffold's isSaving). This one is
     // for Back on the page's own window: while the sheet's window is held off screen (its page not
     // shown, the app locked) a save still running must not let Back leave the page.
@@ -85,10 +95,12 @@ fun MedicationLogEntryScreen(
     LaunchedEffect(uiState.isSaved) {
         if (uiState.isSaved) {
             val warning = uiState.postLogStockWarning
+            val patchMessage = uiState.patchMessage
             hideBottomSheet(scope, sheetState) {
                 viewModel.consumeSavedState()
                 viewModel.consumePostLogStockWarning()
-                onEntrySaved(warning)
+                viewModel.consumePatchMessage()
+                if (patchMessage != null) onPatchChanged(patchMessage) else onEntrySaved(warning)
             }
         }
     }
@@ -134,6 +146,14 @@ fun MedicationLogEntryScreen(
 
             null -> Unit
         }
+    }
+
+    // The record sheet has no place for it under its time: said as the failure is.
+    val patchErrorMessage = uiState.patchErrorRes?.let { stringResource(it) }
+    LaunchedEffect(patchErrorMessage) {
+        if (patchErrorMessage == null || patchSheet) return@LaunchedEffect
+        Toast.makeText(context, patchErrorMessage, Toast.LENGTH_SHORT).show()
+        viewModel.consumePatchError()
     }
 
     val crossZoneSavedFormat = stringResource(R.string.cross_timezone_saved_toast)
@@ -191,6 +211,13 @@ fun MedicationLogEntryScreen(
         onSaveClick = viewModel::saveEntry,
         onSaveAfterFulfillmentWarningClick = viewModel::saveEntryAfterFulfillmentWarning,
         onScheduleFulfillmentWarningDismiss = viewModel::dismissScheduleFulfillmentWarning,
+        patchSheet = patchSheet,
+        patch = patch,
+        onRemovePatchNow = viewModel::removePatchNow,
+        onConfirmPatchRemoval = viewModel::confirmPatchRemoval,
+        onKeepWearingPatch = viewModel::keepWearingPatch,
+        onPatchRemovedAtChange = viewModel::setPatchRemovedAt,
+        onPatchRemovedNow = viewModel::setPatchRemovedNow,
     )
 }
 
@@ -212,6 +239,13 @@ private fun MedicationLogEntryScreenBody(
     onSaveClick: () -> Unit,
     onSaveAfterFulfillmentWarningClick: () -> Unit,
     onScheduleFulfillmentWarningDismiss: () -> Unit,
+    patchSheet: Boolean = false,
+    patch: PatchSheetFacts? = null,
+    onRemovePatchNow: () -> Unit = { },
+    onConfirmPatchRemoval: () -> Unit = { },
+    onKeepWearingPatch: () -> Unit = { },
+    onPatchRemovedAtChange: (Instant) -> Unit = { },
+    onPatchRemovedNow: () -> Unit = { },
 ) {
     var isDeleteConfirmationVisible by remember(uiState.canDelete) { mutableStateOf(false) }
     // Live actual amount streamed from the ruler while the user scrubs, so the
@@ -246,7 +280,26 @@ private fun MedicationLogEntryScreenBody(
         )
     }
 
-    MedicationLogEntryEditorSheet(
+    if (patchSheet) PatchSheet(
+        uiState = uiState,
+        sheetPatch = patch,
+        sheetState = sheetState,
+        sourceGroupScheduleOffsetOutsideFulfillmentWindow = sourceGroupScheduleOffsetOutsideFulfillmentWindow,
+        onDismissRequest = onDismissRequest,
+        onCloseClick = onCloseClick,
+        onAppliedDateChange = onAppliedDateChange,
+        onAppliedTimeChange = onAppliedTimeChange,
+        onPatchWearChange = { patchWear ->
+            if (!uiState.isSaving && !uiState.isDeleting && !uiState.isSaved) onPatchWearChange(patchWear)
+        },
+        onRemoveNow = onRemovePatchNow,
+        onConfirm = onConfirmPatchRemoval,
+        onDeleteClick = { isDeleteConfirmationVisible = true },
+        onSaveClick = onSaveClick,
+        onStillWearing = onKeepWearingPatch,
+        onRemovedAtChange = onPatchRemovedAtChange,
+        onRemovedNow = onPatchRemovedNow,
+    ) else MedicationLogEntryEditorSheet(
         modifier = modifier,
         sheetState = sheetState,
         title = stringResource(if (uiState.isEditing) R.string.edit_entry else R.string.add_entry),
@@ -366,7 +419,7 @@ private fun MedicationLogEntryScreenBody(
                         if (!uiState.isSaving) onSaveAfterFulfillmentWarningClick()
                     },
                 ) {
-                    Text(text = stringResource(R.string.save))
+                    Text(text = stringResource(uiState.scheduleFulfillmentWarningConfirmRes))
                 }
             },
             dismissButton = {

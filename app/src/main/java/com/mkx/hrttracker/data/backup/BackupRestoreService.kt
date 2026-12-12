@@ -31,6 +31,7 @@ import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.DoseInstructionKind
 import com.mkx.hrttracker.model.medication.IMPORTED_INJECTION_ESTER_KEYS
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
+import com.mkx.hrttracker.model.medication.isValidPatchRemoval
 import com.mkx.hrttracker.model.medication.isValidPatchWearHours
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGelApplicationArea
@@ -1006,6 +1007,15 @@ internal fun BackupSnapshot.toValidatedSnapshot(
             gelApplicationArea = validatedMedication.gelApplicationArea.name,
             importSourceApp = logImportKey?.first,
             importExternalId = logImportKey?.second,
+            patchRemovedAtEpochMillis = log.patchRemovedAtEpochMillis?.also { removedAt ->
+                require(
+                    isValidPatchRemoval(
+                        validatedMedication.applicationType,
+                        Instant.ofEpochMilli(log.appliedAtEpochMillis),
+                        Instant.ofEpochMilli(removedAt),
+                    )
+                ) { "Medication log ${log.uuid} has an invalid patch removal time." }
+            },
         )
     }
 

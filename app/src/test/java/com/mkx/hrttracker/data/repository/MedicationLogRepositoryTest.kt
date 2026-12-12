@@ -271,7 +271,7 @@ class MedicationLogRepositoryTest {
                 scheduledForIso = null,
                 patchWearHours = null,
             )
-        } returns Unit
+        } returns 1
 
         repository.saveEntry(
             uuid = entryUuid,
@@ -313,7 +313,7 @@ class MedicationLogRepositoryTest {
                 appliedAtTimeZoneId = "Asia/Tokyo",
                 scheduledForIso = null,
             )
-        } returns Unit
+        } returns 2
 
         repository.saveEntries(
             uuids = entryUuids,

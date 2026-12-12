@@ -1282,9 +1282,23 @@ fun HrtTrackerNavHost(
                                     highlightEffectsEnabled = latestHomeDeepLinkHighlightEffectsEnabled,
                                     onEntryClick = { request ->
                                         if (canOpenOverlaySheet(backStackEntry)) {
+                                            // One patch put on: the patch sheet, as from History.
+                                            val isPatch = request.entryUuids.size == 1 &&
+                                                request.snapshotEntries.singleOrNull()?.applicationType ==
+                                                MedicationApplicationType.PATCH_ON
                                             medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
                                                 entryIds = request.entryUuids.map(UUID::toString),
                                                 editSnapshot = request.toMedicationLogEntryEditSnapshot(),
+                                                patchSheet = isPatch,
+                                            )
+                                        }
+                                    },
+                                    onPatchClick = { item ->
+                                        if (canOpenOverlaySheet(backStackEntry)) {
+                                            medicationLogEntrySheetRequest = patchSheetRequest(
+                                                record = item.patch.record,
+                                                groupName = item.groupName,
+                                                groupColorKey = item.groupColorKey,
                                             )
                                         }
                                     },
@@ -1359,6 +1373,15 @@ fun HrtTrackerNavHost(
                                         if (canOpenOverlaySheet(backStackEntry)) {
                                             medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
                                                 entryIds = entryIds.map(UUID::toString)
+                                            )
+                                        }
+                                    },
+                                    onPatchClick = { record, group ->
+                                        if (canOpenOverlaySheet(backStackEntry)) {
+                                            medicationLogEntrySheetRequest = patchSheetRequest(
+                                                record = record,
+                                                groupName = group?.name,
+                                                groupColorKey = group?.colorKey,
                                             )
                                         }
                                     },
@@ -1511,7 +1534,15 @@ fun HrtTrackerNavHost(
                                         entryIds = entryIds.map(UUID::toString)
                                     )
                                 }
-                            }
+                            },
+                            onPatchClick = { recordUuid ->
+                                if (canOpenOverlaySheet(backStackEntry)) {
+                                    medicationLogEntrySheetRequest = MedicationLogEntrySheetRequest(
+                                        entryIds = listOf(recordUuid.toString()),
+                                        patchSheet = true,
+                                    )
+                                }
+                            },
                         )
                     }
                 }
@@ -1988,10 +2019,16 @@ fun HrtTrackerNavHost(
                         entryIds = request.entryIds,
                         quickLogRequest = request.quickLogRequest,
                         editSnapshot = request.editSnapshot,
+                        patchSheet = request.patchSheet,
                         onDismissRequest = { medicationLogEntrySheetRequest = null },
                         onEntrySaved = { warning ->
                             medicationLogEntrySheetRequest = null
                             warning?.let(showPostLogStockWarning)
+                        },
+                        // "Patch removed" or "Removal confirmed", after a patch sheet action.
+                        onPatchChanged = { message ->
+                            medicationLogEntrySheetRequest = null
+                            showDoneMessage(snackbarContext.getString(message))
                         },
                     )
                 }
@@ -2116,6 +2153,7 @@ internal data class MedicationLogEntrySheetRequest(
     val entryIds: List<String> = emptyList(),
     val quickLogRequest: MedicationLogEntryQuickLogRequest? = null,
     val editSnapshot: MedicationLogEntryEditSnapshot? = null,
+    val patchSheet: Boolean = false,
 )
 
 internal val MedicationLogEntrySheetRequestSaver: Saver<MedicationLogEntrySheetRequest?, Any> =
@@ -2136,6 +2174,7 @@ private fun saveMedicationLogEntrySheetRequest(request: MedicationLogEntrySheetR
         ArrayList(request.entryIds),
         request.quickLogRequest?.let(::saveQuickLogRequest),
         request.editSnapshot?.let(::saveEditSnapshot),
+        request.patchSheet,
     )
 }
 
@@ -2146,8 +2185,24 @@ private fun restoreMedicationLogEntrySheetRequest(saved: Any): MedicationLogEntr
         entryIds = (list[0] as? ArrayList<String>).orEmpty().toList(),
         quickLogRequest = list[1]?.let(::restoreQuickLogRequest),
         editSnapshot = list.getOrNull(2)?.let(::restoreEditSnapshot),
+        patchSheet = list.getOrNull(3) as? Boolean ?: false,
     )
 }
+
+/** The patch sheet on [record], shown at once from what the caller has while Room is read. */
+private fun patchSheetRequest(
+    record: MedicationLogEntry,
+    groupName: String?,
+    groupColorKey: MedicationGroupColorKey?,
+) = MedicationLogEntrySheetRequest(
+    entryIds = listOf(record.uuid.toString()),
+    editSnapshot = MedicationLogEntryEditSnapshot(
+        entries = listOf(record),
+        sourceGroupName = groupName,
+        sourceGroupColorKey = groupColorKey,
+    ),
+    patchSheet = true,
+)
 
 private fun MainEditEntryRequest.toMedicationLogEntryEditSnapshot(): MedicationLogEntryEditSnapshot? {
     if (snapshotEntries.isEmpty()) {
@@ -2248,6 +2303,7 @@ private fun saveMedicationLogEntry(entry: MedicationLogEntry): ArrayList<Any?> {
         entry.count,
         entry.scheduleTimeUuid?.toString(),
         entry.patchWearHours,
+        entry.patchRemovedAt?.toEpochMilli(),
     )
 }
 
@@ -2268,6 +2324,7 @@ private fun restoreMedicationLogEntry(saved: Any): MedicationLogEntry {
         count = list[10] as Int,
         scheduleTimeUuid = (list[11] as? String)?.let(UUID::fromString),
         patchWearHours = list.getOrNull(12) as? Double,
+        patchRemovedAt = (list.getOrNull(13) as? Long)?.let(Instant::ofEpochMilli),
     )
 }
 

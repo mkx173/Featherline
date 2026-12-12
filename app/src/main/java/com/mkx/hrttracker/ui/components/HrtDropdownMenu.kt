@@ -157,6 +157,8 @@ fun HrtTooltipBox(
     positionProvider: PopupPositionProvider,
     tooltip: @Composable TooltipScope.() -> Unit,
     state: TooltipState,
+    // Whether a long press shows it.
+    enableUserInput: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val locked by rememberUpdatedState(LocalAppLocked.current)
@@ -174,6 +176,7 @@ fun HrtTooltipBox(
             tooltip()
         },
         state = shownState,
+        enableUserInput = enableUserInput,
         content = content,
     )
 }

@@ -210,17 +210,24 @@ class StartupPreloaderTest {
             coEvery { getSkippedThrough() } returns emptyMap()
             coEvery { isReconcilePending() } answers { reconcilePending.get() }
             coEvery { setReconcilePending(any()) } answers { reconcilePending.set(firstArg()) }
+            // The patch removal pass, with no patch to remind of.
+            coEvery { getPatchRemovalAlarms() } returns emptyMap()
+            coEvery { replacePatchRemovalAlarms(any()) } returns Unit
         }
         coEvery { settingsRepository.getCurrentSettings() } returns SettingsState(remindersEnabled = true)
         coEvery { medicationGroupRepository.getGroups() } returns emptyList()
         coEvery { medicationLogRepository.getScheduledGroupEntriesSince(any()) } returns emptyList()
+        coEvery { medicationLogRepository.getPatchesWithWearTime() } returns emptyList()
         fun schedulerOfAProcess() = MedicationReminderScheduler(
             context = mockk(),
             medicationGroupRepository = medicationGroupRepository,
             medicationLogRepository = medicationLogRepository,
             settingsRepository = settingsRepository,
             reminderScheduleStore = reminderScheduleStore,
-            reminderNotificationManager = mockk { every { activeDoseReminders() } returns emptyMap() },
+            reminderNotificationManager = mockk {
+                every { activeDoseReminders() } returns emptyMap()
+                every { activePatchRemovalReminders() } returns emptyMap()
+            },
             homeSnapshotRepository = homeSnapshotRepository,
             diagnosticsLogger = diagnosticsLogger,
         )

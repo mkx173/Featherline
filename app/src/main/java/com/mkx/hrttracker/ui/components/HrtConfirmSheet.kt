@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -77,22 +77,26 @@ internal fun HrtConfirmSheet(
         title = title,
         subtitle = subtitle,
         buttons = {
-            HrtActionButton(
-                text = dismissLabel,
-                // Slides away as Back and a scrim tap do, then cancels.
-                onClick = { if (!isInProgress) hideBottomSheet(scope, sheetState, onDismiss) },
-                blocked = isInProgress,
-                tonal = true,
-                modifier = Modifier.weight(1f),
-            )
-            HrtActionButton(
-                text = confirmLabel,
-                onClick = onConfirm,
-                enabled = confirmEnabled,
-                isInProgress = isInProgress,
-                destructive = isDestructive,
-                modifier = Modifier.weight(1f),
-            )
+            button { modifier ->
+                HrtActionButton(
+                    text = dismissLabel,
+                    // Slides away as Back and a scrim tap do, then cancels.
+                    onClick = { if (!isInProgress) hideBottomSheet(scope, sheetState, onDismiss) },
+                    blocked = isInProgress,
+                    tonal = true,
+                    modifier = modifier,
+                )
+            }
+            button { modifier ->
+                HrtActionButton(
+                    text = confirmLabel,
+                    onClick = onConfirm,
+                    enabled = confirmEnabled,
+                    isInProgress = isInProgress,
+                    destructive = isDestructive,
+                    modifier = modifier,
+                )
+            }
         },
         content = content,
     )
@@ -112,7 +116,7 @@ internal fun HrtSheetFrame(
     onDismiss: () -> Unit,
     title: String? = null,
     subtitle: String? = null,
-    buttons: (@Composable RowScope.() -> Unit)? = null,
+    buttons: (HrtSheetButtonsScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     HazeModalBottomSheet(
@@ -148,9 +152,16 @@ internal fun HrtSheetFrame(
     }
 }
 
-/** Under a sheet's title row, then above its buttons: HrtSheetScaffold's gaps, in every sheet. */
+/**
+ * Under a sheet's title row, then above its buttons: HrtSheetScaffold's gaps, in every sheet. The
+ * buttons sit in a 48dp touch box 4dp taller than them each side, so the gap reads 12dp, as the
+ * sheets built on their own Column (WeightSheet's 8dp spacedBy) read too.
+ */
 internal val SheetTitleGap = 8.dp
-internal val SheetButtonsGap = 14.dp
+internal val SheetButtonsGap = 8.dp
+
+/** Above a sheet's medical disclaimer: 12dp, as the gap under it to the buttons reads. */
+internal val SheetDisclaimerGap = 12.dp
 
 @Composable
 private fun HrtSheetHead(title: String, subtitle: String? = null) {
@@ -183,13 +194,32 @@ internal fun HrtSheetLine(text: String) {
     )
 }
 
+/** The buttons of an [HrtSheetButtons] row, in order. */
+internal class HrtSheetButtonsScope {
+    internal val buttons = mutableListOf<@Composable (Modifier) -> Unit>()
+
+    /** One button, an equal share of the row. Give [content]'s modifier to the button. */
+    fun button(content: @Composable (modifier: Modifier) -> Unit) {
+        buttons += content
+    }
+}
+
+/**
+ * A sheet's bottom buttons in an M3 standard (not connected) button group, as the patch sheet's:
+ * equal shares of the row. One button alone fills the row.
+ */
 @Composable
-internal fun HrtSheetButtons(content: @Composable RowScope.() -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_small)),
-        content = content,
-    )
+internal fun HrtSheetButtons(content: HrtSheetButtonsScope.() -> Unit) {
+    val buttons = HrtSheetButtonsScope().apply(content).buttons
+    // ponytail: equal weights always fit the row, so nothing overflows into a menu.
+    ButtonGroup(overflowIndicator = { }, modifier = Modifier.fillMaxWidth()) {
+        buttons.forEach { button ->
+            customItem(
+                buttonGroupContent = { button(Modifier.weight(1f)) },
+                menuContent = { },
+            )
+        }
+    }
 }
 
 /**
@@ -215,7 +245,12 @@ internal fun HrtActionButton(
     val guardedClick = { if (!isWorking && !blocked) onClick() }
     val label: @Composable RowScope.() -> Unit = { Text(text = text) }
     if (tonal) {
-        FilledTonalButton(onClick = guardedClick, enabled = enabled && !isWorking, modifier = modifier, content = label)
+        FilledTonalButton(
+            onClick = guardedClick,
+            enabled = enabled && !isWorking,
+            modifier = modifier,
+            content = label,
+        )
     } else {
         Button(
             onClick = guardedClick,

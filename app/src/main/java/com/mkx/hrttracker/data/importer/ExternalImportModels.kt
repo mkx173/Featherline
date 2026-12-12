@@ -41,6 +41,8 @@ sealed interface ExternalImportCandidate {
         val equivalentE2Mg: Double?,
         // PATCH_ON only: hours the patch stays on (hrt.mahiro.uk's extras.patchWearH).
         val patchWearHours: Double? = null,
+        // PATCH_ON only: the time of the source's removal row paired with this patch.
+        val patchRemovedAtEpochMillis: Long? = null,
     ) : ExternalImportCandidate
 
     data class LabResult(
@@ -71,6 +73,9 @@ data class ExternalImportParseResult(
     val medicationDoses: List<ExternalImportCandidate.MedicationDose>,
     val labResults: List<ExternalImportCandidate.LabResult>,
     val warnings: List<ExternalImportWarning>,
+    // Removal rows that became a patch's removal time: rows of theirs imported before as
+    // "Remove patch" records are deleted.
+    val pairedPatchRemovalExternalIds: Set<String> = emptySet(),
 )
 
 data class ExternalImportPreview(
@@ -79,6 +84,8 @@ data class ExternalImportPreview(
     val medicationRowsToCreate: Int,
     val medicationRowsToUpdate: Int,
     val medicationRowsUnchanged: Int,
+    // "Remove patch" records imported before whose removal is now a patch's removal time.
+    val medicationRowsToRemove: Int = 0,
     val labRowsToCreate: Int,
     val labRowsToUpdate: Int,
     val labRowsUnchanged: Int,
@@ -92,6 +99,7 @@ data class ExternalImportCommitResult(
     val medicationRowsCreated: Int,
     val medicationRowsUpdated: Int,
     val medicationRowsUnchanged: Int,
+    val medicationRowsRemoved: Int = 0,
     val labRowsCreated: Int,
     val labRowsUpdated: Int,
     val labRowsUnchanged: Int,
@@ -131,6 +139,7 @@ enum class ExternalImportWarningMessageKey {
     MEDICATION_UNSUPPORTED_ROUTE,
     UNSUPPORTED_ANTIANDROGEN,
     ESTROGEN_UNSUPPORTED_COMPOUND,
+    UNSUPPORTED_MEDICATION,
     TESTOSTERONE_MEDICATION_ROW,
     RECORD_ONLY_ANTIANDROGEN_UNSUPPORTED,
     NOMTF_RECORD_ONLY_UNSUPPORTED,
@@ -139,6 +148,7 @@ enum class ExternalImportWarningMessageKey {
     ANTIANDROGEN_INVALID_DOSE,
     ESTROGEN_UNSUPPORTED_ROUTE_COMPOUND,
     ESTROGEN_INVALID_DOSE,
+    PATCH_REMOVAL_UNPAIRED,
     LAB_NON_OBJECT_ROW,
     LAB_MISSING_ID,
     LAB_DUPLICATE_ID,

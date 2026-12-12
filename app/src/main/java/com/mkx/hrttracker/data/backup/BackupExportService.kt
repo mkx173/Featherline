@@ -525,6 +525,7 @@ class BackupExportService @Inject constructor(
             count = count,
             importSourceApp = importSourceApp,
             importExternalId = importExternalId,
+            patchRemovedAtEpochMillis = patchRemovedAt?.toEpochMilli(),
         )
     }
 

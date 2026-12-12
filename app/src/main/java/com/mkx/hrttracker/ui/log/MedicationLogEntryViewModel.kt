@@ -1,10 +1,13 @@
 package com.mkx.hrttracker.ui.log
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.MedicineStockRepository
+import com.mkx.hrttracker.data.repository.PatchWriteRefusal
+import com.mkx.hrttracker.data.repository.PatchWriteRefusedException
 import com.mkx.hrttracker.data.repository.ScheduledDoseAlreadyLoggedException
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -18,6 +21,9 @@ import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
+import com.mkx.hrttracker.model.medication.PatchFacts
+import com.mkx.hrttracker.model.medication.removalOf
+import com.mkx.hrttracker.model.medication.patchWearEndsAt
 import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.model.medication.isCompatibleWith
 import com.mkx.hrttracker.model.medication.isWithinScheduleFulfillmentWindow
@@ -51,12 +57,20 @@ import com.mkx.hrttracker.util.appLanguageLocale
 import com.mkx.hrttracker.util.displayZoneOf
 import com.mkx.hrttracker.util.zoneDisplayName
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.mkx.hrttracker.R
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -68,6 +82,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
 
@@ -89,8 +104,169 @@ class MedicationLogEntryViewModel @Inject constructor(
     private var session: SheetSession? = null
     private var pendingSave: PendingSaveRequest? = null
     private var pendingDelete: PendingDeleteRequest? = null
+    // A patch sheet action held by the plan-window warning: run if it is confirmed.
+    private var pendingPatchAction: (() -> Unit)? = null
+    // A patch sheet action's write, held while the sheet stands on its snapshot, as pendingSave.
+    private var pendingPatchWrite: (() -> Unit)? = null
     private var stockProjections: List<MedicineStockProjection> =
         medicineStockRepository.getCachedProjections().orEmpty()
+
+    // The patch sheet's record, live: its status follows every write, the sheet's own included.
+    private val patchUuid = MutableStateFlow<UUID?>(null)
+
+    // The record the sheet opened with (Home's card, Plan), until the live records land: a patch
+    // sheet opened on a cold start shows its ring and status at once. A "Remove patch" record that
+    // ended it is not in the snapshot: that end lands with the live records.
+    private val patchSnapshot = MutableStateFlow<MedicationLogEntry?>(null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val patch: StateFlow<PatchSheetFacts?> = combine(patchUuid, patchSnapshot) { uuid, snapshot -> uuid to snapshot }
+        .flatMapLatest { (uuid, snapshot) ->
+            if (uuid == null) {
+                flowOf(null)
+            } else {
+                medicationLogRepository.observeEntries().map { entries ->
+                    entries?.let { records -> patchSheetFacts(records, uuid) }
+                        ?: snapshot?.takeIf { it.uuid == uuid }?.let { PatchSheetFacts(PatchFacts(it)) }
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The patch sheet follows [uuid]'s record; null when the sheet is not a patch sheet. */
+    fun observePatch(uuid: UUID?) {
+        patchUuid.value = uuid
+    }
+
+    /** "Remove now": removed now, no longer removed automatically. */
+    fun removePatchNow() = writePatch(R.string.patch_removed_snackbar, R.string.patch_remove_now) { uuid, appliedAt ->
+        medicationLogRepository.removePatchNow(uuid, clock.instant(), appliedAt)
+    }
+
+    /**
+     * "Confirm", after it came off by its wear time: removed by hand at the instant the drafted
+     * wear time ran out, from the drafted date and time of application, as the status row shows it.
+     */
+    fun confirmPatchRemoval() {
+        val state = _uiState.value
+        val wearHours = state.patchWear.hours ?: return
+        val removedAt = patchWearEndsAt(state.appliedInstant(), wearHours)
+        writePatch(R.string.patch_confirmed_snackbar, R.string.patch_confirm) { uuid, appliedAt ->
+            medicationLogRepository.confirmPatchRemoval(uuid, removedAt, appliedAt)
+        }
+    }
+
+    /**
+     * "Still wearing it", the X on the status row of a patch that came off by its wear time or by
+     * hand: a draft, which Save writes. Its wear time and removal time go, so it is worn until
+     * removed, or still ended by a "Remove patch" record after it, as the row then shows. Its
+     * Remove automatically row comes back, off, to give it a wear time again.
+     */
+    fun keepWearingPatch() {
+        _uiState.update {
+            it.copy(
+                patchEndCleared = true,
+                patchRemovedAtDraft = null,
+                patchWear = it.patchWear.switched(false),
+                patchErrorRes = null,
+            )
+        }
+    }
+
+    /** The status row's removal time, by hand: a draft, which Save writes. Never later than now's minute. */
+    fun setPatchRemovedAt(at: Instant) {
+        val removedAt = minOf(at, clock.instant().truncatedTo(ChronoUnit.MINUTES))
+        _uiState.update { it.copy(patchRemovedAtDraft = removedAt, patchEndCleared = false, patchErrorRes = null) }
+    }
+
+    /** The status row's Now. */
+    fun setPatchRemovedNow() = setPatchRemovedAt(clock.instant())
+
+    /**
+     * One of the patch sheet's actions on the record being edited, held like a save, with the
+     * date and time of application when they were edited. It closes the sheet, and
+     * [MedicationLogEntryUiState.patchMessage] says what it did. An edited time that leaves its
+     * plan slot unmet asks first, as Save does, its confirm button [actionLabel]. Before the record
+     * loads, the write waits for it, as Save's does.
+     */
+    private fun writePatch(
+        @StringRes message: Int,
+        @StringRes actionLabel: Int,
+        skipFulfillmentWarning: Boolean = false,
+        write: suspend (UUID, ZonedDateTime?) -> Unit,
+    ) {
+        val state = _uiState.value
+        if (state.isSaving || state.isDeleting || state.isSaved) return
+        val uuid = state.editingEntryIds.singleOrNull()?.let(UUID::fromString) ?: return
+        // History opens by ID. Until the record loads, the displayed time is only a placeholder.
+        val appliedAt = state.appliedAt().takeIf { state.loadedAppliedAt != null && it != state.loadedAppliedAt }
+        if (!skipFulfillmentWarning && appliedAt != null && state.shouldWarnScheduleWillNotBeFulfilled()) {
+            pendingPatchAction = { writePatch(message, actionLabel, skipFulfillmentWarning = true, write) }
+            _uiState.update {
+                it.copy(
+                    saveEntryResult = null,
+                    isScheduleFulfillmentWarningVisible = true,
+                    scheduleFulfillmentWarningConfirmRes = actionLabel,
+                )
+            }
+            return
+        }
+        val owner = session
+        _uiState.update {
+            it.copy(isSaving = true, patchErrorRes = null, saveEntryResult = null, isScheduleFulfillmentWarningVisible = false)
+        }
+        if (state.isLoading) {
+            pendingPatchWrite = { launchPatchWrite(message, uuid, appliedAt, owner, write) }
+            return
+        }
+        launchPatchWrite(message, uuid, appliedAt, owner, write)
+    }
+
+    private fun launchPatchWrite(
+        @StringRes message: Int,
+        uuid: UUID,
+        appliedAt: ZonedDateTime?,
+        owner: SheetSession?,
+        write: suspend (UUID, ZonedDateTime?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runCatching { write(uuid, appliedAt) }
+            if (session === owner) {
+                _uiState.update { current ->
+                    result.fold(
+                        onSuccess = { current.copy(isSaving = false, isSaved = true, patchMessage = message) },
+                        onFailure = { failure ->
+                            val refused = (failure as? PatchWriteRefusedException)?.refusal ==
+                                PatchWriteRefusal.REMOVED_BEFORE_APPLIED
+                            current.copy(
+                                isSaving = false,
+                                // An edited time after now, else a patch put on after now.
+                                patchErrorRes = when {
+                                    !refused -> null
+                                    appliedAt != null -> R.string.patch_error_applied_after_removal
+                                    else -> R.string.patch_error_removal_before_applied
+                                },
+                                saveEntryResult = SaveEntryResult.FAILURE.takeIf { !refused },
+                            )
+                        },
+                    )
+                }
+            }
+            if (result.isSuccess) {
+                withContext(NonCancellable) {
+                    runCatching { medicationReminderScheduler.rescheduleAll() }
+                }
+            }
+        }
+    }
+
+    fun consumePatchError() {
+        _uiState.update { it.copy(patchErrorRes = null) }
+    }
+
+    fun consumePatchMessage() {
+        _uiState.update { it.copy(patchMessage = null) }
+    }
 
     init {
         viewModelScope.launch {
@@ -127,6 +303,8 @@ class MedicationLogEntryViewModel @Inject constructor(
         pendingDelete = null
         val normalizedEntryUuids = normalizedEntryIds.map(UUID::fromString)
         val matchingEditSnapshot = editSnapshot?.matchingEntries(normalizedEntryUuids)
+        patchSnapshot.value = matchingEditSnapshot?.entries?.singleOrNull()
+            ?.takeIf { it.applicationType == MedicationApplicationType.PATCH_ON }
         val initialEditingState = matchingEditSnapshot?.toEditingUiState()
         val initialState = initialEditingState
             ?.copy(isLoading = normalizedEntryIds.isNotEmpty())
@@ -263,6 +441,7 @@ class MedicationLogEntryViewModel @Inject constructor(
             it.copy(
                 appliedDate = appliedDate,
                 errorMessageRes = null,
+                patchErrorRes = null,
                 isScheduleFulfillmentWarningVisible = false
             )
         }
@@ -273,6 +452,7 @@ class MedicationLogEntryViewModel @Inject constructor(
             it.copy(
                 appliedTime = appliedTime.withSecond(0).withNano(0),
                 errorMessageRes = null,
+                patchErrorRes = null,
                 isScheduleFulfillmentWarningVisible = false
             )
         }
@@ -282,11 +462,15 @@ class MedicationLogEntryViewModel @Inject constructor(
         saveEntry(skipFulfillmentWarning = false)
     }
 
+    // The warning's Save: the patch sheet action it held, else Save.
     fun saveEntryAfterFulfillmentWarning() {
-        saveEntry(skipFulfillmentWarning = true)
+        val action = pendingPatchAction
+        pendingPatchAction = null
+        if (action != null) action() else saveEntry(skipFulfillmentWarning = true)
     }
 
     fun dismissScheduleFulfillmentWarning() {
+        pendingPatchAction = null
         _uiState.update {
             it.copy(isScheduleFulfillmentWarningVisible = false)
         }
@@ -317,7 +501,13 @@ class MedicationLogEntryViewModel @Inject constructor(
             return
         }
         val appliedAtZoned = currentState.appliedAt()
-        val appliedAt = appliedAtZoned.toInstant()
+        // One record keeps its own instant, to the second, until its time is edited; several
+        // share the minute picked (loadedAppliedInstant is only one of theirs).
+        val appliedAt = if (currentState.editingEntryIds.size <= 1) {
+            currentState.appliedInstant()
+        } else {
+            appliedAtZoned.toInstant()
+        }
         val appliedAtTimeZoneId = currentState.appliedZoneId.id
         val applicationType = resolvedApplicationType(currentState)
         val preparationType = resolvedPreparationType(currentState)
@@ -342,12 +532,18 @@ class MedicationLogEntryViewModel @Inject constructor(
             return
         }
 
-        if (!skipFulfillmentWarning && currentState.shouldWarnScheduleWillNotBeFulfilled()) {
+        // An edit that keeps its time keeps its plan status: nothing to warn about.
+        if (
+            !skipFulfillmentWarning &&
+            appliedAtZoned != currentState.loadedAppliedAt &&
+            currentState.shouldWarnScheduleWillNotBeFulfilled()
+        ) {
             _uiState.update {
                 it.copy(
                     errorMessageRes = null,
                     saveEntryResult = null,
                     isScheduleFulfillmentWarningVisible = true,
+                    scheduleFulfillmentWarningConfirmRes = R.string.save,
                 )
             }
             return
@@ -388,12 +584,15 @@ class MedicationLogEntryViewModel @Inject constructor(
                 ?.takeIf { currentState.allowsActualDoseDelta },
             patchWearHours = currentState.patchWear.hours
                 ?.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
+            patchRemovedAt = currentState.patchRemovedAtDraft,
+            patchEndCleared = currentState.patchEndCleared,
         )
 
         _uiState.update {
             it.copy(
                 isSaving = true,
                 errorMessageRes = null,
+                patchErrorRes = null,
                 saveEntryResult = null,
                 postLogStockWarning = null,
                 isScheduleFulfillmentWarningVisible = false,
@@ -429,6 +628,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                 } else {
                     emptyMap()
                 }
+            var appliedAfterRemoval = false
             val saveResult = runCatching {
                 // On edit the repository ignores medicine identity (locked); on a
                 // new log the routed picker already resolved a Medicine UUID.
@@ -445,6 +645,14 @@ class MedicationLogEntryViewModel @Inject constructor(
                         count = request.count,
                         appliedAtTimeZoneId = request.appliedAtTimeZoneId,
                     )
+                } else if (request.patchEndCleared && request.editingEntryUuids.size == 1) {
+                    // "Still wearing it", saved with the date and time of application, and with a
+                    // wear time picked since on the Remove automatically row.
+                    medicationLogRepository.keepWearingPatch(
+                        request.editingEntryUuids.single(),
+                        request.appliedAt.atZone(request.appliedZoneId),
+                        request.patchWearHours,
+                    )
                 } else {
                     medicationLogRepository.saveEntry(
                         uuid = request.editingEntryUuids.firstOrNull(),
@@ -460,12 +668,15 @@ class MedicationLogEntryViewModel @Inject constructor(
                         doseAmountDelta = request.doseAmountDelta
                             ?.takeIf { !request.isEditing && request.editingEntryUuids.isEmpty() },
                         patchWearHours = request.patchWearHours,
+                        patchRemovedAt = request.patchRemovedAt,
                     )
                 }
             }.fold(
                 onSuccess = { null },
                 onFailure = { failure ->
                     // Another writer logged the slot while the sheet was open.
+                    appliedAfterRemoval = failure is PatchWriteRefusedException &&
+                        failure.refusal == PatchWriteRefusal.REMOVED_BEFORE_APPLIED
                     if (failure is ScheduledDoseAlreadyLoggedException) {
                         SaveEntryResult.ALREADY_LOGGED
                     } else {
@@ -509,7 +720,14 @@ class MedicationLogEntryViewModel @Inject constructor(
                         isSaving = false,
                         isSaved = isSaved,
                         errorMessageRes = null,
-                        saveEntryResult = saveResult,
+                        // Said under the date and time, where it is fixed, or under the removal
+                        // time the patch sheet's Save carried.
+                        saveEntryResult = saveResult.takeIf { !appliedAfterRemoval },
+                        patchErrorRes = when {
+                            !appliedAfterRemoval -> null
+                            request.patchRemovedAt != null -> R.string.patch_error_removal_before_applied
+                            else -> R.string.patch_error_applied_after_removal
+                        },
                         isScheduleFulfillmentWarningVisible = false,
                         savedCrossZoneZoneText = crossZoneText,
                         postLogStockWarning = postLogStockWarning,
@@ -611,6 +829,8 @@ class MedicationLogEntryViewModel @Inject constructor(
             return false
         }
         session = SheetSession(key)
+        pendingPatchAction = null
+        pendingPatchWrite = null
         return true
     }
 
@@ -653,6 +873,14 @@ class MedicationLogEntryViewModel @Inject constructor(
                 performSave(drainedSave)
                 return@launch
             }
+            val drainedPatchWrite = pendingPatchWrite
+            if (drainedPatchWrite != null) {
+                // A deleted record is refused by the write.
+                pendingPatchWrite = null
+                _uiState.update { it.copy(isLoading = false) }
+                drainedPatchWrite()
+                return@launch
+            }
             val drainedDelete = pendingDelete
             if (drainedDelete != null) {
                 pendingDelete = null
@@ -670,9 +898,10 @@ class MedicationLogEntryViewModel @Inject constructor(
                 performDelete(drainedDelete)
                 return@launch
             }
-            // A wear time changed on the snapshot while Room was read stays, as on the quick-log path.
+            // What was edited on the snapshot while Room was read stays, as on the quick-log path.
             val shownState = _uiState.value
-            _uiState.value = buildEditingUiState(
+            val seededState = editSnapshot?.toEditingUiState()
+            var loadedState = buildEditingUiState(
                 entries = entries,
                 sourceGroup = sourceGroup,
                 sourceGroupName = editSnapshot?.sourceGroupName,
@@ -680,14 +909,33 @@ class MedicationLogEntryViewModel @Inject constructor(
                 sourceGroupIsArchived = editSnapshot?.sourceGroupIsArchived ?: false,
                 sourceGroupPreviousScheduledFor = editSnapshot?.sourceGroupPreviousScheduledFor,
                 sourceGroupNextScheduledFor = editSnapshot?.sourceGroupNextScheduledFor,
-            ) ?: editSnapshot
-                ?.toEditingUiState()
-                ?.copy(isLoading = false)
-                    ?: MedicationLogEntryUiState()
+            ) ?: seededState?.copy(isLoading = false)
+                ?: MedicationLogEntryUiState()
             if (shownState.isPatchWearEdited) {
-                _uiState.update { it.copy(patchWear = shownState.patchWear, isPatchWearEdited = true) }
+                loadedState = loadedState.copy(patchWear = shownState.patchWear, isPatchWearEdited = true)
             }
-            _uiState.value = _uiState.value.withSelectedStockProjection()
+            if (seededState != null) {
+                if (shownState.appliedDate != seededState.appliedDate) {
+                    loadedState = loadedState.copy(appliedDate = shownState.appliedDate)
+                }
+                if (shownState.appliedTime != seededState.appliedTime) {
+                    loadedState = loadedState.copy(appliedTime = shownState.appliedTime)
+                }
+                if (shownState.doseAmountDelta != seededState.doseAmountDelta) {
+                    loadedState = loadedState.copy(doseAmountDelta = shownState.doseAmountDelta)
+                }
+            }
+            shownState.patchRemovedAtDraft?.let { removedAt ->
+                loadedState = loadedState.copy(patchRemovedAtDraft = removedAt)
+            }
+            if (shownState.patchEndCleared) {
+                // Its wear time went with it, unless one was picked since.
+                loadedState = loadedState.copy(
+                    patchEndCleared = true,
+                    patchWear = if (shownState.isPatchWearEdited) loadedState.patchWear else loadedState.patchWear.switched(false),
+                )
+            }
+            _uiState.value = loadedState.withSelectedStockProjection()
         }
     }
 
@@ -727,6 +975,8 @@ data class MedicationLogEntryUiState(
     val sourceGroupName: String? = null,
     val sourceGroupColorKey: MedicationGroupColorKey? = null,
     val sourceGroupIsArchived: Boolean = false,
+    // The edited patch has its own removal time: taken off by hand, so no wear time ends it.
+    val patchRemovedByHand: Boolean = false,
     val scheduledFor: LocalDateTime? = null,
     val sourceGroupPreviousScheduledFor: LocalDateTime? = null,
     val sourceGroupNextScheduledFor: LocalDateTime? = null,
@@ -748,9 +998,38 @@ data class MedicationLogEntryUiState(
     val saveEntryResult: SaveEntryResult? = null,
     val deleteEntryResult: DeleteEntryResult? = null,
     val isScheduleFulfillmentWarningVisible: Boolean = false,
+    // Its confirm button: Save, or the patch sheet action that opened it.
+    @StringRes val scheduleFulfillmentWarningConfirmRes: Int = R.string.save,
     val savedCrossZoneZoneText: String? = null,
     val postLogStockWarning: PostLogStockWarning? = null,
+    // The patch sheet's inline error: a time that would take the patch off before it went on.
+    val patchErrorRes: Int? = null,
+    // The patch sheet's status row: a removal by hand, picked and not yet saved.
+    val patchRemovedAtDraft: Instant? = null,
+    // The patch sheet's status row: "Still wearing it" (its X), drafted and not yet saved. The
+    // patch's wear time and removal time go with Save.
+    val patchEndCleared: Boolean = false,
+    // Set by a patch sheet action as it closes the sheet: its snackbar's message.
+    @StringRes val patchMessage: Int? = null,
+    // An edit's date and time as loaded, as appliedAt() read them then.
+    val loadedAppliedAt: ZonedDateTime? = null,
+    // The edited record's own application instant, seconds and all: the pickers drop them.
+    val loadedAppliedInstant: Instant? = null,
 ) {
+    /**
+     * Whether the patch sheet holds something its Save would write: a date or time of application
+     * other than the loaded one, a wear time or removal time other than [patch]'s, or "Still
+     * wearing it". A removal by hand picked at the very instant a patch came off by its wear time is
+     * still one to save.
+     */
+    fun hasUnsavedPatchEdit(patch: PatchFacts?): Boolean {
+        if (patch == null || loadedAppliedAt == null) return false
+        return appliedAt() != loadedAppliedAt ||
+            patchWear.hours != patch.record.patchWearHours ||
+            (patchRemovedAtDraft != null && patchRemovedAtDraft != patch.record.patchRemovedAt) ||
+            patchEndCleared
+    }
+
     val count: Int
         get() = parseMedicationCountText(countText)
 
@@ -763,9 +1042,11 @@ data class MedicationLogEntryUiState(
     val canDelete: Boolean
         get() = isEditing
 
-    // A bulk edit changes only the time, so it leaves each record's wear time alone.
+    // A bulk edit changes only the time, so it leaves each record's wear time alone; a patch
+    // taken off by hand has none (the record sheet opens on one for a slot of several records
+    // logged apart).
     val showsPatchWear: Boolean
-        get() = !isBulkEditing && resolvedApplicationTypeForDose(
+        get() = !isBulkEditing && !patchRemovedByHand && resolvedApplicationTypeForDose(
             preparationType = resolvedMedicine?.preparation?.type
                 ?: doseInstructionDraft.preparationType,
             doseInstructionDraft = doseInstructionDraft,
@@ -831,6 +1112,12 @@ data class MedicationLogEntryUiState(
     /** The date and time drafted, in [appliedZoneId], on [appliedOffset]'s pass of a repeated hour. */
     fun appliedAt(): ZonedDateTime =
         ZonedDateTime.ofLocal(LocalDateTime.of(appliedDate, appliedTime), appliedZoneId, appliedOffset)
+
+    /** The drafted application instant: the record's own, to the second, until its date or time is edited. */
+    fun appliedInstant(): Instant {
+        val drafted = appliedAt()
+        return loadedAppliedInstant?.takeIf { drafted == loadedAppliedAt } ?: drafted.toInstant()
+    }
 
     fun shouldWarnScheduleWillNotBeFulfilled(): Boolean {
         return shouldWarnScheduleWillNotBeFulfilled(
@@ -927,6 +1214,8 @@ private data class PendingSaveRequest(
     val count: Int,
     val doseAmountDelta: Double?,
     val patchWearHours: Double?,
+    val patchRemovedAt: Instant?,
+    val patchEndCleared: Boolean = false,
 )
 
 private data class PendingDeleteRequest(
@@ -1001,6 +1290,7 @@ internal fun buildEditingUiState(
             ?: sourceGroupColorKey?.takeIf { hasMatchingSourceGroupSnapshot },
         sourceGroupIsArchived = matchingSourceGroup?.isArchived()
             ?: (hasMatchingSourceGroupSnapshot && sourceGroupIsArchived),
+        patchRemovedByHand = representativeEntry.patchRemovedAt != null,
         scheduledFor = representativeEntry.scheduledFor,
         // In the record's zone, as the status readers pick them (isEntryWithinScheduleFulfillmentWindow).
         // A loaded plan's neighbours win even when null: the snapshot's were picked in the device zone.
@@ -1033,7 +1323,9 @@ internal fun buildEditingUiState(
         appliedOffset = appliedAtZoned.offset,
         appliedDate = appliedAtLocal.toLocalDate(),
         appliedTime = appliedAtLocal.toLocalTime().withSecond(0).withNano(0)
-    )
+    ).let { state ->
+        state.copy(loadedAppliedAt = state.appliedAt(), loadedAppliedInstant = representativeEntry.appliedAt)
+    }
 }
 
 // Builds a picker draft from a logged entry. A PATCH_OFF log has no medicine;
@@ -1206,4 +1498,25 @@ internal fun shouldWarnScheduleWillNotBeFulfilled(
         previousScheduledFor = sourceGroupPreviousScheduledFor,
         nextScheduledFor = sourceGroupNextScheduledFor
     )
+}
+
+/**
+ * The patch sheet's record as saved ([facts]), and the "Remove patch" records: the one that can
+ * end it moves with a drafted application time.
+ */
+data class PatchSheetFacts(
+    val facts: PatchFacts,
+    val removals: List<MedicationLogEntry> = emptyList(),
+) {
+    /** [record], the patch as drafted, with the record that could end it ([removalOf]). */
+    fun drafted(record: MedicationLogEntry): PatchFacts = PatchFacts(record, removalOf(record, removals))
+}
+
+// The one patch first, then only its removal: pairing every patch is quadratic.
+internal fun patchSheetFacts(records: List<MedicationLogEntry>, uuid: UUID): PatchSheetFacts? {
+    val patch = records.firstOrNull { record ->
+        record.uuid == uuid && record.applicationType == MedicationApplicationType.PATCH_ON
+    } ?: return null
+    val removals = records.filter { record -> record.applicationType == MedicationApplicationType.PATCH_OFF }
+    return PatchSheetFacts(facts = PatchFacts(patch, removalOf(patch, removals)), removals = removals)
 }

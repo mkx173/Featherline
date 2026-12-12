@@ -40,6 +40,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MonitorHeart
@@ -132,6 +133,10 @@ import com.mkx.hrttracker.ui.components.exemptFromPagerSwipe
 import com.mkx.hrttracker.ui.medication.MedicationApplicationIcon
 import com.mkx.hrttracker.ui.medication.doseInstructionSummary
 import com.mkx.hrttracker.ui.medication.medicationEntryTitle
+import com.mkx.hrttracker.ui.medication.patchCardLine
+import com.mkx.hrttracker.ui.medication.patchTimeText
+import com.mkx.hrttracker.model.home.HomeCardType
+import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.ui.medication.medicationLogScheduleOffset
 import com.mkx.hrttracker.ui.medication.medicationRouteLabel
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
@@ -185,12 +190,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
+import java.time.ZoneId
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.floor
@@ -303,11 +311,23 @@ internal fun mainTodayDoseRowGroups(
             MainTodayDoseRowGroup(date = key.first, timeRange = key.second, rows = dayRows)
         }
 
+/** A Patch card row's key, for its highlight's scroll target. */
+internal fun mainPatchRowCompositionKey(recordUuid: UUID): String = "patch/$recordUuid"
+
 internal fun mainDoseRowHighlightScrollTargetKey(
     uiState: MainUiState,
     highlightRequest: DoseRowHighlightRequest?,
 ): String? {
     if (highlightRequest == null) return null
+
+    // A removal reminder's tap names a patch alone: its row on the Patch card, while the card shows it.
+    if (HomeCardType.PATCH in visibleHomeCards(uiState.homeCardLayout, uiState)) {
+        uiState.patchCardItemsNow().forEach { (item, _) ->
+            if (highlightRequest.matchesPatch(item.patch.record.uuid)) {
+                return mainPatchRowCompositionKey(item.patch.record.uuid)
+            }
+        }
+    }
 
     // First matching row in rendered order (last-night -> today by time range ->
     // coming-up -> upcoming). The first match is the scroll target so it lands at
@@ -3130,9 +3150,169 @@ internal fun MainAntiandrogenCard(
 }
 
 @Composable
+internal fun MainPatchCard(
+    items: List<Pair<MainPatchCardItem, PatchStatus>>,
+    now: LocalDateTime,
+    // The instant of [now], to the second: how long ago a patch came off.
+    clockNow: Instant,
+    dateFormatter: LocalDateFormatter,
+    timeFormatter: DateTimeFormatter,
+    onPatchClick: (MainPatchCardItem) -> Unit,
+    modifier: Modifier = Modifier,
+    // A removal reminder's tap: its patch's row scrolls into view and flashes, as a dose row.
+    highlightRequest: DoseRowHighlightRequest? = null,
+    highlightFlashReady: Boolean = true,
+    highlightScrollTargetKey: String? = null,
+) {
+    if (items.isEmpty()) return
+    // The antiandrogen card's frame; each patch is one row that opens the patch sheet.
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(bottom = 6.dp)
+        ) {
+            MainAntiandrogenCardHeader(
+                title = stringResource(R.string.patch_title),
+                iconRes = R.drawable.ic_sticker,
+                modifier = Modifier.padding(vertical = 6.dp)
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.list_segment_gap))
+            ) {
+                items.forEachIndexed { index, (item, status) ->
+                    val rowKey = mainPatchRowCompositionKey(item.patch.record.uuid)
+                    key(rowKey) {
+                        MainPatchRow(
+                            item = item,
+                            status = status,
+                            index = index,
+                            itemCount = items.size,
+                            now = now,
+                            clockNow = clockNow,
+                            dateFormatter = dateFormatter,
+                            timeFormatter = timeFormatter,
+                            onClick = { onPatchClick(item) },
+                            isHighlightFlashReady = highlightFlashReady &&
+                                highlightRequest?.matchesPatch(item.patch.record.uuid) == true,
+                            isHighlightScrollTarget = rowKey == highlightScrollTargetKey,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainPatchRow(
+    item: MainPatchCardItem,
+    status: PatchStatus,
+    index: Int,
+    itemCount: Int,
+    now: LocalDateTime,
+    clockNow: Instant,
+    dateFormatter: LocalDateFormatter,
+    timeFormatter: DateTimeFormatter,
+    onClick: () -> Unit,
+    isHighlightFlashReady: Boolean = false,
+    isHighlightScrollTarget: Boolean = false,
+) {
+    // As MainTodayDoseRow: into view, then one pulse of the row's own container.
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val highlightFraction = remember { Animatable(0f) }
+    LaunchedEffect(isHighlightScrollTarget) {
+        if (isHighlightScrollTarget) bringIntoViewRequester.bringIntoView()
+    }
+    LaunchedEffect(isHighlightFlashReady) {
+        if (!isHighlightFlashReady) {
+            highlightFraction.snapTo(0f)
+            return@LaunchedEffect
+        }
+        runDoseRowHighlightPulse { target, spec -> highlightFraction.animateTo(target, spec) }
+    }
+    val record = item.patch.record
+    // A patch with no plan takes the neutral scheme, as a manual row does.
+    val groupColorScheme = rememberMedicationGroupColorScheme(colorKey = item.groupColorKey)
+    val line = patchCardLine(status, record.appliedAt)
+    val lineText = line.at?.let { at ->
+        val atLocal = LocalDateTime.ofInstant(at, ZoneId.systemDefault())
+        stringResource(
+            line.textRes,
+            // Between instants, so an hour that repeats counts once.
+            if (line.elapsed) {
+                mainCompactElapsedDurationLabel(Duration.between(at, clockNow).toMinutes().coerceAtLeast(0))
+            } else {
+                patchTimeText(atLocal, now.toLocalDate(), timeFormatter, dateFormatter)
+            },
+        )
+    } ?: stringResource(line.textRes)
+
+    EditorSegmentedListItem(
+        index = index,
+        count = itemCount,
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester),
+        containerColor = lerp(
+            MaterialTheme.colorScheme.surfaceContainer,
+            MaterialTheme.colorScheme.secondaryContainer,
+            highlightFraction.value,
+        ),
+        cornerShape = MaterialTheme.shapes.medium,
+        trailingContent = {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MainRouteIconSurface(
+                applicationType = record.applicationType,
+                groupColorScheme = groupColorScheme,
+                medicine = record.medicine,
+                iconRes = R.drawable.ic_sticker,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = medicationEntryTitle(record.medicine, record.applicationType),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = lineText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Normal,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MainAntiandrogenCardHeader(
     title: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    @DrawableRes iconRes: Int = R.drawable.ic_medication,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -3140,7 +3320,7 @@ private fun MainAntiandrogenCardHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
-            painter = painterResource(R.drawable.ic_medication),
+            painter = painterResource(iconRes),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)
@@ -4127,6 +4307,8 @@ private fun MainRouteIconSurface(
     surfaceSize: Dp = 36.dp,
     iconSize: Dp = 20.dp,
     outlinedIcon: Boolean = false,
+    // In place of the route's glyph (the Patch card's plain sticker).
+    @DrawableRes iconRes: Int? = null,
 ) {
     // Announce what the row's visible route text says ("Custom" for a
     // CUSTOM-category medicine), not the raw route, so TalkBack matches the screen.
@@ -4146,13 +4328,21 @@ private fun MainRouteIconSurface(
                 modifier = Modifier.size(surfaceSize),
                 contentAlignment = Alignment.Center
             ) {
-                MedicationApplicationIcon(
-                    applicationType = applicationType,
-                    contentDescription = applicationTypeLabel,
-                    modifier = Modifier.size(iconSize),
-                    medicine = medicine,
-                    outlined = outlinedIcon,
-                )
+                if (iconRes != null) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = applicationTypeLabel,
+                        modifier = Modifier.size(iconSize),
+                    )
+                } else {
+                    MedicationApplicationIcon(
+                        applicationType = applicationType,
+                        contentDescription = applicationTypeLabel,
+                        modifier = Modifier.size(iconSize),
+                        medicine = medicine,
+                        outlined = outlinedIcon,
+                    )
+                }
             }
         }
     }
@@ -4379,8 +4569,10 @@ internal fun mainCompactElapsedTotalMinutes(
 private fun mainCompactElapsedDurationLabel(
     from: LocalDateTime,
     to: LocalDateTime
-): String {
-    val totalMinutes = mainCompactElapsedTotalMinutes(from = from, to = to)
+): String = mainCompactElapsedDurationLabel(mainCompactElapsedTotalMinutes(from = from, to = to))
+
+@Composable
+private fun mainCompactElapsedDurationLabel(totalMinutes: Long): String {
     val days = totalMinutes / (24 * 60)
     val hours = totalMinutes / 60
 
