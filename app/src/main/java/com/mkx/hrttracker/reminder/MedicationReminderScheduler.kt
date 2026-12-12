@@ -594,15 +594,23 @@ class MedicationReminderScheduler private constructor(
             val shown = reminderNotificationManager.activePatchRemovalReminders()
             val cancelled = patchRemovalRemindersToCancel(shown, records, groupsByUuid, now)
             cancelled.forEach(reminderNotificationManager::cancelPatchRemovalNotification)
-            if (repostShown) {
+            // One still due is reposted silently when it no longer reads as it would now (a plan
+            // or medication renamed, the phone's zone changed), as a dose reminder; all, when asked.
+            val stillShown = records.filter { record -> record.uuid in shown && record.uuid !in cancelled }
+            if (stillShown.isNotEmpty()) {
                 val hideMedicationDetails = settingsRepository.getCurrentSettings().hideMedicationDetails
-                records.filter { record -> record.uuid in shown && record.uuid !in cancelled }.forEach { record ->
-                    reminderNotificationManager.showPatchRemovalNotification(
-                        record = record,
-                        group = groupsByUuid.getValue(checkNotNull(record.sourceGroupUuid)),
-                        hideMedicationDetails = hideMedicationDetails,
-                        silent = true,
-                    )
+                stillShown.forEach { record ->
+                    val group = groupsByUuid.getValue(checkNotNull(record.sourceGroupUuid))
+                    if (repostShown ||
+                        !reminderNotificationManager.patchRemovalReminderIsCurrent(record, group, hideMedicationDetails)
+                    ) {
+                        reminderNotificationManager.showPatchRemovalNotification(
+                            record = record,
+                            group = group,
+                            hideMedicationDetails = hideMedicationDetails,
+                            silent = true,
+                        )
+                    }
                 }
             }
             diagnosticsLogger.info(

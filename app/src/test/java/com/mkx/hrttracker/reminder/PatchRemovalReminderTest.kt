@@ -125,6 +125,7 @@ class PatchRemovalReminderTest {
         coEvery { settingsRepository.getCurrentSettings() } answers { settings }
         every { notificationManager.activePatchRemovalReminders() } answers { shown.toMap() }
         every { notificationManager.cancelPatchRemovalNotification(any()) } answers { shown.remove(firstArg()) }
+        every { notificationManager.patchRemovalReminderIsCurrent(any(), any(), any()) } returns true
         store = ReminderScheduleStore(
             PreferenceDataStoreFactory.create(
                 scope = TestScope(UnconfinedTestDispatcher()),
@@ -259,6 +260,12 @@ class PatchRemovalReminderTest {
         // A pass keeps it while the removal stands, and takes it down once removed.
         scheduler.rescheduleAll()
         assertEquals(setOf(uuid), shown.keys)
+        verify(exactly = 0) { notificationManager.showPatchRemovalNotification(any(), any(), any(), silent = true) }
+        // Its plan renamed, or the phone's zone changed: it no longer reads as it would now, so
+        // the next pass reposts it silently.
+        every { notificationManager.patchRemovalReminderIsCurrent(any(), any(), any()) } returns false
+        scheduler.rescheduleAll()
+        verify(exactly = 1) { notificationManager.showPatchRemovalNotification(any(), any(), any(), silent = true) }
         repository.removePatchNow(uuid, clock)
         scheduler.rescheduleAll()
         assertEquals(emptySet<UUID>(), shown.keys)
