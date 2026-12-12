@@ -1018,7 +1018,8 @@
     <string name="external_import_confirm">Import</string>
     <string name="external_import_failed">Unable to import this file</string>
     <string name="external_import_source_title">Choose file source</string>
-    <string name="external_import_source_featherline" translatable="false">Featherline JSON</string>
+    <string name="external_import_source_featherline">JSON export</string>
+    <string name="external_import_source_external">External source</string>
     <string name="external_import_success">Data imported</string>
     <string name="external_tracker_record_indicator">Imported external record</string>
     <string name="external_import_skipped_rows_title">Skipped records</string>

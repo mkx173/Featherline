@@ -3069,23 +3069,29 @@ internal fun ImportSourceSheet(onPick: (ImportSource) -> Unit, onDismiss: () -> 
         onDismiss = onDismiss,
         title = stringResource(R.string.external_import_source_title),
     ) {
-        HrtSection(title = null, topPadding = false) {
-            ImportSource.entries.forEach { source ->
-                item {
-                    SettingsSegmentedListItem(
-                        title = when (source) {
-                            ImportSource.FEATHERLINE -> stringResource(R.string.external_import_source_featherline)
-                            else -> importSourceName(source)
-                        },
-                        onClick = { hideBottomSheet(scope, sheetState) { onPick(source) } },
-                        leadingContent = {
-                            SettingsLeadingIconSlot(
-                                painter = painterResource(
-                                    if (source == ImportSource.FEATHERLINE) R.drawable.ic_data_object else R.drawable.ic_language,
-                                ),
-                            )
-                        },
-                    )
+        listOf(
+            importSourceName(ImportSource.FEATHERLINE) to listOf(ImportSource.FEATHERLINE),
+            stringResource(R.string.external_import_source_external) to ImportSource.entries - ImportSource.FEATHERLINE,
+        ).forEachIndexed { index, (sectionTitle, sources) ->
+            HrtSection(title = sectionTitle, topPadding = index > 0) {
+                sources.forEach { source ->
+                    item {
+                        SettingsSegmentedListItem(
+                            title = when (source) {
+                                ImportSource.FEATHERLINE -> stringResource(R.string.external_import_source_featherline)
+                                else -> importSourceName(source)
+                            },
+                            supportingText = importSourceHome(source),
+                            onClick = { hideBottomSheet(scope, sheetState) { onPick(source) } },
+                            leadingContent = {
+                                SettingsLeadingIconSlot(
+                                    painter = painterResource(
+                                        if (source == ImportSource.FEATHERLINE) R.drawable.ic_data_object else R.drawable.ic_language,
+                                    ),
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -3095,9 +3101,17 @@ internal fun ImportSourceSheet(onPick: (ImportSource) -> Unit, onDismiss: () -> 
 /** A source's name as its users know it, the same in every language. */
 internal fun importSourceName(source: ImportSource): String = when (source) {
     ImportSource.FEATHERLINE -> "Featherline"
+    ImportSource.TRANSMTF -> "Transmtf HRT Tracker"
+    ImportSource.OYAMA -> "Oyama Tracker"
+    ImportSource.HRT_RECORDER -> "HRT Recorder"
+}
+
+/** Where a source lives: the site, or the app's GitHub repo. */
+private fun importSourceHome(source: ImportSource): String? = when (source) {
+    ImportSource.FEATHERLINE -> null
     ImportSource.TRANSMTF -> "hrt.transmtf.com"
     ImportSource.OYAMA -> "hrt.mahiro.uk"
-    ImportSource.HRT_RECORDER -> "HRT Recorder"
+    ImportSource.HRT_RECORDER -> "NoMTF/HRT-Recorder"
 }
 
 /**
