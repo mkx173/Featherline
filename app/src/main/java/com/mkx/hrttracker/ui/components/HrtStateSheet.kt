@@ -96,13 +96,6 @@ internal fun HrtStateSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // A line that comes or goes, a title or a detail of another length: the sheet
-                // eases to its new height, rather than jumping. A new line fades in once it has.
-                // Only once the sheet is open: a size settling while it slides up would ease too,
-                // and the sheet would stop partway and then go on.
-                .then(
-                    if (sheetState.currentValue == SheetValue.Expanded) Modifier.animateContentSize(SheetHeightSpec) else Modifier
-                )
                 .verticalScroll(rememberScrollState())
                 .padding(
                     start = dimensionResource(R.dimen.padding_large),
@@ -111,8 +104,21 @@ internal fun HrtStateSheet(
                 ),
         ) {
             // The head and the content 16dp apart; with no content, the buttons come right under the head.
+            // A line that comes or goes, a title or a detail of another length: the head and the
+            // content ease to their new height, pinned to the top, and a new line fades in once
+            // they have. The buttons are outside it: the sheet stands on the screen's bottom, so
+            // they stay where they are and the sheet's top moves. Only once the sheet is open: a
+            // size settling while it slides up would ease too, and the sheet would stop partway.
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (sheetState.currentValue == SheetValue.Expanded) {
+                            Modifier.animateContentSize(SheetHeightSpec, alignment = Alignment.TopCenter)
+                        } else {
+                            Modifier
+                        }
+                    ),
                 verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
             ) {
                 HrtStateSheetHead(icon = icon, title = title, detail = detail, isWaiting = isWaiting, progress = progress)
