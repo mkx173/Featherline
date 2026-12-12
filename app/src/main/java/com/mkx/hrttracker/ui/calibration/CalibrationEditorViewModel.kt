@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
+import com.mkx.hrttracker.util.UPDATING_MIN_HOLD_MILLIS
+import kotlinx.coroutines.delay
+import android.os.SystemClock
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -198,6 +201,9 @@ class CalibrationEditorViewModel @Inject constructor(
         if (modelDownloadJob?.isActive == true) return
         updateScanSheet { sheet -> sheet.copy(model = ReportScanModel.DOWNLOADING, modelProgress = 0f) }
         modelDownloadJob = viewModelScope.launch {
+            // The ring shows at least this long: a download that ends at once (the models were
+            // there already) can end before the sheet draws a frame of it.
+            val startedAt = SystemClock.elapsedRealtime()
             val model = try {
                 scanner.downloadModel { progress -> updateScanSheet { sheet -> sheet.copy(modelProgress = progress) } }
                 reportScanSupport.markModelReady()
@@ -207,6 +213,7 @@ class CalibrationEditorViewModel @Inject constructor(
             } catch (e: Exception) {
                 ReportScanModel.FAILED
             }
+            delay(UPDATING_MIN_HOLD_MILLIS - (SystemClock.elapsedRealtime() - startedAt))
             updateScanSheet { sheet -> sheet.copy(model = model) }
         }
     }
