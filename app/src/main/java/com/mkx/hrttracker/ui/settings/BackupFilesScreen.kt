@@ -55,7 +55,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.ui.components.HrtConfirmSheet
-import com.mkx.hrttracker.ui.components.HrtSheetLine
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
@@ -353,7 +352,9 @@ fun BackupFilesScreen(
 
     if (isDeleteAsked && isSelecting) {
         HrtConfirmSheet(
+            icon = ImageVector.vectorResource(R.drawable.ic_delete),
             title = pluralStringResource(R.plurals.settings_backup_files_delete_title, selected.size, selected.size),
+            detail = stringResource(R.string.settings_backup_files_delete_message),
             confirmLabel = stringResource(R.string.delete_entries_confirm),
             isDestructive = true,
             // Quick work: the sheet closes at once, with no spinner, and the rows go when deleted.
@@ -362,9 +363,7 @@ fun BackupFilesScreen(
                 viewModel.deleteStoredBackups(selected) { selectedIds = emptyList() }
             },
             onDismiss = { isDeleteAsked = false },
-        ) {
-            HrtSheetLine(stringResource(R.string.settings_backup_files_delete_message))
-        }
+        )
     }
 
     BackupRestorePages(

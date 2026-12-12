@@ -3,6 +3,7 @@ package com.mkx.hrttracker.ui.calibration
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mkx.hrttracker.data.reportscan.BloodReportScanSupport
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.CalibrationEstimate
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Optional
 import javax.inject.Inject
 
 @HiltViewModel
@@ -40,7 +42,13 @@ class CalibrationViewModel @Inject constructor(
     private val homeSnapshotRepository: HomeSnapshotRepository,
     @ProcessLifecycleState processLifecycleState: StateFlow<@JvmSuppressWildcards Lifecycle.State>,
     appTimeSource: AppTimeSource,
+    reportScanSupport: BloodReportScanSupport = BloodReportScanSupport(Optional.empty()),
 ) : ViewModel() {
+    init {
+        // Asked here, so the editor this list opens knows whether to show its scan button.
+        viewModelScope.launch { reportScanSupport.check() }
+    }
+
     private val isDeletingAllEntries = MutableStateFlow(false)
     private val deleteAllEntriesResult =
         MutableStateFlow<CalibrationDeleteAllEntriesResult?>(null)

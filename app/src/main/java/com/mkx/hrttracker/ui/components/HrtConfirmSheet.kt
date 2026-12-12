@@ -5,6 +5,10 @@ import android.view.Window
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
@@ -43,19 +47,20 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.hideBottomSheet
 
 /**
- * The app's sheet that asks one question (DESIGN.md, "Confirmations are bottom sheets"):
- * [title] (with [subtitle]), [content], then the dismiss and confirm buttons side by side.
- * While [isInProgress] the confirm looks disabled and neither the buttons, Back, a scrim tap
- * nor a drag close it. An editor or a picker is [HrtSheetScaffold] instead.
+ * The app's sheet that asks one question (DESIGN.md, "Confirmations are bottom sheets"): an
+ * [HrtStateSheet] with [icon], [title] and [detail], [content], then the dismiss and confirm
+ * buttons side by side. While [isInProgress] the circle waits, the confirm looks disabled and
+ * neither the buttons, Back, a scrim tap nor a drag close it. An editor is [HrtSheetScaffold].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HrtConfirmSheet(
+    icon: ImageVector,
     title: String,
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    subtitle: String? = null,
+    detail: String? = null,
     dismissLabel: String = stringResource(R.string.cancel),
     isInProgress: Boolean = false,
     // The confirm deletes something: it is drawn in the error container.
@@ -71,11 +76,14 @@ internal fun HrtConfirmSheet(
     )
     val scope = rememberCoroutineScope()
     val dismiss = { if (!locked) onDismiss() }
-    HrtSheetFrame(
+    HrtStateSheet(
         sheetState = sheetState,
         onDismiss = dismiss,
+        icon = icon,
         title = title,
-        subtitle = subtitle,
+        detail = detail,
+        // Held as long as the confirm's disabled look, so the two change together.
+        isWaiting = rememberShownAtLeast(isInProgress),
         buttons = {
             button { modifier ->
                 HrtActionButton(
@@ -103,56 +111,6 @@ internal fun HrtConfirmSheet(
 }
 
 /**
- * The frame [HrtConfirmSheet] is built on, for a sheet in its family that isn't a question
- * (a wait, a result): padding, Esc as Back, and in a scrolling column the [title] (with
- * [subtitle]), the [content] with 16dp gaps, then the [buttons] side by side. The title and
- * the buttons keep HrtSheetScaffold's gaps: [SheetTitleGap] under the title, [SheetButtonsGap]
- * above the buttons.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun HrtSheetFrame(
-    sheetState: SheetState,
-    onDismiss: () -> Unit,
-    title: String? = null,
-    subtitle: String? = null,
-    buttons: (HrtSheetButtonsScope.() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    HazeModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = Modifier.consumeWindowInsets(WindowInsets.navigationBars),
-    ) {
-        EscapeAsBackEffect(onDismiss)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = dimensionResource(R.dimen.padding_large),
-                    end = dimensionResource(R.dimen.padding_large),
-                    bottom = sheetBottomPadding(),
-                ),
-        ) {
-            if (title != null) {
-                HrtSheetHead(title = title, subtitle = subtitle)
-                Spacer(modifier = Modifier.height(SheetTitleGap))
-            }
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
-                content = content,
-            )
-            if (buttons != null) {
-                Spacer(modifier = Modifier.height(SheetButtonsGap))
-                HrtSheetButtons(content = buttons)
-            }
-        }
-    }
-}
-
-/**
  * Under a sheet's title row, then above its buttons: HrtSheetScaffold's gaps, in every sheet. The
  * buttons sit in a 48dp touch box 4dp taller than them each side, so the gap reads 12dp, as the
  * sheets built on their own Column (WeightSheet's 8dp spacedBy) read too.
@@ -163,28 +121,7 @@ internal val SheetButtonsGap = 8.dp
 /** Above a sheet's medical disclaimer: 12dp, as the gap under it to the buttons reads. */
 internal val SheetDisclaimerGap = 12.dp
 
-@Composable
-private fun HrtSheetHead(title: String, subtitle: String? = null) {
-    // No icon: every sheet opens on its question, the same way. The title sits in a row as
-    // tall as HrtSheetScaffold's Cancel, so it is at the same height in every sheet.
-    Column {
-        Box(
-            modifier = Modifier.heightIn(min = ButtonDefaults.MinHeight),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Text(text = title, style = MaterialTheme.typography.titleLarge)
-        }
-        subtitle?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/** The one line on what happens. */
+/** The one line on what happens, on a page. */
 @Composable
 internal fun HrtSheetLine(text: String) {
     Text(
@@ -238,12 +175,20 @@ internal fun HrtActionButton(
     destructive: Boolean = false,
     // Another action is at work: the button keeps its look and its tap does nothing.
     blocked: Boolean = false,
+    // Before the label, at Material's button icon size.
+    icon: ImageVector? = null,
 ) {
     // Its own work: the disabled look until it ends, held a moment so that quick work
     // doesn't make it flicker.
     val isWorking = rememberShownAtLeast(isInProgress)
     val guardedClick = { if (!isWorking && !blocked) onClick() }
-    val label: @Composable RowScope.() -> Unit = { Text(text = text) }
+    val label: @Composable RowScope.() -> Unit = {
+        if (icon != null) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+            Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+        }
+        Text(text = text)
+    }
     if (tonal) {
         FilledTonalButton(
             onClick = guardedClick,

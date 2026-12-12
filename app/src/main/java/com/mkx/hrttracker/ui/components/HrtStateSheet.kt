@@ -1,0 +1,301 @@
+// LoadingIndicator, in the state circle of a sheet that waits.
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
+package com.mkx.hrttracker.ui.components
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.mkx.hrttracker.R
+
+/**
+ * Every sheet in the backup flow and the report scan: [icon] in its circle, [title] and
+ * [detail] centred under it, the [content] (a [HrtSheetItem], rows that choose, a field),
+ * then the [buttons] side by side.
+ * [isWaiting] puts the loading indicator in the icon's place; [progress], a bar under the
+ * detail. The sheet's state changes by changing these: the circle stays still and its face
+ * changes. A sheet that asks one question is [HrtConfirmSheet], built on this.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HrtStateSheet(
+    sheetState: SheetState,
+    onDismiss: () -> Unit,
+    icon: ImageVector,
+    title: String,
+    detail: String? = null,
+    isWaiting: Boolean = false,
+    progress: (() -> Float)? = null,
+    buttons: (HrtSheetButtonsScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
+    HazeModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        modifier = Modifier.consumeWindowInsets(WindowInsets.navigationBars),
+    ) {
+        EscapeAsBackEffect(onDismiss)
+        // Buttons that go keep their row while it fades out.
+        var shownButtons by remember { mutableStateOf(buttons) }
+        if (buttons != null) shownButtons = buttons
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = dimensionResource(R.dimen.padding_large),
+                    end = dimensionResource(R.dimen.padding_large),
+                    bottom = sheetBottomPadding(),
+                ),
+        ) {
+            // The head and the content 16dp apart; with no content, the buttons come right under the head.
+            // A line that comes or goes, a title or a detail of another length: the head and the
+            // content ease to their new height, pinned to the top, and a new line fades in once
+            // they have. The buttons are outside it: the sheet stands on the screen's bottom, so
+            // they stay where they are and the sheet's top moves. Only once the sheet is open: a
+            // size settling while it slides up would ease too, and the sheet would stop partway.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (sheetState.currentValue == SheetValue.Expanded) {
+                            Modifier.animateContentSize(SheetHeightSpec, alignment = Alignment.TopCenter)
+                        } else {
+                            Modifier
+                        }
+                    ),
+                verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
+            ) {
+                HrtStateSheetHead(icon = icon, title = title, detail = detail, isWaiting = isWaiting, progress = progress)
+                content()
+            }
+            AnimatedVisibility(
+                visible = buttons != null,
+                enter = SheetLineEnter,
+                exit = SheetLineExit,
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(SheetButtonsGap))
+                    shownButtons?.let { HrtSheetButtons(content = it) }
+                }
+            }
+        }
+    }
+}
+
+// The circle, the title and the detail, read out as one when they change.
+@Composable
+private fun HrtStateSheetHead(
+    icon: ImageVector,
+    title: String,
+    detail: String?,
+    isWaiting: Boolean,
+    progress: (() -> Float)?,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 4.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val motion = MaterialTheme.motionScheme
+        HrtStateIcon(icon, isWaiting = isWaiting)
+        // New text fades in over the old; the sheet's own height animation follows the size.
+        AnimatedContent(
+            targetState = title,
+            transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using null },
+            label = "state-title",
+        ) { shownTitle ->
+            Text(text = shownTitle, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        }
+        // A detail that comes fades in, one that goes fades out and then leaves the column,
+        // and a new one fades in over the old.
+        var shownDetail by remember { mutableStateOf(detail) }
+        if (detail != null) shownDetail = detail
+        AnimatedVisibility(
+            visible = detail != null,
+            enter = SheetLineEnter,
+            exit = SheetLineExit,
+        ) {
+            AnimatedContent(
+                targetState = shownDetail.orEmpty(),
+                transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using null },
+                label = "state-detail",
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        var shownProgress by remember { mutableStateOf(progress) }
+        if (progress != null) shownProgress = progress
+        AnimatedVisibility(
+            visible = progress != null,
+            enter = SheetLineEnter,
+            exit = SheetLineExit,
+        ) {
+            shownProgress?.let {
+                LinearProgressIndicator(progress = it, modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp))
+            }
+        }
+    }
+}
+
+/**
+ * [icon] in a 64dp secondaryContainer circle; [isWaiting], the loading indicator in its place.
+ * A new face fades in and grows from 80% while the old one fades out; the circle stays still.
+ */
+@Composable
+internal fun HrtStateIcon(icon: ImageVector, isWaiting: Boolean = false) {
+    Box(
+        modifier = Modifier
+            .size(64.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.secondaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = icon to isWaiting,
+            transitionSpec = { checkInTransition(motion) },
+            // While it waits, a change of icon behind the indicator doesn't restart it.
+            contentKey = { (shownIcon, shownWaiting) -> if (shownWaiting) null else shownIcon },
+            contentAlignment = Alignment.Center,
+            label = "state-icon",
+        ) { (shownIcon, shownWaiting) ->
+            if (shownWaiting) {
+                // At its own size, 48dp, in the icon's place: the circle is the indicator's container.
+                LoadingIndicator()
+            } else {
+                Icon(
+                    imageVector = shownIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+        }
+    }
+}
+
+// The new content fades in and grows from 80% while the old fades out; a change of size eases
+// rather than jumps. The state circle uses it.
+private fun AnimatedContentTransitionScope<*>.checkInTransition(motion: MotionScheme): ContentTransform =
+    (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.8f)) togetherWith
+        fadeOut(motion.fastEffectsSpec()) using
+        SizeTransform(clip = false) { _, _ -> motion.fastSpatialSpec() }
+
+/**
+ * The one thing a sheet is about, in a card: a key, a backup's device and time, a file. [icon],
+ * then [title] over [supportingText]. A file name is [monospace] and wraps whole: a name
+ * shortened in its middle can't tell two backups of one day apart.
+ */
+@Composable
+internal fun HrtSheetItem(
+    icon: ImageVector,
+    title: String,
+    supportingText: String? = null,
+    monospace: Boolean = false,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column {
+                Text(
+                    text = title,
+                    style = if (monospace) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
+                    fontFamily = if (monospace) FontFamily.Monospace else null,
+                )
+                supportingText?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * How a state sheet changes: its height eases over [SheetHeightSpec]; a line that comes waits
+ * for that, then fades in ([SheetLineEnter]); one that goes fades out first, then the sheet
+ * closes the gap ([SheetLineExit]). For the lines a sheet puts in its own content too.
+ */
+internal val SheetHeightSpec = tween<IntSize>(durationMillis = 300, easing = FastOutSlowInEasing)
+internal val SheetLineEnter: EnterTransition = fadeIn(tween(durationMillis = 200, delayMillis = 300))
+internal val SheetLineExit: ExitTransition = fadeOut(tween(durationMillis = 150))
