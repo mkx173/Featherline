@@ -47,6 +47,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -157,13 +158,7 @@ internal fun PatchSheet(
     val dateFormatter = remember(appLocale, today) { dateLabelFormatter(appLocale, today) }
     val timeFormatter = rememberLocalizedShortTimeFormatter(appLocale)
     val timeText = { at: Instant ->
-        patchTimeText(LocalDateTime.ofInstant(at, zone), today, appLocale, timeFormatter, dateFormatter)
-    }
-    // The removal row names its day by date, not weekday, as its date field reads once opened.
-    val removalTimeText = { at: Instant ->
-        val local = LocalDateTime.ofInstant(at, zone)
-        val time = local.format(timeFormatter)
-        if (local.toLocalDate() == today) time else "${dateFormatter(local.toLocalDate())} $time"
+        patchTimeText(LocalDateTime.ofInstant(at, zone), today, timeFormatter, dateFormatter)
     }
     // Before the live record lands, as it opens: worn until removed. The layout follows the saved
     // record; the status row follows the drafts, as Save would write them.
@@ -288,7 +283,7 @@ internal fun PatchSheet(
                     !showsStatus -> Unit
                     removedAt != null -> PatchRemovalRow(
                         status = status,
-                        timeText = removalTimeText,
+                        timeText = timeText,
                         count = count,
                         removedAt = removedAt,
                         onRemovedAtChange = { at -> if (!isSaving) onRemovedAtChange(at) },
@@ -596,7 +591,11 @@ private fun PatchSheetButtons(
 ) {
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val restRow = patchSheetRow(status, unsaved = false, started = started)
-    val replaced = patchSaveReplaces(status, unsaved, draft, started)
+    // Save, once it stands at the row's end, stays there when the draft turns another kind: only
+    // the action leaves, and Delete takes its room.
+    var saveStands by remember { mutableStateOf(false) }
+    val replaced = patchSaveReplaces(status, unsaved, draft, started, saveStands)
+    SideEffect { saveStands = unsaved && replaced == null }
     // Save's slot given to the action that turns into it, if any.
     val liveRow = patchSheetRow(status, unsaved, draft, started)
         .map { if (replaced != null && it.button == PatchSheetButton.SAVE) it.copy(button = replaced) else it }

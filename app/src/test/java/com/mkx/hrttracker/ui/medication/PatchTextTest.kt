@@ -21,6 +21,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -54,11 +55,14 @@ class PatchTextTest {
     )
 
     @Test
-    fun `a time reads as a time that day, with its weekday within the week, else with its date`() {
-        assertEquals(PatchTimeLabel.TIME, patchTimeLabel(sunday, sunday))
-        assertEquals(PatchTimeLabel.WEEKDAY_TIME, patchTimeLabel(sunday.plusDays(1), sunday))
-        assertEquals(PatchTimeLabel.WEEKDAY_TIME, patchTimeLabel(sunday.minusDays(6), sunday))
-        assertEquals(PatchTimeLabel.DATE_TIME, patchTimeLabel(sunday.plusDays(7), sunday))
+    fun `a time reads as a time that day, else with its date, never its weekday`() {
+        val time = DateTimeFormatter.ofPattern("HH:mm")
+        val date: (LocalDate) -> String = { "${it.monthValue}/${it.dayOfMonth}" }
+        fun text(day: LocalDate) = patchTimeText(day.atTime(8, 0), sunday, time, date)
+        assertEquals("08:00", text(sunday))
+        assertEquals("${sunday.plusDays(1).monthValue}/${sunday.plusDays(1).dayOfMonth} 08:00", text(sunday.plusDays(1)))
+        assertEquals("${sunday.minusDays(6).monthValue}/${sunday.minusDays(6).dayOfMonth} 08:00", text(sunday.minusDays(6)))
+        assertEquals("${sunday.plusDays(7).monthValue}/${sunday.plusDays(7).dayOfMonth} 08:00", text(sunday.plusDays(7)))
     }
 
     @Test

@@ -2239,7 +2239,6 @@ private fun historyPatchText(
             patchTimeText(
                 LocalDateTime.ofInstant(at, displayZoneOf(entry)),
                 dayDate,
-                appLocale,
                 timeFormatter,
                 dateLabelFormatter(appLocale, dayDate),
             ),

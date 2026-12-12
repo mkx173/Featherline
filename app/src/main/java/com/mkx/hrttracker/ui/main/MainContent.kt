@@ -316,7 +316,6 @@ private fun RenderHomeCard(
             items = uiState.patchCardItemsNow(),
             now = uiState.now,
             clockNow = uiState.clockInstant(),
-            appLocale = appLocale,
             dateFormatter = dateFormatter,
             timeFormatter = timeFormatter,
             onPatchClick = onPatchClick,

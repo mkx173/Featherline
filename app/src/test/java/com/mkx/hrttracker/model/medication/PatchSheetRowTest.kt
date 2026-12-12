@@ -123,6 +123,11 @@ class PatchSheetRowTest {
         assertEquals(null, patchSaveReplaces(PatchStatus.RemovedManually(at, null), unsaved = true, draft = worn))
         // The same kind: Save grows in beside the action.
         assertEquals(null, patchSaveReplaces(worn, unsaved = true, draft = PatchStatus.Wearing(later)))
+        // Save already stands at the row's end (a wear time changed, then shortened past now): it
+        // stays there, and Remove now leaves.
+        val auto = PatchStatus.RemovedAutomatically(at)
+        assertEquals(null, patchSaveReplaces(PatchStatus.Wearing(later), unsaved = true, draft = auto, saveStands = true))
+        assertEquals(REMOVE_NOW, patchSaveReplaces(PatchStatus.Wearing(later), unsaved = true, draft = auto, saveStands = false))
         // Nothing filled at rest: Save already stands beside Delete.
         assertEquals(null, patchSaveReplaces(endedByRecord, unsaved = true, draft = worn))
         assertEquals(null, patchSaveReplaces(PatchStatus.Wearing(at), unsaved = true, draft = endedByRecord, started = false))

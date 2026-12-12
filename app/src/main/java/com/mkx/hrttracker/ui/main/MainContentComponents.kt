@@ -3142,7 +3142,6 @@ internal fun MainPatchCard(
     now: LocalDateTime,
     // The instant of [now], to the second: how long ago a patch came off.
     clockNow: Instant,
-    appLocale: Locale,
     dateFormatter: LocalDateFormatter,
     timeFormatter: DateTimeFormatter,
     onPatchClick: (MainPatchCardItem) -> Unit,
@@ -3178,7 +3177,6 @@ internal fun MainPatchCard(
                         itemCount = items.size,
                         now = now,
                         clockNow = clockNow,
-                        appLocale = appLocale,
                         dateFormatter = dateFormatter,
                         timeFormatter = timeFormatter,
                         onClick = { onPatchClick(item) },
@@ -3197,7 +3195,6 @@ private fun MainPatchRow(
     itemCount: Int,
     now: LocalDateTime,
     clockNow: Instant,
-    appLocale: Locale,
     dateFormatter: LocalDateFormatter,
     timeFormatter: DateTimeFormatter,
     onClick: () -> Unit,
@@ -3214,7 +3211,7 @@ private fun MainPatchRow(
             if (line.elapsed) {
                 mainCompactElapsedDurationLabel(Duration.between(at, clockNow).toMinutes().coerceAtLeast(0))
             } else {
-                patchTimeText(atLocal, now.toLocalDate(), appLocale, timeFormatter, dateFormatter)
+                patchTimeText(atLocal, now.toLocalDate(), timeFormatter, dateFormatter)
             },
         )
     } ?: stringResource(line.textRes)

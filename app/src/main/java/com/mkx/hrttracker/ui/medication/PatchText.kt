@@ -9,36 +9,19 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
-import java.time.temporal.ChronoUnit
-import java.util.Locale
-import kotlin.math.abs
 
-/** How a patch's time reads beside [reference]: "08:00" that day, "Wed 08:00" within the week, else with its date. */
-internal enum class PatchTimeLabel { TIME, WEEKDAY_TIME, DATE_TIME }
-
-internal fun patchTimeLabel(at: LocalDate, reference: LocalDate): PatchTimeLabel {
-    val days = abs(ChronoUnit.DAYS.between(reference, at))
-    return when {
-        days == 0L -> PatchTimeLabel.TIME
-        days < 7 -> PatchTimeLabel.WEEKDAY_TIME
-        else -> PatchTimeLabel.DATE_TIME
-    }
-}
-
+/**
+ * How a patch's time reads beside [reference]: "08:00" that day, else with its date ("Dec 9 08:00"),
+ * never its weekday (the user's call, 2026-12-12), on Home's card, History and the patch sheet.
+ */
 internal fun patchTimeText(
     at: LocalDateTime,
     reference: LocalDate,
-    locale: Locale,
     timeFormatter: DateTimeFormatter,
     dateFormatter: LocalDateFormatter,
 ): String {
     val time = at.format(timeFormatter)
-    return when (patchTimeLabel(at.toLocalDate(), reference)) {
-        PatchTimeLabel.TIME -> time
-        PatchTimeLabel.WEEKDAY_TIME -> "${at.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} $time"
-        PatchTimeLabel.DATE_TIME -> "${dateFormatter(at.toLocalDate())} $time"
-    }
+    return if (at.toLocalDate() == reference) time else "${dateFormatter(at.toLocalDate())} $time"
 }
 
 /**

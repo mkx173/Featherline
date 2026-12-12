@@ -68,10 +68,18 @@ fun patchSheetShowsSave(status: PatchStatus, unsaved: Boolean, started: Boolean)
 /**
  * The action that turns into Save where it stands, rather than giving way to Save growing in at the
  * row's end: the one filled at rest, while the [draft] is another kind than the saved [status], so
- * the row holds no action beside Save. Null otherwise, and where none is filled at rest.
+ * the row holds no action beside Save. Null otherwise, and where none is filled at rest. Null too
+ * while [saveStands], Save already at the row's end from an earlier edit of the same kind (a wear
+ * time changed, then shortened past now): Save stays where it is and the action leaves.
  */
-fun patchSaveReplaces(status: PatchStatus, unsaved: Boolean, draft: PatchStatus, started: Boolean = true): PatchSheetButton? =
-    if (!unsaved || draft::class == status::class) {
+fun patchSaveReplaces(
+    status: PatchStatus,
+    unsaved: Boolean,
+    draft: PatchStatus,
+    started: Boolean = true,
+    saveStands: Boolean = false,
+): PatchSheetButton? =
+    if (!unsaved || saveStands || draft::class == status::class) {
         null
     } else {
         patchSheetRow(status, unsaved = false, started = started).firstOrNull { it.filled }?.button
