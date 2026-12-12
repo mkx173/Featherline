@@ -11,16 +11,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -41,10 +40,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -54,11 +57,13 @@ import com.mkx.hrttracker.ui.components.HrtActionButton
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.HrtStateSheet
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
-import com.mkx.hrttracker.ui.settings.SettingsLeadingIconSlot
+import com.mkx.hrttracker.ui.components.SheetLineEnter
+import com.mkx.hrttracker.ui.components.SheetLineExit
 import com.mkx.hrttracker.ui.hideBottomSheet
+import com.mkx.hrttracker.ui.settings.SettingsLeadingIconSlot
 import java.io.File
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** The top bar's scan button: opens the scan sheet. */
 @Composable
@@ -187,21 +192,29 @@ internal fun ReportScanSheet(
             }
         },
     ) {
-        if (isSource) {
-            HrtSection(title = null, topPadding = false) {
-                item { ReportScanLine(R.drawable.ic_device_swoosh_star, R.string.calibration_scan_point_on_device) }
-                item { ReportScanLine(R.drawable.ic_shield_lock, R.string.calibration_scan_point_local) }
-                item { ReportScanLine(R.drawable.ic_fact_check, R.string.calibration_scan_check) }
-            }
-            sheet.model?.let { model ->
+        // The points and the model row fade out as the reading starts, and back in on Try
+        // again, after the sheet has grown to them.
+        AnimatedVisibility(
+            visible = isSource,
+            enter = SheetLineEnter,
+            exit = SheetLineExit,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium))) {
                 HrtSection(title = null, topPadding = false) {
-                    item {
-                        ReportScanModelRow(
-                            model = model,
-                            progress = sheet.modelProgress,
-                            onDownload = onDownloadModel,
-                            onStop = onStopDownload,
-                        )
+                    item { ReportScanLine(R.drawable.ic_device_swoosh_star, R.string.calibration_scan_point_on_device) }
+                    item { ReportScanLine(R.drawable.ic_shield_lock, R.string.calibration_scan_point_local) }
+                    item { ReportScanLine(R.drawable.ic_fact_check, R.string.calibration_scan_check) }
+                }
+                sheet.model?.let { model ->
+                    HrtSection(title = null, topPadding = false) {
+                        item {
+                            ReportScanModelRow(
+                                model = model,
+                                progress = sheet.modelProgress,
+                                onDownload = onDownloadModel,
+                                onStop = onStopDownload,
+                            )
+                        }
                     }
                 }
             }

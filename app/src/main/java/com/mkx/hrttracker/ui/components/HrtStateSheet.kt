@@ -5,8 +5,14 @@ package com.mkx.hrttracker.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -35,9 +41,14 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +59,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 
@@ -78,9 +90,19 @@ internal fun HrtStateSheet(
         modifier = Modifier.consumeWindowInsets(WindowInsets.navigationBars),
     ) {
         EscapeAsBackEffect(onDismiss)
+        // Buttons that go keep their row while it fades out.
+        var shownButtons by remember { mutableStateOf(buttons) }
+        if (buttons != null) shownButtons = buttons
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // A line that comes or goes, a title or a detail of another length: the sheet
+                // eases to its new height, rather than jumping. A new line fades in once it has.
+                // Only once the sheet is open: a size settling while it slides up would ease too,
+                // and the sheet would stop partway and then go on.
+                .then(
+                    if (sheetState.currentValue == SheetValue.Expanded) Modifier.animateContentSize(SheetHeightSpec) else Modifier
+                )
                 .verticalScroll(rememberScrollState())
                 .padding(
                     start = dimensionResource(R.dimen.padding_large),
@@ -96,9 +118,15 @@ internal fun HrtStateSheet(
                 HrtStateSheetHead(icon = icon, title = title, detail = detail, isWaiting = isWaiting, progress = progress)
                 content()
             }
-            if (buttons != null) {
-                Spacer(modifier = Modifier.height(SheetButtonsGap))
-                HrtSheetButtons(content = buttons)
+            AnimatedVisibility(
+                visible = buttons != null,
+                enter = SheetLineEnter,
+                exit = SheetLineExit,
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(SheetButtonsGap))
+                    shownButtons?.let { HrtSheetButtons(content = it) }
+                }
             }
         }
     }
@@ -121,18 +149,48 @@ private fun HrtStateSheetHead(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        val motion = MaterialTheme.motionScheme
         HrtStateIcon(icon, isWaiting = isWaiting)
-        Text(text = title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        detail?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+        // New text fades in over the old; the sheet's own height animation follows the size.
+        AnimatedContent(
+            targetState = title,
+            transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using null },
+            label = "state-title",
+        ) { shownTitle ->
+            Text(text = shownTitle, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         }
-        progress?.let {
-            LinearProgressIndicator(progress = it, modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp))
+        // A detail that comes fades in, one that goes fades out and then leaves the column,
+        // and a new one fades in over the old.
+        var shownDetail by remember { mutableStateOf(detail) }
+        if (detail != null) shownDetail = detail
+        AnimatedVisibility(
+            visible = detail != null,
+            enter = SheetLineEnter,
+            exit = SheetLineExit,
+        ) {
+            AnimatedContent(
+                targetState = shownDetail.orEmpty(),
+                transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using null },
+                label = "state-detail",
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        var shownProgress by remember { mutableStateOf(progress) }
+        if (progress != null) shownProgress = progress
+        AnimatedVisibility(
+            visible = progress != null,
+            enter = SheetLineEnter,
+            exit = SheetLineExit,
+        ) {
+            shownProgress?.let {
+                LinearProgressIndicator(progress = it, modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp))
+            }
         }
     }
 }
@@ -226,3 +284,12 @@ internal fun HrtSheetItem(
         }
     }
 }
+
+/**
+ * How a state sheet changes: its height eases over [SheetHeightSpec]; a line that comes waits
+ * for that, then fades in ([SheetLineEnter]); one that goes fades out first, then the sheet
+ * closes the gap ([SheetLineExit]). For the lines a sheet puts in its own content too.
+ */
+internal val SheetHeightSpec = tween<IntSize>(durationMillis = 300, easing = FastOutSlowInEasing)
+internal val SheetLineEnter: EnterTransition = fadeIn(tween(durationMillis = 200, delayMillis = 300))
+internal val SheetLineExit: ExitTransition = fadeOut(tween(durationMillis = 150))
