@@ -524,11 +524,14 @@ class MedicationLogRepository @Inject internal constructor(
     /**
      * "Still wearing it": the patch [recordUuid] loses its wear time and removal time, so it is
      * worn until removed, or until the next "Remove patch". [appliedAt] as in [removePatchNow].
+     * [wearHours] is a wear time given since on the sheet: it is on until then instead.
      */
-    suspend fun keepWearingPatch(recordUuid: UUID, appliedAt: ZonedDateTime? = null) =
+    suspend fun keepWearingPatch(recordUuid: UUID, appliedAt: ZonedDateTime? = null, wearHours: Double? = null) {
+        requireValidPatchWearHours(MedicationApplicationType.PATCH_ON, wearHours)
         updatePatch(recordUuid) { patch ->
-            patch.withAppliedAt(appliedAt).copy(patchWearHours = null, patchRemovedAtEpochMillis = null)
+            patch.withAppliedAt(appliedAt).copy(patchWearHours = wearHours, patchRemovedAtEpochMillis = null)
         }
+    }
 
     /** Writes [write]'s change to the patch [recordUuid]'s own times, in one statement. */
     private suspend fun updatePatch(

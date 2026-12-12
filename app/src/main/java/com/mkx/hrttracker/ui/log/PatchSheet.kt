@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.log
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -165,7 +166,7 @@ internal fun PatchSheet(
     val patch = sheetPatch?.facts
     val savedStatus = patch?.statusAt(now) ?: PatchStatus.Wearing(null)
     val removedAtDraft = uiState.patchRemovedAtDraft
-    // "Still wearing it", drafted: its wear time and removal time go.
+    // "Still wearing it", drafted: its removal time goes, and its wear time is switched off.
     val cleared = uiState.patchEndCleared
     val appliedAtDraft = uiState.appliedInstant()
     // None while the drafted times would take the patch off before it went on: Save says so, and
@@ -178,7 +179,7 @@ internal fun PatchSheet(
         sheet.drafted(
             record.copy(
                 appliedAt = appliedAtDraft,
-                patchWearHours = if (cleared) null else uiState.patchWear.hours,
+                patchWearHours = uiState.patchWear.hours,
                 patchRemovedAt = removedAtOrSaved,
             ),
         )
@@ -187,8 +188,10 @@ internal fun PatchSheet(
         ?: removedAtDraft?.let { at -> PatchStatus.RemovedManually(at, null) }
         ?: savedStatus
     // Its wear time, only while worn (as it opens: shown). It stays while its wheels hold an edit,
-    // when the wear time runs out with the sheet open.
-    val showsWearTime = patchShowsWearTime(savedStatus) || uiState.isPatchWearEdited
+    // when the wear time runs out with the sheet open, and comes back once "Still wearing it"
+    // drafts the patch as worn.
+    val showsWearTime = patchShowsWearTime(savedStatus) || uiState.isPatchWearEdited ||
+        (cleared && status is PatchStatus.Wearing)
     // The removal time the status row edits by hand, drafted or saved (after it came off by its
     // wear time: that time, until one is picked). Not one a "Remove patch" record ended: that
     // record holds the time, and is edited itself. Nor once "Still wearing it" is drafted: the row
@@ -276,7 +279,7 @@ internal fun PatchSheet(
                     },
                 ),
             )
-            Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.list_segment_gap))) {
+            Column {
                 val count = if (showsWearTime) 2 else 1
                 when {
                     // Not on yet: its wear time alone.
@@ -303,7 +306,13 @@ internal fun PatchSheet(
                         count = count,
                     )
                 }
-                if (showsWearTime) {
+                // It grows in from its top when "Still wearing it" brings it back, as a row joins an
+                // HrtSection (Settings' Repeat reminders); it leaves at once, as it did.
+                AnimatedVisibility(
+                    visible = showsWearTime,
+                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                    exit = ExitTransition.None,
+                ) {
                     PatchWearCard(
                         draft = uiState.patchWear,
                         isSaving = isSaving,
@@ -312,6 +321,10 @@ internal fun PatchSheet(
                         showsSectionLabel = false,
                         index = if (showsStatus) 1 else 0,
                         count = if (showsStatus) 2 else 1,
+                        // The segment gap under the status row, as the group's spacing gave it.
+                        modifier = Modifier.padding(
+                            top = if (showsStatus) dimensionResource(R.dimen.list_segment_gap) else 0.dp,
+                        ),
                     )
                 }
             }

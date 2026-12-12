@@ -3020,6 +3020,25 @@ class MedicationLogEntryViewModelTest {
     }
 
     @Test
+    fun patchSheet_stillWearingIt_switchesTheWearTimeOff_andSaveWritesOnePickedSince() = runTest(dispatcher) {
+        coEvery { medicationLogRepository.keepWearingPatch(any(), any(), any()) } returns Unit
+        // Removed automatically at 84 hours: the X leaves its wear time off, the wheels where they were.
+        val viewModel = patchSheet()
+        assertEquals(84.0, viewModel.uiState.value.patchWear.hours)
+        viewModel.keepWearingPatch()
+        assertNull(viewModel.uiState.value.patchWear.hours)
+        assertEquals(84.0, viewModel.uiState.value.patchWear.pickedHours, 0.0)
+
+        // A wear time given again on the row that came back: saved with "Still wearing it".
+        viewModel.setPatchWear(viewModel.uiState.value.patchWear.picked(96.0))
+        assertTrue(viewModel.uiState.value.patchEndCleared)
+        viewModel.saveEntry()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { medicationLogRepository.keepWearingPatch(patchId, any(), 96.0) }
+        assertTrue(viewModel.uiState.value.isSaved)
+    }
+
+    @Test
     fun patchSheet_aRemovalTimePickedAfterStillWearingIt_takesItsPlace() = runTest(dispatcher) {
         val viewModel = patchSheet()
         viewModel.keepWearingPatch()

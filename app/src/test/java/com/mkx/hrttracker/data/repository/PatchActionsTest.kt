@@ -146,6 +146,12 @@ class PatchActionsTest {
         assertNull(record.patchWearHours)
         assertNull(record.patchRemovedAt)
         assertEquals(PatchStatus.Wearing(null), facts(uuid).statusAt(h(500)))
+
+        // With a wear time given since on the sheet: on until then.
+        repository.removePatchNow(uuid, now = h(10))
+        repository.keepWearingPatch(uuid, wearHours = 96.0)
+        assertNull(facts(uuid).record.patchRemovedAt)
+        assertEquals(PatchStatus.Wearing(h(96)), facts(uuid).statusAt(h(20)))
     }
 
     @Test

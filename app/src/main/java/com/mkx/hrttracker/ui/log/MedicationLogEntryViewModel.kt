@@ -159,10 +159,18 @@ class MedicationLogEntryViewModel @Inject constructor(
     /**
      * "Still wearing it", the X on the status row of a patch that came off by its wear time or by
      * hand: a draft, which Save writes. Its wear time and removal time go, so it is worn until
-     * removed, or still ended by a "Remove patch" record after it, as the row then shows.
+     * removed, or still ended by a "Remove patch" record after it, as the row then shows. Its
+     * Remove automatically row comes back, off, to give it a wear time again.
      */
     fun keepWearingPatch() {
-        _uiState.update { it.copy(patchEndCleared = true, patchRemovedAtDraft = null, patchErrorRes = null) }
+        _uiState.update {
+            it.copy(
+                patchEndCleared = true,
+                patchRemovedAtDraft = null,
+                patchWear = it.patchWear.switched(false),
+                patchErrorRes = null,
+            )
+        }
     }
 
     /** The status row's removal time, by hand: a draft, which Save writes. Never later than now's minute. */
@@ -638,10 +646,12 @@ class MedicationLogEntryViewModel @Inject constructor(
                         appliedAtTimeZoneId = request.appliedAtTimeZoneId,
                     )
                 } else if (request.patchEndCleared && request.editingEntryUuids.size == 1) {
-                    // "Still wearing it", saved with the date and time of application.
+                    // "Still wearing it", saved with the date and time of application, and with a
+                    // wear time picked since on the Remove automatically row.
                     medicationLogRepository.keepWearingPatch(
                         request.editingEntryUuids.single(),
                         request.appliedAt.atZone(request.appliedZoneId),
+                        request.patchWearHours,
                     )
                 } else {
                     medicationLogRepository.saveEntry(
@@ -918,7 +928,13 @@ class MedicationLogEntryViewModel @Inject constructor(
             shownState.patchRemovedAtDraft?.let { removedAt ->
                 loadedState = loadedState.copy(patchRemovedAtDraft = removedAt)
             }
-            if (shownState.patchEndCleared) loadedState = loadedState.copy(patchEndCleared = true)
+            if (shownState.patchEndCleared) {
+                // Its wear time went with it, unless one was picked since.
+                loadedState = loadedState.copy(
+                    patchEndCleared = true,
+                    patchWear = if (shownState.isPatchWearEdited) loadedState.patchWear else loadedState.patchWear.switched(false),
+                )
+            }
             _uiState.value = loadedState.withSelectedStockProjection()
         }
     }
