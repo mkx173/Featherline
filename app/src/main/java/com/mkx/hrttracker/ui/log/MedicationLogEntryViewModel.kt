@@ -23,7 +23,6 @@ import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.legacyRemovalOf
-import com.mkx.hrttracker.model.medication.patchFacts
 import com.mkx.hrttracker.model.medication.patchWearEndsAt
 import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.model.medication.isCompatibleWith
@@ -107,6 +106,8 @@ class MedicationLogEntryViewModel @Inject constructor(
     private var pendingDelete: PendingDeleteRequest? = null
     // A patch sheet action held by the plan-window warning: run if it is confirmed.
     private var pendingPatchAction: (() -> Unit)? = null
+    // A patch sheet action's write, held while the sheet stands on its snapshot, as pendingSave.
+    private var pendingPatchWrite: (() -> Unit)? = null
     private var stockProjections: List<MedicineStockProjection> =
         medicineStockRepository.getCachedProjections().orEmpty()
 
@@ -173,7 +174,8 @@ class MedicationLogEntryViewModel @Inject constructor(
      * One of the patch sheet's actions on the record being edited, held like a save, with the
      * date and time of application when they were edited. It closes the sheet, and
      * [MedicationLogEntryUiState.patchMessage] says what it did. An edited time that leaves its
-     * plan slot unmet asks first, as Save does, its confirm button [actionLabel].
+     * plan slot unmet asks first, as Save does, its confirm button [actionLabel]. Before the record
+     * loads, the write waits for it, as Save's does.
      */
     private fun writePatch(
         @StringRes message: Int,
@@ -182,7 +184,7 @@ class MedicationLogEntryViewModel @Inject constructor(
         write: suspend (UUID, ZonedDateTime?) -> Unit,
     ) {
         val state = _uiState.value
-        if (isMedicationLogEntryBusy(state)) return
+        if (state.isSaving || state.isDeleting || state.isSaved) return
         val uuid = state.editingEntryIds.singleOrNull()?.let(UUID::fromString) ?: return
         val appliedAt = state.appliedAt().takeIf { it != state.loadedAppliedAt }
         if (!skipFulfillmentWarning && appliedAt != null && state.shouldWarnScheduleWillNotBeFulfilled()) {
@@ -200,6 +202,20 @@ class MedicationLogEntryViewModel @Inject constructor(
         _uiState.update {
             it.copy(isSaving = true, patchErrorRes = null, saveEntryResult = null, isScheduleFulfillmentWarningVisible = false)
         }
+        if (state.isLoading) {
+            pendingPatchWrite = { launchPatchWrite(message, uuid, appliedAt, owner, write) }
+            return
+        }
+        launchPatchWrite(message, uuid, appliedAt, owner, write)
+    }
+
+    private fun launchPatchWrite(
+        @StringRes message: Int,
+        uuid: UUID,
+        appliedAt: ZonedDateTime?,
+        owner: SheetSession?,
+        write: suspend (UUID, ZonedDateTime?) -> Unit,
+    ) {
         viewModelScope.launch {
             val result = runCatching { write(uuid, appliedAt) }
             if (session === owner) {
@@ -793,6 +809,7 @@ class MedicationLogEntryViewModel @Inject constructor(
         }
         session = SheetSession(key)
         pendingPatchAction = null
+        pendingPatchWrite = null
         return true
     }
 
@@ -833,6 +850,14 @@ class MedicationLogEntryViewModel @Inject constructor(
                 }
                 _uiState.update { it.copy(isLoading = false) }
                 performSave(drainedSave)
+                return@launch
+            }
+            val drainedPatchWrite = pendingPatchWrite
+            if (drainedPatchWrite != null) {
+                // A deleted record is refused by the write.
+                pendingPatchWrite = null
+                _uiState.update { it.copy(isLoading = false) }
+                drainedPatchWrite()
                 return@launch
             }
             val drainedDelete = pendingDelete
@@ -1456,15 +1481,15 @@ data class PatchSheetFacts(
     fun drafted(record: MedicationLogEntry): PatchFacts = PatchFacts(record, legacyRemovalOf(record, removals))
 }
 
+// The one patch first, then only its removal: pairing every patch is quadratic in old-style ones.
 internal fun patchSheetFacts(records: List<MedicationLogEntry>, uuid: UUID): PatchSheetFacts? {
-    val facts = patchFacts(records).firstOrNull { facts -> facts.record.uuid == uuid } ?: return null
-    val patch = facts.record
-    return PatchSheetFacts(
-        facts = facts,
-        removals = if (!patch.patchLegacy) {
-            emptyList()
-        } else {
-            records.filter { record -> record.applicationType == MedicationApplicationType.PATCH_OFF }
-        },
-    )
+    val patch = records.firstOrNull { record ->
+        record.uuid == uuid && record.applicationType == MedicationApplicationType.PATCH_ON
+    } ?: return null
+    val removals = if (!patch.patchLegacy) {
+        emptyList()
+    } else {
+        records.filter { record -> record.applicationType == MedicationApplicationType.PATCH_OFF }
+    }
+    return PatchSheetFacts(facts = PatchFacts(patch, legacyRemovalOf(patch, removals)), removals = removals)
 }

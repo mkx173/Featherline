@@ -2923,6 +2923,35 @@ class MedicationLogEntryViewModelTest {
         coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
     }
 
+    // A cold start opens the sheet on its snapshot: an action tapped then waits for Room, as Save does.
+    @Test
+    fun patchSheet_anActionBeforeTheRecordLoads_waitsForIt() = runTest(dispatcher) {
+        coEvery { medicationLogRepository.getEntries(listOf(patchId)) } returns listOf(patchEntry)
+        coEvery { medicationLogRepository.removePatchNow(any(), any(), any()) } returns Unit
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
+        )
+        viewModel.initialize(
+            entryIds = listOf(patchId.toString()),
+            editSnapshot = MedicationLogEntryEditSnapshot(entries = listOf(patchEntry)),
+        )
+        assertTrue(viewModel.uiState.value.isLoading)
+        viewModel.removePatchNow()
+        assertTrue(viewModel.uiState.value.isSaving)
+        coVerify(exactly = 0) { medicationLogRepository.removePatchNow(any(), any(), any()) }
+
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { medicationLogRepository.removePatchNow(patchId, patchNow, null) }
+        assertTrue(viewModel.uiState.value.isSaved)
+        assertEquals(R.string.patch_removed_snackbar, viewModel.uiState.value.patchMessage)
+    }
+
     @Test
     fun patchSheet_theActionsSaveAnEditedDateAndTime() = runTest(dispatcher) {
         val edited = slot<ZonedDateTime>()
