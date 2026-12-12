@@ -3086,7 +3086,11 @@ internal fun ImportSourceSheet(onPick: (ImportSource) -> Unit, onDismiss: () -> 
                             leadingContent = {
                                 SettingsLeadingIconSlot(
                                     painter = painterResource(
-                                        if (source == ImportSource.FEATHERLINE) R.drawable.ic_data_object else R.drawable.ic_language,
+                                        when (source) {
+                                            ImportSource.FEATHERLINE -> R.drawable.ic_data_object
+                                            ImportSource.HRT_RECORDER -> R.drawable.ic_android
+                                            else -> R.drawable.ic_language
+                                        },
                                     ),
                                 )
                             },
@@ -3101,16 +3105,16 @@ internal fun ImportSourceSheet(onPick: (ImportSource) -> Unit, onDismiss: () -> 
 /** A source's name as its users know it, the same in every language. */
 internal fun importSourceName(source: ImportSource): String = when (source) {
     ImportSource.FEATHERLINE -> "Featherline"
-    ImportSource.TRANSMTF -> "Transmtf HRT Tracker"
     ImportSource.OYAMA -> "Oyama Tracker"
+    ImportSource.TRANSMTF -> "Transmtf HRT Tracker"
     ImportSource.HRT_RECORDER -> "HRT Recorder"
 }
 
 /** Where a source lives: the site, or the app's GitHub repo. */
 private fun importSourceHome(source: ImportSource): String? = when (source) {
     ImportSource.FEATHERLINE -> null
-    ImportSource.TRANSMTF -> "hrt.transmtf.com"
     ImportSource.OYAMA -> "hrt.mahiro.uk"
+    ImportSource.TRANSMTF -> "hrt.transmtf.com"
     ImportSource.HRT_RECORDER -> "NoMTF/HRT-Recorder"
 }
 
