@@ -9,6 +9,8 @@ import com.mkx.hrttracker.model.medication.PatchSheetButton.REMOVE_NOW
 import com.mkx.hrttracker.model.medication.PatchSheetButton.SAVE
 import com.mkx.hrttracker.model.medication.PatchSheetButton.STILL_WEARING
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.util.UUID
@@ -55,6 +57,16 @@ class PatchSheetRowTest {
         // Once it came off it has started: the flag changes nothing there.
         val auto = PatchStatus.RemovedAutomatically(at)
         assertEquals(patchSheetRow(auto, unsaved = false), patchSheetRow(auto, unsaved = false, started = false))
+        // Delete is never alone on it: Save stays, with nothing unsaved too.
+        assertTrue(patchSheetShowsSave(wearing, unsaved = false, started = false))
+        assertFalse(patchSheetShowsSave(wearing, unsaved = false, started = true))
+        assertFalse(patchSheetShowsSave(auto, unsaved = false, started = false))
+        // Nor on a legacy patch its "Remove patch" record ended, which has no action either.
+        val byRecord = PatchStatus.RemovedManually(at, legacyRemovalRecordUuid = java.util.UUID.randomUUID())
+        assertTrue(patchSheetShowsSave(byRecord, unsaved = false, started = true))
+        assertEquals(withSave(DELETE), patchSheetRow(byRecord, unsaved = true))
+        assertFalse(patchSheetShowsSave(PatchStatus.RemovedManually(at, null), unsaved = false, started = true))
+        assertTrue(patchSheetShowsSave(auto, unsaved = true, started = true))
     }
 
     @Test

@@ -87,6 +87,7 @@ import com.mkx.hrttracker.model.medication.patchActionSplit
 import com.mkx.hrttracker.model.medication.patchRowFit
 import com.mkx.hrttracker.model.medication.patchSectionLabel
 import com.mkx.hrttracker.model.medication.patchSheetRow
+import com.mkx.hrttracker.model.medication.patchSheetShowsSave
 import com.mkx.hrttracker.model.medication.patchShowsWearTime
 import com.mkx.hrttracker.model.medication.patchSlotWidth
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
@@ -120,9 +121,11 @@ import kotlinx.coroutines.delay
  * The patch sheet: a PATCH_ON record's plan and medication, its wear time as a status row (and,
  * while worn, the Remove automatically row), and when it went on. Its bottom row ([patchSheetRow]): Delete and Remove now while worn; after it came off by its
  * wear time, Delete, Still wearing it and Confirm; after it was taken off by hand, Delete and Still
- * wearing it (after a legacy patch's "Remove patch" record: Delete alone). Save joins them while
+ * wearing it (after a legacy patch's "Remove patch" record: Delete). Save joins them while
  * something is unsaved, half the row, with Delete and the action as icons beside it (after it came
- * off by its wear time, Delete alone). Once it came off, the status row opens to edit the removal time by hand
+ * off by its wear time, Delete alone), and always where Delete would stand alone at rest
+ * ([patchSheetShowsSave]): a patch logged ahead of time, which has no Remove now, and a legacy
+ * patch its record ended. Once it came off, the status row opens to edit the removal time by hand
  * (not a legacy patch's: its "Remove patch" record holds it). A legacy patch has no wear time, so
  * no Remove automatically row; nor has a removed patch, whose section reads Removed: Still wearing
  * it keeps that one on. [sheetPatch] is the live record.
@@ -200,6 +203,9 @@ internal fun PatchSheet(
             ?.let { removed -> removedAtDraft ?: removed.at }
         is PatchStatus.Wearing -> null
     }
+    // A patch logged ahead of time is not on yet: no row says it is worn, and it has no Remove now.
+    val started = !appliedAtDraft.isAfter(now)
+    val showsStatus = started || status !is PatchStatus.Wearing
     val isSaving = uiState.isSaving || uiState.isDeleting || uiState.isSaved
     var isPatchWearScrolling by remember { mutableStateOf(false) }
 
@@ -215,9 +221,9 @@ internal fun PatchSheet(
             PatchSheetButtons(
                 status = savedStatus,
                 draft = status,
-                // A patch logged ahead of time is not on yet: nothing to remove.
-                started = !appliedAtDraft.isAfter(now),
-                unsaved = uiState.hasUnsavedPatchEdit(patch),
+                started = started,
+                // Save where Delete would stand alone.
+                unsaved = patchSheetShowsSave(savedStatus, uiState.hasUnsavedPatchEdit(patch), started),
                 onAction = { button ->
                     if (!locked) {
                         when (button) {
@@ -263,50 +269,53 @@ internal fun PatchSheet(
             selectedStockProjection = uiState.selectedStockProjection,
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
-        MedicationEditorSectionLabel(
-            stringResource(
-                when (if (showsWearTime) PatchSectionLabel.WEAR_TIME else patchSectionLabel(savedStatus)) {
-                    PatchSectionLabel.WEAR_TIME -> R.string.patch_wear_time
-                    PatchSectionLabel.REMOVED -> R.string.patch_removed_label
-                },
-            ),
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.list_segment_gap))) {
-            val count = if (showsWearTime) 2 else 1
-            if (removedAt != null) {
-                PatchRemovalRow(
-                    status = status,
-                    timeText = removalTimeText,
-                    count = count,
-                    removedAt = removedAt,
-                    onRemovedAtChange = { at -> if (!isSaving) onRemovedAtChange(at) },
-                    onNow = { if (!isSaving) onRemovedNow() },
-                    // Where the date pickers' days are: the phone's zone, not the record's.
-                    appliedDate = appliedAtDraft.atZone(zone).toLocalDate(),
-                    zone = zone,
-                    recordZone = uiState.appliedZoneId,
-                    dateText = dateFormatter,
-                    timeFormatter = timeFormatter,
-                )
-            } else {
-                PatchStatusRow(
-                    status = status,
-                    wornShare = (draft ?: patch)?.wornShareAt(now),
-                    timeText = timeText,
-                    count = count,
-                )
-            }
-            if (showsWearTime) {
-                PatchWearCard(
-                    draft = uiState.patchWear,
-                    isSaving = isSaving,
-                    onDraftChange = { draft -> if (!isSaving) onPatchWearChange(draft) },
-                    onScrollingChange = { scrolling -> isPatchWearScrolling = scrolling },
-                    showsSectionLabel = false,
-                    index = 1,
-                    count = 2,
-                )
+        if (showsStatus || showsWearTime) {
+            Spacer(modifier = Modifier.height(8.dp))
+            MedicationEditorSectionLabel(
+                stringResource(
+                    when (if (showsWearTime) PatchSectionLabel.WEAR_TIME else patchSectionLabel(savedStatus)) {
+                        PatchSectionLabel.WEAR_TIME -> R.string.patch_wear_time
+                        PatchSectionLabel.REMOVED -> R.string.patch_removed_label
+                    },
+                ),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.list_segment_gap))) {
+                val count = if (showsWearTime) 2 else 1
+                when {
+                    // Not on yet: its wear time alone.
+                    !showsStatus -> Unit
+                    removedAt != null -> PatchRemovalRow(
+                        status = status,
+                        timeText = removalTimeText,
+                        count = count,
+                        removedAt = removedAt,
+                        onRemovedAtChange = { at -> if (!isSaving) onRemovedAtChange(at) },
+                        onNow = { if (!isSaving) onRemovedNow() },
+                        // Where the date pickers' days are: the phone's zone, not the record's.
+                        appliedDate = appliedAtDraft.atZone(zone).toLocalDate(),
+                        zone = zone,
+                        recordZone = uiState.appliedZoneId,
+                        dateText = dateFormatter,
+                        timeFormatter = timeFormatter,
+                    )
+                    else -> PatchStatusRow(
+                        status = status,
+                        wornShare = (draft ?: patch)?.wornShareAt(now),
+                        timeText = timeText,
+                        count = count,
+                    )
+                }
+                if (showsWearTime) {
+                    PatchWearCard(
+                        draft = uiState.patchWear,
+                        isSaving = isSaving,
+                        onDraftChange = { draft -> if (!isSaving) onPatchWearChange(draft) },
+                        onScrollingChange = { scrolling -> isPatchWearScrolling = scrolling },
+                        showsSectionLabel = false,
+                        index = if (showsStatus) 1 else 0,
+                        count = if (showsStatus) 2 else 1,
+                    )
+                }
             }
         }
         if (uiState.patchErrorRes == R.string.patch_error_removal_before_applied) {

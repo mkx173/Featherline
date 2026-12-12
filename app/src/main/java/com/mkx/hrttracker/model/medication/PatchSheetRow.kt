@@ -32,7 +32,8 @@ data class PatchRowSlot(
 /**
  * The patch sheet's bottom row, start to end, by the saved record's [status] and whether the sheet
  * holds anything [unsaved]. At rest every button shows its label, and the last action is filled
- * (Delete alone stays tonal). Save shows only while something is unsaved: filled, half the row.
+ * (Delete alone stays tonal). Save shows while something is unsaved ([patchSheetShowsSave] says
+ * when else, so Delete never shows alone): filled, half the row.
  * Beside it, Delete and the sheet's action share the other half as two icons; after it came off by
  * its wear time, Delete alone: Confirm and Still wearing it show only at rest. A legacy patch is
  * never removed automatically: it has no wear time. While the [draft]'s status, what Save would
@@ -76,6 +77,14 @@ fun patchSheetRow(
     return buttons.map { PatchRowSlot(it, iconOnly = buttons.size > 1, share = share) } +
         PatchRowSlot(PatchSheetButton.SAVE, filled = true, share = 0.5f)
 }
+
+/**
+ * Whether the row holds Save: while something is [unsaved], and always where Delete would stand
+ * alone at rest, which looks unfinished: a worn patch not [started] (one logged ahead of time, with
+ * no Remove now), and a legacy patch its "Remove patch" record ended.
+ */
+fun patchSheetShowsSave(status: PatchStatus, unsaved: Boolean, started: Boolean): Boolean =
+    unsaved || patchSheetRow(status, unsaved = false, started = started).size == 1
 
 /**
  * A button's width for its [share] of a row [width] wide, [gap] between its buttons: each button
