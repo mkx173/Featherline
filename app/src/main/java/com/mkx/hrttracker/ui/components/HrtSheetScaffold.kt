@@ -288,22 +288,20 @@ internal fun HrtSheetScaffold(
                         // The confirm alone is a group of one, as wide as the row.
                         HrtSheetButtons {
                             if (destructiveButtonText != null && onDestructiveAction != null) {
-                                button { modifier, interactionSource ->
+                                button { modifier ->
                                     HrtFilledTonalButton(
                                         text = destructiveButtonText,
                                         onClick = { if (!locked) onDestructiveAction() },
                                         modifier = modifier,
-                                        interactionSource = interactionSource,
                                     )
                                 }
                             }
-                            button { modifier, interactionSource ->
+                            button { modifier ->
                                 HrtButton(
                                     text = confirmButtonText,
                                     onClick = { if (!locked) onConfirm() },
                                     enabled = confirmEnabled,
                                     modifier = modifier,
-                                    interactionSource = interactionSource,
                                 )
                             }
                         }

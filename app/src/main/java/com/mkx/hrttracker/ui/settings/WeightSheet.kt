@@ -28,7 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
@@ -429,14 +428,11 @@ internal fun WeightSheetContent(
 
         // Same height in every state. Clear/Cancel shares Save's width and
         // animates its width away while syncing, so Save grows to fill the row.
-        // An M3 standard button group, as HrtSheetButtons: a pressed button
-        // widens and the other gives way.
+        // An M3 standard button group, as HrtSheetButtons.
         val leftWeight by animateFloatAsState(
             targetValue = if (syncOn) 0f else 1f,
             label = "weightSheetLeftButton",
         )
-        val leftSource = remember { MutableInteractionSource() }
-        val saveSource = remember { MutableInteractionSource() }
         // ponytail: the weights always fit the row, so nothing overflows into a menu.
         ButtonGroup(
             overflowIndicator = { },
@@ -450,7 +446,6 @@ internal fun WeightSheetContent(
                         Box(
                             modifier = Modifier
                                 .weight(leftWeight)
-                                .animateWidth(leftSource)
                                 .clipToBounds()
                                 .graphicsLayer { alpha = leftWeight },
                         ) {
@@ -466,7 +461,6 @@ internal fun WeightSheetContent(
                                 // Shrinks with its slot down to its natural width, then
                                 // clips, so the label never wraps mid-animation.
                                 modifier = Modifier.atLeastNaturalWidth(),
-                                interactionSource = leftSource,
                             )
                         }
                     },
@@ -480,10 +474,7 @@ internal fun WeightSheetContent(
                             if (syncOn) R.string.confirm else R.string.personalization_weight_dialog_save
                         ),
                         onClick = { if (syncOn) onClose() else submit() },
-                        modifier = Modifier
-                            .weight(1f)
-                            .animateWidth(saveSource),
-                        interactionSource = saveSource,
+                        modifier = Modifier.weight(1f),
                     )
                 },
                 menuContent = { },

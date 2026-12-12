@@ -2759,41 +2759,37 @@ internal fun BackupPasskeyVerifySheet(
         ),
         buttons = {
             if (state.isLeaveShown) {
-                button { modifier, interactionSource ->
+                button { modifier ->
                     HrtActionButton(
                         text = stringResource(R.string.settings_backup_choose_go_back),
                         onClick = onDismissLeave,
                         tonal = true,
                         modifier = modifier,
-                        interactionSource = interactionSource,
                     )
                 }
-                button { modifier, interactionSource ->
+                button { modifier ->
                     HrtActionButton(
                         text = stringResource(R.string.settings_backup_passkey_stop),
                         onClick = onStop,
                         modifier = modifier,
-                        interactionSource = interactionSource,
                     )
                 }
             } else {
-                button { modifier, interactionSource ->
+                button { modifier ->
                     HrtActionButton(
                         text = stringResource(R.string.cancel),
                         onClick = onLeave,
                         blocked = isInProgress,
                         tonal = true,
                         modifier = modifier,
-                        interactionSource = interactionSource,
                     )
                 }
-                button { modifier, interactionSource ->
+                button { modifier ->
                     HrtActionButton(
                         text = stringResource(R.string.settings_backup_use_passkey),
                         onClick = onUsePasskey,
                         isInProgress = isInProgress,
                         modifier = modifier,
-                        interactionSource = interactionSource,
                     )
                 }
             }
@@ -3268,35 +3264,32 @@ internal fun BackupSecurityKeySheet(
             added != null -> null
             prompt.needsPin -> {
                 {
-                    button { modifier, interactionSource ->
+                    button { modifier ->
                         HrtActionButton(
                             text = stringResource(R.string.cancel),
                             onClick = onCancel,
                             tonal = true,
                             modifier = modifier,
-                            interactionSource = interactionSource,
                         )
                     }
-                    button { modifier, interactionSource ->
+                    button { modifier ->
                         HrtActionButton(
                             text = stringResource(R.string.settings_backup_add_passkey_continue),
                             onClick = { onSubmitPin(pin) },
                             enabled = pin.isNotEmpty(),
                             modifier = modifier,
-                            interactionSource = interactionSource,
                         )
                     }
                 }
             }
             status != SecurityKeyStatus.DONE -> {
                 {
-                    button { modifier, interactionSource ->
+                    button { modifier ->
                         HrtActionButton(
                             text = stringResource(R.string.cancel),
                             onClick = onCancel,
                             tonal = true,
                             modifier = modifier,
-                            interactionSource = interactionSource,
                         )
                     }
                 }
@@ -3396,7 +3389,7 @@ internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit, onClo
         sheetState = sheetState,
         onDismiss = { onCancel(); onClosed() },
         buttons = {
-            button { modifier, interactionSource ->
+            button { modifier ->
                 HrtActionButton(
                     text = stringResource(R.string.cancel),
                     // Given up at the tap, then the sheet slides away: a save or read that ends
@@ -3407,7 +3400,6 @@ internal fun BackupSlowIoSheet(slowIo: BackupSlowIo, onCancel: () -> Unit, onClo
                     },
                     tonal = true,
                     modifier = modifier,
-                    interactionSource = interactionSource,
                 )
             }
         },

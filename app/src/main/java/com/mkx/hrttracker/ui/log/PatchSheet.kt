@@ -586,7 +586,6 @@ private fun PatchSheetButtons(
     val tonalColors = ButtonDefaults.filledTonalButtonColors()
     val actionColors = filledColors.lerpTo(tonalColors, shown)
     val saveColors = tonalColors.lerpTo(filledColors, shown)
-    val sources = remember { PatchSheetButton.entries.associateWith { MutableInteractionSource() } }
     val tooltips = PatchSheetButton.entries.associateWith { rememberTooltipState() }
     val tooltipPosition = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above)
     val labels = PatchSheetButton.entries.associateWith { stringResource(it.labelRes) }
@@ -685,29 +684,26 @@ private fun PatchSheetButtons(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             buttons.forEach { button ->
-                val source = sources.getValue(button)
                 val label = labels.getValue(button)
                 customItem(
                     menuContent = { },
                     buttonGroupContent = {
                         val itemModifier = if (button == PatchSheetButton.DELETE) {
-                            Modifier.weight(1f).animateWidth(source)
+                            Modifier.weight(1f)
                         } else {
                             Modifier
                                 .width(with(density) { (parts.getValue(button) * (width + gapPx)).toDp() })
-                                .animateWidth(source)
                                 .padding(start = gap)
                         }
                         Box(itemModifier) {
                             if (button == PatchSheetButton.SAVE) {
                                 // A pill as wide as Save has grown, Save whole behind it from its
                                 // end, so its shape stays round. Once grown it is the pill's own
-                                // width, so a neighbor's press squeezes it with its label centered.
+                                // width.
                                 HrtButton(
                                     text = label,
                                     onClick = onSave,
                                     colors = saveColors,
-                                    interactionSource = source,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(rowHeight)
@@ -739,7 +735,6 @@ private fun PatchSheetButtons(
                                     Button(
                                         onClick = onClick,
                                         colors = if (button == filledAtRest) actionColors else tonalColors,
-                                        interactionSource = source,
                                         contentPadding = PaddingValues(),
                                         modifier = Modifier
                                             .fillMaxWidth()

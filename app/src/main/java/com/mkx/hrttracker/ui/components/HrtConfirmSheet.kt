@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -31,7 +30,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -79,7 +77,7 @@ internal fun HrtConfirmSheet(
         title = title,
         subtitle = subtitle,
         buttons = {
-            button { modifier, interactionSource ->
+            button { modifier ->
                 HrtActionButton(
                     text = dismissLabel,
                     // Slides away as Back and a scrim tap do, then cancels.
@@ -87,10 +85,9 @@ internal fun HrtConfirmSheet(
                     blocked = isInProgress,
                     tonal = true,
                     modifier = modifier,
-                    interactionSource = interactionSource,
                 )
             }
-            button { modifier, interactionSource ->
+            button { modifier ->
                 HrtActionButton(
                     text = confirmLabel,
                     onClick = onConfirm,
@@ -98,7 +95,6 @@ internal fun HrtConfirmSheet(
                     isInProgress = isInProgress,
                     destructive = isDestructive,
                     modifier = modifier,
-                    interactionSource = interactionSource,
                 )
             }
         },
@@ -200,21 +196,17 @@ internal fun HrtSheetLine(text: String) {
 
 /** The buttons of an [HrtSheetButtons] row, in order. */
 internal class HrtSheetButtonsScope {
-    internal val buttons = mutableListOf<@Composable (Modifier, MutableInteractionSource) -> Unit>()
+    internal val buttons = mutableListOf<@Composable (Modifier) -> Unit>()
 
-    /**
-     * One button, an equal share of the row. Give [content]'s modifier and interaction source both
-     * to the button: the group follows its presses.
-     */
-    fun button(content: @Composable (modifier: Modifier, interactionSource: MutableInteractionSource) -> Unit) {
+    /** One button, an equal share of the row. Give [content]'s modifier to the button. */
+    fun button(content: @Composable (modifier: Modifier) -> Unit) {
         buttons += content
     }
 }
 
 /**
  * A sheet's bottom buttons in an M3 standard (not connected) button group, as the patch sheet's:
- * equal shares of the row, and a pressed button widens as its neighbour gives way. One button
- * alone fills the row and doesn't widen.
+ * equal shares of the row. One button alone fills the row.
  */
 @Composable
 internal fun HrtSheetButtons(content: HrtSheetButtonsScope.() -> Unit) {
@@ -223,10 +215,7 @@ internal fun HrtSheetButtons(content: HrtSheetButtonsScope.() -> Unit) {
     ButtonGroup(overflowIndicator = { }, modifier = Modifier.fillMaxWidth()) {
         buttons.forEach { button ->
             customItem(
-                buttonGroupContent = {
-                    val source = remember { MutableInteractionSource() }
-                    button(Modifier.weight(1f).animateWidth(source), source)
-                },
+                buttonGroupContent = { button(Modifier.weight(1f)) },
                 menuContent = { },
             )
         }
@@ -249,8 +238,6 @@ internal fun HrtActionButton(
     destructive: Boolean = false,
     // Another action is at work: the button keeps its look and its tap does nothing.
     blocked: Boolean = false,
-    // For a ButtonGroup's animateWidth, which follows the presses.
-    interactionSource: MutableInteractionSource? = null,
 ) {
     // Its own work: the disabled look until it ends, held a moment so that quick work
     // doesn't make it flicker.
@@ -262,7 +249,6 @@ internal fun HrtActionButton(
             onClick = guardedClick,
             enabled = enabled && !isWorking,
             modifier = modifier,
-            interactionSource = interactionSource,
             content = label,
         )
     } else {
@@ -270,7 +256,6 @@ internal fun HrtActionButton(
             onClick = guardedClick,
             enabled = enabled && !isWorking,
             modifier = modifier,
-            interactionSource = interactionSource,
             colors = if (destructive) {
                 ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,
