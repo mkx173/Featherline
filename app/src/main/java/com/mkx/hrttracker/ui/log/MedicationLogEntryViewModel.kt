@@ -186,7 +186,8 @@ class MedicationLogEntryViewModel @Inject constructor(
         val state = _uiState.value
         if (state.isSaving || state.isDeleting || state.isSaved) return
         val uuid = state.editingEntryIds.singleOrNull()?.let(UUID::fromString) ?: return
-        val appliedAt = state.appliedAt().takeIf { it != state.loadedAppliedAt }
+        // History opens by ID. Until the record loads, the displayed time is only a placeholder.
+        val appliedAt = state.appliedAt().takeIf { state.loadedAppliedAt != null && it != state.loadedAppliedAt }
         if (!skipFulfillmentWarning && appliedAt != null && state.shouldWarnScheduleWillNotBeFulfilled()) {
             pendingPatchAction = { writePatch(message, actionLabel, skipFulfillmentWarning = true, write) }
             _uiState.update {

@@ -2953,6 +2953,36 @@ class MedicationLogEntryViewModelTest {
     }
 
     @Test
+    fun patchSheet_removeNowFromHistoryWhileLoading_preservesApplicationTime() = runTest(dispatcher) {
+        // History already has the patch, but opens the sheet by ID while its own read is pending.
+        val worn = patchEntry.copy(patchWearHours = 120.0)
+        val load = CompletableDeferred<List<MedicationLogEntry>>()
+        every { medicationLogRepository.observeEntries() } returns flowOf(listOf(worn))
+        coEvery { medicationLogRepository.getEntries(listOf(patchId)) } coAnswers { load.await() }
+        coEvery { medicationLogRepository.removePatchNow(any(), any(), any()) } returns Unit
+        coEvery { medicationReminderScheduler.rescheduleAll(any()) } returns Unit
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = Clock.fixed(patchNow, ZoneOffset.UTC),
+        )
+        viewModel.observePatch(patchId)
+        viewModel.initialize(listOf(patchId.toString()))
+        advanceUntilIdle()
+        assertEquals(worn, viewModel.patch.value?.facts?.record)
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        viewModel.removePatchNow()
+        load.complete(listOf(worn))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { medicationLogRepository.removePatchNow(patchId, patchNow, null) }
+        assertTrue(viewModel.uiState.value.isSaved)
+    }
+
+    @Test
     fun patchSheet_theActionsSaveAnEditedDateAndTime() = runTest(dispatcher) {
         val edited = slot<ZonedDateTime>()
         val viewModel = patchSheet()
