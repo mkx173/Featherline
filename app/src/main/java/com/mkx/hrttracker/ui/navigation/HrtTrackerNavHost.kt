@@ -2044,7 +2044,7 @@ fun HrtTrackerNavHost(
                             medicationLogEntrySheetRequest = null
                             warning?.let(showPostLogStockWarning)
                         },
-                        // "Patch removed" or "Patch kept on", after a patch sheet action.
+                        // "Patch removed" or "Removal confirmed", after a patch sheet action.
                         onPatchChanged = { message ->
                             medicationLogEntrySheetRequest = null
                             showDoneMessage(snackbarContext.getString(message))

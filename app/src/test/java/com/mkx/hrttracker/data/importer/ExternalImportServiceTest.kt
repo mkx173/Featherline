@@ -865,6 +865,28 @@ class ExternalImportServiceTest {
     }
 
     @Test
+    fun reImportKeepsAWearTimeSetInTheAppWhenTheFileHasNoEnd() = runTest {
+        val json = transmtfJson(
+            events = """
+                { "id": "patch-on", "timeH": 10, "route": "patchApply", "ester": "E2", "doseMG": 0,
+                  "extras": { "releaseRateUGPerDay": 100 } }
+            """.trimIndent(),
+            labs = "",
+        )
+        service.commit(service.buildPreview(json, now = NOW), now = NOW)
+        // Remove automatically, after 72 hours.
+        val dao = database.medicationLogDao()
+        val timed = dao.getImportedEntry("transmtf", "patch-on")!!.copy(patchWearHours = 72.0)
+        dao.insertEntry(timed)
+
+        val same = service.buildPreview(json, now = NOW)
+        assertEquals(1, same.medicationRowsUnchanged)
+        assertEquals(0, same.medicationRowsToUpdate)
+        service.commit(same, now = NOW)
+        assertEquals(timed, dao.getImportedEntry("transmtf", "patch-on"))
+    }
+
+    @Test
     fun reImportKeepsARemovalSetInTheAppWhenTheFileHasNone() = runTest {
         fun json(removal: String) = transmtfJson(
             events = """

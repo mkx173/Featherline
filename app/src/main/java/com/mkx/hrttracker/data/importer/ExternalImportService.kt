@@ -279,7 +279,7 @@ class ExternalImportService @Inject constructor(
                 uuid = existing?.uuid ?: UUID.randomUUID().toString(),
                 medicineUuid = resolvedMedicineUuid,
                 sourceApp = sourceApp,
-            ).keepingRemovalOf(existing)
+            ).keepingEndOf(existing)
             when {
                 existing == null -> created += 1
                 !referencesUnresolvedMedicine && candidate == existing -> unchanged += 1
@@ -755,16 +755,21 @@ private val ExternalTrackerSourceApp.label: String
 private fun MedicationLogEntryEntity.appliedAt(): Instant = Instant.ofEpochMilli(appliedAtEpochMillis)
 
 /**
- * This imported patch with the removal time [existing], the record it replaces, holds, when the
- * file gives it none: one set in the app (Remove now, the patch sheet) is not wiped by importing
- * the file again. Not when the file now puts the patch on after it.
+ * This imported patch with the end [existing], the record it replaces, holds, where the file
+ * gives it none: a removal time or a wear time set in the app (Remove now, Remove automatically)
+ * is not wiped by importing the file again. A removal time the file names wins, and so does its
+ * wear time; a stored removal goes when the file now puts the patch on after it.
  */
-private fun MedicationLogEntryEntity.keepingRemovalOf(existing: MedicationLogEntryEntity?): MedicationLogEntryEntity {
-    val kept = existing?.patchRemovedAtEpochMillis?.takeIf { removedAt ->
-        applicationType == MedicationApplicationType.PATCH_ON.name &&
-            patchRemovedAtEpochMillis == null && removedAt >= appliedAtEpochMillis
-    } ?: return this
-    return copy(patchRemovedAtEpochMillis = kept)
+private fun MedicationLogEntryEntity.keepingEndOf(existing: MedicationLogEntryEntity?): MedicationLogEntryEntity {
+    if (existing == null || patchRemovedAtEpochMillis != null ||
+        applicationType != MedicationApplicationType.PATCH_ON.name
+    ) {
+        return this
+    }
+    return copy(
+        patchRemovedAtEpochMillis = existing.patchRemovedAtEpochMillis?.takeIf { it >= appliedAtEpochMillis },
+        patchWearHours = patchWearHours ?: existing.patchWearHours,
+    )
 }
 
 /** A patch's own end, as patchEnd has it: its removal time, else its wear time's end; null with neither. */

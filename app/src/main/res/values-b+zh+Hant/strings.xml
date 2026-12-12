@@ -370,7 +370,6 @@
     <string name="patch_status_expand">展開</string>
     <string name="patch_status_collapse">摺疊</string>
     <string name="patch_removed_snackbar">已移除貼片</string>
-    <string name="patch_kept_on_snackbar">繼續佩戴貼片</string>
     <string name="patch_confirmed_snackbar">已確認移除</string>
     <string name="patch_status_removed">已移除</string>
     <string name="patch_error_applied_after_removal">請選擇移除貼片之前的時間</string>

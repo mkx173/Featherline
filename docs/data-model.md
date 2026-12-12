@@ -271,8 +271,8 @@ is removed. A removal time saved by hand clears it.
 The nullable PATCH_ON-only `patchRemovedAtEpochMillis` is when the patch was
 taken off by hand, never before `appliedAtEpochMillis`; the importer writes it
 too, from the removal its source pairs with the patch
-(`PatchRemovalPairing.kt`), and a re-import keeps the stored one when the
-file gives the patch none. One rule ends every patch (`patchEnd`): its own
+(`PatchRemovalPairing.kt`), and a re-import keeps the stored one, and a stored wear
+time, when the file gives the patch none. One rule ends every patch (`patchEnd`): its own
 end is its removal time, else its wear time; it ends then, or at the first
 "Remove patch" (PATCH_OFF) record after it went on when that comes sooner
 (on the screens whatever its hormone: those records are all stored as
@@ -282,7 +282,8 @@ ends at the next "Remove patch", as it did there. Remove now sets a
 patch's removal time, at the start of the minute (as screens read the clock)
 but never before it went on, and Confirm (after it came off by its wear time)
 sets it to the instant its wear time ran out; both clear its wear time, so it is
-no longer removed automatically (Still wearing it clears both). Remove now
+no longer removed automatically (Still wearing it, the X on a removed patch's
+status row, clears both when the sheet is saved). Remove now
 ends that patch alone: a "Remove patch" record ends every patch on at its
 time, the one put on just before it included. Wall-clock timing is
 `appliedAtEpochMillis` plus `appliedAtTimeZoneId` so backups

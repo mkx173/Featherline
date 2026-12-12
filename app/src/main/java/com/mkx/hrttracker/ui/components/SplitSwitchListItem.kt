@@ -40,6 +40,12 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
+/** The hairline between a split row's two sides: this row's, and the patch sheet's removed status row's. */
+@Composable
+fun SplitRowDivider(modifier: Modifier = Modifier) {
+    VerticalDivider(modifier = modifier.height(32.dp))
+}
+
 /**
  * A segmented row split in two while [checked]: the text side opens something ([onClick]), the
  * switch side only toggles, and a hairline divides them. Off, there is nothing to open: the
@@ -129,7 +135,7 @@ fun SplitSwitchListItem(
                     }
                 }
                 // 1: Hairline divider
-                VerticalDivider(modifier = Modifier.height(32.dp).graphicsLayer { alpha = if (checked) 1f else 0f })
+                SplitRowDivider(modifier = Modifier.graphicsLayer { alpha = if (checked) 1f else 0f })
                 // 2: Persistent Switch target & SemanticsNode (same LayoutNode across checked =
                 //    false <-> true so TalkBack keeps focus and announces checked-state changes).
                 Box(

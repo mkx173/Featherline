@@ -2978,30 +2978,55 @@ class MedicationLogEntryViewModelTest {
         assertEquals(patchOn.minus(Duration.ofMinutes(30)), edited.captured.toInstant())
         assertEquals("UTC", edited.captured.zone.id)
 
-        // Still wearing it, after it came off by its wear time.
+        // Still wearing it, after it came off by its wear time: Save writes it, with the date.
         val keptSheet = patchSheet()
         keptSheet.updateAppliedDate(LocalDate.of(2026, 12, 2))
         keptSheet.keepWearingPatch()
+        keptSheet.saveEntry()
         advanceUntilIdle()
         val kept = slot<ZonedDateTime>()
         coVerify { medicationLogRepository.keepWearingPatch(patchId, capture(kept)) }
         assertEquals(patchOn.plus(Duration.ofDays(1)), kept.captured.toInstant())
-        assertEquals(R.string.patch_kept_on_snackbar, keptSheet.uiState.value.patchMessage)
+        assertEquals("UTC", kept.captured.zone.id)
         assertTrue(keptSheet.uiState.value.isSaved)
     }
 
     @Test
-    fun patchSheet_stillWearingIt_afterItCameOffByItsWearTime_keepsItOn() = runTest(dispatcher) {
+    fun patchSheet_stillWearingIt_isADraftThatSaveWrites() = runTest(dispatcher) {
         // Removed automatically at 84 hours, the sheet opened 2 hours later.
         val viewModel = patchSheet()
+        val saved = PatchFacts(patchEntry)
+        assertFalse(viewModel.uiState.value.hasUnsavedPatchEdit(saved))
+        // The X on the status row: nothing is written, and the sheet has something to save.
         viewModel.keepWearingPatch()
         advanceUntilIdle()
-        // Nothing edited: the stored time stays as it is.
-        coVerify(exactly = 1) { medicationLogRepository.keepWearingPatch(patchId, null) }
+        coVerify(exactly = 0) { medicationLogRepository.keepWearingPatch(any(), any()) }
+        assertTrue(viewModel.uiState.value.patchEndCleared)
+        assertTrue(viewModel.uiState.value.hasUnsavedPatchEdit(saved))
+        assertFalse(viewModel.uiState.value.isSaved)
+
+        viewModel.saveEntry()
+        advanceUntilIdle()
+        // Nothing else edited: the stored time, to the second, in its zone.
+        val kept = slot<ZonedDateTime>()
+        coVerify(exactly = 1) { medicationLogRepository.keepWearingPatch(patchId, capture(kept)) }
+        assertEquals(patchOn, kept.captured.toInstant())
+        assertEquals("UTC", kept.captured.zone.id)
+        coVerify(exactly = 0) { medicationLogRepository.saveEntry(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
         val state = viewModel.uiState.value
         assertTrue(state.isSaved)
-        assertEquals(R.string.patch_kept_on_snackbar, state.patchMessage)
+        assertNull(state.patchMessage)
         coVerify(exactly = 1) { medicationReminderScheduler.rescheduleAll(any()) }
+    }
+
+    @Test
+    fun patchSheet_aRemovalTimePickedAfterStillWearingIt_takesItsPlace() = runTest(dispatcher) {
+        val viewModel = patchSheet()
+        viewModel.keepWearingPatch()
+        viewModel.setPatchRemovedAt(patchHour(80))
+        val state = viewModel.uiState.value
+        assertFalse(state.patchEndCleared)
+        assertEquals(patchHour(80), state.patchRemovedAtDraft)
     }
 
     @Test
@@ -3025,8 +3050,8 @@ class MedicationLogEntryViewModelTest {
         assertEquals(R.string.patch_remove_now, viewModel.uiState.value.scheduleFulfillmentWarningConfirmRes)
         coVerify(exactly = 0) { medicationLogRepository.removePatchNow(any(), any(), any()) }
         viewModel.dismissScheduleFulfillmentWarning()
-        viewModel.keepWearingPatch()
-        assertEquals(R.string.patch_still_wearing, viewModel.uiState.value.scheduleFulfillmentWarningConfirmRes)
+        viewModel.confirmPatchRemoval()
+        assertEquals(R.string.patch_confirm, viewModel.uiState.value.scheduleFulfillmentWarningConfirmRes)
         // Save asks with Save.
         viewModel.dismissScheduleFulfillmentWarning()
         viewModel.saveEntry()

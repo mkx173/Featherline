@@ -5,12 +5,6 @@ enum class PatchSheetButton {
     DELETE,
     REMOVE_NOW,
 
-    /**
-     * Still wearing it: back on, worn until removed, after it was taken off by hand or came off by
-     * its wear time (there beside Confirm, and only at rest).
-     */
-    STILL_WEARING,
-
     /** Confirm, after it came off by its wear time: removed by hand at that same instant. */
     CONFIRM,
     SAVE,
@@ -19,8 +13,8 @@ enum class PatchSheetButton {
 /**
  * A button of the row and how it shows: its label, or its icon alone ([iconOnly]: its label then
  * in a tooltip), [filled] or tonal, and its [share] of the row ([patchSlotWidth]). At rest the
- * share is null: the labels share the row by [patchRowFit] and [patchActionSplit], and there
- * Delete may still give way to its icon.
+ * share is null: the labels share the row by [patchRowFit], and there Delete may still give way
+ * to its icon.
  */
 data class PatchRowSlot(
     val button: PatchSheetButton,
@@ -31,14 +25,15 @@ data class PatchRowSlot(
 
 /**
  * The patch sheet's bottom row, start to end, by the saved record's [status] and whether the sheet
- * holds anything [unsaved]. At rest every button shows its label, and the last action is filled
- * (Delete alone stays tonal). Save shows while something is unsaved ([patchSheetShowsSave] says
- * when else, so Delete never shows alone): filled, half the row.
- * Beside it, Delete and the sheet's action share the other half as two icons; after it came off by
- * its wear time, Delete alone: Confirm and Still wearing it show only at rest. While the [draft]'s
- * status, what Save would write, is another kind than the saved one, the row holds no action: it
- * would contradict the status row, which shows the draft. Nor has a patch not [started], one
- * logged ahead of time, Remove now: it is not on yet.
+ * holds anything [unsaved]. At rest every button shows its label, and the action is filled (Delete
+ * alone stays tonal). Save shows while something is unsaved ([patchSheetShowsSave] says when else,
+ * so Delete never shows alone): filled, half the row. Beside it, Delete and the sheet's action
+ * share the other half as two icons; after it came off by its wear time, Delete alone: Confirm
+ * shows only at rest. A removed patch has no other action: "Still wearing it" is the X on its
+ * status row, a draft that Save writes. While the [draft]'s status, what Save would write, is
+ * another kind than the saved one, the row holds no action: it would contradict the status row,
+ * which shows the draft. Nor has a patch not [started], one logged ahead of time, Remove now: it
+ * is not on yet.
  */
 fun patchSheetRow(
     status: PatchStatus,
@@ -49,25 +44,10 @@ fun patchSheetRow(
     val buttons = if (draft::class != status::class) listOf(PatchSheetButton.DELETE) else when (status) {
         // Remove now ends that patch alone: a "Remove patch" record ends every patch on.
         is PatchStatus.Wearing -> listOfNotNull(PatchSheetButton.DELETE, PatchSheetButton.REMOVE_NOW.takeIf { started })
-        // With an unsaved edit, as a patch removed by hand: Delete and Still wearing it beside Save,
-        // never Confirm (Save keeps the automatic time).
-        is PatchStatus.RemovedAutomatically -> if (unsaved) {
-            listOf(PatchSheetButton.DELETE, PatchSheetButton.STILL_WEARING)
-        } else {
-            listOf(PatchSheetButton.DELETE, PatchSheetButton.STILL_WEARING, PatchSheetButton.CONFIRM)
-        }
-        // A "Remove patch" record ended it, so only that record changes it.
-        is PatchStatus.RemovedManually -> if (status.removalRecordUuid == null) {
-            listOf(PatchSheetButton.DELETE, PatchSheetButton.STILL_WEARING)
-        } else {
-            listOf(PatchSheetButton.DELETE)
-        }
-    }
-    // Automatically removed, at rest: as with Save, Delete and Still wearing it as icons beside
-    // Confirm at half the row.
-    if (!unsaved && buttons.last() == PatchSheetButton.CONFIRM) {
-        return buttons.dropLast(1).map { PatchRowSlot(it, iconOnly = true, share = 0.25f) } +
-            PatchRowSlot(PatchSheetButton.CONFIRM, filled = true, share = 0.5f)
+        // With an unsaved edit, never Confirm: Save keeps the automatic time.
+        is PatchStatus.RemovedAutomatically -> listOfNotNull(PatchSheetButton.DELETE, PatchSheetButton.CONFIRM.takeIf { !unsaved })
+        // Taken off by hand, or ended by a "Remove patch" record, which only that record changes.
+        is PatchStatus.RemovedManually -> listOf(PatchSheetButton.DELETE)
     }
     if (!unsaved) {
         return buttons.map { PatchRowSlot(it, filled = it != PatchSheetButton.DELETE && it == buttons.last()) }
@@ -80,7 +60,7 @@ fun patchSheetRow(
 /**
  * Whether the row holds Save: while something is [unsaved], and always where Delete would stand
  * alone at rest, which looks unfinished: a worn patch not [started] (one logged ahead of time, with
- * no Remove now), and a patch a "Remove patch" record ended.
+ * no Remove now), and a patch taken off by hand or ended by a "Remove patch" record.
  */
 fun patchSheetShowsSave(status: PatchStatus, unsaved: Boolean, started: Boolean): Boolean =
     unsaved || patchSheetRow(status, unsaved = false, started = started).size == 1
@@ -103,47 +83,34 @@ fun patchSaveReplaces(status: PatchStatus, unsaved: Boolean, draft: PatchStatus,
  */
 fun patchSlotWidth(share: Float, width: Float, gap: Float): Float = share * (width + gap) - gap
 
-/** How Delete and the actions beside it share the row at rest: the first step that shows their labels in full. */
+/** How Delete and the action beside it share the row at rest: the first step that shows their labels in full. */
 enum class PatchRowFit(val deleteLabeled: Boolean) {
-    /** Delete as wide as each action. */
+    /** Delete as wide as the action. */
     EVEN(deleteLabeled = true),
 
-    /** Delete as wide as its label; the actions take the rest. */
+    /** Delete as wide as its label; the action takes the rest. */
     NARROW_DELETE(deleteLabeled = true),
 
     /**
-     * Delete as its icon alone, the actions take the rest: the most room their labels get, and
-     * only here is one cut short with an ellipsis, if they still do not fit ([patchActionSplit]).
+     * Delete as its icon alone, the action takes the rest: the most room its label gets, and only
+     * here is it cut short with an ellipsis, if it still does not fit.
      */
     ICON_DELETE(deleteLabeled = false),
 }
 
 /**
- * The [PatchRowFit] for [space], the row's width for Delete, the gaps and the actions beside it at
- * rest, one or two, needing [actionWidths]. The widths are what each needs to show its label in
- * full. Any one unit, the same throughout.
+ * The [PatchRowFit] for [space], the row's width for Delete, the gap and the action beside it at
+ * rest, needing [actionWidth]. The widths are what each needs to show its label in full. Any one
+ * unit, the same throughout.
  */
-fun patchRowFit(space: Float, gap: Float, deleteWidth: Float, actionWidths: List<Float>): PatchRowFit {
-    val count = 1 + actionWidths.size
-    // Delete and the actions, the gaps between them taken out.
-    val buttons = space - gap * (count - 1)
+fun patchRowFit(space: Float, gap: Float, deleteWidth: Float, actionWidth: Float): PatchRowFit {
+    // Delete and the action, the gap between them taken out.
+    val buttons = space - gap
     return when {
-        buttons / count >= maxOf(deleteWidth, actionWidths.max()) -> PatchRowFit.EVEN
-        buttons - deleteWidth >= actionWidths.sum() -> PatchRowFit.NARROW_DELETE
+        buttons / 2 >= maxOf(deleteWidth, actionWidth) -> PatchRowFit.EVEN
+        buttons - deleteWidth >= actionWidth -> PatchRowFit.NARROW_DELETE
         else -> PatchRowFit.ICON_DELETE
     }
-}
-
-/**
- * How two actions, Still wearing it ([firstWidth]) then Confirm ([lastWidth]), share [room], the
- * gap between them taken out: Still wearing it's width. Halves while each label fits in one;
- * else each as wide as its label, with half of what is left; short of that, Confirm keeps its
- * label and Still wearing it takes the rest, its label ending in an ellipsis.
- */
-fun patchActionSplit(room: Float, firstWidth: Float, lastWidth: Float): Float = when {
-    room / 2 >= maxOf(firstWidth, lastWidth) -> room / 2
-    room >= firstWidth + lastWidth -> firstWidth + (room - firstWidth - lastWidth) / 2
-    else -> (room - lastWidth).coerceAtLeast(0f)
 }
 
 /** The patch sheet's section label over its status row. */
@@ -157,11 +124,11 @@ enum class PatchSectionLabel {
 
 /**
  * Whether the patch sheet shows the Remove automatically row under its status row: only while the
- * saved record's [status] is worn. Once it came off, by its wear time or by hand, Still wearing it
- * is what keeps it on.
+ * saved record's [status] is worn. Once it came off, by its wear time or by hand, the X on its
+ * status row ("Still wearing it") is what keeps it on.
  */
 fun patchShowsWearTime(status: PatchStatus): Boolean = status is PatchStatus.Wearing
 
-/** "Removed" over a removed patch's status row, by the saved record's [status]; else "Wear time". */
+/** "Removed" over a removed patch's status row, by [status]; else "Wear time". */
 fun patchSectionLabel(status: PatchStatus): PatchSectionLabel =
     if (status is PatchStatus.Wearing) PatchSectionLabel.WEAR_TIME else PatchSectionLabel.REMOVED

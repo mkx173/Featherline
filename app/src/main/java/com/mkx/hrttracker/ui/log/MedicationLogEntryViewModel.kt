@@ -156,15 +156,19 @@ class MedicationLogEntryViewModel @Inject constructor(
         }
     }
 
-    /** "Still wearing it", after it came off by its wear time or by hand: worn until removed. */
-    fun keepWearingPatch() = writePatch(R.string.patch_kept_on_snackbar, R.string.patch_still_wearing) { uuid, appliedAt ->
-        medicationLogRepository.keepWearingPatch(uuid, appliedAt)
+    /**
+     * "Still wearing it", the X on the status row of a patch that came off by its wear time or by
+     * hand: a draft, which Save writes. Its wear time and removal time go, so it is worn until
+     * removed, or still ended by a "Remove patch" record after it, as the row then shows.
+     */
+    fun keepWearingPatch() {
+        _uiState.update { it.copy(patchEndCleared = true, patchRemovedAtDraft = null, patchErrorRes = null) }
     }
 
     /** The status row's removal time, by hand: a draft, which Save writes. Never later than now's minute. */
     fun setPatchRemovedAt(at: Instant) {
         val removedAt = minOf(at, clock.instant().truncatedTo(ChronoUnit.MINUTES))
-        _uiState.update { it.copy(patchRemovedAtDraft = removedAt, patchErrorRes = null) }
+        _uiState.update { it.copy(patchRemovedAtDraft = removedAt, patchEndCleared = false, patchErrorRes = null) }
     }
 
     /** The status row's Now. */
@@ -573,6 +577,7 @@ class MedicationLogEntryViewModel @Inject constructor(
             patchWearHours = currentState.patchWear.hours
                 ?.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
             patchRemovedAt = currentState.patchRemovedAtDraft,
+            patchEndCleared = currentState.patchEndCleared,
         )
 
         _uiState.update {
@@ -631,6 +636,12 @@ class MedicationLogEntryViewModel @Inject constructor(
                         scheduledFor = request.scheduledFor,
                         count = request.count,
                         appliedAtTimeZoneId = request.appliedAtTimeZoneId,
+                    )
+                } else if (request.patchEndCleared && request.editingEntryUuids.size == 1) {
+                    // "Still wearing it", saved with the date and time of application.
+                    medicationLogRepository.keepWearingPatch(
+                        request.editingEntryUuids.single(),
+                        request.appliedAt.atZone(request.appliedZoneId),
                     )
                 } else {
                     medicationLogRepository.saveEntry(
@@ -907,6 +918,7 @@ class MedicationLogEntryViewModel @Inject constructor(
             shownState.patchRemovedAtDraft?.let { removedAt ->
                 loadedState = loadedState.copy(patchRemovedAtDraft = removedAt)
             }
+            if (shownState.patchEndCleared) loadedState = loadedState.copy(patchEndCleared = true)
             _uiState.value = loadedState.withSelectedStockProjection()
         }
     }
@@ -978,6 +990,9 @@ data class MedicationLogEntryUiState(
     val patchErrorRes: Int? = null,
     // The patch sheet's status row: a removal by hand, picked and not yet saved.
     val patchRemovedAtDraft: Instant? = null,
+    // The patch sheet's status row: "Still wearing it" (its X), drafted and not yet saved. The
+    // patch's wear time and removal time go with Save.
+    val patchEndCleared: Boolean = false,
     // Set by a patch sheet action as it closes the sheet: its snackbar's message.
     @StringRes val patchMessage: Int? = null,
     // An edit's date and time as loaded, as appliedAt() read them then.
@@ -987,14 +1002,16 @@ data class MedicationLogEntryUiState(
 ) {
     /**
      * Whether the patch sheet holds something its Save would write: a date or time of application
-     * other than the loaded one, or a wear time or removal time other than [patch]'s. A removal by
-     * hand picked at the very instant a patch came off by its wear time is still one to save.
+     * other than the loaded one, a wear time or removal time other than [patch]'s, or "Still
+     * wearing it". A removal by hand picked at the very instant a patch came off by its wear time is
+     * still one to save.
      */
     fun hasUnsavedPatchEdit(patch: PatchFacts?): Boolean {
         if (patch == null || loadedAppliedAt == null) return false
         return appliedAt() != loadedAppliedAt ||
             patchWear.hours != patch.record.patchWearHours ||
-            (patchRemovedAtDraft != null && patchRemovedAtDraft != patch.record.patchRemovedAt)
+            (patchRemovedAtDraft != null && patchRemovedAtDraft != patch.record.patchRemovedAt) ||
+            patchEndCleared
     }
 
     val count: Int
@@ -1182,6 +1199,7 @@ private data class PendingSaveRequest(
     val doseAmountDelta: Double?,
     val patchWearHours: Double?,
     val patchRemovedAt: Instant?,
+    val patchEndCleared: Boolean = false,
 )
 
 private data class PendingDeleteRequest(
