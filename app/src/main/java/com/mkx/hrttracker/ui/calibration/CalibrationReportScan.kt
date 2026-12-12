@@ -50,7 +50,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.reportscan.BloodReportScanStage
-import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.HrtActionButton
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.HrtStateSheet
@@ -216,10 +215,6 @@ internal fun ReportScanSheet(
  */
 @Composable
 private fun ReportScanModelRow(model: ReportScanModel, progress: Float, onDownload: () -> Unit, onStop: () -> Unit) {
-    // A download that ends at once (the models were there already) still shows its ring a
-    // moment, so the check or the failure doesn't come in a flash.
-    val isDownloadShown = rememberShownAtLeast(model == ReportScanModel.DOWNLOADING)
-    val model = if (isDownloadShown) ReportScanModel.DOWNLOADING else model
     val percent = (progress * 100).roundToInt()
     val line = when (model) {
         ReportScanModel.NEEDED -> stringResource(R.string.calibration_scan_model_needed)
