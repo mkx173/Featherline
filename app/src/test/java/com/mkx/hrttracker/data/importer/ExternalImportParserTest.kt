@@ -283,6 +283,117 @@ class ExternalImportParserTest {
         }
     }
 
+    // Based on Oyama's buildExportPayloadFromStorage and complete bundle (v1.6.0),
+    // Transmtf's SettingsPage and ExportModal (1.3.0, 8c9abdd), and HRT Recorder's
+    // buildBackupJson (v2.1.24, 55e9075). Optional settings are omitted.
+    @Test
+    fun everySourcesCurrentExport_isRecognized_andRefusedUnderAnyOtherPick() {
+        val oyamaE2 = """{ "id": "o-ev", "route": "injection", "timeH": 491000, "doseMG": 5, "ester": "EV", "extras": { "concentrationMGmL": 10 }, "updatedAt": 1765500000000 }"""
+        val oyamaLab = """{ "id": "o-e2", "timeH": 491100, "concValue": 180, "unit": "pg/ml", "assay": "lcms", "updatedAt": 1765500000000 }"""
+        val oyamaT = """{ "id": "o-t", "route": "injection", "timeH": 491000, "doseMG": 100, "ester": "TC", "extras": {} }"""
+        val deletions = """{ "events": {}, "labResults": {}, "doseTemplates": {} }"""
+        // Active mode transmasc: the flat v1 mirror holds the T dose, and modes.transfem is what imports.
+        val oyamaRecords = """
+            {
+              "meta": { "version": 2, "exportedAt": "2026-12-12T03:00:00.000Z" },
+              "mode": "transmasc", "weight": 60, "weightUpdatedAt": 1765500000000, "birthYear": 1999,
+              "modes": {
+                "transfem": { "events": [$oyamaE2], "labResults": [$oyamaLab], "doseTemplates": [], "deletions": $deletions },
+                "transmasc": { "events": [$oyamaT], "labResults": [], "doseTemplates": [], "deletions": $deletions }
+              },
+              "events": [$oyamaT], "labResults": [], "doseTemplates": [], "pkParams": null
+            }
+        """.trimIndent()
+        val oyamaComplete = """
+            {
+              "format": "oyama-hrt-complete-backup", "formatVersion": 1,
+              "createdAt": "2026-12-12T03:00:00.000Z", "mode": "transfem",
+              "modes": {
+                "transfem": { "events": [$oyamaE2], "labResults": [$oyamaLab], "doseTemplates": [], "deletions": $deletions, "quickDoses": [], "supplies": [], "plan": [] },
+                "transmasc": { "events": [], "labResults": [], "doseTemplates": [], "deletions": $deletions, "quickDoses": [], "supplies": [], "plan": [] }
+              },
+              "weight": 60, "pkParams": null,
+              "calibration": { "method": "ekf", "historyMode": "forward" },
+              "preferences": { "hrt-lang": "zh" }
+            }
+        """.trimIndent()
+        val transmtfBody = """
+            "weight": 60,
+            "events": [{ "id": "t-gel", "route": "gel", "timeH": 491000, "doseMG": 1.5, "ester": "E2", "weightKG": 60, "extras": { "gelProductId": 1, "areaCM2": 750 } }],
+            "labResults": [{ "id": "t-e2", "timeH": 491100, "concValue": 550, "unit": "pmol/l" }],
+            "gelProducts": []
+        """.trimIndent()
+        val transmtfFile = """{ "meta": { "version": 2, "exportedAt": "2026-12-12T03:00:00.000Z" }, $transmtfBody }"""
+        val transmtfCopy = "{ $transmtfBody }"
+        val hrtRecorder = """
+            {
+              "meta": { "version": 2, "exportedAt": "2026-12-12T03:00:00Z" },
+              "weight": 60.0,
+              "events": [{ "id": "n-ev", "category": "estradiol", "route": "injection", "timeH": 491000.0, "doseMG": 5.0, "ester": "EV", "compound": "EV", "extras": { "concentrationMGmL": 10.0 } }],
+              "labResults": [{ "id": "n-e2", "timeH": 491100.0, "concValue": 180.0, "unit": "pg/ml" }],
+              "medicationPlans": [], "planDoseRecords": [], "pillBottles": [], "doseTemplates": [],
+              "hrtRecorder": { "platform": "android-native", "author": "南盺", "version": "2.1.24", "versionCode": 124 }
+            }
+        """.trimIndent()
+
+        val externalPicks = listOf(ImportSource.TRANSMTF, ImportSource.OYAMA, ImportSource.HRT_RECORDER)
+        for ((json, pick) in listOf(
+            oyamaRecords to ImportSource.OYAMA,
+            oyamaComplete to ImportSource.OYAMA,
+            transmtfFile to ImportSource.TRANSMTF,
+            transmtfCopy to ImportSource.TRANSMTF,
+            hrtRecorder to ImportSource.HRT_RECORDER,
+        )) {
+            assertEquals(json, pick.app, parser.parse(json).sourceApp)
+            val result = parser.parse(json, pick)
+            assertEquals(json, pick.app, result.sourceApp)
+            assertEquals(json, emptyList<ExternalImportWarningReason>(), result.warningReasons())
+            assertEquals(json, 1, result.medicationDoses.size)
+            assertEquals(json, 1, result.labResults.size)
+            for (other in externalPicks - pick) {
+                assertThrows(json, WrongImportSourceException::class.java) { parser.parse(json, other) }
+            }
+        }
+
+        // hrt.mahiro.uk's encrypted download: refused whichever source is picked.
+        val oyamaEncrypted = """{ "encrypted": true, "v": 2, "suite": "aes-256-gcm", "iv": "AAAA", "salt": "AAAA", "iter": 600000, "data": "AAAA" }"""
+        for (pick in externalPicks) {
+            assertThrows(ExternalImportFatalException::class.java) { parser.parse(oyamaEncrypted, pick) }
+        }
+    }
+
+    @Test
+    fun transmtfRepairedCopyRecognizedWithOnlyLabsOrOnlyEvents() {
+        // buildRepairedBackup omits every section that has no surviving rows.
+        val meta = """{ "version": 2, "exportedAt": "2026-12-12T03:00:00.000Z", "repaired": true }"""
+        val lab = """{ "id": "lab", "timeH": 491100, "concValue": 550, "unit": "pmol/l" }"""
+        val dose = """{ "id": "dose", "route": "oral", "timeH": 491000, "doseMG": 2, "ester": "EV", "weightKG": 60, "extras": {} }"""
+        val labsOnly = """{ "meta": $meta, "labResults": [$lab] }"""
+        val eventsOnly = """{ "meta": $meta, "weight": 60, "events": [$dose] }"""
+
+        for (json in listOf(labsOnly, eventsOnly)) {
+            val result = parser.parse(json, ImportSource.TRANSMTF)
+            assertEquals(ExternalTrackerSourceApp.TRANSMTF, result.sourceApp)
+            assertTrue(result.warnings.isEmpty())
+            assertThrows(WrongImportSourceException::class.java) { parser.parse(json, ImportSource.OYAMA) }
+            assertThrows(WrongImportSourceException::class.java) { parser.parse(json, ImportSource.HRT_RECORDER) }
+        }
+        assertEquals("lab", parser.parse(labsOnly).labResults.single().provenance.externalId)
+        assertEquals("dose", parser.parse(eventsOnly).medicationDoses.single().provenance.externalId)
+    }
+
+    @Test
+    fun repairedMarkerRequiresV2AndAnExportedSection() {
+        for (json in listOf(
+            """{ "meta": { "version": 2, "repaired": true } }""",
+            """{ "meta": { "version": 2, "repaired": "true" }, "labResults": [{}] }""",
+            """{ "meta": { "version": 2 }, "labResults": [{}] }""",
+            """{ "meta": { "version": 3, "repaired": true }, "labResults": [{}] }""",
+        )) {
+            assertThrows(WrongImportSourceException::class.java) { parser.parse(json, ImportSource.TRANSMTF) }
+        }
+    }
+
     @Test
     fun rejectsEncryptedOyamaUnknownShapeAndBareArray() {
         assertFatal("""{ "encrypted": true, "mode": "transfem" }""", "encrypted")
@@ -1357,6 +1468,46 @@ class ExternalImportParserTest {
         assertEquals(setOf("right-off", "left-off", "legacy-off", "same-off"), result.pairedPatchRemovalExternalIds)
         assertEquals(listOf("stray-off"), result.warnings.map { it.externalId })
         assertEquals(ExternalImportWarningMessageKey.PATCH_REMOVAL_UNPAIRED, result.warnings.single().messageKey)
+    }
+
+    @Test
+    fun oyamaUsesOnlyNumericWearForPairingAndAutomaticRemoval() {
+        val result = parser.parse(
+            """
+            {"mode": "transfem", "events": [
+              {"id": "first", "route": "patchApply", "timeH": 10, "ester": "E2", "doseMG": 1, "extras": {"patchWearH": "12"}},
+              {"id": "second", "route": "patchApply", "timeH": 50, "ester": "E2", "doseMG": 1, "extras": {"patchWearH": 84}},
+              {"id": "off", "route": "patchRemove", "timeH": 60, "ester": "E2", "doseMG": 0}
+            ]}
+            """.trimIndent(),
+            ImportSource.OYAMA,
+        )
+        val (first, second) = result.medicationDoses
+        assertNull(first.patchWearHours)
+        assertEquals(60 * HOUR_MS, first.patchRemovedAtEpochMillis)
+        assertEquals(84.0, second.patchWearHours)
+        assertNull(second.patchRemovedAtEpochMillis)
+    }
+
+    @Test
+    fun transmtfDoesNotUseOyamaWearOrTreatInvalidTargetsAsLegacyRemovals() {
+        // Transmtf retains extras when it imports a file from another tracker.
+        val result = parser.parse(
+            """
+            {"gelProducts": [], "events": [
+              {"id": "on", "route": "patchApply", "timeH": 10, "ester": "E2", "doseMG": 1, "extras": {"patchWearH": 84}},
+              {"id": "null", "route": "patchRemove", "timeH": 20, "ester": "E2", "doseMG": 0, "extras": {"patchRemovalFor": null}},
+              {"id": "blank", "route": "patchRemove", "timeH": 30, "ester": "E2", "doseMG": 0, "extras": {"patchRemovalFor": ""}},
+              {"id": "spaced", "route": "patchRemove", "timeH": 40, "ester": "E2", "doseMG": 0, "extras": {"patchRemovalFor": " on "}}
+            ]}
+            """.trimIndent(),
+            ImportSource.TRANSMTF,
+        )
+        val patch = result.medicationDoses.single()
+        assertNull(patch.patchRemovedAtEpochMillis)
+        assertNull(patch.patchWearHours)
+        assertEquals(listOf("null", "blank", "spaced"), result.warnings.map { it.externalId })
+        assertTrue(result.warnings.all { it.messageKey == ExternalImportWarningMessageKey.PATCH_REMOVAL_UNPAIRED })
     }
 
     @Test

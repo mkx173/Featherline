@@ -114,13 +114,21 @@ class ExternalImportParser @Inject constructor() {
         if (isOyamaShape(root)) {
             return ExternalTrackerSourceApp.OYAMA
         }
-        if (root.containsKey("gelProducts")) {
+        if (root.containsKey("gelProducts") || isTransmtfRepairedCopy(root)) {
             return ExternalTrackerSourceApp.TRANSMTF
         }
         if (root["events"].asList().orEmpty().any { row -> row.asMap()?.containsKey("ester") == true }) {
             return ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE
         }
         return null
+    }
+
+    // Transmtf's repaired download contains only sections with surviving rows.
+    // It can lack both gelProducts and events, leaving just the labs.
+    private fun isTransmtfRepairedCopy(root: Map<String, Any?>): Boolean {
+        val meta = root["meta"].asMap() ?: return false
+        return meta["repaired"] == true && meta["version"] == 2.0 &&
+            (!root["events"].asList().isNullOrEmpty() || !root["labResults"].asList().isNullOrEmpty())
     }
 
     private fun isOyamaShape(root: Map<String, Any?>): Boolean {
@@ -408,6 +416,8 @@ class ExternalImportParser @Inject constructor() {
         // Every patch row of the file, skipped ones too (the source pairs them all), but the first
         // of each id only, as the rows were parsed: a skipped duplicate takes no removal from it.
         val seenIds = HashSet<String>()
+        val transmtf = sourceApp == ExternalTrackerSourceApp.TRANSMTF ||
+                sourceApp == ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE
         val events = rows.mapNotNull { row ->
             val fields = row.row ?: return@mapNotNull null
             val id = rowId(fields)?.takeIf(seenIds::add) ?: return@mapNotNull null
@@ -415,17 +425,22 @@ class ExternalImportParser @Inject constructor() {
             if (route != ExternalRoute.PATCH_APPLY && route != ExternalRoute.PATCH_REMOVE) return@mapNotNull null
             val timeH = number(fields["timeH"])?.takeIf { it.isFinite() } ?: return@mapNotNull null
             val extras = fields["extras"].asMap().orEmpty()
+            // Only an absent target is a legacy removal. An invalid target must never
+            // end every overlapping patch. Leave it unpaired for the warning below.
+            val removalFor = if (transmtf && route == ExternalRoute.PATCH_REMOVE && "patchRemovalFor" in extras) {
+                patchInstanceKey(extras["patchRemovalFor"]) ?: return@mapNotNull null
+            } else null
             ImportPatchEvent(
                 id = id,
                 timeH = timeH,
                 isRemoval = route == ExternalRoute.PATCH_REMOVE,
                 hormone = patchHormone(sourceApp, fields),
-                plannedWearH = extras.numberByKey("patchWearH")?.takeIf { it.isFinite() && it > 0.0 },
+                plannedWearH = plannedPatchWearHours(sourceApp, extras),
                 doseMg = number(fields["doseMG"])?.takeIf { it.isFinite() } ?: 0.0,
                 releaseRate = extras.numberByKey("releaseRateUGPerDay")?.takeIf { it.isFinite() } ?: 0.0,
                 ester = text(fields["ester"]).orEmpty(),
-                instanceId = text(extras["patchInstanceId"]),
-                removalFor = text(extras["patchRemovalFor"]),
+                instanceId = patchInstanceKey(extras["patchInstanceId"] ?: fields["id"]),
+                removalFor = removalFor,
             )
         }
         val pairs = when (sourceApp) {
@@ -456,6 +471,19 @@ class ExternalImportParser @Inject constructor() {
             )
         }
         return paired
+    }
+
+    // Transmtf compares instance ids as exact strings, including any whitespace.
+    private fun patchInstanceKey(raw: Any?): String? = when (raw) {
+        is String -> raw
+        is Number -> raw.plainText()
+        else -> null
+    }
+
+    // Only Oyama uses patchWearH. Other sources can retain it in extras after an import.
+    private fun plannedPatchWearHours(sourceApp: ExternalTrackerSourceApp, extras: Map<String, Any?>): Double? {
+        if (sourceApp != ExternalTrackerSourceApp.OYAMA) return null
+        return (extras["patchWearH"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it > 0.0 }
     }
 
     private fun patchHormone(sourceApp: ExternalTrackerSourceApp, fields: Map<String, Any?>): PatchHormone? {
@@ -685,9 +713,7 @@ class ExternalImportParser @Inject constructor() {
         val releaseRateMcgPerDay = extras.numberByKey("releaseRateUGPerDay")
             ?: extras.numberByKey("releaseRateMcgPerDay")
             ?: extras.numberByKey("releaseRate")
-        // A planned wear time that is not a positive number is dropped: the patch stays on
-        // until a removal, as the source itself treats it.
-        val patchWearHours = extras.numberByKey("patchWearH")?.takeIf { it.isFinite() && it > 0.0 }
+        val patchWearHours = plannedPatchWearHours(sourceApp, extras)
         val doseMg = number(fields["doseMG"])
             ?: number(fields["doseMg"])
             ?: number(fields["dose"])

@@ -368,6 +368,65 @@ class ExternalImportServiceTest {
     }
 
     @Test
+    fun labOnlyExportsKeepTheirSourceWithoutDoseFields() = runTest {
+        // All three write v2 metadata. HRT Recorder also writes doseTemplates, like Oyama.
+        val lab = """{ "id": "lab", "timeH": 491100, "concValue": 180, "unit": "pg/ml" }"""
+        val common = """
+            "meta": { "version": 2, "exportedAt": "2026-12-12T03:00:00.000Z" },
+            "weight": 60, "events": [], "labResults": [$lab]
+        """.trimIndent()
+        val exports = mapOf(
+            ImportSource.TRANSMTF to """{ $common, "gelProducts": [] }""",
+            ImportSource.OYAMA to """
+                { $common, "mode": "transfem", "doseTemplates": [], "modes": {
+                    "transfem": { "events": [], "labResults": [$lab], "doseTemplates": [] },
+                    "transmasc": { "events": [], "labResults": [], "doseTemplates": [] }
+                } }
+            """.trimIndent(),
+            ImportSource.HRT_RECORDER to """
+                { $common, "doseTemplates": [], "medicationPlans": [], "planDoseRecords": [], "pillBottles": [],
+                  "hrtRecorder": { "platform": "android-native", "version": "2.1.24", "versionCode": 124 } }
+            """.trimIndent(),
+        )
+        for ((source, json) in exports) {
+            val preview = service.buildPreview(json, now = NOW, source = source)
+            assertEquals(source.app, preview.parseResult.sourceApp)
+            assertTrue(preview.warnings.isEmpty())
+            assertEquals(1, preview.labRowsToCreate)
+            assertEquals(1, service.commit(preview, now = NOW).labRowsCreated)
+        }
+        val results = database.bloodTestDao().getPanels().flatMap { it.results }
+        assertEquals(setOf("transmtf", "oyama", "nomtf"), results.map { it.importSourceApp }.toSet())
+    }
+
+    @Test
+    fun fullTransmtfExportRecognizesRowsFromRepairedDownloads() = runTest {
+        val meta = """{ "version": 2, "exportedAt": "2026-12-12T03:00:00.000Z", "repaired": true }"""
+        val dose = """{ "id": "dose", "route": "oral", "timeH": 491000, "doseMG": 2, "ester": "EV", "weightKG": 60, "extras": {} }"""
+        val lab = """{ "id": "lab", "timeH": 491100, "concValue": 550, "unit": "pmol/l" }"""
+        for (json in listOf(
+            """{ "meta": $meta, "weight": 60, "events": [$dose] }""",
+            """{ "meta": $meta, "labResults": [$lab] }""",
+        )) {
+            val preview = service.buildPreview(json, now = NOW, source = ImportSource.TRANSMTF)
+            service.commit(preview, now = NOW)
+        }
+
+        val full = """
+            { "meta": { "version": 2, "exportedAt": "2026-12-12T03:05:00.000Z" },
+              "weight": 60, "events": [$dose], "labResults": [$lab], "gelProducts": [] }
+        """.trimIndent()
+        val preview = service.buildPreview(full, now = NOW, source = ImportSource.TRANSMTF)
+        assertEquals(1, preview.medicationRowsUnchanged)
+        assertEquals(1, preview.labRowsUnchanged)
+        val result = service.commit(preview, now = NOW)
+        assertEquals(0, result.medicationRowsCreated)
+        assertEquals(0, result.labRowsCreated)
+        assertEquals(1, database.medicationLogDao().getEntries().size)
+        assertEquals(1, database.bloodTestDao().getPanels().sumOf { it.results.size })
+    }
+
+    @Test
     fun reimportingIdenticalExportReportsEveryRowAsUnchanged() = runTest {
         // A user who re-imports the same export expects to see that nothing
         // actually changed, rather than an alarming "everything updated" — so an
@@ -751,6 +810,48 @@ class ExternalImportServiceTest {
         assertEquals("patch-on", log.importExternalId)
         assertEquals(MedicationApplicationType.PATCH_ON.name, log.applicationType)
         assertEquals(12 * 3_600_000L, log.patchRemovedAtEpochMillis)
+    }
+
+    @Test
+    fun correctedRemovalUpdatesTheSamePatchForEachSource() = runTest {
+        fun exports(offHour: Int): Map<ImportSource, String> {
+            val on = """"id":"on","route":"patchApply","timeH":100,"ester":"E2","doseMG":1"""
+            val off = """"id":"off","route":"patchRemove","timeH":$offHour,"ester":"E2","doseMG":0"""
+            return mapOf(
+                ImportSource.TRANSMTF to """
+                    {"gelProducts":[], "events":[
+                      {$on,"extras":{"patchInstanceId":42}}, {$off,"extras":{"patchRemovalFor":"42"}}
+                    ]}
+                """.trimIndent(),
+                ImportSource.OYAMA to """
+                    {"modes":{"transfem":{"events":[
+                      {$on,"extras":{"patchWearH":84}}, {$off}
+                    ]}}}
+                """.trimIndent(),
+                ImportSource.HRT_RECORDER to """
+                    {"hrtRecorder":{"platform":"android-native"}, "events":[
+                      {$on,"category":"estradiol","compound":"E2"}, {$off,"category":"estradiol","compound":"E2"}
+                    ]}
+                """.trimIndent(),
+            )
+        }
+
+        val dao = database.medicationLogDao()
+        for ((source, json) in exports(180)) {
+            service.commit(service.buildPreview(json, now = NOW, source = source), now = NOW)
+        }
+        // The revised time is later than Oyama's planned end at hour 184.
+        for ((source, json) in exports(200)) {
+            val storedSource = checkNotNull(source.app).storageValue
+            val original = checkNotNull(dao.getImportedEntry(storedSource, "on"))
+            assertEquals(180 * 3_600_000L, original.patchRemovedAtEpochMillis)
+            val preview = service.buildPreview(json, now = NOW, source = source)
+            assertEquals(1, preview.medicationRowsToUpdate)
+            assertEquals(1, service.commit(preview, now = NOW).medicationRowsUpdated)
+            val corrected = checkNotNull(dao.getImportedEntry(storedSource, "on"))
+            assertEquals(original.copy(patchRemovedAtEpochMillis = 200 * 3_600_000L), corrected)
+        }
+        assertEquals(3, dao.getEntries().size)
     }
 
     @Test
