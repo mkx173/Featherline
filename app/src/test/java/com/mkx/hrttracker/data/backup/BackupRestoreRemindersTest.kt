@@ -137,7 +137,7 @@ class BackupRestoreRemindersTest {
         // The patch removal pass, with no patch to remind of.
         coEvery { reminderScheduleStore.getPatchRemovalAlarms() } returns emptyMap()
         coEvery { reminderScheduleStore.replacePatchRemovalAlarms(any()) } just Runs
-        coEvery { logRepository.getPlannedPatchesWithWearTime() } returns emptyList()
+        coEvery { logRepository.getPatchesWithWearTime() } returns emptyList()
         every { notificationManager.activePatchRemovalReminders() } returns emptyMap()
 
         val scheduler = MedicationReminderScheduler(

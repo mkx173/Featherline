@@ -212,4 +212,13 @@ class DoseRowHighlightKeyTest {
             scheduledDoseRowHighlightTargetFromStorageValue(target.toStorageValue())
         )
     }
+
+    @Test
+    fun patchKey_matchesItsPatchRowOnly_andNoDoseRow() {
+        val record = UUID.randomUUID()
+        val request = DoseRowHighlightRequest(listOf(DoseRowHighlightKey.Patch(record)))
+        assertTrue(request.matchesPatch(record))
+        assertFalse(request.matchesPatch(UUID.randomUUID()))
+        assertFalse(DoseRowHighlightRequest(listOf(DoseRowHighlightKey.Manual(record))).matchesPatch(record))
+    }
 }

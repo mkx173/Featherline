@@ -396,15 +396,28 @@ class PatchActionsTest {
     }
 
     @Test
-    fun theReminderRemoveNowLeavesARemovalByHandAsItIs() = runTest {
-        val uuid = logPatch()
-        repository.removePatchNow(uuid, now = h(8))
-        // The reminder's Remove now, tapped later: refused in the write, the earlier removal stays.
+    fun theReminderConfirm_recordsTheAutomaticTime_unlessThePatchChangedSince() = runTest {
+        val confirmed = logPatch(wearHours = 12.0)
+        repository.confirmPatchRemoval(confirmed, h(12), unlessChanged = true)
+        assertEquals(PatchStatus.RemovedManually(h(12), null), facts(confirmed).statusAt(h(15)))
+
+        // Removed by hand before the reminder's Confirm is tapped: refused in the write, that removal stays.
+        val removed = logPatch(at = h(1), wearHours = 12.0)
+        repository.removePatchNow(removed, now = h(8))
         assertEquals(
-            PatchWriteRefusal.ALREADY_REMOVED,
-            refusal { repository.removePatchNow(uuid, h(14), unlessRemoved = true) },
+            PatchWriteRefusal.CHANGED_SINCE,
+            refusal { repository.confirmPatchRemoval(removed, h(13), unlessChanged = true) },
         )
-        assertEquals(PatchStatus.RemovedManually(h(8), null), facts(uuid).statusAt(h(15)))
+        assertEquals(PatchStatus.RemovedManually(h(8), null), facts(removed).statusAt(h(15)))
+
+        // Its wear time extended since: it is on again, and stays so.
+        val extended = logPatch(at = h(2), wearHours = 12.0)
+        save(extended, wearHours = 24.0)
+        assertEquals(
+            PatchWriteRefusal.CHANGED_SINCE,
+            refusal { repository.confirmPatchRemoval(extended, h(14), unlessChanged = true) },
+        )
+        assertEquals(PatchStatus.Wearing(h(26)), facts(extended).statusAt(h(15)))
     }
 
     @Test

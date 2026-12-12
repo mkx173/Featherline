@@ -10,14 +10,19 @@ import java.util.UUID
 
 /**
  * When the patch [record] comes off by its wear time, if it gets a removal reminder then: a patch
- * logged from a plan, [group], whose reminders are on, archived or not, as the patch is still
- * worn; not removed by hand, and with a wear time. Null otherwise. The time is the shared end
+ * with a wear time, not removed by hand. One logged from a plan, [group], follows that plan's
+ * reminders, archived or not, as the patch is still worn; one logged with no plan has only the
+ * main reminders switch, which the caller reads. Null otherwise. The time is the shared end
  * rule's, [PatchFacts.endsAt]. A "Remove patch" record that ends it first is not read here: the
- * records come from MedicationLogDao.getPlannedPatchesWithWearTime, which leaves such a patch out.
+ * records come from MedicationLogDao.getPatchesWithWearTime, which leaves such a patch out.
  */
 internal fun patchRemovalReminderAt(record: MedicationLogEntry, group: MedicationGroup?): Instant? {
     if (record.applicationType != MedicationApplicationType.PATCH_ON) return null
-    if (group == null || group.uuid != record.sourceGroupUuid || !group.notificationsEnabled) return null
+    if (record.sourceGroupUuid != null &&
+        (group == null || group.uuid != record.sourceGroupUuid || !group.notificationsEnabled)
+    ) {
+        return null
+    }
     val facts = PatchFacts(record)
     return facts.endsAt.takeIf { facts.end is PatchEnd.WearTime }
 }

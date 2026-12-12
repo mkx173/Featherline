@@ -169,7 +169,6 @@ class PatchRemovalReminderTest {
     @Test
     fun eachWrite_armsOrCancelsTheRemovalAlarm() = runTest {
         val uuid = logPatch()
-        logPatch(source = null) // manual: nothing
         scheduler.rescheduleAll()
         assertEquals(mapOf(uuid to h(84)), armed())
         assertEquals(1, alarmsSet())
@@ -305,6 +304,25 @@ class PatchRemovalReminderTest {
         repository.removePatchNow(uuid, clock)
         scheduler.rescheduleAll()
         assertEquals(emptySet<UUID>(), shown.keys)
+    }
+
+    @Test
+    fun aPatchLoggedWithNoPlan_isArmedAndPosted_byTheMainSwitchAlone() = runTest {
+        val uuid = logPatch(source = null, wearHours = 2.0)
+        scheduler.rescheduleAll()
+        assertEquals(mapOf(uuid to h(2)), armed())
+
+        settings = settings.copy(remindersEnabled = false)
+        scheduler.rescheduleAll()
+        assertEquals(emptyMap<UUID, Instant>(), armed())
+        settings = settings.copy(remindersEnabled = true)
+        scheduler.rescheduleAll()
+        assertEquals(mapOf(uuid to h(2)), armed())
+
+        clock = h(2).plusSeconds(5)
+        deliver(uuid, h(2))
+        verify(exactly = 1) { notificationManager.showPatchRemovalNotification(any(), null, any(), silent = false) }
+        assertEquals(emptyMap<UUID, Instant>(), armed())
     }
 
     @Test

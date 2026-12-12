@@ -377,6 +377,7 @@
     <string name="patch_status_until_removed">Until removed</string>
     <string name="patch_ring_worn_share">%1$d%% of the wear time</string>
     <string name="patch_status_removed_automatically">Automatically removed</string>
+    <string name="patch_removed_automatically_title">Patch automatically removed</string>
     <string name="patch_status_removed_manually">Manually removed</string>
     <string name="patch_card_removes_at">Automatically removed %1$s</string>
     <string name="patch_card_removed_ago">Automatically removed · %1$s ago</string>

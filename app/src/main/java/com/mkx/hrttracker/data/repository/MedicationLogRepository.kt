@@ -6,6 +6,7 @@ import com.mkx.hrttracker.data.local.MedicationLogDao
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.model.medication.DoseInstruction
+import com.mkx.hrttracker.model.medication.patchWearEndsAt
 import com.mkx.hrttracker.model.medication.DoseInstructionCalculator
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
@@ -263,10 +264,10 @@ class MedicationLogRepository @Inject internal constructor(
         return entities.map { it.toMedicationLogEntryModel(medicinesByUuid) }
     }
 
-    /** The patches a removal reminder can be for (see MedicationLogDao.getPlannedPatchesWithWearTime). */
-    suspend fun getPlannedPatchesWithWearTime(): List<MedicationLogEntry> {
+    /** The patches a removal reminder can be for (see MedicationLogDao.getPatchesWithWearTime). */
+    suspend fun getPatchesWithWearTime(): List<MedicationLogEntry> {
         val database = databaseHolder.get()
-        val entities = database.medicationLogDao().getPlannedPatchesWithWearTime()
+        val entities = database.medicationLogDao().getPatchesWithWearTime()
         val medicinesByUuid = database.resolveMedicinesForEntries(entities)
         return entities.map { it.toMedicationLogEntryModel(medicinesByUuid) }
     }
@@ -484,19 +485,9 @@ class MedicationLogRepository @Inject internal constructor(
      *
      * The removal is stored at the start of its minute, as the screens read the clock (Plan's
      * minute), so the patch is not still on for the rest of that minute; never before it went on.
-     * With [unlessRemoved], a patch already removed by hand is refused as
-     * [PatchWriteRefusal.ALREADY_REMOVED], decided in the write's transaction.
      */
-    suspend fun removePatchNow(
-        recordUuid: UUID,
-        now: Instant,
-        appliedAt: ZonedDateTime? = null,
-        unlessRemoved: Boolean = false,
-    ) =
+    suspend fun removePatchNow(recordUuid: UUID, now: Instant, appliedAt: ZonedDateTime? = null) =
         updatePatch(recordUuid) { patch ->
-            if (unlessRemoved && patch.patchRemovedAtEpochMillis != null) {
-                throw PatchWriteRefusedException(PatchWriteRefusal.ALREADY_REMOVED)
-            }
             val after = patch.withAppliedAt(appliedAt)
             val nowMillis = now.toEpochMilli()
             // A patch put on after now stays refused: its removal stays now, before it.
@@ -510,10 +501,23 @@ class MedicationLogRepository @Inject internal constructor(
     /**
      * "Confirm" on the patch [recordUuid], after it came off by its wear time: removed by hand at
      * [removedAt], that automatic instant, so it is no longer removed automatically. [appliedAt]
-     * as in [removePatchNow].
+     * as in [removePatchNow]. With [unlessChanged], the reminder's Confirm, a patch that no longer
+     * comes off at [removedAt] by its wear time (removed by hand since, or its wear time or
+     * application time changed) is refused as [PatchWriteRefusal.CHANGED_SINCE], decided in the
+     * write's transaction.
      */
-    suspend fun confirmPatchRemoval(recordUuid: UUID, removedAt: Instant, appliedAt: ZonedDateTime? = null) =
+    suspend fun confirmPatchRemoval(
+        recordUuid: UUID,
+        removedAt: Instant,
+        appliedAt: ZonedDateTime? = null,
+        unlessChanged: Boolean = false,
+    ) =
         updatePatch(recordUuid) { patch ->
+            val automaticAt = patch.patchWearHours?.takeIf { patch.patchRemovedAtEpochMillis == null }
+                ?.let { hours -> patchWearEndsAt(Instant.ofEpochMilli(patch.appliedAtEpochMillis), hours) }
+            if (unlessChanged && automaticAt != removedAt) {
+                throw PatchWriteRefusedException(PatchWriteRefusal.CHANGED_SINCE)
+            }
             patch.withAppliedAt(appliedAt).copy(patchWearHours = null, patchRemovedAtEpochMillis = removedAt.toEpochMilli())
         }
 
@@ -905,8 +909,8 @@ enum class PatchWriteRefusal {
     /** The patch would be taken off before it went on. */
     REMOVED_BEFORE_APPLIED,
 
-    /** The patch was removed by hand meanwhile. */
-    ALREADY_REMOVED,
+    /** The patch no longer comes off by its wear time at the time a reminder was for. */
+    CHANGED_SINCE,
 }
 
 class PatchWriteRefusedException(val refusal: PatchWriteRefusal) :

@@ -983,55 +983,42 @@ class MedicationReminderActionHandlerTest {
     ).copy(patchWearHours = 84.0, patchRemovedAt = removedAt)
 
     @Test
-    fun removePatchNow_removesThePatch_thenTidiesTheReminderAndTheAlarms() = runTest {
+    fun confirmPatchRemoval_recordsTheRemoval_thenTidiesTheReminderAndTheAlarms() = runTest {
         val record = patchRecord()
-        val now = Instant.parse("2026-12-04T20:05:00Z")
-        coEvery { logRepository.removePatchNow(record.uuid, now, null, true) } returns Unit
+        val removedAt = Instant.parse("2026-12-04T20:00:00Z")
+        coEvery { logRepository.confirmPatchRemoval(record.uuid, removedAt, null, true) } returns Unit
         coEvery { reminderScheduler.reschedulePatchRemovals(any()) } just Runs
 
-        actionHandler.removePatchNow(record.uuid, now)
+        actionHandler.confirmPatchRemoval(record.uuid, removedAt)
 
         // The write first, outside the lock: it takes the Home mutation gate.
         coVerifyOrder {
-            logRepository.removePatchNow(record.uuid, now, null, true)
+            logRepository.confirmPatchRemoval(record.uuid, removedAt, null, true)
             notificationManager.cancelPatchRemovalNotification(record.uuid)
-            notificationManager.showPatchRemovedToast()
+            notificationManager.showPatchRemovalConfirmedToast()
             reminderScheduler.reschedulePatchRemovals(any())
         }
     }
 
     @Test
-    fun removePatchNow_onAPatchRemovedSinceOrGone_writesNothing_andStillTidies() = runTest {
-        val removed = patchRecord(removedAt = Instant.parse("2026-12-04T19:00:00Z"))
-        val gone = UUID.randomUUID()
-        // The repository decides both in its transaction, so a removal by hand just before stays.
-        coEvery { logRepository.removePatchNow(removed.uuid, any(), null, true) } throws
-            PatchWriteRefusedException(PatchWriteRefusal.ALREADY_REMOVED)
-        coEvery { logRepository.removePatchNow(gone, any(), null, true) } throws
-            PatchWriteRefusedException(PatchWriteRefusal.RECORD_DELETED)
+    fun confirmPatchRemoval_onAPatchChangedSinceGoneOrRefused_showsNoToast_andStillTidies() = runTest {
+        val removedAt = Instant.parse("2026-12-04T20:00:00Z")
+        // The repository decides each in its transaction, so a removal by hand just before stays.
+        val refused = listOf(
+            PatchWriteRefusal.CHANGED_SINCE,
+            PatchWriteRefusal.RECORD_DELETED,
+            PatchWriteRefusal.REMOVED_BEFORE_APPLIED,
+        ).associateBy { UUID.randomUUID() }
+        refused.forEach { (uuid, refusal) ->
+            coEvery { logRepository.confirmPatchRemoval(uuid, any(), null, true) } throws PatchWriteRefusedException(refusal)
+        }
         coEvery { reminderScheduler.reschedulePatchRemovals(any()) } just Runs
 
-        actionHandler.removePatchNow(removed.uuid)
-        actionHandler.removePatchNow(gone)
+        refused.keys.forEach { uuid -> actionHandler.confirmPatchRemoval(uuid, removedAt) }
 
-        verify(exactly = 0) { notificationManager.showPatchRemovedToast() }
-        verify { notificationManager.cancelPatchRemovalNotification(removed.uuid) }
-        verify { notificationManager.cancelPatchRemovalNotification(gone) }
-        coVerify(exactly = 2) { reminderScheduler.reschedulePatchRemovals(any()) }
-    }
-
-    @Test
-    fun removePatchNow_refused_showsNoToast_andTidies() = runTest {
-        val record = patchRecord()
-        coEvery { logRepository.removePatchNow(record.uuid, any(), null, true) } throws
-            PatchWriteRefusedException(PatchWriteRefusal.REMOVED_BEFORE_APPLIED)
-        coEvery { reminderScheduler.reschedulePatchRemovals(any()) } just Runs
-
-        actionHandler.removePatchNow(record.uuid)
-
-        verify(exactly = 0) { notificationManager.showPatchRemovedToast() }
-        verify { notificationManager.cancelPatchRemovalNotification(record.uuid) }
-        coVerify { reminderScheduler.reschedulePatchRemovals(any()) }
+        verify(exactly = 0) { notificationManager.showPatchRemovalConfirmedToast() }
+        refused.keys.forEach { uuid -> verify { notificationManager.cancelPatchRemovalNotification(uuid) } }
+        coVerify(exactly = 3) { reminderScheduler.reschedulePatchRemovals(any()) }
     }
 
     private fun stockProjection(

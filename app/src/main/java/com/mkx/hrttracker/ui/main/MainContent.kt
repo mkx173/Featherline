@@ -192,6 +192,9 @@ fun MainContent(
                     onOpenTimeline = onOpenTimeline,
                     onPatchClick = onPatchClick,
                     onCalibrationClick = onCalibrationClick,
+                    highlightRequest = highlightRequest.takeIf { highlightEffectsEnabled },
+                    highlightFlashReady = highlightFlashReady,
+                    highlightScrollTargetKey = highlightScrollTargetKey,
                 )
             }
 
@@ -278,6 +281,10 @@ private fun RenderHomeCard(
     onOpenTimeline: () -> Unit,
     onPatchClick: (MainPatchCardItem) -> Unit,
     onCalibrationClick: () -> Unit,
+    // A removal reminder's tap, for the Patch card's rows.
+    highlightRequest: DoseRowHighlightRequest?,
+    highlightFlashReady: Boolean,
+    highlightScrollTargetKey: String?,
 ) {
     when (type) {
         HomeCardType.LOW_STOCK -> MainLowStockSection(
@@ -319,6 +326,9 @@ private fun RenderHomeCard(
             dateFormatter = dateFormatter,
             timeFormatter = timeFormatter,
             onPatchClick = onPatchClick,
+            highlightRequest = highlightRequest,
+            highlightFlashReady = highlightFlashReady,
+            highlightScrollTargetKey = highlightScrollTargetKey,
         )
 
         HomeCardType.ANTIANDROGEN -> Column(

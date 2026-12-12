@@ -533,8 +533,8 @@ class MedicationReminderScheduler private constructor(
     }
 
     /**
-     * Arms each planned patch's removal reminder again and tidies those on screen: after a
-     * removal alarm's delivery, and after its Remove now action.
+     * Arms each patch's removal reminder again and tidies those on screen: after a
+     * removal alarm's delivery, and after its Confirm action.
      */
     suspend fun reschedulePatchRemovals(now: Instant? = null) = withReminderScheduleLock {
         schedulePatchRemovals(now ?: instantNow(), settingsRepository.getCurrentSettings().remindersEnabled)
@@ -581,7 +581,7 @@ class MedicationReminderScheduler private constructor(
             } else {
                 emptyMap()
             }
-            val records = if (remindersEnabled) medicationLogRepository.getPlannedPatchesWithWearTime() else emptyList()
+            val records = if (remindersEnabled) medicationLogRepository.getPatchesWithWearTime() else emptyList()
             val alarms = buildPatchRemovalAlarms(records, groupsByUuid, now, armed = stored)
             // Stored first, as in rescheduleAll.
             reminderScheduleStore.replacePatchRemovalAlarms(alarms)
@@ -600,7 +600,7 @@ class MedicationReminderScheduler private constructor(
             if (stillShown.isNotEmpty()) {
                 val hideMedicationDetails = settingsRepository.getCurrentSettings().hideMedicationDetails
                 stillShown.forEach { record ->
-                    val group = groupsByUuid.getValue(checkNotNull(record.sourceGroupUuid))
+                    val group = record.sourceGroupUuid?.let(groupsByUuid::get)
                     if (repostShown ||
                         !reminderNotificationManager.patchRemovalReminderIsCurrent(record, group, hideMedicationDetails)
                     ) {
@@ -763,7 +763,7 @@ private fun Map<UUID, Instant?>.armedAlerts(): Map<UUID, Instant> {
 private const val REMINDER_REQUEST_CODE = 0
 private const val REMINDER_INTENT_URI_PREFIX = "hrttracker://medication-reminder"
 private const val PATCH_REMOVAL_INTENT_URI_PREFIX = "hrttracker://patch-removal-reminder"
-/** A planned patch's automatic removal time has come. */
+/** A patch's automatic removal time has come. */
 const val ACTION_PATCH_REMOVAL_REMINDER = "com.mkx.hrttracker.action.PATCH_REMOVAL_REMINDER"
 const val EXTRA_PATCH_RECORD_UUID = "patchRecordUuid"
 const val ACTION_MEDICATION_REMINDER = "com.mkx.hrttracker.action.MEDICATION_REMINDER"

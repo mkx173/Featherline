@@ -696,10 +696,6 @@ fun HrtTrackerNavHost(
     // A Home deep link dropped for an editor's unsaved changes takes its highlight with it, the
     // link named by its signal, so that a newer one keeps its own.
     onDropHomeDeepLinkHighlight: (Int) -> Unit = {},
-    // A patch removal reminder's tap: the record whose patch sheet opens once its Home deep link
-    // has landed, and the consume that marks it opened.
-    patchSheetDeepLink: MedicationLogEntry? = null,
-    onConsumePatchSheetDeepLink: (MedicationLogEntry) -> Boolean = { false },
     highlightEffectsEnabled: Boolean = true,
     classicNavigationBar: Boolean = false,
     modifier: Modifier = Modifier,
@@ -1109,21 +1105,6 @@ fun HrtTrackerNavHost(
             )
             pendingHomeDeepLinkHighlightSignal = 0
         }
-    }
-
-    // On Home once its deep link has landed (the modals over it closed): the patch sheet over it.
-    LaunchedEffect(patchSheetDeepLink, currentRoute, homeDeepLinkSignal, readyHomeDeepLinkHighlightSignal) {
-        val record = patchSheetDeepLink ?: return@LaunchedEffect
-        if (
-            normalizeNavigationRoute(currentRoute) != Screen.Main.route ||
-            homeDeepLinkSignal > readyHomeDeepLinkHighlightSignal
-        ) {
-            return@LaunchedEffect
-        }
-        navigationLock.dismissModalsAndAwait { latestAppLocked }
-        if (!onConsumePatchSheetDeepLink(record)) return@LaunchedEffect
-        // With the record the tap read, so the sheet opens as Automatically removed, not as worn.
-        medicationLogEntrySheetRequest = patchSheetRequest(record, groupName = null, groupColorKey = null)
     }
 
     val homeDeepLinkHighlightEffectsEnabled = homeDeepLinkHighlightEffectsEnabled(

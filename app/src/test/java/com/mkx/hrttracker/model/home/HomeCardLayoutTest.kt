@@ -31,6 +31,13 @@ class HomeCardLayoutTest {
     }
 
     @Test
+    fun `the Patch card can't be hidden, and a stored hidden one shows`() {
+        assertEquals(listOf(HomeCardType.PATCH), HomeCardType.entries.filterNot { it.canHide })
+        val layout = HomeCardLayout.decode(emptyList(), listOf("PATCH", "TIMELINE"))
+        assertEquals(setOf(HomeCardType.TIMELINE), layout.hidden)
+    }
+
+    @Test
     fun `decode puts each missing card before the next one the default order puts after it`() {
         // Only two stored: the others go before the card that follows them by default.
         val layout = HomeCardLayout.decode(listOf("TIMELINE", "E2_HERO"), emptyList())

@@ -212,9 +212,10 @@ private val PatchCardRemovedFor: Duration = Duration.ofHours(24)
 
 /**
  * How long the Patch card shows a patch with no end: one put on before that was most likely taken
- * off without a record (the user's call, 2026-12-12; it was the estimate's 180-day lookback, which
- * listed every patch of someone who never logged a removal). Its status still reads worn, and the
- * estimate still counts it.
+ * off without a record. Ten days, the longest wear time the wheels offer, so a weekly patch
+ * changed late is still on the card (the user's calls, 2026-12-12; it was the estimate's 180-day
+ * lookback, which listed every patch of someone who never logged a removal). Its status still
+ * reads worn, and the estimate still counts it.
  */
-val EndlessPatchOnCardFor: Duration = Duration.ofDays(7)
+val EndlessPatchOnCardFor: Duration = Duration.ofDays(10)
 private const val MILLIS_PER_HOUR = 3_600_000.0

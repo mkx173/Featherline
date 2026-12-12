@@ -448,9 +448,10 @@ task's old one; a fresh tap arrives through `onNewIntent`.
 
 A patch removal reminder's tap is a Home deep link too: `MainActivity`
 reads its record from the content data (`patchRemovalReminderRecordUuid`)
-and, while the record is a patch, the NavHost opens its patch sheet once
-Home has landed (`MainViewModel.patchSheetDeepLink`); a gone record opens
-Home alone.
+and asks for that patch's row on the Patch card to be highlighted
+(`DoseRowHighlightKey.Patch`), as a dose row is. The Patch card can't be
+hidden (`HomeCardType.canHide`); a patch no longer on it opens Home
+alone.
 
 Transition motion is centralized in
 [`NavigationTransitions`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/ui/navigation/NavigationTransitions.kt).

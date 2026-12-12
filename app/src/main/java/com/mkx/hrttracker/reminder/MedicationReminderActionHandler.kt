@@ -200,25 +200,25 @@ class MedicationReminderActionHandler @Inject constructor(
     }
 
     /**
-     * A removal reminder's Remove now: the patch [recordUuid] comes off at [now], as the patch
-     * sheet's Remove now, unless it was removed by hand since or is gone. The reminder goes, and
-     * the removal alarms follow the write. The write takes the Home mutation gate, so it runs
-     * before the lock, not under it.
+     * A removal reminder's Confirm: the patch [recordUuid] is recorded as removed at [removedAt],
+     * the automatic time the reminder was for, as the patch sheet's Confirm, unless it no longer
+     * comes off then by its wear time or is gone. The reminder goes, and the removal alarms follow
+     * the write. The write takes the Home mutation gate, so it runs before the lock, not under it.
      */
-    suspend fun removePatchNow(recordUuid: UUID, now: Instant = Instant.now()) {
+    suspend fun confirmPatchRemoval(recordUuid: UUID, removedAt: Instant) {
         // First: the toast reads the app language from it.
         settingsRepository.getCurrentSettings()
-        val removed = try {
-            // Checked in the write's transaction: a removal by hand meanwhile stays.
-            medicationLogRepository.removePatchNow(recordUuid, now, unlessRemoved = true)
+        val confirmed = try {
+            // Checked in the write's transaction: a removal by hand or a new wear time meanwhile stays.
+            medicationLogRepository.confirmPatchRemoval(recordUuid, removedAt, unlessChanged = true)
             true
         } catch (error: PatchWriteRefusedException) {
-            diagnosticsLogger.info(TAG, "reminder_action_patch_remove_refused recordUuid=$recordUuid refusal=${error.refusal}")
+            diagnosticsLogger.info(TAG, "reminder_action_patch_confirm_refused recordUuid=$recordUuid refusal=${error.refusal}")
             false
         }
-        diagnosticsLogger.info(TAG, "reminder_action_patch_remove_now recordUuid=$recordUuid removed=$removed")
+        diagnosticsLogger.info(TAG, "reminder_action_patch_confirm recordUuid=$recordUuid confirmed=$confirmed")
         reminderNotificationManager.cancelPatchRemovalNotification(recordUuid)
-        if (removed) reminderNotificationManager.showPatchRemovedToast()
+        if (confirmed) reminderNotificationManager.showPatchRemovalConfirmedToast()
         medicationReminderScheduler.reschedulePatchRemovals()
     }
 

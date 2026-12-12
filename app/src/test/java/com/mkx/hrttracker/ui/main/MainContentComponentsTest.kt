@@ -115,6 +115,31 @@ class MainContentComponentsTest {
     }
 
     @Test
+    fun mainDoseRowHighlightScrollTargetKey_isThePatchRow_whileThePatchCardShowsThePatch() {
+        val appliedAt = java.time.Instant.parse("2026-12-01T08:00:00Z")
+        val patch = com.mkx.hrttracker.model.medication.testMedicationLogEntry(
+            medicine = com.mkx.hrttracker.model.medication.testMedicine(
+                key = com.mkx.hrttracker.model.medication.MedicationKey.ESTRADIOL_PATCH,
+                preparation = com.mkx.hrttracker.model.medication.MedicinePreparation.Patch(
+                    com.mkx.hrttracker.model.medication.MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0),
+                ),
+            ),
+            applicationType = com.mkx.hrttracker.model.medication.MedicationApplicationType.PATCH_ON,
+            doseInstruction = com.mkx.hrttracker.model.medication.DoseInstruction.WholeUnit,
+            sourceGroupUuid = null,
+            appliedAt = appliedAt,
+        ).copy(patchWearHours = 2.0)
+        val request = DoseRowHighlightRequest(listOf(DoseRowHighlightKey.Patch(patch.uuid)))
+        val item = MainPatchCardItem(com.mkx.hrttracker.model.medication.PatchFacts(patch))
+        // An hour after its wear time ended: still on the card, as Automatically removed.
+        val shown = MainUiState(patchCardItems = listOf(item), clockNow = appliedAt.plusSeconds(3 * 3600))
+        assertEquals(mainPatchRowCompositionKey(patch.uuid), mainDoseRowHighlightScrollTargetKey(shown, request))
+        // More than a day after: off the card, so nothing to scroll to.
+        val gone = shown.copy(clockNow = appliedAt.plusSeconds(30 * 3600))
+        assertNull(mainDoseRowHighlightScrollTargetKey(gone, request))
+    }
+
+    @Test
     fun mainDoseRowHighlightScrollTargetKey_prefersComingUpRowBeforeUpcomingPreview() {
         val groupUuid = UUID.fromString("77777777-7777-7777-7777-777777777777")
         val slotUuid = UUID.fromString("88888888-8888-8888-8888-888888888888")

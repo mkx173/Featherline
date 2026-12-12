@@ -194,9 +194,9 @@ class PatchStatusTest {
     }
 
     @Test
-    fun `a patch with no end leaves the card after seven days`() {
+    fun `a patch with no end leaves the card after ten days`() {
         val endless = PatchFacts(patch(at = h(0)))
-        assertEquals(Duration.ofDays(7), EndlessPatchOnCardFor)
+        assertEquals(Duration.ofDays(10), EndlessPatchOnCardFor)
         val lookbackH = EndlessPatchOnCardFor.toHours()
         assertEquals(listOf(endless), listOf(endless).onCardAt(h(lookbackH)) { it }.map { it.first })
         assertEquals(emptyList<PatchFacts>(), listOf(endless).onCardAt(h(lookbackH + 1)) { it })

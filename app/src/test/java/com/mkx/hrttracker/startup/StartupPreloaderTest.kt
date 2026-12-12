@@ -217,7 +217,7 @@ class StartupPreloaderTest {
         coEvery { settingsRepository.getCurrentSettings() } returns SettingsState(remindersEnabled = true)
         coEvery { medicationGroupRepository.getGroups() } returns emptyList()
         coEvery { medicationLogRepository.getScheduledGroupEntriesSince(any()) } returns emptyList()
-        coEvery { medicationLogRepository.getPlannedPatchesWithWearTime() } returns emptyList()
+        coEvery { medicationLogRepository.getPatchesWithWearTime() } returns emptyList()
         fun schedulerOfAProcess() = MedicationReminderScheduler(
             context = mockk(),
             medicationGroupRepository = medicationGroupRepository,

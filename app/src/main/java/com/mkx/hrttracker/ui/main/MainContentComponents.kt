@@ -135,6 +135,7 @@ import com.mkx.hrttracker.ui.medication.doseInstructionSummary
 import com.mkx.hrttracker.ui.medication.medicationEntryTitle
 import com.mkx.hrttracker.ui.medication.patchCardLine
 import com.mkx.hrttracker.ui.medication.patchTimeText
+import com.mkx.hrttracker.model.home.HomeCardType
 import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.ui.medication.medicationLogScheduleOffset
 import com.mkx.hrttracker.ui.medication.medicationRouteLabel
@@ -310,11 +311,23 @@ internal fun mainTodayDoseRowGroups(
             MainTodayDoseRowGroup(date = key.first, timeRange = key.second, rows = dayRows)
         }
 
+/** A Patch card row's key, for its highlight's scroll target. */
+internal fun mainPatchRowCompositionKey(recordUuid: UUID): String = "patch/$recordUuid"
+
 internal fun mainDoseRowHighlightScrollTargetKey(
     uiState: MainUiState,
     highlightRequest: DoseRowHighlightRequest?,
 ): String? {
     if (highlightRequest == null) return null
+
+    // A removal reminder's tap names a patch alone: its row on the Patch card, while the card shows it.
+    if (HomeCardType.PATCH in visibleHomeCards(uiState.homeCardLayout, uiState)) {
+        uiState.patchCardItemsNow().forEach { (item, _) ->
+            if (highlightRequest.matchesPatch(item.patch.record.uuid)) {
+                return mainPatchRowCompositionKey(item.patch.record.uuid)
+            }
+        }
+    }
 
     // First matching row in rendered order (last-night -> today by time range ->
     // coming-up -> upcoming). The first match is the scroll target so it lands at
@@ -3146,6 +3159,10 @@ internal fun MainPatchCard(
     timeFormatter: DateTimeFormatter,
     onPatchClick: (MainPatchCardItem) -> Unit,
     modifier: Modifier = Modifier,
+    // A removal reminder's tap: its patch's row scrolls into view and flashes, as a dose row.
+    highlightRequest: DoseRowHighlightRequest? = null,
+    highlightFlashReady: Boolean = true,
+    highlightScrollTargetKey: String? = null,
 ) {
     if (items.isEmpty()) return
     // The antiandrogen card's frame; each patch is one row that opens the patch sheet.
@@ -3170,17 +3187,23 @@ internal fun MainPatchCard(
                 verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.list_segment_gap))
             ) {
                 items.forEachIndexed { index, (item, status) ->
-                    MainPatchRow(
-                        item = item,
-                        status = status,
-                        index = index,
-                        itemCount = items.size,
-                        now = now,
-                        clockNow = clockNow,
-                        dateFormatter = dateFormatter,
-                        timeFormatter = timeFormatter,
-                        onClick = { onPatchClick(item) },
-                    )
+                    val rowKey = mainPatchRowCompositionKey(item.patch.record.uuid)
+                    key(rowKey) {
+                        MainPatchRow(
+                            item = item,
+                            status = status,
+                            index = index,
+                            itemCount = items.size,
+                            now = now,
+                            clockNow = clockNow,
+                            dateFormatter = dateFormatter,
+                            timeFormatter = timeFormatter,
+                            onClick = { onPatchClick(item) },
+                            isHighlightFlashReady = highlightFlashReady &&
+                                highlightRequest?.matchesPatch(item.patch.record.uuid) == true,
+                            isHighlightScrollTarget = rowKey == highlightScrollTargetKey,
+                        )
+                    }
                 }
             }
         }
@@ -3198,7 +3221,22 @@ private fun MainPatchRow(
     dateFormatter: LocalDateFormatter,
     timeFormatter: DateTimeFormatter,
     onClick: () -> Unit,
+    isHighlightFlashReady: Boolean = false,
+    isHighlightScrollTarget: Boolean = false,
 ) {
+    // As MainTodayDoseRow: into view, then one pulse of the row's own container.
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val highlightFraction = remember { Animatable(0f) }
+    LaunchedEffect(isHighlightScrollTarget) {
+        if (isHighlightScrollTarget) bringIntoViewRequester.bringIntoView()
+    }
+    LaunchedEffect(isHighlightFlashReady) {
+        if (!isHighlightFlashReady) {
+            highlightFraction.snapTo(0f)
+            return@LaunchedEffect
+        }
+        runDoseRowHighlightPulse { target, spec -> highlightFraction.animateTo(target, spec) }
+    }
     val record = item.patch.record
     // A patch with no plan takes the neutral scheme, as a manual row does.
     val groupColorScheme = rememberMedicationGroupColorScheme(colorKey = item.groupColorKey)
@@ -3220,8 +3258,14 @@ private fun MainPatchRow(
         index = index,
         count = itemCount,
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester),
+        containerColor = lerp(
+            MaterialTheme.colorScheme.surfaceContainer,
+            MaterialTheme.colorScheme.secondaryContainer,
+            highlightFraction.value,
+        ),
         cornerShape = MaterialTheme.shapes.medium,
         trailingContent = {
             Icon(

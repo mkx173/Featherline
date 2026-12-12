@@ -75,8 +75,19 @@ class PatchRemovalReminderPlannerTest {
     }
 
     @Test
-    fun noReminder_forAManualMutedRemovedOrEndlessPatch() {
-        assertNull(patchRemovalReminderAt(patch(source = null), null))
+    fun aPatchLoggedWithNoPlan_isRemindedToo_whateverPlanIsHandedIn() {
+        val record = patch(source = null)
+        assertEquals(h(84), patchRemovalReminderAt(record, null))
+        assertEquals(h(84), patchRemovalReminderAt(record, mutedPlan))
+        assertEquals(mapOf(record.uuid to h(84)), alarms(record))
+        assertTrue(patchRemovalDue(record, null, alertAt = h(84), now = h(84)))
+        // Removed by hand, or with no wear time: none, as for a plan's.
+        assertNull(patchRemovalReminderAt(patch(source = null, removedAt = h(10)), null))
+        assertNull(patchRemovalReminderAt(patch(source = null, wearHours = null), null))
+    }
+
+    @Test
+    fun noReminder_forAMutedRemovedOrEndlessPatch() {
         assertNull(patchRemovalReminderAt(patch(source = mutedPlan.uuid), mutedPlan))
         assertNull(patchRemovalReminderAt(patch(removedAt = h(10)), plan))
         assertNull(patchRemovalReminderAt(patch(wearHours = null), plan))
@@ -86,7 +97,6 @@ class PatchRemovalReminderPlannerTest {
         assertEquals(
             emptyMap<UUID, Instant>(),
             alarms(
-                patch(source = null),
                 patch(source = mutedPlan.uuid),
                 patch(removedAt = h(10)),
                 patch(wearHours = null),

@@ -20,6 +20,13 @@ val DEFAULT_HOME_CARD_ORDER: List<HomeCardType> = listOf(
     HomeCardType.TIMELINE,
 )
 
+/**
+ * Whether Home's layout lets the card be hidden: not the Patch card, where a removal reminder's
+ * tap lands. It shows only while a patch is on or just came off.
+ */
+val HomeCardType.canHide: Boolean
+    get() = this != HomeCardType.PATCH
+
 /** Persisted home-card preferences: display [order] plus the [hidden] set. */
 data class HomeCardLayout(
     val order: List<HomeCardType> = DEFAULT_HOME_CARD_ORDER,
@@ -33,7 +40,7 @@ data class HomeCardLayout(
          * - an enum value missing from [orderNames] goes right before the next card that follows it
          *   in [DEFAULT_HOME_CARD_ORDER] (a new card type lands where the default puts it), or at
          *   the end when none follows,
-         * - unknown hidden names are ignored.
+         * - unknown hidden names are ignored, and so is a card that can't be hidden ([canHide]).
          */
         fun decode(orderNames: List<String>, hiddenNames: Collection<String>): HomeCardLayout {
             val order = orderNames.mapNotNull { it.toHomeCardTypeOrNull() }.distinct().toMutableList()
@@ -44,7 +51,7 @@ data class HomeCardLayout(
                     .firstOrNull { it in order }
                 order.add(follower?.let(order::indexOf) ?: order.size, missing)
             }
-            val hidden = hiddenNames.mapNotNull { it.toHomeCardTypeOrNull() }.toSet()
+            val hidden = hiddenNames.mapNotNull { it.toHomeCardTypeOrNull() }.filterTo(mutableSetOf()) { it.canHide }
             return HomeCardLayout(order = order, hidden = hidden)
         }
 

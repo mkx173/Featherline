@@ -1419,6 +1419,11 @@ sealed interface DoseRowHighlightKey {
     data class Manual(
         val entryUuid: UUID,
     ) : DoseRowHighlightKey
+
+    /** A patch's row on the Patch card: where its removal reminder's tap lands. */
+    data class Patch(
+        val recordUuid: UUID,
+    ) : DoseRowHighlightKey
 }
 
 data class DoseRowHighlightRequest(
@@ -1439,7 +1444,13 @@ internal fun DoseRowHighlightKey.matches(row: MainTodayDoseRowUiState): Boolean 
 
         is DoseRowHighlightKey.Manual ->
             row.isManualRecord && entryUuid in row.fulfillingEntryUuids
+
+        is DoseRowHighlightKey.Patch -> false
     }
+
+/** Whether the request names the patch [recordUuid]'s row on the Patch card. */
+internal fun DoseRowHighlightRequest.matchesPatch(recordUuid: UUID): Boolean =
+    keys.any { key -> key is DoseRowHighlightKey.Patch && key.recordUuid == recordUuid }
 
 internal fun DoseRowHighlightKey.matches(row: MainUpcomingDoseRowUiState): Boolean =
     this is DoseRowHighlightKey.Scheduled &&

@@ -109,7 +109,7 @@ class MedicationReminderSchedulerTest {
         // The patch removal pass, with no patch to remind of.
         coEvery { reminderScheduleStore.getPatchRemovalAlarms() } returns emptyMap()
         coEvery { reminderScheduleStore.replacePatchRemovalAlarms(any()) } just Runs
-        coEvery { logRepository.getPlannedPatchesWithWearTime() } returns emptyList()
+        coEvery { logRepository.getPatchesWithWearTime() } returns emptyList()
         every { notificationManager.activePatchRemovalReminders() } returns emptyMap()
 
         scheduler = MedicationReminderScheduler(
@@ -546,7 +546,7 @@ class MedicationReminderSchedulerTest {
         coEvery { settingsRepository.getCurrentSettings() } returns SettingsState(remindersEnabled = true)
         coEvery { groupRepository.getGroups() } returns emptyList()
         coEvery { logRepository.getScheduledGroupEntriesSince(any()) } returns emptyList()
-        coEvery { logRepository.getPlannedPatchesWithWearTime() } throws IllegalStateException("database closed")
+        coEvery { logRepository.getPatchesWithWearTime() } throws IllegalStateException("database closed")
 
         // Logged, not thrown: the doses' alarms are armed all the same.
         scheduler.rescheduleAll(testInstant(reminderNow))

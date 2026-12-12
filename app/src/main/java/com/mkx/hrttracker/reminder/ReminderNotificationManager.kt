@@ -226,14 +226,15 @@ class ReminderNotificationManager @Inject constructor(
     }
 
     /**
-     * Posts the removal reminder of the patch [record], from the plan [group], under the record's
-     * tag: titled "Remove patch", as a "Remove patch" step's reminder reads, with the patch as its
-     * medication line, and one action, Remove now. A tap opens the patch's sheet on Home
-     * (patchRemovalReminderRecordUuid). [silent] as for a dose.
+     * Posts the removal reminder of the patch [record], from the plan [group] (null: logged with
+     * no plan), under the record's tag: titled "Patch automatically removed", with the patch as
+     * its medication line, and one action, Confirm, which records that time as the removal. A tap
+     * opens Home at the patch's row on the Patch card (patchRemovalReminderRecordUuid). [silent]
+     * as for a dose.
      */
     fun showPatchRemovalNotification(
         record: MedicationLogEntry,
-        group: MedicationGroup,
+        group: MedicationGroup?,
         hideMedicationDetails: Boolean = false,
         silent: Boolean = false,
     ) {
@@ -257,13 +258,14 @@ class ReminderNotificationManager @Inject constructor(
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val removeNow = PendingIntent.getBroadcast(
+        val confirm = PendingIntent.getBroadcast(
             context,
             REMINDER_NOTIFICATION_REQUEST_CODE,
             Intent(context, MedicationReminderActionReceiver::class.java).apply {
-                action = ACTION_PATCH_REMOVAL_REMOVE_NOW
-                data = "$REMINDER_NOTIFICATION_ACTION_URI_PREFIX/patch-remove-now/${record.uuid}".toUri()
+                action = ACTION_PATCH_REMOVAL_CONFIRM
+                data = "$REMINDER_NOTIFICATION_ACTION_URI_PREFIX/patch-confirm/${record.uuid}".toUri()
                 putExtra(EXTRA_PATCH_RECORD_UUID, record.uuid.toString())
+                putExtra(EXTRA_PATCH_REMOVAL_AT, removalAt.toEpochMilli())
                 putExtra(EXTRA_NOTIFICATION_TAG, tag)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -271,7 +273,7 @@ class ReminderNotificationManager @Inject constructor(
         val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_icon)
             .setContentTitle(text.title)
-            .setContentText(text.planName)
+            .setContentText(text.line)
             .setSubText(text.removalTime)
             .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -286,8 +288,8 @@ class ReminderNotificationManager @Inject constructor(
                     putString(EXTRA_PATCH_REMOVAL_TEXT, text.posted)
                 }
             )
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text.detail))
-            .addAction(R.drawable.ic_edit_square, text.removeNow, removeNow)
+            .apply { text.detail?.let { detail -> setStyle(NotificationCompat.BigTextStyle().bigText(detail)) } }
+            .addAction(R.drawable.ic_edit_square, text.confirm, confirm)
             .build()
         try {
             NotificationManagerCompat.from(context).notify(tag, DOSE_REMINDER_NOTIFICATION_ID, notification)
@@ -297,13 +299,17 @@ class ReminderNotificationManager @Inject constructor(
         }
     }
 
-    /** What a removal reminder reads. */
+    /**
+     * What a removal reminder reads: its [line] is the plan's name, and its [detail] the plan and
+     * the patch. A patch logged with no plan reads the patch alone in both, and with medication
+     * details hidden, neither.
+     */
     private class PatchRemovalText(
         val title: String,
-        val planName: String,
+        val line: String?,
         val removalTime: String,
-        val detail: String,
-        val removeNow: String,
+        val detail: String?,
+        val confirm: String,
         private val removalLocal: LocalDateTime,
     ) {
         /**
@@ -312,42 +318,45 @@ class ReminderNotificationManager @Inject constructor(
          * alone calls for no repost, as it does not for a dose reminder.
          */
         val posted: String
-            get() = listOf(title, planName, removalLocal, detail, removeNow).joinToString(separator = "\n")
+            get() = listOf(title, line, removalLocal, detail, confirm).joinToString(separator = "\n")
     }
 
     private fun patchRemovalText(
         record: MedicationLogEntry,
-        group: MedicationGroup,
+        group: MedicationGroup?,
         removalAt: Instant,
         hideMedicationDetails: Boolean,
     ): PatchRemovalText {
         val localizedContext = localizedContext()
         val locale = localizedContext.currentAppLocale()
         val removalTime = LocalDateTime.ofInstant(removalAt, ZoneId.systemDefault())
+        val detail = if (hideMedicationDetails || record.medicine == null) {
+            group?.name
+        } else {
+            medicationDetailLine(
+                localizedContext,
+                group?.name,
+                MedicationGroupMedication(
+                    uuid = record.uuid,
+                    medicine = record.medicine,
+                    applicationType = record.applicationType,
+                    doseInstruction = record.doseInstruction,
+                    count = record.count,
+                ),
+            )
+        }
         return PatchRemovalText(
-            title = localizedContext.getString(R.string.medicine_patch_off_name),
-            planName = group.name,
+            title = localizedContext.getString(R.string.patch_removed_automatically_title),
+            line = group?.name ?: detail,
+            // The time alone, "Today, 21:21": it came off then, it is not scheduled. The string is
+            // the date and time joined as the language joins them.
             removalTime = localizedContext.getString(
-                R.string.reminder_notification_scheduled_at,
+                R.string.settings_backup_restore_details_time,
                 dateLabelFormatter(locale, LocalDate.now())(removalTime.toLocalDate()),
                 removalTime.format(localizedShortTimeFormatter(locale, context.uses24HourTimeFormat())),
             ),
-            detail = if (hideMedicationDetails || record.medicine == null) {
-                group.name
-            } else {
-                medicationDetailLine(
-                    localizedContext,
-                    group.name,
-                    MedicationGroupMedication(
-                        uuid = record.uuid,
-                        medicine = record.medicine,
-                        applicationType = record.applicationType,
-                        doseInstruction = record.doseInstruction,
-                        count = record.count,
-                    ),
-                )
-            },
-            removeNow = localizedContext.getString(R.string.patch_remove_now),
+            detail = detail,
+            confirm = localizedContext.getString(R.string.patch_confirm),
             removalLocal = removalTime,
         )
     }
@@ -359,7 +368,7 @@ class ReminderNotificationManager @Inject constructor(
      */
     fun patchRemovalReminderIsCurrent(
         record: MedicationLogEntry,
-        group: MedicationGroup,
+        group: MedicationGroup?,
         hideMedicationDetails: Boolean,
     ): Boolean {
         val removalAt = patchRemovalReminderAt(record, group) ?: return false
@@ -403,9 +412,9 @@ class ReminderNotificationManager @Inject constructor(
             .toMap()
     }
 
-    fun showPatchRemovedToast() {
-        diagnosticsLogger.info(TAG, "patch_removal_removed_toast")
-        showToast { localized -> localized.getString(R.string.patch_removed_snackbar) }
+    fun showPatchRemovalConfirmedToast() {
+        diagnosticsLogger.info(TAG, "patch_removal_confirmed_toast")
+        showToast { localized -> localized.getString(R.string.patch_confirmed_snackbar) }
     }
 
     fun showDoseReminderLoggedToast(entryCount: Int) {
@@ -768,7 +777,8 @@ private fun reminderNotificationActionData(
 private const val DOSE_REMINDER_NOTIFICATION_ID = 0
 // Apart from DOSE_REMINDER_TAG_PREFIX, so the dose reminders' tidy-up leaves these alone.
 private const val PATCH_REMOVAL_TAG_PREFIX = "patch-removal/"
-private const val EXTRA_PATCH_REMOVAL_AT = "patchRemovalAt"
+/** The automatic removal time a removal reminder was posted for, as epoch millis. */
+const val EXTRA_PATCH_REMOVAL_AT = "patchRemovalAt"
 private const val EXTRA_PATCH_REMOVAL_TEXT = "patchRemovalText"
 
 internal fun patchRemovalNotificationTag(recordUuid: UUID): String = "$PATCH_REMOVAL_TAG_PREFIX$recordUuid"

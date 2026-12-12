@@ -1,6 +1,5 @@
 package com.mkx.hrttracker.ui.main
 
-import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.ui.calibration.PkCalibrationUiState
 import com.mkx.hrttracker.ui.calibration.pkCalibrationScreenState
 import androidx.lifecycle.Lifecycle
@@ -326,37 +325,15 @@ class MainViewModel @Inject constructor(
             return
         }
         _highlightRequest.value = DoseRowHighlightRequest(keys)
-        _patchSheetDeepLink.value = null
         _homeDeepLinkSignal.update { it + 1 }
     }
-
-    // The patch whose sheet a removal reminder's tap opens, once its Home deep link has landed.
-    // ponytail: not saved; a process death in between lands on Home without the sheet.
-    private val _patchSheetDeepLink = MutableStateFlow<MedicationLogEntry?>(null)
-    val patchSheetDeepLink: StateFlow<MedicationLogEntry?> = _patchSheetDeepLink.asStateFlow()
-
-    /**
-     * A removal reminder's tap: Home, and over it the sheet of the patch [record], which it opens
-     * with; Home alone when null (the record is gone).
-     */
-    fun requestPatchSheet(record: MedicationLogEntry?) {
-        _highlightRequest.value = null
-        _patchSheetDeepLink.value = record
-        _homeDeepLinkSignal.update { it + 1 }
-    }
-
-    fun consumePatchSheetDeepLink(record: MedicationLogEntry): Boolean =
-        _patchSheetDeepLink.compareAndSet(record, null)
 
     /**
      * For the Home deep link [signal] the user didn't follow, kept editing instead: its request
      * only, which a newer link's has replaced if the signal has moved on since.
      */
     fun dropHighlightRequest(signal: Int) {
-        if (_homeDeepLinkSignal.value == signal) {
-            _highlightRequest.value = null
-            _patchSheetDeepLink.value = null
-        }
+        if (_homeDeepLinkSignal.value == signal) _highlightRequest.value = null
     }
 
     fun consumeHighlightRequest(request: DoseRowHighlightRequest) {
