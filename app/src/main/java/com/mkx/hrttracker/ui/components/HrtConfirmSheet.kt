@@ -143,20 +143,11 @@ internal class HrtSheetButtonsScope {
 
 /**
  * A sheet's bottom buttons in an M3 standard (not connected) button group, as the patch sheet's:
- * equal shares of the row. One button alone fills the row. [stacked]: full width, one above the
- * other, for ways in of which none is the main one (Take photo, Choose images).
+ * equal shares of the row. One button alone fills the row.
  */
 @Composable
-internal fun HrtSheetButtons(stacked: Boolean = false, content: HrtSheetButtonsScope.() -> Unit) {
+internal fun HrtSheetButtons(content: HrtSheetButtonsScope.() -> Unit) {
     val buttons = HrtSheetButtonsScope().apply(content).buttons
-    if (stacked) {
-        // Each button's 48dp touch box is 4dp taller than it on each side, so 4dp between the
-        // boxes reads 12dp, as the gap from the content above to the first button does.
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            buttons.forEach { button -> button(Modifier.fillMaxWidth()) }
-        }
-        return
-    }
     // ponytail: equal weights always fit the row, so nothing overflows into a menu.
     ButtonGroup(overflowIndicator = { }, modifier = Modifier.fillMaxWidth()) {
         buttons.forEach { button ->

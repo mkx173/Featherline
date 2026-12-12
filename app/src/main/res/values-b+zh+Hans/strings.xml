@@ -1420,8 +1420,7 @@
     <string name="calibration_scan_model_downloaded">已下载</string>
     <string name="calibration_scan_model_download">下载识别模型</string>
     <string name="calibration_scan_model_stop">停止下载</string>
-    <string name="calibration_scan_take_photo">拍照</string>
-    <string name="calibration_scan_choose_images">选择图片</string>
+    <string name="calibration_scan_scan">扫描</string>
     <string name="calibration_scan_reading">正在读取报告单</string>
     <string name="calibration_scan_image_count">第 %1$d 张，共 %2$d 张</string>
     <string name="calibration_scan_done">完成</string>

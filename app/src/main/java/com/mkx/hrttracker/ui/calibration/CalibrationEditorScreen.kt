@@ -201,14 +201,15 @@ fun CalibrationEditorScreen(
     val scanLaunchers = rememberReportScanLaunchers(
         onImages = viewModel::scanReport,
         isScanning = uiState.scanSheet?.step == ReportScanStep.READING,
+        pageScanIntent = viewModel::pageScanIntent,
+        scannedPages = viewModel::scannedPages,
     )
     uiState.scanSheet?.let { sheet ->
         ReportScanSheet(
             sheet = sheet,
             onDownloadModel = viewModel::downloadScanModel,
             onStopDownload = viewModel::stopScanModelDownload,
-            onTakePhoto = scanLaunchers.takePhoto,
-            onChooseImages = scanLaunchers.chooseImages,
+            onScan = scanLaunchers.scan,
             onRetry = viewModel::retryScan,
             onClose = viewModel::closeScanSheet,
         )

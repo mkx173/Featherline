@@ -1,9 +1,12 @@
 package com.mkx.hrttracker.ui.calibration
 
-import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.IntentSender
 import android.net.Uri
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -39,16 +42,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.reportscan.BloodReportScanStage
+import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.HrtActionButton
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.HrtStateSheet
@@ -56,6 +58,7 @@ import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.settings.SettingsLeadingIconSlot
 import com.mkx.hrttracker.ui.hideBottomSheet
 import java.io.File
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** The top bar's scan button: opens the scan sheet. */
@@ -81,8 +84,7 @@ internal fun ReportScanSheet(
     sheet: ReportScanSheetUiState,
     onDownloadModel: () -> Unit,
     onStopDownload: () -> Unit,
-    onTakePhoto: () -> Unit,
-    onChooseImages: () -> Unit,
+    onScan: () -> Unit,
     onRetry: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -147,25 +149,15 @@ internal fun ReportScanSheet(
         },
         isWaiting = isReading,
         progress = if (hasBar) { { barProgress.value } } else null,
-        // Two ways in, neither the main one: one above the other, each with its icon.
-        stackedButtons = isSource,
         buttons = {
             when {
-                isSource -> {
-                    button { modifier ->
-                        HrtActionButton(
-                            text = stringResource(R.string.calibration_scan_take_photo), onClick = onTakePhoto,
-                            enabled = canChoose, icon = ImageVector.vectorResource(R.drawable.ic_photo_camera),
-                            modifier = modifier,
-                        )
-                    }
-                    button { modifier ->
-                        HrtActionButton(
-                            text = stringResource(R.string.calibration_scan_choose_images), onClick = onChooseImages,
-                            enabled = canChoose, tonal = true, icon = ImageVector.vectorResource(R.drawable.ic_photo_library),
-                            modifier = modifier,
-                        )
-                    }
+                // The scanner takes the photo, or an image chosen inside it.
+                isSource -> button { modifier ->
+                    HrtActionButton(
+                        text = stringResource(R.string.calibration_scan_scan), onClick = onScan,
+                        enabled = canChoose, icon = ImageVector.vectorResource(R.drawable.ic_scan),
+                        modifier = modifier,
+                    )
                 }
                 isReading -> button { modifier ->
                     HrtActionButton(
@@ -224,6 +216,10 @@ internal fun ReportScanSheet(
  */
 @Composable
 private fun ReportScanModelRow(model: ReportScanModel, progress: Float, onDownload: () -> Unit, onStop: () -> Unit) {
+    // A download that ends at once (the models were there already) still shows its ring a
+    // moment, so the check or the failure doesn't come in a flash.
+    val isDownloadShown = rememberShownAtLeast(model == ReportScanModel.DOWNLOADING)
+    val model = if (isDownloadShown) ReportScanModel.DOWNLOADING else model
     val percent = (progress * 100).roundToInt()
     val line = when (model) {
         ReportScanModel.NEEDED -> stringResource(R.string.calibration_scan_model_needed)
@@ -347,42 +343,46 @@ private fun ReportScanModelCircle(icon: Int, contentDescription: String?) {
     }
 }
 
-internal class ReportScanLaunchers(val takePhoto: () -> Unit, val chooseImages: () -> Unit)
+internal class ReportScanLaunchers(val scan: () -> Unit)
 
 /**
- * The camera, after asking for its permission (the app declares CAMERA for QR scanning, so the
- * camera app will not open without it), and the photo picker for several images. What comes
- * back goes to [onImages].
+ * The system's document scanner: it finds the page, flattens it and crops it, from the camera or
+ * an image chosen in it, and needs no camera permission of the app's own. Its pages go to [onImages].
  */
 @Composable
-internal fun rememberReportScanLaunchers(onImages: (List<Uri>) -> Unit, isScanning: Boolean): ReportScanLaunchers {
-    val context = LocalContext.current
-    val photoFile = remember { File(context.cacheDir, "report_scan/report.jpg") }
-    val photoUri = remember {
-        photoFile.parentFile?.mkdirs()
-        FileProvider.getUriForFile(context, "${context.packageName}.reportscan", photoFile)
+internal fun rememberReportScanLaunchers(
+    onImages: (List<Uri>) -> Unit,
+    isScanning: Boolean,
+    pageScanIntent: suspend (Activity) -> IntentSender?,
+    scannedPages: (Intent?) -> List<Uri>,
+): ReportScanLaunchers {
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+    // The scanner's pages, in the app's cache, until a scan of them ends.
+    // ponytail: not kept over a process death; the cache keeps those pages until Android clears it.
+    var pages by remember { mutableStateOf(emptyList<Uri>()) }
+    val scanPages = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        pages = scannedPages(result.data)
+        onImages(pages)
     }
-    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        if (taken) onImages(listOf(photoUri))
-    }
-    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) takePicture.launch(photoUri)
-    }
-    val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { images ->
-        onImages(images)
-    }
-    // A report shows a name and a record number: the photo goes once a scan of it ends. Not on
-    // a first composition, which can come before the camera's result after a recreation.
+    // A report shows a name and a record number: its pages go once a scan of them ends. Not on
+    // a first composition, which can come before the scanner's result after a recreation.
     var wasScanning by remember { mutableStateOf(false) }
     LaunchedEffect(isScanning) {
-        if (wasScanning && !isScanning) photoFile.delete()
+        if (wasScanning && !isScanning) {
+            pages.forEach { page -> page.path?.takeIf { page.scheme == "file" }?.let { File(it).delete() } }
+            pages = emptyList()
+        }
         wasScanning = isScanning
     }
-    return remember(cameraPermission, pickImages) {
+    return remember(scanPages, activity) {
         ReportScanLaunchers(
-            takePhoto = { cameraPermission.launch(Manifest.permission.CAMERA) },
-            chooseImages = {
-                pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            scan = {
+                if (activity != null) {
+                    scope.launch {
+                        pageScanIntent(activity)?.let { scanPages.launch(IntentSenderRequest.Builder(it).build()) }
+                    }
+                }
             },
         )
     }

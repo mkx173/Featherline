@@ -1519,8 +1519,7 @@
     <string name="calibration_scan_model_downloaded">Downloaded</string>
     <string name="calibration_scan_model_download">Download reading model</string>
     <string name="calibration_scan_model_stop">Stop download</string>
-    <string name="calibration_scan_take_photo">Take photo</string>
-    <string name="calibration_scan_choose_images">Choose images</string>
+    <string name="calibration_scan_scan">Scan</string>
     <string name="calibration_scan_reading">Reading report</string>
     <string name="calibration_scan_image_count">Image %1$d of %2$d</string>
     <string name="calibration_scan_done">Done</string>

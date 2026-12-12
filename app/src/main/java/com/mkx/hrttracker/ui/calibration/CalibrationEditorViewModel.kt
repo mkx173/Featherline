@@ -1,5 +1,8 @@
 package com.mkx.hrttracker.ui.calibration
 
+import android.app.Activity
+import android.content.Intent
+import android.content.IntentSender
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -254,6 +257,22 @@ class CalibrationEditorViewModel @Inject constructor(
             updateScanSheet { sheet -> sheet.copy(step = ReportScanStep.DONE, result = result) }
         }
     }
+
+    /** The document scanner's screen to launch, or null when it does not open: the sheet then says the scan failed. */
+    suspend fun pageScanIntent(activity: Activity): IntentSender? {
+        val scanner = reportScanSupport.scanner ?: return null
+        return try {
+            scanner.pageScanIntent(activity)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            updateScanSheet { sheet -> sheet.copy(step = ReportScanStep.DONE, result = CalibrationScanResult.Failed) }
+            null
+        }
+    }
+
+    /** The pages the document scanner returned. */
+    fun scannedPages(result: Intent?): List<Uri> = reportScanSupport.scanner?.scannedPages(result).orEmpty()
 
     /** Back to choosing images, after a scan that failed. */
     fun retryScan() {
