@@ -1,6 +1,9 @@
 package com.mkx.hrttracker.data.reportscan
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.content.IntentSender
 import android.net.Uri
 import android.util.Log
 import com.google.android.gms.common.moduleinstall.InstallStatusListener
@@ -19,6 +22,10 @@ import com.google.mlkit.genai.prompt.generateTypedContentRequest
 import com.google.mlkit.genai.schema.annotations.Generable
 import com.google.mlkit.genai.schema.annotations.Guide
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanner
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
@@ -41,7 +48,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * ML Kit's Chinese text recognition (it reads Latin too), then Gemini Nano with structured
- * output. Both models come through Google Play services and download on first use.
+ * output. Both models come through Google Play services and download on first use, with ML Kit's
+ * document scanner, which takes the report's photo.
  */
 // Structured output, and the check for it, are marked experimental in genai-prompt 1.0.0.
 @OptIn(ExperimentalGenAiApi::class)
@@ -68,7 +76,7 @@ class MlKitBloodReportScanner @Inject constructor(
 
     override suspend fun isModelReady(): Boolean = withClients { model, recognizer ->
         model.checkStatus() == FeatureStatus.AVAILABLE &&
-            ModuleInstall.getClient(context).areModulesAvailable(recognizer).await().areModulesAvailable()
+            ModuleInstall.getClient(context).areModulesAvailable(recognizer, documentScanner).await().areModulesAvailable()
     }
 
     override suspend fun downloadModel(onProgress: (Float) -> Unit) = withClients { model, recognizer ->
@@ -97,6 +105,12 @@ class MlKitBloodReportScanner @Inject constructor(
         onProgress(1f)
     }
 
+    override suspend fun pageScanIntent(activity: Activity): IntentSender =
+        documentScanner.getStartScanIntent(activity).await()
+
+    override fun scannedPages(result: Intent?): List<Uri> =
+        GmsDocumentScanningResult.fromActivityResultIntent(result)?.pages.orEmpty().map { it.imageUri }
+
     override suspend fun scan(image: Uri, onStage: (BloodReportScanStage) -> Unit): ScannedReport =
         withClients { model, recognizer ->
             onStage(BloodReportScanStage.READING)
@@ -114,6 +128,18 @@ class MlKitBloodReportScanner @Inject constructor(
             extracted.toScannedReport(ocrText)
         }
 
+    // The camera, or an image chosen in it. The base mode crops and rotates; the filters and the
+    // stain eraser would only change what the OCR reads.
+    private val documentScanner: GmsDocumentScanner by lazy {
+        GmsDocumentScanning.getClient(
+            GmsDocumentScannerOptions.Builder()
+                .setGalleryImportAllowed(true)
+                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_BASE)
+                .build(),
+        )
+    }
+
     private suspend fun <T> withClients(block: suspend (GenerativeModel, TextRecognizer) -> T): T {
         val recognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
         val model = Generation.getClient()
@@ -125,7 +151,7 @@ class MlKitBloodReportScanner @Inject constructor(
         }
     }
 
-    /** Asks Play services for the OCR model and waits until it is installed, or not. */
+    /** Asks Play services for the OCR model and the document scanner, and waits until they are installed, or not. */
     private suspend fun installOcrModel(recognizer: TextRecognizer, onProgress: (Float) -> Unit) {
         val client = ModuleInstall.getClient(context)
         val finished = CompletableDeferred<Int>()
@@ -141,7 +167,7 @@ class MlKitBloodReportScanner @Inject constructor(
             }
         }
         val state = try {
-            val request = ModuleInstallRequest.newBuilder().addApi(recognizer).setListener(listener).build()
+            val request = ModuleInstallRequest.newBuilder().addApi(recognizer).addApi(documentScanner).setListener(listener).build()
             if (client.installModules(request).await().areModulesAlreadyInstalled()) {
                 InstallState.STATE_COMPLETED
             } else {

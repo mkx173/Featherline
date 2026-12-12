@@ -281,6 +281,8 @@ dependencies {
     // services, so not in arm64/x64 (F-Droid). The OCR model downloads on first use.
     "playImplementation"(libs.mlkit.genai.prompt)
     "playImplementation"(libs.mlkit.text.recognition.chinese)
+    // Google's document scanner screen, for the report's photo: it finds the page, flattens it, crops it.
+    "playImplementation"(libs.mlkit.document.scanner)
     // Security keys (CTAP2 over NFC and USB), every flavor: Apache-2, no Play Services.
     implementation(libs.yubikit.android)
     implementation(libs.yubikit.fido)

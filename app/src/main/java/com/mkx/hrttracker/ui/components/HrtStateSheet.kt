@@ -54,7 +54,7 @@ import com.mkx.hrttracker.R
 /**
  * Every sheet in the backup flow and the report scan: [icon] in its circle, [title] and
  * [detail] centred under it, the [content] (a [HrtSheetItem], rows that choose, a field),
- * then the [buttons] side by side, or one above the other when [stackedButtons].
+ * then the [buttons] side by side.
  * [isWaiting] puts the loading indicator in the icon's place; [progress], a bar under the
  * detail. The sheet's state changes by changing these: the circle stays still and its face
  * changes. A sheet that asks one question is [HrtConfirmSheet], built on this.
@@ -70,7 +70,6 @@ internal fun HrtStateSheet(
     isWaiting: Boolean = false,
     progress: (() -> Float)? = null,
     buttons: (HrtSheetButtonsScope.() -> Unit)? = null,
-    stackedButtons: Boolean = false,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     HazeModalBottomSheet(
@@ -99,7 +98,7 @@ internal fun HrtStateSheet(
             }
             if (buttons != null) {
                 Spacer(modifier = Modifier.height(SheetButtonsGap))
-                HrtSheetButtons(stacked = stackedButtons, content = buttons)
+                HrtSheetButtons(content = buttons)
             }
         }
     }
