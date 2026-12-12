@@ -9,9 +9,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
@@ -47,9 +47,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -73,16 +73,16 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -94,10 +94,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -107,6 +107,7 @@ import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -115,9 +116,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
@@ -126,7 +127,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -178,39 +178,41 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import com.mkx.hrttracker.ui.components.HrtConfirmSheet
-import com.mkx.hrttracker.ui.components.HrtSheetItem
-import com.mkx.hrttracker.ui.components.HrtStateIcon
-import com.mkx.hrttracker.ui.components.HrtStateSheet
-import com.mkx.hrttracker.ui.components.HrtSheetLine
-import com.mkx.hrttracker.ui.components.HrtActionButton
-import com.mkx.hrttracker.ui.components.EscapeAsBackEffect
 import com.mkx.hrttracker.R
-import com.mkx.hrttracker.ui.components.HrtTextField
-import com.mkx.hrttracker.data.importer.ImportSource
 import com.mkx.hrttracker.data.backup.AuthenticatorNames
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
-import com.mkx.hrttracker.data.backup.SECURITY_KEY_NAME_MAX_LENGTH
 import com.mkx.hrttracker.data.backup.PasskeySlots
 import com.mkx.hrttracker.data.backup.RecoveryKey
+import com.mkx.hrttracker.data.backup.SECURITY_KEY_NAME_MAX_LENGTH
 import com.mkx.hrttracker.data.backup.SecurityKeyStatus
 import com.mkx.hrttracker.data.backup.keyId
+import com.mkx.hrttracker.data.importer.ImportSource
 import com.mkx.hrttracker.ui.components.BackupPasswordValidationError
+import com.mkx.hrttracker.ui.components.EscapeAsBackEffect
+import com.mkx.hrttracker.ui.components.HrtActionButton
+import com.mkx.hrttracker.ui.components.HrtConfirmSheet
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
-import com.mkx.hrttracker.ui.components.HrtSnackbar
-import com.mkx.hrttracker.ui.components.bottomEdgePadding
-import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
-import com.mkx.hrttracker.ui.components.LocalNavigationLock
-import com.mkx.hrttracker.ui.components.LocalChromeHazeState
-import com.mkx.hrttracker.ui.components.hazeSourceArea
-import com.mkx.hrttracker.ui.components.rememberChromeHazeState
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.HrtSectionHeader
+import com.mkx.hrttracker.ui.components.HrtSheetItem
+import com.mkx.hrttracker.ui.components.HrtSheetLine
+import com.mkx.hrttracker.ui.components.HrtSnackbar
+import com.mkx.hrttracker.ui.components.HrtStateIcon
+import com.mkx.hrttracker.ui.components.HrtStateSheet
+import com.mkx.hrttracker.ui.components.HrtTextField
+import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
+import com.mkx.hrttracker.ui.components.LocalChromeHazeState
+import com.mkx.hrttracker.ui.components.LocalNavigationLock
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.SegmentedProgress
+import com.mkx.hrttracker.ui.components.SheetLineEnter
+import com.mkx.hrttracker.ui.components.SheetLineExit
+import com.mkx.hrttracker.ui.components.bottomEdgePadding
+import com.mkx.hrttracker.ui.components.hazeSourceArea
 import com.mkx.hrttracker.ui.components.hiddenUnderAppLock
+import com.mkx.hrttracker.ui.components.rememberChromeHazeState
 import com.mkx.hrttracker.ui.components.rememberModalWindowAllowed
 import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.segmentedRowContainerColor
@@ -3198,9 +3200,20 @@ internal fun BackupSecurityKeySheet(
             else -> null
         },
     ) {
-        if (added != null) {
+        // The name field fades in once the key is added, the PIN field in and out with its
+        // step, each after the sheet has grown to it.
+        AnimatedVisibility(
+            visible = added != null,
+            enter = SheetLineEnter,
+            exit = SheetLineExit,
+        ) {
             SecurityKeyNameField(value = name, onValueChange = { name = it })
-        } else if (prompt.needsPin) {
+        }
+        AnimatedVisibility(
+            visible = added == null && prompt.needsPin,
+            enter = SheetLineEnter,
+            exit = SheetLineExit,
+        ) {
         HrtTextField(
             value = pin,
             onValueChange = { pin = it },
