@@ -371,15 +371,24 @@ internal fun rememberReportScanLaunchers(
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
     // The scanner's pages are in the app's cache: the scan deletes them when it ends.
+    // From the tap until the scanner returns: a second tap must not open a second scanner.
+    val isOpening = remember { mutableStateOf(false) }
     val scanPages = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        isOpening.value = false
         onImages(scannedPages(result.data))
     }
     return remember(scanPages, activity) {
         ReportScanLaunchers(
             scan = {
-                if (activity != null) {
+                if (activity != null && !isOpening.value) {
+                    isOpening.value = true
                     scope.launch {
-                        pageScanIntent(activity)?.let { scanPages.launch(IntentSenderRequest.Builder(it).build()) }
+                        val intent = pageScanIntent(activity)
+                        if (intent != null) {
+                            scanPages.launch(IntentSenderRequest.Builder(intent).build())
+                        } else {
+                            isOpening.value = false
+                        }
                     }
                 }
             },

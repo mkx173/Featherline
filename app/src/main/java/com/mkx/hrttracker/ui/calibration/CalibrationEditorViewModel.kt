@@ -232,7 +232,12 @@ class CalibrationEditorViewModel @Inject constructor(
      */
     fun scanReport(images: List<Uri>) {
         val scanner = reportScanSupport.scanner ?: return
-        if (images.isEmpty() || scanJob?.isActive == true) return
+        if (images.isEmpty()) return
+        if (scanJob?.isActive == true) {
+            // Pages that arrive while others are read are not read, and not left in the cache.
+            viewModelScope.launch(Dispatchers.IO) { deleteScannedPages(images) }
+            return
+        }
         // The camera can come back to a new ViewModel after a process death: the sheet then opens here.
         _uiState.update { state ->
             state.copy(
