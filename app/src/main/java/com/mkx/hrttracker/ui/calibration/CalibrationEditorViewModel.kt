@@ -1027,7 +1027,7 @@ internal fun CalibrationEditorUiState.withScannedResults(
         collectedOffset = if (collectedAt != null) null else collectedOffset,
         collectedDateMark = collectedAtMark ?: collectedDateMark,
         collectedTimeMark = collectedAtMark ?: collectedTimeMark,
-        isScanned = true,
+        isScanned = isScanned || scanned.isNotEmpty(),
     )
 }
 

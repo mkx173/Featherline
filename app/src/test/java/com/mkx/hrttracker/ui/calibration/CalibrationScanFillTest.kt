@@ -57,6 +57,7 @@ class CalibrationScanFillTest {
         assertNull(filled.collectedOffset)
         assertEquals(listOf(ScanMark.READ, null, ScanMark.READ, ScanMark.READ), filled.drafts.map { it.scanMark })
         assertEquals(ScanMark.READ to ScanMark.READ, filled.collectedDateMark to filled.collectedTimeMark)
+        assertTrue(filled.isScanned)
     }
 
     @Test
@@ -75,6 +76,8 @@ class CalibrationScanFillTest {
         assertEquals(form.collectedDate, filled.collectedDate)
         assertEquals(form.collectedTime, filled.collectedTime)
         assertEquals(form.collectedOffset, filled.collectedOffset)
+        // It filled nothing: the user may scan another report.
+        assertFalse(filled.isScanned)
     }
 
     @Test
