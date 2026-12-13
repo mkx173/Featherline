@@ -2,6 +2,7 @@ package com.mkx.hrttracker.data.reportscan
 
 import java.util.Optional
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.cancellation.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,8 +26,16 @@ class BloodReportScanSupport @Inject constructor(scanner: Optional<BloodReportSc
     suspend fun check() {
         val scanner = scanner ?: return
         if (!asked.compareAndSet(false, true)) return
-        _isSupported.value = scanner.isSupported()
-        if (_isSupported.value) _isModelReady.value = scanner.isModelReady()
+        try {
+            _isSupported.value = scanner.isSupported()
+            if (_isSupported.value) _isModelReady.value = scanner.isModelReady()
+        } catch (e: CancellationException) {
+            asked.set(false)
+            throw e
+        } catch (e: Exception) {
+            // Play services did not answer: what is known stays, and the next screen to check asks again.
+            asked.set(false)
+        }
     }
 
     fun markModelReady() {
