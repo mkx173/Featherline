@@ -53,8 +53,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -129,7 +132,8 @@ internal fun HrtStateSheet(
                 enter = SheetLineEnter,
                 exit = SheetLineExit,
             ) {
-                Column {
+                // Going, the row is still seen as it fades, and takes no tap: its sheet has moved on.
+                Column(modifier = if (buttons == null) Modifier.takesNoInput() else Modifier) {
                     Spacer(modifier = Modifier.height(SheetButtonsGap))
                     shownButtons?.let { HrtSheetButtons(content = it) }
                 }
@@ -137,6 +141,13 @@ internal fun HrtStateSheet(
         }
     }
 }
+
+// Touches stop here, before the content, and TalkBack no longer finds it.
+private fun Modifier.takesNoInput() = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+    }
+}.clearAndSetSemantics {}
 
 // The circle, the title and the detail, read out as one when they change.
 @Composable
