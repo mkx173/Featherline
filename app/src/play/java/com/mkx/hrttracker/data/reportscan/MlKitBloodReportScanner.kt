@@ -67,10 +67,7 @@ class MlKitBloodReportScanner @Inject constructor(
                 FeatureStatus.DOWNLOADABLE, FeatureStatus.DOWNLOADING -> true
                 else -> false
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            false
+            // A Play services error is thrown on: BloodReportScanSupport then asks again.
         } finally {
             model.close()
         }
