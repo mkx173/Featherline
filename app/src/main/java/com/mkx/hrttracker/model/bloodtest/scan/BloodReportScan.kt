@@ -4,22 +4,16 @@ import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodTestResultInput
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
-import java.math.BigDecimal
 import java.time.Duration
 import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlin.math.max
 
-// Reading a photographed blood test report: the rules, free of any platform. The platform reads
-// the text (OCR) and asks an on-device model to fill in [ScannedReport]; everything it returns is
-// checked here before it reaches the form, because the model fills in tests that are not printed.
-
 /** One OCR line and its box, in image pixels. */
 data class OcrLine(val text: String, val left: Int, val top: Int, val bottom: Int)
 
-/** What the model read, with the report's text: when the sample was taken, and each result. */
+/** The collection time and results extracted by the on-device model. */
 data class ScannedReport(
-    val ocrText: String,
     val collectedAt: LocalDateTime?,
     val results: List<ScannedResult>,
 )
@@ -27,7 +21,7 @@ data class ScannedReport(
 /** [analyte] is a [BloodAnalyteKey.storageValue]; [value] is null when the report prints a bound (<0.2) or no number. */
 data class ScannedResult(val analyte: String, val value: Double?, val unit: String)
 
-enum class ScanSkipReason { OUT_OF_RANGE, NOT_ON_REPORT, UNIT_NOT_ACCEPTED, LISTED_TWICE, DIFFERS_BETWEEN_PAGES }
+enum class ScanSkipReason { OUT_OF_RANGE, INVALID_RESULT, UNIT_NOT_ACCEPTED, LISTED_TWICE, DIFFERS_BETWEEN_PAGES }
 
 /** [unread]: tests the report prints whose value the form cannot take (a bound, a unit it does not take, pages that differ). */
 data class BloodReportScanOutcome(
@@ -66,14 +60,8 @@ object BloodReportScan {
         return rows.joinToString("\n") { row -> row.sortedBy { it.left }.joinToString(" | ") { it.text } }
     }
 
-    /**
-     * Keeps a result the form can take: a number the report's text prints, since the model
-     * fills in tests that are not printed; not a bound ("<0.2"), which the model gives as no number; in a unit the catalog accepts
-     * for the analyte; once per analyte. The user checks the rest in the form.
-     */
+    /** Keeps one usable result per analyte for the user to review in the form. */
     fun read(report: ScannedReport): BloodReportScanOutcome {
-        // OCR splits decimals ("16. 89"): compare without whitespace.
-        val page = report.ocrText.filterNot(Char::isWhitespace)
         val results = mutableListOf<BloodTestResultInput.Builtin>()
         val skipped = mutableListOf<ScanSkipReason>()
         val unread = mutableSetOf<BloodAnalyteKey>()
@@ -81,14 +69,10 @@ object BloodReportScan {
             val value = scanned.value
             val analyte = BloodAnalyteKey.fromStorageValue(scanned.analyte)
             val unit = unitFrom(scanned.unit)
-            // As a report prints it: 16.89, 206, or 1,98 with a decimal comma.
-            val printed = value?.let { BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() }
-                ?.let { listOf(it, it.replace('.', ',')) }
-                .orEmpty()
             val reason = when {
-                analyte == null -> ScanSkipReason.NOT_ON_REPORT
+                analyte == null -> ScanSkipReason.INVALID_RESULT
                 value == null -> ScanSkipReason.OUT_OF_RANGE
-                value <= 0 || printed.none { it in page } -> ScanSkipReason.NOT_ON_REPORT
+                !value.isFinite() || value <= 0 -> ScanSkipReason.INVALID_RESULT
                 unit == null || unit !in BloodTestCatalog.definitionFor(analyte).allowedUnits ->
                     ScanSkipReason.UNIT_NOT_ACCEPTED
                 results.any { it.analyteKey == analyte } -> ScanSkipReason.LISTED_TWICE

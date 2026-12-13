@@ -122,13 +122,13 @@ class MlKitBloodReportScanner @Inject constructor(
                     line.boundingBox?.let { OcrLine(line.text, it.left, it.top, it.bottom) }
                 },
             )
-            if (ocrText.isBlank()) return@withClients ScannedReport(ocrText, null, emptyList())
+            if (ocrText.isBlank()) return@withClients ScannedReport(null, emptyList())
             onStage(BloodReportScanStage.EXTRACTING)
             val extracted = extract(model, ocrText)
             // Debug builds only: which analytes the model found, to see why one was missed. Never
             // the report's text or values: a diagnostics export carries the log.
             if (BuildConfig.DEBUG) Log.d(TAG, "Model found: ${extracted.results.map { it.analyte }}")
-            extracted.toScannedReport(ocrText)
+            extracted.toScannedReport()
         }
 
     // The camera, or an image chosen in it. The base mode crops and rotates; the filters and the
@@ -197,8 +197,7 @@ class MlKitBloodReportScanner @Inject constructor(
         ) { "The model returned no report" }
     }
 
-    private fun ExtractedReport.toScannedReport(ocrText: String) = ScannedReport(
-        ocrText = ocrText,
+    private fun ExtractedReport.toScannedReport() = ScannedReport(
         collectedAt = collectedAt?.let { at ->
             try {
                 LocalDateTime.of(at.year, at.month, at.day, at.hour, at.minute)

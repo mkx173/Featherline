@@ -9,29 +9,19 @@ import org.junit.Test
 import java.time.LocalDateTime
 
 class BloodReportScanTest {
-    // As OCR reads a report once rows are rebuilt: it splits decimals ("16. 89").
-    private val page = """
-        采样日期:2026-08-18 07:23:19
-        1 | PRL | 垂体泌乳素 | 16. 89 | ↑ ng/mL | 2.64-13. 13
-        3 | LH | 促黄休生咸素 | <0.2 | ↓mIU/mL | 1. 24-8. 62
-        4 | E2 | 雌二醇 | 206 | pmol/L | ND-143
-        5 | PROG | 孕酮 | 1,98 | nmol/L
-    """.trimIndent()
-
     private fun report(vararg results: ScannedResult, collectedAt: LocalDateTime? = LocalDateTime.of(2026, 8, 18, 7, 23)) =
-        ScannedReport(page, collectedAt, results.toList())
+        ScannedReport(collectedAt, results.toList())
 
     @Test
-    fun keeps_only_exact_results_printed_on_the_report() {
+    fun keeps_one_usable_result_per_analyte_for_review() {
         val outcome = BloodReportScan.read(
             report(
                 ScannedResult("prl", 16.89, "ng/mL"),
                 ScannedResult("lh", null, "mIU/mL"), // printed as <0.2
-                ScannedResult("t", 1.37, "nmol/L"), // filled in by the model, not printed
                 ScannedResult("e2", 206.0, "pmol/L"),
                 ScannedResult("e2", 206.0, "pmol/L"),
                 ScannedResult("prl", 16.89, "IU/L"),
-                ScannedResult("prog", 1.98, "nmol/L"), // printed with a decimal comma
+                ScannedResult("prog", 1.98, "nmol/L"),
             ),
         )
 
@@ -42,7 +32,6 @@ class BloodReportScanTest {
         assertEquals(
             listOf(
                 ScanSkipReason.OUT_OF_RANGE,
-                ScanSkipReason.NOT_ON_REPORT,
                 ScanSkipReason.LISTED_TWICE,
                 ScanSkipReason.UNIT_NOT_ACCEPTED,
             ),
@@ -53,17 +42,31 @@ class BloodReportScanTest {
     }
 
     @Test
-    fun refuses_what_the_model_invents() {
+    fun keeps_the_models_decimal_value_for_review() {
+        val outcome = BloodReportScan.read(report(ScannedResult("e2", 0.65, "pmol/L")))
+
+        assertEquals(0.65, outcome.results.single().value, 0.0)
+        assertEquals(emptyList<ScanSkipReason>(), outcome.skipped)
+    }
+
+    @Test
+    fun skips_unknown_analytes_unsupported_units_and_invalid_numbers() {
         val outcome = BloodReportScan.read(
             report(
                 ScannedResult("tsh", 206.0, "pmol/L"),
                 ScannedResult("e2", 206.0, "furlongs"),
-                ScannedResult("e2", 0.65, "pmol/L"), // not on the page
+                ScannedResult("e2", 0.0, "pmol/L"),
+                ScannedResult("e2", Double.NaN, "pmol/L"),
             ),
         )
         assertEquals(emptyList<Any>(), outcome.results)
         assertEquals(
-            listOf(ScanSkipReason.NOT_ON_REPORT, ScanSkipReason.UNIT_NOT_ACCEPTED, ScanSkipReason.NOT_ON_REPORT),
+            listOf(
+                ScanSkipReason.INVALID_RESULT,
+                ScanSkipReason.UNIT_NOT_ACCEPTED,
+                ScanSkipReason.INVALID_RESULT,
+                ScanSkipReason.INVALID_RESULT,
+            ),
             outcome.skipped,
         )
         assertEquals(setOf(BloodAnalyteKey.E2), outcome.unread)
