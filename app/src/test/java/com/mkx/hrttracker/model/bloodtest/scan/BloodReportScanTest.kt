@@ -5,6 +5,8 @@ import com.mkx.hrttracker.model.bloodtest.BloodTestResultInput
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
 
@@ -39,6 +41,12 @@ class BloodReportScanTest {
         )
         // PRL in IU/L is not one: PRL was read in ng/mL.
         assertEquals(setOf(BloodAnalyteKey.LH), outcome.unread)
+    }
+
+    @Test
+    fun refuses_a_page_past_the_limit_and_never_cuts_one() {
+        assertTrue(BloodReportScan.prompt("x".repeat(3000)).endsWith("x".repeat(3000)))
+        assertThrows(IllegalArgumentException::class.java) { BloodReportScan.prompt("x".repeat(3001)) }
     }
 
     @Test

@@ -32,12 +32,16 @@ data class BloodReportScanOutcome(
 )
 
 object BloodReportScan {
-    fun prompt(ocrText: String): String = """
-        Extract the hormone results from this blood test report. It was read by OCR: each line is
-        one row of the report, with cells separated by " | ".
+    fun prompt(ocrText: String): String {
+        // A page past the limit is refused, not cut: the tests under the cut would go missing unnoticed.
+        require(ocrText.length <= MAX_OCR_CHARS) { "The page is too long to read" }
+        return """
+            Extract the hormone results from this blood test report. It was read by OCR: each line is
+            one row of the report, with cells separated by " | ".
 
-        Report text:
-        """.trimIndent() + "\n" + ocrText.take(MAX_OCR_CHARS)
+            Report text:
+            """.trimIndent() + "\n" + ocrText
+    }
 
     /**
      * OCR returns a table column by column (names, then results, then units), which lets the
@@ -134,6 +138,6 @@ object BloodReportScan {
     private val ONE_DRAW = Duration.ofHours(1)
     private const val SAME_READING = 0.02
 
-    // A crude cut to stay inside Gemini Nano's ~4k-token window; a report runs well under it.
+    // A crude limit to stay inside Gemini Nano's ~4k-token window; a report runs well under it.
     private const val MAX_OCR_CHARS = 3000
 }
