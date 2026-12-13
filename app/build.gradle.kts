@@ -225,7 +225,7 @@ kotlin {
 
 // KSP makes its per-variant configurations after this script runs. Only the play flavor's
 // @Generable classes (the blood test report scan) need the schema compiler.
-configurations.matching { it.name == "kspPlayDebug" || it.name == "kspPlayRelease" }.configureEach {
+configurations.matching { it.name in setOf("kspPlayDebug", "kspPlayRelease", "kspPlayBenchmark") }.configureEach {
     dependencies.add(project.dependencies.create(libs.mlkit.genai.schema.compiler.get()))
 }
 
