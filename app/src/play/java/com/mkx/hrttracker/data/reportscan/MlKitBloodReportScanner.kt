@@ -46,7 +46,9 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 
 /**
  * ML Kit's Chinese text recognition (it reads Latin too), then Gemini Nano with structured
@@ -113,7 +115,9 @@ class MlKitBloodReportScanner @Inject constructor(
     override suspend fun scan(image: Uri, onStage: (BloodReportScanStage) -> Unit): ScannedReport =
         withClients { model, recognizer ->
             onStage(BloodReportScanStage.READING)
-            val text = recognizer.process(InputImage.fromFilePath(context, image)).await()
+            // fromFilePath decodes the photo where it is called.
+            val page = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, image) }
+            val text = recognizer.process(page).await()
             val ocrText = BloodReportScan.joinRows(
                 text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
                     line.boundingBox?.let { OcrLine(line.text, it.left, it.top, it.bottom) }
