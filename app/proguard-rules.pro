@@ -37,3 +37,4 @@
 -keep class * implements com.google.mlkit.genai.schema.guided.GenerableProvider { *; }
 -keep class com.mkx.hrttracker.data.reportscan.ExtractedReport { *; }
 -keep class com.mkx.hrttracker.data.reportscan.ExtractedResult { *; }
+-keep class com.mkx.hrttracker.data.reportscan.ExtractedTime { *; }
