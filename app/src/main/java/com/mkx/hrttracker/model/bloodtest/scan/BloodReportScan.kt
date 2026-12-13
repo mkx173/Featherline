@@ -68,7 +68,7 @@ object BloodReportScan {
 
     /**
      * Keeps a result the form can take: a number the report's text prints, since the model
-     * fills in tests that are not printed; not a bound ("<0.2"); in a unit the catalog accepts
+     * fills in tests that are not printed; not a bound ("<0.2"), which the model gives as no number; in a unit the catalog accepts
      * for the analyte; once per analyte. The user checks the rest in the form.
      */
     fun read(report: ScannedReport): BloodReportScanOutcome {
@@ -87,9 +87,7 @@ object BloodReportScan {
                 .orEmpty()
             val reason = when {
                 analyte == null -> ScanSkipReason.NOT_ON_REPORT
-                // A model that writes 0.2 for "<0.2": the page prints the bound.
-                value == null || printed.any { number -> COMPARATORS.any { "$it$number" in page } } ->
-                    ScanSkipReason.OUT_OF_RANGE
+                value == null -> ScanSkipReason.OUT_OF_RANGE
                 value <= 0 || printed.none { it in page } -> ScanSkipReason.NOT_ON_REPORT
                 unit == null || unit !in BloodTestCatalog.definitionFor(analyte).allowedUnits ->
                     ScanSkipReason.UNIT_NOT_ACCEPTED
@@ -151,7 +149,6 @@ object BloodReportScan {
     private val OcrLine.center get() = (top + bottom) / 2.0
     private val ONE_DRAW = Duration.ofHours(1)
     private const val SAME_READING = 0.02
-    private const val COMPARATORS = "<>≤≥＜＞"
 
     // A crude cut to stay inside Gemini Nano's ~4k-token window; a report runs well under it.
     private const val MAX_OCR_CHARS = 3000

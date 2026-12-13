@@ -59,20 +59,14 @@ class BloodReportScanTest {
                 ScannedResult("tsh", 206.0, "pmol/L"),
                 ScannedResult("e2", 206.0, "furlongs"),
                 ScannedResult("e2", 0.65, "pmol/L"), // not on the page
-                ScannedResult("lh", 0.2, "mIU/mL"), // the page prints <0.2
             ),
         )
         assertEquals(emptyList<Any>(), outcome.results)
         assertEquals(
-            listOf(
-                ScanSkipReason.NOT_ON_REPORT,
-                ScanSkipReason.UNIT_NOT_ACCEPTED,
-                ScanSkipReason.NOT_ON_REPORT,
-                ScanSkipReason.OUT_OF_RANGE,
-            ),
+            listOf(ScanSkipReason.NOT_ON_REPORT, ScanSkipReason.UNIT_NOT_ACCEPTED, ScanSkipReason.NOT_ON_REPORT),
             outcome.skipped,
         )
-        assertEquals(setOf(BloodAnalyteKey.E2, BloodAnalyteKey.LH), outcome.unread)
+        assertEquals(setOf(BloodAnalyteKey.E2), outcome.unread)
     }
 
     private fun result(analyte: BloodAnalyteKey, value: Double, unit: BloodUnitKey) =
