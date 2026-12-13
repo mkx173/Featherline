@@ -61,7 +61,6 @@ import com.mkx.hrttracker.ui.components.SheetLineEnter
 import com.mkx.hrttracker.ui.components.SheetLineExit
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.settings.SettingsLeadingIconSlot
-import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -149,6 +148,7 @@ internal fun ReportScanSheet(
                 pluralStringResource(R.plurals.calibration_scan_unused_check, result.skipped, result.skipped)
             }
             result == CalibrationScanResult.NothingFound -> stringResource(R.string.calibration_scan_nothing_found)
+            result == CalibrationScanResult.DifferentReports -> stringResource(R.string.calibration_scan_different_reports)
             else -> null
         },
         isWaiting = isReading,
@@ -360,28 +360,14 @@ internal class ReportScanLaunchers(val scan: () -> Unit)
 @Composable
 internal fun rememberReportScanLaunchers(
     onImages: (List<Uri>) -> Unit,
-    isScanning: Boolean,
     pageScanIntent: suspend (Activity) -> IntentSender?,
     scannedPages: (Intent?) -> List<Uri>,
 ): ReportScanLaunchers {
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
-    // The scanner's pages, in the app's cache, until a scan of them ends.
-    // ponytail: not kept over a process death; the cache keeps those pages until Android clears it.
-    var pages by remember { mutableStateOf(emptyList<Uri>()) }
+    // The scanner's pages are in the app's cache: the scan deletes them when it ends.
     val scanPages = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        pages = scannedPages(result.data)
-        onImages(pages)
-    }
-    // A report shows a name and a record number: its pages go once a scan of them ends. Not on
-    // a first composition, which can come before the scanner's result after a recreation.
-    var wasScanning by remember { mutableStateOf(false) }
-    LaunchedEffect(isScanning) {
-        if (wasScanning && !isScanning) {
-            pages.forEach { page -> page.path?.takeIf { page.scheme == "file" }?.let { File(it).delete() } }
-            pages = emptyList()
-        }
-        wasScanning = isScanning
+        onImages(scannedPages(result.data))
     }
     return remember(scanPages, activity) {
         ReportScanLaunchers(

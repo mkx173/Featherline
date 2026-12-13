@@ -51,6 +51,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.ScanMark
+import com.mkx.hrttracker.ui.components.ScanMarkIcon
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
@@ -192,6 +194,7 @@ internal fun CalibrationAnalyteCard(
     analyteKey: BloodAnalyteKey,
     valueText: String,
     isError: Boolean = false,
+    scanMark: ScanMark? = null,
     unit: BloodUnitKey,
     defaultUnit: BloodUnitKey,
     originalUnit: BloodUnitKey?,
@@ -302,7 +305,9 @@ internal fun CalibrationAnalyteCard(
                         }
                     )
                     .focusProperties(focusPropertiesScope),
-                isError = isError,
+                // An empty row a scan left reads as an error by its icon alone: no line under it.
+                isError = isError || scanMark == ScanMark.MISSING,
+                trailingIcon = scanMark?.let { mark -> { ScanMarkIcon(mark) } },
                 label = stringResource(R.string.settings_calibration_value_label),
                 supportingText = if (isError) {
                     {

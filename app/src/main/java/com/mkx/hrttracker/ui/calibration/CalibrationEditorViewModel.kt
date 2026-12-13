@@ -10,6 +10,7 @@ import android.os.SystemClock
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mkx.hrttracker.ui.components.ScanMark
 import com.mkx.hrttracker.ui.components.UnsavedChangesState
 import com.mkx.hrttracker.data.reportscan.BloodReportScanStage
 import com.mkx.hrttracker.data.reportscan.BloodReportScanSupport
@@ -44,6 +45,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -58,6 +60,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -240,28 +243,39 @@ class CalibrationEditorViewModel @Inject constructor(
             )
         }
         scanJob = viewModelScope.launch {
-            val result = try {
-                val outcome = BloodReportScan.merge(
-                    images.mapIndexed { index, image ->
-                        // The stage starts over with the image, or the bar would count this image
-                        // as half read for the moment the last one's stage lingers.
-                        updateScanSheet { sheet -> sheet.copy(image = index + 1, stage = BloodReportScanStage.READING) }
-                        BloodReportScan.read(scanner.scan(image) { stage -> updateScanSheet { sheet -> sheet.copy(stage = stage) } })
-                    },
-                )
-                if (outcome.results.isEmpty()) {
-                    CalibrationScanResult.NothingFound
-                } else {
-                    _uiState.update { state -> state.withScannedResults(outcome, latestSettingsState) }
-                    outcome.collectedAt?.let { refreshTimeSinceLastEstradiolDose() }
-                    CalibrationScanResult.Filled(filled = outcome.results.size, skipped = outcome.skipped.size)
+            try {
+                val result = try {
+                    val outcome = BloodReportScan.merge(
+                        images.mapIndexed { index, image ->
+                            // The stage starts over with the image, or the bar would count this image
+                            // as half read for the moment the last one's stage lingers.
+                            updateScanSheet { sheet -> sheet.copy(image = index + 1, stage = BloodReportScanStage.READING) }
+                            BloodReportScan.read(scanner.scan(image) { stage -> updateScanSheet { sheet -> sheet.copy(stage = stage) } })
+                        },
+                    )
+                    if (outcome == null) {
+                        CalibrationScanResult.DifferentReports
+                    } else if (outcome.results.isEmpty()) {
+                        CalibrationScanResult.NothingFound
+                    } else {
+                        val typed = uiState.value.drafts.filter { it.valueText.isNotBlank() }.mapNotNull { it.analyteKey }
+                        _uiState.update { state -> state.withScannedResults(outcome, latestSettingsState) }
+                        outcome.collectedAt?.let { refreshTimeSinceLastEstradiolDose() }
+                        // A result for a row the user typed in is not used.
+                        val filled = outcome.results.count { it.analyteKey !in typed }
+                        CalibrationScanResult.Filled(filled = filled, skipped = outcome.skipped.size + outcome.results.size - filled)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    CalibrationScanResult.Failed
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                CalibrationScanResult.Failed
+                updateScanSheet { sheet -> sheet.copy(step = ReportScanStep.DONE, result = result) }
+            } finally {
+                // A report shows a name and a record number: its pages go once read, or once the scan stops.
+                // ponytail: a process death mid-scan leaves its pages until Android clears the cache.
+                withContext(NonCancellable + Dispatchers.IO) { deleteScannedPages(images) }
             }
-            updateScanSheet { sheet -> sheet.copy(step = ReportScanStep.DONE, result = result) }
         }
     }
 
@@ -413,14 +427,14 @@ class CalibrationEditorViewModel @Inject constructor(
 
     fun updateCollectedDate(date: LocalDate) {
         _uiState.update { state ->
-            state.copy(collectedDate = date)
+            state.copy(collectedDate = date, collectedDateMark = null, isCollectedAtPicked = true)
         }
         refreshTimeSinceLastEstradiolDose()
     }
 
     fun updateCollectedTime(time: LocalTime) {
         _uiState.update { state ->
-            state.copy(collectedTime = time.withSecond(0).withNano(0))
+            state.copy(collectedTime = time.withSecond(0).withNano(0), collectedTimeMark = null, isCollectedAtPicked = true)
         }
         refreshTimeSinceLastEstradiolDose()
     }
@@ -452,7 +466,7 @@ class CalibrationEditorViewModel @Inject constructor(
         _uiState.update { state ->
             val updatedDrafts = state.drafts.map { draft ->
                 if (matchesDraft(draft)) {
-                    draft.copy(valueText = value)
+                    draft.copy(valueText = value, scanMark = null)
                 } else {
                     draft
                 }
@@ -473,7 +487,11 @@ class CalibrationEditorViewModel @Inject constructor(
             state.copy(
                 drafts = state.drafts.map { draft ->
                     if (draft.analyteKey == analyteKey) {
-                        draft.copy(unit = unit, isUnitUserSelected = true)
+                        draft.copy(
+                            unit = unit,
+                            isUnitUserSelected = true,
+                            scanMark = draft.scanMark.takeIf { it == ScanMark.MISSING },
+                        )
                     } else {
                         draft
                     }
@@ -897,6 +915,11 @@ data class CalibrationEditorUiState(
     // Which pass of a repeated fall-back hour the date and time mean: the panel's, or the
     // clock's when the form opened. Ignored where the wall time is not ambiguous.
     val collectedOffset: ZoneOffset? = null,
+    /** The date's and time's marks after a scan; [ScanMark.MISSING] shows them empty and keeps Save off. */
+    val collectedDateMark: ScanMark? = null,
+    val collectedTimeMark: ScanMark? = null,
+    /** The user chose the date or time: a scan without one leaves them. */
+    val isCollectedAtPicked: Boolean = false,
     val savedCrossZoneZoneText: String? = null,
     val timeSinceLastEstradiolDoseMillis: Long? = null,
     val notes: String = "",
@@ -934,47 +957,77 @@ enum class ReportScanModel { NEEDED, DOWNLOADING, FAILED, DOWNLOADED }
 sealed interface CalibrationScanResult {
     data class Filled(val filled: Int, val skipped: Int) : CalibrationScanResult
     data object NothingFound : CalibrationScanResult
+    /** The images' collected times lie more than an hour apart: nothing filled. */
+    data object DifferentReports : CalibrationScanResult
     data object Failed : CalibrationScanResult
 }
 
+/** The document scanner's pages, which it writes to the app's cache. */
+private fun deleteScannedPages(pages: List<Uri>) {
+    pages.forEach { page -> page.path?.takeIf { page.scheme == "file" }?.let { File(it).delete() } }
+}
+
 /**
- * The form with a scan's results in it: the collected date and time when the report gives
- * them, and each result's value and unit. A blank row the scan did not fill goes, since an
- * empty row keeps Save off; a value the user typed stays.
+ * The form with a scan's results in it, each marked [ScanMark.READ]: the collected date and time
+ * when the report gives them, and each result's value and unit. A test the report prints whose
+ * value the form cannot take gets an empty row marked [ScanMark.MISSING], and so do the date and
+ * time when the report has none, unless the user or an earlier scan set them. A blank row the scan
+ * did not reach goes, since an empty row keeps Save off; a value the user typed stays, and when the
+ * scan fills no row, so do the date and time.
  */
 internal fun CalibrationEditorUiState.withScannedResults(
     outcome: BloodReportScanOutcome,
     settingsState: SettingsState,
 ): CalibrationEditorUiState {
-    val scanned = outcome.results.associateBy { result -> result.analyteKey }
-    val kept = drafts.filterNot { draft -> draft.valueText.isBlank() && draft.analyteKey !in scanned }
-    val filled = kept.map { draft ->
-        val result = scanned[draft.analyteKey] ?: return@map draft
-        draft.copy(
-            valueText = formatCalibrationNumericValue(result.value),
-            unit = result.unit,
-            isUnitUserSelected = true,
-        )
+    val typed = drafts.filter { draft -> draft.valueText.isNotBlank() }.mapNotNullTo(mutableSetOf()) { it.analyteKey }
+    val scanned = outcome.results.associateBy { result -> result.analyteKey }.filterKeys { key -> key !in typed }
+    val missing = outcome.unread.filterTo(mutableSetOf()) { key -> key in calibrationAnalytes && key !in typed }
+    val kept = drafts.filterNot { draft ->
+        draft.valueText.isBlank() && draft.analyteKey !in scanned && draft.analyteKey !in missing
     }
-    val added = outcome.results
-        .filter { result -> kept.none { draft -> draft.analyteKey == result.analyteKey } }
-        .sortedBy { result -> calibrationAnalytes.indexOf(result.analyteKey) }
-        .map { result ->
-            CalibrationResultDraftUiState(
-                analyteKey = result.analyteKey,
+    val filled = kept.map { draft ->
+        val result = scanned[draft.analyteKey]
+        when {
+            result != null -> draft.copy(
                 valueText = formatCalibrationNumericValue(result.value),
                 unit = result.unit,
-                defaultUnit = defaultCalibrationUnitFor(result.analyteKey, settingsState),
                 isUnitUserSelected = true,
+                scanMark = ScanMark.READ,
+            )
+            draft.analyteKey in missing -> draft.copy(scanMark = ScanMark.MISSING)
+            else -> draft
+        }
+    }
+    val added = (scanned.keys + missing)
+        .filter { key -> kept.none { draft -> draft.analyteKey == key } }
+        .sortedBy(calibrationAnalytes::indexOf)
+        .map { key ->
+            val result = scanned[key]
+            val defaultUnit = defaultCalibrationUnitFor(key, settingsState)
+            CalibrationResultDraftUiState(
+                analyteKey = key,
+                valueText = result?.let { formatCalibrationNumericValue(it.value) }.orEmpty(),
+                unit = result?.unit ?: defaultUnit,
+                defaultUnit = defaultUnit,
+                isUnitUserSelected = result != null,
+                scanMark = if (result != null) ScanMark.READ else ScanMark.MISSING,
             )
         }
+    val collectedAt = outcome.collectedAt?.takeIf { scanned.isNotEmpty() }
+    val collectedAtMark = when {
+        collectedAt != null -> ScanMark.READ
+        scanned.isEmpty() || isCollectedAtPicked || collectedDateMark == ScanMark.READ -> null
+        else -> ScanMark.MISSING
+    }
     val filledKeys = scanned.keys.map(BloodAnalyteKey::storageValue).toSet()
     return copy(
         drafts = filled + added,
         invalidDraftKeys = invalidDraftKeys - filledKeys,
-        collectedDate = outcome.collectedAt?.toLocalDate() ?: collectedDate,
-        collectedTime = outcome.collectedAt?.toLocalTime() ?: collectedTime,
-        collectedOffset = if (outcome.collectedAt != null) null else collectedOffset,
+        collectedDate = collectedAt?.toLocalDate() ?: collectedDate,
+        collectedTime = collectedAt?.toLocalTime() ?: collectedTime,
+        collectedOffset = if (collectedAt != null) null else collectedOffset,
+        collectedDateMark = collectedAtMark ?: collectedDateMark,
+        collectedTimeMark = collectedAtMark ?: collectedTimeMark,
     )
 }
 
@@ -998,6 +1051,8 @@ data class CalibrationResultDraftUiState(
     val defaultUnit: BloodUnitKey? = analyteKey?.let(::defaultCalibrationUnitFor),
     val originalUnit: BloodUnitKey? = null,
     val isUnitUserSelected: Boolean = false,
+    // ponytail: not kept across a process death; the row and its value are, only the mark goes.
+    val scanMark: ScanMark? = null,
 ) {
     val draftKey: String
         get() = analyteKey?.storageValue ?: "custom:${checkNotNull(customAnalyteUuid)}"
@@ -1018,6 +1073,7 @@ internal fun defaultCalibrationDrafts(
 
 internal fun canSaveCalibrationEditorState(state: CalibrationEditorUiState): Boolean {
     if (state.drafts.isEmpty()) return false
+    if (state.collectedDateMark == ScanMark.MISSING || state.collectedTimeMark == ScanMark.MISSING) return false
     return state.drafts.all { draft ->
         draft.valueText.trim().isNotEmpty()
     }
@@ -1113,6 +1169,8 @@ internal data class CalibrationEditorDraftSnapshot(
     val notes: String,
     val drafts: List<CalibrationResultDraftSnapshot>,
     val collectedOffsetSeconds: Int? = null,
+    val collectedDateMissing: Boolean = false,
+    val collectedTimeMissing: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1135,6 +1193,8 @@ internal fun CalibrationEditorUiState.toDraftSnapshot(): CalibrationEditorDraftS
         collectedTimeSecondOfDay = collectedTime.toSecondOfDay(),
         collectedZoneId = collectedZoneId.id,
         collectedOffsetSeconds = collectedOffset?.totalSeconds,
+        collectedDateMissing = collectedDateMark == ScanMark.MISSING,
+        collectedTimeMissing = collectedTimeMark == ScanMark.MISSING,
         notes = notes,
         drafts = drafts.map { draft ->
             CalibrationResultDraftSnapshot(
@@ -1187,6 +1247,8 @@ internal fun CalibrationEditorDraftSnapshot.applyTo(
         collectedOffset = collectedOffsetSeconds
             ?.let { seconds -> runCatching { ZoneOffset.ofTotalSeconds(seconds) }.getOrNull() }
             ?: base.collectedOffset,
+        collectedDateMark = ScanMark.MISSING.takeIf { collectedDateMissing },
+        collectedTimeMark = ScanMark.MISSING.takeIf { collectedTimeMissing },
         notes = notes,
         drafts = drafts.map { draft -> draft.toDraftUiState(settingsState) },
     )

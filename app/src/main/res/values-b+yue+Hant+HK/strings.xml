@@ -1430,6 +1430,9 @@
     <string name="calibration_scan_close">關閉</string>
     <string name="calibration_scan_failed">未能讀取報告</string>
     <string name="calibration_scan_nothing_found">搵唔到結果</string>
+    <string name="calibration_scan_different_reports">呢幾頁唔係同一份報告</string>
+    <string name="scan_mark_read">由報告讀取</string>
+    <string name="scan_mark_missing">報告上冇</string>
     <plurals name="calibration_scan_filled_count">
         <item quantity="other">填咗 %1$d 項結果</item>
     </plurals>

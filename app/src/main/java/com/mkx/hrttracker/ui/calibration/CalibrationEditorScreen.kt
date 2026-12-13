@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.calibration
 
+import com.mkx.hrttracker.ui.components.ScanMark
 import com.mkx.hrttracker.ui.components.ownImePadding
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -200,7 +201,6 @@ fun CalibrationEditorScreen(
 
     val scanLaunchers = rememberReportScanLaunchers(
         onImages = viewModel::scanReport,
-        isScanning = uiState.scanSheet?.step == ReportScanStep.READING,
         pageScanIntent = viewModel::pageScanIntent,
         scannedPages = viewModel::scannedPages,
     )
@@ -466,9 +466,15 @@ private fun CalibrationEditorScreenContent(
                         timeText = uiState.collectedTime.format(timeFormatter),
                         onDateChange = onDateChange,
                         onTimeChange = onTimeChange,
+                        dateMark = uiState.collectedDateMark,
+                        timeMark = uiState.collectedTimeMark,
                     )
+                    val collectedAtMissing = uiState.collectedDateMark == ScanMark.MISSING ||
+                        uiState.collectedTimeMark == ScanMark.MISSING
                     CalibrationCollectedPills(
-                        timeSinceLastEstradiolDoseMillis = uiState.timeSinceLastEstradiolDoseMillis,
+                        // Counted from a date and time not chosen yet, it would mislead.
+                        timeSinceLastEstradiolDoseMillis = uiState.timeSinceLastEstradiolDoseMillis
+                            .takeUnless { collectedAtMissing },
                         crossZoneLabel = crossZoneLabel,
                     )
 
@@ -494,6 +500,7 @@ private fun CalibrationEditorScreenContent(
                                         analyteKey = analyteKey,
                                         valueText = draft.valueText,
                                         isError = draft.draftKey in uiState.invalidDraftKeys,
+                                        scanMark = draft.scanMark,
                                         unit = checkNotNull(draft.unit),
                                         defaultUnit = checkNotNull(draft.defaultUnit),
                                         originalUnit = draft.originalUnit,

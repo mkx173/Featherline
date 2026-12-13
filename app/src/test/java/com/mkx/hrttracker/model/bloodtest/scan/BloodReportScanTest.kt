@@ -15,6 +15,7 @@ class BloodReportScanTest {
         1 | PRL | 垂体泌乳素 | 16. 89 | ↑ ng/mL | 2.64-13. 13
         3 | LH | 促黄休生咸素 | <0.2 | ↓mIU/mL | 1. 24-8. 62
         4 | E2 | 雌二醇 | 206 | pmol/L | ND-143
+        5 | PROG | 孕酮 | 1,98 | nmol/L
     """.trimIndent()
 
     private fun report(vararg results: ScannedResult, collectedAt: String = "2026-08-18 07:23:19") =
@@ -30,13 +31,14 @@ class BloodReportScanTest {
                 ScannedResult("e2", "206", "pmol/L"),
                 ScannedResult("e2", "206", "pmol/L"),
                 ScannedResult("prl", "16.89", "IU/L"),
+                ScannedResult("prog", "1,98", "nmol/L"), // a decimal comma
             ),
         )
 
         assertEquals(LocalDateTime.of(2026, 8, 18, 7, 23), outcome.collectedAt)
-        assertEquals(listOf(BloodAnalyteKey.PRL, BloodAnalyteKey.E2), outcome.results.map { it.analyteKey })
-        assertEquals(listOf(BloodUnitKey.NG_ML, BloodUnitKey.PMOL_L), outcome.results.map { it.unit })
-        assertEquals(listOf(16.89, 206.0), outcome.results.map { it.value })
+        assertEquals(listOf(BloodAnalyteKey.PRL, BloodAnalyteKey.E2, BloodAnalyteKey.PROG), outcome.results.map { it.analyteKey })
+        assertEquals(listOf(BloodUnitKey.NG_ML, BloodUnitKey.PMOL_L, BloodUnitKey.NMOL_L), outcome.results.map { it.unit })
+        assertEquals(listOf(16.89, 206.0, 1.98), outcome.results.map { it.value })
         assertEquals(
             listOf(
                 ScanSkipReason.OUT_OF_RANGE,
@@ -46,6 +48,8 @@ class BloodReportScanTest {
             ),
             outcome.skipped,
         )
+        // PRL in IU/L is not one: PRL was read in ng/mL.
+        assertEquals(setOf(BloodAnalyteKey.LH), outcome.unread)
     }
 
     @Test
@@ -62,10 +66,11 @@ class BloodReportScanTest {
             listOf(ScanSkipReason.NOT_ON_REPORT, ScanSkipReason.UNIT_NOT_ACCEPTED, ScanSkipReason.NOT_ON_REPORT),
             outcome.skipped,
         )
+        assertEquals(setOf(BloodAnalyteKey.E2), outcome.unread)
     }
 
     @Test
-    fun reads_the_date_as_printed_and_never_a_date_alone() {
+    fun reads_the_models_date_and_never_a_date_alone() {
         val at = LocalDateTime.of(2026, 8, 18, 7, 23)
         listOf("2026-08-18 07:23:19", "2026/8/18 07:23", "2026-08-18T07:23").forEach { printed ->
             assertEquals(printed, at, BloodReportScan.read(report(collectedAt = printed)).collectedAt)
@@ -75,27 +80,62 @@ class BloodReportScanTest {
         assertNull(BloodReportScan.read(report(collectedAt = "2026-13-40 07:23")).collectedAt)
     }
 
+    private fun result(analyte: BloodAnalyteKey, value: Double, unit: BloodUnitKey) =
+        BloodTestResultInput.Builtin(analyteKey = analyte, unit = unit, value = value)
+
     @Test
     fun merges_images_of_one_report() {
         val first = BloodReportScanOutcome(
             collectedAt = null,
-            results = listOf(BloodTestResultInput.Builtin(analyteKey = BloodAnalyteKey.E2, unit = BloodUnitKey.PMOL_L, value = 206.0)),
+            results = listOf(result(BloodAnalyteKey.E2, 206.0, BloodUnitKey.PMOL_L)),
             skipped = listOf(ScanSkipReason.OUT_OF_RANGE),
         )
         val second = BloodReportScanOutcome(
             collectedAt = LocalDateTime.of(2026, 8, 18, 7, 23),
             results = listOf(
-                BloodTestResultInput.Builtin(analyteKey = BloodAnalyteKey.E2, unit = BloodUnitKey.PG_ML, value = 56.0),
-                BloodTestResultInput.Builtin(analyteKey = BloodAnalyteKey.PROG, unit = BloodUnitKey.NMOL_L, value = 1.98),
+                result(BloodAnalyteKey.E2, 56.0, BloodUnitKey.PG_ML), // 206 pmol/L, to rounding
+                result(BloodAnalyteKey.PROG, 1.98, BloodUnitKey.NMOL_L),
             ),
             skipped = emptyList(),
         )
 
-        val merged = BloodReportScan.merge(listOf(first, second))
+        val merged = BloodReportScan.merge(listOf(first, second))!!
 
         assertEquals(LocalDateTime.of(2026, 8, 18, 7, 23), merged.collectedAt)
         assertEquals(listOf(206.0, 1.98), merged.results.map { it.value })
         assertEquals(listOf(ScanSkipReason.OUT_OF_RANGE, ScanSkipReason.LISTED_TWICE), merged.skipped)
+    }
+
+    @Test
+    fun drops_an_analyte_the_images_read_differently() {
+        val first = BloodReportScanOutcome(
+            null,
+            listOf(result(BloodAnalyteKey.E2, 206.0, BloodUnitKey.PMOL_L), result(BloodAnalyteKey.T, 0.5, BloodUnitKey.NMOL_L)),
+            emptyList(),
+        )
+        val second = BloodReportScanOutcome(null, listOf(result(BloodAnalyteKey.E2, 150.0, BloodUnitKey.PMOL_L)), emptyList())
+
+        val merged = BloodReportScan.merge(listOf(first, second))!!
+
+        assertEquals(listOf(BloodAnalyteKey.T), merged.results.map { it.analyteKey })
+        assertEquals(List(2) { ScanSkipReason.DIFFERS_BETWEEN_PAGES }, merged.skipped)
+        assertEquals(setOf(BloodAnalyteKey.E2), merged.unread)
+    }
+
+    @Test
+    fun takes_the_earliest_time_of_one_draw_and_refuses_two() {
+        fun at(hour: Int, minute: Int) = BloodReportScanOutcome(
+            LocalDateTime.of(2026, 8, 18, hour, minute),
+            listOf(result(BloodAnalyteKey.E2, 206.0, BloodUnitKey.PMOL_L)),
+            emptyList(),
+        )
+        val none = BloodReportScanOutcome(null, emptyList(), emptyList())
+
+        // Collected at 07:23, received by the lab at 08:10: one draw.
+        assertEquals(LocalDateTime.of(2026, 8, 18, 7, 23), BloodReportScan.merge(listOf(at(8, 10), none, at(7, 23)))?.collectedAt)
+        assertEquals(LocalDateTime.of(2026, 8, 18, 7, 23), BloodReportScan.merge(listOf(at(7, 23), at(8, 23)))?.collectedAt)
+        assertNull(BloodReportScan.merge(listOf(at(7, 23), at(8, 24))))
+        assertNull(BloodReportScan.merge(listOf(none, none))?.collectedAt)
     }
 
     @Test

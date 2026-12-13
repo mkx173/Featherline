@@ -1528,6 +1528,9 @@
     <string name="calibration_scan_close">Close</string>
     <string name="calibration_scan_failed">Unable to read the report</string>
     <string name="calibration_scan_nothing_found">No results found</string>
+    <string name="calibration_scan_different_reports">These pages are from different reports</string>
+    <string name="scan_mark_read">Read from the report</string>
+    <string name="scan_mark_missing">Not on the report</string>
     <plurals name="calibration_scan_filled_count">
         <item quantity="one">Filled in 1 result</item>
         <item quantity="other">Filled in %1$d results</item>

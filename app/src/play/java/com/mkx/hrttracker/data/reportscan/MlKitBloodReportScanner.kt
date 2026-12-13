@@ -123,8 +123,9 @@ class MlKitBloodReportScanner @Inject constructor(
             if (ocrText.isBlank()) return@withClients ScannedReport(ocrText, "", emptyList())
             onStage(BloodReportScanStage.EXTRACTING)
             val extracted = extract(model, ocrText)
-            // Debug builds only: the report's text and the model's answer, to see why a result was missed.
-            if (BuildConfig.DEBUG) Log.d(TAG, "OCR:\n$ocrText\nModel: $extracted")
+            // Debug builds only: which analytes the model found, to see why one was missed. Never
+            // the report's text or values: a diagnostics export carries the log.
+            if (BuildConfig.DEBUG) Log.d(TAG, "Model found: ${extracted.results.map { it.analyte }}")
             extracted.toScannedReport(ocrText)
         }
 
@@ -206,7 +207,10 @@ class MlKitBloodReportScanner @Inject constructor(
 
 @Generable("Hormone results from one blood test report")
 data class ExtractedReport(
-    @Guide(description = "When the blood sample was taken (采样), as printed, with date and time. Empty if not printed.")
+    @Guide(
+        description = "When the blood sample was taken (采样), as yyyy-MM-dd HH:mm in 24-hour time, " +
+            "whatever order and clock the report prints it in. Empty if the date and time are not printed.",
+    )
     val collectedAt: String,
     @Guide(description = "Only the tests printed on the report; leave out every other hormone", maxItems = 6)
     val results: List<ExtractedResult>,
