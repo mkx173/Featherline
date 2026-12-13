@@ -18,20 +18,20 @@ class BloodReportScanTest {
         5 | PROG | 孕酮 | 1,98 | nmol/L
     """.trimIndent()
 
-    private fun report(vararg results: ScannedResult, collectedAt: String = "2026-08-18 07:23:19") =
+    private fun report(vararg results: ScannedResult, collectedAt: LocalDateTime? = LocalDateTime.of(2026, 8, 18, 7, 23)) =
         ScannedReport(page, collectedAt, results.toList())
 
     @Test
     fun keeps_only_exact_results_printed_on_the_report() {
         val outcome = BloodReportScan.read(
             report(
-                ScannedResult("prl", "16.89", "ng/mL"),
-                ScannedResult("lh", "<0.2", "mIU/mL"),
-                ScannedResult("t", "1.37", "nmol/L"), // filled in by the model, not printed
-                ScannedResult("e2", "206", "pmol/L"),
-                ScannedResult("e2", "206", "pmol/L"),
-                ScannedResult("prl", "16.89", "IU/L"),
-                ScannedResult("prog", "1,98", "nmol/L"), // a decimal comma
+                ScannedResult("prl", 16.89, "ng/mL"),
+                ScannedResult("lh", null, "mIU/mL"), // printed as <0.2
+                ScannedResult("t", 1.37, "nmol/L"), // filled in by the model, not printed
+                ScannedResult("e2", 206.0, "pmol/L"),
+                ScannedResult("e2", 206.0, "pmol/L"),
+                ScannedResult("prl", 16.89, "IU/L"),
+                ScannedResult("prog", 1.98, "nmol/L"), // printed with a decimal comma
             ),
         )
 
@@ -56,28 +56,23 @@ class BloodReportScanTest {
     fun refuses_what_the_model_invents() {
         val outcome = BloodReportScan.read(
             report(
-                ScannedResult("tsh", "206", "pmol/L"),
-                ScannedResult("e2", "206", "furlongs"),
-                ScannedResult("e2", "none", "pmol/L"),
+                ScannedResult("tsh", 206.0, "pmol/L"),
+                ScannedResult("e2", 206.0, "furlongs"),
+                ScannedResult("e2", 0.65, "pmol/L"), // not on the page
+                ScannedResult("lh", 0.2, "mIU/mL"), // the page prints <0.2
             ),
         )
         assertEquals(emptyList<Any>(), outcome.results)
         assertEquals(
-            listOf(ScanSkipReason.NOT_ON_REPORT, ScanSkipReason.UNIT_NOT_ACCEPTED, ScanSkipReason.NOT_ON_REPORT),
+            listOf(
+                ScanSkipReason.NOT_ON_REPORT,
+                ScanSkipReason.UNIT_NOT_ACCEPTED,
+                ScanSkipReason.NOT_ON_REPORT,
+                ScanSkipReason.OUT_OF_RANGE,
+            ),
             outcome.skipped,
         )
-        assertEquals(setOf(BloodAnalyteKey.E2), outcome.unread)
-    }
-
-    @Test
-    fun reads_the_models_date_and_never_a_date_alone() {
-        val at = LocalDateTime.of(2026, 8, 18, 7, 23)
-        listOf("2026-08-18 07:23:19", "2026/8/18 07:23", "2026-08-18T07:23").forEach { printed ->
-            assertEquals(printed, at, BloodReportScan.read(report(collectedAt = printed)).collectedAt)
-        }
-        assertNull(BloodReportScan.read(report(collectedAt = "2026-08-18")).collectedAt)
-        assertNull(BloodReportScan.read(report(collectedAt = "")).collectedAt)
-        assertNull(BloodReportScan.read(report(collectedAt = "2026-13-40 07:23")).collectedAt)
+        assertEquals(setOf(BloodAnalyteKey.E2, BloodAnalyteKey.LH), outcome.unread)
     }
 
     private fun result(analyte: BloodAnalyteKey, value: Double, unit: BloodUnitKey) =

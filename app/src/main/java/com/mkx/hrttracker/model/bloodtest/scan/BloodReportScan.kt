@@ -4,6 +4,7 @@ import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodTestResultInput
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import java.math.BigDecimal
 import java.time.Duration
 import java.time.LocalDateTime
 import kotlin.math.abs
@@ -16,15 +17,15 @@ import kotlin.math.max
 /** One OCR line and its box, in image pixels. */
 data class OcrLine(val text: String, val left: Int, val top: Int, val bottom: Int)
 
-/** What the model read: [collectedAt] as yyyy-MM-dd HH:mm and each result as printed, with the report's text. */
+/** What the model read, with the report's text: when the sample was taken, and each result. */
 data class ScannedReport(
     val ocrText: String,
-    val collectedAt: String,
+    val collectedAt: LocalDateTime?,
     val results: List<ScannedResult>,
 )
 
-/** [analyte] is a [BloodAnalyteKey.storageValue]; [printedResult] is the result cell as printed. */
-data class ScannedResult(val analyte: String, val printedResult: String, val unit: String)
+/** [analyte] is a [BloodAnalyteKey.storageValue]; [value] is null when the report prints a bound (<0.2) or no number. */
+data class ScannedResult(val analyte: String, val value: Double?, val unit: String)
 
 enum class ScanSkipReason { OUT_OF_RANGE, NOT_ON_REPORT, UNIT_NOT_ACCEPTED, LISTED_TWICE, DIFFERS_BETWEEN_PAGES }
 
@@ -77,14 +78,19 @@ object BloodReportScan {
         val skipped = mutableListOf<ScanSkipReason>()
         val unread = mutableSetOf<BloodAnalyteKey>()
         for (scanned in report.results) {
-            val printed = scanned.printedResult.filterNot(Char::isWhitespace)
-            val number = NUMBER.find(printed)?.value
-            val value = number?.replace(',', '.')?.toDoubleOrNull()
+            val value = scanned.value
             val analyte = BloodAnalyteKey.fromStorageValue(scanned.analyte)
             val unit = unitFrom(scanned.unit)
+            // As a report prints it: 16.89, 206, or 1,98 with a decimal comma.
+            val printed = value?.let { BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() }
+                ?.let { listOf(it, it.replace('.', ',')) }
+                .orEmpty()
             val reason = when {
-                printed.any { it in COMPARATORS } -> ScanSkipReason.OUT_OF_RANGE
-                value == null || value <= 0 || number !in page || analyte == null -> ScanSkipReason.NOT_ON_REPORT
+                analyte == null -> ScanSkipReason.NOT_ON_REPORT
+                // A model that writes 0.2 for "<0.2": the page prints the bound.
+                value == null || printed.any { number -> COMPARATORS.any { "$it$number" in page } } ->
+                    ScanSkipReason.OUT_OF_RANGE
+                value <= 0 || printed.none { it in page } -> ScanSkipReason.NOT_ON_REPORT
                 unit == null || unit !in BloodTestCatalog.definitionFor(analyte).allowedUnits ->
                     ScanSkipReason.UNIT_NOT_ACCEPTED
                 results.any { it.analyteKey == analyte } -> ScanSkipReason.LISTED_TWICE
@@ -100,7 +106,7 @@ object BloodReportScan {
             }
         }
         return BloodReportScanOutcome(
-            dateTimeFrom(report.collectedAt), results, skipped, unread - results.map { it.analyteKey }.toSet(),
+            report.collectedAt, results, skipped, unread - results.map { it.analyteKey }.toSet(),
         )
     }
 
@@ -142,18 +148,10 @@ object BloodReportScan {
         return BloodUnitKey.entries.firstOrNull { it.storageValue.filter(Char::isLetter) == key }
     }
 
-    /** The model's "yyyy-MM-dd HH:mm"; a date alone has no time to give. */
-    private fun dateTimeFrom(text: String): LocalDateTime? {
-        val (y, mo, d, h, mi) = DATE_TIME.find(text)?.destructured ?: return null
-        return runCatching { LocalDateTime.of(y.toInt(), mo.toInt(), d.toInt(), h.toInt(), mi.toInt()) }.getOrNull()
-    }
-
     private val OcrLine.center get() = (top + bottom) / 2.0
     private val ONE_DRAW = Duration.ofHours(1)
     private const val SAME_READING = 0.02
     private const val COMPARATORS = "<>≤≥＜＞"
-    private val NUMBER = Regex("""\d+(?:[.,]\d+)?""")
-    private val DATE_TIME = Regex("""(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})[T ]+(\d{1,2}):(\d{2})""")
 
     // A crude cut to stay inside Gemini Nano's ~4k-token window; a report runs well under it.
     private const val MAX_OCR_CHARS = 3000

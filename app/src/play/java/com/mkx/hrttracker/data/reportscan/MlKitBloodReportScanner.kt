@@ -39,6 +39,8 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.time.DateTimeException
+import java.time.LocalDateTime
 import javax.inject.Inject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -120,7 +122,7 @@ class MlKitBloodReportScanner @Inject constructor(
                     line.boundingBox?.let { OcrLine(line.text, it.left, it.top, it.bottom) }
                 },
             )
-            if (ocrText.isBlank()) return@withClients ScannedReport(ocrText, "", emptyList())
+            if (ocrText.isBlank()) return@withClients ScannedReport(ocrText, null, emptyList())
             onStage(BloodReportScanStage.EXTRACTING)
             val extracted = extract(model, ocrText)
             // Debug builds only: which analytes the model found, to see why one was missed. Never
@@ -197,8 +199,14 @@ class MlKitBloodReportScanner @Inject constructor(
 
     private fun ExtractedReport.toScannedReport(ocrText: String) = ScannedReport(
         ocrText = ocrText,
-        collectedAt = collectedAt,
-        results = results.map { ScannedResult(it.analyte, it.printedResult, it.unit) },
+        collectedAt = collectedAt?.let { at ->
+            try {
+                LocalDateTime.of(at.year, at.month, at.day, at.hour, at.minute)
+            } catch (e: DateTimeException) {
+                null // a day the month does not have
+            }
+        },
+        results = results.map { ScannedResult(it.analyte, it.value, it.unit) },
     )
 }
 
@@ -207,13 +215,24 @@ class MlKitBloodReportScanner @Inject constructor(
 
 @Generable("Hormone results from one blood test report")
 data class ExtractedReport(
-    @Guide(
-        description = "When the blood sample was taken (采样), as yyyy-MM-dd HH:mm in 24-hour time, " +
-            "whatever order and clock the report prints it in. Empty if the date and time are not printed.",
-    )
-    val collectedAt: String,
+    @Guide(description = "When the blood sample was taken (采样). Null if the report does not print both its date and time.")
+    val collectedAt: ExtractedTime?,
     @Guide(description = "Only the tests printed on the report; leave out every other hormone", maxItems = 6)
     val results: List<ExtractedResult>,
+)
+
+@Generable("A date and a time of day, in 24-hour time")
+data class ExtractedTime(
+    @Guide(description = "The year", minimum = 2000.0, maximum = 2100.0)
+    val year: Int,
+    @Guide(description = "The month, 1 to 12", minimum = 1.0, maximum = 12.0)
+    val month: Int,
+    @Guide(description = "The day of the month", minimum = 1.0, maximum = 31.0)
+    val day: Int,
+    @Guide(description = "The hour, 0 to 23: 2 PM or 下午 2 is 14", minimum = 0.0, maximum = 23.0)
+    val hour: Int,
+    @Guide(description = "The minute", minimum = 0.0, maximum = 59.0)
+    val minute: Int,
 )
 
 @Generable("One hormone test result printed on the report")
@@ -227,8 +246,12 @@ data class ExtractedResult(
         enumValues = ["e2", "t", "prog", "prl", "fsh", "lh"],
     )
     val analyte: String,
-    @Guide(description = "The result cell copied exactly as printed, such as 16.89 or <0.2. Never the reference range.")
-    val printedResult: String,
+    @Guide(
+        description = "The result as a number, such as 16.89. Null if the report prints a bound such as <0.2 " +
+            "or >100, or no number. Never the reference range.",
+        minimum = 0.0,
+    )
+    val value: Double?,
     @Guide(
         description = "The unit as printed",
         enumValues = ["pg/mL", "ng/mL", "ng/dL", "pmol/L", "nmol/L", "mIU/L", "mIU/mL", "IU/L"],
