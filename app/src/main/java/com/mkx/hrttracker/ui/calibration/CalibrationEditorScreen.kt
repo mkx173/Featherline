@@ -211,6 +211,7 @@ fun CalibrationEditorScreen(
             onStopDownload = viewModel::stopScanModelDownload,
             onScan = scanLaunchers.scan,
             onRetry = viewModel::retryScan,
+            onCancel = viewModel::cancelScan,
             onClose = viewModel::closeScanSheet,
         )
     }

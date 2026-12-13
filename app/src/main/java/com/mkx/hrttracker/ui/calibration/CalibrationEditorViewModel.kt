@@ -300,6 +300,11 @@ class CalibrationEditorViewModel @Inject constructor(
         updateScanSheet { sheet -> sheet.copy(step = ReportScanStep.SOURCE, result = null) }
     }
 
+    /** Gives the scan up at the Cancel tap: one that ends while the sheet slides away must not fill the form. */
+    fun cancelScan() {
+        scanJob?.cancel()
+    }
+
     /** Closes the scan sheet, stopping a scan or a download it runs; the form keeps what it was given. */
     fun closeScanSheet() {
         scanJob?.cancel()

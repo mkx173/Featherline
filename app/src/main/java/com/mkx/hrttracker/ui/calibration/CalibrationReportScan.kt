@@ -89,6 +89,7 @@ internal fun ReportScanSheet(
     onStopDownload: () -> Unit,
     onScan: () -> Unit,
     onRetry: () -> Unit,
+    onCancel: () -> Unit,
     onClose: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -165,7 +166,9 @@ internal fun ReportScanSheet(
                 }
                 isReading -> button { modifier ->
                     HrtActionButton(
-                        text = stringResource(R.string.cancel), onClick = hide, tonal = true,
+                        // Given up at the tap, as in BackupSlowIoSheet: a scan that ends during the
+                        // slide must not fill the form.
+                        text = stringResource(R.string.cancel), onClick = { onCancel(); hide() }, tonal = true,
                         // The bar filling after the last image: the form is filled already.
                         blocked = sheet.step == ReportScanStep.DONE,
                         modifier = modifier,
