@@ -194,7 +194,7 @@ class CalibrationEditorViewModel @Inject constructor(
 
     /** Opens the scan sheet: its model row shows while the models are not on the phone. */
     fun openScanSheet() {
-        if (reportScanSupport.scanner == null || isCalibrationEditorBusy(uiState.value)) return
+        if (reportScanSupport.scanner == null || isCalibrationEditorBusy(uiState.value) || uiState.value.isScanned) return
         val model = if (reportScanSupport.isModelReady.value) null else ReportScanModel.NEEDED
         _uiState.update { state -> state.copy(scanSheet = ReportScanSheetUiState(model = model)) }
     }
@@ -427,14 +427,14 @@ class CalibrationEditorViewModel @Inject constructor(
 
     fun updateCollectedDate(date: LocalDate) {
         _uiState.update { state ->
-            state.copy(collectedDate = date, collectedDateMark = null, isCollectedAtPicked = true)
+            state.copy(collectedDate = date, collectedDateMark = null)
         }
         refreshTimeSinceLastEstradiolDose()
     }
 
     fun updateCollectedTime(time: LocalTime) {
         _uiState.update { state ->
-            state.copy(collectedTime = time.withSecond(0).withNano(0), collectedTimeMark = null, isCollectedAtPicked = true)
+            state.copy(collectedTime = time.withSecond(0).withNano(0), collectedTimeMark = null)
         }
         refreshTimeSinceLastEstradiolDose()
     }
@@ -918,8 +918,6 @@ data class CalibrationEditorUiState(
     /** The date's and time's marks after a scan; [ScanMark.MISSING] shows them empty and keeps Save off. */
     val collectedDateMark: ScanMark? = null,
     val collectedTimeMark: ScanMark? = null,
-    /** The user chose the date or time: a scan without one leaves them. */
-    val isCollectedAtPicked: Boolean = false,
     val savedCrossZoneZoneText: String? = null,
     val timeSinceLastEstradiolDoseMillis: Long? = null,
     val notes: String = "",
@@ -933,6 +931,8 @@ data class CalibrationEditorUiState(
     val pkReviewFailed: Boolean = false,
     /** Whether this phone can scan a report into a new entry. */
     val canScanReport: Boolean = false,
+    /** A scan has filled the form: one per new entry, so two reports never share a date. */
+    val isScanned: Boolean = false,
     /** The scan sheet; null when it is closed. */
     val scanSheet: ReportScanSheetUiState? = null,
 )
@@ -971,9 +971,8 @@ private fun deleteScannedPages(pages: List<Uri>) {
  * The form with a scan's results in it, each marked [ScanMark.READ]: the collected date and time
  * when the report gives them, and each result's value and unit. A test the report prints whose
  * value the form cannot take gets an empty row marked [ScanMark.MISSING], and so do the date and
- * time when the report has none, unless the user or an earlier scan set them. A blank row the scan
- * did not reach goes, since an empty row keeps Save off; a value the user typed stays, and when the
- * scan fills no row, so do the date and time.
+ * time when the report has none. A blank row the scan did not reach goes, since an empty row keeps
+ * Save off; a value the user typed stays, and when the scan fills no row, so do the date and time.
  */
 internal fun CalibrationEditorUiState.withScannedResults(
     outcome: BloodReportScanOutcome,
@@ -1015,8 +1014,8 @@ internal fun CalibrationEditorUiState.withScannedResults(
         }
     val collectedAt = outcome.collectedAt?.takeIf { scanned.isNotEmpty() }
     val collectedAtMark = when {
+        scanned.isEmpty() -> null
         collectedAt != null -> ScanMark.READ
-        scanned.isEmpty() || isCollectedAtPicked || collectedDateMark == ScanMark.READ -> null
         else -> ScanMark.MISSING
     }
     val filledKeys = scanned.keys.map(BloodAnalyteKey::storageValue).toSet()
@@ -1028,6 +1027,7 @@ internal fun CalibrationEditorUiState.withScannedResults(
         collectedOffset = if (collectedAt != null) null else collectedOffset,
         collectedDateMark = collectedAtMark ?: collectedDateMark,
         collectedTimeMark = collectedAtMark ?: collectedTimeMark,
+        isScanned = true,
     )
 }
 
@@ -1171,6 +1171,7 @@ internal data class CalibrationEditorDraftSnapshot(
     val collectedOffsetSeconds: Int? = null,
     val collectedDateMissing: Boolean = false,
     val collectedTimeMissing: Boolean = false,
+    val isScanned: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1195,6 +1196,7 @@ internal fun CalibrationEditorUiState.toDraftSnapshot(): CalibrationEditorDraftS
         collectedOffsetSeconds = collectedOffset?.totalSeconds,
         collectedDateMissing = collectedDateMark == ScanMark.MISSING,
         collectedTimeMissing = collectedTimeMark == ScanMark.MISSING,
+        isScanned = isScanned,
         notes = notes,
         drafts = drafts.map { draft ->
             CalibrationResultDraftSnapshot(
@@ -1249,6 +1251,7 @@ internal fun CalibrationEditorDraftSnapshot.applyTo(
             ?: base.collectedOffset,
         collectedDateMark = ScanMark.MISSING.takeIf { collectedDateMissing },
         collectedTimeMark = ScanMark.MISSING.takeIf { collectedTimeMissing },
+        isScanned = isScanned,
         notes = notes,
         drafts = drafts.map { draft -> draft.toDraftUiState(settingsState) },
     )

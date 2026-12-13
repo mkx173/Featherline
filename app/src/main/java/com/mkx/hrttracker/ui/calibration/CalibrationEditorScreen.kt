@@ -380,7 +380,7 @@ private fun CalibrationEditorScreenContent(
                     }
                 },
                 actions = {
-                    if (uiState.canScanReport) {
+                    if (uiState.canScanReport && !uiState.isScanned) {
                         ReportScanButton(onClick = onScanClick)
                     }
                     HrtButton(

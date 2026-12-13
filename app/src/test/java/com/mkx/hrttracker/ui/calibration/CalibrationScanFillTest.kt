@@ -92,14 +92,10 @@ class CalibrationScanFillTest {
         assertEquals(form.collectedOffset, filled.collectedOffset)
         assertEquals(ScanMark.MISSING to ScanMark.MISSING, filled.collectedDateMark to filled.collectedTimeMark)
         assertFalse(canSaveCalibrationEditorState(filled))
-        // A process death keeps them empty.
+        // One scan per entry, and a process death keeps the date and time empty.
         val restored = filled.toDraftSnapshot().applyTo(CalibrationEditorUiState(), SettingsState())
         assertEquals(ScanMark.MISSING to ScanMark.MISSING, restored.collectedDateMark to restored.collectedTimeMark)
-
-        // A time the user chose stays, unmarked.
-        val picked = blankForm.copy(isCollectedAtPicked = true).withScannedResults(outcome, SettingsState())
-        assertEquals(null to null, picked.collectedDateMark to picked.collectedTimeMark)
-        assertTrue(canSaveCalibrationEditorState(picked))
+        assertTrue(restored.isScanned)
     }
 
     @Test
