@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.dimensionResource
@@ -142,12 +143,12 @@ internal fun HrtStateSheet(
     }
 }
 
-// Touches stop here, before the content, and TalkBack no longer finds it.
+// Touches and keys stop here, before the content, and TalkBack no longer finds it.
 private fun Modifier.takesNoInput() = pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
-}.clearAndSetSemantics {}
+}.onPreviewKeyEvent { true }.clearAndSetSemantics {}
 
 // The circle, the title and the detail, read out as one when they change.
 @Composable
