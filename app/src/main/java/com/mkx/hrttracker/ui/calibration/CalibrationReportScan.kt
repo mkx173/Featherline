@@ -166,6 +166,8 @@ internal fun ReportScanSheet(
                 isReading -> button { modifier ->
                     HrtActionButton(
                         text = stringResource(R.string.cancel), onClick = hide, tonal = true,
+                        // The bar filling after the last image: the form is filled already.
+                        blocked = sheet.step == ReportScanStep.DONE,
                         modifier = modifier,
                     )
                 }
