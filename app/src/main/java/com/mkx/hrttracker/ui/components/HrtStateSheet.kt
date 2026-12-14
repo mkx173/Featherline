@@ -20,6 +20,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -52,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -61,8 +63,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
@@ -167,18 +172,9 @@ private fun HrtStateSheetHead(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val motion = MaterialTheme.motionScheme
         HrtStateIcon(icon, isWaiting = isWaiting)
-        // New text fades in over the old; the sheet's own height animation follows the size.
-        AnimatedContent(
-            targetState = title,
-            transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using null },
-            label = "state-title",
-        ) { shownTitle ->
-            Text(text = shownTitle, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        }
-        // A detail that comes fades in, one that goes fades out and then leaves the column,
-        // and a new one fades in over the old.
+        HrtStateText(text = title, style = MaterialTheme.typography.titleLarge, label = "state-title")
+        // A detail that comes fades in, one that goes fades out and then leaves the column.
         var shownDetail by remember { mutableStateOf(detail) }
         if (detail != null) shownDetail = detail
         AnimatedVisibility(
@@ -186,18 +182,12 @@ private fun HrtStateSheetHead(
             enter = SheetLineEnter,
             exit = SheetLineExit,
         ) {
-            AnimatedContent(
-                targetState = shownDetail.orEmpty(),
-                transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using null },
+            HrtStateText(
+                text = shownDetail.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 label = "state-detail",
-            ) { text ->
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
+            )
         }
         var shownProgress by remember { mutableStateOf(progress) }
         if (progress != null) shownProgress = progress
@@ -209,6 +199,35 @@ private fun HrtStateSheetHead(
             shownProgress?.let {
                 LinearProgressIndicator(progress = it, modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp))
             }
+        }
+    }
+}
+
+/**
+ * A title or detail of the head. A new [text] of another height fades in over the old, and the
+ * head's height animation follows; one of the same height, "Image 1 of 2" turning into
+ * "Image 2 of 2" or "Waiting for your security key…" turning into "Keep holding it…", takes the old one's
+ * place at once: the sheet doesn't move, so nothing needs to fade.
+ */
+@Composable
+private fun HrtStateText(text: String, style: TextStyle, label: String, color: Color = Color.Unspecified) {
+    val motion = MaterialTheme.motionScheme
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints {
+        val width = constraints.maxWidth
+        // AnimatedContent fades only when the key changes: a text of another height bumps it.
+        var shown by remember { mutableStateOf(text to 0) }
+        if (text != shown.first) {
+            fun height(line: String) = measurer.measure(line, style, constraints = Constraints(maxWidth = width)).size.height
+            shown = text to if (height(text) == height(shown.first)) shown.second else shown.second + 1
+        }
+        AnimatedContent(
+            targetState = shown,
+            contentKey = { it.second },
+            transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using null },
+            label = label,
+        ) { (shownText, _) ->
+            Text(text = shownText, style = style, color = color, textAlign = TextAlign.Center)
         }
     }
 }
