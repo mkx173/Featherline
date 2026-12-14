@@ -192,11 +192,17 @@ class CalibrationEditorViewModel @Inject constructor(
     private var scanJob: Job? = null
     private var modelDownloadJob: Job? = null
 
-    /** Opens the scan sheet: its model row shows while the models are not on the phone. */
+    /**
+     * Opens the scan sheet: its model row shows while the models are not on the phone, which is
+     * asked at each opening, so the sheet opens with the row or without it and nothing pops in.
+     */
     fun openScanSheet() {
         if (reportScanSupport.scanner == null || isCalibrationEditorBusy(uiState.value) || uiState.value.isScanned) return
-        val model = if (reportScanSupport.isModelReady.value) null else ReportScanModel.NEEDED
-        _uiState.update { state -> state.copy(scanSheet = ReportScanSheetUiState(model = model)) }
+        viewModelScope.launch {
+            val model = if (reportScanSupport.readModelReady()) null else ReportScanModel.NEEDED
+            // A second tap while the first asks must not start the sheet over.
+            _uiState.update { state -> state.copy(scanSheet = state.scanSheet ?: ReportScanSheetUiState(model = model)) }
+        }
     }
 
     fun downloadScanModel() {

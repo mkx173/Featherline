@@ -8,6 +8,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Whether this phone can scan a report, and whether its models are on it, asked until the
@@ -39,7 +40,28 @@ class BloodReportScanSupport @Inject constructor(scanner: Optional<BloodReportSc
         }
     }
 
+    /**
+     * Whether the models are on the phone now, asked again: Play services can remove one, and the
+     * answer from the start can be wrong either way. What is known stays when it does not answer in time.
+     */
+    suspend fun readModelReady(): Boolean {
+        val scanner = scanner ?: return false
+        try {
+            withTimeoutOrNull(MODEL_READY_TIMEOUT_MILLIS) { scanner.isModelReady() }?.let { _isModelReady.value = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Play services did not answer.
+        }
+        return _isModelReady.value
+    }
+
     fun markModelReady() {
         _isModelReady.value = true
+    }
+
+    private companion object {
+        // The answer takes about 75 ms on a Pixel 11 Pro; past this the sheet opens on what is known.
+        const val MODEL_READY_TIMEOUT_MILLIS = 1_000L
     }
 }

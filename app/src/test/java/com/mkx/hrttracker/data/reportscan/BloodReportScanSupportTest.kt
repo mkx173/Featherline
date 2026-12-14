@@ -41,4 +41,19 @@ class BloodReportScanSupportTest {
         support.check()
         coVerify(exactly = 3) { scanner.isSupported() }
     }
+
+    @Test
+    fun the_models_are_asked_for_again_and_a_failure_keeps_what_is_known() = runTest {
+        val scanner = mockk<BloodReportScanner>()
+        coEvery { scanner.isSupported() } returns true
+        coEvery { scanner.isModelReady() } returnsMany listOf(true, false) andThenThrows IllegalStateException("Play services")
+        val support = BloodReportScanSupport(Optional.of(scanner))
+        support.check()
+        assertTrue(support.isModelReady.value)
+
+        assertFalse(support.readModelReady()) // a model was removed since the start
+        assertFalse(support.readModelReady()) // no answer: still what was known
+        support.markModelReady()
+        assertTrue(support.readModelReady())
+    }
 }
