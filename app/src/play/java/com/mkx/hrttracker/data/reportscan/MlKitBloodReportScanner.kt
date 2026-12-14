@@ -206,12 +206,16 @@ class MlKitBloodReportScanner @Inject constructor(
                 null // a day the month does not have
             }
         },
-        results = results.map { ScannedResult(it.analyte, it.value, it.unit) },
+        // The two parts back into one unit; "none" in either leaves it empty, which the form does not take.
+        results = results.map { ScannedResult(it.analyte, it.value, if ("none" in setOf(it.unitAmount, it.unitVolume)) "" else "${it.unitAmount}/${it.unitVolume}") },
     )
 }
 
-// The schema the model fills in. The enums are BloodAnalyteKey's storage values and the printed
-// BloodUnitKey units; BloodReportScan.read refuses anything else, so a mismatch drops a result.
+// The schema the model fills in. The analyte enum is BloodAnalyteKey's storage values. The unit comes in
+// two parts, each from a short list, so the model can copy whatever the report prints: given only the
+// units the form takes, Gemini Nano names the nearest one for any other (ng/L came back as ng/mL).
+// BloodReportScan.read then refuses a unit the form does not take. mIU stands before µIU: the other way
+// round, OCR's "mlU" was read as µIU.
 
 @Generable("Hormone results from one blood test report")
 data class ExtractedReport(
@@ -247,16 +251,21 @@ data class ExtractedResult(
     )
     val analyte: String,
     @Guide(
-        description = "The result as a number, such as 16.89. Null if the report prints a bound such as <0.2 " +
-            "or >100, or no number. Never the reference range.",
+        description = "The result as a number, such as 16.89. Null if the result cell starts with < or >, such as <0.2 " +
+            "or >100, or has no number. Never the reference range.",
         minimum = 0.0,
     )
     val value: Double?,
     @Guide(
-        description = "The unit as printed",
-        enumValues = ["pg/mL", "ng/mL", "ng/dL", "pmol/L", "nmol/L", "mIU/L", "mIU/mL", "IU/L"],
+        description = "The part of the printed unit before the slash; none if the row prints no unit",
+        enumValues = ["pg", "ng", "pmol", "nmol", "mIU", "IU", "µg", "µIU", "mU", "U", "none"],
     )
-    val unit: String,
+    val unitAmount: String,
+    @Guide(
+        description = "The part of the printed unit after the slash; none if the row prints no unit",
+        enumValues = ["mL", "dL", "L", "none"],
+    )
+    val unitVolume: String,
 )
 
 private const val TAG = "BloodReportScan"
