@@ -251,8 +251,8 @@ data class ExtractedResult(
     )
     val analyte: String,
     @Guide(
-        description = "The result as a number, such as 16.89. Null if the result cell starts with < or >, such as <0.2 " +
-            "or >100, or has no number. Never the reference range.",
+        description = "The result as a number, such as 16.89. A comma can be the decimal mark: 16,89 is 16.89. " +
+            "Null if the result cell starts with < or >, such as <0.2 or >100, or has no number. Never the reference range.",
         minimum = 0.0,
     )
     val value: Double?,
