@@ -50,6 +50,27 @@ class BloodReportScanTest {
     }
 
     @Test
+    fun takes_a_unit_that_names_the_same_amount_and_refuses_one_that_does_not() {
+        val outcome = BloodReportScan.read(
+            report(
+                ScannedResult("e2", 56.1, "ng/L"),
+                ScannedResult("prog", 0.62, "µg/L"),
+                ScannedResult("prl", 358.2, "µIU/mL"),
+                ScannedResult("fsh", 3.21, "U/L"),
+                ScannedResult("lh", 2.45, "mU/L"), // mIU/L: not a unit LH takes
+                ScannedResult("t", 24.5, ""), // the row printed no unit
+            ),
+        )
+
+        assertEquals(
+            listOf(BloodUnitKey.PG_ML, BloodUnitKey.NG_ML, BloodUnitKey.MIU_L, BloodUnitKey.IU_L),
+            outcome.results.map { it.unit },
+        )
+        assertEquals(listOf(56.1, 0.62, 358.2, 3.21), outcome.results.map { it.value })
+        assertEquals(setOf(BloodAnalyteKey.LH, BloodAnalyteKey.T), outcome.unread)
+    }
+
+    @Test
     fun keeps_the_models_decimal_value_for_review() {
         val outcome = BloodReportScan.read(report(ScannedResult("e2", 0.65, "pmol/L")))
 

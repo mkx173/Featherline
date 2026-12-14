@@ -128,11 +128,17 @@ object BloodReportScan {
         return abs(a - b) <= SAME_READING * max(a, b)
     }
 
-    /** "pmol/L" and "PMOL_L" both name PMOL_L: compare letters only. */
+    /** "pmol/L" and "PMOL_L" both name PMOL_L: compare letters only. A unit that is another's amount under a different name counts as that one. */
     private fun unitFrom(text: String): BloodUnitKey? {
         val key = text.lowercase().filter(Char::isLetter)
-        return BloodUnitKey.entries.firstOrNull { it.storageValue.filter(Char::isLetter) == key }
+        return BloodUnitKey.entries.firstOrNull { it.storageValue.filter(Char::isLetter) == key } ?: SAME_AMOUNT[key]
     }
+
+    // ng/L, µg/L, µIU/mL, U/L and mU/L, as letters.
+    private val SAME_AMOUNT = mapOf(
+        "ngl" to BloodUnitKey.PG_ML, "µgl" to BloodUnitKey.NG_ML, "µiuml" to BloodUnitKey.MIU_L,
+        "ul" to BloodUnitKey.IU_L, "mul" to BloodUnitKey.MIU_L,
+    )
 
     private val OcrLine.center get() = (top + bottom) / 2.0
     private val ONE_DRAW = Duration.ofHours(1)
