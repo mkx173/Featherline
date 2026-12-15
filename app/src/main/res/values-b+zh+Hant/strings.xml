@@ -806,7 +806,7 @@
     <string name="settings_backup_key_confirm_title">確認你的復原金鑰</string>
     <string name="settings_backup_key_confirm">確認</string>
     <string name="settings_backup_key_confirm_wrong">復原金鑰錯誤</string>
-    <string name="settings_backup_key_use_saved">使用已儲存的復原金鑰</string>
+    <string name="settings_backup_key_use_saved">使用密碼管理工具</string>
     <string name="settings_backup_key_no_saved">找不到已儲存的復原金鑰</string>
     <string name="settings_backup_key_field_label">復原金鑰</string>
     <string name="settings_backup_key_paste">貼上</string>

@@ -835,7 +835,7 @@
     <string name="settings_backup_key_confirm_title">Confirm your recovery key</string>
     <string name="settings_backup_key_confirm">Confirm</string>
     <string name="settings_backup_key_confirm_wrong">Wrong recovery key</string>
-    <string name="settings_backup_key_use_saved">Use saved recovery key</string>
+    <string name="settings_backup_key_use_saved">Use password manager</string>
     <string name="settings_backup_key_no_saved">No saved recovery key found</string>
     <string name="settings_backup_key_field_label">Recovery key</string>
     <string name="settings_backup_key_paste">Paste</string>

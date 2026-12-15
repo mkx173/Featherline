@@ -1528,7 +1528,10 @@ private fun RecoveryKeyFieldChips(
     onPasteEmpty: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         onUseSavedKey?.let {
             BackupChipButton(
                 text = stringResource(R.string.settings_backup_key_use_saved),
