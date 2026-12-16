@@ -108,7 +108,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
@@ -1078,7 +1078,7 @@ fun PageTitle(
     val bottomPaddingPx = with(LocalDensity.current) { bottomPadding.toPx() }
     Text(
         text = text,
-        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
             .onGloballyPositioned {
@@ -1115,7 +1115,7 @@ private fun PageTitleInBar(handover: State<Float>, title: @Composable () -> Unit
             // Read once: the page title is the heading while this one is hidden.
             .then(if (handover.value < 0.5f) Modifier.clearAndSetSemantics {} else Modifier),
     ) {
-        ProvideTextStyle(MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), title)
+        ProvideTextStyle(MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 18.sp), title)
     }
 }
 
