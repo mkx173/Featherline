@@ -745,7 +745,7 @@ private fun BackupKeyConfirmBody(
             blocked = isInProgress,
             onClick = { clipboardRecoveryKey(context)?.let(onInputChange) ?: onPasteEmpty() },
         )
-        if (isPasteEmpty) BackupPasteEmptyNote()
+        if (isPasteEmpty) BackupChipErrorNote(stringResource(R.string.settings_backup_key_clipboard_empty))
         BackupKeyNote(
             painter = painterResource(R.drawable.ic_visibility_off),
             text = stringResource(R.string.settings_backup_key_screenshots_off),
@@ -1402,7 +1402,7 @@ internal fun BackupUnlockPage(
     onUseSavedKey: (() -> Unit)? = null,
     // A call this session found no password manager: Use saved key's miss says that, as Choose does.
     isPasswordManagerMissing: Boolean = false,
-    // Paste found no key on the clipboard: said under the field until the field changes.
+    // Paste found no key on the clipboard: said under the chips until the field changes.
     onPasteEmpty: () -> Unit = {},
     overlay: @Composable () -> Unit = {},
 ) {
@@ -1491,10 +1491,6 @@ internal fun BackupUnlockPage(
                 state.isNotAKey -> stringResource(R.string.settings_backup_key_not_a_key)
                 // Not "the key created <date>": after a same-day Replace that date names this phone's key too.
                 state.isWrongKey -> stringResource(R.string.settings_backup_unlock_wrong_key)
-                state.isNoSavedKey -> stringResource(
-                    if (isPasswordManagerMissing) R.string.settings_backup_password_manager_unavailable else R.string.settings_backup_key_no_saved
-                )
-                state.isScanFailed -> stringResource(R.string.settings_backup_scan_failed)
                 else -> null
             },
             readOnly = isBusy,
@@ -1507,7 +1503,17 @@ internal fun BackupUnlockPage(
             onUseSavedKey = onUseSavedKey,
             onScan = onScan,
         )
-        if (state.isPasteEmpty) BackupPasteEmptyNote()
+        // A chip that found nothing says so under the chips, not the field: nothing was typed wrong.
+        when {
+            state.isPasteEmpty -> R.string.settings_backup_key_clipboard_empty
+            state.isNoSavedKey -> if (isPasswordManagerMissing) {
+                R.string.settings_backup_password_manager_unavailable
+            } else {
+                R.string.settings_backup_key_no_saved
+            }
+            state.isScanFailed -> R.string.settings_backup_scan_failed
+            else -> null
+        }?.let { BackupChipErrorNote(stringResource(it)) }
         BackupKeyNote(
             painter = painterResource(R.drawable.ic_visibility_off),
             text = stringResource(R.string.settings_backup_key_screenshots_off),
@@ -2372,12 +2378,12 @@ private fun BackupKeyNote(
     }
 }
 
-/** Paste found no recovery key: said under the Paste button, which stays where it is. */
+/** A chip that found nothing (Paste, Use password manager, Scan): said under the chips, which stay where they are. */
 @Composable
-private fun BackupPasteEmptyNote() {
+private fun BackupChipErrorNote(text: String) {
     BackupKeyNote(
         painter = painterResource(R.drawable.ic_error),
-        text = stringResource(R.string.settings_backup_key_clipboard_empty),
+        text = text,
         isError = true,
     )
 }
