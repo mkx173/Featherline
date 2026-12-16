@@ -978,6 +978,8 @@
     <string name="settings_backup_add_passkey_or_security_key">Add passkey or security key</string>
     <string name="settings_backup_remove_security_key">Remove security key</string>
     <string name="settings_backup_remove_security_key_title">Remove security key?</string>
+    <string name="settings_backup_passkey_removed">Passkey removed</string>
+    <string name="settings_backup_security_key_removed">Security key removed</string>
     <string name="settings_backup_rename_security_key">Rename security key</string>
     <string name="settings_backup_key_more_options">More options for %1$s</string>
     <string name="settings_backup_security_key_name_label">Name</string>

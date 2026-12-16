@@ -1663,6 +1663,7 @@ fun HrtTrackerNavHost(
                                 modifier = modifier,
                                 onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
                                 onErrorMessage = showErrorMessage,
+                                onDoneMessage = showDoneMessage,
                                 viewModel = hiltViewModel(settingsEntry),
                             )
                         }

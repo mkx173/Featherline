@@ -77,6 +77,9 @@ internal fun HrtConfirmSheet(
     isDestructive: Boolean = false,
     // False where the confirm can't be used yet: it looks disabled.
     confirmEnabled: Boolean = true,
+    // Quick work, with no progress of its own: the confirm slides the sheet away as Cancel
+    // does, then confirms, so the sheet never vanishes under the caller dropping it.
+    slidesAwayOnConfirm: Boolean = false,
     content: @Composable () -> Unit = {},
 ) {
     val locked by rememberUpdatedState(isInProgress)
@@ -108,7 +111,7 @@ internal fun HrtConfirmSheet(
             button { modifier ->
                 HrtActionButton(
                     text = confirmLabel,
-                    onClick = onConfirm,
+                    onClick = { if (slidesAwayOnConfirm) hideBottomSheet(scope, sheetState, onConfirm) else onConfirm() },
                     enabled = confirmEnabled,
                     isInProgress = isInProgress,
                     destructive = isDestructive,

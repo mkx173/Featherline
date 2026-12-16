@@ -2792,6 +2792,7 @@ internal fun BackupRenameSlotSheet(slot: KeyringSlot, onSave: (String) -> Unit, 
         icon = backupSlotIcon(slot),
         title = stringResource(R.string.settings_backup_rename_security_key),
         confirmLabel = stringResource(R.string.save),
+        slidesAwayOnConfirm = true,
         onConfirm = { onSave(name) },
         onDismiss = onCancel,
         // A key always has a name: Save waits for one.
@@ -2830,6 +2831,7 @@ internal fun BackupRemoveSlotSheet(
         ),
         confirmLabel = stringResource(R.string.remove),
         isDestructive = true,
+        slidesAwayOnConfirm = true,
         onConfirm = onRemove,
         onDismiss = onCancel,
     ) {

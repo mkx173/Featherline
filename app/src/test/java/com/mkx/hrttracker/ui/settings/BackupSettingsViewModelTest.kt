@@ -3669,6 +3669,8 @@ class BackupSettingsViewModelTest {
         // Everything but the slot, as stored.
         assertEquals(stored.replace("," + KeyringJson.parse(stored).slots.last(), ""), written.single())
         assertNull(viewModel.uiState.value.encryptionKey.removeSlot?.id)
+        // The snackbar says it is done.
+        assertEquals(R.string.settings_backup_passkey_removed, viewModel.uiState.value.encryptionKey.doneMessageRes)
     }
 
     @Test
@@ -4279,6 +4281,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(phoneKeyring.slots, keyringCrypto.decode(written.single()).slots)
+        assertEquals(R.string.settings_backup_security_key_removed, viewModel.uiState.value.encryptionKey.doneMessageRes)
     }
 
     @Test

@@ -58,6 +58,8 @@ fun BackupKeysScreen(
     onNavigateBack: () -> Unit,
     // Posts a failure to the app's snackbar, led by the error icon.
     onErrorMessage: (String) -> Unit,
+    // Posts something done, led by the check.
+    onDoneMessage: (String) -> Unit,
     viewModel: BackupSettingsViewModel,
     modifier: Modifier = Modifier,
 ) {
@@ -79,6 +81,12 @@ fun BackupKeysScreen(
     LaunchedEffect(messageRes) {
         messageRes ?: return@LaunchedEffect
         onErrorMessage(latestContext.getString(messageRes))
+        viewModel.consumeEncryptionKeyMessage()
+    }
+    val doneMessageRes = encryptionKey.doneMessageRes
+    LaunchedEffect(doneMessageRes) {
+        doneMessageRes ?: return@LaunchedEffect
+        onDoneMessage(latestContext.getString(doneMessageRes))
         viewModel.consumeEncryptionKeyMessage()
     }
     BackupKeyCredentialPromptEffect(

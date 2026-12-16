@@ -1636,6 +1636,15 @@ class BackupSettingsViewModel @Inject constructor(
                     keyringCrypto.removeSlot(checkNotNull(backupKeyStore.keyringJson()), slotId)
                 )
                 endPasskeyAction(null)
+                encryptionKey.update {
+                    it.copy(
+                        doneMessageRes = if (slot.type == KeyringCrypto.SLOT_TYPE_SECURITY_KEY) {
+                            R.string.settings_backup_security_key_removed
+                        } else {
+                            R.string.settings_backup_passkey_removed
+                        }
+                    )
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -1824,7 +1833,7 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     fun consumeEncryptionKeyMessage() {
-        encryptionKey.update { it.copy(messageRes = null) }
+        encryptionKey.update { it.copy(messageRes = null, doneMessageRes = null) }
     }
 
     private enum class KeyAction { SHOW, REPLACE, REMOVE_SLOT, ADD_SECURITY_KEY, EXPORT_JSON }
@@ -2762,6 +2771,8 @@ data class BackupEncryptionKeyUiState(
     val isPasskeyInProgress: Boolean = false,
     // A one-shot message for the snackbar: the page's, or the key window's over it.
     @param:StringRes val messageRes: Int? = null,
+    // The same for something done, led by the check: a key removed.
+    @param:StringRes val doneMessageRes: Int? = null,
 )
 
 // E2 done: the old passkey and security-key slots, each kept (re-wrapped
