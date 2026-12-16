@@ -95,6 +95,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1760,6 +1761,15 @@ private class BackupWindowMotion(val back: SeekableBack<Boolean>, val isClosing:
 
 private val LocalBackupWindowMotion = staticCompositionLocalOf<BackupWindowMotion?> { null }
 
+// The snackbars a [BackupSecureWindow] showed as its own: kept across a flow's steps, claimed only
+// by the topmost open window, and dismissed once the window starts to close.
+private class WindowSnackbars(val beforeOpen: SnackbarData?) {
+    val shown = mutableSetOf<SnackbarData>()
+}
+
+private val OpenWindowSnackbars = mutableStateListOf<WindowSnackbars>()
+private val LocalWindowSnackbars = staticCompositionLocalOf<WindowSnackbars?> { null }
+
 /**
  * [content] (a [BackupSecureWindow]) while [value] is set, and with the last value while the window
  * slides out after it goes null: the window opens as a subpage is pushed and closes as one pops,
@@ -1862,7 +1872,26 @@ private fun BackupSecureWindow(
         ) { open -> if (open) 1f else 0f }
         // Its own haze source: a sheet opened as [overlay] blurs this page, not the one under the window.
         val hazeState = rememberChromeHazeState()
-        CompositionLocalProvider(LocalChromeHazeState provides hazeState) {
+        val snackbarHostState = LocalAppSnackbarHostState.current
+        val windowSnackbars = remember { WindowSnackbars(beforeOpen = snackbarHostState?.currentSnackbarData) }
+        val dismissWindowSnackbars = {
+            snackbarHostState?.currentSnackbarData?.takeIf { it in windowSnackbars.shown }?.dismiss()
+        }
+        DisposableEffect(isClosing) {
+            if (!isClosing) OpenWindowSnackbars += windowSnackbars else dismissWindowSnackbars()
+            onDispose { OpenWindowSnackbars -= windowSnackbars }
+        }
+        // A window with no close motion (a test's) has gone at once.
+        DisposableEffect(Unit) {
+            onDispose {
+                dismissWindowSnackbars()
+                PageSnackbars.removeAll(windowSnackbars.shown)
+            }
+        }
+        CompositionLocalProvider(
+            LocalChromeHazeState provides hazeState,
+            LocalWindowSnackbars provides windowSnackbars,
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1980,28 +2009,29 @@ private fun BackupPageBody(
 
 /**
  * The app's snackbar, drawn by a window that hides the app's own: a key page. A sheet shows none (a
- * Toast instead). What the page showed is its own: it goes as the page starts to close, and doesn't
- * stay on the page below. A message posted with the page closing waits for it to have gone, so this
- * never shows it.
+ * Toast instead). What the window showed is its own: it stays across a flow's steps, goes as the
+ * window starts to close, and never shows on a window or page below. A message posted with the
+ * window closing waits for it to have gone, so this never shows it.
  */
 @Composable
 private fun AppSnackbarHost(modifier: Modifier = Modifier) {
     val hostState = LocalAppSnackbarHostState.current ?: return
-    val isClosing = LocalBackupWindowMotion.current?.isClosing == true
-    // Plain: written as one shows, read only as the page goes.
-    val shownHere = remember { mutableSetOf<SnackbarData>() }
-    val dismissShown = { hostState.currentSnackbarData?.takeIf { it in shownHere }?.dismiss() }
-    LaunchedEffect(isClosing) { if (isClosing) dismissShown() }
-    // A window with no close motion (a test's) has gone at once.
-    DisposableEffect(Unit) {
-        onDispose {
-            dismissShown()
-            PageSnackbars.removeAll(shownHere)
-        }
-    }
+    val windowSnackbars = LocalWindowSnackbars.current
     SnackbarHost(hostState = hostState, modifier = modifier) { data ->
-        if (!isClosing && shownHere.add(data)) SideEffect { PageSnackbars += data }
-        HrtSnackbar(data)
+        if (windowSnackbars == null) {
+            HrtSnackbar(data)
+            return@SnackbarHost
+        }
+        val isOurs = data in windowSnackbars.shown ||
+            (data !== windowSnackbars.beforeOpen && data !in PageSnackbars && OpenWindowSnackbars.lastOrNull() === windowSnackbars)
+        if (isOurs) {
+            if (data !in windowSnackbars.shown) {
+                SideEffect {
+                    if (windowSnackbars.shown.add(data)) PageSnackbars += data
+                }
+            }
+            HrtSnackbar(data)
+        }
     }
 }
 

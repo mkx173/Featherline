@@ -5,20 +5,31 @@ import android.view.WindowManager
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
+import com.mkx.hrttracker.ui.components.PageSnackbars
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -310,5 +321,87 @@ class BackupKeyFlowBackTest {
         assertEquals(listOf("back"), calls)
         introTitle.assertExists()
         assertTrue(dialog.isShowing)
+    }
+
+    // A snackbar shown on the flow survives a step change, never shows on a window underneath, and goes when the flow closes.
+    @Test
+    fun aFlowSnackbar_staysAcrossStepChanges_isHiddenFromTheWindowBelow_andGoesWhenTheFlowCloses() {
+        val hostState = SnackbarHostState()
+        var showRecoveryKey by mutableStateOf(true)
+        var setup by mutableStateOf<BackupKeySetupUiState?>(
+            BackupKeySetupUiState(
+                recoveryKey = "K7QM3XRT9F2BHW4D",
+                isReplace = true,
+                isIntroShown = false,
+                isKeyShown = true,
+                choices = listOf(SetupChoice.PASSKEY),
+                hasLastStep = true,
+                isChoosing = true,
+            )
+        )
+        var verify by mutableStateOf<PasskeyVerifyUiState?>(PasskeyVerifyUiState(isSetup = true))
+        var postMessage by mutableStateOf(false)
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                CompositionLocalProvider(LocalAppSnackbarHostState provides hostState) {
+                    if (postMessage) {
+                        LaunchedEffect(Unit) {
+                            hostState.showSnackbar("Unable to set up encryption", duration = SnackbarDuration.Indefinite)
+                        }
+                    }
+                    BackupWindow( "K7QM3XRT9F2BHW4D".takeIf { showRecoveryKey }) { shown ->
+                        BackupRecoveryKeyPage(recoveryKey = shown, createdLabel = null, onDone = { showRecoveryKey = false })
+                    }
+                    BackupKeyFlow(
+                        keySetup = setup,
+                        isPasskeyInProgress = false,
+                        setupDone = null,
+                        newKeyActive = null,
+                        passkeyVerify = verify,
+                        keyCreatedLabel = null,
+                        onIntroContinue = {},
+                        onBack = {},
+                        onCancelSetup = {},
+                        onKeepKey = {},
+                        onSaved = {},
+                        onConfirmInputChange = {},
+                        onConfirm = {},
+                        onChoose = {},
+                        onNotNowRequest = {},
+                        onDismissNotNow = {},
+                        onNotNow = {},
+                        onSetupDone = {},
+                        onUsePasskey = {},
+                        onLeavePasskeyVerify = {},
+                        onStopPasskeyVerify = {},
+                        onDismissLeavePasskeyVerify = {},
+                        onKeep = {},
+                        onLeaveNewKeyActive = {},
+                        onConfirmLeave = {},
+                        onDismissLeave = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // PasskeyVerify fails install and returns to Choose while posting the snackbar at the same time.
+        composeRule.runOnIdle {
+            verify = null
+            postMessage = true
+        }
+        composeRule.waitForIdle()
+
+        val active = hostState.currentSnackbarData
+        assertNotNull(active)
+        assertTrue(active in PageSnackbars)
+        // Drawn only on the topmost flow window, never duplicated onto the Recovery key window underneath.
+        composeRule.onAllNodesWithText("Unable to set up encryption").assertCountEquals(1)
+
+        // Closing the flow window dismisses its snackbar and clears PageSnackbars once gone.
+        composeRule.runOnIdle { setup = null }
+        composeRule.waitForIdle()
+        assertNull(hostState.currentSnackbarData)
+        assertTrue(PageSnackbars.isEmpty())
     }
 }
