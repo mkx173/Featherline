@@ -5,6 +5,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
@@ -152,5 +153,42 @@ class HrtStateSheetButtonsTest {
         composeRule.waitForIdle()
         assertEquals(0, dismissals)
         assertEquals(1, confirms)
+    }
+
+    @Test
+    fun outgoingButtonInGroup_takesNoTapImmediatelyOnFirstFrame() {
+        var hasClose by mutableStateOf(true)
+        var closes = 0
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                HrtSheetButtons {
+                    button { modifier ->
+                        HrtActionButton(text = "Retry", onClick = { hasClose = false }, modifier = modifier)
+                    }
+                    if (hasClose) {
+                        button { modifier ->
+                            HrtActionButton(text = "Close", onClick = { closes++ }, tonal = true, modifier = modifier)
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        val retryBounds = composeRule.onNodeWithText("Retry").fetchSemanticsNode().boundsInRoot
+        val closeBounds = composeRule.onNodeWithText("Close").fetchSemanticsNode().boundsInRoot
+
+        composeRule.mainClock.autoAdvance = false
+        hasClose = false
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+
+        // Still drawn at weight 1f on frame 0 of exit, yet cleared from semantics and taking no tap.
+        assertTrue(composeRule.onAllNodesWithText("Close", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        composeRule.onNodeWithText("Close").assertDoesNotExist()
+        composeRule.onNodeWithText("Retry").performTouchInput { click(closeBounds.center - retryBounds.topLeft) }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+
+        assertEquals(0, closes)
     }
 }

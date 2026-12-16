@@ -235,7 +235,7 @@ internal fun HrtSheetButtons(content: HrtSheetButtonsScope.() -> Unit) {
             val isGoing = key !in currentKeys
             customItem(
                 buttonGroupContent = {
-                    if (weight >= 1f) {
+                    if (weight >= 1f && !isGoing) {
                         button(Modifier.weight(1f))
                     } else {
                         Box(
