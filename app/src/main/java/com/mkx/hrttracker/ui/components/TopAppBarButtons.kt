@@ -40,6 +40,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -143,11 +144,17 @@ fun TopAppBarButton(
     // Not Material's IconButton: it keys its ripple on its shape, so the held press's corners,
     // passed to it, dropped the ripple they had just started. Clipped from outside instead, as
     // EditorSegmentedListItem's corners.
+    val containerColor = if (enabled) colors.containerColor else colors.disabledContainerColor
+    val hazed = LocalHazeBlurEnabled.current && LocalChromeHazeState.current != null
     Box(
         modifier = modifier
             .size(TopAppBarButtonSize)
             .clip(shape)
-            .background(if (enabled) colors.containerColor else colors.disabledContainerColor)
+            .then(
+                // Frosted over the page, its color the tint; solid where there is no blur.
+                if (hazed) Modifier.hazeChrome(style = HazeMaterials.thin(containerColor = containerColor))
+                else Modifier.background(containerColor)
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(),
