@@ -129,6 +129,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -3164,8 +3165,13 @@ internal fun BackupSecurityKeySheet(
     val addedTitle = added?.let { backupSlotTitle(it) }.orEmpty()
     var name by rememberSaveable(added?.id) { mutableStateOf(addedTitle) }
     // Not saveable: a PIN never goes into the saved-state bundle.
-    // Cleared each time the PIN step comes back (a wrong PIN).
-    var pin by remember(prompt.needsPin) { mutableStateOf("") }
+    // Cleared each time the PIN step comes back (a wrong PIN), not as it goes: the field fades
+    // out with what was typed.
+    var pin by remember { mutableStateOf("") }
+    LaunchedEffect(prompt.needsPin) { if (prompt.needsPin) pin = "" }
+    // Sent, the key is held to the phone next: the keyboard goes down with the field.
+    val keyboard = LocalSoftwareKeyboardController.current
+    val submitPin = { keyboard?.hide(); onSubmitPin(pin) }
     val scope = rememberCoroutineScope()
     val face = when {
         added != null -> SecurityKeyFace(R.drawable.ic_check, R.string.settings_backup_security_key_add_success)
@@ -3206,7 +3212,7 @@ internal fun BackupSecurityKeySheet(
                     button { modifier ->
                         HrtActionButton(
                             text = stringResource(R.string.settings_backup_add_passkey_continue),
-                            onClick = { onSubmitPin(pin) },
+                            onClick = submitPin,
                             enabled = pin.isNotEmpty(),
                             modifier = modifier,
                         )
@@ -3262,7 +3268,7 @@ internal fun BackupSecurityKeySheet(
             },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (pin.isNotEmpty()) onSubmitPin(pin) }),
+            keyboardActions = KeyboardActions(onDone = { if (pin.isNotEmpty()) submitPin() }),
             // As the recovery key fields: a password field is autofillable unless it says
             // otherwise, and the password manager would offer the saved recovery key here
             // and offer to save the security key's PIN.

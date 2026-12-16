@@ -12,7 +12,9 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -149,7 +151,7 @@ internal fun HrtStateSheet(
 }
 
 // Touches and keys stop here, before the content, and TalkBack no longer finds it.
-private fun Modifier.takesNoInput() = pointerInput(Unit) {
+internal fun Modifier.takesNoInput() = pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
@@ -323,10 +325,15 @@ internal fun HrtSheetItem(
 }
 
 /**
- * How a state sheet changes: its height eases over [SheetHeightSpec]; a line that comes waits
- * for that, then fades in ([SheetLineEnter]); one that goes fades out first, then the sheet
- * closes the gap ([SheetLineExit]). For the lines a sheet puts in its own content too.
+ * How a state sheet changes: a line that goes fades out where it is ([SheetLineExit]); then the
+ * lines that go leave and the ones that come take their room, and the height eases over
+ * [SheetHeightSpec]; then a line that comes fades in ([SheetLineEnter]). A line that comes
+ * takes no room while one goes is fading, so that one is never pushed down (the PIN field
+ * under the head's new detail). For the lines a sheet puts in its own content too.
  */
 internal val SheetHeightSpec = tween<IntSize>(durationMillis = 300, easing = FastOutSlowInEasing)
-internal val SheetLineEnter: EnterTransition = fadeIn(tween(durationMillis = 200, delayMillis = 300))
-internal val SheetLineExit: ExitTransition = fadeOut(tween(durationMillis = 150))
+private const val SheetLineExitMillis = 150
+internal val SheetLineEnter: EnterTransition =
+    expandVertically(snap(delayMillis = SheetLineExitMillis), expandFrom = Alignment.Top) +
+        fadeIn(tween(durationMillis = 200, delayMillis = SheetLineExitMillis + 300))
+internal val SheetLineExit: ExitTransition = fadeOut(tween(durationMillis = SheetLineExitMillis))

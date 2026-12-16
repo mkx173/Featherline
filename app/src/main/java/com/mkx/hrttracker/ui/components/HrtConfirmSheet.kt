@@ -1,6 +1,17 @@
 package com.mkx.hrttracker.ui.components
 
 import android.view.KeyEvent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import android.view.Window
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -133,30 +144,105 @@ internal fun HrtSheetLine(text: String) {
 
 /** The buttons of an [HrtSheetButtons] row, in order. */
 internal class HrtSheetButtonsScope {
-    internal val buttons = mutableListOf<@Composable (Modifier) -> Unit>()
+    internal val buttons = mutableListOf<Pair<Any, @Composable (Modifier) -> Unit>>()
 
-    /** One button, an equal share of the row. Give [content]'s modifier to the button. */
-    fun button(content: @Composable (modifier: Modifier) -> Unit) {
-        buttons += content
+    /**
+     * One button, an equal share of the row. Give [content]'s modifier to the button. [key]
+     * tells a button from the one before it, by default its place: give one where a button
+     * before it comes and goes.
+     */
+    fun button(key: Any? = null, content: @Composable (modifier: Modifier) -> Unit) {
+        buttons += (key ?: buttons.size) to content
     }
 }
 
 /**
  * A sheet's bottom buttons in an M3 standard (not connected) button group, as the patch sheet's:
- * equal shares of the row. One button alone fills the row.
+ * equal shares of the row. One button alone fills the row. A button that comes grows from
+ * nothing and fades in, one that goes shrinks and fades out and takes no tap meanwhile, and
+ * the others ease to their new widths, as WeightSheet's Clear does. The first buttons are just there.
  */
 @Composable
 internal fun HrtSheetButtons(content: HrtSheetButtonsScope.() -> Unit) {
-    val buttons = HrtSheetButtonsScope().apply(content).buttons
+    val current = HrtSheetButtonsScope().apply(content).buttons
+    val currentKeys = current.map { it.first }
+    // Not state: the weights' frames recompose this, and a gone button leaves once its own is 0.
+    val shownKeys = remember { mutableListOf<Any>() }
+    val contents = remember { mutableMapOf<Any, @Composable (Modifier) -> Unit>() }
+    val weights = remember { mutableMapOf<Any, Animatable<Float, AnimationVector1D>>() }
+    val isFirst = shownKeys.isEmpty() && weights.isEmpty()
+    current.forEach { (key, button) -> contents[key] = button }
+    // The buttons now, with each going one kept after the one it followed.
+    val keys = currentKeys.toMutableList()
+    shownKeys.forEachIndexed { index, key ->
+        if (key !in currentKeys && weights[key]?.let { it.value > 0f || it.isRunning } == true) {
+            val before = shownKeys.subList(0, index).lastOrNull { it in keys }
+            keys.add(if (before == null) 0 else keys.indexOf(before) + 1, key)
+        }
+    }
+    shownKeys.clear()
+    shownKeys.addAll(keys)
+    (weights.keys - keys.toSet()).forEach { weights.remove(it); contents.remove(it) }
+    keys.forEach { key ->
+        key(key) {
+            val weight = weights.getOrPut(key) { Animatable(if (isFirst) 1f else 0f) }
+            val target = if (key in currentKeys) 1f else 0f
+            LaunchedEffect(target) { weight.animateTo(target, SheetButtonWeightSpec) }
+        }
+    }
+    val values = keys.map { weights.getValue(it).value }
     // ponytail: equal weights always fit the row, so nothing overflows into a menu.
-    ButtonGroup(overflowIndicator = { }, modifier = Modifier.fillMaxWidth()) {
-        buttons.forEach { button ->
+    ButtonGroup(
+        overflowIndicator = { },
+        modifier = Modifier.fillMaxWidth(),
+        // The gaps are items of their own, so one goes with the button that goes.
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
+        keys.forEachIndexed { index, key ->
+            val weight = values[index]
+            if (weight <= 0f) return@forEachIndexed
+            if (index > 0) {
+                customItem(
+                    buttonGroupContent = {
+                        Spacer(Modifier.width(ButtonGroupDefaults.HorizontalArrangement.spacing * minOf(weight, values[index - 1])))
+                    },
+                    menuContent = { },
+                )
+            }
+            val button = contents.getValue(key)
+            val isGoing = key !in currentKeys
             customItem(
-                buttonGroupContent = { button(Modifier.weight(1f)) },
+                buttonGroupContent = {
+                    if (weight >= 1f) {
+                        button(Modifier.weight(1f))
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .weight(weight)
+                                .clipToBounds()
+                                .graphicsLayer { alpha = weight }
+                                .then(if (isGoing) Modifier.takesNoInput() else Modifier),
+                        ) {
+                            // At its own width at least, clipped: the label never wraps on the way.
+                            button(Modifier.atLeastNaturalWidth())
+                        }
+                    }
+                },
                 menuContent = { },
             )
         }
     }
+}
+
+// As long as the sheet's height takes to ease (SheetHeightSpec); a tween, as a spring's
+// overshoot would take a weight below 0.
+private val SheetButtonWeightSpec = tween<Float>(durationMillis = 300, easing = FastOutSlowInEasing)
+
+/** Fills the incoming width, but never measures narrower than its content wants. */
+internal fun Modifier.atLeastNaturalWidth(): Modifier = layout { measurable, constraints ->
+    val width = maxOf(constraints.maxWidth, measurable.maxIntrinsicWidth(constraints.maxHeight))
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(0, 0) }
 }
 
 /**
