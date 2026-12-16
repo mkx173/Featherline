@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -71,6 +70,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 
@@ -93,7 +94,7 @@ internal fun HrtStateSheet(
     isWaiting: Boolean = false,
     progress: (() -> Float)? = null,
     buttons: (HrtSheetButtonsScope.() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit = {},
+    content: @Composable () -> Unit = {},
 ) {
     HazeModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -120,7 +121,8 @@ internal fun HrtStateSheet(
             // they have. The buttons are outside it: the sheet stands on the screen's bottom, so
             // they stay where they are and the sheet's top moves. Only once the sheet is open: a
             // size settling while it slides up would ease too, and the sheet would stop partway.
-            Column(
+            SheetStack(
+                gap = dimensionResource(R.dimen.padding_medium),
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
@@ -130,7 +132,6 @@ internal fun HrtStateSheet(
                             Modifier
                         }
                     ),
-                verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
             ) {
                 HrtStateSheetHead(icon = icon, title = title, detail = detail, isWaiting = isWaiting, progress = progress)
                 content()
@@ -146,6 +147,27 @@ internal fun HrtStateSheet(
                     shownButtons?.let { HrtSheetButtons(content = it) }
                 }
             }
+        }
+    }
+}
+
+/**
+ * A column [gap] apart, the gap only above a child with height: a line that comes in takes no
+ * room until its height does ([SheetLineEnter]), and its gap comes with it, so the sheet's
+ * height changes once, not by the gap first and the line after.
+ */
+@Composable
+private fun SheetStack(gap: Dp, modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints.copy(minHeight = 0)) }
+        val gapPx = gap.roundToPx()
+        var height = 0
+        val tops = placeables.map { placeable ->
+            if (placeable.height > 0 && height > 0) height += gapPx
+            height.also { height += placeable.height }
+        }
+        layout(constraints.maxWidth, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            placeables.forEachIndexed { i, placeable -> placeable.place(0, tops[i]) }
         }
     }
 }

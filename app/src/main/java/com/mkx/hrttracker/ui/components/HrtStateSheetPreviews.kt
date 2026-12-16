@@ -2,7 +2,6 @@
 // English here, not string resources, so each preview reads on its own.
 package com.mkx.hrttracker.ui.components
 
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -21,7 +20,7 @@ private fun StateSheetPreview(
     isWaiting: Boolean = false,
     progress: Float? = null,
     buttons: (HrtSheetButtonsScope.() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit = {},
+    content: @Composable () -> Unit = {},
 ) {
     HrtTrackerTheme(dynamicColor = false) {
         HrtStateSheet(

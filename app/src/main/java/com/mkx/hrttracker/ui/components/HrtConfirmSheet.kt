@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -78,7 +77,7 @@ internal fun HrtConfirmSheet(
     isDestructive: Boolean = false,
     // False where the confirm can't be used yet: it looks disabled.
     confirmEnabled: Boolean = true,
-    content: @Composable ColumnScope.() -> Unit = {},
+    content: @Composable () -> Unit = {},
 ) {
     val locked by rememberUpdatedState(isInProgress)
     val sheetState = rememberModalBottomSheetState(
