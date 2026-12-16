@@ -83,6 +83,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -202,6 +203,7 @@ import com.mkx.hrttracker.ui.components.HrtSnackbar
 import com.mkx.hrttracker.ui.components.HrtStateIcon
 import com.mkx.hrttracker.ui.components.HrtStateSheet
 import com.mkx.hrttracker.ui.components.HrtTextField
+import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.LocalNavigationLock
@@ -1965,7 +1967,7 @@ private fun BackupPageBody(
     }
 }
 
-/** The app's snackbar, drawn by a window that hides the app's own: a key page, or a sheet's buttons. */
+/** The app's snackbar, drawn by a window that hides the app's own: a key page. A sheet shows none (a Toast instead). */
 @Composable
 private fun AppSnackbarHost(modifier: Modifier = Modifier) {
     LocalAppSnackbarHostState.current?.let { hostState ->
@@ -2642,8 +2644,10 @@ internal fun BackupAddPasskeyNoticeSheet(
 
 /**
  * The Keys page's "One more step", as Flow A's page: Use passkey runs the
- * second system sheet. Cancel, Back, a scrim tap or a drag turn the sheet
- * into "Stop adding the passkey?"; its Cancel turns it back.
+ * second system sheet. Cancel, Back, a scrim tap or a drag ask first, in a
+ * dialog over the sheet ("Stop adding the passkey?"): Go back leaves the sheet
+ * as it was, Stop slides it away. Use passkey's failure is a Toast (the Keys
+ * page's): no snackbar shows on a sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -2655,71 +2659,63 @@ internal fun BackupPasskeyVerifySheet(
     onStop: () -> Unit,
     onDismissLeave: () -> Unit,
 ) {
-    // A close asks first, so the sheet never hides itself: state ends it.
-    val close by rememberUpdatedState(
-        when {
-            isInProgress -> ({})
-            state.isLeaveShown -> onDismissLeave
-            else -> onLeave
-        }
-    )
+    // A close asks first, so the sheet never hides itself: Stop, the dialog's, lets it.
+    val close by rememberUpdatedState(if (isInProgress || state.isLeaveShown) ({}) else onLeave)
+    val stopping = remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { value -> (value != SheetValue.Hidden).also { if (!it) close() } },
+        confirmValueChange = { value -> value != SheetValue.Hidden || stopping.value || false.also { close() } },
     )
+    val scope = rememberCoroutineScope()
     HrtStateSheet(
         sheetState = sheetState,
         onDismiss = { close() },
         icon = ImageVector.vectorResource(R.drawable.ic_passkey),
-        title = stringResource(
-            if (state.isLeaveShown) R.string.settings_backup_passkey_stop_title else R.string.settings_backup_passkey_verify_title
-        ),
-        detail = stringResource(
-            if (state.isLeaveShown) R.string.settings_backup_passkey_stop_message
-            else R.string.settings_backup_passkey_verify_sheet_message
-        ),
+        title = stringResource(R.string.settings_backup_passkey_verify_title),
+        detail = stringResource(R.string.settings_backup_passkey_verify_sheet_message),
         // The system's passkey sheet is up: the circle waits as long as Use passkey looks disabled.
-        isWaiting = rememberShownAtLeast(isInProgress && !state.isLeaveShown),
+        isWaiting = rememberShownAtLeast(isInProgress),
         buttons = {
-            if (state.isLeaveShown) {
-                button { modifier ->
-                    HrtActionButton(
-                        text = stringResource(R.string.settings_backup_choose_go_back),
-                        onClick = onDismissLeave,
-                        tonal = true,
-                        modifier = modifier,
-                    )
-                }
-                button { modifier ->
-                    HrtActionButton(
-                        text = stringResource(R.string.settings_backup_passkey_stop),
-                        onClick = onStop,
-                        modifier = modifier,
-                    )
-                }
-            } else {
-                button { modifier ->
-                    HrtActionButton(
-                        text = stringResource(R.string.cancel),
-                        onClick = onLeave,
-                        blocked = isInProgress,
-                        tonal = true,
-                        modifier = modifier,
-                    )
-                }
-                button { modifier ->
-                    HrtActionButton(
-                        text = stringResource(R.string.settings_backup_use_passkey),
-                        onClick = onUsePasskey,
-                        isInProgress = isInProgress,
-                        modifier = modifier,
-                    )
-                }
+            button { modifier ->
+                HrtActionButton(
+                    text = stringResource(R.string.cancel),
+                    onClick = onLeave,
+                    blocked = isInProgress,
+                    tonal = true,
+                    modifier = modifier,
+                )
+            }
+            button { modifier ->
+                HrtActionButton(
+                    text = stringResource(R.string.settings_backup_use_passkey),
+                    onClick = onUsePasskey,
+                    isInProgress = isInProgress,
+                    modifier = modifier,
+                )
             }
         },
-    ) {
-        // Use passkey's failure is the snackbar's, which this sheet's window would hide.
-        AppSnackbarHost()
+    )
+    if (state.isLeaveShown && !stopping.value) {
+        HazeAlertDialog(
+            onDismissRequest = onDismissLeave,
+            title = { Text(text = stringResource(R.string.settings_backup_passkey_stop_title)) },
+            text = { Text(text = stringResource(R.string.settings_backup_passkey_stop_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        stopping.value = true
+                        hideBottomSheet(scope, sheetState, onStop)
+                    },
+                ) {
+                    Text(text = stringResource(R.string.settings_backup_passkey_stop))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissLeave) {
+                    Text(text = stringResource(R.string.settings_backup_choose_go_back))
+                }
+            },
+        )
     }
 }
 

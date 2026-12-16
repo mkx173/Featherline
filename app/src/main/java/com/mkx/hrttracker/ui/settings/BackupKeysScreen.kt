@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.settings
 
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Column
@@ -80,7 +81,13 @@ fun BackupKeysScreen(
     val messageRes = encryptionKey.messageRes
     LaunchedEffect(messageRes) {
         messageRes ?: return@LaunchedEffect
-        onErrorMessage(latestContext.getString(messageRes))
+        val message = latestContext.getString(messageRes)
+        // One more step stays open on Use passkey's failure: no snackbar on a sheet, a Toast.
+        if (encryptionKey.passkeyVerify != null) {
+            Toast.makeText(latestContext, message, Toast.LENGTH_LONG).show()
+        } else {
+            onErrorMessage(message)
+        }
         viewModel.consumeEncryptionKeyMessage()
     }
     val doneMessageRes = encryptionKey.doneMessageRes
