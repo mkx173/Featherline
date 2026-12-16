@@ -115,6 +115,7 @@ import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
 import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
 import com.mkx.hrttracker.ui.components.LocalAppContentStartInset
 import com.mkx.hrttracker.ui.components.LocalTopAppBarBackdrop
+import com.mkx.hrttracker.ui.components.PageSnackbars
 import com.mkx.hrttracker.ui.components.TopAppBarBackdrop
 import com.mkx.hrttracker.ui.components.LocalAppLocked
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
@@ -2074,7 +2075,8 @@ private fun BoxScope.NavHostSnackbarHost(
             // Centred on the body beside the pill; the rail sits beside this already.
             .padding(start = LocalAppContentStartInset.current)
             .offset { IntOffset(0, -maxOf(shownFrom, latestTarget()).roundToPx()) },
-        snackbar = { snackbarData -> HrtSnackbar(snackbarData) },
+        // A full-screen page's own is drawn by that page only.
+        snackbar = { snackbarData -> if (snackbarData !in PageSnackbars) HrtSnackbar(snackbarData) },
     )
 }
 

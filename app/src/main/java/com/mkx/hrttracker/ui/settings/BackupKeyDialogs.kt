@@ -80,6 +80,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -208,6 +209,7 @@ import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.LocalNavigationLock
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
+import com.mkx.hrttracker.ui.components.PageSnackbars
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.SegmentedProgress
 import com.mkx.hrttracker.ui.components.SheetLineEnter
@@ -1967,11 +1969,30 @@ private fun BackupPageBody(
     }
 }
 
-/** The app's snackbar, drawn by a window that hides the app's own: a key page. A sheet shows none (a Toast instead). */
+/**
+ * The app's snackbar, drawn by a window that hides the app's own: a key page. A sheet shows none (a
+ * Toast instead). What the page showed is its own: it goes as the page starts to close, and doesn't
+ * stay on the page below. A message posted with the page closing waits for it to have gone, so this
+ * never shows it.
+ */
 @Composable
 private fun AppSnackbarHost(modifier: Modifier = Modifier) {
-    LocalAppSnackbarHostState.current?.let { hostState ->
-        SnackbarHost(hostState = hostState, modifier = modifier) { HrtSnackbar(it) }
+    val hostState = LocalAppSnackbarHostState.current ?: return
+    val isClosing = LocalBackupWindowMotion.current?.isClosing == true
+    // Plain: written as one shows, read only as the page goes.
+    val shownHere = remember { mutableSetOf<SnackbarData>() }
+    val dismissShown = { hostState.currentSnackbarData?.takeIf { it in shownHere }?.dismiss() }
+    LaunchedEffect(isClosing) { if (isClosing) dismissShown() }
+    // A window with no close motion (a test's) has gone at once.
+    DisposableEffect(Unit) {
+        onDispose {
+            dismissShown()
+            PageSnackbars.removeAll(shownHere)
+        }
+    }
+    SnackbarHost(hostState = hostState, modifier = modifier) { data ->
+        if (!isClosing && shownHere.add(data)) SideEffect { PageSnackbars += data }
+        HrtSnackbar(data)
     }
 }
 
