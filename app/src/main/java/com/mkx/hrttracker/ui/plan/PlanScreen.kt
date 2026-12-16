@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.plan
 
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarActions
 import com.mkx.hrttracker.ui.components.PageTitle
@@ -315,6 +316,16 @@ private fun PlanScreenContent(
                 title = { Text(text = title) },
                 pageTitle = pageTitle,
                 scrollBehavior = scrollBehavior,
+                navigationIcon = {
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onHistoryClick) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_history),
+                                contentDescription = stringResource(R.string.plan_open_history)
+                            )
+                        }
+                    }
+                },
                 actions = {
                     TopAppBarActions(more = {
                         Box {
@@ -350,14 +361,6 @@ private fun PlanScreenContent(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_medication),
                                     contentDescription = stringResource(R.string.medicines_title),
-                                )
-                            }
-                        }
-                        item {
-                            TopAppBarButton(onClick = onHistoryClick) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_history),
-                                    contentDescription = stringResource(R.string.plan_open_history)
                                 )
                             }
                         }

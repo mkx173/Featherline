@@ -45,11 +45,12 @@ import androidx.compose.ui.unit.dp
 
 // The top app bar's buttons, as the redesign's: circles on the rows' tone; side by side they join
 // as an HrtSection's rows do (2dp apart, 4dp inner corners, round outer ends), and a pressed one
-// morphs into a circle. More is always its own circle, last, set apart.
+// morphs into a circle. More joins the group, last; the page's main action (Save) is its own
+// circle, last of all, set apart.
 private val TopAppBarButtonSize: Dp = 48.dp
 private val TopAppBarButtonGap: Dp = 2.dp
 private val TopAppBarButtonInnerCorner: Dp = 4.dp
-private val TopAppBarMoreGap: Dp = 6.dp
+private val TopAppBarMainGap: Dp = 6.dp
 private val TopAppBarButtonEndNudge: Dp = 2.dp
 // From the bar's edge to its outer buttons, after the bar's own 4dp: the body's 16dp inset.
 val TopAppBarButtonEdgeInset: Dp = 12.dp
@@ -181,15 +182,17 @@ class TopAppBarButtonsScope internal constructor() {
 }
 
 /**
- * The bar's actions: the [buttons] joined in one group, then [more], its own circle, set apart.
- * The items' [TopAppBarButton]s take their shapes from their places.
+ * The bar's actions: the [buttons] and [more], last, joined in one group, then [main], the page's
+ * main action (Save), its own circle, set apart. The items' [TopAppBarButton]s take their shapes
+ * from their places.
  */
 @Composable
 fun TopAppBarActions(
+    main: (@Composable () -> Unit)? = null,
     more: (@Composable () -> Unit)? = null,
     buttons: TopAppBarButtonsScope.() -> Unit = {},
 ) {
-    val items = TopAppBarButtonsScope().apply(buttons).items
+    val items = TopAppBarButtonsScope().apply(buttons).items + listOfNotNull(more)
     Row(
         modifier = Modifier.padding(end = TopAppBarButtonEdgeInset),
         verticalAlignment = Alignment.CenterVertically,
@@ -205,9 +208,9 @@ fun TopAppBarActions(
                 CompositionLocalProvider(LocalTopAppBarButtonPosition provides position, content = item)
             }
         }
-        if (more != null) {
-            if (items.isNotEmpty()) Spacer(Modifier.width(TopAppBarMoreGap))
-            CompositionLocalProvider(LocalTopAppBarButtonPosition provides TopAppBarButtonPosition.Alone, content = more)
+        if (main != null) {
+            if (items.isNotEmpty()) Spacer(Modifier.width(TopAppBarMainGap))
+            CompositionLocalProvider(LocalTopAppBarButtonPosition provides TopAppBarButtonPosition.Alone, content = main)
         }
     }
 }

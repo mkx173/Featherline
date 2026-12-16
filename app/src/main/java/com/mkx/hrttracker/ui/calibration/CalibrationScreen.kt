@@ -298,6 +298,10 @@ private fun CalibrationScreenContent(
                                 onDismissRequest = { isActionMenuExpanded = false },
                                 items = listOf(
                                     HrtDropdownMenuItem(
+                                        text = stringResource(R.string.settings_calibration_settings),
+                                        onClick = onUnitsClick,
+                                    ),
+                                    HrtDropdownMenuItem(
                                         text = stringResource(R.string.settings_calibration_delete_all_entries),
                                         enabled = uiState.panels.isNotEmpty() && !uiState.isDeletingAllEntries,
                                         onClick = { isDeleteAllEntriesConfirmationVisible = true },
@@ -311,16 +315,6 @@ private fun CalibrationScreenContent(
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
                                     contentDescription = stringResource(R.string.settings_calibration_add_result),
-                                )
-                            }
-                        }
-                        item {
-                            TopAppBarButton(onClick = onUnitsClick) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_tune),
-                                    contentDescription = stringResource(
-                                        R.string.settings_calibration_settings
-                                    ),
                                 )
                             }
                         }

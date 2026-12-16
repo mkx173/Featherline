@@ -388,11 +388,8 @@ private fun CalibrationEditorScreenContent(
                     }
                 },
                 actions = {
-                    TopAppBarActions {
-                        if (uiState.canScanReport && !uiState.isScanned) {
-                            item { ReportScanButton(onClick = onScanClick) }
-                        }
-                        item {
+                    TopAppBarActions(
+                        main = {
                             TopAppBarButton(
                                 onClick = {
                                     if (isCalibrationEditorBusy(uiState)) return@TopAppBarButton
@@ -406,6 +403,10 @@ private fun CalibrationEditorScreenContent(
                                     contentDescription = stringResource(R.string.save),
                                 )
                             }
+                        },
+                    ) {
+                        if (uiState.canScanReport && !uiState.isScanned) {
+                            item { ReportScanButton(onClick = onScanClick) }
                         }
                     }
                 },

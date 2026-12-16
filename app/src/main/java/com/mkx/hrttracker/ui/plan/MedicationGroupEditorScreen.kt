@@ -1350,26 +1350,24 @@ private fun MedicationGroupEditorScreenContent(
                 },
                 actions = {
                     if (!shouldUseArchivedPresentation) {
-                        TopAppBarActions {
-                            item {
-                                TopAppBarButton(
-                                    onClick = {
-                                        if (shouldDisableMedicationGroupEditorSaveAction(
-                                                uiState = uiState,
-                                            )
-                                        ) return@TopAppBarButton
-                                        onSaveClick()
-                                    },
-                                    enabled = canSave,
-                                    colors = TopAppBarButtonDefaults.filledColors(),
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_check),
-                                        contentDescription = stringResource(R.string.save),
-                                    )
-                                }
+                        TopAppBarActions(main = {
+                            TopAppBarButton(
+                                onClick = {
+                                    if (shouldDisableMedicationGroupEditorSaveAction(
+                                            uiState = uiState,
+                                        )
+                                    ) return@TopAppBarButton
+                                    onSaveClick()
+                                },
+                                enabled = canSave,
+                                colors = TopAppBarButtonDefaults.filledColors(),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_check),
+                                    contentDescription = stringResource(R.string.save),
+                                )
                             }
-                        }
+                        })
                     }
                 },
                 scrollBehavior = scrollBehavior

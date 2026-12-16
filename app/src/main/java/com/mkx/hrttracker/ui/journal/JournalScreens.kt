@@ -654,6 +654,22 @@ fun MilestonesScreenContent(
                     val pinFolderSupported = remember { AnchorShortcutManager.isSupported(context) }
                     var overflowExpanded by remember { mutableStateOf(false) }
                     TopAppBarActions(
+                        main = {
+                            TopAppBarButton(
+                                onClick = onToggleEdit,
+                                enabled = uiState.timeline.isNotEmpty(),
+                                colors = TopAppBarButtonDefaults.tonalColors(),
+                            ) {
+                                TopAppBarCrossfadeIcon(uiState.isEditMode) { editing ->
+                                    Icon(
+                                        painter = painterResource(if (editing) R.drawable.ic_check else R.drawable.ic_edit),
+                                        contentDescription = stringResource(
+                                            if (editing) R.string.journal_done else R.string.journal_edit
+                                        ),
+                                    )
+                                }
+                            }
+                        },
                         more = if (!pinFolderSupported) null else {
                             {
                                 Box {
@@ -679,24 +695,7 @@ fun MilestonesScreenContent(
                                 }
                             }
                         },
-                    ) {
-                        item {
-                            TopAppBarButton(
-                                onClick = onToggleEdit,
-                                enabled = uiState.timeline.isNotEmpty(),
-                                colors = TopAppBarButtonDefaults.tonalColors(),
-                            ) {
-                                TopAppBarCrossfadeIcon(uiState.isEditMode) { editing ->
-                                    Icon(
-                                        painter = painterResource(if (editing) R.drawable.ic_check else R.drawable.ic_edit),
-                                        contentDescription = stringResource(
-                                            if (editing) R.string.journal_done else R.string.journal_edit
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    )
                 },
                 scrollBehavior = scrollBehavior,
             )
