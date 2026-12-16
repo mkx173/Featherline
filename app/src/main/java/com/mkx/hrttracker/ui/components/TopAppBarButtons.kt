@@ -40,6 +40,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -68,7 +69,10 @@ object TopAppBarButtonDefaults {
     ): IconButtonColors = IconButtonDefaults.iconButtonColors(
         containerColor = containerColor,
         contentColor = contentColor,
-        disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+        // Material's disabled container is onSurface at 12% over the surface. Composited here, so
+        // it stays opaque: the page scrolls under the bar and showed through it.
+        disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            .compositeOver(MaterialTheme.colorScheme.surface),
         disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
     )
 
