@@ -2,6 +2,8 @@
 
 package com.mkx.hrttracker.ui.settings
 
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -191,6 +193,8 @@ fun BackupFilesScreen(
 
     val scrollState = rememberScrollState()
     val scrollBehavior = pinnedTopAppBarScrollBehavior(scrollState = scrollState, state = rememberTopAppBarState())
+    val pageTitleText = stringResource(R.string.settings_backup_auto_list)
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -212,6 +216,8 @@ fun BackupFilesScreen(
                         },
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = isSelecting,
                 navigationIcon = {
                     FlipSlot(
                         flipped = isSelecting,
@@ -282,8 +288,9 @@ fun BackupFilesScreen(
             Column(
                 modifier = Modifier
                     .verticalScroll(scrollState)
-                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
+                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp)),
             ) {
+                PageTitle(text = pageTitleText, state = pageTitle)
                 HrtSection(title = null, topPadding = false) {
                     item {
                         SettingsSegmentedListItem(

@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.catalog
 
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
@@ -520,17 +522,15 @@ private fun MedicinesScreenContent(
         state = topAppBarState,
     )
 
+    val pageTitleText = stringResource(titleRes)
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
-                title = {
-                    val title = stringResource(titleRes)
-                    Text(
-                        text = title,
-                    )
-                },
+                title = { Text(text = pageTitleText) },
+                pageTitle = pageTitle,
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
@@ -585,8 +585,11 @@ private fun MedicinesScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 if (showOnboardingBanner) {
                     item(key = "onboarding-stock-banner") {
                         SupportMessageListItem(

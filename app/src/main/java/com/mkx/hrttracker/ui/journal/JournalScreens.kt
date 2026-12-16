@@ -615,16 +615,14 @@ fun MilestonesScreenContent(
 
     BackHandler(enabled = uiState.isEditMode) { onExitEditMode() }
 
+    val pageTitleText = stringResource(R.string.journal_since_you_started)
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
-                title = {
-                    val title = stringResource(R.string.journal_since_you_started)
-                    Text(
-                        text = title,
-                    )
-                },
+                title = { Text(text = pageTitleText) },
+                pageTitle = pageTitle,
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 navigationIcon = {
                     IconButton(
@@ -702,8 +700,11 @@ fun MilestonesScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 item(key = "milestones-pinned", contentType = "journal-section") {
                     Column {
                         val pinnedTitle = stringResource(R.string.journal_pinned_section)
@@ -1018,6 +1019,8 @@ fun AllNotesScreenContent(
         )
     }
 
+    val pageTitleText = stringResource(R.string.journal_all_notes)
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         floatingActionButton = {
@@ -1064,6 +1067,8 @@ fun AllNotesScreenContent(
                         },
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = uiState.isSelectionMode,
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 navigationIcon = {
                     FlipSlot(
@@ -1152,8 +1157,11 @@ fun AllNotesScreenContent(
                     .fillMaxSize()
                     // Lift the list above the keyboard so a focused note editor scrolls into view.
                     .ownImePadding(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 if (displayedGroups.isEmpty()) {
                     item(key = "all-notes-empty", contentType = "journal-empty") {
                         EmptyAllNotesCard()

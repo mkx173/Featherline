@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.plan
 
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.components.ownImePadding
 import com.mkx.hrttracker.ui.medication.PatchWearCard
 import android.Manifest
@@ -1310,6 +1312,16 @@ private fun MedicationGroupEditorScreenContent(
     } else {
         0.dp
     }
+    val pageTitleText = stringResource(
+        if (shouldUseArchivedPresentation) {
+            R.string.archived_medication_group
+        } else if (shouldRenderAsEditing) {
+            R.string.edit_medication_group
+        } else {
+            R.string.add_medication_group
+        }
+    )
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = if (drawBehindNavigationBar) {
@@ -1320,20 +1332,8 @@ private fun MedicationGroupEditorScreenContent(
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
-                title = {
-                    val title = stringResource(
-                        if (shouldUseArchivedPresentation) {
-                            R.string.archived_medication_group
-                        } else if (shouldRenderAsEditing) {
-                            R.string.edit_medication_group
-                        } else {
-                            R.string.add_medication_group
-                        }
-                    )
-                    Text(
-                        text = title,
-                    )
-                },
+                title = { Text(text = pageTitleText) },
+                pageTitle = pageTitle,
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
@@ -1398,10 +1398,14 @@ private fun MedicationGroupEditorScreenContent(
                     .ownImePadding(),
                 contentPadding = appContentPaddingValuesBehindTopAppBar(
                     innerPadding = innerPadding,
+                    top = 0.dp,
                     bottom = contentPadding + navigationBarBottomPadding,
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle, bottomPadding = 0.dp)
+                }
                 if (shouldShowLockedBanner) {
                     item {
                         SupportMessageListItem(

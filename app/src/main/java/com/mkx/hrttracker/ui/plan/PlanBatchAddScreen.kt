@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.plan
 
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
@@ -280,17 +282,15 @@ private fun PlanBatchAddScreenContent(
         )
     }
 
+    val pageTitleText = stringResource(R.string.plan_batch_add_title)
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
-                title = {
-                    val title = stringResource(R.string.plan_batch_add_title)
-                    Text(
-                        text = title,
-                    )
-                },
+                title = { Text(text = pageTitleText) },
+                pageTitle = pageTitle,
                 navigationIcon = {
                     FlipSlot(
                         flipped = shouldDeselectOnBack,
@@ -329,8 +329,11 @@ private fun PlanBatchAddScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 hrtSection(
                     key = "group-section",
                     header = {

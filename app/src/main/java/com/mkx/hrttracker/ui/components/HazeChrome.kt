@@ -992,13 +992,17 @@ fun HazeTopAppBar(
     actions: @Composable RowScope.() -> Unit = {},
     windowInsets: WindowInsets = topAppBarWindowInsetsWithStartupFallback(),
     pageTitle: PageTitleState? = null,
+    // With a page title: show the bar's title wherever the page is, as for a selection's count.
+    barTitleShown: Boolean = false,
 ) {
     // A page title takes over from the bar's own, which then comes in at the centre.
     if (pageTitle != null) {
-        HazeCenterAlignedTopAppBar(title, scrollBehavior, modifier, navigationIcon, actions, windowInsets, pageTitle)
+        HazeCenterAlignedTopAppBar(
+            title, scrollBehavior, modifier, navigationIcon, actions, windowInsets, pageTitle, barTitleShown,
+        )
         return
     }
-    TopAppBarFrame(modifier, scrollBehavior, pageTitle = null) { barModifier, _ ->
+    TopAppBarFrame(modifier, scrollBehavior, pageTitle = null, barTitleShown = false) { barModifier, _ ->
         MaterialTopAppBar(
             title = { SemiboldTitle(title) },
             modifier = barModifier.appContentColumnPadding(windowInsets),
@@ -1039,22 +1043,28 @@ fun rememberPageTitleState(): PageTitleState = remember { PageTitleState() }
 
 /** The page's title, at the top of its scrolling content: large, as the redesign's page title (32sp, bold). */
 @Composable
-fun PageTitle(text: String, state: PageTitleState, modifier: Modifier = Modifier) {
+fun PageTitle(
+    text: String,
+    state: PageTitleState,
+    modifier: Modifier = Modifier,
+    // 0 in a list that spaces its items itself.
+    bottomPadding: Dp = PageTitleBottomPadding,
+) {
     DisposableEffect(state) {
         onDispose { state.titleCenter = Float.NEGATIVE_INFINITY }
     }
     val handover = pageTitleHandover(state)!!
-    val bottomPadding = with(LocalDensity.current) { PageTitleBottomPadding.toPx() }
+    val bottomPaddingPx = with(LocalDensity.current) { bottomPadding.toPx() }
     Text(
         text = text,
         style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
             .onGloballyPositioned {
-                state.titleCenter = it.positionInRoot().y + (it.size.height - bottomPadding) / 2f
+                state.titleCenter = it.positionInRoot().y + (it.size.height - bottomPaddingPx) / 2f
             }
             // In line with the section headers (HrtSectionHeader).
-            .padding(start = 4.dp, bottom = PageTitleBottomPadding)
+            .padding(start = 4.dp, bottom = bottomPadding)
             // Read at draw time, so scrolling redraws without recomposition.
             .graphicsLayer { alpha = 1f - handover.value }
             .semantics { heading() },
@@ -1088,14 +1098,17 @@ private fun PageTitleInBar(handover: State<Float>, title: @Composable () -> Unit
     }
 }
 
-/** The bar's hand-over from a [PageTitle], 0 to 1, eased; null without one. */
+/**
+ * The bar's hand-over from a [PageTitle], 0 to 1, eased; null without one. [shown] holds it at 1,
+ * for a bar title that has to show wherever the page is, such as a selection's count.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun pageTitleHandover(pageTitle: PageTitleState?): State<Float>? {
+private fun pageTitleHandover(pageTitle: PageTitleState?, shown: Boolean = false): State<Float>? {
     if (pageTitle == null) return null
     val handedOver by remember(pageTitle) { derivedStateOf { pageTitle.handedOver } }
     return animateFloatAsState(
-        targetValue = if (handedOver) 1f else 0f,
+        targetValue = if (handedOver || shown) 1f else 0f,
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "pageTitleHandover",
     )
@@ -1117,8 +1130,9 @@ fun HazeCenterAlignedTopAppBar(
     actions: @Composable RowScope.() -> Unit = {},
     windowInsets: WindowInsets = topAppBarWindowInsetsWithStartupFallback(),
     pageTitle: PageTitleState? = null,
+    barTitleShown: Boolean = false,
 ) {
-    TopAppBarFrame(modifier, scrollBehavior, pageTitle) { barModifier, handover ->
+    TopAppBarFrame(modifier, scrollBehavior, pageTitle, barTitleShown) { barModifier, handover ->
         MaterialCenterAlignedTopAppBar(
             title = {
                 if (handover == null) SemiboldTitle(title) else PageTitleInBar(handover, title)
@@ -1142,6 +1156,7 @@ private fun TopAppBarFrame(
     modifier: Modifier,
     scrollBehavior: TopAppBarScrollBehavior,
     pageTitle: PageTitleState?,
+    barTitleShown: Boolean,
     bar: @Composable (Modifier, handover: State<Float>?) -> Unit,
 ) {
     val barRowHalf = with(LocalDensity.current) { TopAppBarDefaults.TopAppBarExpandedHeight.toPx() / 2f }
@@ -1149,7 +1164,7 @@ private fun TopAppBarFrame(
     val modifier = if (pageTitle == null) modifier else modifier.onGloballyPositioned {
         pageTitle.barTitleCenter = it.positionInRoot().y + it.size.height - barRowHalf
     }
-    val handover = pageTitleHandover(pageTitle)
+    val handover = pageTitleHandover(pageTitle, shown = barTitleShown)
     val backdrop = topAppBarNativeBackdrop()
     if (backdrop == null) {
         // ponytail: the Haze blur (beside side navigation, or with TopAppBarNativeProgressiveBlur off)

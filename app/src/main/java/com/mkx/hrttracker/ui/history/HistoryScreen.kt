@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.history
 
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import androidx.compose.animation.core.Animatable
 import kotlin.math.abs
 import androidx.compose.animation.core.animateFloatAsState
@@ -808,6 +810,8 @@ private fun HistoryScreenContent(
         )
     }
 
+    val pageTitleText = stringResource(R.string.tab_history)
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         floatingActionButton = {
@@ -855,6 +859,8 @@ private fun HistoryScreenContent(
                         },
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = uiState.isSelectionMode,
                 navigationIcon = {
                     FlipSlot(
                         flipped = uiState.isSelectionMode,
@@ -948,8 +954,11 @@ private fun HistoryScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 item(
                     key = "history-summary",
                     contentType = "history-summary"

@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.calibration
 
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -260,17 +262,15 @@ private fun CalibrationScreenContent(
         lazyListState = listState,
         state = topAppBarState
     )
+    val pageTitleText = stringResource(R.string.settings_personalization_calibration)
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
-                title = {
-                    val title = stringResource(R.string.settings_personalization_calibration)
-                    Text(
-                        text = title,
-                    )
-                },
+                title = { Text(text = pageTitleText) },
+                pageTitle = pageTitle,
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
@@ -336,8 +336,11 @@ private fun CalibrationScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 // Unkeyed on purpose (together with the section below): a keyed
                 // first item anchors the viewport to itself, so a section
                 // inserted above it later scrolls the list down by the

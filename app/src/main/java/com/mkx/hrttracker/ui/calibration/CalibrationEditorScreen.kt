@@ -1,6 +1,8 @@
 package com.mkx.hrttracker.ui.calibration
 
 import com.mkx.hrttracker.ui.components.ScanMark
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.components.ownImePadding
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -356,23 +358,21 @@ private fun CalibrationEditorScreenContent(
         scrollState = scrollState,
         state = topAppBarState
     )
+    val pageTitleText = stringResource(
+        if (uiState.isEditing) {
+            R.string.settings_calibration_edit_result
+        } else {
+            R.string.settings_calibration_add_result
+        }
+    )
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
-                title = {
-                    val title = stringResource(
-                        if (uiState.isEditing) {
-                            R.string.settings_calibration_edit_result
-                        } else {
-                            R.string.settings_calibration_add_result
-                        }
-                    )
-                    Text(
-                        text = title,
-                    )
-                },
+                title = { Text(text = pageTitleText) },
+                pageTitle = pageTitle,
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
@@ -413,8 +413,9 @@ private fun CalibrationEditorScreenContent(
                         .fillMaxSize()
                         .ownImePadding()
                         .verticalScroll(scrollState)
-                        .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
+                        .padding(appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp)),
                 ) {
+                    PageTitle(text = pageTitleText, state = pageTitle)
                     val deviceZone = remember { ZoneId.systemDefault() }
                     val itemLocale = rememberAppLocale()
                     val crossZoneLabel = remember(
