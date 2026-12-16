@@ -308,10 +308,10 @@ val LocalTopAppBarBackdrop = staticCompositionLocalOf<TopAppBarBackdrop?> { null
 // The top app bar's native progressive blur, with no scrim or tint, like iOS 26's scroll edge: full
 // TopAppBarBlurRadius at the top of the bar, easing to none at its bottom edge, under a fade into
 // the page background that keeps the title readable. Off while the page is at the top.
-// An A/B switch, set in code only (no in-app switch). Off, the shipped bar: the single
+// An A/B switch, set in code only (no in-app switch); on is the shipped bar. Off: the single
 // AppBlurRadius Haze blur under the thin material, as on API 31-32 even when on (Compose ignores a
 // varying radius there).
-private const val TopAppBarNativeProgressiveBlur = false
+private const val TopAppBarNativeProgressiveBlur = true
 private const val TopAppBarFadeOpacity = 0.85f
 // Stronger than AppBlurRadius: with no tint the blur alone has to separate the title from the content.
 private val TopAppBarBlurRadius: Dp = 48.dp
