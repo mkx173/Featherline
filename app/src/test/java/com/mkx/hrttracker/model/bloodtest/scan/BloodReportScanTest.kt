@@ -34,13 +34,57 @@ class BloodReportScanTest {
         assertEquals(
             listOf(
                 ScanSkipReason.OUT_OF_RANGE,
-                ScanSkipReason.LISTED_TWICE,
                 ScanSkipReason.UNIT_NOT_ACCEPTED,
+                ScanSkipReason.LISTED_TWICE,
             ),
             outcome.skipped,
         )
         // PRL in IU/L is not one: PRL was read in ng/mL.
         assertEquals(setOf(BloodAnalyteKey.LH), outcome.unread)
+    }
+
+    @Test
+    fun drops_conflicting_readings_of_one_analyte_on_the_same_page_regardless_of_order() {
+        val forward = BloodReportScan.read(
+            report(
+                ScannedResult("e2", 56.0, "pg/mL"),
+                ScannedResult("e2", 150.0, "pg/mL"),
+                ScannedResult("t", 0.5, "nmol/L"),
+            ),
+        )
+        val reversed = BloodReportScan.read(
+            report(
+                ScannedResult("e2", 150.0, "pg/mL"),
+                ScannedResult("e2", 56.0, "pg/mL"),
+                ScannedResult("t", 0.5, "nmol/L"),
+            ),
+        )
+
+        for (outcome in listOf(forward, reversed)) {
+            assertEquals(listOf(BloodAnalyteKey.T), outcome.results.map { it.analyteKey })
+            assertEquals(List(2) { ScanSkipReason.CONFLICTING_VALUES }, outcome.skipped)
+            assertEquals(setOf(BloodAnalyteKey.E2), outcome.unread)
+        }
+
+        // Another page with one reading of E2 must not override a same-page conflict.
+        val otherPage = BloodReportScan.read(report(ScannedResult("e2", 56.0, "pg/mL")))
+        val merged = BloodReportScan.merge(listOf(forward, otherPage))!!
+        assertEquals(listOf(BloodAnalyteKey.T), merged.results.map { it.analyteKey })
+        assertEquals(setOf(BloodAnalyteKey.E2), merged.unread)
+    }
+
+    @Test
+    fun keeps_same_page_duplicates_that_agree_across_units() {
+        val outcome = BloodReportScan.read(
+            report(
+                ScannedResult("e2", 56.0, "pg/mL"),
+                ScannedResult("e2", 206.0, "pmol/L"),
+            ),
+        )
+
+        assertEquals(listOf(56.0), outcome.results.map { it.value })
+        assertEquals(listOf(ScanSkipReason.LISTED_TWICE), outcome.skipped)
+        assertTrue(outcome.unread.isEmpty())
     }
 
     @Test

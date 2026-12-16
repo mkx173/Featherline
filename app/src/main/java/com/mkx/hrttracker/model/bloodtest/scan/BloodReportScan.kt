@@ -6,8 +6,6 @@ import com.mkx.hrttracker.model.bloodtest.BloodTestResultInput
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import java.time.Duration
 import java.time.LocalDateTime
-import kotlin.math.abs
-import kotlin.math.max
 
 /** One OCR line and its box, in image pixels. */
 data class OcrLine(val text: String, val left: Int, val top: Int, val bottom: Int)
@@ -21,14 +19,15 @@ data class ScannedReport(
 /** [analyte] is a [BloodAnalyteKey.storageValue]; [value] is null when the report prints a bound (<0.2) or no number. */
 data class ScannedResult(val analyte: String, val value: Double?, val unit: String)
 
-enum class ScanSkipReason { OUT_OF_RANGE, INVALID_RESULT, UNIT_NOT_ACCEPTED, LISTED_TWICE, DIFFERS_BETWEEN_PAGES }
+enum class ScanSkipReason { OUT_OF_RANGE, INVALID_RESULT, UNIT_NOT_ACCEPTED, LISTED_TWICE, CONFLICTING_VALUES, DIFFERS_BETWEEN_PAGES }
 
-/** [unread]: tests the report prints whose value the form cannot take (a bound, a unit it does not take, pages that differ). */
+/** [unread]: tests the report prints whose value the form cannot take (a bound, a unit it does not take, conflicting readings). */
 data class BloodReportScanOutcome(
     val collectedAt: LocalDateTime?,
     val results: List<BloodTestResultInput.Builtin>,
     val skipped: List<ScanSkipReason>,
     val unread: Set<BloodAnalyteKey> = emptySet(),
+    val conflicted: Set<BloodAnalyteKey> = emptySet(),
 )
 
 object BloodReportScan {
@@ -64,9 +63,9 @@ object BloodReportScan {
         return rows.joinToString("\n") { row -> row.sortedBy { it.left }.joinToString(" | ") { it.text } }
     }
 
-    /** Keeps one usable result per analyte for the user to review in the form. */
+    /** Keeps one usable result per analyte for the user to review in the form; conflicting duplicates are dropped. */
     fun read(report: ScannedReport): BloodReportScanOutcome {
-        val results = mutableListOf<BloodTestResultInput.Builtin>()
+        val valid = mutableListOf<BloodTestResultInput.Builtin>()
         val skipped = mutableListOf<ScanSkipReason>()
         val unread = mutableSetOf<BloodAnalyteKey>()
         for (scanned in report.results) {
@@ -79,7 +78,6 @@ object BloodReportScan {
                 !value.isFinite() || value <= 0 -> ScanSkipReason.INVALID_RESULT
                 unit == null || unit !in BloodTestCatalog.definitionFor(analyte).allowedUnits ->
                     ScanSkipReason.UNIT_NOT_ACCEPTED
-                results.any { it.analyteKey == analyte } -> ScanSkipReason.LISTED_TWICE
                 else -> null
             }
             if (reason != null) {
@@ -88,11 +86,14 @@ object BloodReportScan {
                     unread += analyte
                 }
             } else {
-                results += BloodTestResultInput.Builtin(analyteKey = analyte!!, unit = unit!!, value = value!!)
+                valid += BloodTestResultInput.Builtin(analyteKey = analyte!!, unit = unit!!, value = value!!)
             }
         }
+        val results = mutableListOf<BloodTestResultInput.Builtin>()
+        val conflicted = mutableSetOf<BloodAnalyteKey>()
+        resolveReadings(valid, ScanSkipReason.CONFLICTING_VALUES, results, skipped, unread, conflicted)
         return BloodReportScanOutcome(
-            report.collectedAt, results, skipped, unread - results.map { it.analyteKey }.toSet(),
+            report.collectedAt, results, skipped, unread - results.map { it.analyteKey }.toSet(), conflicted,
         )
     }
 
@@ -109,23 +110,43 @@ object BloodReportScan {
         val results = mutableListOf<BloodTestResultInput.Builtin>()
         val skipped = outcomes.flatMapTo(mutableListOf()) { it.skipped }
         val unread = outcomes.flatMapTo(mutableSetOf()) { it.unread }
-        for (readings in outcomes.flatMap { it.results }.groupBy { it.analyteKey }.values) {
-            if (readings.all { it.agreesWith(readings.first()) }) {
-                results += readings.first()
-                repeat(readings.size - 1) { skipped += ScanSkipReason.LISTED_TWICE }
+        val conflicted = outcomes.flatMapTo(mutableSetOf()) { it.conflicted }
+        resolveReadings(outcomes.flatMap { it.results }, ScanSkipReason.DIFFERS_BETWEEN_PAGES, results, skipped, unread, conflicted)
+        return BloodReportScanOutcome(
+            collectedAt, results, skipped, unread - results.map { it.analyteKey }.toSet(), conflicted,
+        )
+    }
+
+    private fun resolveReadings(
+        readings: List<BloodTestResultInput.Builtin>,
+        conflictReason: ScanSkipReason,
+        results: MutableList<BloodTestResultInput.Builtin>,
+        skipped: MutableList<ScanSkipReason>,
+        unread: MutableSet<BloodAnalyteKey>,
+        conflicted: MutableSet<BloodAnalyteKey>,
+    ) {
+        for ((analyte, group) in readings.groupBy { it.analyteKey }) {
+            if (analyte in conflicted) {
+                repeat(group.size) { skipped += conflictReason }
+                unread += analyte
+            } else if (group.allAgree()) {
+                results += group.first()
+                repeat(group.size - 1) { skipped += ScanSkipReason.LISTED_TWICE }
             } else {
-                repeat(readings.size) { skipped += ScanSkipReason.DIFFERS_BETWEEN_PAGES }
-                unread += readings.first().analyteKey
+                repeat(group.size) { skipped += conflictReason }
+                unread += analyte
+                conflicted += analyte
             }
         }
-        return BloodReportScanOutcome(collectedAt, results, skipped, unread - results.map { it.analyteKey }.toSet())
     }
 
     /** The same result, maybe printed in another unit: 56 pg/mL and 206 pmol/L agree, to rounding. */
-    private fun BloodTestResultInput.Builtin.agreesWith(other: BloodTestResultInput.Builtin): Boolean {
-        val a = BloodTestCatalog.toCanonical(analyteKey, value, unit)
-        val b = BloodTestCatalog.toCanonical(other.analyteKey, other.value, other.unit)
-        return abs(a - b) <= SAME_READING * max(a, b)
+    private fun List<BloodTestResultInput.Builtin>.allAgree(): Boolean {
+        if (size <= 1) return true
+        val canonical = map { BloodTestCatalog.toCanonical(it.analyteKey, it.value, it.unit) }
+        val min = canonical.min()
+        val max = canonical.max()
+        return max - min <= SAME_READING * max
     }
 
     /** "pmol/L" and "PMOL_L" both name PMOL_L: compare letters only. A unit that is another's amount under a different name counts as that one. */
