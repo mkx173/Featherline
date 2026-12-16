@@ -30,6 +30,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -2059,13 +2060,16 @@ private fun BoxScope.NavHostSnackbarHost(
     val latestTarget by rememberUpdatedState {
         if (pillBottom == null) restBottom else lerp(restBottom, pillBottom, pillShown())
     }
-    // Each snackbar starts where the page puts it and never drops below that: opening a sub page
-    // from under it leaves it in place, and the one leaving keeps its place as it fades. Above
-    // that it follows the pill up, and back down when a predictive back is cancelled.
-    var shownFrom by remember { mutableStateOf(latestTarget()) }
+    // Each snackbar starts where the page puts it and never drops below that: it follows the pill
+    // up as Back brings it, and back down only with a predictive back that is cancelled; once the
+    // pill is all the way up, that is its new floor, and a sub page opening under it leaves it
+    // there. The one leaving keeps its place as it fades.
+    val reached = remember { SnackbarReach() }
     val shownSnackbar = snackbarHostState.currentSnackbarData
-    LaunchedEffect(shownSnackbar) {
-        if (shownSnackbar != null) shownFrom = latestTarget()
+    // In composition, before its first frame is placed: the one before may have climbed higher.
+    if (shownSnackbar != null && shownSnackbar !== reached.snackbar) {
+        reached.snackbar = shownSnackbar
+        reached.bottom = latestTarget()
     }
     SnackbarHost(
         hostState = snackbarHostState,
@@ -2074,10 +2078,20 @@ private fun BoxScope.NavHostSnackbarHost(
             .imePadding()
             // Centred on the body beside the pill; the rail sits beside this already.
             .padding(start = LocalAppContentStartInset.current)
-            .offset { IntOffset(0, -maxOf(shownFrom, latestTarget()).roundToPx()) },
+            .offset {
+                val target = latestTarget()
+                if (target >= (pillBottom ?: restBottom)) reached.bottom = maxOf(reached.bottom, target)
+                IntOffset(0, -maxOf(reached.bottom, target).roundToPx())
+            },
         // A full-screen page's own is drawn by that page only.
         snackbar = { snackbarData -> if (snackbarData !in PageSnackbars) HrtSnackbar(snackbarData) },
     )
+}
+
+// The snackbar on screen and its floor: plain fields, written as it is placed.
+private class SnackbarReach {
+    var snackbar: SnackbarData? = null
+    var bottom: Dp = 0.dp
 }
 
 // Tap-debounced popBackStack: only fires while the current entry is RESUMED.
