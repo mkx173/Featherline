@@ -26,6 +26,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.runtime.State
@@ -1023,7 +1025,12 @@ fun HazeTopAppBar(
  * the bar (`pageTitle`) and to [PageTitle].
  */
 @Stable
-class PageTitleState internal constructor() {
+class PageTitleState internal constructor(
+    // The hand-over when the page was last shown (rememberPageTitleState saves it), until the title
+    // is laid out again: a page coming back scrolled down would otherwise read as not handed over
+    // and play the bar title in again, or, with a lazy list that has not composed the title, never.
+    private val restoredHandedOver: Boolean = false,
+) {
     // The middle of the bar's title row, in root pixels.
     internal var barTitleCenter by mutableFloatStateOf(Float.NaN)
     // The page title's middle, in root pixels; NEGATIVE_INFINITY once a lazy list has dropped it,
@@ -1032,14 +1039,19 @@ class PageTitleState internal constructor() {
 
     /** Whether the bar has taken over: the page title has reached the middle of the bar's row. */
     internal val handedOver: Boolean
-        get() = titleCenter == Float.NEGATIVE_INFINITY ||
-            (!titleCenter.isNaN() && !barTitleCenter.isNaN() && titleCenter <= barTitleCenter)
+        get() = when {
+            titleCenter == Float.NEGATIVE_INFINITY -> true
+            titleCenter.isNaN() || barTitleCenter.isNaN() -> restoredHandedOver
+            else -> titleCenter <= barTitleCenter
+        }
 }
 
 private val PageTitleBottomPadding: Dp = 12.dp
 
 @Composable
-fun rememberPageTitleState(): PageTitleState = remember { PageTitleState() }
+fun rememberPageTitleState(): PageTitleState = rememberSaveable(
+    saver = Saver(save = { it.handedOver }, restore = { PageTitleState(restoredHandedOver = it) }),
+) { PageTitleState() }
 
 /** The page's title, at the top of its scrolling content: large, as the redesign's page title (32sp, bold). */
 @Composable
