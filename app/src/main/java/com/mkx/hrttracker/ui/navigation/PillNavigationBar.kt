@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -69,6 +68,7 @@ import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateMeasurement
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
@@ -241,8 +241,8 @@ internal fun PillNavigationBar(
     }
     val pagePadding = dimensionResource(R.dimen.padding_medium)
 
-    // Sits right on the gesture area or the 3-button bar; without either it keeps 8dp off the
-    // screen edge (union takes the larger of the two, not their sum).
+    // Sits right on the gesture area or the 3-button bar; without either it keeps 16dp off the
+    // screen edge.
     // Upright, it keeps pagePadding off the window's start edge instead, past a cutout there.
     val edgeModifier = if (vertical) {
         Modifier
@@ -251,10 +251,8 @@ internal fun PillNavigationBar(
     } else {
         Modifier
             .fillMaxWidth()
-            .windowInsetsPadding(
-                WindowInsets.navigationBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
-                    .union(WindowInsets(bottom = 8.dp))
-            )
+            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(bottom = if (WindowInsets.navigationBars.getBottom(LocalDensity.current) == 0) NoBarEdge else 0.dp)
             .padding(horizontal = pagePadding)
     }
     // When vertical (collapsible), reports the compact resting size to EdgeToEdgeNavigationSuiteScaffold
@@ -802,6 +800,9 @@ private fun PillNavigationBarItem(
 // Capsule inner inset: 5dp collapsed (vertical Roomy Pill) -> 4dp expanded (48dp+ Touch Targets).
 private val CompactBarInset = 5.dp
 private val ExpandedBarInset = 4.dp
+
+// Off the screen's bottom edge where there is neither a gesture area nor a 3-button bar.
+private val NoBarEdge = 16.dp
 
 private val IconSize = 26.dp
 
