@@ -98,23 +98,28 @@ class BloodReportScanSupport internal constructor(
      * Records [pages] before reading starts so that if the process dies mid-scan,
      * [discardAbandonedPages] deletes them on the next start.
      */
-    suspend fun trackPages(pages: List<Uri>) = withContext(Dispatchers.IO) {
+    suspend fun trackPages(pages: List<Uri>) {
+        if (cacheDir == null) return
         val paths = filePathsOf(pages)
-        if (paths.isEmpty()) return@withContext
-        synchronized(pageCacheLock) {
-            activeThisProcess += paths
-            writePendingPagesLocked(readPendingPagesLocked() + paths)
+        if (paths.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            synchronized(pageCacheLock) {
+                activeThisProcess += paths
+                writePendingPagesLocked(readPendingPagesLocked() + paths)
+            }
         }
     }
 
     /** Deletes [pages] from cache and clears them from the pending list. */
-    suspend fun deletePages(pages: List<Uri>) = withContext(NonCancellable + Dispatchers.IO) {
+    suspend fun deletePages(pages: List<Uri>) {
         val paths = filePathsOf(pages)
-        if (paths.isEmpty()) return@withContext
-        paths.forEach { path -> runCatching { File(path).delete() } }
-        synchronized(pageCacheLock) {
-            activeThisProcess -= paths.toSet()
-            writePendingPagesLocked(readPendingPagesLocked() - paths.toSet())
+        if (paths.isEmpty()) return
+        withContext(NonCancellable + Dispatchers.IO) {
+            paths.forEach { path -> runCatching { File(path).delete() } }
+            synchronized(pageCacheLock) {
+                activeThisProcess -= paths.toSet()
+                writePendingPagesLocked(readPendingPagesLocked() - paths.toSet())
+            }
         }
     }
 
@@ -123,29 +128,31 @@ class BloodReportScanSupport internal constructor(
      * files left in ML Kit's document-scanner cache directory if a process died before the scanner
      * returned. Pages owned by an active scan in this process are kept.
      */
-    suspend fun discardAbandonedPages(nowMillis: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
-        val root = cacheDir ?: return@withContext
-        val toDelete = synchronized(pageCacheLock) {
-            val pending = readPendingPagesLocked()
-            val abandoned = pending.filterNot { it in activeThisProcess }
-            writePendingPagesLocked(pending.filter { it in activeThisProcess })
-            abandoned
-        }
-        toDelete.forEach { path ->
-            val file = File(path)
-            if (isInsideDir(file, root)) runCatching { file.delete() }
-        }
+    suspend fun discardAbandonedPages(nowMillis: Long = System.currentTimeMillis()) {
+        val root = cacheDir ?: return
+        withContext(Dispatchers.IO) {
+            val toDelete = synchronized(pageCacheLock) {
+                val pending = readPendingPagesLocked()
+                val abandoned = pending.filterNot { it in activeThisProcess }
+                writePendingPagesLocked(pending.filter { it in activeThisProcess })
+                abandoned
+            }
+            toDelete.forEach { path ->
+                val file = File(path)
+                if (isInsideDir(file, root)) runCatching { file.delete() }
+            }
 
-        val scannerDir = File(root, MLKIT_DOCSCAN_CACHE_DIR)
-        if (!scannerDir.isDirectory) return@withContext
-        val staleBefore = nowMillis - STALE_SCANNER_CACHE_MILLIS
-        val activeSnapshot = synchronized(pageCacheLock) { activeThisProcess.toSet() }
-        scannerDir.listFiles()?.forEach { file ->
-            if (file.isFile &&
-                file.absolutePath !in activeSnapshot &&
-                file.lastModified() in 1 until staleBefore
-            ) {
-                runCatching { file.delete() }
+            val scannerDir = File(root, MLKIT_DOCSCAN_CACHE_DIR)
+            if (!scannerDir.isDirectory) return@withContext
+            val staleBefore = nowMillis - STALE_SCANNER_CACHE_MILLIS
+            val activeSnapshot = synchronized(pageCacheLock) { activeThisProcess.toSet() }
+            scannerDir.listFiles()?.forEach { file ->
+                if (file.isFile &&
+                    file.absolutePath !in activeSnapshot &&
+                    file.lastModified() in 1 until staleBefore
+                ) {
+                    runCatching { file.delete() }
+                }
             }
         }
     }

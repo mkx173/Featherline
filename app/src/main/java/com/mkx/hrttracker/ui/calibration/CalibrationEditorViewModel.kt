@@ -191,6 +191,7 @@ class CalibrationEditorViewModel @Inject constructor(
         }
     }
 
+    private var openScanJob: Job? = null
     private var scanJob: Job? = null
     private var modelDownloadJob: Job? = null
 
@@ -202,13 +203,14 @@ class CalibrationEditorViewModel @Inject constructor(
         if (
             reportScanSupport.scanner == null ||
             !reportScanSupport.isSupported.value ||
+            openScanJob?.isActive == true ||
+            uiState.value.scanSheet != null ||
             isCalibrationEditorBusy(uiState.value) ||
             uiState.value.isScanned
         ) return
-        viewModelScope.launch {
+        openScanJob = viewModelScope.launch {
             val model = if (reportScanSupport.readModelReady()) null else ReportScanModel.NEEDED
             if (!reportScanSupport.isSupported.value) return@launch
-            // A second tap while the first asks must not start the sheet over.
             _uiState.update { state -> state.copy(scanSheet = state.scanSheet ?: ReportScanSheetUiState(model = model)) }
         }
     }
@@ -329,6 +331,7 @@ class CalibrationEditorViewModel @Inject constructor(
 
     /** Closes the scan sheet, stopping a scan or a download it runs; the form keeps what it was given. */
     fun closeScanSheet() {
+        openScanJob?.cancel()
         scanJob?.cancel()
         modelDownloadJob?.cancel()
         _uiState.update { state -> state.copy(scanSheet = null) }

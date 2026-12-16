@@ -1558,4 +1558,40 @@ class CalibrationEditorViewModelTest {
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.scanSheet)
     }
+
+    @Test
+    fun openScanSheet_deduplicatesPendingChecks_andCloseCancelsPendingOpen() = runTest {
+        val scanner = mockk<BloodReportScanner>()
+        val readiness = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        coEvery { scanner.isSupported() } returns true
+        var calls = 0
+        coEvery { scanner.isModelReady() } coAnswers {
+            if (calls++ == 0) true else readiness.await()
+        }
+        val support = BloodReportScanSupport(java.util.Optional.of(scanner))
+
+        val viewModel = CalibrationEditorViewModel(
+            repository,
+            medicationLogRepository,
+            settingsRepository,
+            SavedStateHandle(),
+            pkStorageRepository = pkStorageRepository,
+            e2EstimateRepository = e2EstimateRepository,
+            appTimeSource = appTimeSource,
+            reportScanSupport = support,
+        )
+        advanceUntilIdle()
+
+        // Two rapid taps only run one readiness check.
+        viewModel.openScanSheet()
+        viewModel.openScanSheet()
+        runCurrent()
+        coVerify(exactly = 2) { scanner.isModelReady() } // 1 in check() + 1 in openScanSheet()
+
+        // Closing cancels the pending open so a late completion never reopens the sheet.
+        viewModel.closeScanSheet()
+        readiness.complete(true)
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.scanSheet)
+    }
 }
