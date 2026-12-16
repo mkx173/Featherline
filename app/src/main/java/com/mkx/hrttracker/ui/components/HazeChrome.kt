@@ -397,8 +397,17 @@ private fun TopAppBarNativeBlur(
     val background = MaterialTheme.colorScheme.background
     val surface = MaterialTheme.colorScheme.surface
     var barInRoot by remember { mutableStateOf(Offset.Zero) }
-    var heightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
+    // The box's height shapes the blur and the wash, so it has to be right on the first frame, before
+    // onPlaced measures it: saved, for a page coming back, and otherwise the bar's own height (its
+    // inset and row) plus the extent. Measured as 0, a page coming back drew its bar almost unblurred
+    // for a frame.
+    val insetTop = topAppBarWindowInsetsWithStartupFallback().getTop(density)
+    var heightPx by rememberSaveable {
+        mutableIntStateOf(
+            with(density) { insetTop + (TopAppBarDefaults.TopAppBarExpandedHeight + TopAppBarEdgeExtent).roundToPx() },
+        )
+    }
     val height = with(density) { heightPx.toDp() }.coerceAtLeast(TopAppBarEdgeExtent + 1.dp)
     val stops = remember(height) { topAppBarEdgeStops(height) }
     val wash = remember(stops, surface) {
