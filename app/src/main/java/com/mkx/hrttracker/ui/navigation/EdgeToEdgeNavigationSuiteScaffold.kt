@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -86,7 +87,8 @@ fun EdgeToEdgeNavigationSuiteScaffold(
 private enum class BottomBarOverPageSlot { Bar, Page }
 
 /**
- * [bar] along the bottom edge over [page], which pads for it through [LocalAppContentBottomInset]:
+ * [bar] along the bottom edge over [page], which pads for it through [LocalAppContentBottomInset],
+ * and which takes no touch in the bar's strip:
  * the bar is measured *before* the page is composed, so the page's inset is exact in every frame
  * it composes with, the first one and the one after the bar changes in place (fold, rotation,
  * window resize) included. With no bar, the page keeps the inset it already had. The height also
@@ -103,7 +105,14 @@ internal fun BottomBarOverPage(
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val barPlaceables = subcompose(BottomBarOverPageSlot.Bar) {
-            Box(Modifier.onSizeChanged { size -> onBarHeightChange(size.height.toDp()) }) { bar() }
+            Box(
+                Modifier
+                    .onSizeChanged { size -> onBarHeightChange(size.height.toDp()) }
+                    // A guard: from the screen's bottom edge to the bar's top, across the width, a
+                    // touch beside or under the pill reaches nothing on the page behind it. Being
+                    // hit is enough; the pill's own items still take theirs first.
+                    .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
+            ) { bar() }
         }.map { measurable -> measurable.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
         val barHeight = barPlaceables.maxOf { placeable -> placeable.height }.toDp()
         val pagePlaceables = subcompose(BottomBarOverPageSlot.Page) {
