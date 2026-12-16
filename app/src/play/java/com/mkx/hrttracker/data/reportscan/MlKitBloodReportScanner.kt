@@ -41,6 +41,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.time.DateTimeException
 import java.time.LocalDateTime
+import java.util.concurrent.Executor
 import javax.inject.Inject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -76,8 +77,9 @@ class MlKitBloodReportScanner @Inject constructor(
     }
 
     override suspend fun isModelReady(): Boolean = withClients { model, recognizer ->
-        model.checkStatus() == FeatureStatus.AVAILABLE &&
-            ModuleInstall.getClient(context).areModulesAvailable(recognizer, documentScanner).await().areModulesAvailable()
+        if (model.checkStatus() != FeatureStatus.AVAILABLE) return@withClients false
+        if (!model.isStructuredOutputFeatureAvailable()) throw BloodReportScanUnsupportedException()
+        ModuleInstall.getClient(context).areModulesAvailable(recognizer, documentScanner).await().areModulesAvailable()
     }
 
     override suspend fun downloadModel(onProgress: (Float) -> Unit) = withClients { model, recognizer ->
@@ -101,8 +103,8 @@ class MlKitBloodReportScanner @Inject constructor(
                 throw BloodReportScanDownloadException(failure)
             }
         }
+        if (!model.isStructuredOutputFeatureAvailable()) throw BloodReportScanUnsupportedException()
         installOcrModel(recognizer) { fraction -> onProgress(nanoShare + (1f - nanoShare) * fraction) }
-        if (!model.isStructuredOutputFeatureAvailable()) throw BloodReportScanDownloadException(null)
         onProgress(1f)
     }
 
@@ -271,9 +273,17 @@ data class ExtractedResult(
 private const val TAG = "BloodReportScan"
 private const val NANO_SHARE = 0.9f
 
-private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { continuation ->
-    addOnSuccessListener { continuation.resume(it) }
-    addOnFailureListener { continuation.resumeWithException(it) }
+internal suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { continuation ->
+    // Direct executor (as kotlinx-coroutines-play-services uses): continuation handles dispatching.
+    addOnCompleteListener(Executor { it.run() }) { task ->
+        when {
+            task.isCanceled -> continuation.resumeWithException(IllegalStateException("Play services task was canceled"))
+            task.isSuccessful -> continuation.resume(task.result)
+            else -> continuation.resumeWithException(
+                task.exception ?: IllegalStateException("Play services task failed without an exception"),
+            )
+        }
+    }
 }
 
 @Module

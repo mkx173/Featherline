@@ -2,6 +2,9 @@ package com.mkx.hrttracker.ui.settings
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.mkx.hrttracker.data.reportscan.BloodReportScanSupport
+import com.mkx.hrttracker.data.reportscan.BloodReportScanUnsupportedException
+import com.mkx.hrttracker.data.reportscan.BloodReportScanner
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.CalibrationEstimate
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
@@ -33,6 +36,7 @@ import com.mkx.hrttracker.ui.calibration.CalibrationEditorViewModel
 import com.mkx.hrttracker.ui.calibration.CalibrationResultDraftUiState
 import com.mkx.hrttracker.ui.calibration.CalibrationSaveEntryResult
 import com.mkx.hrttracker.ui.calibration.PkCalibrationLabRowFlag
+import com.mkx.hrttracker.ui.calibration.ReportScanModel
 import com.mkx.hrttracker.ui.calibration.calibrationAddAnalyteOptions
 import com.mkx.hrttracker.ui.calibration.calibrationAnalyteOptions
 import com.mkx.hrttracker.ui.calibration.canSaveCalibrationEditorState
@@ -1515,5 +1519,43 @@ class CalibrationEditorViewModelTest {
             ),
             options,
         )
+    }
+
+    @Test
+    fun downloadScanModel_whenStructuredOutputUnsupported_marksSupportUnsupportedAndHidesButton() = runTest {
+        val scanner = mockk<BloodReportScanner>()
+        coEvery { scanner.isSupported() } returns true
+        coEvery { scanner.isModelReady() } returns false
+        coEvery { scanner.downloadModel(any()) } throws BloodReportScanUnsupportedException()
+        val support = BloodReportScanSupport(java.util.Optional.of(scanner))
+
+        val viewModel = CalibrationEditorViewModel(
+            repository,
+            medicationLogRepository,
+            settingsRepository,
+            SavedStateHandle(),
+            pkStorageRepository = pkStorageRepository,
+            e2EstimateRepository = e2EstimateRepository,
+            appTimeSource = appTimeSource,
+            reportScanSupport = support,
+        )
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.canScanReport)
+
+        viewModel.openScanSheet()
+        advanceUntilIdle()
+        assertEquals(ReportScanModel.NEEDED, viewModel.uiState.value.scanSheet?.model)
+
+        viewModel.downloadScanModel()
+        advanceUntilIdle()
+
+        assertFalse(support.isSupported.value)
+        assertFalse(viewModel.uiState.value.canScanReport)
+        assertEquals(ReportScanModel.FAILED, viewModel.uiState.value.scanSheet?.model)
+
+        viewModel.closeScanSheet()
+        viewModel.openScanSheet()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.scanSheet)
     }
 }

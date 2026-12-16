@@ -42,4 +42,7 @@ interface BloodReportScanner {
 enum class BloodReportScanStage { READING, EXTRACTING }
 
 /** A model download that did not finish. */
-class BloodReportScanDownloadException(cause: Throwable?) : Exception(cause)
+open class BloodReportScanDownloadException(cause: Throwable?) : Exception(cause)
+
+/** The model is on the phone, but structured output is unavailable on this device. */
+class BloodReportScanUnsupportedException : BloodReportScanDownloadException(null)

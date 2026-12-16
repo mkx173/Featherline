@@ -47,6 +47,7 @@ class CalibrationViewModel @Inject constructor(
     init {
         // Asked here, so the editor this list opens knows whether to show its scan button.
         viewModelScope.launch { reportScanSupport.check() }
+        viewModelScope.launch { runCatching { reportScanSupport.discardAbandonedPages() } }
     }
 
     private val isDeletingAllEntries = MutableStateFlow(false)

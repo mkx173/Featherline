@@ -14,6 +14,7 @@ import com.mkx.hrttracker.ui.components.ScanMark
 import com.mkx.hrttracker.ui.components.UnsavedChangesState
 import com.mkx.hrttracker.data.reportscan.BloodReportScanStage
 import com.mkx.hrttracker.data.reportscan.BloodReportScanSupport
+import com.mkx.hrttracker.data.reportscan.BloodReportScanUnsupportedException
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
 import com.mkx.hrttracker.data.repository.MedicationLogRepository
@@ -45,7 +46,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,7 +60,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -181,6 +180,9 @@ class CalibrationEditorViewModel @Inject constructor(
         }
         if (editingPanelUuid == null) {
             viewModelScope.launch {
+                runCatching { reportScanSupport.discardAbandonedPages() }
+            }
+            viewModelScope.launch {
                 reportScanSupport.check()
                 reportScanSupport.isSupported.collect { supported ->
                     _uiState.update { state -> state.copy(canScanReport = supported) }
@@ -197,9 +199,15 @@ class CalibrationEditorViewModel @Inject constructor(
      * asked at each opening, so the sheet opens with the row or without it and nothing pops in.
      */
     fun openScanSheet() {
-        if (reportScanSupport.scanner == null || isCalibrationEditorBusy(uiState.value) || uiState.value.isScanned) return
+        if (
+            reportScanSupport.scanner == null ||
+            !reportScanSupport.isSupported.value ||
+            isCalibrationEditorBusy(uiState.value) ||
+            uiState.value.isScanned
+        ) return
         viewModelScope.launch {
             val model = if (reportScanSupport.readModelReady()) null else ReportScanModel.NEEDED
+            if (!reportScanSupport.isSupported.value) return@launch
             // A second tap while the first asks must not start the sheet over.
             _uiState.update { state -> state.copy(scanSheet = state.scanSheet ?: ReportScanSheetUiState(model = model)) }
         }
@@ -219,6 +227,9 @@ class CalibrationEditorViewModel @Inject constructor(
                 ReportScanModel.DOWNLOADED
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: BloodReportScanUnsupportedException) {
+                reportScanSupport.markUnsupported()
+                ReportScanModel.FAILED
             } catch (e: Exception) {
                 ReportScanModel.FAILED
             }
@@ -241,7 +252,7 @@ class CalibrationEditorViewModel @Inject constructor(
         if (images.isEmpty()) return
         if (scanJob?.isActive == true) {
             // Pages that arrive while others are read are not read, and not left in the cache.
-            viewModelScope.launch(Dispatchers.IO) { deleteScannedPages(images) }
+            viewModelScope.launch { reportScanSupport.deletePages(images) }
             return
         }
         // The camera can come back to a new ViewModel after a process death: the sheet then opens here.
@@ -255,6 +266,7 @@ class CalibrationEditorViewModel @Inject constructor(
         }
         scanJob = viewModelScope.launch {
             try {
+                reportScanSupport.trackPages(images)
                 val result = try {
                     val outcome = BloodReportScan.merge(
                         images.mapIndexed { index, image ->
@@ -284,8 +296,7 @@ class CalibrationEditorViewModel @Inject constructor(
                 updateScanSheet { sheet -> sheet.copy(step = ReportScanStep.DONE, result = result) }
             } finally {
                 // A report shows a name and a record number: its pages go once read, or once the scan stops.
-                // ponytail: a process death mid-scan leaves its pages until Android clears the cache.
-                withContext(NonCancellable + Dispatchers.IO) { deleteScannedPages(images) }
+                reportScanSupport.deletePages(images)
             }
         }
     }
@@ -976,11 +987,6 @@ sealed interface CalibrationScanResult {
     /** The images' collected times lie more than an hour apart: nothing filled. */
     data object DifferentReports : CalibrationScanResult
     data object Failed : CalibrationScanResult
-}
-
-/** The document scanner's pages, which it writes to the app's cache. */
-private fun deleteScannedPages(pages: List<Uri>) {
-    pages.forEach { page -> page.path?.takeIf { page.scheme == "file" }?.let { File(it).delete() } }
 }
 
 /**

@@ -11,6 +11,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.mkx.hrttracker.data.reportscan.BloodReportScanSupport
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
@@ -63,6 +64,9 @@ class HrtTrackerApplication : Application() {
     @Inject
     lateinit var medicationReminderScheduler: dagger.Lazy<MedicationReminderScheduler>
 
+    @Inject
+    lateinit var bloodReportScanSupport: dagger.Lazy<BloodReportScanSupport>
+
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate() {
         // Before super.onCreate, where Hilt builds SettingsRepository, which reads them.
@@ -106,6 +110,9 @@ class HrtTrackerApplication : Application() {
         applicationScope.launch {
             reminderNotificationManager.createNotificationChannel()
             diagnosticsLogger.info(TAG, "application_notification_channel_requested")
+        }
+        applicationScope.launch {
+            runCatching { bloodReportScanSupport.get().discardAbandonedPages() }
         }
         timeZoneChangeNoticeController.attachToProcessLifecycle()
         diagnosticsLogger.info(TAG, "application_timezone_notice_controller_attached")
