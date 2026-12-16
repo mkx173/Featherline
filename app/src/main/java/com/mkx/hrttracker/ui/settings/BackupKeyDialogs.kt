@@ -46,7 +46,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -210,6 +209,7 @@ import com.mkx.hrttracker.ui.components.SegmentedProgress
 import com.mkx.hrttracker.ui.components.SheetLineEnter
 import com.mkx.hrttracker.ui.components.SheetLineExit
 import com.mkx.hrttracker.ui.components.bottomEdgePadding
+import com.mkx.hrttracker.ui.components.ownImePadding
 import com.mkx.hrttracker.ui.components.hazeSourceArea
 import com.mkx.hrttracker.ui.components.hiddenUnderAppLock
 import com.mkx.hrttracker.ui.components.rememberChromeHazeState
@@ -1894,7 +1894,8 @@ private fun BackupPageFrame(
                 // The bars' size whether or not they show: a system sheet over the page (the
                 // password manager's on HyperOS) hides the status bar, and the page would jump.
                 .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility)
-                .imePadding(),
+                // Its own keyboard only: under a sheet with a field (the security key's PIN) it holds still.
+                .ownImePadding(),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Blocked while something runs: it keeps its look and does nothing.
