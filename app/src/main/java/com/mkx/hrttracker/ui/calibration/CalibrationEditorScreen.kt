@@ -200,6 +200,7 @@ fun CalibrationEditorScreen(
     }
 
     val scanLaunchers = rememberReportScanLaunchers(
+        isSheetOpen = uiState.scanSheet != null,
         onImages = viewModel::scanReport,
         pageScanIntent = viewModel::pageScanIntent,
         scannedPages = viewModel::scannedPages,

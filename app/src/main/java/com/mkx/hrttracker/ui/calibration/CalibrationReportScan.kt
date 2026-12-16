@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,8 @@ import com.mkx.hrttracker.ui.components.SheetLineExit
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.settings.SettingsLeadingIconSlot
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** The top bar's scan button: opens the scan sheet. */
@@ -364,32 +367,56 @@ internal class ReportScanLaunchers(val scan: () -> Unit)
  */
 @Composable
 internal fun rememberReportScanLaunchers(
+    isSheetOpen: Boolean,
     onImages: (List<Uri>) -> Unit,
     pageScanIntent: suspend (Activity) -> IntentSender?,
     scannedPages: (Intent?) -> List<Uri>,
 ): ReportScanLaunchers {
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
+    val latestIsSheetOpen by rememberUpdatedState(isSheetOpen)
+    val latestPageScanIntent by rememberUpdatedState(pageScanIntent)
     // The scanner's pages are in the app's cache: the scan deletes them when it ends.
     // From the tap until the scanner returns: a second tap must not open a second scanner.
     val isOpening = remember { mutableStateOf(false) }
+    val pendingOpen = remember { mutableStateOf<Job?>(null) }
     val scanPages = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         isOpening.value = false
         onImages(scannedPages(result.data))
     }
+    LaunchedEffect(isSheetOpen) {
+        if (!isSheetOpen) {
+            val job = pendingOpen.value
+            if (job != null) {
+                pendingOpen.value = null
+                isOpening.value = false
+                job.cancel()
+            }
+        }
+    }
     return remember(scanPages, activity) {
         ReportScanLaunchers(
             scan = {
-                if (activity != null && !isOpening.value) {
+                if (activity != null && latestIsSheetOpen && !isOpening.value) {
                     isOpening.value = true
-                    scope.launch {
-                        val intent = pageScanIntent(activity)
-                        if (intent != null) {
-                            scanPages.launch(IntentSenderRequest.Builder(intent).build())
-                        } else {
-                            isOpening.value = false
+                    lateinit var job: Job
+                    job = scope.launch(start = CoroutineStart.LAZY) {
+                        var launched = false
+                        try {
+                            val intent = latestPageScanIntent(activity)
+                            if (intent != null && latestIsSheetOpen) {
+                                scanPages.launch(IntentSenderRequest.Builder(intent).build())
+                                launched = true
+                            }
+                        } finally {
+                            if (pendingOpen.value === job) {
+                                pendingOpen.value = null
+                                if (!launched) isOpening.value = false
+                            }
                         }
                     }
+                    pendingOpen.value = job
+                    job.start()
                 }
             },
         )
