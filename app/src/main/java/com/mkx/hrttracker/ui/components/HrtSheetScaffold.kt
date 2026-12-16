@@ -248,7 +248,7 @@ internal fun HrtSheetScaffold(
                     val columnScope = this
                     if (title != null || onCloseClick != null) {
                         // As tall as the Cancel button whether or not it is shown, so the
-                        // title sits at the same height in every sheet (HrtSheetHead too).
+                        // title sits at the same height in every sheet.
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -287,8 +287,9 @@ internal fun HrtSheetScaffold(
                         // until ROOM finishes.
                         // The confirm alone is a group of one, as wide as the row.
                         HrtSheetButtons {
+                            // Keyed: the destructive one comes and goes before the confirm.
                             if (destructiveButtonText != null && onDestructiveAction != null) {
-                                button { modifier ->
+                                button(key = "destructive") { modifier ->
                                     HrtFilledTonalButton(
                                         text = destructiveButtonText,
                                         onClick = { if (!locked) onDestructiveAction() },
@@ -296,7 +297,7 @@ internal fun HrtSheetScaffold(
                                     )
                                 }
                             }
-                            button { modifier ->
+                            button(key = "confirm") { modifier ->
                                 HrtButton(
                                     text = confirmButtonText,
                                     onClick = { if (!locked) onConfirm() },

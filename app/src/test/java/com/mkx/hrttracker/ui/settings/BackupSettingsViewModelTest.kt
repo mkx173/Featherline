@@ -3669,6 +3669,8 @@ class BackupSettingsViewModelTest {
         // Everything but the slot, as stored.
         assertEquals(stored.replace("," + KeyringJson.parse(stored).slots.last(), ""), written.single())
         assertNull(viewModel.uiState.value.encryptionKey.removeSlot?.id)
+        // The snackbar says it is done.
+        assertEquals(R.string.settings_backup_passkey_removed, viewModel.uiState.value.encryptionKey.doneMessageRes)
     }
 
     @Test
@@ -4238,10 +4240,10 @@ class BackupSettingsViewModelTest {
         viewModel.onSecurityKeyWaitStopped()
         runCurrent()
         assertEquals(true, viewModel.uiState.value.encryptionKey.securityKeyPrompt?.needsPin)
-        // The key's check stays: its result is in hand.
+        // Once the key has answered (its status cleared), the work stays: its result is in hand.
         viewModel.submitSecurityKeyPin(activity, "1234")
         runCurrent()
-        status.value = SecurityKeyStatus.DONE
+        status.value = null
         viewModel.onSecurityKeyWaitStopped()
         runCurrent()
         assertEquals(SecurityKeyPromptUiState(), viewModel.uiState.value.encryptionKey.securityKeyPrompt)
@@ -4279,6 +4281,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(phoneKeyring.slots, keyringCrypto.decode(written.single()).slots)
+        assertEquals(R.string.settings_backup_security_key_removed, viewModel.uiState.value.encryptionKey.doneMessageRes)
     }
 
     @Test

@@ -58,7 +58,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -74,6 +73,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.components.HrtTextField
+import com.mkx.hrttracker.ui.components.atLeastNaturalWidth
 import com.mkx.hrttracker.data.repository.roundWeightToTenth
 import com.mkx.hrttracker.healthconnect.HEALTH_CONNECT_READ_WEIGHT_PERMISSION
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityState
@@ -481,13 +481,6 @@ internal fun WeightSheetContent(
             )
         }
     }
-}
-
-/** Fills the incoming width, but never measures narrower than its content wants. */
-private fun Modifier.atLeastNaturalWidth(): Modifier = layout { measurable, constraints ->
-    val width = maxOf(constraints.maxWidth, measurable.maxIntrinsicWidth(constraints.maxHeight))
-    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-    layout(constraints.maxWidth, placeable.height) { placeable.place(0, 0) }
 }
 
 /** The field's trailing content: the unit, then a button that converts kg <-> lb. */

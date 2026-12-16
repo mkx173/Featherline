@@ -1,7 +1,9 @@
 package com.mkx.hrttracker.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,11 +28,24 @@ import androidx.compose.ui.unit.dp
  * Onboarding's and the backup flows' step bar: [total] segments, those before
  * [current] done, [current] itself notched. [current] == [total] fills them all.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SegmentedProgress(
     total: Int,
     current: Int,
+    modifier: Modifier = Modifier,
+) {
+    SegmentedProgress(total = total, current = updateTransition(current, label = "segments"), modifier = modifier)
+}
+
+/**
+ * The same, its [current] a transition: a page's own, which a predictive back seeks, so the bar
+ * follows the gesture and settles back if it is cancelled.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SegmentedProgress(
+    total: Int,
+    current: Transition<Int>,
     modifier: Modifier = Modifier,
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -43,11 +58,13 @@ internal fun SegmentedProgress(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         repeat(total) { index ->
-            val isDone = index < current
-            val isActive = index == current
             // Fades to its new colour as the page slides, the notch with it.
-            val color by animateColorAsState(if (isDone || isActive) primary else pending, effects, label = "segment")
-            val notchAlpha by animateFloatAsState(if (isActive) 1f else 0f, effectsFloat, label = "notch")
+            val color by current.animateColor({ effects }, label = "segment") { step ->
+                if (index <= step) primary else pending
+            }
+            val notchAlpha by current.animateFloat({ effectsFloat }, label = "notch") { step ->
+                if (index == step) 1f else 0f
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)

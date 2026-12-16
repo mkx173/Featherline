@@ -2,7 +2,6 @@ package com.mkx.hrttracker.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -23,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -38,8 +36,8 @@ import androidx.compose.ui.unit.dp
  * The app's text field, a tonal plate one step above what it sits on ([LocalContainerTone]:
  * surfaceContainerLow on a page, surfaceContainer on a sheet or a page's card, surfaceContainerHighest
  * on a dialog), with 16dp corners and no outline or indicator line in any state. Its [label]
- * sits above the plate and never moves: primary while focused, the error colour on an error.
- * Focus tints the plate with 8% primary. The error line is [supportingText]. Disabled fades the
+ * sits above the plate and never moves, in the error colour on an error. Focus changes no
+ * colour: the cursor shows it. The error line is [supportingText]. Disabled fades the
  * whole field to 38%, together; read-only (blocked by other work) keeps its look.
  *
  * [modifier] is the plate's (focus, test tags, semantics).
@@ -191,7 +189,6 @@ private fun HrtTextFieldFrame(
     field: @Composable (Modifier, TextFieldColors, MutableInteractionSource) -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
     // One fraction for every colour: M3 animates some of a field's colours on disable
     // and snaps others, so they would finish apart.
     val fade by animateFloatAsState(targetValue = if (enabled) 0f else 1f, label = "hrtTextFieldDisabled")
@@ -206,7 +203,7 @@ private fun HrtTextFieldFrame(
         unfocusedTextColor = text,
         disabledTextColor = text,
         errorTextColor = text,
-        focusedContainerColor = scheme.primary.copy(alpha = FOCUS_TINT_ALPHA).compositeOver(containerColor),
+        focusedContainerColor = plate,
         unfocusedContainerColor = plate,
         disabledContainerColor = plate,
         errorContainerColor = plate,
@@ -214,14 +211,19 @@ private fun HrtTextFieldFrame(
         unfocusedIndicatorColor = Color.Transparent,
         disabledIndicatorColor = Color.Transparent,
         errorIndicatorColor = Color.Transparent,
+        focusedLeadingIconColor = muted,
         unfocusedLeadingIconColor = muted,
         disabledLeadingIconColor = muted,
+        focusedTrailingIconColor = muted,
         unfocusedTrailingIconColor = muted,
         disabledTrailingIconColor = muted,
+        focusedPlaceholderColor = muted,
         unfocusedPlaceholderColor = muted,
         disabledPlaceholderColor = muted,
+        focusedSupportingTextColor = muted,
         unfocusedSupportingTextColor = muted,
         disabledSupportingTextColor = muted,
+        focusedSuffixColor = muted,
         unfocusedSuffixColor = muted,
         disabledSuffixColor = muted,
     )
@@ -231,11 +233,7 @@ private fun HrtTextFieldFrame(
                 text = label,
                 // As MedicationEditorSectionLabel, so a field's label and a section's read alike.
                 style = MaterialTheme.typography.titleSmall,
-                color = when {
-                    isError -> scheme.error
-                    focused -> scheme.primary
-                    else -> scheme.onSurfaceVariant
-                }.faded(),
+                color = (if (isError) scheme.error else scheme.onSurfaceVariant).faded(),
                 // Its 4 dp above too, so a field after a card sits as a section after one.
                 modifier = Modifier
                     .padding(start = 4.dp, end = 4.dp, top = 4.dp)
@@ -251,4 +249,3 @@ private fun HrtTextFieldFrame(
 }
 
 private const val DISABLED_ALPHA = 0.38f
-private const val FOCUS_TINT_ALPHA = 0.08f

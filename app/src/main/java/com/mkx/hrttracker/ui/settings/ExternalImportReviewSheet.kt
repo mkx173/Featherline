@@ -21,6 +21,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.ui.components.HrtConfirmSheet
 import com.mkx.hrttracker.R
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.mkx.hrttracker.data.importer.ExternalImportParseResult
 import com.mkx.hrttracker.data.importer.ExternalImportPreview
 import com.mkx.hrttracker.data.importer.ExternalImportWarning
@@ -44,8 +46,9 @@ fun ExternalImportReviewSheet(
     onImportClick: () -> Unit,
 ) {
     HrtConfirmSheet(
+        icon = ImageVector.vectorResource(R.drawable.ic_file_download),
         title = stringResource(R.string.external_import_review_title),
-        subtitle = stringResource(R.string.external_import_source, preview.sourceAppLabel),
+        detail = stringResource(R.string.external_import_source, preview.sourceAppLabel),
         confirmLabel = stringResource(R.string.external_import_confirm),
         isInProgress = isImporting,
         onConfirm = onImportClick,

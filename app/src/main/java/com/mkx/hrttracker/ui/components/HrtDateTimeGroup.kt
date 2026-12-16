@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalFocusManager
@@ -61,6 +62,7 @@ import java.time.LocalTime
  * segment's corners rounding while it is pressed. Each segment is a pressable row that opens its
  * picker; a closed picker leaves nothing focused. [timeErrorText] is a line under the group.
  * With [onNow], a square Now segment ends the time's row and takes the group's last corner.
+ * [dateMark] and [timeMark] end their segments; a [ScanMark.MISSING] one reads "Select date" in red.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,6 +78,8 @@ fun HrtDateTimeGroup(
     maximumDate: LocalDate? = null,
     timeErrorText: String? = null,
     onNow: (() -> Unit)? = null,
+    dateMark: ScanMark? = null,
+    timeMark: ScanMark? = null,
 ) {
     val focusManager = LocalFocusManager.current
     var pickingDate by remember { mutableStateOf(false) }
@@ -121,6 +125,7 @@ fun HrtDateTimeGroup(
                 interactionSource = dateSource,
                 onClick = { pickingDate = true },
                 modifier = Modifier.fillMaxWidth(),
+                mark = dateMark,
             )
             // The Now segment as tall as the time's, which grows with the font.
             Row(
@@ -140,6 +145,7 @@ fun HrtDateTimeGroup(
                     onClick = { pickingTime = true },
                     modifier = Modifier.weight(1f),
                     errorText = timeErrorText,
+                    mark = timeMark,
                 )
                 if (onNow != null) {
                     val nowText = stringResource(R.string.patch_now)
@@ -200,7 +206,11 @@ private fun DateTimeSegment(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     errorText: String? = null,
+    mark: ScanMark? = null,
 ) {
+    val missing = mark == ScanMark.MISSING
+    val error = errorText ?: if (missing) stringResource(R.string.scan_mark_missing) else null
+    val readNote = if (mark == ScanMark.READ) stringResource(R.string.scan_mark_read) else null
     Surface(
         onClick = onClick,
         // Clipped from outside, as EditorSegmentedListItem's corners: Surface keys its ripple on its
@@ -209,13 +219,13 @@ private fun DateTimeSegment(
             .clip(shape)
             .clearAndSetSemantics {
                 contentDescription = description
-                stateDescription = value
+                if (!missing) stateDescription = listOfNotNull(value, readNote).joinToString(", ")
                 role = Role.Button
                 onClick(label = description) {
                     onClick()
                     true
                 }
-                errorText?.let { error(it) }
+                error?.let { error(it) }
             },
         shape = RectangleShape,
         color = MaterialTheme.colorScheme.toneAbove(LocalContainerTone.current),
@@ -236,11 +246,37 @@ private fun DateTimeSegment(
             )
             Spacer(modifier = Modifier.width(16.dp))
             Text(
-                text = value,
+                text = if (missing) description else value,
                 style = MaterialTheme.typography.bodyLarge,
+                color = if (missing) MaterialTheme.colorScheme.error else Color.Unspecified,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            if (mark != null) {
+                Spacer(modifier = Modifier.width(16.dp))
+                ScanMarkIcon(mark)
+            }
         }
+    }
+}
+
+/** A field's mark after a report scan: [READ] from the report, or [MISSING], left for the user to fill in. */
+enum class ScanMark { READ, MISSING }
+
+/** A field's trailing [ScanMark]: the wand for [ScanMark.READ], the error icon for [ScanMark.MISSING]. */
+@Composable
+fun ScanMarkIcon(mark: ScanMark) {
+    when (mark) {
+        ScanMark.READ -> Icon(
+            painter = painterResource(R.drawable.ic_wand_stars),
+            contentDescription = stringResource(R.string.scan_mark_read),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        ScanMark.MISSING -> Icon(
+            painter = painterResource(R.drawable.ic_error),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+        )
     }
 }

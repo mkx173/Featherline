@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
@@ -55,6 +56,12 @@ class ErrorMessageVisuals(override val message: String) : SnackbarVisuals {
  * hides it: the window draws the same snackbar over itself. Null where none is provided.
  */
 val LocalAppSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
+
+/**
+ * The snackbars a full-screen page is showing as its own: the app's host, under the page, draws
+ * none of them, so a predictive back that uncovers the page below doesn't show them there too.
+ */
+val PageSnackbars = mutableStateListOf<SnackbarData>()
 
 private val SnackbarIconSize = 20.dp
 

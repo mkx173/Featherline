@@ -53,7 +53,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -97,7 +96,7 @@ class SecurityKeyNotLinkedException : SecurityKeyException("This security key is
  * What E4's status line shows while a key operation runs; null when none does.
  * TOUCH_AGAIN: Add's second ceremony over USB, on a key without hmac-secret-mc.
  */
-enum class SecurityKeyStatus { WAITING, NFC_OFF, TOUCH, TOUCH_AGAIN, KEEP_HOLDING, DONE }
+enum class SecurityKeyStatus { WAITING, NFC_OFF, TOUCH, TOUCH_AGAIN, KEEP_HOLDING }
 
 /**
  * The one CTAP2 key this app needs from an authenticator: the seam that keeps
@@ -161,12 +160,12 @@ class SecurityKeySlots @Inject constructor(
      * salt (at creation, or from one assertion), and wraps [mk].
      */
     suspend fun add(activity: Activity, mk: ByteArray, pin: CharArray): KeyringSlot =
-        withKey(activity, showDone = false) { add(it, mk, pin) }
+        withKey(activity) { add(it, mk, pin) }
 
     /** MK from whichever of [slots] the key holds. The caller zeroes it. */
     suspend fun unlock(activity: Activity, slots: List<KeyringSlot>, pin: CharArray): Pair<KeyringSlot, ByteArray> {
-        // Read off the key, then dropped by a cancel (during the check's moment, or as the
-        // key's work hands it back): no caller gets it, so it is zeroed here.
+        // Read off the key, then dropped by a cancel as the key's work hands it back: no
+        // caller gets it, so it is zeroed here.
         var unlocked: ByteArray? = null
         try {
             return withKey(activity) { key -> unlock(key, slots, pin).also { unlocked = it.second } }
@@ -295,12 +294,12 @@ class SecurityKeySlots @Inject constructor(
     /**
      * Discovers a key over NFC (reader mode) and USB until [block] finishes on
      * one; a lost NFC contact or unplugged key waits for it again. Discovery
-     * stops when this returns or is cancelled. [showDone] false returns at
-     * once, without the check: Add's sheet closes and a toast says the rest.
+     * stops when this returns or is cancelled. Returns as soon as [block] does,
+     * with no check of its own: the caller's sheet moves on (a name to give, a
+     * closed sheet) and says the rest.
      */
     private suspend fun <T> withKey(
         activity: Activity,
-        showDone: Boolean = true,
         block: (SecurityKeyAuthenticator) -> T,
     ): T {
         if (!isAvailable()) throw SecurityKeyUnavailableException()
@@ -397,10 +396,6 @@ class SecurityKeySlots @Inject constructor(
                             canceller.cancel()
                         }
                     } ?: continue
-                    if (showDone) {
-                        statusState.value = SecurityKeyStatus.DONE
-                        delay(DONE_DISPLAY_MILLIS)
-                    }
                     return result
                 } catch (error: SecurityKeyException) {
                     diagnosticsLogger.warning(
@@ -609,7 +604,6 @@ class SecurityKeySlots @Inject constructor(
         private const val HMAC_SALT_LENGTH_BYTES = 32
         private const val HMAC_OUTPUT_LENGTH_BYTES = 32
         // How long the sheet shows its check before it closes.
-        private const val DONE_DISPLAY_MILLIS = 600L
 
         private fun randomBytes(size: Int) = ByteArray(size).also(SecureRandom()::nextBytes)
 

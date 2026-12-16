@@ -788,7 +788,7 @@
     <string name="settings_backup_choose_not_now_title">Use only your recovery key?</string>
     <string name="settings_backup_choose_not_now_message">Only your recovery key can open your backups.</string>
     <string name="settings_backup_choose_go_back">Go back</string>
-    <string name="settings_backup_choose_not_now_confirm">Use only the recovery key</string>
+    <string name="settings_backup_choose_not_now_confirm">Continue</string>
     <string name="settings_backup_choose_title">Choose how to unlock</string>
     <string name="settings_backup_choose_message">You can add other ways to unlock later.</string>
     <string name="settings_backup_setup_done_title">Backups are set up</string>
@@ -835,7 +835,7 @@
     <string name="settings_backup_key_confirm_title">Confirm your recovery key</string>
     <string name="settings_backup_key_confirm">Confirm</string>
     <string name="settings_backup_key_confirm_wrong">Wrong recovery key</string>
-    <string name="settings_backup_key_use_saved">Use saved recovery key</string>
+    <string name="settings_backup_key_use_saved">Use password manager</string>
     <string name="settings_backup_key_no_saved">No saved recovery key found</string>
     <string name="settings_backup_key_field_label">Recovery key</string>
     <string name="settings_backup_key_paste">Paste</string>
@@ -978,6 +978,8 @@
     <string name="settings_backup_add_passkey_or_security_key">Add passkey or security key</string>
     <string name="settings_backup_remove_security_key">Remove security key</string>
     <string name="settings_backup_remove_security_key_title">Remove security key?</string>
+    <string name="settings_backup_passkey_removed">Passkey removed</string>
+    <string name="settings_backup_security_key_removed">Security key removed</string>
     <string name="settings_backup_rename_security_key">Rename security key</string>
     <string name="settings_backup_key_more_options">More options for %1$s</string>
     <string name="settings_backup_security_key_name_label">Name</string>
@@ -1506,4 +1508,37 @@
     <string name="unsaved_changes_title">Discard changes</string>
     <string name="unsaved_changes_confirmation">Discard your unsaved changes?</string>
     <string name="unsaved_changes_discard">Discard</string>
+
+    <!-- Blood test report scan (play flavor) -->
+    <string name="calibration_scan_report">Scan report</string>
+    <string name="calibration_scan_title">Scan a report</string>
+    <string name="calibration_scan_point_on_device">Uses Gemini Nano on your device</string>
+    <string name="calibration_scan_point_local">Data is processed locally</string>
+    <string name="calibration_scan_check">Check the values before saving</string>
+    <string name="calibration_scan_model">Reading model</string>
+    <string name="calibration_scan_model_needed">Download before first use</string>
+    <string name="calibration_scan_model_downloading">Downloading · %1$d%%</string>
+    <string name="calibration_scan_model_failed">Unable to download</string>
+    <string name="calibration_scan_model_downloaded">Downloaded</string>
+    <string name="calibration_scan_model_download">Download reading model</string>
+    <string name="calibration_scan_model_stop">Stop download</string>
+    <string name="calibration_scan_scan">Scan</string>
+    <string name="calibration_scan_reading">Reading report</string>
+    <string name="calibration_scan_image_count">Image %1$d of %2$d</string>
+    <string name="calibration_scan_done">Done</string>
+    <string name="calibration_scan_try_again">Try again</string>
+    <string name="calibration_scan_close">Close</string>
+    <string name="calibration_scan_failed">Unable to read the report</string>
+    <string name="calibration_scan_nothing_found">No results found</string>
+    <string name="calibration_scan_different_reports">These pages are from different reports</string>
+    <string name="scan_mark_read">Read from the report</string>
+    <string name="scan_mark_missing">Not on the report</string>
+    <plurals name="calibration_scan_filled_count">
+        <item quantity="one">Filled in 1 result</item>
+        <item quantity="other">Filled in %1$d results</item>
+    </plurals>
+    <plurals name="calibration_scan_unused_check">
+        <item quantity="one">1 result not used. Check the values before saving.</item>
+        <item quantity="other">%1$d results not used. Check the values before saving.</item>
+    </plurals>
 </resources>

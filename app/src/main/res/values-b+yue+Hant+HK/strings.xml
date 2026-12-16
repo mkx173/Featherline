@@ -760,7 +760,7 @@
     <string name="settings_backup_choose_not_now_title">淨係用復原密鑰？</string>
     <string name="settings_backup_choose_not_now_message">只有復原密鑰先可以開啟你嘅備份</string>
     <string name="settings_backup_choose_go_back">返回</string>
-    <string name="settings_backup_choose_not_now_confirm">淨係用復原密鑰</string>
+    <string name="settings_backup_choose_not_now_confirm">繼續</string>
     <string name="settings_backup_choose_title">揀解鎖方式</string>
     <string name="settings_backup_choose_message">之後仲可以新增其他解鎖方式</string>
     <string name="settings_backup_setup_done_title">備份已設定</string>
@@ -806,7 +806,7 @@
     <string name="settings_backup_key_confirm_title">確認你嘅復原密鑰</string>
     <string name="settings_backup_key_confirm">確認</string>
     <string name="settings_backup_key_confirm_wrong">復原密鑰唔啱</string>
-    <string name="settings_backup_key_use_saved">使用已儲存嘅復原密鑰</string>
+    <string name="settings_backup_key_use_saved">使用密碼管理工具</string>
     <string name="settings_backup_key_no_saved">搵唔到已儲存嘅復原密鑰</string>
     <string name="settings_backup_key_field_label">復原密鑰</string>
     <string name="settings_backup_key_paste">貼上</string>
@@ -945,6 +945,8 @@
     <string name="settings_backup_add_passkey_or_security_key">新增通行密鑰或安全密鑰</string>
     <string name="settings_backup_remove_security_key">移除安全密鑰</string>
     <string name="settings_backup_remove_security_key_title">移除安全密鑰？</string>
+    <string name="settings_backup_passkey_removed">已移除通行密鑰</string>
+    <string name="settings_backup_security_key_removed">已移除安全密鑰</string>
     <string name="settings_backup_rename_security_key">重新命名安全密鑰</string>
     <string name="settings_backup_key_more_options">%1$s嘅更多選項</string>
     <string name="settings_backup_security_key_name_label">名稱</string>
@@ -1408,4 +1410,35 @@
     <string name="unsaved_changes_title">捨棄變更</string>
     <string name="unsaved_changes_confirmation">要捨棄未儲存嘅變更嗎？</string>
     <string name="unsaved_changes_discard">捨棄</string>
+
+    <!-- Blood test report scan (play flavor) -->
+    <string name="calibration_scan_report">掃描報告</string>
+    <string name="calibration_scan_title">掃描報告</string>
+    <string name="calibration_scan_point_on_device">用部機上面嘅 Gemini Nano</string>
+    <string name="calibration_scan_point_local">資料只會喺本機處理</string>
+    <string name="calibration_scan_check">儲存之前請核對下數值</string>
+    <string name="calibration_scan_model">辨識模型</string>
+    <string name="calibration_scan_model_needed">第一次使用之前要下載</string>
+    <string name="calibration_scan_model_downloading">下載緊 · %1$d%%</string>
+    <string name="calibration_scan_model_failed">未能下載</string>
+    <string name="calibration_scan_model_downloaded">已經下載</string>
+    <string name="calibration_scan_model_download">下載辨識模型</string>
+    <string name="calibration_scan_model_stop">停止下載</string>
+    <string name="calibration_scan_scan">掃描</string>
+    <string name="calibration_scan_reading">讀取緊報告</string>
+    <string name="calibration_scan_image_count">第 %1$d 張，總共 %2$d 張</string>
+    <string name="calibration_scan_done">完成</string>
+    <string name="calibration_scan_try_again">再試一次</string>
+    <string name="calibration_scan_close">關閉</string>
+    <string name="calibration_scan_failed">未能讀取報告</string>
+    <string name="calibration_scan_nothing_found">搵唔到結果</string>
+    <string name="calibration_scan_different_reports">呢幾頁唔係同一份報告</string>
+    <string name="scan_mark_read">由報告讀取</string>
+    <string name="scan_mark_missing">報告上冇</string>
+    <plurals name="calibration_scan_filled_count">
+        <item quantity="other">填咗 %1$d 項結果</item>
+    </plurals>
+    <plurals name="calibration_scan_unused_check">
+        <item quantity="other">%1$d 項結果冇用到，儲存之前請核對下數值</item>
+    </plurals>
 </resources>
