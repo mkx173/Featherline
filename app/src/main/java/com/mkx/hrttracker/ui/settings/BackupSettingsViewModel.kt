@@ -1321,12 +1321,12 @@ class BackupSettingsViewModel @Inject constructor(
      * does. NFC reader mode is bound to the activity it was started on, which a
      * recreation meanwhile replaces, and the wait would never hear the key. Not at the PIN
      * step (the PIN may be copied from a password manager), not once the key has answered
-     * (the check, or the setup's install), and only while a key's work runs.
+     * (its status is cleared: the setup's install), and only while a key's work runs.
      */
     fun onSecurityKeyWaitStopped() {
         val prompt = encryptionKey.value.securityKeyPrompt ?: return
         val status = securityKeyStatus.value
-        if (prompt.needsPin || securityKeyJob?.isActive != true || status == null || status == SecurityKeyStatus.DONE) return
+        if (prompt.needsPin || securityKeyJob?.isActive != true || status == null) return
         cancelSecurityKey()
     }
 

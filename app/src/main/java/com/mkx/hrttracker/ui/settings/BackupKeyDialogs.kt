@@ -3133,8 +3133,8 @@ internal fun BackupKeyChoiceSheet(
 
 /**
  * E4 (Add, C1, Keep): the key's PIN first ([prompt]'s PIN step), then
- * discovery with [status]'s line. Back and Cancel cancel; the check (C1 and
- * Keep) stands alone, without Cancel. Add ends on "Security key added"
+ * discovery with [status]'s line. Back and Cancel cancel. C1 and Keep close
+ * once the key has answered, with no check. Add ends on "Security key added"
  * ([added]) with the key's Name, whose Done, like Back, is [onAddedDone].
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -3148,15 +3148,9 @@ internal fun BackupSecurityKeySheet(
     // "Security key added"'s Done, Back or a scrim tap, with its Name field.
     onAddedDone: (name: String) -> Unit = {},
 ) {
-    // The check is a result already in hand, held for a moment: closing the sheet under it
-    // would cancel the unlock or Keep it reports. The live status only, not the kept one below.
-    val locked by rememberUpdatedState(status == SecurityKeyStatus.DONE && added == null)
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden || !locked },
-    )
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // The status is cleared a moment before the sheet closes (discovery stops,
-    // the keyring is written): the last one stays meanwhile, so the check mark
+    // the keyring is written): the last one stays meanwhile, so the sheet
     // doesn't fall back to "Waiting for your key…". Each PIN step starts over.
     val lastStatus = remember(prompt.needsPin) { arrayOfNulls<SecurityKeyStatus>(1) }
     if (status != null) lastStatus[0] = status
@@ -3182,7 +3176,7 @@ internal fun BackupSecurityKeySheet(
     }
     HrtStateSheet(
         sheetState = sheetState,
-        onDismiss = { if (added != null) onAddedDone(name) else if (!locked) onCancel() },
+        onDismiss = { if (added != null) onAddedDone(name) else onCancel() },
         icon = ImageVector.vectorResource(face.icon),
         title = stringResource(face.title),
         detail = face.detail?.let { stringResource(it) },
@@ -3222,7 +3216,7 @@ internal fun BackupSecurityKeySheet(
                     }
                 }
             }
-            status != SecurityKeyStatus.DONE -> {
+            else -> {
                 {
                     button { modifier ->
                         HrtActionButton(
@@ -3234,7 +3228,6 @@ internal fun BackupSecurityKeySheet(
                     }
                 }
             }
-            else -> null
         },
     ) {
         // The name field fades in once the key is added, the PIN field in and out with its
@@ -3296,7 +3289,6 @@ private data class SecurityKeyFace(
 // stays under each: only the title says the key was found. TOUCH and TOUCH_AGAIN are a
 // plugged-in key's.
 private fun securityKeyStatusFace(status: SecurityKeyStatus?): SecurityKeyFace = when (status) {
-    SecurityKeyStatus.DONE -> SecurityKeyFace(R.drawable.ic_check, R.string.settings_backup_key_done)
     SecurityKeyStatus.TOUCH -> SecurityKeyFace(
         R.drawable.ic_nfc, R.string.settings_backup_security_key_touch, R.string.settings_backup_security_key_prompt_message,
     )
@@ -3806,8 +3798,3 @@ private fun BackupSecurityKeySheetAddedPreview() {
     }
 }
 
-@Preview(name = "Security key (E4) · done after unlocking or keeping", showBackground = true, widthDp = 390)
-@Composable
-private fun BackupSecurityKeySheetDonePreview() {
-    BackupSecurityKeySheetPreviewContent(status = SecurityKeyStatus.DONE)
-}

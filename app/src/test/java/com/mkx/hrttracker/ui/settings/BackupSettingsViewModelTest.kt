@@ -4238,10 +4238,10 @@ class BackupSettingsViewModelTest {
         viewModel.onSecurityKeyWaitStopped()
         runCurrent()
         assertEquals(true, viewModel.uiState.value.encryptionKey.securityKeyPrompt?.needsPin)
-        // The key's check stays: its result is in hand.
+        // Once the key has answered (its status cleared), the work stays: its result is in hand.
         viewModel.submitSecurityKeyPin(activity, "1234")
         runCurrent()
-        status.value = SecurityKeyStatus.DONE
+        status.value = null
         viewModel.onSecurityKeyWaitStopped()
         runCurrent()
         assertEquals(SecurityKeyPromptUiState(), viewModel.uiState.value.encryptionKey.securityKeyPrompt)
