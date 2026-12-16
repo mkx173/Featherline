@@ -19,6 +19,7 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.createChildTransition
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -369,19 +370,20 @@ internal fun BackupKeyFlow(
         }
         // The steps acted on; a result page shows the bar full. The setup's Choose is the 4th
         // where this phone offers a way to unlock; Replace has no Choose, and New key active's rows are its 4th.
-        val (current, total) = when (page) {
-            is BackupFlowPage.Intro -> page.step to page.setup.stepCount
-            is BackupFlowPage.Key -> page.step to page.setup.stepCount
-            is BackupFlowPage.Confirm -> page.step to page.setup.stepCount
-            is BackupFlowPage.Choose -> page.step to page.setup.stepCount
+        fun progressOf(shown: BackupFlowPage): Pair<Int, Int> = when (shown) {
+            is BackupFlowPage.Intro -> shown.step to shown.setup.stepCount
+            is BackupFlowPage.Key -> shown.step to shown.setup.stepCount
+            is BackupFlowPage.Confirm -> shown.step to shown.setup.stepCount
+            is BackupFlowPage.Choose -> shown.step to shown.setup.stepCount
             is BackupFlowPage.PasskeyVerify -> 3 to 4
-            is BackupFlowPage.SetupDone -> page.state.stepCount to page.state.stepCount
-            is BackupFlowPage.NewKeyActive -> if (page.state.hasRows) {
+            is BackupFlowPage.SetupDone -> shown.state.stepCount to shown.state.stepCount
+            is BackupFlowPage.NewKeyActive -> if (shown.state.hasRows) {
                 3 to 4
             } else {
-                page.state.stepCount to page.state.stepCount
+                shown.state.stepCount to shown.state.stepCount
             }
         }
+        val (current, total) = progressOf(page)
         val density = LocalDensity.current
         val layoutDirection = LocalLayoutDirection.current
         // The key page and Confirm, while either is on screen: from the moment one is the page
@@ -392,6 +394,10 @@ internal fun BackupKeyFlow(
         pages[page.step] = page
         val pageMotion = rememberSeekableBack(page.step, label = "backup-flow-page")
         pageMotion.follow(page.step)
+        // The bar's step from the pages' own transition: a back gesture seeks it too.
+        val progressMotion = pageMotion.transition.createChildTransition(label = "backup-flow-progress") { step ->
+            progressOf(pages[step] ?: page).first
+        }
         // Back to the step before follows the gesture; Back that closes the flow follows it in the
         // window. Where it asks first or is blocked, it is a plain Back.
         val backStep = (page.step - 1).takeIf {
@@ -449,6 +455,7 @@ internal fun BackupKeyFlow(
                 closeIcon = ImageVector.vectorResource(if (isResult) R.drawable.ic_close else R.drawable.ic_arrow_back),
                 closeEnabled = closeEnabled,
                 progress = current to total,
+                progressMotion = progressMotion,
                 modifier = modifier,
             ) {
                 pageMotion.transition.AnimatedContent(
@@ -1892,6 +1899,8 @@ private fun BackupPageFrame(
     closeEnabled: Boolean,
     modifier: Modifier = Modifier,
     progress: Pair<Int, Int>? = null,
+    // [progress]'s step as the pages move, a back gesture's seek included.
+    progressMotion: Transition<Int>? = null,
     body: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -1911,7 +1920,7 @@ private fun BackupPageFrame(
                 progress?.let { (current, total) ->
                     SegmentedProgress(
                         total = total,
-                        current = current,
+                        current = progressMotion ?: updateTransition(current, label = "segments"),
                         modifier = Modifier
                             .weight(1f)
                             .padding(start = 6.dp, end = dimensionResource(R.dimen.padding_large))
