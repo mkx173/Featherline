@@ -93,12 +93,14 @@ internal fun HrtStateSheet(
     detail: String? = null,
     isWaiting: Boolean = false,
     progress: (() -> Float)? = null,
+    dismissLocked: Boolean = false,
     buttons: (HrtSheetButtonsScope.() -> Unit)? = null,
     content: @Composable () -> Unit = {},
 ) {
     HazeModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        dismissLocked = dismissLocked,
         modifier = Modifier.consumeWindowInsets(WindowInsets.navigationBars),
     ) {
         EscapeAsBackEffect(onDismiss)
@@ -167,7 +169,7 @@ private fun SheetStack(gap: Dp, modifier: Modifier, content: @Composable () -> U
             height.also { height += placeable.height }
         }
         layout(constraints.maxWidth, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
-            placeables.forEachIndexed { i, placeable -> placeable.place(0, tops[i]) }
+            placeables.forEachIndexed { i, placeable -> placeable.placeRelative(0, tops[i]) }
         }
     }
 }

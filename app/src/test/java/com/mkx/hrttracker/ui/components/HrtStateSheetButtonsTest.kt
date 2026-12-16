@@ -18,6 +18,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
@@ -32,6 +33,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 /** A sheet that moves on keeps its old buttons while they fade; a tap or a key there does nothing. */
 @RunWith(RobolectricTestRunner::class)
@@ -107,5 +109,48 @@ class HrtStateSheetButtonsTest {
         composeRule.waitForIdle()
 
         assertEquals(0, cancels)
+    }
+
+    @Test
+    fun slidesAwayOnConfirm_ignoresDismissWhileSlidingAway_andStillConfirms() {
+        var shown by mutableStateOf(true)
+        var confirms = 0
+        var dismissals = 0
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                if (shown) {
+                    HrtConfirmSheet(
+                        icon = ImageVector.vectorResource(R.drawable.ic_delete),
+                        title = "Remove passkey?",
+                        confirmLabel = "Remove",
+                        slidesAwayOnConfirm = true,
+                        onConfirm = {
+                            confirms++
+                            shown = false
+                        },
+                        onDismiss = {
+                            dismissals++
+                            shown = false
+                        },
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithText("Remove").performClick()
+        composeRule.mainClock.advanceTimeBy(50L)
+
+        // Mid-slide: neither Back nor Cancel can turn the confirmed removal into a cancel.
+        ShadowDialog.getLatestDialog().onBackPressed()
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertEquals(0, dismissals)
+        assertEquals(0, confirms)
+
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(0, dismissals)
+        assertEquals(1, confirms)
     }
 }

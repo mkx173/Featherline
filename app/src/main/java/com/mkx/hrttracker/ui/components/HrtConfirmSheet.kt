@@ -44,8 +44,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -82,13 +84,29 @@ internal fun HrtConfirmSheet(
     slidesAwayOnConfirm: Boolean = false,
     content: @Composable () -> Unit = {},
 ) {
-    val locked by rememberUpdatedState(isInProgress)
+    var isSlidingAway by remember { mutableStateOf(false) }
+    val isLocked = isInProgress || isSlidingAway
+    val inProgress by rememberUpdatedState(isInProgress)
+    val locked by rememberUpdatedState(isLocked)
+    val latestOnConfirm by rememberUpdatedState(onConfirm)
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden || !locked },
+        // Only [inProgress] vetoes Hidden: [isSlidingAway] is our own hide, while [dismissLocked]
+        // below already turns off swipe, scrim tap, Back and the drag handle.
+        confirmValueChange = { it != SheetValue.Hidden || !inProgress },
     )
     val scope = rememberCoroutineScope()
-    val dismiss = { if (!locked) onDismiss() }
+    val dismiss = { if (!locked) latestOnDismiss() }
+    val slideAway = { onHidden: () -> Unit ->
+        if (!locked) {
+            isSlidingAway = true
+            hideBottomSheet(scope, sheetState) {
+                isSlidingAway = false
+                onHidden()
+            }
+        }
+    }
     HrtStateSheet(
         sheetState = sheetState,
         onDismiss = dismiss,
@@ -97,13 +115,14 @@ internal fun HrtConfirmSheet(
         detail = detail,
         // Held as long as the confirm's disabled look, so the two change together.
         isWaiting = rememberShownAtLeast(isInProgress),
+        dismissLocked = isLocked,
         buttons = {
             button { modifier ->
                 HrtActionButton(
                     text = dismissLabel,
                     // Slides away as Back and a scrim tap do, then cancels.
-                    onClick = { if (!isInProgress) hideBottomSheet(scope, sheetState, onDismiss) },
-                    blocked = isInProgress,
+                    onClick = { slideAway { latestOnDismiss() } },
+                    blocked = isLocked,
                     tonal = true,
                     modifier = modifier,
                 )
@@ -111,9 +130,10 @@ internal fun HrtConfirmSheet(
             button { modifier ->
                 HrtActionButton(
                     text = confirmLabel,
-                    onClick = { if (slidesAwayOnConfirm) hideBottomSheet(scope, sheetState, onConfirm) else onConfirm() },
+                    onClick = { if (slidesAwayOnConfirm) slideAway { latestOnConfirm() } else latestOnConfirm() },
                     enabled = confirmEnabled,
                     isInProgress = isInProgress,
+                    blocked = isSlidingAway,
                     destructive = isDestructive,
                     modifier = modifier,
                 )
