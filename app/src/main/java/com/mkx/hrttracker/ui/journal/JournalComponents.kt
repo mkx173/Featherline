@@ -629,7 +629,7 @@ fun JournalHeroCard(
         Box(modifier = Modifier.fillMaxWidth()) {
             val heroBackground = hero.heroBackground
             val drawsHeroBackground = heroBackground != HeroBackground.None
-            // The wash is the haze source for the frosted foreground card on API 31+.
+            // The wash is the haze source for the frosted foreground card on API 33+.
             when (heroBackground) {
                 HeroBackground.DateColor -> HeroDateColorBackground(
                     colorScheme = colorScheme,
@@ -647,7 +647,7 @@ fun JournalHeroCard(
 
                 HeroBackground.None -> Unit
             }
-            // Haze blur over the wash (API 31+ only), matching the Milestones hero's frost.
+            // Haze blur over the wash (API 33+ only), matching the Milestones hero's frost.
             if (drawsHeroBackground && hazeBlurSupported) {
                 Box(
                     modifier = Modifier
@@ -884,7 +884,7 @@ private fun HeroViewLayout(
         Box(modifier = Modifier.fillMaxWidth()) {
             val heroBackground = anchor.heroBackground
             val drawsHeroBackground = heroBackground != HeroBackground.None
-            // The wash is always drawn when a hero background is active. On API 31+ it also acts as
+            // The wash is always drawn when a hero background is active. On API 33+ it also acts as
             // the haze source for the frosted foreground card and corner watermark.
             when (heroBackground) {
                 HeroBackground.DateColor -> HeroDateColorBackground(
@@ -901,7 +901,7 @@ private fun HeroViewLayout(
                 )
                 HeroBackground.None -> Unit
             }
-            // Haze blur on the foreground card (API 31+ only; deliberately independent of the
+            // Haze blur on the foreground card (API 33+ only; deliberately independent of the
             // blur preference, unlike effectiveHazeBlurEnabled).
             if (drawsHeroBackground && hazeBlurSupported) {
                 Box(
@@ -910,7 +910,7 @@ private fun HeroViewLayout(
                         .hazeBlur(HazeInput.Sources(heroHazeState), style = frostStyle),
                 )
             }
-            // The large corner glyph. With a background on API 31+ it's a frosted, icon-shaped
+            // The large corner glyph. With a background on API 33+ it's a frosted, icon-shaped
             // haze over the wash (thick glass, surfaceContainerHigh); otherwise it stays a faint
             // flat tint.
             // Anchored top-end, bleeding past the card edge (the row zeroes its content padding for
@@ -927,8 +927,8 @@ private fun HeroViewLayout(
                         .alpha(0.1f)
                         .offset(x = 20.dp, y = (-20).dp),
                     // Tint to the date colour only when there's no background. This branch is
-                    // reached with a background only below API 31 (no frosted watermark there);
-                    // keep the glyph neutral then — onSurfaceVariant, the same tint the API 31+
+                    // reached with a background only below API 33 (no frosted watermark there);
+                    // keep the glyph neutral then — onSurfaceVariant, the same tint the API 33+
                     // watermark glass uses — instead of washing it in the date hue on the wash.
                     tint = if (drawsHeroBackground) {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -1003,7 +1003,7 @@ private const val AuroraGoldenFraction = 0.618f
 private fun HeroColorBackground(flag: PrideFlag, modifier: Modifier = Modifier) {
     // Read the actual scheme (covers system dark, the in-app theme override, and AMOLED).
     val isDark = isAppInDarkTheme()
-    // No haze blur below API 31, so the unblurred wash is dimmed and desaturated a touch.
+    // No haze blur below API 33, so the unblurred wash is dimmed and desaturated a touch.
     val blurred = isHazeBlurSupported()
     val alpha = HeroBackgroundColors.bloomParams(isDark, blurred).alpha
     val colors = remember(flag, isDark, blurred) {
@@ -1015,7 +1015,7 @@ private fun HeroColorBackground(flag: PrideFlag, modifier: Modifier = Modifier) 
 @Composable
 private fun HeroDateColorBackground(colorScheme: ColorScheme, modifier: Modifier = Modifier) {
     val isDark = isAppInDarkTheme()
-    // No haze blur below API 31, so the unblurred wash is dimmed and desaturated a touch.
+    // No haze blur below API 33, so the unblurred wash is dimmed and desaturated a touch.
     val blurred = isHazeBlurSupported()
     val alpha = HeroBackgroundColors.bloomParams(isDark, blurred).alpha
     val colors = remember(colorScheme.primary, colorScheme.primaryContainer, isDark, blurred, alpha) {

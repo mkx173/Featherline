@@ -186,7 +186,7 @@ fun rememberChromeHazeState(): HazeState = rememberHazeState()
  * synchronously, even while it is hidden) makes frame #0 match the final layout with
  * no startup delay; once the live inset arrives the union resolves to the same
  * value, so nothing moves. Below API 30 this is a no-op, which is fine: blur — and
- * with it the transparent bar that makes the artifact visible — requires API 31+.
+ * with it the transparent bar that makes the artifact visible — requires API 33+.
  *
  * This is the default insets for every [HazeTopAppBar]: cold start puts the home
  * screen on screen, but process-death restore recomposes whichever tab was active
@@ -216,8 +216,10 @@ private fun statusBarHeightFromWindowMetrics(context: Context): Int {
         .top
 }
 
+// Android 13+: the top app bar's native progressive blur needs it, and 12 and 12L are left with the
+// unblurred chrome of older versions rather than a third look (the Haze blur alone).
 fun isHazeBlurSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean {
-    return sdkInt >= Build.VERSION_CODES.S
+    return sdkInt >= Build.VERSION_CODES.TIRAMISU
 }
 
 fun effectiveHazeBlurEnabled(
@@ -324,8 +326,7 @@ val LocalTopAppBarBackdrop = staticCompositionLocalOf<TopAppBarBackdrop?> { null
 // just past it, the blur a little higher, so a line at the edge is only softened along its top.
 // Off while the page is at the top.
 // An A/B switch, set in code only (no in-app switch); on is the shipped bar. Off: the single
-// AppBlurRadius Haze blur under the thin material, as on API 31-32 even when on (Compose ignores a
-// varying radius there).
+// AppBlurRadius Haze blur under the thin material.
 private const val TopAppBarNativeProgressiveBlur = true
 private const val TopAppBarFadeOpacity = 0.6f
 // At the top of the bar. Stronger than iOS's (σ ≈ 1.8pt, about 3dp here), which read too weak on the
@@ -1151,8 +1152,8 @@ private fun TopAppBarFrame(
     val handover = pageTitleHandover(pageTitle)
     val backdrop = topAppBarNativeBackdrop()
     if (backdrop == null) {
-        // ponytail: the Haze blur (API 31-32) is not held back for a page title; hold it like the
-        // native one if the title's blur shows there.
+        // ponytail: the Haze blur (beside side navigation, or with TopAppBarNativeProgressiveBlur off)
+        // is not held back for a page title; hold it like the native one if the title's blur shows there.
         bar(modifier.hazeTopAppBar(scrollBehavior), handover)
         return
     }
