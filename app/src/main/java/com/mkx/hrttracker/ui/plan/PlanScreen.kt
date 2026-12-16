@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.plan
 
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import androidx.compose.animation.animateColorAsState
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
@@ -301,17 +303,15 @@ private fun PlanScreenContent(
         listState = listState,
     )
 
+    val title = stringResource(R.string.tab_plan)
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
-                title = {
-                    val title = stringResource(R.string.tab_plan)
-                    Text(
-                        text = title,
-                    )
-                },
+                title = { Text(text = title) },
+                pageTitle = pageTitle,
                 scrollBehavior = scrollBehavior,
                 actions = {
                     IconButton(onClick = onMedicinesClick) {
@@ -370,8 +370,11 @@ private fun PlanScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = title, state = pageTitle)
+                }
                 item(key = "week-calendar") {
                     Column(
                         modifier = Modifier.fillMaxWidth(),

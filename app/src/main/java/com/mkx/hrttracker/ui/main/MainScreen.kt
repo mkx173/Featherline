@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.main
 
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.calibration.PkCalibrationRoutesSheet
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
@@ -202,6 +204,8 @@ fun MainScreen(
         scrollState = scrollState,
     )
 
+    val title = stringResource(R.string.tab_main)
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -209,12 +213,8 @@ fun MainScreen(
         topBar = {
             HazeCenterAlignedTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
-                title = {
-                    val title = stringResource(R.string.tab_main)
-                    Text(
-                        text = title,
-                    )
-                },
+                title = { Text(text = title) },
+                pageTitle = pageTitle,
                 actions = {
                     IconButton(onClick = onAddEntryClick) {
                         Icon(
@@ -237,7 +237,8 @@ fun MainScreen(
             MainContent(
                 uiState = uiState,
                 scrollState = scrollState,
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                header = { PageTitle(text = title, state = pageTitle) },
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
                 highlightRequest = highlightRequest,
                 highlightEffectsEnabled = highlightEffectsEnabled,
                 highlightFlashReady = highlightFlashReady,

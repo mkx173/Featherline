@@ -110,6 +110,7 @@ fun MainContent(
     onCalibrationClick: () -> Unit = { },
     claimE2ChartIntroAnimation: () -> Boolean = { false },
     contentPadding: PaddingValues? = null,
+    header: @Composable () -> Unit = {},
 ) {
     val appLocale = rememberAppLocale()
     val today = uiState.now.toLocalDate()
@@ -164,6 +165,7 @@ fun MainContent(
                 )
                 .padding(resolvedContentPadding),
         ) {
+            header()
             uiState.timeZoneChangeNotice?.let { notice ->
                 MainTimeZoneChangeNoticeBanner(
                     notice = notice,

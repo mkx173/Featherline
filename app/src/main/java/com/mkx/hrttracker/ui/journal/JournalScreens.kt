@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.journal
 
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.components.ownImePadding
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -228,18 +230,16 @@ fun JournalScreenContent(
         listState = listState,
     )
 
+    val title = stringResource(R.string.tab_journal)
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
-                title = {
-                    val title = stringResource(R.string.tab_journal)
-                    Text(
-                        text = title,
-                    )
-                },
+                title = { Text(text = title) },
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 scrollBehavior = scrollBehavior,
+                pageTitle = pageTitle,
             )
         },
     ) { innerPadding ->
@@ -262,8 +262,11 @@ fun JournalScreenContent(
                     // visible area (paired with bringWholeFieldIntoView on the editor card).
                     .ownImePadding()
                     .testTag(JournalScreenListTestTag),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = title, state = pageTitle)
+                }
                 item(key = "journal-milestones", contentType = "journal-section") {
                     HrtSection(
                         title = stringResource(R.string.journal_milestones_section),

@@ -21,7 +21,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Stable
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
@@ -308,19 +319,24 @@ class TopAppBarBackdrop {
 
 val LocalTopAppBarBackdrop = staticCompositionLocalOf<TopAppBarBackdrop?> { null }
 
-// The top app bar's native progressive blur, after iOS 26's soft scroll edge effect: a light blur
-// and a wash of the surface, both at full strength through the title, easing out across the bar's
-// bottom edge and just past it. Off while the page is at the top.
+// The top app bar's native progressive blur, after iOS 26's soft scroll edge effect: a blur and a
+// wash of the surface, both full through the title and easing out across the bar's bottom edge and
+// just past it, the blur a little higher, so a line at the edge is only softened along its top.
+// Off while the page is at the top.
 // An A/B switch, set in code only (no in-app switch); on is the shipped bar. Off: the single
 // AppBlurRadius Haze blur under the thin material, as on API 31-32 even when on (Compose ignores a
 // varying radius there).
 private const val TopAppBarNativeProgressiveBlur = true
 private const val TopAppBarFadeOpacity = 0.6f
-// Stronger than iOS's (σ ≈ 1.8pt, about 3dp here), which read too weak on the S26 Ultra.
-private val TopAppBarBlurRadius: Dp = 8.dp
-// One mask for the blur and the wash, as on iOS: (dp from the bar's bottom edge, share of full
-// strength), measured from the wash on the iOS 26.5 simulator under safeAreaBar, the same for any
-// bar height. Full above the first stop.
+// At the top of the bar. Stronger than iOS's (σ ≈ 1.8pt, about 3dp here), which read too weak on the
+// S26 Ultra.
+private val TopAppBarBlurRadius: Dp = 10.dp
+// The blur takes the wash's mask raised by this, as iOS's own navigation bar sets its edge 10pt
+// above its bottom (106pt against 116pt): the first line under the bar's bottom edge at a page
+// title's hand-over gets about a quarter of the blur along its top, as on iOS.
+private val TopAppBarBlurRaise: Dp = 16.dp
+// The mask, as on iOS: (dp from the bar's bottom edge, share of full strength), measured on the
+// iOS 26.5 simulator under safeAreaBar, the same for any bar height. Full above the first stop.
 private val TopAppBarEdgeMask = listOf(
     -40f to 1f, -30f to 0.94f, -24f to 0.9f, -12f to 0.73f, 0f to 0.48f,
     12f to 0.23f, 24f to 0.09f, 36f to 0.02f, 45f to 0f,
@@ -329,10 +345,10 @@ private val TopAppBarEdgeMask = listOf(
 private val TopAppBarEdgeExtent: Dp = 36.dp
 
 /** [TopAppBarEdgeMask] as (fraction, share) stops over a box [height] tall, bar plus extent. */
-private fun topAppBarEdgeStops(height: Dp): List<Pair<Float, Float>> {
-    val barBottom = height - TopAppBarEdgeExtent
+private fun topAppBarEdgeStops(height: Dp, raise: Dp = 0.dp): List<Pair<Float, Float>> {
+    val edge = height - TopAppBarEdgeExtent - raise
     return listOf(0f to 1f) + TopAppBarEdgeMask
-        .map { (fromBottom, share) -> ((barBottom.value + fromBottom) / height.value) to share }
+        .map { (fromEdge, share) -> ((edge.value + fromEdge) / height.value) to share }
         .filter { (fraction, _) -> fraction > 0f && fraction < 1f } + (1f to 0f)
 }
 
@@ -368,6 +384,10 @@ fun Modifier.topAppBarBackdropSource(): Modifier {
 private fun TopAppBarNativeBlur(
     backdrop: TopAppBarBackdrop,
     scrollBehavior: TopAppBarScrollBehavior,
+    // With a page title, only the wash shows until its hand-over, so the title is washed but never
+    // blurred, as SwiftUI's large title. The content below it is then at the bar's bottom edge,
+    // softened only along its top (TopAppBarBlurRaise).
+    handover: State<Float>?,
     modifier: Modifier,
 ) {
     if (!topAppBarHazeEnabled(scrollBehavior)) return
@@ -376,18 +396,20 @@ private fun TopAppBarNativeBlur(
     var barInRoot by remember { mutableStateOf(Offset.Zero) }
     var heightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val stops = remember(heightPx, density) {
-        topAppBarEdgeStops(with(density) { heightPx.toDp() }.coerceAtLeast(TopAppBarEdgeExtent + 1.dp))
-    }
+    val height = with(density) { heightPx.toDp() }.coerceAtLeast(TopAppBarEdgeExtent + 1.dp)
+    val stops = remember(height) { topAppBarEdgeStops(height) }
     val wash = remember(stops, surface) {
         Brush.verticalGradient(
             *stops.map { (fraction, share) -> fraction to surface.copy(alpha = TopAppBarFadeOpacity * share) }
                 .toTypedArray(),
         )
     }
-    val blurSpec = remember(stops) {
+    val blurScale = handover?.value ?: 1f
+    val blurSpec = remember(height, blurScale) {
         BlurRadiusSpec.verticalGradient(
-            stops.map { (fraction, share) -> BlurStop(fraction = fraction, radius = TopAppBarBlurRadius * share) },
+            topAppBarEdgeStops(height, raise = TopAppBarBlurRaise).map { (fraction, share) ->
+                BlurStop(fraction = fraction, radius = TopAppBarBlurRadius * share * blurScale)
+            },
         )
     }
     Box(
@@ -397,7 +419,9 @@ private fun TopAppBarNativeBlur(
                 heightPx = it.size.height
             }
             // Read at draw time, so scrolling redraws without recomposition.
-            .graphicsLayer { alpha = topAppBarOverlapAlpha(scrollBehavior.state.overlappedFraction) }
+            .graphicsLayer {
+                alpha = topAppBarOverlapAlpha(scrollBehavior.state.overlappedFraction)
+            }
             .drawWithContent {
                 drawContent()
                 drawRect(wash)
@@ -966,8 +990,14 @@ fun HazeTopAppBar(
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     windowInsets: WindowInsets = topAppBarWindowInsetsWithStartupFallback(),
+    pageTitle: PageTitleState? = null,
 ) {
-    TopAppBarFrame(modifier, scrollBehavior) { barModifier ->
+    // A page title takes over from the bar's own, which then comes in at the centre.
+    if (pageTitle != null) {
+        HazeCenterAlignedTopAppBar(title, scrollBehavior, modifier, navigationIcon, actions, windowInsets, pageTitle)
+        return
+    }
+    TopAppBarFrame(modifier, scrollBehavior, pageTitle = null) { barModifier, _ ->
         MaterialTopAppBar(
             title = { SemiboldTitle(title) },
             modifier = barModifier.appContentColumnPadding(windowInsets),
@@ -978,6 +1008,96 @@ fun HazeTopAppBar(
             scrollBehavior = scrollBehavior,
         )
     }
+}
+
+/**
+ * A page title that is part of the page, as SwiftUI's large navigation title (measured on iOS 26.5):
+ * [PageTitle] heads the page's content and scrolls with it, under the bar's wash but not its blur,
+ * so it greys rather than fades. Once its middle reaches the middle of the bar's row, the bar takes
+ * over: the page title goes, and the bar's centred title and its blur come in. Pass the same one to
+ * the bar (`pageTitle`) and to [PageTitle].
+ */
+@Stable
+class PageTitleState internal constructor() {
+    // The middle of the bar's title row, in root pixels.
+    internal var barTitleCenter by mutableFloatStateOf(Float.NaN)
+    // The page title's middle, in root pixels; NEGATIVE_INFINITY once a lazy list has dropped it,
+    // which it does only past the top.
+    internal var titleCenter by mutableFloatStateOf(Float.NaN)
+
+    /** Whether the bar has taken over: the page title has reached the middle of the bar's row. */
+    internal val handedOver: Boolean
+        get() = titleCenter == Float.NEGATIVE_INFINITY ||
+            (!titleCenter.isNaN() && !barTitleCenter.isNaN() && titleCenter <= barTitleCenter)
+}
+
+private val PageTitleBottomPadding: Dp = 12.dp
+
+@Composable
+fun rememberPageTitleState(): PageTitleState = remember { PageTitleState() }
+
+/** The page's title, at the top of its scrolling content: large, as the redesign's page title (32sp, bold). */
+@Composable
+fun PageTitle(text: String, state: PageTitleState, modifier: Modifier = Modifier) {
+    DisposableEffect(state) {
+        onDispose { state.titleCenter = Float.NEGATIVE_INFINITY }
+    }
+    val handover = pageTitleHandover(state)!!
+    val bottomPadding = with(LocalDensity.current) { PageTitleBottomPadding.toPx() }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier
+            .onGloballyPositioned {
+                state.titleCenter = it.positionInRoot().y + (it.size.height - bottomPadding) / 2f
+            }
+            // In line with the section headers (HrtSectionHeader).
+            .padding(start = 4.dp, bottom = PageTitleBottomPadding)
+            // Read at draw time, so scrolling redraws without recomposition.
+            .graphicsLayer { alpha = 1f - handover.value }
+            .semantics { heading() },
+    )
+}
+
+// SwiftUI's centred title comes in rising 15pt and sharpening from a 4pt blur.
+private val PageTitleInBarRise: Dp = 15.dp
+private val PageTitleInBarBlur: Dp = 4.dp
+
+/**
+ * The bar's title on a page with a [PageTitle]: smaller than the bar's usual title, as SwiftUI's
+ * inline title (17pt semibold), in at [handover], rising into place.
+ */
+@Composable
+private fun PageTitleInBar(handover: State<Float>, title: @Composable () -> Unit) {
+    val rise = with(LocalDensity.current) { PageTitleInBarRise.toPx() }
+    val blur = with(LocalDensity.current) { PageTitleInBarBlur.toPx() }
+    Box(
+        Modifier
+            .graphicsLayer {
+                alpha = handover.value
+                translationY = (1f - handover.value) * rise
+                val radius = (1f - handover.value) * blur
+                renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Decal) else null
+            }
+            // Read once: the page title is the heading while this one is hidden.
+            .then(if (handover.value < 0.5f) Modifier.clearAndSetSemantics {} else Modifier),
+    ) {
+        ProvideTextStyle(MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), title)
+    }
+}
+
+/** The bar's hand-over from a [PageTitle], 0 to 1, eased; null without one. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun pageTitleHandover(pageTitle: PageTitleState?): State<Float>? {
+    if (pageTitle == null) return null
+    val handedOver by remember(pageTitle) { derivedStateOf { pageTitle.handedOver } }
+    return animateFloatAsState(
+        targetValue = if (handedOver) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "pageTitleHandover",
+    )
 }
 
 /** The bar's own title style, in semibold, like iOS's inline title. */
@@ -995,10 +1115,13 @@ fun HazeCenterAlignedTopAppBar(
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     windowInsets: WindowInsets = topAppBarWindowInsetsWithStartupFallback(),
+    pageTitle: PageTitleState? = null,
 ) {
-    TopAppBarFrame(modifier, scrollBehavior) { barModifier ->
+    TopAppBarFrame(modifier, scrollBehavior, pageTitle) { barModifier, handover ->
         MaterialCenterAlignedTopAppBar(
-            title = { SemiboldTitle(title) },
+            title = {
+                if (handover == null) SemiboldTitle(title) else PageTitleInBar(handover, title)
+            },
             modifier = barModifier.appContentColumnPadding(windowInsets),
             navigationIcon = navigationIcon,
             actions = actions,
@@ -1017,17 +1140,27 @@ fun HazeCenterAlignedTopAppBar(
 private fun TopAppBarFrame(
     modifier: Modifier,
     scrollBehavior: TopAppBarScrollBehavior,
-    bar: @Composable (Modifier) -> Unit,
+    pageTitle: PageTitleState?,
+    bar: @Composable (Modifier, handover: State<Float>?) -> Unit,
 ) {
+    val barRowHalf = with(LocalDensity.current) { TopAppBarDefaults.TopAppBarExpandedHeight.toPx() / 2f }
+    @Suppress("NAME_SHADOWING")
+    val modifier = if (pageTitle == null) modifier else modifier.onGloballyPositioned {
+        pageTitle.barTitleCenter = it.positionInRoot().y + it.size.height - barRowHalf
+    }
+    val handover = pageTitleHandover(pageTitle)
     val backdrop = topAppBarNativeBackdrop()
     if (backdrop == null) {
-        bar(modifier.hazeTopAppBar(scrollBehavior))
+        // ponytail: the Haze blur (API 31-32) is not held back for a page title; hold it like the
+        // native one if the title's blur shows there.
+        bar(modifier.hazeTopAppBar(scrollBehavior), handover)
         return
     }
     Box(modifier) {
         TopAppBarNativeBlur(
             backdrop,
             scrollBehavior,
+            handover,
             // The bar's size plus TopAppBarEdgeExtent below it, where the effect eases out over the page.
             Modifier.matchParentSize().layout { measurable, constraints ->
                 val extent = TopAppBarEdgeExtent.roundToPx()
@@ -1037,7 +1170,7 @@ private fun TopAppBarFrame(
                 layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
             },
         )
-        bar(Modifier)
+        bar(Modifier, handover)
     }
 }
 
