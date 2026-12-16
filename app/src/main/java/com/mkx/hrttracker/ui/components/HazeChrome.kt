@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
@@ -88,6 +89,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
@@ -305,26 +308,33 @@ class TopAppBarBackdrop {
 
 val LocalTopAppBarBackdrop = staticCompositionLocalOf<TopAppBarBackdrop?> { null }
 
-// The top app bar's native progressive blur, with no scrim or tint, like iOS 26's scroll edge: full
-// TopAppBarBlurRadius at the top of the bar, easing to none at its bottom edge, under a fade into
-// the page background that keeps the title readable. Off while the page is at the top.
+// The top app bar's native progressive blur, after iOS 26's soft scroll edge effect: a light blur
+// and a wash of the surface, both at full strength through the title, easing out across the bar's
+// bottom edge and just past it. Off while the page is at the top.
 // An A/B switch, set in code only (no in-app switch); on is the shipped bar. Off: the single
 // AppBlurRadius Haze blur under the thin material, as on API 31-32 even when on (Compose ignores a
 // varying radius there).
 private const val TopAppBarNativeProgressiveBlur = true
-private const val TopAppBarFadeOpacity = 0.85f
-// Stronger than AppBlurRadius: with no tint the blur alone has to separate the title from the content.
-private val TopAppBarBlurRadius: Dp = 48.dp
-// Halves every eighth of the bar after the top: 48, 32, 16, 8, 4, 2 and 1 at the band centres of the
-// usual banded web recipe, then none, but per pixel rather than in bands. Blur reads roughly by its
-// logarithm, so halving looks like an even falloff, where a linear or smoothstep ramp stays strong
-// down most of the bar.
-private val TopAppBarBlurSpec = BlurRadiusSpec.verticalGradient(
-    listOf(
-        0f to 1f, 0.0625f to 1f, 0.1875f to 2f / 3, 0.3125f to 1f / 3, 0.4375f to 1f / 6,
-        0.5625f to 1f / 12, 0.6875f to 1f / 24, 0.8125f to 1f / 48, 1f to 0f,
-    ).map { (fraction, share) -> BlurStop(fraction = fraction, radius = TopAppBarBlurRadius * share) },
+private const val TopAppBarFadeOpacity = 0.6f
+// Stronger than iOS's (σ ≈ 1.8pt, about 3dp here), which read too weak on the S26 Ultra.
+private val TopAppBarBlurRadius: Dp = 8.dp
+// One mask for the blur and the wash, as on iOS: (dp from the bar's bottom edge, share of full
+// strength), measured from the wash on the iOS 26.5 simulator under safeAreaBar, the same for any
+// bar height. Full above the first stop.
+private val TopAppBarEdgeMask = listOf(
+    -40f to 1f, -30f to 0.94f, -24f to 0.9f, -12f to 0.73f, 0f to 0.48f,
+    12f to 0.23f, 24f to 0.09f, 36f to 0.02f, 45f to 0f,
 )
+// How far the effect reaches below the bar. Shorter than the mask: it ends at none here.
+private val TopAppBarEdgeExtent: Dp = 36.dp
+
+/** [TopAppBarEdgeMask] as (fraction, share) stops over a box [height] tall, bar plus extent. */
+private fun topAppBarEdgeStops(height: Dp): List<Pair<Float, Float>> {
+    val barBottom = height - TopAppBarEdgeExtent
+    return listOf(0f to 1f) + TopAppBarEdgeMask
+        .map { (fromBottom, share) -> ((barBottom.value + fromBottom) / height.value) to share }
+        .filter { (fraction, _) -> fraction > 0f && fraction < 1f } + (1f to 0f)
+}
 
 @Composable
 private fun topAppBarNativeBackdrop(): TopAppBarBackdrop? {
@@ -364,21 +374,35 @@ private fun TopAppBarNativeBlur(
     val background = MaterialTheme.colorScheme.background
     val surface = MaterialTheme.colorScheme.surface
     var barInRoot by remember { mutableStateOf(Offset.Zero) }
+    var heightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val stops = remember(heightPx, density) {
+        topAppBarEdgeStops(with(density) { heightPx.toDp() }.coerceAtLeast(TopAppBarEdgeExtent + 1.dp))
+    }
+    val wash = remember(stops, surface) {
+        Brush.verticalGradient(
+            *stops.map { (fraction, share) -> fraction to surface.copy(alpha = TopAppBarFadeOpacity * share) }
+                .toTypedArray(),
+        )
+    }
+    val blurSpec = remember(stops) {
+        BlurRadiusSpec.verticalGradient(
+            stops.map { (fraction, share) -> BlurStop(fraction = fraction, radius = TopAppBarBlurRadius * share) },
+        )
+    }
     Box(
         modifier
-            .onPlaced { barInRoot = it.positionInRoot() }
+            .onPlaced {
+                barInRoot = it.positionInRoot()
+                heightPx = it.size.height
+            }
             // Read at draw time, so scrolling redraws without recomposition.
             .graphicsLayer { alpha = topAppBarOverlapAlpha(scrollBehavior.state.overlappedFraction) }
             .drawWithContent {
                 drawContent()
-                drawRect(
-                    Brush.verticalGradient(
-                        0f to surface.copy(alpha = TopAppBarFadeOpacity),
-                        1f to surface.copy(alpha = 0f),
-                    ),
-                )
+                drawRect(wash)
             }
-            .blur(TopAppBarBlurSpec)
+            .blur(blurSpec)
             .drawBehind {
                 // Opaque under the copy, so the sharp page beneath the bar doesn't show through
                 // where the page itself is transparent, like a section header on the background.
@@ -945,7 +969,7 @@ fun HazeTopAppBar(
 ) {
     TopAppBarFrame(modifier, scrollBehavior) { barModifier ->
         MaterialTopAppBar(
-            title = title,
+            title = { SemiboldTitle(title) },
             modifier = barModifier.appContentColumnPadding(windowInsets),
             navigationIcon = navigationIcon,
             actions = actions,
@@ -954,6 +978,12 @@ fun HazeTopAppBar(
             scrollBehavior = scrollBehavior,
         )
     }
+}
+
+/** The bar's own title style, in semibold, like iOS's inline title. */
+@Composable
+private fun SemiboldTitle(title: @Composable () -> Unit) {
+    ProvideTextStyle(LocalTextStyle.current.copy(fontWeight = FontWeight.SemiBold), title)
 }
 
 /** [HazeTopAppBar] variant of Material3's CenterAlignedTopAppBar. */
@@ -968,7 +998,7 @@ fun HazeCenterAlignedTopAppBar(
 ) {
     TopAppBarFrame(modifier, scrollBehavior) { barModifier ->
         MaterialCenterAlignedTopAppBar(
-            title = title,
+            title = { SemiboldTitle(title) },
             modifier = barModifier.appContentColumnPadding(windowInsets),
             navigationIcon = navigationIcon,
             actions = actions,
@@ -995,7 +1025,18 @@ private fun TopAppBarFrame(
         return
     }
     Box(modifier) {
-        TopAppBarNativeBlur(backdrop, scrollBehavior, Modifier.matchParentSize())
+        TopAppBarNativeBlur(
+            backdrop,
+            scrollBehavior,
+            // The bar's size plus TopAppBarEdgeExtent below it, where the effect eases out over the page.
+            Modifier.matchParentSize().layout { measurable, constraints ->
+                val extent = TopAppBarEdgeExtent.roundToPx()
+                val placeable = measurable.measure(
+                    constraints.copy(minHeight = constraints.minHeight + extent, maxHeight = constraints.maxHeight + extent),
+                )
+                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+            },
+        )
         bar(Modifier)
     }
 }
