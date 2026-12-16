@@ -358,9 +358,9 @@ private fun topAppBarNativeBackdrop(): TopAppBarBackdrop? {
     val backdrop = LocalTopAppBarBackdrop.current
     val enabled = TopAppBarNativeProgressiveBlur &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        LocalHazeBlurEnabled.current &&
-        // Beside side navigation the bar keeps its resting background (hazeTopAppBar).
-        !LocalTopAppBarBesideSideNavigation.current
+        // Beside side navigation too: the wash is the page's own surface, so the bar does not read
+        // as cut off at the navigation, as the Haze blur's tint did (hazeTopAppBar).
+        LocalHazeBlurEnabled.current
     return backdrop.takeIf { enabled }
 }
 
