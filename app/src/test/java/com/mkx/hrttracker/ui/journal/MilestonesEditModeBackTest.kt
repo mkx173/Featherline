@@ -6,7 +6,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.mkx.hrttracker.R
@@ -84,15 +83,15 @@ class MilestonesEditModeBackTest {
             }
         }
 
-        composeRule.onNodeWithText(context.getString(R.string.journal_edit)).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.journal_done)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.journal_edit)).performClick()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.journal_done)).assertIsDisplayed()
         assertTrue(viewModel.uiState.value.isEditMode)
 
         pressBack()
 
         assertFalse(viewModel.uiState.value.isEditMode)
         assertEquals(0, leftPageCount)
-        composeRule.onNodeWithText(context.getString(R.string.journal_edit)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.journal_edit)).assertIsDisplayed()
 
         pressBack()
 
@@ -113,8 +112,8 @@ class MilestonesEditModeBackTest {
             }
         }
 
-        composeRule.onNodeWithText(context.getString(R.string.journal_edit)).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.journal_done)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.journal_edit)).performClick()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.journal_done)).assertIsDisplayed()
         assertTrue(viewModel.uiState.value.isEditMode)
 
         composeRule.onNodeWithContentDescription(context.getString(R.string.navigate_back))
@@ -124,7 +123,7 @@ class MilestonesEditModeBackTest {
             assertFalse(viewModel.uiState.value.isEditMode)
             assertEquals(0, leftPageCount)
         }
-        composeRule.onNodeWithText(context.getString(R.string.journal_edit)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.journal_edit)).assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription(context.getString(R.string.navigate_back))
             .performClick()

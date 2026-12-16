@@ -1,6 +1,10 @@
 package com.mkx.hrttracker.ui.calibration
 
 import com.mkx.hrttracker.ui.components.ScanMark
+import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.components.ownImePadding
@@ -374,26 +378,36 @@ private fun CalibrationEditorScreenContent(
                 title = { Text(text = pageTitleText) },
                 pageTitle = pageTitle,
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cancel),
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cancel),
+                            )
+                        }
                     }
                 },
                 actions = {
-                    if (uiState.canScanReport && !uiState.isScanned) {
-                        ReportScanButton(onClick = onScanClick)
+                    TopAppBarActions {
+                        if (uiState.canScanReport && !uiState.isScanned) {
+                            item { ReportScanButton(onClick = onScanClick) }
+                        }
+                        item {
+                            TopAppBarButton(
+                                onClick = {
+                                    if (isCalibrationEditorBusy(uiState)) return@TopAppBarButton
+                                    onSaveClick(notesDraft)
+                                },
+                                enabled = canSave,
+                                colors = TopAppBarButtonDefaults.filledColors(),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_check),
+                                    contentDescription = stringResource(R.string.save),
+                                )
+                            }
+                        }
                     }
-                    HrtButton(
-                        text = stringResource(R.string.save),
-                        onClick = {
-                            if (isCalibrationEditorBusy(uiState)) return@HrtButton
-                            onSaveClick(notesDraft)
-                        },
-                        enabled = canSave,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
                 },
                 scrollBehavior = scrollBehavior
             )

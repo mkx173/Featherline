@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.main
 
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarActions
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.calibration.PkCalibrationRoutesSheet
@@ -216,18 +218,23 @@ fun MainScreen(
                 title = { Text(text = title) },
                 pageTitle = pageTitle,
                 actions = {
-                    IconButton(onClick = onAddEntryClick) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_edit_square_alt),
-                            contentDescription = stringResource(R.string.fab_add_entry),
-                            modifier = Modifier.size(22.dp),
+                    TopAppBarActions(more = {
+                        HomeMoreOptionsMenu(
+                            selectedUnit = uiState.homeE2DisplayUnit,
+                            onUnitSelected = viewModel::setHomeE2DisplayUnit,
+                            onCustomizeCards = { showCardLayoutDialog = true },
                         )
+                    }) {
+                        item {
+                            TopAppBarButton(onClick = onAddEntryClick) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_edit_square_alt),
+                                    contentDescription = stringResource(R.string.fab_add_entry),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
                     }
-                    HomeMoreOptionsMenu(
-                        selectedUnit = uiState.homeE2DisplayUnit,
-                        onUnitSelected = viewModel::setHomeE2DisplayUnit,
-                        onCustomizeCards = { showCardLayoutDialog = true },
-                    )
                 },
                 scrollBehavior = scrollBehavior
             )
@@ -354,7 +361,7 @@ internal fun HomeMoreOptionsMenu(
     }
 
     Box {
-        IconButton(onClick = { updateMenuState(HomeMoreOptionsMenuAction.OPEN_OPTIONS) }) {
+        TopAppBarButton(onClick = { updateMenuState(HomeMoreOptionsMenuAction.OPEN_OPTIONS) }) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = stringResource(R.string.main_more_options),

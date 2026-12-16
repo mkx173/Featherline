@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.plan
 
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.widget.Toast
@@ -292,25 +294,27 @@ private fun PlanBatchAddScreenContent(
                 title = { Text(text = pageTitleText) },
                 pageTitle = pageTitle,
                 navigationIcon = {
-                    FlipSlot(
-                        flipped = shouldDeselectOnBack,
-                        front = {
-                            IconButton(onClick = onNavigateBack) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = stringResource(R.string.navigate_back),
-                                )
-                            }
-                        },
-                        back = {
-                            IconButton(onClick = { clearSelectionAndDismissDialogs() }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.history_cancel_selection),
-                                )
-                            }
-                        },
-                    )
+                    TopAppBarNavigation {
+                        FlipSlot(
+                            flipped = shouldDeselectOnBack,
+                            front = {
+                                TopAppBarButton(onClick = onNavigateBack) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = stringResource(R.string.navigate_back),
+                                    )
+                                }
+                            },
+                            back = {
+                                TopAppBarButton(onClick = { clearSelectionAndDismissDialogs() }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.history_cancel_selection),
+                                    )
+                                }
+                            },
+                        )
+                    }
                 },
                 scrollBehavior = scrollBehavior,
             )

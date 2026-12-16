@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.plan
 
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarActions
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import androidx.compose.animation.animateColorAsState
@@ -314,44 +316,51 @@ private fun PlanScreenContent(
                 pageTitle = pageTitle,
                 scrollBehavior = scrollBehavior,
                 actions = {
-                    IconButton(onClick = onMedicinesClick) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_medication),
-                            contentDescription = stringResource(R.string.medicines_title),
-                        )
-                    }
-                    IconButton(onClick = onHistoryClick) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_history),
-                            contentDescription = stringResource(R.string.plan_open_history)
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { isActionMenuExpanded = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = stringResource(R.string.plan_more_options)
+                    TopAppBarActions(more = {
+                        Box {
+                            TopAppBarButton(onClick = { isActionMenuExpanded = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(R.string.plan_more_options)
+                                )
+                            }
+                            val menuItems = buildList {
+                                add(
+                                    HrtDropdownMenuItem(
+                                        text = stringResource(R.string.plan_archived_groups),
+                                        onClick = onArchivedGroupsClick,
+                                    )
+                                )
+                                add(
+                                    HrtDropdownMenuItem(
+                                        text = stringResource(R.string.plan_batch_add_from_plan),
+                                        onClick = onBatchAddClick,
+                                    )
+                                )
+                            }
+                            HrtDropdownMenu(
+                                expanded = isActionMenuExpanded,
+                                onDismissRequest = { isActionMenuExpanded = false },
+                                items = menuItems,
                             )
                         }
-                        val menuItems = buildList {
-                            add(
-                                HrtDropdownMenuItem(
-                                    text = stringResource(R.string.plan_archived_groups),
-                                    onClick = onArchivedGroupsClick,
+                    }) {
+                        item {
+                            TopAppBarButton(onClick = onMedicinesClick) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_medication),
+                                    contentDescription = stringResource(R.string.medicines_title),
                                 )
-                            )
-                            add(
-                                HrtDropdownMenuItem(
-                                    text = stringResource(R.string.plan_batch_add_from_plan),
-                                    onClick = onBatchAddClick,
-                                )
-                            )
+                            }
                         }
-                        HrtDropdownMenu(
-                            expanded = isActionMenuExpanded,
-                            onDismissRequest = { isActionMenuExpanded = false },
-                            items = menuItems,
-                        )
+                        item {
+                            TopAppBarButton(onClick = onHistoryClick) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_history),
+                                    contentDescription = stringResource(R.string.plan_open_history)
+                                )
+                            }
+                        }
                     }
                 }
             )

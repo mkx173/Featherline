@@ -1,5 +1,8 @@
 package com.mkx.hrttracker.ui.catalog
 
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.widget.Toast
@@ -532,39 +535,43 @@ private fun MedicinesScreenContent(
                 title = { Text(text = pageTitleText) },
                 pageTitle = pageTitle,
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.navigate_back),
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.navigate_back),
+                            )
+                        }
                     }
                 },
                 actions = {
                     if (showStockNudgeMenu) {
-                        Box {
-                            IconButton(onClick = { showOverflowMenu = true }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = stringResource(R.string.main_more_options),
+                        TopAppBarActions(more = {
+                            Box {
+                                TopAppBarButton(onClick = { showOverflowMenu = true }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = stringResource(R.string.main_more_options),
+                                    )
+                                }
+                                HrtDropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false },
+                                    items = listOf(
+                                        HrtDropdownMenuItem(
+                                            text = stringResource(R.string.stock_nudge_menu_label),
+                                            onClick = { onSetStockNudgeEnabled(!stockNudgeEnabled) },
+                                            trailingIcon = {
+                                                Checkbox(
+                                                    checked = stockNudgeEnabled,
+                                                    onCheckedChange = null,
+                                                )
+                                            },
+                                        ),
+                                    ),
                                 )
                             }
-                            HrtDropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false },
-                                items = listOf(
-                                    HrtDropdownMenuItem(
-                                        text = stringResource(R.string.stock_nudge_menu_label),
-                                        onClick = { onSetStockNudgeEnabled(!stockNudgeEnabled) },
-                                        trailingIcon = {
-                                            Checkbox(
-                                                checked = stockNudgeEnabled,
-                                                onCheckedChange = null,
-                                            )
-                                        },
-                                    ),
-                                ),
-                            )
-                        }
+                        })
                     }
                 },
                 scrollBehavior = scrollBehavior,

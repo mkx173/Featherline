@@ -1,5 +1,10 @@
 package com.mkx.hrttracker.ui.journal
 
+import com.mkx.hrttracker.ui.components.TopAppBarCrossfadeIcon
+import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.components.ownImePadding
@@ -625,60 +630,71 @@ fun MilestonesScreenContent(
                 pageTitle = pageTitle,
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (uiState.isEditMode) {
-                                onExitEditMode()
-                            } else {
-                                onNavigateBack()
-                            }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.navigate_back),
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(
+                            onClick = {
+                                if (uiState.isEditMode) {
+                                    onExitEditMode()
+                                } else {
+                                    onNavigateBack()
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.navigate_back),
+                            )
+                        }
                     }
                 },
                 actions = {
-                    HrtFilledTonalButton(
-                        text = stringResource(
-                            if (uiState.isEditMode) {
-                                R.string.journal_done
-                            } else {
-                                R.string.journal_edit
-                            }
-                        ),
-                        onClick = onToggleEdit,
-                        modifier = Modifier.padding(end = 8.dp),
-                        enabled = uiState.timeline.isNotEmpty(),
-                    )
                     // Pin-folder is the only overflow item, and pinning is a silent no-op on
                     // launchers that don't support it, so hide the whole overflow when unsupported.
                     val context = LocalContext.current
                     val pinFolderSupported = remember { AnchorShortcutManager.isSupported(context) }
-                    if (pinFolderSupported) {
-                        var overflowExpanded by remember { mutableStateOf(false) }
-                        Box {
-                            IconButton(onClick = { overflowExpanded = true }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = stringResource(R.string.more_options),
-                                )
+                    var overflowExpanded by remember { mutableStateOf(false) }
+                    TopAppBarActions(
+                        more = if (!pinFolderSupported) null else {
+                            {
+                                Box {
+                                    TopAppBarButton(onClick = { overflowExpanded = true }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = stringResource(R.string.more_options),
+                                        )
+                                    }
+                                    HrtDropdownMenu(
+                                        expanded = overflowExpanded,
+                                        onDismissRequest = { overflowExpanded = false },
+                                        items = listOf(
+                                            HrtDropdownMenuItem(
+                                                text = stringResource(R.string.anchor_pin_folder_icon),
+                                                onClick = {
+                                                    overflowExpanded = false
+                                                    onPinFolderIcon()
+                                                },
+                                            ),
+                                        ),
+                                    )
+                                }
                             }
-                            HrtDropdownMenu(
-                                expanded = overflowExpanded,
-                                onDismissRequest = { overflowExpanded = false },
-                                items = listOf(
-                                    HrtDropdownMenuItem(
-                                        text = stringResource(R.string.anchor_pin_folder_icon),
-                                        onClick = {
-                                            overflowExpanded = false
-                                            onPinFolderIcon()
-                                        },
-                                    ),
-                                ),
-                            )
+                        },
+                    ) {
+                        item {
+                            TopAppBarButton(
+                                onClick = onToggleEdit,
+                                enabled = uiState.timeline.isNotEmpty(),
+                                colors = TopAppBarButtonDefaults.tonalColors(),
+                            ) {
+                                TopAppBarCrossfadeIcon(uiState.isEditMode) { editing ->
+                                    Icon(
+                                        painter = painterResource(if (editing) R.drawable.ic_check else R.drawable.ic_edit),
+                                        contentDescription = stringResource(
+                                            if (editing) R.string.journal_done else R.string.journal_edit
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 },
@@ -1071,25 +1087,27 @@ fun AllNotesScreenContent(
                 barTitleShown = uiState.isSelectionMode,
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 navigationIcon = {
-                    FlipSlot(
-                        flipped = uiState.isSelectionMode,
-                        front = {
-                            IconButton(onClick = { editorController.askFirstToLeave(onNavigateBack) }) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = stringResource(R.string.navigate_back),
-                                )
-                            }
-                        },
-                        back = {
-                            IconButton(onClick = onCancelSelection) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.journal_cancel_selection),
-                                )
-                            }
-                        },
-                    )
+                    TopAppBarNavigation {
+                        FlipSlot(
+                            flipped = uiState.isSelectionMode,
+                            front = {
+                                TopAppBarButton(onClick = { editorController.askFirstToLeave(onNavigateBack) }) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = stringResource(R.string.navigate_back),
+                                    )
+                                }
+                            },
+                            back = {
+                                TopAppBarButton(onClick = onCancelSelection) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.journal_cancel_selection),
+                                    )
+                                }
+                            },
+                        )
+                    }
                 },
                 actions = {
                     FlipSlot(
@@ -1097,41 +1115,49 @@ fun AllNotesScreenContent(
                         contentAlignment = Alignment.CenterEnd,
                         front = {
                             if (uiState.monthGroups.isNotEmpty()) {
-                                // Flip between "filter" (tap to pick a month) and "filter off" (tap to
-                                // clear), mirroring the History top bar's coin-flip action.
-                                FlipSlot(
-                                    flipped = activeMonth != null,
-                                    contentAlignment = Alignment.CenterEnd,
-                                    front = {
-                                        IconButton(onClick = { isMonthPickerVisible = true }) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_filter_list),
-                                                contentDescription =
-                                                    stringResource(R.string.journal_filter_by_month),
-                                            )
-                                        }
-                                    },
-                                    back = {
-                                        IconButton(onClick = { selectedMonth = null }) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_filter_list_off),
-                                                contentDescription =
-                                                    stringResource(R.string.journal_clear_month_filter),
-                                            )
-                                        }
-                                    },
-                                )
+                                TopAppBarActions {
+                                    item {
+                                        // Flip between "filter" (tap to pick a month) and "filter off" (tap to
+                                        // clear), mirroring the History top bar's coin-flip action.
+                                        FlipSlot(
+                                            flipped = activeMonth != null,
+                                            contentAlignment = Alignment.CenterEnd,
+                                            front = {
+                                                TopAppBarButton(onClick = { isMonthPickerVisible = true }) {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.ic_filter_list),
+                                                        contentDescription =
+                                                            stringResource(R.string.journal_filter_by_month),
+                                                    )
+                                                }
+                                            },
+                                            back = {
+                                                TopAppBarButton(onClick = { selectedMonth = null }) {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.ic_filter_list_off),
+                                                        contentDescription =
+                                                            stringResource(R.string.journal_clear_month_filter),
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         },
                         back = {
-                            IconButton(
-                                enabled = selectAllEnabled.value,
-                                onClick = { onSelectAll(displayedDates) },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SelectAll,
-                                    contentDescription = stringResource(R.string.journal_select_all),
-                                )
+                            TopAppBarActions {
+                                item {
+                                    TopAppBarButton(
+                                        enabled = selectAllEnabled.value,
+                                        onClick = { onSelectAll(displayedDates) },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SelectAll,
+                                            contentDescription = stringResource(R.string.journal_select_all),
+                                        )
+                                    }
+                                }
                             }
                         },
                     )

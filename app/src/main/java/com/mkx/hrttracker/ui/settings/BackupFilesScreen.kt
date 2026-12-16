@@ -2,6 +2,9 @@
 
 package com.mkx.hrttracker.ui.settings
 
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.text.format.Formatter
@@ -219,25 +222,27 @@ fun BackupFilesScreen(
                 pageTitle = pageTitle,
                 barTitleShown = isSelecting,
                 navigationIcon = {
-                    FlipSlot(
-                        flipped = isSelecting,
-                        front = {
-                            IconButton(onClick = onNavigateBack) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
-                                    contentDescription = stringResource(R.string.navigate_back),
-                                )
-                            }
-                        },
-                        back = {
-                            IconButton(onClick = { selectedIds = emptyList() }) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(R.drawable.ic_close),
-                                    contentDescription = stringResource(R.string.history_cancel_selection),
-                                )
-                            }
-                        },
-                    )
+                    TopAppBarNavigation {
+                        FlipSlot(
+                            flipped = isSelecting,
+                            front = {
+                                TopAppBarButton(onClick = onNavigateBack) {
+                                    Icon(
+                                        imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
+                                        contentDescription = stringResource(R.string.navigate_back),
+                                    )
+                                }
+                            },
+                            back = {
+                                TopAppBarButton(onClick = { selectedIds = emptyList() }) {
+                                    Icon(
+                                        imageVector = ImageVector.vectorResource(R.drawable.ic_close),
+                                        contentDescription = stringResource(R.string.history_cancel_selection),
+                                    )
+                                }
+                            },
+                        )
+                    }
                 },
                 actions = {
                     FlipSlot(
@@ -246,14 +251,18 @@ fun BackupFilesScreen(
                         // Nothing on the page's own face: Select all flips in from blank.
                         front = {},
                         back = {
-                            IconButton(
-                                onClick = { selectedIds = files.map { it.id } },
-                                enabled = shownCanSelectAll,
-                            ) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(R.drawable.ic_select_all),
-                                    contentDescription = stringResource(R.string.history_select_all),
-                                )
+                            TopAppBarActions {
+                                item {
+                                    TopAppBarButton(
+                                        onClick = { selectedIds = files.map { it.id } },
+                                        enabled = shownCanSelectAll,
+                                    ) {
+                                        Icon(
+                                            imageVector = ImageVector.vectorResource(R.drawable.ic_select_all),
+                                            contentDescription = stringResource(R.string.history_select_all),
+                                        )
+                                    }
+                                }
                             }
                         },
                     )

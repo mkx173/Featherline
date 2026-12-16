@@ -1,5 +1,8 @@
 package com.mkx.hrttracker.ui.calibration
 
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.widget.Toast
@@ -272,46 +275,55 @@ private fun CalibrationScreenContent(
                 title = { Text(text = pageTitleText) },
                 pageTitle = pageTitle,
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cancel),
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cancel),
+                            )
+                        }
                     }
                 },
                 actions = {
-                    IconButton(onClick = onAddClick) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.settings_calibration_add_result),
-                        )
-                    }
-                    IconButton(onClick = onUnitsClick) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_tune),
-                            contentDescription = stringResource(
-                                R.string.settings_calibration_settings
-                            ),
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { isActionMenuExpanded = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = stringResource(R.string.plan_more_options),
+                    TopAppBarActions(more = {
+                        Box {
+                            TopAppBarButton(onClick = { isActionMenuExpanded = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(R.string.plan_more_options),
+                                )
+                            }
+                            HrtDropdownMenu(
+                                expanded = isActionMenuExpanded,
+                                onDismissRequest = { isActionMenuExpanded = false },
+                                items = listOf(
+                                    HrtDropdownMenuItem(
+                                        text = stringResource(R.string.settings_calibration_delete_all_entries),
+                                        enabled = uiState.panels.isNotEmpty() && !uiState.isDeletingAllEntries,
+                                        onClick = { isDeleteAllEntriesConfirmationVisible = true },
+                                    )
+                                ),
                             )
                         }
-                        HrtDropdownMenu(
-                            expanded = isActionMenuExpanded,
-                            onDismissRequest = { isActionMenuExpanded = false },
-                            items = listOf(
-                                HrtDropdownMenuItem(
-                                    text = stringResource(R.string.settings_calibration_delete_all_entries),
-                                    enabled = uiState.panels.isNotEmpty() && !uiState.isDeletingAllEntries,
-                                    onClick = { isDeleteAllEntriesConfirmationVisible = true },
+                    }) {
+                        item {
+                            TopAppBarButton(onClick = onAddClick) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = stringResource(R.string.settings_calibration_add_result),
                                 )
-                            ),
-                        )
+                            }
+                        }
+                        item {
+                            TopAppBarButton(onClick = onUnitsClick) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_tune),
+                                    contentDescription = stringResource(
+                                        R.string.settings_calibration_settings
+                                    ),
+                                )
+                            }
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior

@@ -1,5 +1,9 @@
 package com.mkx.hrttracker.ui.plan
 
+import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.components.ownImePadding
@@ -1335,27 +1339,37 @@ private fun MedicationGroupEditorScreenContent(
                 title = { Text(text = pageTitleText) },
                 pageTitle = pageTitle,
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cancel)
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cancel)
+                            )
+                        }
                     }
                 },
                 actions = {
                     if (!shouldUseArchivedPresentation) {
-                        HrtButton(
-                            text = stringResource(R.string.save),
-                            onClick = {
-                                if (shouldDisableMedicationGroupEditorSaveAction(
-                                        uiState = uiState,
+                        TopAppBarActions {
+                            item {
+                                TopAppBarButton(
+                                    onClick = {
+                                        if (shouldDisableMedicationGroupEditorSaveAction(
+                                                uiState = uiState,
+                                            )
+                                        ) return@TopAppBarButton
+                                        onSaveClick()
+                                    },
+                                    enabled = canSave,
+                                    colors = TopAppBarButtonDefaults.filledColors(),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_check),
+                                        contentDescription = stringResource(R.string.save),
                                     )
-                                ) return@HrtButton
-                                onSaveClick()
-                            },
-                            enabled = canSave,
-                            modifier = Modifier.padding(end = 8.dp),
-                        )
+                                }
+                            }
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior

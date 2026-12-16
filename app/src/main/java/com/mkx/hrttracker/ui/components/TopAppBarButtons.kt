@@ -1,0 +1,221 @@
+package com.mkx.hrttracker.ui.components
+
+import android.view.ViewConfiguration
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+// The top app bar's buttons, as the redesign's: circles on the rows' tone; side by side they join
+// as an HrtSection's rows do (2dp apart, 4dp inner corners, round outer ends), and a pressed one
+// morphs into a circle. More is always its own circle, last, set apart.
+private val TopAppBarButtonSize: Dp = 48.dp
+private val TopAppBarButtonGap: Dp = 2.dp
+private val TopAppBarButtonInnerCorner: Dp = 4.dp
+private val TopAppBarMoreGap: Dp = 6.dp
+private val TopAppBarButtonEndNudge: Dp = 2.dp
+// From the bar's edge to its outer buttons, after the bar's own 4dp: the body's 16dp inset.
+val TopAppBarButtonEdgeInset: Dp = 12.dp
+
+private enum class TopAppBarButtonPosition { Alone, First, Middle, Last }
+
+private val LocalTopAppBarButtonPosition = compositionLocalOf { TopAppBarButtonPosition.Alone }
+
+object TopAppBarButtonDefaults {
+    /** The rows' tone, with the bar's content color: a plain button. */
+    @Composable
+    fun colors(
+        containerColor: Color = segmentedRowContainerColor(),
+        contentColor: Color = LocalContentColor.current,
+    ): IconButtonColors = IconButtonDefaults.iconButtonColors(
+        containerColor = containerColor,
+        contentColor = contentColor,
+        disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+        disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+    )
+
+    /** A filled button's colors (HrtButton), for an action that was one, such as Save. */
+    @Composable
+    fun filledColors(): IconButtonColors = colors(
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+    )
+
+    /** A filled tonal button's colors (HrtFilledTonalButton), for an action that was one. */
+    @Composable
+    fun tonalColors(): IconButtonColors = colors(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    )
+}
+
+/**
+ * A top app bar button: its shape comes from its place in a [TopAppBarActions] group. Held, it
+ * rounds into a circle, as an HrtSection row does: only once the press has lasted the tap timeout
+ * (the delay Compose gives a press in a scrolling list), so a quick tap keeps the shape.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun TopAppBarButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: IconButtonColors = TopAppBarButtonDefaults.colors(),
+    content: @Composable () -> Unit,
+) {
+    val position = LocalTopAppBarButtonPosition.current
+    val interactionSource = remember { MutableInteractionSource() }
+    var held by remember { mutableStateOf(false) }
+    val tapTimeout = ViewConfiguration.getTapTimeout().toLong()
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.collectLatest { interaction ->
+            if (interaction is PressInteraction.Press) {
+                delay(tapTimeout)
+                held = true
+            } else {
+                held = false
+            }
+        }
+    }
+    // The inner corners only: the outer ends are round already.
+    val innerCorner by animateDpAsState(
+        targetValue = if (held) TopAppBarButtonSize / 2 else TopAppBarButtonInnerCorner,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "topAppBarButtonCorner",
+    )
+    val round = CornerSize(50)
+    val inner = CornerSize(innerCorner)
+    val shape: Shape = when (position) {
+        TopAppBarButtonPosition.Alone -> CircleShape
+        TopAppBarButtonPosition.First -> RoundedCornerShape(round, inner, inner, round)
+        TopAppBarButtonPosition.Middle -> RoundedCornerShape(inner)
+        TopAppBarButtonPosition.Last -> RoundedCornerShape(inner, round, round, inner)
+    }
+    // The ends of a group carry their icon 2dp in from their round side: a round end looks
+    // lighter, so this centres the icon to the eye. The button and its icon keep their sizes.
+    val nudge = when (position) {
+        TopAppBarButtonPosition.First -> TopAppBarButtonEndNudge
+        TopAppBarButtonPosition.Last -> -TopAppBarButtonEndNudge
+        else -> 0.dp
+    }
+    // Not Material's IconButton: it keys its ripple on its shape, so the held press's corners,
+    // passed to it, dropped the ripple they had just started. Clipped from outside instead, as
+    // EditorSegmentedListItem's corners.
+    Box(
+        modifier = modifier
+            .size(TopAppBarButtonSize)
+            .clip(shape)
+            .background(if (enabled) colors.containerColor else colors.disabledContainerColor)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(
+            LocalContentColor provides if (enabled) colors.contentColor else colors.disabledContentColor,
+        ) {
+            Box(Modifier.offset(x = nudge)) { content() }
+        }
+    }
+}
+
+/** A button's icon that changes, as Edit to Done: the two crossfade. */
+@Composable
+fun <T> TopAppBarCrossfadeIcon(target: T, icon: @Composable (T) -> Unit) {
+    Crossfade(
+        targetState = target,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "topAppBarIcon",
+    ) { icon(it) }
+}
+
+/** Builds a [TopAppBarActions] group: one [item] per button, in order. */
+class TopAppBarButtonsScope internal constructor() {
+    internal val items = mutableListOf<@Composable () -> Unit>()
+
+    /** One button: a [TopAppBarButton], or a Box with one and its menu. */
+    fun item(content: @Composable () -> Unit) {
+        items += content
+    }
+}
+
+/**
+ * The bar's actions: the [buttons] joined in one group, then [more], its own circle, set apart.
+ * The items' [TopAppBarButton]s take their shapes from their places.
+ */
+@Composable
+fun TopAppBarActions(
+    more: (@Composable () -> Unit)? = null,
+    buttons: TopAppBarButtonsScope.() -> Unit = {},
+) {
+    val items = TopAppBarButtonsScope().apply(buttons).items
+    Row(
+        modifier = Modifier.padding(end = TopAppBarButtonEdgeInset),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(TopAppBarButtonGap)) {
+            items.forEachIndexed { index, item ->
+                val position = when {
+                    items.size == 1 -> TopAppBarButtonPosition.Alone
+                    index == 0 -> TopAppBarButtonPosition.First
+                    index == items.lastIndex -> TopAppBarButtonPosition.Last
+                    else -> TopAppBarButtonPosition.Middle
+                }
+                CompositionLocalProvider(LocalTopAppBarButtonPosition provides position, content = item)
+            }
+        }
+        if (more != null) {
+            if (items.isNotEmpty()) Spacer(Modifier.width(TopAppBarMoreGap))
+            CompositionLocalProvider(LocalTopAppBarButtonPosition provides TopAppBarButtonPosition.Alone, content = more)
+        }
+    }
+}
+
+/** The bar's navigation button (Back, Close), a circle at the body's inset. */
+@Composable
+fun TopAppBarNavigation(content: @Composable () -> Unit) {
+    Row(modifier = Modifier.padding(start = TopAppBarButtonEdgeInset)) {
+        CompositionLocalProvider(LocalTopAppBarButtonPosition provides TopAppBarButtonPosition.Alone, content = content)
+    }
+}

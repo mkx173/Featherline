@@ -1,5 +1,8 @@
 package com.mkx.hrttracker.ui.history
 
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import androidx.compose.animation.core.Animatable
@@ -862,75 +865,83 @@ private fun HistoryScreenContent(
                 pageTitle = pageTitle,
                 barTitleShown = uiState.isSelectionMode,
                 navigationIcon = {
-                    FlipSlot(
-                        flipped = uiState.isSelectionMode,
-                        front = {
-                            if (onNavigateBack != null) {
-                                IconButton(onClick = onNavigateBack) {
+                    TopAppBarNavigation {
+                        FlipSlot(
+                            flipped = uiState.isSelectionMode,
+                            front = {
+                                if (onNavigateBack != null) {
+                                    TopAppBarButton(onClick = onNavigateBack) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = stringResource(R.string.navigate_back),
+                                        )
+                                    }
+                                }
+                            },
+                            back = {
+                                TopAppBarButton(onClick = onCancelEntrySelectionClick) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = stringResource(R.string.navigate_back),
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.history_cancel_selection),
                                     )
                                 }
-                            }
-                        },
-                        back = {
-                            IconButton(onClick = onCancelEntrySelectionClick) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.history_cancel_selection),
-                                )
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 },
                 actions = {
                     FlipSlot(
                         flipped = uiState.isSelectionMode,
                         contentAlignment = Alignment.CenterEnd,
                         front = {
-                            Box {
-                                IconButton(onClick = { isActionMenuExpanded = true }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
-                                        contentDescription = stringResource(R.string.plan_more_options),
+                            TopAppBarActions(more = {
+                                Box {
+                                    TopAppBarButton(onClick = { isActionMenuExpanded = true }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = stringResource(R.string.plan_more_options),
+                                        )
+                                    }
+                                    HrtDropdownMenu(
+                                        expanded = isActionMenuExpanded,
+                                        onDismissRequest = { isActionMenuExpanded = false },
+                                        items = listOf(
+                                            HrtDropdownMenuItem(
+                                                text = stringResource(R.string.history_delete_all_entries),
+                                                enabled = uiState.allEntryCount > 0 &&
+                                                        !uiState.isDeletingAllEntries,
+                                                onClick = {
+                                                    isDeleteAllConfirmationVisible = true
+                                                },
+                                            )
+                                        ),
                                     )
                                 }
-                                HrtDropdownMenu(
-                                    expanded = isActionMenuExpanded,
-                                    onDismissRequest = { isActionMenuExpanded = false },
-                                    items = listOf(
-                                        HrtDropdownMenuItem(
-                                            text = stringResource(R.string.history_delete_all_entries),
-                                            enabled = uiState.allEntryCount > 0 &&
-                                                    !uiState.isDeletingAllEntries,
-                                            onClick = {
-                                                isDeleteAllConfirmationVisible = true
-                                            },
-                                        )
-                                    ),
-                                )
-                            }
+                            })
                         },
                         back = {
-                            Row {
-                                IconButton(
-                                    enabled = selectAllEnabled.value,
-                                    onClick = { onSelectAllEntriesClick(visibleEntryIds) }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SelectAll,
-                                        contentDescription = stringResource(R.string.history_select_all),
-                                    )
+                            TopAppBarActions {
+                                item {
+                                    TopAppBarButton(
+                                        enabled = selectAllEnabled.value,
+                                        onClick = { onSelectAllEntriesClick(visibleEntryIds) }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SelectAll,
+                                            contentDescription = stringResource(R.string.history_select_all),
+                                        )
+                                    }
                                 }
-                                IconButton(
-                                    enabled = visibleEntryIds.isNotEmpty(),
-                                    onClick = { onReverseEntrySelectionClick(visibleEntryIds) }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FlipToBack,
-                                        contentDescription = stringResource(R.string.history_reverse_selection),
-                                    )
+                                item {
+                                    TopAppBarButton(
+                                        enabled = visibleEntryIds.isNotEmpty(),
+                                        onClick = { onReverseEntrySelectionClick(visibleEntryIds) }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FlipToBack,
+                                            contentDescription = stringResource(R.string.history_reverse_selection),
+                                        )
+                                    }
                                 }
                             }
                         },
