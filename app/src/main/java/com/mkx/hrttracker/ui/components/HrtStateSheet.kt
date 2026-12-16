@@ -157,6 +157,8 @@ internal fun Modifier.takesNoInput() = pointerInput(Unit) {
     }
 }.onPreviewKeyEvent { true }.clearAndSetSemantics {}
 
+private val HeadLineGap = 10.dp
+
 // The circle, the title and the detail, read out as one when they change.
 @Composable
 private fun HrtStateSheetHead(
@@ -172,11 +174,13 @@ private fun HrtStateSheetHead(
             .padding(top = 4.dp, bottom = 4.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         HrtStateIcon(icon, isWaiting = isWaiting)
+        Spacer(modifier = Modifier.height(HeadLineGap))
         HrtStateText(text = title, style = MaterialTheme.typography.titleLarge, label = "state-title")
-        // A detail that comes fades in, one that goes fades out and then leaves the column.
+        // A detail that comes fades in, one that goes fades out and then leaves the column. Its gap
+        // is its own: a column's gap would come at once, before the line takes its room, and push
+        // down what is under the head (the PIN field as it fades out).
         var shownDetail by remember { mutableStateOf(detail) }
         if (detail != null) shownDetail = detail
         AnimatedVisibility(
@@ -185,6 +189,7 @@ private fun HrtStateSheetHead(
             exit = SheetLineExit,
         ) {
             HrtStateText(
+                modifier = Modifier.padding(top = HeadLineGap),
                 text = shownDetail.orEmpty(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -199,7 +204,10 @@ private fun HrtStateSheetHead(
             exit = SheetLineExit,
         ) {
             shownProgress?.let {
-                LinearProgressIndicator(progress = it, modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp))
+                LinearProgressIndicator(
+                    progress = it,
+                    modifier = Modifier.padding(top = HeadLineGap).fillMaxWidth().padding(horizontal = 32.dp),
+                )
             }
         }
     }
@@ -212,10 +220,16 @@ private fun HrtStateSheetHead(
  * place at once: the sheet doesn't move, so nothing needs to fade.
  */
 @Composable
-private fun HrtStateText(text: String, style: TextStyle, label: String, color: Color = Color.Unspecified) {
+private fun HrtStateText(
+    text: String,
+    style: TextStyle,
+    label: String,
+    color: Color = Color.Unspecified,
+    modifier: Modifier = Modifier,
+) {
     val motion = MaterialTheme.motionScheme
     val measurer = rememberTextMeasurer()
-    BoxWithConstraints {
+    BoxWithConstraints(modifier) {
         val width = constraints.maxWidth
         // AnimatedContent fades only when the key changes: a text of another height bumps it.
         var shown by remember { mutableStateOf(text to 0) }
