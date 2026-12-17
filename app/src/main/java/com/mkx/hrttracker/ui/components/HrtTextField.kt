@@ -99,6 +99,7 @@ fun HrtTextField(
     onValueChange: (TextFieldValue) -> Unit,
     label: String?,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     leadingIcon: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
     supportingText: @Composable (() -> Unit)? = null,
@@ -107,11 +108,12 @@ fun HrtTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     singleLine: Boolean = false,
 ) {
-    HrtTextFieldFrame(label, true, isError, modifier) { fieldModifier, colors, interactionSource ->
+    HrtTextFieldFrame(label, enabled, isError, modifier) { fieldModifier, colors, interactionSource ->
         TextField(
             value = value,
             onValueChange = onValueChange,
             modifier = fieldModifier,
+            enabled = enabled,
             textStyle = MaterialTheme.typography.bodyLarge,
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,

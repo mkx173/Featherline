@@ -64,8 +64,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -292,6 +294,10 @@ internal fun WeightSheetContent(
     var valueText by rememberSaveable {
         mutableStateOf(profile.weightOriginalValue?.let(::formatWeightForInput).orEmpty())
     }
+    // The field's cursor, beside valueText: a unit switch rewrites the text, and a cursor at its
+    // end stays at the end.
+    var field by remember { mutableStateOf(TextFieldValue(valueText)) }
+    val shownField = if (field.text == valueText) field else field.copy(text = valueText)
     var selectedUnit by rememberSaveable { mutableStateOf(profile.weightOriginalUnit) }
     var isDirty by rememberSaveable { mutableStateOf(false) }
     var showValidationError by rememberSaveable { mutableStateOf(false) }
@@ -347,10 +353,12 @@ internal fun WeightSheetContent(
 
         HrtTextField(
             modifier = Modifier.fillMaxWidth(),
-            value = valueText,
+            value = shownField,
             onValueChange = {
                 if (isInProgress) return@HrtTextField
-                valueText = it
+                field = it
+                if (it.text == valueText) return@HrtTextField
+                valueText = it.text
                 isDirty = true
                 showValidationError = false
             },
@@ -373,7 +381,13 @@ internal fun WeightSheetContent(
                             isInProgress -> Unit
                             syncOn -> onUnitChange(otherUnit)
                             else -> {
-                                valueText = convertWeightText(valueText, selectedUnit, otherUnit)
+                                val converted = convertWeightText(valueText, selectedUnit, otherUnit)
+                                val atEnd = shownField.selection == TextRange(valueText.length)
+                                field = TextFieldValue(
+                                    converted,
+                                    if (atEnd) TextRange(converted.length) else shownField.selection,
+                                )
+                                valueText = converted
                                 selectedUnit = otherUnit
                                 isDirty = true
                             }
