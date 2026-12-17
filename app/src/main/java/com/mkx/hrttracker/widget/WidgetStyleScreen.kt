@@ -9,15 +9,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
-import com.mkx.hrttracker.data.repository.JournalRepository
+import com.mkx.hrttracker.model.journal.AnchorIcon
 import com.mkx.hrttracker.model.journal.TrackedDate
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.mkx.hrttracker.ui.components.UnsavedChangesState
@@ -36,11 +38,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import javax.inject.Inject
 
 // Settings › Widgets: the widget editor on the default style, as a page of the app (the launcher's
 // per-widget editor is WidgetConfigActivity). Blank until the stored style is read: the editor
-// seeds its controls from it once.
+// seeds its controls from it once. The preview shows example data, not the user's own: the style
+// is what is being edited, and with no plan or date yet the widgets would be empty.
 @Composable
 fun WidgetStyleScreen(
     onNavigateBack: () -> Boolean,
@@ -52,6 +56,8 @@ fun WidgetStyleScreen(
     val saveState by viewModel.saveState.collectAsStateWithLifecycle()
     val navigateBackAskingFirst = unsavedChangesBack(editor = viewModel, onBack = onNavigateBack)
     val latestContext by rememberUpdatedState(LocalContext.current)
+    val exampleMilestoneName = stringResource(R.string.widget_example_milestone)
+    val exampleMilestones = remember(exampleMilestoneName) { listOf(exampleMilestone(exampleMilestoneName)) }
 
     NavigationLockEffect(active = saveState.isSaving || saveState.pendingPopAfterSave)
 
@@ -72,8 +78,8 @@ fun WidgetStyleScreen(
         }
     }
 
-    val content = loaded
-    if (content == null) {
+    val appearance = loaded
+    if (appearance == null) {
         Box(
             modifier = modifier
                 .fillMaxSize()
@@ -82,12 +88,13 @@ fun WidgetStyleScreen(
         return
     }
     WidgetConfigScreen(
-        initialAppearance = content.appearance,
+        initialAppearance = appearance,
         configType = WidgetConfigType.MEDIUM,
         appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID,
         editsDefault = true,
-        snapshot = content.snapshot,
-        anchors = content.anchors,
+        // No snapshot: the dose widgets preview the example (settingsPreviewSnapshot).
+        snapshot = null,
+        anchors = exampleMilestones,
         modifier = modifier,
         isSaving = saveState.isSaving,
         handleUnsavedChangesInternally = false,
@@ -100,18 +107,9 @@ fun WidgetStyleScreen(
 @HiltViewModel
 class WidgetStyleViewModel @Inject constructor(
     private val widgetAppearanceRepository: WidgetAppearanceRepository,
-    private val widgetSnapshotStore: WidgetSnapshotStore,
-    private val journalRepository: JournalRepository,
     private val diagnosticsLogger: AppDiagnosticsLogger,
     unsavedChanges: UnsavedChangesState,
 ) : ViewModel() {
-    data class Content(
-        val appearance: WidgetAppearance,
-        val snapshot: WidgetSnapshotRecord?,
-        // For the Timeline preview, which shows the first date.
-        val anchors: List<TrackedDate>,
-    )
-
     data class SaveState(
         val isSaving: Boolean = false,
         val hasSaved: Boolean = false,
@@ -131,10 +129,9 @@ class WidgetStyleViewModel @Inject constructor(
         unsavedChanges.track(this, hasUnsavedChanges)
     }
 
-    // As WidgetConfigActivity reads them: the style after the legacy migration (Default if the read
-    // fails, which is what a widget then shows), the widget data best-effort, the dates bounded
-    // and then live.
-    val loaded: StateFlow<Content?> = flow {
+    // As WidgetConfigActivity reads it: the style after the legacy migration (Default if the read
+    // fails, which is what a widget then shows).
+    val loaded: StateFlow<WidgetAppearance?> = flow {
         val appearance = runCatching {
             runCatching { widgetAppearanceRepository.migrateFromLegacySettingsIfNeeded() }
                 .onFailure { if (it is CancellationException) throw it }
@@ -143,16 +140,7 @@ class WidgetStyleViewModel @Inject constructor(
             if (it is CancellationException) throw it
             WidgetAppearance.Default
         }
-        val snapshot = runCatching { widgetSnapshotStore.readSnapshot() }
-            .onFailure { if (it is CancellationException) throw it }
-            .getOrNull()
-        // Render immediately on the Dose summary preview; Timeline dates load after and update live.
-        emit(Content(appearance, snapshot, emptyList()))
-        val initialDates = journalRepository.awaitTrackedDatesOrSnapshot(ANCHOR_WIDGET_AWAIT_TIMEOUT_MS)
-        if (initialDates.isNotEmpty()) {
-            emit(Content(appearance, snapshot, initialDates))
-        }
-        journalRepository.observeLoadedTrackedDates().collect { emit(Content(appearance, snapshot, it)) }
+        emit(appearance)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun setHasUnsavedChanges(dirty: Boolean) {
@@ -195,3 +183,14 @@ class WidgetStyleViewModel @Inject constructor(
         const val TAG = "WidgetStyle"
     }
 }
+
+// The Timeline preview's date. Its icon is the default one a new date gets, and its day count runs
+// from this date.
+internal fun exampleMilestone(name: String) = TrackedDate(
+    id = "example",
+    name = name,
+    icon = AnchorIcon.EVENT,
+    date = LocalDate.of(2026, 4, 1),
+    palette = null,
+    pinnedOrder = null,
+)

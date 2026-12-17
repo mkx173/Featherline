@@ -384,9 +384,10 @@ internal class WidgetConfigPreviewRender(
 // Single reuse point for WidgetConfigActivity's live preview. Encapsulates the private
 // render helpers: preview size selection, applying the live control values onto the
 // snapshot, and the synchronous GlanceRemoteViews compose.
-// Falls back to previewSnapshot when no snapshot was ever persisted (fresh install /
-// first placement); in that case the preview E2 trend text is provided the same way
-// HrtPreviewContent does, since the fabricated snapshot has no real projection.
+// With no snapshot it shows the example (settingsPreviewSnapshot): none was ever persisted
+// (fresh install / first placement), or Settings › Widgets, which always previews the example.
+// The preview E2 trend text is then provided the same way HrtPreviewContent does, since the
+// example has no real projection.
 //
 // When [appWidgetId] resolves to live launcher options, the preview is composed at the
 // widget's ACTUAL current cell size with the same user-selected content scale as the live
@@ -401,16 +402,16 @@ internal suspend fun composeWidgetPreviewRemoteViews(
     // Composes at this size instead (the default style's preview, which has no widget).
     sizeDp: DpSize? = null,
 ): WidgetConfigPreviewRender {
+    val record = snapshot ?: settingsPreviewSnapshot(context)
     val previewE2Text = if (snapshot == null) {
         formatWidgetE2Text(
             currentConcentration = WIDGET_PREVIEW_E2_PG_PER_ML,
             concentrationUnit = PkConcentrationUnit.PG_PER_ML,
-            displayUnit = BloodUnitKey.PG_ML,
+            displayUnit = BloodUnitKey.fromStorageValue(record.e2DisplayUnit) ?: BloodUnitKey.PG_ML,
         )
     } else {
         null
     }
-    val record = snapshot ?: previewSnapshot(context)
     val options = widgetOptionsOrNull(context, appWidgetId)
     // Live options → actual size, resolved through the same helper as the production push
     // so the two paths cannot diverge. No options → fixed reference size.
@@ -1302,17 +1303,31 @@ private fun LargeWidgetContent(snapshot: WidgetSnapshotRecord?) {
 
 // ── Previews ──────────────────────────────────────────────────────────────────
 
+// The example the previews show: one medication taken twice a day, the morning dose done.
 private fun previewSnapshot(context: Context): WidgetSnapshotRecord {
     val morningDoseTime = LocalDateTime.of(2026, 1, 1, 9, 0)
     val eveningDoseTime = LocalDateTime.of(2026, 1, 1, 21, 0)
     val timeFormatter = localizedShortTimeFormatter(
-        Locale.getDefault(),
+        context.currentAppLocale(),
         uses24HourFormat = android.text.format.DateFormat.is24HourFormat(context),
     )
-    val estradiolName = context.getString(R.string.medication_name_estradiol)
-    val progesteroneName = context.getString(R.string.settings_calibration_analyte_prog)
-    val cpaName = context.getString(R.string.medication_name_cyproterone_acetate)
+    val medicationName = context.getString(R.string.widget_example_medication)
     val oralLabel = context.getString(R.string.medication_application_oral)
+    fun doseRow(scheduledAt: LocalDateTime, status: WidgetDoseStatus, scheduleTimeUuid: String) = WidgetDoseRow(
+        medicationName = medicationName,
+        groupName = medicationName,
+        colorKey = MedicationGroupColorKey.ROSE,
+        routeLabel = oralLabel,
+        doseText = "2 mg",
+        status = status,
+        scheduledAt = scheduledAt,
+        trailingText = scheduledAt.format(timeFormatter).takeIf { status != WidgetDoseStatus.DONE },
+        isManualRecord = false,
+        contextChip = null,
+        groupUuid = "00000000-0000-0000-0000-000000000101",
+        scheduleTimeUuid = scheduleTimeUuid,
+        medicationUuid = "00000000-0000-0000-0000-000000000301",
+    )
     return WidgetSnapshotRecord(
         schemaVersion = WIDGET_SNAPSHOT_SCHEMA_VERSION,
         zoneId = "UTC",
@@ -1320,7 +1335,7 @@ private fun previewSnapshot(context: Context): WidgetSnapshotRecord {
         fourAmAnchorDateEpochDay = morningDoseTime.toLocalDate().toEpochDay(),
         builtAt = morningDoseTime,
         doneCount = 1,
-        totalCount = 3,
+        totalCount = 2,
         manualCount = 0,
         hasActiveGroups = true,
         hideMedicationDetails = false,
@@ -1328,53 +1343,29 @@ private fun previewSnapshot(context: Context): WidgetSnapshotRecord {
         e2DisplayUnit = BloodUnitKey.PG_ML.storageValue,
         appLanguageTag = context.currentAppLocale().toLanguageTag(),
         doseRows = listOf(
-            WidgetDoseRow(
-                medicationName = cpaName,
-                groupName = cpaName,
-                colorKey = MedicationGroupColorKey.TEAL,
-                routeLabel = oralLabel,
-                doseText = context.getString(R.string.widget_preview_dose_text_cpa),
-                status = WidgetDoseStatus.DONE,
-                scheduledAt = morningDoseTime,
-                trailingText = null,
-                isManualRecord = false,
-                contextChip = null,
-                groupUuid = "00000000-0000-0000-0000-000000000101",
-                scheduleTimeUuid = "00000000-0000-0000-0000-000000000201",
-                medicationUuid = "00000000-0000-0000-0000-000000000301",
-            ),
-            WidgetDoseRow(
-                medicationName = context.getString(R.string.medication_name_estradiol_valerate),
-                groupName = estradiolName,
-                colorKey = MedicationGroupColorKey.ROSE,
-                routeLabel = oralLabel,
-                doseText = "2 mg",
-                status = WidgetDoseStatus.DUE_SOON,
-                scheduledAt = morningDoseTime,
-                trailingText = morningDoseTime.format(timeFormatter),
-                isManualRecord = false,
-                contextChip = null,
-                groupUuid = "00000000-0000-0000-0000-000000000102",
-                scheduleTimeUuid = "00000000-0000-0000-0000-000000000202",
-                medicationUuid = "00000000-0000-0000-0000-000000000302",
-            ),
-            WidgetDoseRow(
-                medicationName = progesteroneName,
-                groupName = progesteroneName,
-                colorKey = MedicationGroupColorKey.INDIGO,
-                routeLabel = oralLabel,
-                doseText = "200 mg",
-                status = WidgetDoseStatus.UPCOMING,
-                scheduledAt = eveningDoseTime,
-                trailingText = eveningDoseTime.format(timeFormatter),
-                isManualRecord = false,
-                contextChip = null,
-                groupUuid = "00000000-0000-0000-0000-000000000103",
-                scheduleTimeUuid = "00000000-0000-0000-0000-000000000203",
-                medicationUuid = "00000000-0000-0000-0000-000000000303",
-            ),
+            doseRow(morningDoseTime, WidgetDoseStatus.DONE, "00000000-0000-0000-0000-000000000201"),
+            doseRow(eveningDoseTime, WidgetDoseStatus.UPCOMING, "00000000-0000-0000-0000-000000000202"),
         ),
         pkProjection = null,
+    )
+}
+
+// The example under the app's own settings, read as the snapshot builder bakes them: without
+// them a preview with no snapshot shows the default accent for Adaptive, the system language,
+// and medication details the user hid.
+private suspend fun settingsPreviewSnapshot(context: Context): WidgetSnapshotRecord {
+    val settings = runCatching {
+        EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java)
+            .settingsRepository().getCurrentSettings()
+    }.onFailure { if (it is CancellationException) throw it }
+        .getOrNull()
+        ?: return previewSnapshot(context)
+    val languageTag = settings.appLanguageOption.languageTag
+    return previewSnapshot(context.withLanguageTag(languageTag)).copy(
+        hideMedicationDetails = settings.hideMedicationDetails,
+        adaptiveColorEnabled = settings.adaptiveColorEnabled,
+        e2DisplayUnit = settings.homeE2DisplayUnit.storageValue,
+        appLanguageTag = languageTag,
     )
 }
 
