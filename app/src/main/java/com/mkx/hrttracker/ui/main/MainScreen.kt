@@ -11,6 +11,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.MenuAnchorPosition
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -302,47 +307,6 @@ fun MainScreen(
     }
 }
 
-internal enum class HomeMoreOptionsMenuState {
-    CLOSED,
-    OPTIONS,
-    DISPLAY_UNIT,
-}
-
-internal enum class HomeMoreOptionsMenuAction {
-    OPEN_OPTIONS,
-    OPEN_DISPLAY_UNIT,
-    DISMISS,
-}
-
-internal data class HomeMoreOptionsMenuExpansion(
-    val optionsExpanded: Boolean,
-    val displayUnitExpanded: Boolean,
-)
-
-internal fun reduceHomeMoreOptionsMenuState(
-    state: HomeMoreOptionsMenuState,
-    action: HomeMoreOptionsMenuAction,
-): HomeMoreOptionsMenuState {
-    return when (action) {
-        HomeMoreOptionsMenuAction.OPEN_OPTIONS -> HomeMoreOptionsMenuState.OPTIONS
-        HomeMoreOptionsMenuAction.OPEN_DISPLAY_UNIT -> when (state) {
-            HomeMoreOptionsMenuState.OPTIONS,
-            HomeMoreOptionsMenuState.DISPLAY_UNIT -> HomeMoreOptionsMenuState.DISPLAY_UNIT
-
-            HomeMoreOptionsMenuState.CLOSED -> HomeMoreOptionsMenuState.CLOSED
-        }
-
-        HomeMoreOptionsMenuAction.DISMISS -> HomeMoreOptionsMenuState.CLOSED
-    }
-}
-
-internal fun HomeMoreOptionsMenuState.toHomeMoreOptionsMenuExpansion(): HomeMoreOptionsMenuExpansion {
-    return HomeMoreOptionsMenuExpansion(
-        optionsExpanded = this == HomeMoreOptionsMenuState.OPTIONS,
-        displayUnitExpanded = this == HomeMoreOptionsMenuState.DISPLAY_UNIT,
-    )
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun HomeMoreOptionsMenu(
@@ -352,27 +316,25 @@ internal fun HomeMoreOptionsMenu(
 ) {
     // Deliberately not rememberSaveable: the menu is transient chrome and must
     // not re-present on tab return / restoration (PR #60 finding 10).
-    var menuState by remember { mutableStateOf(HomeMoreOptionsMenuState.CLOSED) }
-    val menuExpansion = menuState.toHomeMoreOptionsMenuExpansion()
-    // Apply the picked unit only after the submenu has finished dismissing. Switching it
+    var expanded by remember { mutableStateOf(false) }
+    // The display unit's own menu, cascading beside its item over the open menu.
+    var unitMenuOpen by remember { mutableStateOf(false) }
+    // Apply the picked unit only after the menu has finished dismissing. Switching it
     // immediately re-renders the chart underneath the menu on the same frame, which
     // janks and swallows the dropdown's short dismiss animation. Deferring to onDispose
     // lets the menu animate out first, then applies the change. (Mirrors the settings
     // dropdowns' onExitFinished deferral.)
     var pendingUnit by remember { mutableStateOf<BloodUnitKey?>(null) }
 
-    fun updateMenuState(action: HomeMoreOptionsMenuAction) {
-        menuState = reduceHomeMoreOptionsMenuState(menuState, action)
-    }
-
     fun dismissMenus() {
-        updateMenuState(HomeMoreOptionsMenuAction.DISMISS)
+        expanded = false
+        unitMenuOpen = false
     }
 
     Box {
         TopAppBarButton(
-            onClick = { updateMenuState(HomeMoreOptionsMenuAction.OPEN_OPTIONS) },
-            expanded = menuState != HomeMoreOptionsMenuState.CLOSED,
+            onClick = { expanded = true },
+            expanded = expanded,
         ) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
@@ -381,49 +343,7 @@ internal fun HomeMoreOptionsMenu(
         }
 
         HrtDropdownMenuPopup(
-            expanded = menuExpansion.optionsExpanded,
-            onDismissRequest = ::dismissMenus,
-        ) {
-            DropdownMenuGroup(
-                shapes = MenuDefaults.groupShape(0, 1),
-            ) {
-                val selectUnitText = stringResource(R.string.main_display_unit)
-
-                DropdownMenuItem(
-                    onClick = { updateMenuState(HomeMoreOptionsMenuAction.OPEN_DISPLAY_UNIT) },
-                    text = {
-                        Text(
-                            text = selectUnitText,
-                        )
-                    },
-                    shape = MaterialTheme.shapes.medium,
-                    trailingContent = {
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            modifier = Modifier.size(MenuDefaults.TrailingIconSize),
-                        )
-                    },
-                )
-
-                val customizeCardsText = stringResource(R.string.home_card_layout_menu)
-                DropdownMenuItem(
-                    onClick = {
-                        dismissMenus()
-                        onCustomizeCards()
-                    },
-                    text = {
-                        Text(
-                            text = customizeCardsText,
-                        )
-                    },
-                    shape = MaterialTheme.shapes.medium,
-                )
-            }
-        }
-
-        HrtDropdownMenuPopup(
-            expanded = menuExpansion.displayUnitExpanded,
+            expanded = expanded,
             onDismissRequest = ::dismissMenus,
         ) {
             DisposableEffect(Unit) {
@@ -434,13 +354,55 @@ internal fun HomeMoreOptionsMenu(
                     }
                 }
             }
-            HomeDisplayUnitSubmenu(
-                selectedUnit = selectedUnit,
-                onUnitSelected = { unit ->
-                    pendingUnit = unit
-                    dismissMenus()
-                },
-            )
+            DropdownMenuGroup(
+                shapes = MenuDefaults.groupShape(0, 1),
+            ) {
+                Box {
+                    // Shared with the unit menu's group, so a pointer moving onto it keeps it open.
+                    val unitItemInteractions = remember { MutableInteractionSource() }
+                    val unitItemHovered by unitItemInteractions.collectIsHoveredAsState()
+                    DropdownMenuItem(
+                        onClick = { unitMenuOpen = !unitMenuOpen },
+                        text = { Text(text = stringResource(R.string.main_display_unit)) },
+                        shape = MaterialTheme.shapes.medium,
+                        trailingContent = {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                modifier = Modifier.size(MenuDefaults.TrailingIconSize),
+                            )
+                        },
+                        interactionSource = unitItemInteractions,
+                    )
+                    DropdownMenuPopup(
+                        expanded = unitMenuOpen || unitItemHovered,
+                        onDismissRequest = { unitMenuOpen = false },
+                        popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(
+                            MenuAnchorPosition.End,
+                        ),
+                        // The menu under it keeps focus, Back and a tap outside, and closes both.
+                        properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
+                    ) {
+                        HomeDisplayUnitSubmenu(
+                            selectedUnit = selectedUnit,
+                            interactionSource = unitItemInteractions,
+                            onUnitSelected = { unit ->
+                                pendingUnit = unit
+                                dismissMenus()
+                            },
+                        )
+                    }
+                }
+
+                DropdownMenuItem(
+                    onClick = {
+                        dismissMenus()
+                        onCustomizeCards()
+                    },
+                    text = { Text(text = stringResource(R.string.home_card_layout_menu)) },
+                    shape = MaterialTheme.shapes.medium,
+                )
+            }
         }
     }
 }
@@ -449,12 +411,14 @@ internal fun HomeMoreOptionsMenu(
 @Composable
 private fun HomeDisplayUnitSubmenu(
     selectedUnit: BloodUnitKey,
+    interactionSource: MutableInteractionSource,
     onUnitSelected: (BloodUnitKey) -> Unit,
 ) {
     val units = calibrationAllowedUnitsFor(BloodAnalyteKey.E2)
 
     DropdownMenuGroup(
         shapes = MenuDefaults.groupShape(0, 1),
+        interactionSource = interactionSource,
     ) {
         units.forEachIndexed { index, unit ->
             SelectableDropdownMenuItem(
