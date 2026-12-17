@@ -604,21 +604,18 @@ private fun CalibrationEditorScreenContent(
                     }
 
                     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
-                    HrtSection(title = stringResource(R.string.settings_calibration_notes_label)) {
-                        item {
-                            CalibrationNotesCard(
-                                notes = notesDraft,
-                                // Commit live (not just on focus loss) so the ViewModel's
-                                // persisted draft snapshot captures in-progress notes for
-                                // process-death restore, matching the analyte value fields.
-                                onNotesChange = {
-                                    notesDraft = it
-                                    onNotesCommit(it)
-                                },
-                                onNotesCommit = { onNotesCommit(notesDraft) },
-                            )
-                        }
-                    }
+                    HrtSection(title = stringResource(R.string.settings_calibration_notes_label)) {}
+                    CalibrationNotesField(
+                        notes = notesDraft,
+                        // Commit live (not just on focus loss) so the ViewModel's
+                        // persisted draft snapshot captures in-progress notes for
+                        // process-death restore, matching the analyte value fields.
+                        onNotesChange = {
+                            notesDraft = it
+                            onNotesCommit(it)
+                        },
+                        onNotesCommit = { onNotesCommit(notesDraft) },
+                    )
 
                     if (uiState.isEditing) {
                         Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
