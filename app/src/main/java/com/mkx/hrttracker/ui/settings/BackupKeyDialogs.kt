@@ -3,6 +3,9 @@
 
 package com.mkx.hrttracker.ui.settings
 
+import androidx.compose.foundation.text.input.clearText
+import kotlinx.coroutines.flow.drop
+import com.mkx.hrttracker.ui.components.HrtSecureTextField
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -161,10 +164,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
@@ -1594,9 +1595,18 @@ internal fun BackupRestorePasswordPage(
     // The button's hold, for the whole page: a wrong password shows as the button comes back.
     val isWorking = rememberShownAtLeast(isInProgress)
     // Not saveable: a password never goes into the saved-state bundle.
-    var password by remember { mutableStateOf("") }
+    val passwordState = remember { TextFieldState() }
+    val password = passwordState.text.toString()
     var passwordVisible by remember { mutableStateOf(false) }
     var showValidationError by remember { mutableStateOf(false) }
+    // Edited, typed or pasted: its error goes, and the page hears of it.
+    val currentOnPasswordEdited by rememberUpdatedState(onPasswordEdited)
+    LaunchedEffect(passwordState) {
+        snapshotFlow { passwordState.text.toString() }.drop(1).collect {
+            showValidationError = false
+            currentOnPasswordEdited()
+        }
+    }
     val validationError = validateBackupPasswordInput(password, minimumPasswordLength)
     val submit = {
         if (!isWorking) {
@@ -1631,13 +1641,8 @@ internal fun BackupRestorePasswordPage(
                 stringResource(R.string.settings_backup_password_min_length, minimumPasswordLength)
             null -> if (isWrongPassword && !isWorking) stringResource(R.string.settings_backup_restore_failed) else null
         }
-        HrtTextField(
-            value = password,
-            onValueChange = {
-                password = it
-                showValidationError = false
-                onPasswordEdited()
-            },
+        HrtSecureTextField(
+            state = passwordState,
             // Not autofillable: the password manager would open over the page on its own,
             // offering the saved recovery key, and offer to save what was typed.
             modifier = Modifier
@@ -1645,15 +1650,14 @@ internal fun BackupRestorePasswordPage(
                 .releaseFocusWhile(isWorking)
                 .semantics { contentDataType = ContentDataType.None },
             label = stringResource(R.string.settings_backup_password_label),
-            singleLine = true,
+            visible = passwordVisible,
             // Read-only while it restores, keeping its look.
             readOnly = isWorking,
             isError = errorMessage != null,
             // No helper line: an error adds its own, last on the page.
             supportingText = errorMessage?.let { message -> { BackupErrorText(message) } },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
-            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            onKeyboardAction = { submit() },
             trailingIcon = {
                 IconButton(onClick = { passwordVisible = !passwordVisible }) {
                     Icon(
@@ -3220,8 +3224,9 @@ internal fun BackupSecurityKeySheet(
     // Not saveable: a PIN never goes into the saved-state bundle.
     // Cleared each time the PIN step comes back (a wrong PIN), not as it goes: the field fades
     // out with what was typed.
-    var pin by remember { mutableStateOf("") }
-    LaunchedEffect(prompt.needsPin) { if (prompt.needsPin) pin = "" }
+    val pinState = remember { TextFieldState() }
+    val pin = pinState.text.toString()
+    LaunchedEffect(prompt.needsPin) { if (prompt.needsPin) pinState.clearText() }
     // Sent, the key is held to the phone next: the keyboard goes down with the field. The
     // sheet's own [keyboard], read inside it: this function's is the page's, whose window
     // the keyboard isn't in, and its hide does nothing.
@@ -3303,11 +3308,9 @@ internal fun BackupSecurityKeySheet(
             exit = SheetLineExit,
         ) {
         val keyboard = LocalSoftwareKeyboardController.current
-        HrtTextField(
-            value = pin,
-            onValueChange = { pin = it },
+        HrtSecureTextField(
+            state = pinState,
             label = stringResource(R.string.settings_backup_security_key_pin_label),
-            singleLine = true,
             isError = prompt.isWrongPin,
             // A wrong PIN adds its line, and the sheet grows upward.
             supportingText = if (prompt.isWrongPin) {
@@ -3321,9 +3324,8 @@ internal fun BackupSecurityKeySheet(
             } else {
                 null
             },
-            visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (pin.isNotEmpty()) submitPin(keyboard) }),
+            onKeyboardAction = { if (pin.isNotEmpty()) submitPin(keyboard) },
             // As the recovery key fields: a password field is autofillable unless it says
             // otherwise, and the password manager would offer the saved recovery key here
             // and offer to save the security key's PIN.

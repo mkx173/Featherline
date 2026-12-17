@@ -13,6 +13,9 @@ import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.material3.SecureTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldColors
@@ -160,6 +163,43 @@ fun HrtTextField(
             keyboardOptions = keyboardOptions,
             onKeyboardAction = onKeyboardAction,
             lineLimits = lineLimits,
+            interactionSource = interactionSource,
+            shape = MaterialTheme.shapes.large,
+            colors = colors,
+        )
+    }
+}
+
+/**
+ * [HrtTextField] for a password or PIN, hidden as the system's "Show passwords" setting says: its
+ * last character typed shown for a moment, or nothing shown. [visible] shows it all.
+ */
+@Composable
+fun HrtSecureTextField(
+    state: TextFieldState,
+    label: String?,
+    modifier: Modifier = Modifier,
+    visible: Boolean = false,
+    readOnly: Boolean = false,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+    onKeyboardAction: KeyboardActionHandler? = null,
+) {
+    HrtTextFieldFrame(label, true, isError, modifier) { fieldModifier, colors, interactionSource ->
+        SecureTextField(
+            state = state,
+            modifier = fieldModifier,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            trailingIcon = trailingIcon,
+            supportingText = supportingText,
+            isError = isError,
+            // SecureTextField has no readOnly: blocked, it drops what is typed and keeps its look.
+            inputTransformation = if (readOnly) InputTransformation { revertAllChanges() } else null,
+            textObfuscationMode = if (visible) TextObfuscationMode.Visible else TextObfuscationMode.System,
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = onKeyboardAction,
             interactionSource = interactionSource,
             shape = MaterialTheme.shapes.large,
             colors = colors,

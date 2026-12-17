@@ -1,0 +1,46 @@
+package com.mkx.hrttracker.ui.settings
+
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34])
+class BackupRestorePasswordPageTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun aTypedPassword_isReportedAsEdited_andRestoresWithIt() {
+        var restored: String? = null
+        var edits = 0
+        composeRule.setContent {
+            BackupRestorePasswordPage(
+                displayName = null,
+                isInProgress = false,
+                minimumPasswordLength = 6,
+                onRestore = { restored = it },
+                onCancel = {},
+                onPasswordEdited = { edits++ },
+            )
+        }
+
+        composeRule.onNode(hasSetTextAction()).performTextInput("correct horse")
+        composeRule.waitForIdle()
+        assertTrue(edits > 0)
+
+        composeRule.onNodeWithText("Restore").performClick()
+        assertEquals("correct horse", restored)
+    }
+}
