@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.calibration
 
+import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.ScanMark
 import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
 import com.mkx.hrttracker.ui.components.TopAppBarActions
@@ -375,8 +376,15 @@ private fun CalibrationEditorScreenContent(
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
-                title = { Text(text = pageTitleText) },
+                title = {
+                    Text(
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 pageTitle = pageTitle,
+                barTitleShown = uiState.isLoading,
                 navigationIcon = {
                     TopAppBarNavigation {
                         TopAppBarButton(onClick = onNavigateBack) {

@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.main
 
+import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarActions
 import com.mkx.hrttracker.ui.components.PageTitle
@@ -215,7 +216,13 @@ fun MainScreen(
         topBar = {
             HazeCenterAlignedTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
-                title = { Text(text = title) },
+                title = {
+                    Text(
+                        text = title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 pageTitle = pageTitle,
                 actions = {
                     TopAppBarActions(more = {

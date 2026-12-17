@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.settings
 
+import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.Manifest
@@ -806,7 +807,13 @@ internal fun SettingsScreenContent(
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
-                title = { Text(text = title) },
+                title = {
+                    Text(
+                        text = title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 scrollBehavior = scrollBehavior,
                 pageTitle = pageTitle,
             )

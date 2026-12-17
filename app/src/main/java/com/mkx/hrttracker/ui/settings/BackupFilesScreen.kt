@@ -2,6 +2,7 @@
 
 package com.mkx.hrttracker.ui.settings
 
+import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.TopAppBarActions
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
@@ -198,6 +199,7 @@ fun BackupFilesScreen(
     val scrollBehavior = pinnedTopAppBarScrollBehavior(scrollState = scrollState, state = rememberTopAppBarState())
     val pageTitleText = stringResource(R.string.settings_backup_auto_list)
     val pageTitle = rememberPageTitleState()
+    val showLoading = rememberShownAtLeast(!autoBackup.isLoaded)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -206,21 +208,29 @@ fun BackupFilesScreen(
                 title = {
                     FlipSlot(
                         flipped = isSelecting,
-                        contentAlignment = Alignment.CenterStart,
-                        front = { Text(text = stringResource(R.string.settings_backup_auto_list)) },
+                        contentAlignment = Alignment.Center,
+                        front = {
+                            Text(
+                                text = stringResource(R.string.settings_backup_auto_list),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                         back = {
                             Text(
                                 text = pluralStringResource(
                                     R.plurals.history_selected_entries_title,
                                     shownSelectedCount,
                                     shownSelectedCount,
-                                )
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                     )
                 },
                 pageTitle = pageTitle,
-                barTitleShown = isSelecting,
+                barTitleShown = isSelecting || showLoading,
                 navigationIcon = {
                     TopAppBarNavigation {
                         FlipSlot(
@@ -288,7 +298,7 @@ fun BackupFilesScreen(
     ) { innerPadding ->
         AppContentContainer(modifier = Modifier.paddingBehindTopAppBar(innerPadding)) {
             // A spinner until the folder has been read, as the Backup page.
-            if (rememberShownAtLeast(!autoBackup.isLoaded)) {
+            if (showLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     LoadingIndicator()
                 }

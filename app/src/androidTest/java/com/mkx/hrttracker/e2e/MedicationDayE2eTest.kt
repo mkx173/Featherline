@@ -168,7 +168,7 @@ class MedicationDayE2eTest {
         awaitText(text(R.string.settings_medication_day_ends_at_four_am))
         await { compose.onAllNodes(nightOwlRow).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(nightOwlRow).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNode(hasText(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasContentDescription(text(R.string.save)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         await { io { entryPoint.medicationGroupRepository().getGroups() }.single().schedule.dayBoundary == nightOwl }
 
         // After a relaunch Home reads the stored ending: at 06:00 tonight's 01:00 is the evening's, with the moon.

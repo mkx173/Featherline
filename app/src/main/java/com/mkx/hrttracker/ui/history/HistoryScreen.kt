@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.history
 
+import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.TopAppBarActions
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
@@ -814,7 +815,7 @@ private fun HistoryScreenContent(
     }
 
     val pageTitleText = stringResource(R.string.tab_history)
-    val pageTitle = rememberPageTitleState()
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         floatingActionButton = {
@@ -843,11 +844,13 @@ private fun HistoryScreenContent(
                 title = {
                     FlipSlot(
                         flipped = uiState.isSelectionMode,
-                        contentAlignment = Alignment.CenterStart,
+                        contentAlignment = Alignment.Center,
                         front = {
                             val title = stringResource(R.string.tab_history)
                             Text(
                                 text = title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                         back = {
@@ -858,12 +861,14 @@ private fun HistoryScreenContent(
                             )
                             Text(
                                 text = title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                     )
                 },
                 pageTitle = pageTitle,
-                barTitleShown = uiState.isSelectionMode,
+                barTitleShown = uiState.isSelectionMode || uiState.isLoading,
                 navigationIcon = {
                     TopAppBarNavigation {
                         FlipSlot(

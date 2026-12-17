@@ -3,6 +3,7 @@
 
 package com.mkx.hrttracker.ui.settings
 
+import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
@@ -821,13 +822,21 @@ internal fun BackupSettingsScreenContent(
     )
     val pageTitleText = stringResource(R.string.settings_backup_restore)
     val pageTitle = rememberPageTitleState()
+    val showLoading = rememberShownAtLeast(isLoading)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
-                title = { Text(text = pageTitleText) },
+                title = {
+                    Text(
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 pageTitle = pageTitle,
+                barTitleShown = showLoading,
                 navigationIcon = {
                     TopAppBarNavigation {
                         TopAppBarButton(onClick = onNavigateBack) {
@@ -845,7 +854,7 @@ internal fun BackupSettingsScreenContent(
         AppContentContainer(modifier = Modifier.paddingBehindTopAppBar(innerPadding)) {
             // As the calibration page: a spinner until the key and automatic backup have both
             // been read, so no row shows a default that then flips.
-            if (rememberShownAtLeast(isLoading)) {
+            if (showLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     LoadingIndicator()
                 }

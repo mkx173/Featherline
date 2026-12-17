@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.journal
 
+import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.TopAppBarCrossfadeIcon
 import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
 import com.mkx.hrttracker.ui.components.TopAppBarActions
@@ -236,15 +237,22 @@ fun JournalScreenContent(
     )
 
     val title = stringResource(R.string.tab_journal)
-    val pageTitle = rememberPageTitleState()
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
-                title = { Text(text = title) },
+                title = {
+                    Text(
+                        text = title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 scrollBehavior = scrollBehavior,
                 pageTitle = pageTitle,
+                barTitleShown = composerRead === NoteUnread,
             )
         },
     ) { innerPadding ->
@@ -621,13 +629,20 @@ fun MilestonesScreenContent(
     BackHandler(enabled = uiState.isEditMode) { onExitEditMode() }
 
     val pageTitleText = stringResource(R.string.journal_since_you_started)
-    val pageTitle = rememberPageTitleState()
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
-                title = { Text(text = pageTitleText) },
+                title = {
+                    Text(
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 pageTitle = pageTitle,
+                barTitleShown = uiState.isLoading,
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 navigationIcon = {
                     TopAppBarNavigation {
@@ -1035,7 +1050,7 @@ fun AllNotesScreenContent(
     }
 
     val pageTitleText = stringResource(R.string.journal_all_notes)
-    val pageTitle = rememberPageTitleState()
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         floatingActionButton = {
@@ -1063,11 +1078,13 @@ fun AllNotesScreenContent(
                 title = {
                     FlipSlot(
                         flipped = uiState.isSelectionMode,
-                        contentAlignment = Alignment.CenterStart,
+                        contentAlignment = Alignment.Center,
                         front = {
                             val title = stringResource(R.string.journal_all_notes)
                             Text(
                                 text = title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                         back = {
@@ -1078,12 +1095,14 @@ fun AllNotesScreenContent(
                             )
                             Text(
                                 text = title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                     )
                 },
                 pageTitle = pageTitle,
-                barTitleShown = uiState.isSelectionMode,
+                barTitleShown = uiState.isSelectionMode || uiState.isLoading,
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 navigationIcon = {
                     TopAppBarNavigation {

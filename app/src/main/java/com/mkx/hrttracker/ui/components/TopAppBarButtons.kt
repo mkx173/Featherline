@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterIsInstance
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -108,31 +109,37 @@ fun TopAppBarButton(
 ) {
     val position = LocalTopAppBarButtonPosition.current
     val interactionSource = remember { MutableInteractionSource() }
-    var held by remember { mutableStateOf(false) }
-    val tapTimeout = ViewConfiguration.getTapTimeout().toLong()
-    LaunchedEffect(interactionSource) {
-        interactionSource.interactions.collectLatest { interaction ->
-            if (interaction is PressInteraction.Press) {
-                delay(tapTimeout)
-                held = true
-            } else {
-                held = false
-            }
+    val shape: Shape = if (position == TopAppBarButtonPosition.Alone) {
+        CircleShape
+    } else {
+        var held by remember { mutableStateOf(false) }
+        val tapTimeout = ViewConfiguration.getTapTimeout().toLong()
+        LaunchedEffect(interactionSource) {
+            interactionSource.interactions
+                .filterIsInstance<PressInteraction>()
+                .collectLatest { interaction ->
+                    if (interaction is PressInteraction.Press) {
+                        delay(tapTimeout)
+                        held = true
+                    } else {
+                        held = false
+                    }
+                }
         }
-    }
-    // The inner corners only: the outer ends are round already.
-    val innerCorner by animateDpAsState(
-        targetValue = if (held) TopAppBarButtonSize / 2 else TopAppBarButtonInnerCorner,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "topAppBarButtonCorner",
-    )
-    val round = CornerSize(50)
-    val inner = CornerSize(innerCorner)
-    val shape: Shape = when (position) {
-        TopAppBarButtonPosition.Alone -> CircleShape
-        TopAppBarButtonPosition.First -> RoundedCornerShape(round, inner, inner, round)
-        TopAppBarButtonPosition.Middle -> RoundedCornerShape(inner)
-        TopAppBarButtonPosition.Last -> RoundedCornerShape(inner, round, round, inner)
+        // The inner corners only: the outer ends are round already.
+        val innerCorner by animateDpAsState(
+            targetValue = if (held) TopAppBarButtonSize / 2 else TopAppBarButtonInnerCorner,
+            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            label = "topAppBarButtonCorner",
+        )
+        val round = CornerSize(50)
+        val inner = CornerSize(innerCorner)
+        when (position) {
+            TopAppBarButtonPosition.First -> RoundedCornerShape(round, inner, inner, round)
+            TopAppBarButtonPosition.Middle -> RoundedCornerShape(inner)
+            TopAppBarButtonPosition.Last -> RoundedCornerShape(inner, round, round, inner)
+            TopAppBarButtonPosition.Alone -> CircleShape
+        }
     }
     // The ends of a group carry their icon 2dp in from their round side: a round end looks
     // lighter, so this centres the icon to the eye. The button and its icon keep their sizes.

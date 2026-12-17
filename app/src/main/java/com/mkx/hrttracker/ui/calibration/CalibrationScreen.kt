@@ -266,14 +266,21 @@ private fun CalibrationScreenContent(
         state = topAppBarState
     )
     val pageTitleText = stringResource(R.string.settings_personalization_calibration)
-    val pageTitle = rememberPageTitleState()
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
-                title = { Text(text = pageTitleText) },
+                title = {
+                    Text(
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 pageTitle = pageTitle,
+                barTitleShown = uiState.isLoading,
                 navigationIcon = {
                     TopAppBarNavigation {
                         TopAppBarButton(onClick = onNavigateBack) {

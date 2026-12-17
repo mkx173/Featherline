@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.settings
 
 import android.widget.Toast
+import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
@@ -199,7 +200,13 @@ internal fun BackupKeysScreenContent(
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
-                title = { Text(text = pageTitleText) },
+                title = {
+                    Text(
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 pageTitle = pageTitle,
                 navigationIcon = {
                     TopAppBarNavigation {

@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.plan
 
+import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
 import com.mkx.hrttracker.ui.components.TopAppBarActions
 import com.mkx.hrttracker.ui.components.TopAppBarButton
@@ -1325,7 +1326,7 @@ private fun MedicationGroupEditorScreenContent(
             R.string.add_medication_group
         }
     )
-    val pageTitle = rememberPageTitleState()
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = if (drawBehindNavigationBar) {
@@ -1336,8 +1337,15 @@ private fun MedicationGroupEditorScreenContent(
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
-                title = { Text(text = pageTitleText) },
+                title = {
+                    Text(
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 pageTitle = pageTitle,
+                barTitleShown = uiState.isLoadingGroupForEditing,
                 navigationIcon = {
                     TopAppBarNavigation {
                         TopAppBarButton(onClick = onNavigateBack) {

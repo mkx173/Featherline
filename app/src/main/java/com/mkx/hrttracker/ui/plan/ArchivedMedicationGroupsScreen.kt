@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.plan
 
+import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import androidx.compose.ui.unit.dp
@@ -91,14 +92,21 @@ private fun ArchivedMedicationGroupsScreenContent(
     val timeFormatter = rememberLocalizedShortTimeFormatter(appLocale)
 
     val pageTitleText = stringResource(R.string.plan_archived_groups)
-    val pageTitle = rememberPageTitleState()
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
-                title = { Text(text = pageTitleText) },
+                title = {
+                    Text(
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 pageTitle = pageTitle,
+                barTitleShown = uiState.isLoading,
                 navigationIcon = {
                     TopAppBarNavigation {
                         TopAppBarButton(onClick = onNavigateBack) {
