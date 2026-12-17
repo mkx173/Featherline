@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.calibration
 
 import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.HrtSectionHeader
 import com.mkx.hrttracker.ui.components.ScanMark
 import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
 import com.mkx.hrttracker.ui.components.TopAppBarActions
@@ -604,7 +605,7 @@ private fun CalibrationEditorScreenContent(
                     }
 
                     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
-                    HrtSection(title = stringResource(R.string.settings_calibration_notes_label)) {}
+                    HrtSectionHeader(text = stringResource(R.string.settings_calibration_notes_label))
                     CalibrationNotesField(
                         notes = notesDraft,
                         // Commit live (not just on focus loss) so the ViewModel's
