@@ -538,8 +538,9 @@ internal fun WidgetConfigScreen(
         }
     }
     val rows: @Composable () -> Unit = {
+        // The Timeline widget's own settings first, then the style every widget shares.
         if (configType == WidgetConfigType.ANCHOR) {
-            HrtSection(title = null) {
+            HrtSection(title = stringResource(R.string.widget_anchor_description)) {
                 item {
                     GradientCard(
                         flag = selectedFlag,
@@ -572,11 +573,11 @@ internal fun WidgetConfigScreen(
                     )
                 }
             }
+            // As between the Settings page's sections.
+            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
         }
 
-        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.list_segment_gap)))
-
-        HrtSection(title = null) {
+        HrtSection(title = stringResource(R.string.settings_appearance)) {
             item {
                 Box {
                     PreferenceSegmentedListItem(
