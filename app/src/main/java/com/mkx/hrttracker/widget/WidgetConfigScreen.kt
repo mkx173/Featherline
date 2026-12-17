@@ -828,12 +828,14 @@ private fun SliderRow(
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Normal,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
                     text = readout,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Normal,
                 )
             }
             TrackSlider(
