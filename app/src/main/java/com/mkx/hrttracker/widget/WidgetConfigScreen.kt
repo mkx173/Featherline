@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -117,7 +118,9 @@ import com.mkx.hrttracker.ui.components.HrtDropdownMenu
 import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.HrtSheetButtons
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
+import com.mkx.hrttracker.ui.components.SheetButtonsGap
 import com.mkx.hrttracker.ui.components.TopAppBarActions
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
@@ -418,14 +421,17 @@ internal fun WidgetConfigScreen(
                 },
             )
             AppContentContainer {
+                // The rows scroll to the screen's bottom edge: the bottom inset and padding
+                // are the scrolling content's last space, not a band under it.
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .windowInsetsPadding(
-                            WindowInsets.systemBars
-                                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-                        )
-                        .padding(dimensionResource(R.dimen.padding_medium)),
+                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
+                        .padding(
+                            start = dimensionResource(R.dimen.padding_medium),
+                            top = dimensionResource(R.dimen.padding_medium),
+                            end = dimensionResource(R.dimen.padding_medium),
+                        ),
                 ) {
                     // The wallpaper window hugs the fitted preview height (preview + inset on
                     // every side) rather than claiming all leftover space. No content-size
@@ -529,11 +535,8 @@ internal fun WidgetConfigScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(16.dp))
-                    // The control rows take the remaining height and scroll: with six rows
-                    // plus the dark-mode row the content overflows a portrait screen, so it
-                    // must scroll between the pinned preview above and the pinned actions
-                    // below. On tall screens where it all fits the rows top-align here and
-                    // the buttons stay at the bottom, visually identical to a fixed layout.
+                    // The control rows take the remaining height and scroll under the pinned
+                    // preview, Cancel and Save last among them, spaced as a sheet's buttons.
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -731,35 +734,33 @@ internal fun WidgetConfigScreen(
                                 )
                             }
                         }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(
-                            dimensionResource(R.dimen.padding_small),
-                        ),
-                    ) {
-                        HrtFilledTonalButton(
-                            text = stringResource(R.string.cancel),
-                            onClick = onCancel,
-                            modifier = Modifier.weight(1f),
-                            compact = true
-                        )
-                        HrtButton(
-                            text = stringResource(R.string.save),
-                            onClick = {
-                                if (configType == WidgetConfigType.ANCHOR) {
-                                    selectedAnchor?.let { onSaveAnchor(liveAppearance, it.id, selectedFlag) }
-                                } else {
-                                    onSave(liveAppearance)
-                                }
-                            },
-                            enabled = configType != WidgetConfigType.ANCHOR ||
-                                selectedAnchor != null,
-                            modifier = Modifier.weight(1f),
-                            compact = true
-                        )
+                        Spacer(modifier = Modifier.height(SheetButtonsGap))
+                        HrtSheetButtons {
+                            button { modifier ->
+                                HrtFilledTonalButton(
+                                    text = stringResource(R.string.cancel),
+                                    onClick = onCancel,
+                                    modifier = modifier,
+                                )
+                            }
+                            button { modifier ->
+                                HrtButton(
+                                    text = stringResource(R.string.save),
+                                    onClick = {
+                                        if (configType == WidgetConfigType.ANCHOR) {
+                                            selectedAnchor?.let { onSaveAnchor(liveAppearance, it.id, selectedFlag) }
+                                        } else {
+                                            onSave(liveAppearance)
+                                        }
+                                    },
+                                    enabled = configType != WidgetConfigType.ANCHOR ||
+                                        selectedAnchor != null,
+                                    modifier = modifier,
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                        Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.systemBars))
                     }
                 }
             }
