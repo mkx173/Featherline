@@ -13,6 +13,11 @@ import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.material3.SecureTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldColors
@@ -99,6 +104,7 @@ fun HrtTextField(
     onValueChange: (TextFieldValue) -> Unit,
     label: String?,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     leadingIcon: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
     supportingText: @Composable (() -> Unit)? = null,
@@ -107,11 +113,12 @@ fun HrtTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     singleLine: Boolean = false,
 ) {
-    HrtTextFieldFrame(label, true, isError, modifier) { fieldModifier, colors, interactionSource ->
+    HrtTextFieldFrame(label, enabled, isError, modifier) { fieldModifier, colors, interactionSource ->
         TextField(
             value = value,
             onValueChange = onValueChange,
             modifier = fieldModifier,
+            enabled = enabled,
             textStyle = MaterialTheme.typography.bodyLarge,
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
@@ -158,6 +165,49 @@ fun HrtTextField(
             keyboardOptions = keyboardOptions,
             onKeyboardAction = onKeyboardAction,
             lineLimits = lineLimits,
+            interactionSource = interactionSource,
+            shape = MaterialTheme.shapes.large,
+            colors = colors,
+        )
+    }
+}
+
+/**
+ * [HrtTextField] for a password or PIN, hidden as the system's "Show passwords" setting says: its
+ * last character typed shown for a moment, or nothing shown. [visible] shows it all. The keyboard
+ * is a password one with no autocorrect, as M3's own secure field asks for. [readOnly] keeps its
+ * look and takes neither focus nor typing.
+ */
+@Composable
+fun HrtSecureTextField(
+    state: TextFieldState,
+    label: String?,
+    modifier: Modifier = Modifier,
+    visible: Boolean = false,
+    readOnly: Boolean = false,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    imeAction: ImeAction = ImeAction.Default,
+    onKeyboardAction: KeyboardActionHandler? = null,
+) {
+    HrtTextFieldFrame(label, true, isError, modifier) { fieldModifier, colors, interactionSource ->
+        SecureTextField(
+            state = state,
+            modifier = fieldModifier.focusProperties { canFocus = !readOnly },
+            textStyle = MaterialTheme.typography.bodyLarge,
+            trailingIcon = trailingIcon,
+            supportingText = supportingText,
+            isError = isError,
+            // SecureTextField has no readOnly: blocked, it drops what is typed and keeps its look.
+            inputTransformation = if (readOnly) InputTransformation { revertAllChanges() } else null,
+            textObfuscationMode = if (visible) TextObfuscationMode.Visible else TextObfuscationMode.System,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                autoCorrectEnabled = false,
+                imeAction = imeAction,
+            ),
+            onKeyboardAction = onKeyboardAction,
             interactionSource = interactionSource,
             shape = MaterialTheme.shapes.large,
             colors = colors,

@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.plan
 
 import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.StopScrollingOffScreen
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarActions
@@ -205,6 +206,7 @@ private fun PlanScreenContent(
     val selection = uiState.selectedDate
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    StopScrollingOffScreen(listState)
     val topAppBarState = rememberTopAppBarState()
     var isActionMenuExpanded by remember { mutableStateOf(false) }
     val scrollBehavior = pinnedTopAppBarScrollBehavior(

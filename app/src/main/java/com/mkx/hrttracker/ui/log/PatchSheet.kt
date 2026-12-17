@@ -435,8 +435,10 @@ private fun PatchRemovalRow(
     val actionText = stringResource(if (open) R.string.patch_status_collapse else R.string.patch_status_expand)
 
     val removedAtZoned = removedAt.atZone(zone)
-    // The header takes the tap, but its ripple covers the whole card, opened fields included, and
-    // its press rounds the card's corners, as a clickable row's does.
+    // The header takes the tap, and its ripple covers the header's whole row, the other side's
+    // too, but not the opened fields: on some phones (Samsung's) a ripple keeps the size it had at
+    // the press, so it would cover only the closed card as it opens. Its press rounds the card's
+    // corners, as a clickable row's does.
     val headerSource = remember { MutableInteractionSource() }
 
     EditorSegmentedListItem(
@@ -446,8 +448,13 @@ private fun PatchRemovalRow(
         pressInteractions = headerSource,
         contentPadding = PaddingValues(0.dp),
     ) {
-        Column(modifier = Modifier.indication(headerSource, ripple())) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .indication(headerSource, ripple()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Row(
                     modifier = Modifier
                         .weight(1f)

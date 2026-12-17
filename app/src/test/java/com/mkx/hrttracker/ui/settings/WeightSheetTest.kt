@@ -3,13 +3,17 @@ package com.mkx.hrttracker.ui.settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextRange
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityState
 import com.mkx.hrttracker.healthconnect.ReadingProblem
 import com.mkx.hrttracker.model.personalization.UserProfile
@@ -108,6 +112,18 @@ class WeightSheetTest {
         composeRule.onNodeWithText("136.2").assertIsNotEnabled()
         composeRule.onNodeWithContentDescription("Unit: lb. Switch to kg").performClick()
         assertEquals(WeightUnit.KILOGRAMS, changedTo)
+    }
+
+    @Test
+    fun syncOff_unitSwitch_keepsACursorAtTheEndAtTheEnd() {
+        setSheet(profile = { weight(null) }, syncEnabled = false)
+
+        composeRule.onNode(hasSetTextAction()).performTextInput("60")
+        composeRule.onNodeWithContentDescription("Unit: kg. Switch to lb").performClick()
+
+        val converted = composeRule.onNode(hasSetTextAction()).fetchSemanticsNode().config
+        assertEquals("132.3", converted[SemanticsProperties.EditableText].text)
+        assertEquals(TextRange(5), converted[SemanticsProperties.TextSelectionRange])
     }
 
     @Test

@@ -43,6 +43,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -148,8 +151,10 @@ internal fun CalibrationElapsedEstradiolDosePill(
     )
 }
 
+// On the page under the Notes section's title, which is its label: a field's own label sits
+// closer to its plate than a section's title to its first row.
 @Composable
-internal fun CalibrationNotesCard(
+internal fun CalibrationNotesField(
     notes: String,
     onNotesChange: (String) -> Unit,
     onNotesCommit: () -> Unit = {},
@@ -157,36 +162,35 @@ internal fun CalibrationNotesCard(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var wasFocused by remember { mutableStateOf(false) }
-    CalibrationEditorCard(
-        modifier = Modifier.padding(bottom = 8.dp)
-    ) {
-        HrtTextField(
-            value = notes,
-            onValueChange = onNotesChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .bringWholeFieldIntoView()
-                .onFocusChanged { focusState ->
-                    if (focusState.isFocused) {
-                        wasFocused = true
-                    } else if (wasFocused) {
-                        wasFocused = false
-                        onNotesCommit()
-                    }
-                },
-            label = stringResource(R.string.settings_calibration_notes_label),
-            minLines = 3,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(
-                onDone = {
+    val label = stringResource(R.string.settings_calibration_notes_label)
+    HrtTextField(
+        value = notes,
+        onValueChange = onNotesChange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringWholeFieldIntoView()
+            .onFocusChanged { focusState ->
+                if (focusState.isFocused) {
+                    wasFocused = true
+                } else if (wasFocused) {
                     wasFocused = false
                     onNotesCommit()
-                    focusManager.clearFocus()
-                    keyboardController?.hide()
                 }
-            ),
-        )
-    }
+            }
+            // The title's text is the field's, as a field's own label is (HrtTextField).
+            .semantics { text = AnnotatedString(label) },
+        label = null,
+        minLines = 3,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(
+            onDone = {
+                wasFocused = false
+                onNotesCommit()
+                focusManager.clearFocus()
+                keyboardController?.hide()
+            }
+        ),
+    )
 }
 
 @Composable
@@ -219,6 +223,7 @@ internal fun CalibrationAnalyteCard(
             unit = unit,
         )
 
+        val analyteName = stringResource(calibrationAnalyteFullNameRes(analyteKey))
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_small)),
@@ -240,7 +245,7 @@ internal fun CalibrationAnalyteCard(
                     )
                     Column {
                         Text(
-                            text = stringResource(calibrationAnalyteFullNameRes(analyteKey)),
+                            text = analyteName,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Normal
                         )
@@ -304,11 +309,13 @@ internal fun CalibrationAnalyteCard(
                             Modifier
                         }
                     )
-                    .focusProperties(focusPropertiesScope),
+                    .focusProperties(focusPropertiesScope)
+                    // No label: the card's title names the value, and the field too.
+                    .semantics { text = AnnotatedString(analyteName) },
                 // An empty row a scan left reads as an error by its icon alone: no line under it.
                 isError = isError || scanMark == ScanMark.MISSING,
                 trailingIcon = scanMark?.let { mark -> { ScanMarkIcon(mark) } },
-                label = stringResource(R.string.settings_calibration_value_label),
+                label = null,
                 supportingText = if (isError) {
                     {
                         Text(text = stringResource(R.string.settings_calibration_error_invalid_number))
@@ -487,9 +494,11 @@ internal fun CalibrationCustomAnalyteCard(
                             Modifier
                         }
                     )
-                    .focusProperties(focusPropertiesScope),
+                    .focusProperties(focusPropertiesScope)
+                    // No label: the card's title names the value, and the field too.
+                    .semantics { text = AnnotatedString(name) },
                 isError = isError,
-                label = stringResource(R.string.settings_calibration_value_label),
+                label = null,
                 supportingText = if (isError) {
                     {
                         Text(text = stringResource(R.string.settings_calibration_error_invalid_number))
@@ -565,9 +574,9 @@ private fun CalibrationRangeStatusChip(
 
 @Preview(showBackground = true, widthDp = 420)
 @Composable
-private fun CalibrationNotesCardPreview() {
+private fun CalibrationNotesFieldPreview() {
     HrtTrackerTheme(dynamicColor = false) {
-        CalibrationNotesCard(
+        CalibrationNotesField(
             notes = "Trough draw before morning dose.",
             onNotesChange = { },
         )

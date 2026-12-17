@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.settings
 
 import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.StopScrollingOffScreen
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.Manifest
@@ -767,6 +768,7 @@ internal fun SettingsScreenContent(
     }
 
     val scrollState = rememberScrollState()
+    StopScrollingOffScreen(scrollState)
     val syncEnabled = settingsState.healthConnectWeightSyncEnabled
     val isWeightSyncOn = syncEnabled && healthConnectState.hasAccess
     val weightSummary = formatWeightSummary(

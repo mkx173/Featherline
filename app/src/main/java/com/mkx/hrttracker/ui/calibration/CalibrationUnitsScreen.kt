@@ -1,5 +1,23 @@
 package com.mkx.hrttracker.ui.calibration
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.SelectableDropdownMenuItem
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import com.mkx.hrttracker.ui.components.HrtDropdownMenuPopup
+import com.mkx.hrttracker.ui.components.HrtTooltipBox
 import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
@@ -72,8 +90,6 @@ import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.bloodtest.CustomBloodAnalyte
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.ui.components.AppContentContainer
-import com.mkx.hrttracker.ui.components.ConnectedButtonGroup
-import com.mkx.hrttracker.ui.components.ConnectedButtonGroupLayout
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.HazeBasicAlertDialog
 import com.mkx.hrttracker.ui.components.HazeDialogSurface
@@ -327,18 +343,120 @@ private fun CalibrationUnitPreferenceItem(
         title = title,
         index = index,
         count = count,
-        titleTextStyle = MaterialTheme.typography.labelLarge,
-        titleColor = MaterialTheme.colorScheme.onSurface,
         trailingContent = {
-            ConnectedButtonGroup(
-                options = calibrationAllowedUnitsFor(analyteKey),
-                selectedOption = selectedUnit,
-                optionLabel = { unit -> calibrationUnitLabel(unit) },
-                onOptionSelected = onUnitChange,
-                layout = ConnectedButtonGroupLayout.ROW,
+            CalibrationUnitSplitButton(
+                analyteKey = analyteKey,
+                selectedUnit = selectedUnit,
+                onUnitChange = onUnitChange,
             )
         },
     )
+}
+
+// As M3's SplitButtonWithDropdownMenuSample, but either side opens the units: the leading one
+// shows the unit chosen.
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CalibrationUnitSplitButton(
+    analyteKey: BloodAnalyteKey,
+    selectedUnit: BloodUnitKey,
+    onUnitChange: (BloodUnitKey) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    // Applied once the menu has gone, so its check doesn't move while it fades, as Home's.
+    var pendingUnit by remember { mutableStateOf<BloodUnitKey?>(null) }
+    Box {
+        SplitButtonLayout(
+            leadingButton = {
+                SplitButtonDefaults.TonalLeadingButton(onClick = { expanded = true }) {
+                    Text(text = calibrationUnitLabel(selectedUnit))
+                }
+            },
+            trailingButton = {
+                val description = stringResource(R.string.settings_calibration_unit_label)
+                val state = stringResource(
+                    if (expanded) R.string.home_low_stock_expanded_state else R.string.home_low_stock_collapsed_state
+                )
+                HrtTooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                    tooltip = { PlainTooltip { Text(description) } },
+                    state = rememberTooltipState(),
+                ) {
+                    SplitButtonDefaults.TonalTrailingButton(
+                        checked = expanded,
+                        onCheckedChange = { expanded = it },
+                        modifier = Modifier.semantics {
+                            stateDescription = state
+                            contentDescription = description
+                        },
+                    ) {
+                        val rotation by animateFloatAsState(
+                            targetValue = if (expanded) 180f else 0f,
+                            label = "unitMenuArrow",
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(SplitButtonDefaults.TrailingIconSize)
+                                .graphicsLayer { rotationZ = rotation },
+                        )
+                    }
+                }
+            },
+        )
+        HrtDropdownMenuPopup(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            onExitFinished = {
+                pendingUnit?.let(onUnitChange)
+                pendingUnit = null
+            },
+        ) {
+            CalibrationUnitMenuGroup(
+                analyteKey = analyteKey,
+                selectedUnit = selectedUnit,
+                onUnitSelected = { unit ->
+                    pendingUnit = unit
+                    expanded = false
+                },
+            )
+        }
+    }
+}
+
+/** The units [analyteKey] can be shown in, [selectedUnit] checked: Home's unit menu and this page's. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun CalibrationUnitMenuGroup(
+    analyteKey: BloodAnalyteKey,
+    selectedUnit: BloodUnitKey,
+    onUnitSelected: (BloodUnitKey) -> Unit,
+    interactionSource: MutableInteractionSource? = null,
+) {
+    val units = calibrationAllowedUnitsFor(analyteKey)
+    DropdownMenuGroup(
+        shapes = MenuDefaults.groupShape(0, 1),
+        interactionSource = interactionSource,
+    ) {
+        units.forEachIndexed { index, unit ->
+            SelectableDropdownMenuItem(
+                selected = selectedUnit == unit,
+                onClick = { onUnitSelected(unit) },
+                text = { Text(text = calibrationUnitLabel(unit)) },
+                shapes = MenuDefaults.itemShape(index, units.size),
+                trailingContent = {
+                    if (selectedUnit == unit) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(MenuDefaults.TrailingIconSize),
+                        )
+                    }
+                },
+            )
+        }
+    }
 }
 
 @Composable

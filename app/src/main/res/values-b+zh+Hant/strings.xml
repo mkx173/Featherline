@@ -697,7 +697,6 @@
     <string name="settings_calibration_results">檢查結果</string>
     <string name="settings_calibration_collection_time">採樣時間</string>
     <string name="settings_calibration_add_analyte">新增結果</string>
-    <string name="settings_calibration_value_label">數值</string>
     <string name="settings_calibration_error_invalid_number">請輸入有效的數值</string>
     <string name="settings_calibration_target_range">目標 %1$s–%2$s %3$s</string>
     <string name="settings_calibration_target_upper">目標 &lt;%1$s %2$s</string>
