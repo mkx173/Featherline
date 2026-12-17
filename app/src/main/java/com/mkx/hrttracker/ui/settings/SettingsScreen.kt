@@ -28,33 +28,25 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -108,7 +100,6 @@ import com.mkx.hrttracker.reminder.canScheduleExactAlarms
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.ui.components.SplitSwitchListItem
 import com.mkx.hrttracker.ui.components.AccessDenial
-import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.ExactAlarmAccessDialog
 import com.mkx.hrttracker.ui.components.FollowAccessDenial
@@ -116,8 +107,6 @@ import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtDropdownMenu
 import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
-import com.mkx.hrttracker.ui.components.HrtPill
-import com.mkx.hrttracker.ui.components.HrtPillSize
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.ScrollToTopSignalEffect
@@ -132,15 +121,8 @@ import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
 import com.mkx.hrttracker.ui.security.AppLockViewModel
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.rememberAppLocale
-import com.mkx.hrttracker.widget.TrackSlider
-import com.mkx.hrttracker.widget.WidgetAppearance
-import com.mkx.hrttracker.widget.WidgetCenteredSliderTrack
-import com.mkx.hrttracker.widget.WidgetHueSpectrumTrack
-import com.mkx.hrttracker.widget.centeredOffsetReadout
-import com.mkx.hrttracker.widget.defaultSeedHue
-import com.mkx.hrttracker.widget.hueSwatchColor
+import com.mkx.hrttracker.widget.openWidgetDefaultStyle
 import java.time.Instant
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -159,7 +141,6 @@ fun SettingsScreen(
     val scheduledBackup by viewModel.scheduledBackup.collectAsStateWithLifecycle()
     val timeSnapshot by viewModel.timeSnapshot.collectAsStateWithLifecycle()
     val settingsState = uiState.settingsState
-    val widgetAppearance by viewModel.widgetAppearance.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // The app swaps UI language in place via composition locals (see
     // MainActivity) without recreating the Activity, so LocalContext.current is
@@ -357,7 +338,6 @@ fun SettingsScreen(
 
     SettingsScreenContent(
         uiState = uiState,
-        widgetAppearance = widgetAppearance,
         hasNotificationAccess = hasNotificationAccess,
         reminderSupportState = reminderSupportState,
         isReminderEnablePending = isReminderEnablePending,
@@ -390,7 +370,7 @@ fun SettingsScreen(
         onShowArchivedGroupRecordsChange = viewModel::setShowArchivedGroupRecords,
         onHideReferenceRangesChange = viewModel::setHideReferenceRanges,
         onHideMedicationDetailsChange = viewModel::setHideMedicationDetails,
-        onWidgetAppearanceChange = viewModel::setWidgetAppearance,
+        onOpenWidgetSettings = { openWidgetDefaultStyle(context) },
         onBackupRestoreClick = onBackupRestoreClick,
         scheduledBackup = scheduledBackup,
         now = timeSnapshot.instant(),
@@ -414,252 +394,11 @@ fun SettingsScreen(
     )
 }
 
-// Snap a slider value to whole-percent steps so the value that gets saved matches the
-// "NN%" label shown next to the slider (e.g. 1.0455 → 1.05, displayed as 105%). Without
-// this the slider saves its raw continuous position while the label rounds for display.
-private fun snapToWholePercent(value: Float): Float = (value * 100).roundToInt() / 100f
-
-@Composable
-internal fun WidgetAppearanceDialog(
-    appearance: WidgetAppearance,
-    onAppearanceChange: (WidgetAppearance) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    // Keyed on the incoming values so the local edit state re-seeds when the real
-    // persisted appearance arrives. widgetAppearance is a StateFlow whose initial value
-    // is WidgetAppearance.Default, so a dialog composed before the first DataStore
-    // emission (e.g. a process-death restore with the dialog reopened) would otherwise
-    // strand the 100%/100%/Follow-system placeholder and let Save overwrite the user's
-    // stored values; re-seeding falls back to the currently set value instead. Local
-    // edits are never reset mid-session: these params only change on the placeholder→real
-    // load, and after a Save the dialog has already dismissed.
-    var localSeedHue by remember(appearance.seedHue) { mutableStateOf(appearance.seedHue) }
-    var localSaturation by remember(appearance.saturation) {
-        mutableStateOf(snapToWholePercent(appearance.saturation.coerceIn(0f, 1f)))
-    }
-    var localBalance by remember(appearance.balance) {
-        mutableStateOf(snapToWholePercent(appearance.balance.coerceIn(0f, 1f)))
-    }
-    var localContentScale by remember(appearance.contentScale) {
-        mutableStateOf(snapToWholePercent(appearance.contentScale.coerceIn(0.5f, 1.5f)))
-    }
-    var localBackgroundAlpha by remember(appearance.backgroundAlpha) {
-        mutableStateOf(snapToWholePercent(appearance.backgroundAlpha.coerceIn(0.5f, 1f)))
-    }
-    var localDarkModeOption by remember(appearance.darkMode) { mutableStateOf(appearance.darkMode) }
-    var isDarkModeMenuExpanded by remember { mutableStateOf(false) }
-    // Resting hue shown while the accent is Dynamic (null); grabbing the slider promotes it
-    // to an explicit pick, the Dynamic pill resets back to null.
-    val restingHue = remember { defaultSeedHue() }
-    val resetAccentHue: () -> Unit = { localSeedHue = null }
-    HazeAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_widget_appearance)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    val widgetDarkModeText = stringResource(R.string.settings_widget_dark_mode)
-                    Text(
-                        text = widgetDarkModeText,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    // Only the trailing chip is interactive, so the ripple is bounded to
-                    // the selection area. The popup anchors to this Box so the menu opens
-                    // beneath the current selection rather than at the row's start edge.
-                    Box {
-                        HrtFilledTonalButton(
-                            text = stringResource(localDarkModeOption.labelRes),
-                            onClick = { isDarkModeMenuExpanded = true },
-                            trailingIcon = Icons.Rounded.ArrowDropDown,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                            compact = true,
-                        )
-                        HrtDropdownMenu(
-                            expanded = isDarkModeMenuExpanded,
-                            onDismissRequest = { isDarkModeMenuExpanded = false },
-                            modifier = Modifier.width(IntrinsicSize.Min),
-                            items = DarkModeOption.entries.map { option ->
-                                HrtDropdownMenuItem(
-                                    text = stringResource(option.labelRes),
-                                    onClick = { localDarkModeOption = option },
-                                )
-                            },
-                        )
-                    }
-                }
-                Column {
-                    val contentScaleLabel = stringResource(R.string.settings_widget_content_scale)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = contentScaleLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = "${(localContentScale * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    Slider(
-                        value = localContentScale,
-                        onValueChange = { localContentScale = snapToWholePercent(it) },
-                        valueRange = 0.5f..1.5f,
-                    )
-                }
-                Column {
-                    val opacityLabel = stringResource(R.string.settings_widget_background_opacity)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = opacityLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = "${(localBackgroundAlpha * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    Slider(
-                        value = localBackgroundAlpha,
-                        onValueChange = { localBackgroundAlpha = snapToWholePercent(it) },
-                        valueRange = 0.5f..1f,
-                    )
-                }
-                Column {
-                    val seedHueLabel = stringResource(R.string.widget_config_seed_hue)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = seedHueLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .background(
-                                        hueSwatchColor(localSeedHue ?: restingHue),
-                                        CircleShape,
-                                    ),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            CompositionLocalProvider(
-                                LocalMinimumInteractiveComponentSize provides Dp.Unspecified,
-                            ) {
-                                HrtPill(
-                                    label = stringResource(R.string.widget_config_seed_dynamic),
-                                    containerColor = if (localSeedHue == null) {
-                                        MaterialTheme.colorScheme.secondaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHighest
-                                    },
-                                    size = HrtPillSize.Small,
-                                    onClick = if (localSeedHue == null) null else resetAccentHue,
-                                )
-                            }
-                        }
-                    }
-                    TrackSlider(
-                        value = localSeedHue ?: restingHue,
-                        onValueChange = { localSeedHue = it },
-                        valueRange = 0f..359f,
-                        track = { WidgetHueSpectrumTrack(it) },
-                    )
-                }
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        val saturationLabel = stringResource(R.string.widget_config_saturation)
-                        Text(
-                            text = saturationLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = "${(localSaturation * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    Slider(
-                        value = localSaturation,
-                        onValueChange = { localSaturation = snapToWholePercent(it) },
-                        valueRange = 0f..1f,
-                    )
-                }
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        val balanceLabel = stringResource(R.string.widget_config_balance)
-                        Text(
-                            text = balanceLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = centeredOffsetReadout(localBalance, 0f..1f),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    TrackSlider(
-                        value = localBalance,
-                        onValueChange = { localBalance = snapToWholePercent(it) },
-                        valueRange = 0f..1f,
-                        track = { WidgetCenteredSliderTrack(it) },
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                onAppearanceChange(
-                    WidgetAppearance(
-                        seedHue = localSeedHue,
-                        saturation = localSaturation,
-                        balance = localBalance,
-                        contentScale = localContentScale,
-                        backgroundAlpha = localBackgroundAlpha,
-                        darkMode = localDarkModeOption,
-                    ),
-                )
-                onDismiss()
-            }) {
-                Text(stringResource(R.string.save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
-    )
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreenContent(
     modifier: Modifier = Modifier,
     uiState: SettingsUiState,
-    widgetAppearance: WidgetAppearance,
     hasNotificationAccess: Boolean,
     reminderSupportState: SettingsReminderSupportState,
     isReminderEnablePending: Boolean = false,
@@ -692,7 +431,7 @@ internal fun SettingsScreenContent(
     onShowArchivedGroupRecordsChange: (Boolean) -> Unit,
     onHideReferenceRangesChange: (Boolean) -> Unit,
     onHideMedicationDetailsChange: (Boolean) -> Unit,
-    onWidgetAppearanceChange: (WidgetAppearance) -> Unit,
+    onOpenWidgetSettings: () -> Unit,
     onBackupRestoreClick: () -> Unit,
     // Automatic backup's state, for the Backup & restore row's line.
     scheduledBackup: ScheduledBackupState = ScheduledBackupState(),
@@ -711,7 +450,6 @@ internal fun SettingsScreenContent(
     var reminderRepeatsScrolling by remember { mutableStateOf(false) }
     var pendingExternalUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingExternalLinkTitleRes by rememberSaveable { mutableStateOf<Int?>(null) }
-    var showWidgetAppearanceDialog by rememberSaveable { mutableStateOf(false) }
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
     var showFeedbackEmailDialog by rememberSaveable { mutableStateOf(false) }
     val (isAppLockGracePeriodMenuExpanded, setAppLockGracePeriodMenuExpanded) =
@@ -1166,7 +904,7 @@ internal fun SettingsScreenContent(
                     item {
                         SettingsSegmentedListItem(
                             title = stringResource(R.string.settings_widget_appearance),
-                            onClick = { showWidgetAppearanceDialog = true },
+                            onClick = onOpenWidgetSettings,
                             leadingContent = {
                                 SettingsLeadingIconSlot(
                                     painter = painterResource(R.drawable.ic_widgets)
@@ -1578,14 +1316,6 @@ internal fun SettingsScreenContent(
                 onRequestExactAlarmAccess()
             },
             onDismiss = { showExactAlarmRecoveryDialog = false }
-        )
-    }
-
-    if (showWidgetAppearanceDialog) {
-        WidgetAppearanceDialog(
-            appearance = widgetAppearance,
-            onAppearanceChange = onWidgetAppearanceChange,
-            onDismiss = { showWidgetAppearanceDialog = false },
         )
     }
 
@@ -2003,7 +1733,6 @@ private fun SettingsScreenPreview() {
                     weightOriginalUnit = WeightUnit.POUNDS,
                 )
             ),
-            widgetAppearance = WidgetAppearance.Default,
             hasNotificationAccess = true,
             reminderSupportState = SettingsReminderSupportState.EXACT_ALARM_OFF,
             onWeightSave = { _, _ -> },
@@ -2023,7 +1752,7 @@ private fun SettingsScreenPreview() {
             onShowArchivedGroupRecordsChange = { },
             onHideReferenceRangesChange = { },
             onHideMedicationDetailsChange = { },
-            onWidgetAppearanceChange = { },
+            onOpenWidgetSettings = { },
             onBackupRestoreClick = { },
             showDiagnosticsExport = true,
             onExportDiagnosticLogsClick = { },

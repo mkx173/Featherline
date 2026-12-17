@@ -69,6 +69,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Settings › Widgets: the same editor on the default style. Not exported, so only the
+             app can open it, which lets the window start unlocked (widgetDefaultStyleIntent). -->
+        <activity-alias
+            android:name=".widget.WidgetDefaultStyleActivity"
+            android:exported="false"
+            android:targetActivity=".widget.WidgetConfigActivity" />
+
         <!-- Health Connect's privacy-policy link (through Android 13). -->
         <activity
             android:name=".healthconnect.HealthConnectPermissionsRationaleActivity"

@@ -398,6 +398,8 @@ internal suspend fun composeWidgetPreviewRemoteViews(
     appearance: WidgetAppearance,
     snapshot: WidgetSnapshotRecord?,
     appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+    // Composes at this size instead (the default style's preview, which has no widget).
+    sizeDp: DpSize? = null,
 ): WidgetConfigPreviewRender {
     val previewE2Text = if (snapshot == null) {
         formatWidgetE2Text(
@@ -412,7 +414,7 @@ internal suspend fun composeWidgetPreviewRemoteViews(
     val options = widgetOptionsOrNull(context, appWidgetId)
     // Live options → actual size, resolved through the same helper as the production push
     // so the two paths cannot diverge. No options → fixed reference size.
-    val size = resolveWidgetRenderSize(context, options, isMedium)
+    val size = sizeDp ?: resolveWidgetRenderSize(context, options, isMedium)
     val remoteViews = GlanceRemoteViews().compose(context = context, size = size) {
         HrtWidgetThemed(context, record, appearance) { themed ->
             CompositionLocalProvider(

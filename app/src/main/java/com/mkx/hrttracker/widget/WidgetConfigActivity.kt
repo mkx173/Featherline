@@ -1,16 +1,22 @@
 package com.mkx.hrttracker.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,11 +26,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.model.settings.SettingsState
@@ -61,6 +70,10 @@ import javax.inject.Provider
 // defaults to RESULT_CANCELED and only flips to RESULT_OK once the user saves, so
 // backing out of such a first-placement config removes the widget instead of silently
 // keeping an unconfigured one.
+// Settings › Widgets opens the same window through its non-exported alias
+// (widgetDefaultStyleIntent): no widget id, it edits the default style and previews each widget
+// type in turn. Only the app can start the alias, and only from unlocked content, so that window
+// starts unlocked instead of asking again.
 @AndroidEntryPoint
 class WidgetConfigActivity : AppCompatActivity() {
 
@@ -99,6 +112,9 @@ class WidgetConfigActivity : AppCompatActivity() {
     // everything per-instance (config type, anchor seed, the screen itself) rekeys on it.
     private var appWidgetId by mutableIntStateOf(AppWidgetManager.INVALID_APPWIDGET_ID)
 
+    // Opened through the in-app alias: decided once, from the component the system started.
+    private var editsDefault = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         applyEdgeToEdgeSystemBars()
         super.onCreate(savedInstanceState)
@@ -114,6 +130,23 @@ class WidgetConfigActivity : AppCompatActivity() {
             RESULT_CANCELED,
             Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId),
         )
+        editsDefault = intent?.component?.className == DEFAULT_STYLE_ALIAS
+        // A fresh launch only: after process death the restored window asks like any other.
+        if (editsDefault && savedInstanceState == null) {
+            appLockViewModel.startUnlocked()
+        }
+        if (editsDefault) {
+            // No wallpaper in the app (the preview sits on a plain plate), and a window that
+            // shows it blinks black before the open animation.
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(
+                    OVERRIDE_TRANSITION_CLOSE,
+                    R.anim.page_hold,
+                    R.anim.shared_axis_x_close_exit,
+                )
+            }
+        }
         // As in MainActivity: the language may have changed while the process lived on.
         settingsRepository.refreshAppLanguageOption()
 
@@ -199,7 +232,8 @@ class WidgetConfigActivity : AppCompatActivity() {
                             },
                             snapshot = runCatching { widgetSnapshotStore.readSnapshot() }
                                 .getOrNull(),
-                            anchors = if (configType == WidgetConfigType.ANCHOR) {
+                            // The default style previews the Timeline widget with the first date.
+                            anchors = if (configType == WidgetConfigType.ANCHOR || editsDefault) {
                                 // Bounded await + snapshot fallback, same contract as the widget
                                 // render paths: a reconfigure launched into a cold process must
                                 // not see the not-loaded window as an empty anchor list, but a
@@ -258,7 +292,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                     // only the anchors may re-seed. On the normal path the DB is already open
                     // here (the bounded await above), so this flow emits immediately; after a
                     // timed-out seed it emits once the database recovers.
-                    if (configType == WidgetConfigType.ANCHOR) {
+                    if (configType == WidgetConfigType.ANCHOR || editsDefault) {
                         journalRepository.observeLoadedTrackedDates().collect { dates ->
                             value = value?.copy(anchors = dates)
                         }
@@ -266,14 +300,20 @@ class WidgetConfigActivity : AppCompatActivity() {
                 }
                 // The persisted settings once loaded; until then the lock screen takes the live ones.
                 val themeSettings = loadedState?.settings ?: settings
+                val darkTheme = themeSettings.darkModeOption.resolveDarkTheme(isSystemInDarkTheme())
                 HrtTrackerTheme(
-                    darkTheme = themeSettings.darkModeOption.resolveDarkTheme(isSystemInDarkTheme()),
+                    darkTheme = darkTheme,
                     dynamicColor = themeSettings.adaptiveColorEnabled,
                     amoled = themeSettings.pureBlackEnabled,
                 ) {
                     // Lock state not yet known: stay blank (same as the pre-load window) rather
                     // than flashing anchors that may need to hide.
                     val locked = appLockUiState.shouldShowLockScreen
+                    // The in-app entry slides in over the app: a blank page until the screen loads,
+                    // not the see-through window (black).
+                    if (editsDefault && (loadedState == null || !appLockUiState.isReady)) {
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+                    }
                     loadedState?.takeIf { appLockUiState.isReady }?.let { loaded ->
                         // Under the lock screen, as MainActivity's home shell: a relock keeps
                         // the screen's drafts, and its sheets and menu hide until the unlock.
@@ -286,6 +326,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                                 WidgetConfigScreen(
                                     initialAppearance = loaded.appearance,
                                     configType = configType,
+                                    editsDefault = editsDefault,
                                     appWidgetId = appWidgetId,
                                     snapshot = loaded.snapshot,
                                     anchors = loaded.anchors,
@@ -470,6 +511,14 @@ class WidgetConfigActivity : AppCompatActivity() {
         }
     }
 
+    override fun finish() {
+        super.finish()
+        if (editsDefault && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(R.anim.page_hold, R.anim.shared_axis_x_close_exit)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         appLockViewModel.onForegrounded()
@@ -502,6 +551,25 @@ class WidgetConfigActivity : AppCompatActivity() {
     private companion object {
         const val TAG = "WidgetConfigActivity"
     }
+}
+
+// The manifest's .widget.WidgetDefaultStyleActivity alias, resolved against the namespace.
+private const val DEFAULT_STYLE_ALIAS = "com.mkx.hrttracker.widget.WidgetDefaultStyleActivity"
+
+// Settings › Widgets: the editor on the default style.
+fun widgetDefaultStyleIntent(context: Context): Intent =
+    Intent().setClassName(context, DEFAULT_STYLE_ALIAS)
+
+// Opens it with the app's page transition (closing: WidgetConfigActivity.onCreate and finish).
+fun openWidgetDefaultStyle(context: Context) {
+    context.startActivity(
+        widgetDefaultStyleIntent(context),
+        ActivityOptionsCompat.makeCustomAnimation(
+            context,
+            R.anim.shared_axis_x_open_enter,
+            R.anim.page_hold,
+        ).toBundle(),
+    )
 }
 
 // Both one-shot loads the screen seeds from, resolved together so the UI renders once.

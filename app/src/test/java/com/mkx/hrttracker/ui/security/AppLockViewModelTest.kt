@@ -89,6 +89,28 @@ class AppLockViewModelTest {
     }
 
     @Test
+    fun startUnlocked_skipsTheFirstPromptButStillRelocksAfterLeaving() = runTest {
+        // Before the first read (the call in onCreate) and after it (a read that landed first).
+        listOf(false, true).forEach { readFirst ->
+            val viewModel = createViewModel()
+            if (readFirst) advanceUntilIdle()
+            viewModel.startUnlocked()
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.isUnlocked)
+            assertNull(viewModel.uiState.value.pendingPrompt)
+
+            viewModel.onBackgrounded()
+            advanceUntilIdle()
+            viewModel.onForegrounded()
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isUnlocked)
+            assertNotNull(viewModel.uiState.value.pendingPrompt)
+        }
+    }
+
+    @Test
     fun immediateGracePeriod_relocksAfterBackgrounding() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()

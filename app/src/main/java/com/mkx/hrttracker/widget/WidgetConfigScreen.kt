@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.view.MotionEvent
@@ -37,9 +38,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
@@ -65,17 +68,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -96,6 +107,9 @@ import com.mkx.hrttracker.ui.components.HrtPill
 import com.mkx.hrttracker.ui.components.HrtPillSize
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.journal.AddDateSheet
 import com.mkx.hrttracker.ui.journal.AnchorSelectorSheet
 import com.mkx.hrttracker.ui.journal.FlagSwatch
@@ -112,7 +126,9 @@ import kotlin.math.roundToInt
 // is a transparent hole (BlendMode.Clear punch-out) showing the system wallpaper —
 // supplied by windowShowWallpaper in Theme.HrtTracker.WidgetConfig — with the live
 // widget preview centered in it, and the appearance controls as HrtSection rows below.
-// Deliberately does NOT reuse the in-app WidgetAppearanceDialog.
+// With [editsDefault] (Settings › Widgets) it edits the default style: Back and a More menu
+// (Reset to default) in the bar, no date or gradient, the window a plain plate instead of the
+// wallpaper, and a swap button in it that steps the preview through each widget type.
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -120,6 +136,7 @@ internal fun WidgetConfigScreen(
     initialAppearance: WidgetAppearance,
     configType: WidgetConfigType,
     appWidgetId: Int,
+    editsDefault: Boolean = false,
     snapshot: WidgetSnapshotRecord?,
     anchors: List<com.mkx.hrttracker.model.journal.TrackedDate> = emptyList(),
     initialAnchorId: String? = null,
@@ -140,7 +157,10 @@ internal fun WidgetConfigScreen(
     onSave: (WidgetAppearance) -> Unit,
     onCancel: () -> Unit,
 ) {
-    val isMediumWidget = configType == WidgetConfigType.MEDIUM
+    // On the default style the swap button steps the preview through every widget type.
+    var previewType by rememberSaveable { mutableStateOf(configType) }
+    val previewConfigType = if (editsDefault) previewType else configType
+    val isMediumWidget = previewConfigType == WidgetConfigType.MEDIUM
     val sanitizedInitial = remember(initialAppearance) { initialAppearance.sanitized() }
     var seedHue by rememberSaveable { mutableStateOf(sanitizedInitial.seedHue) }
     var saturation by rememberSaveable {
@@ -157,6 +177,17 @@ internal fun WidgetConfigScreen(
     }
     var darkModeOption by rememberSaveable { mutableStateOf(sanitizedInitial.darkMode) }
     var isDarkModeMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    var isMoreMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    // Only the controls: nothing is saved until Save.
+    val resetToDefault = {
+        val default = WidgetAppearance.Default
+        seedHue = default.seedHue
+        saturation = default.saturation
+        balance = default.balance
+        contentScale = default.contentScale
+        backgroundAlpha = default.backgroundAlpha
+        darkModeOption = default.darkMode
+    }
 
     // Preview-only light/dark flip, shown only while darkMode == FOLLOW_SYSTEM. Seeded
     // once from the system appearance at first composition; the saveable preserves the
@@ -211,16 +242,29 @@ internal fun WidgetConfigScreen(
     )
 
     val context = LocalContext.current
+    // The default style's window is a plain plate instead of the wallpaper.
+    val windowPlateColor = if (editsDefault) MaterialTheme.colorScheme.surfaceContainerLow else null
     // Resolved through the same path the render itself uses, so the wallpaper window
     // can reserve the preview's final footprint on the first frame — before the first
     // async render lands — without the two sizes ever diverging.
-    val previewPlaceholderSizeDp = remember(configType, appWidgetId) {
-        if (configType == WidgetConfigType.ANCHOR) {
-            anchorWidgetPreviewSizeDp(context, appWidgetId)
+    val referenceSizeDp = remember(previewConfigType, appWidgetId) {
+        previewSizeDp(context, previewConfigType, appWidgetId)
+    }
+    // The default style has no widget to take a size from: every type at the size a phone
+    // launcher's default grid gives it, so it has the shape it has on the home screen.
+    val portraitWidthDp = LocalConfiguration.current.run { min(screenWidthDp, screenHeightDp) }
+    val defaultStyleSizesDp = remember(editsDefault, portraitWidthDp) {
+        if (editsDefault) {
+            WidgetConfigType.entries.associateWith { defaultGridWidgetSizeDp(portraitWidthDp.toFloat(), it) }
         } else {
-            widgetPreviewSizeDp(context, isMediumWidget, appWidgetId)
+            emptyMap()
         }
     }
+    val previewSizeOverrideDp = defaultStyleSizesDp[previewConfigType]
+    val previewPlaceholderSizeDp = previewSizeOverrideDp ?: referenceSizeDp
+    // The default style has no date or gradient of its own: the Timeline previews the first date, plain.
+    val previewAnchor = if (editsDefault) anchors.firstOrNull() else selectedAnchor
+    val previewFlag = if (editsDefault) null else selectedFlag
     // A very tall widget (e.g. a large instance on a tall layout) would otherwise scale the
     // preview up until it crowds the controls out. Cap the window so it never exceeds a
     // fraction of the screen; WidgetPreview fit-scales the widget down into the cap.
@@ -232,7 +276,8 @@ internal fun WidgetConfigScreen(
         // captures the RESOLVED selectedAnchor: the live anchor list can rename/delete
         // the selected anchor without its id changing, and without a restart the running
         // producer would keep rendering the stale capture even on appearance emissions.
-        configType, appWidgetId, snapshot, anchors, selectedAnchorId, selectedFlagName,
+        previewConfigType, previewSizeOverrideDp, appWidgetId, snapshot, anchors, selectedAnchorId,
+        selectedFlagName,
     ) {
         // Conflated live rendering: always render the LATEST control values, but never
         // queue more than one render. While a render is in flight, slider ticks only
@@ -262,13 +307,14 @@ internal fun WidgetConfigScreen(
             .conflate()
             .collect { appearance ->
                 value = try {
-                    if (configType == WidgetConfigType.ANCHOR) {
+                    if (previewConfigType == WidgetConfigType.ANCHOR) {
                         composeAnchorRemoteViews(
                             context = context.applicationContext,
                             appearance = appearance,
-                            anchor = selectedAnchor,
-                            backgroundFlag = selectedFlag,
+                            anchor = previewAnchor,
+                            backgroundFlag = previewFlag,
                             appWidgetId = appWidgetId,
+                            sizeDp = previewSizeOverrideDp,
                         )
                     } else {
                         composeWidgetPreviewRemoteViews(
@@ -277,6 +323,7 @@ internal fun WidgetConfigScreen(
                             appearance = appearance,
                             snapshot = snapshot,
                             appWidgetId = appWidgetId,
+                            sizeDp = previewSizeOverrideDp,
                         )
                     }
                 } catch (cancellation: CancellationException) {
@@ -309,12 +356,53 @@ internal fun WidgetConfigScreen(
             // remaining sides. Full-width on purpose — AppContentContainer caps only the body.
             HazeTopAppBar(
                 title = {
-                    val title = stringResource(R.string.widget_config_title)
+                    val title = stringResource(
+                        if (editsDefault) R.string.settings_widget_appearance else R.string.widget_config_title,
+                    )
                     Text(
                         text = title,
                     )
                 },
                 scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(),
+                navigationIcon = {
+                    if (editsDefault) {
+                        TopAppBarNavigation {
+                            TopAppBarButton(onClick = onCancel) {
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
+                                    contentDescription = stringResource(R.string.navigate_back),
+                                )
+                            }
+                        }
+                    }
+                },
+                actions = {
+                    if (editsDefault) {
+                        TopAppBarActions(more = {
+                            Box {
+                                TopAppBarButton(
+                                    onClick = { isMoreMenuExpanded = true },
+                                    expanded = isMoreMenuExpanded,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = stringResource(R.string.more_options),
+                                    )
+                                }
+                                HrtDropdownMenu(
+                                    expanded = isMoreMenuExpanded,
+                                    onDismissRequest = { isMoreMenuExpanded = false },
+                                    items = listOf(
+                                        HrtDropdownMenuItem(
+                                            text = stringResource(R.string.widget_config_reset_default),
+                                            onClick = resetToDefault,
+                                        ),
+                                    ),
+                                )
+                            }
+                        })
+                    }
+                },
             )
             AppContentContainer {
                 Column(
@@ -331,52 +419,99 @@ internal fun WidgetConfigScreen(
                     // animation: WidgetPreview reserves its final footprint from the
                     // placeholder size, so the hole lands at its final size on the FIRST
                     // frame and the widget fades in inside it once the first render arrives.
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = maxPreviewHeightDp)
-                            .drawBehind {
-                                drawRoundRect(
-                                    color = Color.Black,
-                                    cornerRadius = CornerRadius(
-                                        WALLPAPER_WINDOW_CORNER_DP.dp.toPx(),
-                                    ),
-                                    blendMode = BlendMode.Clear,
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        // On the default style every type is drawn at one scale in one window
+                        // height, so the text keeps its size and the rows below stay put as the
+                        // preview swaps.
+                        val defaultLayout = if (editsDefault) {
+                            defaultStylePreviewLayout(defaultStyleSizesDp.values, maxWidth, maxPreviewHeightDp)
+                        } else {
+                            null
+                        }
+                        val windowHeight = defaultLayout?.windowHeight
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (windowHeight != null) {
+                                        Modifier.height(windowHeight)
+                                    } else {
+                                        Modifier.heightIn(max = maxPreviewHeightDp)
+                                    },
                                 )
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        WidgetPreview(
-                            render = previewRender,
-                            placeholderSizeDp = previewPlaceholderSizeDp,
-                            modifier = Modifier.padding(WIDGET_PREVIEW_WINDOW_INSET),
-                        )
-                        // Preview-only light/dark flip, only meaningful while the saved
-                        // selection follows the system. The icon shows the appearance the
-                        // tap switches TO: a light preview offers the moon (→ dark), a dark
-                        // preview offers the sun (→ light).
-                        if (darkModeOption == DarkModeOption.FOLLOW_SYSTEM) {
-                            FilledTonalIconButton(
-                                onClick = { previewDark = !previewDark },
+                                .drawBehind {
+                                    drawRoundRect(
+                                        color = windowPlateColor ?: Color.Black,
+                                        cornerRadius = CornerRadius(
+                                            WALLPAPER_WINDOW_CORNER_DP.dp.toPx(),
+                                        ),
+                                        blendMode = if (windowPlateColor != null) {
+                                            BlendMode.SrcOver
+                                        } else {
+                                            BlendMode.Clear
+                                        },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WidgetPreview(
+                                render = previewRender,
+                                placeholderSizeDp = previewPlaceholderSizeDp,
+                                scale = defaultLayout?.scale,
+                                shadowElevation = if (editsDefault) WIDGET_SHADOW_ELEVATION else 0.dp,
+                                modifier = Modifier.padding(WIDGET_PREVIEW_WINDOW_INSET),
+                            )
+                            Row(
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
                                     // 10 = window corner (28) − button radius (18): concentric.
-                                    .padding(10.dp)
-                                    .size(36.dp),
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(
-                                    painter = painterResource(
-                                        if (previewDark) {
-                                            R.drawable.ic_sunny
-                                        } else {
-                                            R.drawable.ic_moon_stars
+                                // The default style's swap to the next widget type.
+                                if (editsDefault) {
+                                    FilledTonalIconButton(
+                                        onClick = {
+                                            val types = WidgetConfigType.entries
+                                            previewType = types[(previewType.ordinal + 1) % types.size]
                                         },
-                                    ),
-                                    contentDescription = stringResource(
-                                        R.string.widget_config_preview_toggle,
-                                    ),
-                                    modifier = Modifier.size(18.dp),
-                                )
+                                        modifier = Modifier
+                                            .shadow(WINDOW_BUTTON_SHADOW_ELEVATION, CircleShape)
+                                            .size(36.dp),
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_sync_alt),
+                                            contentDescription = stringResource(R.string.widget_config_preview_next),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                // Preview-only light/dark flip, only meaningful while the saved
+                                // selection follows the system. The icon shows the appearance the
+                                // tap switches TO: a light preview offers the moon (→ dark), a
+                                // dark preview offers the sun (→ light).
+                                if (darkModeOption == DarkModeOption.FOLLOW_SYSTEM) {
+                                    FilledTonalIconButton(
+                                        onClick = { previewDark = !previewDark },
+                                        modifier = Modifier
+                                            .shadow(WINDOW_BUTTON_SHADOW_ELEVATION, CircleShape)
+                                            .size(36.dp),
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(
+                                                if (previewDark) {
+                                                    R.drawable.ic_sunny
+                                                } else {
+                                                    R.drawable.ic_moon_stars
+                                                },
+                                            ),
+                                            contentDescription = stringResource(
+                                                R.string.widget_config_preview_toggle,
+                                            ),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -847,6 +982,10 @@ private fun WidgetPreview(
     render: WidgetConfigPreviewRender?,
     placeholderSizeDp: DpSize,
     modifier: Modifier = Modifier,
+    // The default style's one scale for every type; else fit to the constraints.
+    scale: Float? = null,
+    // Lifts the widget off the default style's plate; the wallpaper takes none, as on the launcher.
+    shadowElevation: Dp = 0.dp,
 ) {
     val sizeDp = render?.sizeDp ?: placeholderSizeDp
     BoxWithConstraints(modifier = modifier) {
@@ -856,7 +995,7 @@ private fun WidgetPreview(
         // back to a width-only fit if maxHeight is unbounded so a requiredSize child can't
         // overflow the screen.
         val widthFit = maxWidth / sizeDp.width
-        val fit = if (maxHeight.isFinite) {
+        val fit = scale ?: if (maxHeight.isFinite) {
             min(1f, min(widthFit, maxHeight / sizeDp.height))
         } else {
             min(1f, widthFit)
@@ -865,6 +1004,13 @@ private fun WidgetPreview(
             modifier = Modifier.size(sizeDp.width * fit, sizeDp.height * fit),
             contentAlignment = Alignment.Center,
         ) {
+            if (render != null && shadowElevation > 0.dp) {
+                OutlineShadow(
+                    elevation = shadowElevation,
+                    shape = RoundedCornerShape(WidgetRoundedShape.Shell.radius * fit),
+                    size = DpSize(sizeDp.width * fit, sizeDp.height * fit),
+                )
+            }
             if (render != null) {
                 val remoteViews = render.remoteViews
                 // One-shot fade-in: this branch first composes when the FIRST render lands
@@ -914,8 +1060,78 @@ private fun WidgetPreview(
     }
 }
 
-// Mirrors SettingsScreen.snapToWholePercent (private there): keeps the saved value
-// identical to the displayed "NN%" label.
+private fun previewSizeDp(context: Context, type: WidgetConfigType, appWidgetId: Int): DpSize =
+    if (type == WidgetConfigType.ANCHOR) {
+        anchorWidgetPreviewSizeDp(context, appWidgetId)
+    } else {
+        widgetPreviewSizeDp(context, type == WidgetConfigType.MEDIUM, appWidgetId)
+    }
+
+// A phone launcher's default grid, for the default style's preview: four columns across the
+// portrait screen, fitted to the Pixel launcher (on a 427dp screen a 2×2 widget is about 186 × 208dp
+// and a 2×1 about 186 × 98dp): 20dp side margins, 15dp between columns, rows 1.1 columns tall with
+// 12dp between them. The spans are the targetCellWidth/Height in res/xml/hrt_widget_*_info.xml.
+// ponytail: a phone's grid; a tablet launcher has more columns, so its preview comes out larger.
+internal fun defaultGridWidgetSizeDp(portraitWidthDp: Float, type: WidgetConfigType): DpSize {
+    val (columns, rows) = when (type) {
+        WidgetConfigType.MEDIUM -> 2 to 2
+        WidgetConfigType.LARGE -> 4 to 2
+        WidgetConfigType.ANCHOR -> 2 to 1
+    }
+    val columnPitch = (portraitWidthDp - 2 * 20f + 15f) / 4
+    val rowPitch = columnPitch * 1.1f
+    return DpSize((columns * columnPitch - 15f).dp, (rows * rowPitch - 12f).dp)
+}
+
+internal data class DefaultStylePreviewLayout(val scale: Float, val windowHeight: Dp)
+
+// The default style previews every type at one scale, so the text keeps its size as the preview
+// swaps: the largest, at most 1, at which every size fits the window ([windowWidth] by at most
+// [maxWindowHeight], less the inset on each side), and the window as tall as the tallest.
+internal fun defaultStylePreviewLayout(
+    sizesDp: Collection<DpSize>,
+    windowWidth: Dp,
+    maxWindowHeight: Dp,
+): DefaultStylePreviewLayout {
+    val inset = WIDGET_PREVIEW_WINDOW_INSET * 2
+    val tallest = sizesDp.maxOf { it.height }
+    val scale = minOf(
+        1f,
+        (windowWidth - inset) / sizesDp.maxOf { it.width },
+        (maxWindowHeight - inset) / tallest,
+    )
+    return DefaultStylePreviewLayout(scale = scale, windowHeight = tallest * scale + inset)
+}
+
+// An elevation shadow that stops at the outline: under a widget whose background is less than
+// opaque, a plain shadow shows through as a darker patch. Drawn into a layer with room for the
+// shadow around [size], then the shape's own area cleared.
+@Composable
+private fun OutlineShadow(elevation: Dp, shape: Shape, size: DpSize) {
+    val room = OUTLINE_SHADOW_ROOM
+    Box(
+        modifier = Modifier
+            .requiredSize(size.width + room * 2, size.height + room * 2)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val inset = room.toPx()
+                translate(inset, inset) {
+                    val shapeSize = Size(this.size.width - inset * 2, this.size.height - inset * 2)
+                    drawOutline(
+                        shape.createOutline(shapeSize, layoutDirection, this),
+                        Color.Black,
+                        blendMode = BlendMode.Clear,
+                    )
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.requiredSize(size).shadow(elevation, shape))
+    }
+}
+
+// Keeps the saved value identical to the displayed "NN%" label.
 private fun snapToWholePercent(value: Float): Float = (value * 100).roundToInt() / 100f
 
 // Resolves a persisted per-widget anchor id against the currently loaded anchors. A
@@ -948,6 +1164,16 @@ private const val WALLPAPER_WINDOW_CORNER_DP = 28
 // Breathing-room inset applied as the preview's outer padding, so the wallpaper window
 // (which hugs this composable) stands off the fit-scaled preview on every side.
 private val WIDGET_PREVIEW_WINDOW_INSET = 24.dp
+
+// The window's buttons sit over the widget and the plate or wallpaper: Material 3's elevation
+// level 2, as the app's other floating labels.
+private val WINDOW_BUTTON_SHADOW_ELEVATION = 3.dp
+
+// The widget on the default style's plate: Material 3's elevation level 1.
+private val WIDGET_SHADOW_ELEVATION = 1.dp
+
+// Room around the widget for its shadow inside OutlineShadow's layer.
+private val OUTLINE_SHADOW_ROOM = 8.dp
 
 // Upper bound on the pinned preview window as a fraction of the screen height, so a tall
 // widget can't crowd out the scrolling controls beneath it. The preview still hugs its

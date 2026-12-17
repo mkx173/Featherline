@@ -26,7 +26,6 @@ import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.ui.components.AccessDenial
 import com.mkx.hrttracker.ui.components.AccessDenials
 import com.mkx.hrttracker.ui.components.FollowAccessDenial
-import com.mkx.hrttracker.widget.WidgetAppearance
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -82,7 +81,6 @@ class SettingsReminderSwitchTest {
                     )
                     SettingsScreenContent(
                         uiState = SettingsUiState(settingsState = SettingsState(remindersEnabled = remindersEnabled)),
-                        widgetAppearance = WidgetAppearance.Default,
                         hasNotificationAccess = access,
                         onWeightSave = { _, _ -> },
                         onWeightClear = {},
@@ -119,7 +117,7 @@ class SettingsReminderSwitchTest {
                         onShowArchivedGroupRecordsChange = {},
                         onHideReferenceRangesChange = {},
                         onHideMedicationDetailsChange = {},
-                        onWidgetAppearanceChange = {},
+                        onOpenWidgetSettings = {},
                         onBackupRestoreClick = {},
                         showDiagnosticsExport = false,
                         onExportDiagnosticLogsClick = {},

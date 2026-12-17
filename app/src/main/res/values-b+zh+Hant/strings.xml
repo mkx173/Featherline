@@ -673,6 +673,8 @@
     <string name="widget_config_balance">明暗平衡</string>
     <string name="widget_config_bg_gradient">漸變</string>
     <string name="widget_config_preview_toggle">切換預覽明暗</string>
+    <string name="widget_config_preview_next">顯示其他小工具</string>
+    <string name="widget_config_reset_default">重設為預設</string>
     <string name="settings_display">顯示</string>
     <string name="settings_hide_archived_group_records">隱藏已歸檔群組的記錄</string>
     <string name="settings_hide_reference_ranges">隱藏參考範圍</string>

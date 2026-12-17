@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The page underneath a page transition between two activities stays still and opaque: if it
+     moved or faded, the edge it leaves would show black, where the in-app transition, inside one
+     window, shows the background. -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="300"
+    android:fromAlpha="1"
+    android:toAlpha="1" />
