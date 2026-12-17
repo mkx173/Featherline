@@ -688,7 +688,10 @@ fun MilestonesScreenContent(
                         more = if (!pinFolderSupported) null else {
                             {
                                 Box {
-                                    TopAppBarButton(onClick = { overflowExpanded = true }) {
+                                    TopAppBarButton(
+                                        onClick = { overflowExpanded = true },
+                                        expanded = overflowExpanded,
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Rounded.MoreVert,
                                             contentDescription = stringResource(R.string.more_options),

@@ -556,7 +556,10 @@ private fun MedicinesScreenContent(
                     if (showStockNudgeMenu) {
                         TopAppBarActions(more = {
                             Box {
-                                TopAppBarButton(onClick = { showOverflowMenu = true }) {
+                                TopAppBarButton(
+                                    onClick = { showOverflowMenu = true },
+                                    expanded = showOverflowMenu,
+                                ) {
                                     Icon(
                                         imageVector = Icons.Rounded.MoreVert,
                                         contentDescription = stringResource(R.string.main_more_options),

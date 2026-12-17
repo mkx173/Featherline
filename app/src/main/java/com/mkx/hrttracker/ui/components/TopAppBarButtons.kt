@@ -2,14 +2,16 @@ package com.mkx.hrttracker.ui.components
 
 import android.view.ViewConfiguration
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.ripple
@@ -17,10 +19,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +51,7 @@ import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 
 // The top app bar's buttons, as the redesign's: circles on the rows' tone; side by side they join
 // as an HrtSection's rows do (2dp apart, 4dp inner corners, round outer ends), and a pressed one
@@ -94,9 +101,10 @@ object TopAppBarButtonDefaults {
 }
 
 /**
- * A top app bar button: its shape comes from its place in a [TopAppBarActions] group. Held, it
- * rounds into a circle, as an HrtSection row does: only once the press has lasted the tap timeout
- * (the delay Compose gives a press in a scrolling list), so a quick tap keeps the shape.
+ * A top app bar button: its shape comes from its place in a [TopAppBarActions] group. Held, or
+ * while [expanded] (e.g. its overflow menu is open), it rounds into a circle, as an HrtSection row
+ * does: for a press, only once it has lasted the tap timeout (the delay Compose gives a press in a
+ * scrolling list), so a quick tap keeps the shape.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -104,13 +112,89 @@ fun TopAppBarButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    expanded: Boolean = false,
     colors: IconButtonColors = TopAppBarButtonDefaults.colors(),
     content: @Composable () -> Unit,
 ) {
     val position = LocalTopAppBarButtonPosition.current
     val interactionSource = remember { MutableInteractionSource() }
-    val shape: Shape = if (position == TopAppBarButtonPosition.Alone) {
-        CircleShape
+    // Keeps the active press ripple fixed while [expanded] (e.g. overflow menu open), releasing
+    // it to fade out once the menu closes.
+    val rippleInteractionSource = remember { MutableInteractionSource() }
+    val currentExpanded by rememberUpdatedState(expanded)
+    LaunchedEffect(interactionSource, rippleInteractionSource) {
+        var activePress: PressInteraction.Press? = null
+        var heldRelease: PressInteraction.Release? = null
+        var syntheticPress: PressInteraction.Press? = null
+
+        launch {
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> {
+                        heldRelease?.let {
+                            rippleInteractionSource.emit(it)
+                            heldRelease = null
+                        }
+                        syntheticPress?.let {
+                            rippleInteractionSource.emit(PressInteraction.Cancel(it))
+                            syntheticPress = null
+                        }
+                        activePress = interaction
+                        rippleInteractionSource.emit(interaction)
+                    }
+                    is PressInteraction.Release -> {
+                        // Wait one frame so onClick's state update (expanded = true) has recomposed.
+                        withFrameNanos { }
+                        if (currentExpanded && activePress == interaction.press) {
+                            heldRelease = interaction
+                        } else {
+                            if (activePress == interaction.press) activePress = null
+                            rippleInteractionSource.emit(interaction)
+                        }
+                    }
+                    is PressInteraction.Cancel -> {
+                        if (activePress == interaction.press) activePress = null
+                        heldRelease = null
+                        rippleInteractionSource.emit(interaction)
+                    }
+                    else -> rippleInteractionSource.emit(interaction)
+                }
+            }
+        }
+
+        snapshotFlow { currentExpanded }.collect { isExpanded ->
+            if (isExpanded) {
+                if (activePress == null && syntheticPress == null) {
+                    val press = PressInteraction.Press(Offset.Zero)
+                    syntheticPress = press
+                    rippleInteractionSource.emit(press)
+                }
+            } else {
+                heldRelease?.let { release ->
+                    heldRelease = null
+                    activePress = null
+                    rippleInteractionSource.emit(release)
+                }
+                syntheticPress?.let { press ->
+                    syntheticPress = null
+                    rippleInteractionSource.emit(PressInteraction.Release(press))
+                }
+            }
+        }
+    }
+    // The ends of a group carry their icon 2dp in from their round side: a round end looks
+    // lighter, so this centres the icon to the eye. Once morphed into a circle, both sides are
+    // round and the offset animates back to 0.
+    val baseNudge = when (position) {
+        TopAppBarButtonPosition.First -> TopAppBarButtonEndNudge
+        TopAppBarButtonPosition.Last -> -TopAppBarButtonEndNudge
+        else -> 0.dp
+    }
+    val shape: Shape
+    val nudge: Dp
+    if (position == TopAppBarButtonPosition.Alone) {
+        shape = CircleShape
+        nudge = 0.dp
     } else {
         var held by remember { mutableStateOf(false) }
         val tapTimeout = ViewConfiguration.getTapTimeout().toLong()
@@ -126,27 +210,23 @@ fun TopAppBarButton(
                     }
                 }
         }
-        // The inner corners only: the outer ends are round already.
-        val innerCorner by animateDpAsState(
-            targetValue = if (held) TopAppBarButtonSize / 2 else TopAppBarButtonInnerCorner,
+        val morph by animateFloatAsState(
+            targetValue = if (held || expanded) 1f else 0f,
             animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-            label = "topAppBarButtonCorner",
+            label = "topAppBarButtonMorph",
         )
+        // The inner corners only: the outer ends are round already.
+        val innerCorner = lerp(TopAppBarButtonInnerCorner, TopAppBarButtonSize / 2, morph)
+            .coerceAtLeast(0.dp)
         val round = CornerSize(50)
         val inner = CornerSize(innerCorner)
-        when (position) {
+        shape = when (position) {
             TopAppBarButtonPosition.First -> RoundedCornerShape(round, inner, inner, round)
             TopAppBarButtonPosition.Middle -> RoundedCornerShape(inner)
             TopAppBarButtonPosition.Last -> RoundedCornerShape(inner, round, round, inner)
             TopAppBarButtonPosition.Alone -> CircleShape
         }
-    }
-    // The ends of a group carry their icon 2dp in from their round side: a round end looks
-    // lighter, so this centres the icon to the eye. The button and its icon keep their sizes.
-    val nudge = when (position) {
-        TopAppBarButtonPosition.First -> TopAppBarButtonEndNudge
-        TopAppBarButtonPosition.Last -> -TopAppBarButtonEndNudge
-        else -> 0.dp
+        nudge = baseNudge * (1f - morph)
     }
     // Not Material's IconButton: it keys its ripple on its shape, so the held press's corners,
     // passed to it, dropped the ripple they had just started. Clipped from outside instead, as
@@ -159,12 +239,16 @@ fun TopAppBarButton(
             .clip(shape)
             .then(
                 // Frosted over the page, its color the tint; solid where there is no blur.
-                if (hazed) Modifier.hazeChrome(style = HazeMaterials.thin(containerColor = containerColor))
+                if (hazed) Modifier.hazeChrome(style = HazeMaterials.regular(containerColor = containerColor))
                 else Modifier.background(containerColor)
+            )
+            .indication(
+                interactionSource = rippleInteractionSource,
+                indication = ripple(),
             )
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(),
+                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,

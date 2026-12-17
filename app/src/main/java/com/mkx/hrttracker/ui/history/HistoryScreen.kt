@@ -901,7 +901,10 @@ private fun HistoryScreenContent(
                         front = {
                             TopAppBarActions(more = {
                                 Box {
-                                    TopAppBarButton(onClick = { isActionMenuExpanded = true }) {
+                                    TopAppBarButton(
+                                        onClick = { isActionMenuExpanded = true },
+                                        expanded = isActionMenuExpanded,
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Rounded.MoreVert,
                                             contentDescription = stringResource(R.string.plan_more_options),

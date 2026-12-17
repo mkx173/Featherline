@@ -368,7 +368,10 @@ internal fun HomeMoreOptionsMenu(
     }
 
     Box {
-        TopAppBarButton(onClick = { updateMenuState(HomeMoreOptionsMenuAction.OPEN_OPTIONS) }) {
+        TopAppBarButton(
+            onClick = { updateMenuState(HomeMoreOptionsMenuAction.OPEN_OPTIONS) },
+            expanded = menuState != HomeMoreOptionsMenuState.CLOSED,
+        ) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = stringResource(R.string.main_more_options),
