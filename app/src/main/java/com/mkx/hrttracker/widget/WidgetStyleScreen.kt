@@ -2,6 +2,10 @@ package com.mkx.hrttracker.widget
 
 import android.appwidget.AppWidgetManager
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,7 +72,15 @@ fun WidgetStyleScreen(
         }
     }
 
-    val content = loaded ?: return
+    val content = loaded
+    if (content == null) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+        )
+        return
+    }
     WidgetConfigScreen(
         initialAppearance = content.appearance,
         configType = WidgetConfigType.MEDIUM,
@@ -93,7 +105,7 @@ class WidgetStyleViewModel @Inject constructor(
     private val diagnosticsLogger: AppDiagnosticsLogger,
     unsavedChanges: UnsavedChangesState,
 ) : ViewModel() {
-    class Content(
+    data class Content(
         val appearance: WidgetAppearance,
         val snapshot: WidgetSnapshotRecord?,
         // For the Timeline preview, which shows the first date.
@@ -134,13 +146,12 @@ class WidgetStyleViewModel @Inject constructor(
         val snapshot = runCatching { widgetSnapshotStore.readSnapshot() }
             .onFailure { if (it is CancellationException) throw it }
             .getOrNull()
-        emit(
-            Content(
-                appearance,
-                snapshot,
-                journalRepository.awaitTrackedDatesOrSnapshot(ANCHOR_WIDGET_AWAIT_TIMEOUT_MS),
-            ),
-        )
+        // Render immediately on the Dose summary preview; Timeline dates load after and update live.
+        emit(Content(appearance, snapshot, emptyList()))
+        val initialDates = journalRepository.awaitTrackedDatesOrSnapshot(ANCHOR_WIDGET_AWAIT_TIMEOUT_MS)
+        if (initialDates.isNotEmpty()) {
+            emit(Content(appearance, snapshot, initialDates))
+        }
         journalRepository.observeLoadedTrackedDates().collect { emit(Content(appearance, snapshot, it)) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
