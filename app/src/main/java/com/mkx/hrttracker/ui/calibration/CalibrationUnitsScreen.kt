@@ -1,5 +1,10 @@
 package com.mkx.hrttracker.ui.calibration
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -177,23 +182,30 @@ private fun CalibrationUnitsScreenContent(
         lazyListState = listState,
         state = topAppBarState
     )
+    val pageTitleText = stringResource(R.string.settings_calibration_settings)
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 title = {
-                    val title = stringResource(R.string.settings_calibration_settings)
                     Text(
-                        text = title,
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = uiState.isLoadingCustomAnalytes,
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cancel),
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cancel),
+                            )
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior
@@ -213,8 +225,11 @@ private fun CalibrationUnitsScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 item(key = "builtin-section") {
                     HrtSection(
                         title = stringResource(R.string.settings_calibration_builtin_analytes),

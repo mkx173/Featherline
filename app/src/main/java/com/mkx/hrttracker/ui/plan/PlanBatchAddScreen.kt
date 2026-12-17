@@ -1,5 +1,10 @@
 package com.mkx.hrttracker.ui.plan
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
@@ -280,37 +285,44 @@ private fun PlanBatchAddScreenContent(
         )
     }
 
+    val pageTitleText = stringResource(R.string.plan_batch_add_title)
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 title = {
-                    val title = stringResource(R.string.plan_batch_add_title)
                     Text(
-                        text = title,
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = uiState.isLoading,
                 navigationIcon = {
-                    FlipSlot(
-                        flipped = shouldDeselectOnBack,
-                        front = {
-                            IconButton(onClick = onNavigateBack) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = stringResource(R.string.navigate_back),
-                                )
-                            }
-                        },
-                        back = {
-                            IconButton(onClick = { clearSelectionAndDismissDialogs() }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.history_cancel_selection),
-                                )
-                            }
-                        },
-                    )
+                    TopAppBarNavigation {
+                        FlipSlot(
+                            flipped = shouldDeselectOnBack,
+                            front = {
+                                TopAppBarButton(onClick = onNavigateBack) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = stringResource(R.string.navigate_back),
+                                    )
+                                }
+                            },
+                            back = {
+                                TopAppBarButton(onClick = { clearSelectionAndDismissDialogs() }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.history_cancel_selection),
+                                    )
+                                }
+                            },
+                        )
+                    }
                 },
                 scrollBehavior = scrollBehavior,
             )
@@ -329,8 +341,11 @@ private fun PlanBatchAddScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 hrtSection(
                     key = "group-section",
                     header = {

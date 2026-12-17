@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.calibration
 
+import com.mkx.hrttracker.ui.components.TopAppBarButton
 import android.app.Activity
 import android.content.Intent
 import android.content.IntentSender
@@ -26,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
 /** The top bar's scan button: opens the scan sheet. */
 @Composable
 internal fun ReportScanButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
+    TopAppBarButton(onClick = onClick) {
         Icon(
             imageVector = ImageVector.vectorResource(R.drawable.ic_add_a_photo),
             contentDescription = stringResource(R.string.calibration_scan_report),

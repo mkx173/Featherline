@@ -1,5 +1,12 @@
 package com.mkx.hrttracker.ui.plan
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.components.ownImePadding
 import com.mkx.hrttracker.ui.medication.PatchWearCard
 import android.Manifest
@@ -1310,6 +1317,16 @@ private fun MedicationGroupEditorScreenContent(
     } else {
         0.dp
     }
+    val pageTitleText = stringResource(
+        if (shouldUseArchivedPresentation) {
+            R.string.archived_medication_group
+        } else if (shouldRenderAsEditing) {
+            R.string.edit_medication_group
+        } else {
+            R.string.add_medication_group
+        }
+    )
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = if (drawBehindNavigationBar) {
@@ -1321,41 +1338,44 @@ private fun MedicationGroupEditorScreenContent(
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 title = {
-                    val title = stringResource(
-                        if (shouldUseArchivedPresentation) {
-                            R.string.archived_medication_group
-                        } else if (shouldRenderAsEditing) {
-                            R.string.edit_medication_group
-                        } else {
-                            R.string.add_medication_group
-                        }
-                    )
                     Text(
-                        text = title,
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = uiState.isLoadingGroupForEditing,
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cancel)
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cancel)
+                            )
+                        }
                     }
                 },
                 actions = {
                     if (!shouldUseArchivedPresentation) {
-                        HrtButton(
-                            text = stringResource(R.string.save),
-                            onClick = {
-                                if (shouldDisableMedicationGroupEditorSaveAction(
-                                        uiState = uiState,
-                                    )
-                                ) return@HrtButton
-                                onSaveClick()
-                            },
-                            enabled = canSave,
-                            modifier = Modifier.padding(end = 8.dp),
-                        )
+                        TopAppBarActions(main = {
+                            TopAppBarButton(
+                                onClick = {
+                                    if (shouldDisableMedicationGroupEditorSaveAction(
+                                            uiState = uiState,
+                                        )
+                                    ) return@TopAppBarButton
+                                    onSaveClick()
+                                },
+                                enabled = canSave,
+                                colors = TopAppBarButtonDefaults.filledColors(),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_check),
+                                    contentDescription = stringResource(R.string.save),
+                                )
+                            }
+                        })
                     }
                 },
                 scrollBehavior = scrollBehavior
@@ -1398,10 +1418,14 @@ private fun MedicationGroupEditorScreenContent(
                     .ownImePadding(),
                 contentPadding = appContentPaddingValuesBehindTopAppBar(
                     innerPadding = innerPadding,
+                    top = 0.dp,
                     bottom = contentPadding + navigationBarBottomPadding,
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle, bottomPadding = 0.dp)
+                }
                 if (shouldShowLockedBanner) {
                     item {
                         SupportMessageListItem(

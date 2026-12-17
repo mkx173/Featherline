@@ -1,6 +1,13 @@
 package com.mkx.hrttracker.ui.calibration
 
+import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.ScanMark
+import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.components.ownImePadding
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -356,44 +363,60 @@ private fun CalibrationEditorScreenContent(
         scrollState = scrollState,
         state = topAppBarState
     )
+    val pageTitleText = stringResource(
+        if (uiState.isEditing) {
+            R.string.settings_calibration_edit_result
+        } else {
+            R.string.settings_calibration_add_result
+        }
+    )
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
                 title = {
-                    val title = stringResource(
-                        if (uiState.isEditing) {
-                            R.string.settings_calibration_edit_result
-                        } else {
-                            R.string.settings_calibration_add_result
-                        }
-                    )
                     Text(
-                        text = title,
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = uiState.isLoading,
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cancel),
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cancel),
+                            )
+                        }
                     }
                 },
                 actions = {
-                    if (uiState.canScanReport && !uiState.isScanned) {
-                        ReportScanButton(onClick = onScanClick)
-                    }
-                    HrtButton(
-                        text = stringResource(R.string.save),
-                        onClick = {
-                            if (isCalibrationEditorBusy(uiState)) return@HrtButton
-                            onSaveClick(notesDraft)
+                    TopAppBarActions(
+                        main = {
+                            TopAppBarButton(
+                                onClick = {
+                                    if (isCalibrationEditorBusy(uiState)) return@TopAppBarButton
+                                    onSaveClick(notesDraft)
+                                },
+                                enabled = canSave,
+                                colors = TopAppBarButtonDefaults.filledColors(),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_check),
+                                    contentDescription = stringResource(R.string.save),
+                                )
+                            }
                         },
-                        enabled = canSave,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
+                    ) {
+                        if (uiState.canScanReport && !uiState.isScanned) {
+                            item { ReportScanButton(onClick = onScanClick) }
+                        }
+                    }
                 },
                 scrollBehavior = scrollBehavior
             )
@@ -413,8 +436,9 @@ private fun CalibrationEditorScreenContent(
                         .fillMaxSize()
                         .ownImePadding()
                         .verticalScroll(scrollState)
-                        .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
+                        .padding(appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp)),
                 ) {
+                    PageTitle(text = pageTitleText, state = pageTitle)
                     val deviceZone = remember { ZoneId.systemDefault() }
                     val itemLocale = rememberAppLocale()
                     val crossZoneLabel = remember(

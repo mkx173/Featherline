@@ -1,5 +1,11 @@
 package com.mkx.hrttracker.ui.history
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import androidx.compose.animation.core.Animatable
 import kotlin.math.abs
 import androidx.compose.animation.core.animateFloatAsState
@@ -808,6 +814,8 @@ private fun HistoryScreenContent(
         )
     }
 
+    val pageTitleText = stringResource(R.string.tab_history)
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         floatingActionButton = {
@@ -836,11 +844,13 @@ private fun HistoryScreenContent(
                 title = {
                     FlipSlot(
                         flipped = uiState.isSelectionMode,
-                        contentAlignment = Alignment.CenterStart,
+                        contentAlignment = Alignment.Center,
                         front = {
                             val title = stringResource(R.string.tab_history)
                             Text(
                                 text = title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                         back = {
@@ -851,80 +861,95 @@ private fun HistoryScreenContent(
                             )
                             Text(
                                 text = title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = uiState.isSelectionMode || uiState.isLoading,
                 navigationIcon = {
-                    FlipSlot(
-                        flipped = uiState.isSelectionMode,
-                        front = {
-                            if (onNavigateBack != null) {
-                                IconButton(onClick = onNavigateBack) {
+                    TopAppBarNavigation {
+                        FlipSlot(
+                            flipped = uiState.isSelectionMode,
+                            front = {
+                                if (onNavigateBack != null) {
+                                    TopAppBarButton(onClick = onNavigateBack) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = stringResource(R.string.navigate_back),
+                                        )
+                                    }
+                                }
+                            },
+                            back = {
+                                TopAppBarButton(onClick = onCancelEntrySelectionClick) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = stringResource(R.string.navigate_back),
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.history_cancel_selection),
                                     )
                                 }
-                            }
-                        },
-                        back = {
-                            IconButton(onClick = onCancelEntrySelectionClick) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.history_cancel_selection),
-                                )
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 },
                 actions = {
                     FlipSlot(
                         flipped = uiState.isSelectionMode,
                         contentAlignment = Alignment.CenterEnd,
                         front = {
-                            Box {
-                                IconButton(onClick = { isActionMenuExpanded = true }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
-                                        contentDescription = stringResource(R.string.plan_more_options),
+                            TopAppBarActions(more = {
+                                Box {
+                                    TopAppBarButton(
+                                        onClick = { isActionMenuExpanded = true },
+                                        expanded = isActionMenuExpanded,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = stringResource(R.string.plan_more_options),
+                                        )
+                                    }
+                                    HrtDropdownMenu(
+                                        expanded = isActionMenuExpanded,
+                                        onDismissRequest = { isActionMenuExpanded = false },
+                                        items = listOf(
+                                            HrtDropdownMenuItem(
+                                                text = stringResource(R.string.history_delete_all_entries),
+                                                enabled = uiState.allEntryCount > 0 &&
+                                                        !uiState.isDeletingAllEntries,
+                                                onClick = {
+                                                    isDeleteAllConfirmationVisible = true
+                                                },
+                                            )
+                                        ),
                                     )
                                 }
-                                HrtDropdownMenu(
-                                    expanded = isActionMenuExpanded,
-                                    onDismissRequest = { isActionMenuExpanded = false },
-                                    items = listOf(
-                                        HrtDropdownMenuItem(
-                                            text = stringResource(R.string.history_delete_all_entries),
-                                            enabled = uiState.allEntryCount > 0 &&
-                                                    !uiState.isDeletingAllEntries,
-                                            onClick = {
-                                                isDeleteAllConfirmationVisible = true
-                                            },
-                                        )
-                                    ),
-                                )
-                            }
+                            })
                         },
                         back = {
-                            Row {
-                                IconButton(
-                                    enabled = selectAllEnabled.value,
-                                    onClick = { onSelectAllEntriesClick(visibleEntryIds) }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SelectAll,
-                                        contentDescription = stringResource(R.string.history_select_all),
-                                    )
+                            TopAppBarActions {
+                                item {
+                                    TopAppBarButton(
+                                        enabled = selectAllEnabled.value,
+                                        onClick = { onSelectAllEntriesClick(visibleEntryIds) }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SelectAll,
+                                            contentDescription = stringResource(R.string.history_select_all),
+                                        )
+                                    }
                                 }
-                                IconButton(
-                                    enabled = visibleEntryIds.isNotEmpty(),
-                                    onClick = { onReverseEntrySelectionClick(visibleEntryIds) }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FlipToBack,
-                                        contentDescription = stringResource(R.string.history_reverse_selection),
-                                    )
+                                item {
+                                    TopAppBarButton(
+                                        enabled = visibleEntryIds.isNotEmpty(),
+                                        onClick = { onReverseEntrySelectionClick(visibleEntryIds) }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FlipToBack,
+                                            contentDescription = stringResource(R.string.history_reverse_selection),
+                                        )
+                                    }
                                 }
                             }
                         },
@@ -948,8 +973,11 @@ private fun HistoryScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 item(
                     key = "history-summary",
                     contentType = "history-summary"

@@ -2,6 +2,12 @@
 
 package com.mkx.hrttracker.ui.settings
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -191,6 +197,9 @@ fun BackupFilesScreen(
 
     val scrollState = rememberScrollState()
     val scrollBehavior = pinnedTopAppBarScrollBehavior(scrollState = scrollState, state = rememberTopAppBarState())
+    val pageTitleText = stringResource(R.string.settings_backup_auto_list)
+    val pageTitle = rememberPageTitleState()
+    val showLoading = rememberShownAtLeast(!autoBackup.isLoaded)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -199,39 +208,51 @@ fun BackupFilesScreen(
                 title = {
                     FlipSlot(
                         flipped = isSelecting,
-                        contentAlignment = Alignment.CenterStart,
-                        front = { Text(text = stringResource(R.string.settings_backup_auto_list)) },
+                        contentAlignment = Alignment.Center,
+                        front = {
+                            Text(
+                                text = stringResource(R.string.settings_backup_auto_list),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                         back = {
                             Text(
                                 text = pluralStringResource(
                                     R.plurals.history_selected_entries_title,
                                     shownSelectedCount,
                                     shownSelectedCount,
-                                )
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = isSelecting || showLoading,
                 navigationIcon = {
-                    FlipSlot(
-                        flipped = isSelecting,
-                        front = {
-                            IconButton(onClick = onNavigateBack) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
-                                    contentDescription = stringResource(R.string.navigate_back),
-                                )
-                            }
-                        },
-                        back = {
-                            IconButton(onClick = { selectedIds = emptyList() }) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(R.drawable.ic_close),
-                                    contentDescription = stringResource(R.string.history_cancel_selection),
-                                )
-                            }
-                        },
-                    )
+                    TopAppBarNavigation {
+                        FlipSlot(
+                            flipped = isSelecting,
+                            front = {
+                                TopAppBarButton(onClick = onNavigateBack) {
+                                    Icon(
+                                        imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
+                                        contentDescription = stringResource(R.string.navigate_back),
+                                    )
+                                }
+                            },
+                            back = {
+                                TopAppBarButton(onClick = { selectedIds = emptyList() }) {
+                                    Icon(
+                                        imageVector = ImageVector.vectorResource(R.drawable.ic_close),
+                                        contentDescription = stringResource(R.string.history_cancel_selection),
+                                    )
+                                }
+                            },
+                        )
+                    }
                 },
                 actions = {
                     FlipSlot(
@@ -240,14 +261,18 @@ fun BackupFilesScreen(
                         // Nothing on the page's own face: Select all flips in from blank.
                         front = {},
                         back = {
-                            IconButton(
-                                onClick = { selectedIds = files.map { it.id } },
-                                enabled = shownCanSelectAll,
-                            ) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(R.drawable.ic_select_all),
-                                    contentDescription = stringResource(R.string.history_select_all),
-                                )
+                            TopAppBarActions {
+                                item {
+                                    TopAppBarButton(
+                                        onClick = { selectedIds = files.map { it.id } },
+                                        enabled = shownCanSelectAll,
+                                    ) {
+                                        Icon(
+                                            imageVector = ImageVector.vectorResource(R.drawable.ic_select_all),
+                                            contentDescription = stringResource(R.string.history_select_all),
+                                        )
+                                    }
+                                }
                             }
                         },
                     )
@@ -273,7 +298,7 @@ fun BackupFilesScreen(
     ) { innerPadding ->
         AppContentContainer(modifier = Modifier.paddingBehindTopAppBar(innerPadding)) {
             // A spinner until the folder has been read, as the Backup page.
-            if (rememberShownAtLeast(!autoBackup.isLoaded)) {
+            if (showLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     LoadingIndicator()
                 }
@@ -282,8 +307,9 @@ fun BackupFilesScreen(
             Column(
                 modifier = Modifier
                     .verticalScroll(scrollState)
-                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
+                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp)),
             ) {
+                PageTitle(text = pageTitleText, state = pageTitle)
                 HrtSection(title = null, topPadding = false) {
                     item {
                         SettingsSegmentedListItem(

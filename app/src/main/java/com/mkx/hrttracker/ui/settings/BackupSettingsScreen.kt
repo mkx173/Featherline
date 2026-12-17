@@ -3,6 +3,11 @@
 
 package com.mkx.hrttracker.ui.settings
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.content.Context
 import android.content.Intent
 import android.icu.text.RelativeDateTimeFormatter
@@ -815,20 +820,31 @@ internal fun BackupSettingsScreenContent(
         scrollState = scrollState,
         state = rememberTopAppBarState()
     )
+    val pageTitleText = stringResource(R.string.settings_backup_restore)
+    val pageTitle = rememberPageTitleState()
+    val showLoading = rememberShownAtLeast(isLoading)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
                 title = {
-                    Text(text = stringResource(R.string.settings_backup_restore))
+                    Text(
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = showLoading,
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.navigate_back),
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.navigate_back),
+                            )
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior
@@ -838,7 +854,7 @@ internal fun BackupSettingsScreenContent(
         AppContentContainer(modifier = Modifier.paddingBehindTopAppBar(innerPadding)) {
             // As the calibration page: a spinner until the key and automatic backup have both
             // been read, so no row shows a default that then flips.
-            if (rememberShownAtLeast(isLoading)) {
+            if (showLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     LoadingIndicator()
                 }
@@ -847,8 +863,9 @@ internal fun BackupSettingsScreenContent(
             Column(
                 modifier = Modifier
                     .verticalScroll(scrollState)
-                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
+                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp)),
             ) {
+                PageTitle(text = pageTitleText, state = pageTitle)
                 // No key: setting one up comes first, and Back up waits for it.
                 val hasNoKey = keyRows == BackupKeyRows.NO_KEY
                 if (hasNoKey) {

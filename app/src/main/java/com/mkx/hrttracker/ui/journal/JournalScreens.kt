@@ -1,5 +1,13 @@
 package com.mkx.hrttracker.ui.journal
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.TopAppBarCrossfadeIcon
+import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.components.ownImePadding
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -228,18 +236,23 @@ fun JournalScreenContent(
         listState = listState,
     )
 
+    val title = stringResource(R.string.tab_journal)
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 title = {
-                    val title = stringResource(R.string.tab_journal)
                     Text(
                         text = title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 scrollBehavior = scrollBehavior,
+                pageTitle = pageTitle,
+                barTitleShown = composerRead === NoteUnread,
             )
         },
     ) { innerPadding ->
@@ -262,8 +275,11 @@ fun JournalScreenContent(
                     // visible area (paired with bringWholeFieldIntoView on the editor card).
                     .ownImePadding()
                     .testTag(JournalScreenListTestTag),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = title, state = pageTitle)
+                }
                 item(key = "journal-milestones", contentType = "journal-section") {
                     HrtSection(
                         title = stringResource(R.string.journal_milestones_section),
@@ -612,74 +628,92 @@ fun MilestonesScreenContent(
 
     BackHandler(enabled = uiState.isEditMode) { onExitEditMode() }
 
+    val pageTitleText = stringResource(R.string.journal_since_you_started)
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 title = {
-                    val title = stringResource(R.string.journal_since_you_started)
                     Text(
-                        text = title,
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = uiState.isLoading,
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (uiState.isEditMode) {
-                                onExitEditMode()
-                            } else {
-                                onNavigateBack()
-                            }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.navigate_back),
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(
+                            onClick = {
+                                if (uiState.isEditMode) {
+                                    onExitEditMode()
+                                } else {
+                                    onNavigateBack()
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.navigate_back),
+                            )
+                        }
                     }
                 },
                 actions = {
-                    HrtFilledTonalButton(
-                        text = stringResource(
-                            if (uiState.isEditMode) {
-                                R.string.journal_done
-                            } else {
-                                R.string.journal_edit
-                            }
-                        ),
-                        onClick = onToggleEdit,
-                        modifier = Modifier.padding(end = 8.dp),
-                        enabled = uiState.timeline.isNotEmpty(),
-                    )
                     // Pin-folder is the only overflow item, and pinning is a silent no-op on
                     // launchers that don't support it, so hide the whole overflow when unsupported.
                     val context = LocalContext.current
                     val pinFolderSupported = remember { AnchorShortcutManager.isSupported(context) }
-                    if (pinFolderSupported) {
-                        var overflowExpanded by remember { mutableStateOf(false) }
-                        Box {
-                            IconButton(onClick = { overflowExpanded = true }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = stringResource(R.string.more_options),
-                                )
+                    var overflowExpanded by remember { mutableStateOf(false) }
+                    TopAppBarActions(
+                        main = {
+                            TopAppBarButton(
+                                onClick = onToggleEdit,
+                                enabled = uiState.timeline.isNotEmpty(),
+                                colors = TopAppBarButtonDefaults.tonalColors(),
+                            ) {
+                                TopAppBarCrossfadeIcon(uiState.isEditMode) { editing ->
+                                    Icon(
+                                        painter = painterResource(if (editing) R.drawable.ic_check else R.drawable.ic_edit),
+                                        contentDescription = stringResource(
+                                            if (editing) R.string.journal_done else R.string.journal_edit
+                                        ),
+                                    )
+                                }
                             }
-                            HrtDropdownMenu(
-                                expanded = overflowExpanded,
-                                onDismissRequest = { overflowExpanded = false },
-                                items = listOf(
-                                    HrtDropdownMenuItem(
-                                        text = stringResource(R.string.anchor_pin_folder_icon),
-                                        onClick = {
-                                            overflowExpanded = false
-                                            onPinFolderIcon()
-                                        },
-                                    ),
-                                ),
-                            )
-                        }
-                    }
+                        },
+                        more = if (!pinFolderSupported) null else {
+                            {
+                                Box {
+                                    TopAppBarButton(
+                                        onClick = { overflowExpanded = true },
+                                        expanded = overflowExpanded,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = stringResource(R.string.more_options),
+                                        )
+                                    }
+                                    HrtDropdownMenu(
+                                        expanded = overflowExpanded,
+                                        onDismissRequest = { overflowExpanded = false },
+                                        items = listOf(
+                                            HrtDropdownMenuItem(
+                                                text = stringResource(R.string.anchor_pin_folder_icon),
+                                                onClick = {
+                                                    overflowExpanded = false
+                                                    onPinFolderIcon()
+                                                },
+                                            ),
+                                        ),
+                                    )
+                                }
+                            }
+                        },
+                    )
                 },
                 scrollBehavior = scrollBehavior,
             )
@@ -699,8 +733,11 @@ fun MilestonesScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 item(key = "milestones-pinned", contentType = "journal-section") {
                     Column {
                         val pinnedTitle = stringResource(R.string.journal_pinned_section)
@@ -1015,6 +1052,8 @@ fun AllNotesScreenContent(
         )
     }
 
+    val pageTitleText = stringResource(R.string.journal_all_notes)
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         floatingActionButton = {
@@ -1042,11 +1081,13 @@ fun AllNotesScreenContent(
                 title = {
                     FlipSlot(
                         flipped = uiState.isSelectionMode,
-                        contentAlignment = Alignment.CenterStart,
+                        contentAlignment = Alignment.Center,
                         front = {
                             val title = stringResource(R.string.journal_all_notes)
                             Text(
                                 text = title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                         back = {
@@ -1057,31 +1098,37 @@ fun AllNotesScreenContent(
                             )
                             Text(
                                 text = title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = uiState.isSelectionMode || uiState.isLoading,
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 navigationIcon = {
-                    FlipSlot(
-                        flipped = uiState.isSelectionMode,
-                        front = {
-                            IconButton(onClick = { editorController.askFirstToLeave(onNavigateBack) }) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = stringResource(R.string.navigate_back),
-                                )
-                            }
-                        },
-                        back = {
-                            IconButton(onClick = onCancelSelection) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.journal_cancel_selection),
-                                )
-                            }
-                        },
-                    )
+                    TopAppBarNavigation {
+                        FlipSlot(
+                            flipped = uiState.isSelectionMode,
+                            front = {
+                                TopAppBarButton(onClick = { editorController.askFirstToLeave(onNavigateBack) }) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = stringResource(R.string.navigate_back),
+                                    )
+                                }
+                            },
+                            back = {
+                                TopAppBarButton(onClick = onCancelSelection) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.journal_cancel_selection),
+                                    )
+                                }
+                            },
+                        )
+                    }
                 },
                 actions = {
                     FlipSlot(
@@ -1089,41 +1136,49 @@ fun AllNotesScreenContent(
                         contentAlignment = Alignment.CenterEnd,
                         front = {
                             if (uiState.monthGroups.isNotEmpty()) {
-                                // Flip between "filter" (tap to pick a month) and "filter off" (tap to
-                                // clear), mirroring the History top bar's coin-flip action.
-                                FlipSlot(
-                                    flipped = activeMonth != null,
-                                    contentAlignment = Alignment.CenterEnd,
-                                    front = {
-                                        IconButton(onClick = { isMonthPickerVisible = true }) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_filter_list),
-                                                contentDescription =
-                                                    stringResource(R.string.journal_filter_by_month),
-                                            )
-                                        }
-                                    },
-                                    back = {
-                                        IconButton(onClick = { selectedMonth = null }) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_filter_list_off),
-                                                contentDescription =
-                                                    stringResource(R.string.journal_clear_month_filter),
-                                            )
-                                        }
-                                    },
-                                )
+                                TopAppBarActions {
+                                    item {
+                                        // Flip between "filter" (tap to pick a month) and "filter off" (tap to
+                                        // clear), mirroring the History top bar's coin-flip action.
+                                        FlipSlot(
+                                            flipped = activeMonth != null,
+                                            contentAlignment = Alignment.CenterEnd,
+                                            front = {
+                                                TopAppBarButton(onClick = { isMonthPickerVisible = true }) {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.ic_filter_list),
+                                                        contentDescription =
+                                                            stringResource(R.string.journal_filter_by_month),
+                                                    )
+                                                }
+                                            },
+                                            back = {
+                                                TopAppBarButton(onClick = { selectedMonth = null }) {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.ic_filter_list_off),
+                                                        contentDescription =
+                                                            stringResource(R.string.journal_clear_month_filter),
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         },
                         back = {
-                            IconButton(
-                                enabled = selectAllEnabled.value,
-                                onClick = { onSelectAll(displayedDates) },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SelectAll,
-                                    contentDescription = stringResource(R.string.journal_select_all),
-                                )
+                            TopAppBarActions {
+                                item {
+                                    TopAppBarButton(
+                                        enabled = selectAllEnabled.value,
+                                        onClick = { onSelectAll(displayedDates) },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SelectAll,
+                                            contentDescription = stringResource(R.string.journal_select_all),
+                                        )
+                                    }
+                                }
                             }
                         },
                     )
@@ -1149,8 +1204,11 @@ fun AllNotesScreenContent(
                     .fillMaxSize()
                     // Lift the list above the keyboard so a focused note editor scrolls into view.
                     .ownImePadding(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 if (displayedGroups.isEmpty()) {
                     item(key = "all-notes-empty", contentType = "journal-empty") {
                         EmptyAllNotesCard()

@@ -1,5 +1,11 @@
 package com.mkx.hrttracker.ui.plan
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import androidx.compose.animation.animateColorAsState
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
@@ -301,57 +307,74 @@ private fun PlanScreenContent(
         listState = listState,
     )
 
+    val title = stringResource(R.string.tab_plan)
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 title = {
-                    val title = stringResource(R.string.tab_plan)
                     Text(
                         text = title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = uiState.isLoading,
                 scrollBehavior = scrollBehavior,
-                actions = {
-                    IconButton(onClick = onMedicinesClick) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_medication),
-                            contentDescription = stringResource(R.string.medicines_title),
-                        )
-                    }
-                    IconButton(onClick = onHistoryClick) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_history),
-                            contentDescription = stringResource(R.string.plan_open_history)
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { isActionMenuExpanded = true }) {
+                navigationIcon = {
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onHistoryClick) {
                             Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = stringResource(R.string.plan_more_options)
+                                painter = painterResource(R.drawable.ic_history),
+                                contentDescription = stringResource(R.string.plan_open_history)
                             )
                         }
-                        val menuItems = buildList {
-                            add(
-                                HrtDropdownMenuItem(
-                                    text = stringResource(R.string.plan_archived_groups),
-                                    onClick = onArchivedGroupsClick,
+                    }
+                },
+                actions = {
+                    TopAppBarActions(more = {
+                        Box {
+                            TopAppBarButton(
+                                onClick = { isActionMenuExpanded = true },
+                                expanded = isActionMenuExpanded,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(R.string.plan_more_options)
                                 )
-                            )
-                            add(
-                                HrtDropdownMenuItem(
-                                    text = stringResource(R.string.plan_batch_add_from_plan),
-                                    onClick = onBatchAddClick,
+                            }
+                            val menuItems = buildList {
+                                add(
+                                    HrtDropdownMenuItem(
+                                        text = stringResource(R.string.plan_archived_groups),
+                                        onClick = onArchivedGroupsClick,
+                                    )
                                 )
+                                add(
+                                    HrtDropdownMenuItem(
+                                        text = stringResource(R.string.plan_batch_add_from_plan),
+                                        onClick = onBatchAddClick,
+                                    )
+                                )
+                            }
+                            HrtDropdownMenu(
+                                expanded = isActionMenuExpanded,
+                                onDismissRequest = { isActionMenuExpanded = false },
+                                items = menuItems,
                             )
                         }
-                        HrtDropdownMenu(
-                            expanded = isActionMenuExpanded,
-                            onDismissRequest = { isActionMenuExpanded = false },
-                            items = menuItems,
-                        )
+                    }) {
+                        item {
+                            TopAppBarButton(onClick = onMedicinesClick) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_medication),
+                                    contentDescription = stringResource(R.string.medicines_title),
+                                )
+                            }
+                        }
                     }
                 }
             )
@@ -370,8 +393,11 @@ private fun PlanScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = title, state = pageTitle)
+                }
                 item(key = "week-calendar") {
                     Column(
                         modifier = Modifier.fillMaxWidth(),

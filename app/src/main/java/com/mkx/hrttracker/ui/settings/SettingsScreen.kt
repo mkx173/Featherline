@@ -1,5 +1,8 @@
 package com.mkx.hrttracker.ui.settings
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
@@ -797,18 +800,22 @@ internal fun SettingsScreenContent(
         scrollState = scrollState,
     )
 
+    val title = stringResource(R.string.tab_settings)
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
                 title = {
-                    val title = stringResource(R.string.tab_settings)
                     Text(
                         text = title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
-                scrollBehavior = scrollBehavior
+                scrollBehavior = scrollBehavior,
+                pageTitle = pageTitle,
             )
         }
     ) { innerPadding ->
@@ -816,8 +823,9 @@ internal fun SettingsScreenContent(
             Column(
                 modifier = Modifier
                     .verticalScroll(scrollState)
-                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
+                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp)),
             ) {
+                PageTitle(text = title, state = pageTitle)
                 HrtSection(
                     title = stringResource(R.string.settings_personalization),
                     topPadding = false

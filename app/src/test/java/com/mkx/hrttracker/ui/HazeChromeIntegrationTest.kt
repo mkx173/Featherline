@@ -289,13 +289,13 @@ class HazeChromeIntegrationTest {
                     "disabled from one app-wide setting.",
             hazeChromeText.contains("LocalHazeBlurEnabled") &&
                     hazeChromeText.contains("effectiveHazeBlurEnabled(") &&
-                    hazeChromeText.contains("Build.VERSION_CODES.S") &&
+                    hazeChromeText.contains("sdkInt >= Build.VERSION_CODES.TIRAMISU") &&
                     hazeChromeText.contains("hazeTopAppBarColors(") &&
                     hazeChromeText.contains("hazeNavigationSuiteColors("),
         )
         assertTrue(
             "MainActivity publishes the effective value from SettingsState (with the " +
-                    "Android 12+ platform gate applied) for the whole app; the NavHost must " +
+                    "Android 13+ platform gate applied) for the whole app; the NavHost must " +
                     "not re-derive or re-provide it — the duplicate provider invalidated the " +
                     "NavHost on every settings change and defaulted blur on when the " +
                     "parameter was omitted.",
@@ -304,7 +304,7 @@ class HazeChromeIntegrationTest {
                     !navHostText.contains("LocalHazeBlurEnabled provides"),
         )
         assertTrue(
-            "Settings should expose the haze switch only through an Android 12+ gate, " +
+            "Settings should expose the haze switch only through an Android 13+ gate, " +
                     "reusing the shared isHazeBlurSupported check.",
             settingsScreenText.contains("if (isHazeBlurSupported())") &&
                     settingsScreenText.contains("onHazeBlurEnabledChange") &&

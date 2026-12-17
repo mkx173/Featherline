@@ -715,9 +715,9 @@ class MilestonesScreenTest {
             assertTrue(navigatedBack)
         }
 
-        composeRule.onNodeWithText(context.getString(R.string.journal_edit))
+        composeRule.onNodeWithContentDescription(context.getString(R.string.journal_edit))
             .performClick()
-        composeRule.onNodeWithText(context.getString(R.string.journal_done))
+        composeRule.onNodeWithContentDescription(context.getString(R.string.journal_done))
             .assertIsDisplayed()
 
         composeRule.onNodeWithText(addDate).performClick()
@@ -750,9 +750,9 @@ class MilestonesScreenTest {
             }
         }
 
-        composeRule.onNodeWithText(context.getString(R.string.journal_done)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.journal_done)).assertIsDisplayed()
         Espresso.pressBack()
-        composeRule.onNodeWithText(context.getString(R.string.journal_edit)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.journal_edit)).assertIsDisplayed()
         composeRule.runOnIdle {
             assertTrue(!navigatedBack)
         }
@@ -784,7 +784,7 @@ class MilestonesScreenTest {
 
         composeRule.onNodeWithContentDescription(context.getString(R.string.navigate_back))
             .performClick()
-        composeRule.onNodeWithText(context.getString(R.string.journal_edit)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.journal_edit)).assertIsDisplayed()
         composeRule.runOnIdle {
             assertTrue(!navigatedBack)
         }

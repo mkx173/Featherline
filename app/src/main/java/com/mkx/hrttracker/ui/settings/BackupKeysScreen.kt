@@ -1,6 +1,11 @@
 package com.mkx.hrttracker.ui.settings
 
 import android.widget.Toast
+import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Column
@@ -188,18 +193,29 @@ internal fun BackupKeysScreenContent(
         scrollState = scrollState,
         state = rememberTopAppBarState()
     )
+    val pageTitleText = stringResource(backupPasskeysTitleRes(addKeyChoice))
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
-                title = { Text(text = stringResource(backupPasskeysTitleRes(addKeyChoice))) },
+                title = {
+                    Text(
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                pageTitle = pageTitle,
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.navigate_back),
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.navigate_back),
+                            )
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior
@@ -210,8 +226,9 @@ internal fun BackupKeysScreenContent(
             Column(
                 modifier = Modifier
                     .verticalScroll(scrollState)
-                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding)),
+                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp)),
             ) {
+                PageTitle(text = pageTitleText, state = pageTitle)
                 val addTitle = addKeyChoice?.let {
                     stringResource(
                         when (it) {

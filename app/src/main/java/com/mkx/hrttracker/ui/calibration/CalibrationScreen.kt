@@ -1,5 +1,10 @@
 package com.mkx.hrttracker.ui.calibration
 
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -260,58 +265,69 @@ private fun CalibrationScreenContent(
         lazyListState = listState,
         state = topAppBarState
     )
+    val pageTitleText = stringResource(R.string.settings_personalization_calibration)
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 title = {
-                    val title = stringResource(R.string.settings_personalization_calibration)
                     Text(
-                        text = title,
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = uiState.isLoading,
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cancel),
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cancel),
+                            )
+                        }
                     }
                 },
                 actions = {
-                    IconButton(onClick = onAddClick) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.settings_calibration_add_result),
-                        )
-                    }
-                    IconButton(onClick = onUnitsClick) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_tune),
-                            contentDescription = stringResource(
-                                R.string.settings_calibration_settings
-                            ),
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { isActionMenuExpanded = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = stringResource(R.string.plan_more_options),
+                    TopAppBarActions(more = {
+                        Box {
+                            TopAppBarButton(
+                                onClick = { isActionMenuExpanded = true },
+                                expanded = isActionMenuExpanded,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(R.string.plan_more_options),
+                                )
+                            }
+                            HrtDropdownMenu(
+                                expanded = isActionMenuExpanded,
+                                onDismissRequest = { isActionMenuExpanded = false },
+                                items = listOf(
+                                    HrtDropdownMenuItem(
+                                        text = stringResource(R.string.settings_calibration_settings),
+                                        onClick = onUnitsClick,
+                                    ),
+                                    HrtDropdownMenuItem(
+                                        text = stringResource(R.string.settings_calibration_delete_all_entries),
+                                        enabled = uiState.panels.isNotEmpty() && !uiState.isDeletingAllEntries,
+                                        onClick = { isDeleteAllEntriesConfirmationVisible = true },
+                                    )
+                                ),
                             )
                         }
-                        HrtDropdownMenu(
-                            expanded = isActionMenuExpanded,
-                            onDismissRequest = { isActionMenuExpanded = false },
-                            items = listOf(
-                                HrtDropdownMenuItem(
-                                    text = stringResource(R.string.settings_calibration_delete_all_entries),
-                                    enabled = uiState.panels.isNotEmpty() && !uiState.isDeletingAllEntries,
-                                    onClick = { isDeleteAllEntriesConfirmationVisible = true },
+                    }) {
+                        item {
+                            TopAppBarButton(onClick = onAddClick) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = stringResource(R.string.settings_calibration_add_result),
                                 )
-                            ),
-                        )
+                            }
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior
@@ -336,8 +352,11 @@ private fun CalibrationScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 // Unkeyed on purpose (together with the section below): a keyed
                 // first item anchors the viewport to itself, so a section
                 // inserted above it later scrolls the list down by the

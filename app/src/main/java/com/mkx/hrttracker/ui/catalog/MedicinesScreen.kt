@@ -1,5 +1,11 @@
 package com.mkx.hrttracker.ui.catalog
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
@@ -520,51 +526,63 @@ private fun MedicinesScreenContent(
         state = topAppBarState,
     )
 
+    val pageTitleText = stringResource(titleRes)
+    val pageTitle = rememberPageTitleState(listState)
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             HazeTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, listState),
                 title = {
-                    val title = stringResource(titleRes)
                     Text(
-                        text = title,
+                        text = pageTitleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
+                pageTitle = pageTitle,
+                barTitleShown = uiState.isLoading,
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.navigate_back),
-                        )
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.navigate_back),
+                            )
+                        }
                     }
                 },
                 actions = {
                     if (showStockNudgeMenu) {
-                        Box {
-                            IconButton(onClick = { showOverflowMenu = true }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = stringResource(R.string.main_more_options),
+                        TopAppBarActions(more = {
+                            Box {
+                                TopAppBarButton(
+                                    onClick = { showOverflowMenu = true },
+                                    expanded = showOverflowMenu,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = stringResource(R.string.main_more_options),
+                                    )
+                                }
+                                HrtDropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false },
+                                    items = listOf(
+                                        HrtDropdownMenuItem(
+                                            text = stringResource(R.string.stock_nudge_menu_label),
+                                            onClick = { onSetStockNudgeEnabled(!stockNudgeEnabled) },
+                                            trailingIcon = {
+                                                Checkbox(
+                                                    checked = stockNudgeEnabled,
+                                                    onCheckedChange = null,
+                                                )
+                                            },
+                                        ),
+                                    ),
                                 )
                             }
-                            HrtDropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false },
-                                items = listOf(
-                                    HrtDropdownMenuItem(
-                                        text = stringResource(R.string.stock_nudge_menu_label),
-                                        onClick = { onSetStockNudgeEnabled(!stockNudgeEnabled) },
-                                        trailingIcon = {
-                                            Checkbox(
-                                                checked = stockNudgeEnabled,
-                                                onCheckedChange = null,
-                                            )
-                                        },
-                                    ),
-                                ),
-                            )
-                        }
+                        })
                     }
                 },
                 scrollBehavior = scrollBehavior,
@@ -585,8 +603,11 @@ private fun MedicinesScreenContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
             ) {
+                item(key = "page-title") {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                }
                 if (showOnboardingBanner) {
                     item(key = "onboarding-stock-banner") {
                         SupportMessageListItem(

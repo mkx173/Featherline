@@ -1,5 +1,10 @@
 package com.mkx.hrttracker.ui.main
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.PageTitle
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.calibration.PkCalibrationRoutesSheet
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
@@ -202,6 +207,8 @@ fun MainScreen(
         scrollState = scrollState,
     )
 
+    val title = stringResource(R.string.tab_main)
+    val pageTitle = rememberPageTitleState()
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -210,24 +217,31 @@ fun MainScreen(
             HazeCenterAlignedTopAppBar(
                 modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
                 title = {
-                    val title = stringResource(R.string.tab_main)
                     Text(
                         text = title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
+                pageTitle = pageTitle,
                 actions = {
-                    IconButton(onClick = onAddEntryClick) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_edit_square_alt),
-                            contentDescription = stringResource(R.string.fab_add_entry),
-                            modifier = Modifier.size(22.dp),
+                    TopAppBarActions(more = {
+                        HomeMoreOptionsMenu(
+                            selectedUnit = uiState.homeE2DisplayUnit,
+                            onUnitSelected = viewModel::setHomeE2DisplayUnit,
+                            onCustomizeCards = { showCardLayoutDialog = true },
                         )
+                    }) {
+                        item {
+                            TopAppBarButton(onClick = onAddEntryClick) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_edit_square_alt),
+                                    contentDescription = stringResource(R.string.fab_add_entry),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
                     }
-                    HomeMoreOptionsMenu(
-                        selectedUnit = uiState.homeE2DisplayUnit,
-                        onUnitSelected = viewModel::setHomeE2DisplayUnit,
-                        onCustomizeCards = { showCardLayoutDialog = true },
-                    )
                 },
                 scrollBehavior = scrollBehavior
             )
@@ -237,7 +251,8 @@ fun MainScreen(
             MainContent(
                 uiState = uiState,
                 scrollState = scrollState,
-                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding),
+                header = { PageTitle(text = title, state = pageTitle) },
+                contentPadding = appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp),
                 highlightRequest = highlightRequest,
                 highlightEffectsEnabled = highlightEffectsEnabled,
                 highlightFlashReady = highlightFlashReady,
@@ -353,7 +368,10 @@ internal fun HomeMoreOptionsMenu(
     }
 
     Box {
-        IconButton(onClick = { updateMenuState(HomeMoreOptionsMenuAction.OPEN_OPTIONS) }) {
+        TopAppBarButton(
+            onClick = { updateMenuState(HomeMoreOptionsMenuAction.OPEN_OPTIONS) },
+            expanded = menuState != HomeMoreOptionsMenuState.CLOSED,
+        ) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = stringResource(R.string.main_more_options),
