@@ -4,6 +4,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -42,5 +43,27 @@ class BackupRestorePasswordPageTest {
 
         composeRule.onNodeWithText("Restore").performClick()
         assertEquals("correct horse", restored)
+    }
+
+    @Test
+    fun doneRightAfterTyping_restoresWithAllOfIt() {
+        var restored: String? = null
+        composeRule.setContent {
+            BackupRestorePasswordPage(
+                displayName = null,
+                isInProgress = false,
+                minimumPasswordLength = 6,
+                onRestore = { restored = it },
+                onCancel = {},
+            )
+        }
+        composeRule.waitForIdle()
+
+        // No frame between the typing and Done: the page hasn't composed what was typed.
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNode(hasSetTextAction()).performTextInput("12345678")
+        composeRule.onNode(hasSetTextAction()).performImeAction()
+
+        assertEquals("12345678", restored)
     }
 }

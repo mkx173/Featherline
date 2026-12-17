@@ -1610,7 +1610,13 @@ internal fun BackupRestorePasswordPage(
     val validationError = validateBackupPasswordInput(password, minimumPasswordLength)
     val submit = {
         if (!isWorking) {
-            if (validationError == null) onRestore(password) else showValidationError = true
+            // Read now: Done can come before the last character typed has been composed.
+            val typed = passwordState.text.toString()
+            if (validateBackupPasswordInput(typed, minimumPasswordLength) == null) {
+                onRestore(typed)
+            } else {
+                showValidationError = true
+            }
         }
     }
     val cancel = { if (!isWorking) onCancel() }
@@ -1656,7 +1662,7 @@ internal fun BackupRestorePasswordPage(
             isError = errorMessage != null,
             // No helper line: an error adds its own, last on the page.
             supportingText = errorMessage?.let { message -> { BackupErrorText(message) } },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            imeAction = ImeAction.Done,
             onKeyboardAction = { submit() },
             trailingIcon = {
                 IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -3230,7 +3236,11 @@ internal fun BackupSecurityKeySheet(
     // Sent, the key is held to the phone next: the keyboard goes down with the field. The
     // sheet's own [keyboard], read inside it: this function's is the page's, whose window
     // the keyboard isn't in, and its hide does nothing.
-    val submitPin = { keyboard: SoftwareKeyboardController? -> keyboard?.hide(); onSubmitPin(pin) }
+    // Read now: Done can come before the last digit typed has been composed.
+    val submitPin = { keyboard: SoftwareKeyboardController? ->
+        keyboard?.hide()
+        onSubmitPin(pinState.text.toString())
+    }
     val scope = rememberCoroutineScope()
     val face = when {
         added != null -> SecurityKeyFace(R.drawable.ic_check, R.string.settings_backup_security_key_add_success)
@@ -3324,8 +3334,8 @@ internal fun BackupSecurityKeySheet(
             } else {
                 null
             },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            onKeyboardAction = { if (pin.isNotEmpty()) submitPin(keyboard) },
+            imeAction = ImeAction.Done,
+            onKeyboardAction = { if (pinState.text.isNotEmpty()) submitPin(keyboard) },
             // As the recovery key fields: a password field is autofillable unless it says
             // otherwise, and the password manager would offer the saved recovery key here
             // and offer to save the security key's PIN.
