@@ -52,7 +52,9 @@ fun SplitRowDivider(modifier: Modifier = Modifier) {
  * hairline goes and the whole row is the switch. Blocked by another action, the caller drops
  * the taps and the row keeps its look; [enabled] false is for a row that can't be used at all.
  * [belowContent] goes under both, inside the card, at the row's side insets: for a row that opens
- * in place. A tap on the text side ripples the whole card, [belowContent] included.
+ * in place. A tap on the text side ripples the row, not [belowContent]: a ripple keeps the size
+ * it had at the press on some phones (Samsung's), so one over a card that opens under it would
+ * cover only the closed card.
  */
 @Composable
 fun SplitSwitchListItem(
@@ -75,8 +77,8 @@ fun SplitSwitchListItem(
     val vertical = Modifier.padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
     // A tap anywhere on the switch's target presses the switch itself: its thumb shows the press.
     val switchInteractions = remember { MutableInteractionSource() }
-    // The text side's tap, on or off, is the card's: its ripple is drawn by an indication on the
-    // whole card that stays when an off tap turns the row on and the toggle around it goes, so the
+    // The text side's tap, on or off, is the whole row's: its ripple is drawn by an indication on
+    // the row that stays when an off tap turns the row on and the toggle around it goes, so the
     // ripple plays out. Its press rounds the card's corners, as a clickable row's does.
     val rowInteractions = remember { MutableInteractionSource() }
     // A static container: on, each side is its own target; off, the row inside it is the switch.
@@ -89,9 +91,11 @@ fun SplitSwitchListItem(
     ) {
         // ponytail: in RTL the text side starts after the switch, so an on tap's ripple starts
         // that far off its finger; translate the press if it shows.
-        Column(modifier = Modifier.indication(rowInteractions, ripple())) {
+        Column {
         Layout(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .indication(rowInteractions, ripple()),
             content = {
                 // 0: Text half — clickable only when checked; semantics cleared on its own text
                 //    nodes when off so the persistent switch node carries the row as one stop.
