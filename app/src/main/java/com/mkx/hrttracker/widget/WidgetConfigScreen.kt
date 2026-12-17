@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -113,17 +114,15 @@ import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
-import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.HrtDropdownMenu
 import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
-import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
 import com.mkx.hrttracker.ui.components.HrtSection
-import com.mkx.hrttracker.ui.components.HrtSheetButtons
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
-import com.mkx.hrttracker.ui.components.SheetButtonsGap
 import com.mkx.hrttracker.ui.components.TopAppBarActions
 import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
+import com.mkx.hrttracker.ui.components.UnsavedChangesAlert
 import com.mkx.hrttracker.ui.journal.AddDateSheet
 import com.mkx.hrttracker.ui.journal.AnchorSelectorSheet
 import com.mkx.hrttracker.ui.journal.FlagSwatch
@@ -256,6 +255,30 @@ internal fun WidgetConfigScreen(
         backgroundAlpha = backgroundAlpha,
         darkMode = darkModeOption,
     )
+    val canSave = configType != WidgetConfigType.ANCHOR || selectedAnchor != null
+    val save: () -> Unit = {
+        if (configType == WidgetConfigType.ANCHOR) {
+            selectedAnchor?.let { onSaveAnchor(liveAppearance, it.id, selectedFlag) }
+        } else {
+            onSave(liveAppearance)
+        }
+    }
+    // Unsaved: anything other than what the window opened with (the date it picks by itself,
+    // the only one there is, doesn't count). Leaving then asks first, as the plan editor does.
+    val hasChanges = liveAppearance != sanitizedInitial.copy(
+        saturation = snapToWholePercent(sanitizedInitial.saturation),
+        balance = snapToWholePercent(sanitizedInitial.balance),
+        contentScale = snapToWholePercent(sanitizedInitial.contentScale),
+        backgroundAlpha = snapToWholePercent(sanitizedInitial.backgroundAlpha),
+    ) || (
+        configType == WidgetConfigType.ANCHOR && (
+            selectedAnchorId != autoSelectSingleAnchorId(configType, anchors, initialAnchorId) ||
+                selectedFlagName != initialBackgroundFlag?.name
+            )
+        )
+    var isAskingToDiscard by rememberSaveable { mutableStateOf(false) }
+    val leave: () -> Unit = { if (hasChanges) isAskingToDiscard = true else onCancel() }
+    BackHandler(enabled = hasChanges) { isAskingToDiscard = true }
 
     val context = LocalContext.current
     // The default style's window is a plain plate instead of the wallpaper.
@@ -380,21 +403,34 @@ internal fun WidgetConfigScreen(
                     )
                 },
                 scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(),
+                // Back leaves without saving, as Cancel did; Save is the bar's main action.
                 navigationIcon = {
-                    if (editsDefault) {
-                        TopAppBarNavigation {
-                            TopAppBarButton(onClick = onCancel) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
-                                    contentDescription = stringResource(R.string.navigate_back),
-                                )
-                            }
+                    TopAppBarNavigation {
+                        TopAppBarButton(onClick = leave) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.cancel),
+                            )
                         }
                     }
                 },
                 actions = {
-                    if (editsDefault) {
-                        TopAppBarActions(more = {
+                    val saveAction: @Composable () -> Unit = {
+                        TopAppBarButton(
+                            onClick = save,
+                            enabled = canSave,
+                            colors = TopAppBarButtonDefaults.filledColors(),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_check),
+                                contentDescription = stringResource(R.string.save),
+                            )
+                        }
+                    }
+                    if (!editsDefault) {
+                        TopAppBarActions(main = saveAction)
+                    } else {
+                        TopAppBarActions(main = saveAction, more = {
                             Box {
                                 TopAppBarButton(
                                     onClick = { isMoreMenuExpanded = true },
@@ -536,7 +572,7 @@ internal fun WidgetConfigScreen(
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                     // The control rows take the remaining height and scroll under the pinned
-                    // preview, Cancel and Save last among them, spaced as a sheet's buttons.
+                    // preview.
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -734,37 +770,22 @@ internal fun WidgetConfigScreen(
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(SheetButtonsGap))
-                        HrtSheetButtons {
-                            button { modifier ->
-                                HrtFilledTonalButton(
-                                    text = stringResource(R.string.cancel),
-                                    onClick = onCancel,
-                                    modifier = modifier,
-                                )
-                            }
-                            button { modifier ->
-                                HrtButton(
-                                    text = stringResource(R.string.save),
-                                    onClick = {
-                                        if (configType == WidgetConfigType.ANCHOR) {
-                                            selectedAnchor?.let { onSaveAnchor(liveAppearance, it.id, selectedFlag) }
-                                        } else {
-                                            onSave(liveAppearance)
-                                        }
-                                    },
-                                    enabled = configType != WidgetConfigType.ANCHOR ||
-                                        selectedAnchor != null,
-                                    modifier = modifier,
-                                )
-                            }
-                        }
                         Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
                         Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.systemBars))
                     }
                 }
             }
         }
+    }
+
+    if (isAskingToDiscard) {
+        UnsavedChangesAlert(
+            onDiscard = {
+                isAskingToDiscard = false
+                onCancel()
+            },
+            onKeepEditing = { isAskingToDiscard = false },
+        )
     }
 
     if (isAnchorSheetOpen) {
