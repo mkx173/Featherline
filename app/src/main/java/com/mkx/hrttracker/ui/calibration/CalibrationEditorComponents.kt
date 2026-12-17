@@ -223,6 +223,7 @@ internal fun CalibrationAnalyteCard(
             unit = unit,
         )
 
+        val analyteName = stringResource(calibrationAnalyteFullNameRes(analyteKey))
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_small)),
@@ -244,7 +245,7 @@ internal fun CalibrationAnalyteCard(
                     )
                     Column {
                         Text(
-                            text = stringResource(calibrationAnalyteFullNameRes(analyteKey)),
+                            text = analyteName,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Normal
                         )
@@ -308,11 +309,13 @@ internal fun CalibrationAnalyteCard(
                             Modifier
                         }
                     )
-                    .focusProperties(focusPropertiesScope),
+                    .focusProperties(focusPropertiesScope)
+                    // No label: the card's title names the value, and the field too.
+                    .semantics { text = AnnotatedString(analyteName) },
                 // An empty row a scan left reads as an error by its icon alone: no line under it.
                 isError = isError || scanMark == ScanMark.MISSING,
                 trailingIcon = scanMark?.let { mark -> { ScanMarkIcon(mark) } },
-                label = stringResource(R.string.settings_calibration_value_label),
+                label = null,
                 supportingText = if (isError) {
                     {
                         Text(text = stringResource(R.string.settings_calibration_error_invalid_number))
@@ -491,9 +494,11 @@ internal fun CalibrationCustomAnalyteCard(
                             Modifier
                         }
                     )
-                    .focusProperties(focusPropertiesScope),
+                    .focusProperties(focusPropertiesScope)
+                    // No label: the card's title names the value, and the field too.
+                    .semantics { text = AnnotatedString(name) },
                 isError = isError,
-                label = stringResource(R.string.settings_calibration_value_label),
+                label = null,
                 supportingText = if (isError) {
                     {
                         Text(text = stringResource(R.string.settings_calibration_error_invalid_number))
