@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.main
 
 import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.calibration.CalibrationUnitMenuGroup
 import com.mkx.hrttracker.ui.components.StopScrollingOffScreen
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarActions
@@ -20,12 +21,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -58,7 +57,6 @@ import com.mkx.hrttracker.data.repository.HomeInputSource
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.startup.StartupTiming
-import com.mkx.hrttracker.ui.calibration.calibrationAllowedUnitsFor
 import com.mkx.hrttracker.ui.calibration.smallShareRoutes
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.HazeCenterAlignedTopAppBar
@@ -69,7 +67,6 @@ import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
 import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
 import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
-import com.mkx.hrttracker.util.calibrationUnitLabel
 import kotlinx.coroutines.delay
 import java.util.UUID
 
@@ -383,7 +380,8 @@ internal fun HomeMoreOptionsMenu(
                         // The menu under it keeps focus, Back and a tap outside, and closes both.
                         properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
                     ) {
-                        HomeDisplayUnitSubmenu(
+                        CalibrationUnitMenuGroup(
+                            analyteKey = BloodAnalyteKey.E2,
                             selectedUnit = selectedUnit,
                             interactionSource = unitItemInteractions,
                             onUnitSelected = { unit ->
@@ -403,39 +401,6 @@ internal fun HomeMoreOptionsMenu(
                     shape = MaterialTheme.shapes.medium,
                 )
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun HomeDisplayUnitSubmenu(
-    selectedUnit: BloodUnitKey,
-    interactionSource: MutableInteractionSource,
-    onUnitSelected: (BloodUnitKey) -> Unit,
-) {
-    val units = calibrationAllowedUnitsFor(BloodAnalyteKey.E2)
-
-    DropdownMenuGroup(
-        shapes = MenuDefaults.groupShape(0, 1),
-        interactionSource = interactionSource,
-    ) {
-        units.forEachIndexed { index, unit ->
-            SelectableDropdownMenuItem(
-                selected = selectedUnit == unit,
-                onClick = { onUnitSelected(unit) },
-                text = { Text(text = calibrationUnitLabel(unit)) },
-                shapes = MenuDefaults.itemShape(index, units.size),
-                trailingContent = {
-                    if (selectedUnit == unit) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(MenuDefaults.TrailingIconSize),
-                        )
-                    }
-                },
-            )
         }
     }
 }
