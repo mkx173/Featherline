@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
@@ -761,7 +762,10 @@ internal fun MainE2HeroCard(
             painter = painterResource(R.drawable.ic_feather_two_tone),
             contentDescription = null,
             modifier = Modifier
-                .align(Alignment.TopEnd)
+                // Not part of the card's size: 180dp is taller than the card, and the Box took
+                // that height, leaving a gap under it.
+                .matchParentSize()
+                .wrapContentSize(Alignment.TopEnd, unbounded = true)
                 .size(180.dp)
                 .alpha(0.1f)
                 .offset(x = 25.dp, y = (-25).dp)
