@@ -1697,7 +1697,11 @@ fun HrtTrackerNavHost(
                     )
                 ) {
                     RoutedTopChromeHazeProvider(navController, it) {
-                        WidgetStyleScreen(onNavigateBack = { navController.popBackStackSafely() })
+                        WidgetStyleScreen(
+                            modifier = modifier,
+                            onNavigateBack = { navController.popBackStackSafely() },
+                            onSaved = { navController.popBackStack() },
+                        )
                     }
                 }
                 composable(

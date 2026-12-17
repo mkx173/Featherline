@@ -68,6 +68,7 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -181,6 +182,10 @@ internal fun WidgetConfigScreen(
     ) -> Unit = { _, _, _, _, _ -> },
     onSave: (WidgetAppearance) -> Unit,
     onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+    isSaving: Boolean = false,
+    handleUnsavedChangesInternally: Boolean = true,
+    onHasChangesChange: ((Boolean) -> Unit)? = null,
 ) {
     // On the default style the swap button steps the preview through every widget type.
     var previewType by rememberSaveable { mutableStateOf(configType) }
@@ -267,30 +272,46 @@ internal fun WidgetConfigScreen(
         backgroundAlpha = backgroundAlpha,
         darkMode = darkModeOption,
     )
-    val canSave = configType != WidgetConfigType.ANCHOR || selectedAnchor != null
+    val canSave = !isSaving && (configType != WidgetConfigType.ANCHOR || selectedAnchor != null)
     val save: () -> Unit = {
-        if (configType == WidgetConfigType.ANCHOR) {
-            selectedAnchor?.let { onSaveAnchor(liveAppearance, it.id, selectedFlag) }
-        } else {
-            onSave(liveAppearance)
+        if (canSave) {
+            if (configType == WidgetConfigType.ANCHOR) {
+                selectedAnchor?.let { onSaveAnchor(liveAppearance, it.id, selectedFlag) }
+            } else {
+                onSave(liveAppearance)
+            }
         }
     }
     // Unsaved: anything other than what the window opened with (the date it picks by itself,
     // the only one there is, doesn't count). Leaving then asks first, as the plan editor does.
-    val hasChanges = liveAppearance != sanitizedInitial.copy(
-        saturation = snapToWholePercent(sanitizedInitial.saturation),
-        balance = snapToWholePercent(sanitizedInitial.balance),
-        contentScale = snapToWholePercent(sanitizedInitial.contentScale),
-        backgroundAlpha = snapToWholePercent(sanitizedInitial.backgroundAlpha),
-    ) || (
-        configType == WidgetConfigType.ANCHOR && (
-            selectedAnchorId != autoSelectSingleAnchorId(configType, anchors, initialAnchorId) ||
-                selectedFlagName != initialBackgroundFlag?.name
-            )
-        )
+    val hasChanges = hasWidgetConfigChanges(
+        liveAppearance = liveAppearance,
+        initialAppearance = sanitizedInitial,
+        configType = configType,
+        anchors = anchors,
+        initialAnchorId = initialAnchorId,
+        selectedAnchorId = selectedAnchorId,
+        initialBackgroundFlag = initialBackgroundFlag,
+        selectedFlagName = selectedFlagName,
+    )
+    if (onHasChangesChange != null) {
+        SideEffect { onHasChangesChange(hasChanges) }
+    }
     var isAskingToDiscard by rememberSaveable { mutableStateOf(false) }
-    val leave: () -> Unit = { if (hasChanges) isAskingToDiscard = true else onCancel() }
-    BackHandler(enabled = hasChanges) { isAskingToDiscard = true }
+    val leave: () -> Unit = {
+        if (!isSaving) {
+            if (handleUnsavedChangesInternally && hasChanges) {
+                isAskingToDiscard = true
+            } else {
+                onCancel()
+            }
+        }
+    }
+    if (handleUnsavedChangesInternally) {
+        BackHandler(enabled = hasChanges || isSaving) {
+            if (!isSaving) isAskingToDiscard = true
+        }
+    }
 
     val context = LocalContext.current
     // The default style's window is a plain plate instead of the wallpaper.
@@ -667,7 +688,7 @@ internal fun WidgetConfigScreen(
     // opaque background stays full-bleed; AppContentContainer caps/centers only the body
     // on wide screens.
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .background(MaterialTheme.colorScheme.background)
@@ -747,7 +768,7 @@ internal fun WidgetConfigScreen(
         }
     }
 
-    if (isAskingToDiscard) {
+    if (handleUnsavedChangesInternally && isAskingToDiscard) {
         UnsavedChangesAlert(
             onDiscard = {
                 isAskingToDiscard = false
@@ -1241,6 +1262,32 @@ private fun OutlineShadow(elevation: Dp, shape: Shape, size: DpSize) {
 
 // Keeps the saved value identical to the displayed "NN%" label.
 private fun snapToWholePercent(value: Float): Float = (value * 100).roundToInt() / 100f
+
+internal fun hasWidgetConfigChanges(
+    liveAppearance: WidgetAppearance,
+    initialAppearance: WidgetAppearance,
+    configType: WidgetConfigType,
+    anchors: List<com.mkx.hrttracker.model.journal.TrackedDate> = emptyList(),
+    initialAnchorId: String? = null,
+    selectedAnchorId: String? = null,
+    initialBackgroundFlag: PrideFlag? = null,
+    selectedFlagName: String? = null,
+): Boolean {
+    val snappedInitial = initialAppearance.sanitized().let { sanitized ->
+        sanitized.copy(
+            saturation = snapToWholePercent(sanitized.saturation),
+            balance = snapToWholePercent(sanitized.balance),
+            contentScale = snapToWholePercent(sanitized.contentScale),
+            backgroundAlpha = snapToWholePercent(sanitized.backgroundAlpha),
+        )
+    }
+    return liveAppearance != snappedInitial || (
+        configType == WidgetConfigType.ANCHOR && (
+            selectedAnchorId != autoSelectSingleAnchorId(configType, anchors, initialAnchorId) ||
+                selectedFlagName != initialBackgroundFlag?.name
+            )
+        )
+}
 
 // Resolves a persisted per-widget anchor id against the currently loaded anchors. A
 // dangling id (its anchor was deleted after the widget was configured) resolves to null,
