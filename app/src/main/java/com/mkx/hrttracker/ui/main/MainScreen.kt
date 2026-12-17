@@ -385,11 +385,13 @@ internal fun HomeMoreOptionsMenu(
                         popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(
                             MenuAnchorPosition.End,
                         ),
-                        // From a touch, the menu under it keeps focus, Back and a tap outside, and
-                        // closes both. From the keys, it has them, and Back closes it alone.
+                        // From a touch or a hover, the menu under it keeps focus, Back and a tap
+                        // outside, and closes both. Opened from the keys, it has them, and Back
+                        // closes it alone. Only while that click holds it open: a hover later
+                        // gets a touch's.
                         properties = PopupProperties(
-                            focusable = unitMenuByKeys,
-                            dismissOnClickOutside = unitMenuByKeys,
+                            focusable = unitMenuByKeys && unitMenuOpen,
+                            dismissOnClickOutside = unitMenuByKeys && unitMenuOpen,
                         ),
                     ) {
                         CalibrationUnitMenuGroup(
