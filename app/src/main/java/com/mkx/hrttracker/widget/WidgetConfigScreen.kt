@@ -338,10 +338,13 @@ internal fun WidgetConfigScreen(
     val previewAnchor = if (editsDefault) anchors.firstOrNull() else selectedAnchor
     val previewFlag = if (editsDefault) null else selectedFlag
     // A very tall widget (e.g. a large instance on a tall layout) would otherwise scale the
-    // preview up until it crowds the controls out. Cap the window so it never exceeds a
-    // fraction of the screen; WidgetPreview fit-scales the widget down into the cap.
-    val maxPreviewHeightDp =
+    // pinned preview up until it crowds the controls out. Cap the pinned window so it never
+    // exceeds a fraction of the screen; the scrolling default-style preview needs no cap.
+    val maxPreviewHeightDp = if (editsDefault) {
+        Dp.Infinity
+    } else {
         LocalConfiguration.current.screenHeightDp.dp * PREVIEW_MAX_HEIGHT_FRACTION
+    }
     val previewRender by produceState<WidgetConfigPreviewRender?>(
         initialValue = null,
         // anchors is a key (not just selectedAnchorId) because this producer's closure
@@ -683,14 +686,20 @@ internal fun WidgetConfigScreen(
             }
         }
     }
-    // Offscreen compositing so the wallpaper window's BlendMode.Clear punches a real
-    // transparent hole in the opaque background instead of painting black over it. The
-    // opaque background stays full-bleed; AppContentContainer caps/centers only the body
+    // Offscreen compositing (launcher editor only) so the wallpaper window's BlendMode.Clear
+    // punches a real transparent hole in the opaque background instead of painting black over it.
+    // The opaque background stays full-bleed; AppContentContainer caps/centers only the body
     // on wide screens.
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .then(
+                if (editsDefault) {
+                    Modifier
+                } else {
+                    Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                },
+            )
             .background(MaterialTheme.colorScheme.background)
     ) {
         if (editsDefault) {
@@ -1132,21 +1141,22 @@ private fun WidgetPreview(
             modifier = Modifier.size(sizeDp.width * fit, sizeDp.height * fit),
             contentAlignment = Alignment.Center,
         ) {
-            if (render != null && shadowElevation > 0.dp) {
-                OutlineShadow(
-                    elevation = shadowElevation,
-                    shape = RoundedCornerShape(WidgetRoundedShape.Shell.radius * fit),
-                    size = DpSize(sizeDp.width * fit, sizeDp.height * fit),
-                )
-            }
             if (render != null) {
                 val remoteViews = render.remoteViews
                 // One-shot fade-in: this branch first composes when the FIRST render lands
-                // (until then the early return above keeps the whole tree out), so the alpha
+                // (until then nothing draws inside the reserved footprint), so the alpha
                 // animates 0→1 exactly once; later re-renders swap views in place at full
                 // opacity.
                 val appearAlpha = remember { Animatable(0f) }
                 LaunchedEffect(Unit) { appearAlpha.animateTo(1f, tween()) }
+                if (shadowElevation > 0.dp) {
+                    OutlineShadow(
+                        elevation = shadowElevation,
+                        shape = RoundedCornerShape(WidgetRoundedShape.Shell.radius * fit),
+                        size = DpSize(sizeDp.width * fit, sizeDp.height * fit),
+                        alpha = appearAlpha.value,
+                    )
+                }
                 AndroidView(
                     modifier = Modifier
                         .requiredSize(sizeDp.width, sizeDp.height)
@@ -1223,25 +1233,42 @@ internal fun previewWindowLayout(
     maxWindowHeight: Dp,
 ): PreviewWindowLayout {
     val inset = WIDGET_PREVIEW_WINDOW_INSET * 2
+    val widest = sizesDp.maxOf { it.width }
     val tallest = sizesDp.maxOf { it.height }
-    val scale = minOf(
-        1f,
-        (windowWidth - inset) / sizesDp.maxOf { it.width },
-        (maxWindowHeight - inset) / tallest,
-    )
-    return PreviewWindowLayout(scale = scale, windowHeight = tallest * scale + inset)
+    val widthScale = (windowWidth - inset) / widest
+    val heightScale = if (maxWindowHeight.isFinite) {
+        (maxWindowHeight - inset) / tallest
+    } else {
+        Float.POSITIVE_INFINITY
+    }
+    val scale = minOf(1f, widthScale, heightScale).coerceAtLeast(0f)
+    val rawHeight = tallest * scale + inset
+    val windowHeight = if (maxWindowHeight.isFinite) {
+        rawHeight.coerceAtMost(maxWindowHeight).coerceAtLeast(0.dp)
+    } else {
+        rawHeight
+    }
+    return PreviewWindowLayout(scale = scale, windowHeight = windowHeight)
 }
 
 // An elevation shadow that stops at the outline: under a widget whose background is less than
 // opaque, a plain shadow shows through as a darker patch. Drawn into a layer with room for the
 // shadow around [size], then the shape's own area cleared.
 @Composable
-private fun OutlineShadow(elevation: Dp, shape: Shape, size: DpSize) {
+private fun OutlineShadow(
+    elevation: Dp,
+    shape: Shape,
+    size: DpSize,
+    alpha: Float = 1f,
+) {
     val room = OUTLINE_SHADOW_ROOM
     Box(
         modifier = Modifier
             .requiredSize(size.width + room * 2, size.height + room * 2)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .graphicsLayer {
+                this.alpha = alpha
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
             .drawWithContent {
                 drawContent()
                 val inset = room.toPx()
