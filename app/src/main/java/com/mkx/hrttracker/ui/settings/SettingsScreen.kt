@@ -121,7 +121,6 @@ import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
 import com.mkx.hrttracker.ui.security.AppLockViewModel
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.rememberAppLocale
-import com.mkx.hrttracker.widget.openWidgetDefaultStyle
 import java.time.Instant
 import kotlinx.coroutines.launch
 
@@ -132,6 +131,7 @@ fun SettingsScreen(
     scrollToTopSignal: Int = 0,
     onCalibrationClick: () -> Unit = {},
     onBackupRestoreClick: () -> Unit = {},
+    onWidgetsClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
     appLockViewModel: AppLockViewModel = hiltViewModel(
         viewModelStoreOwner = LocalActivity.current as ComponentActivity
@@ -370,7 +370,7 @@ fun SettingsScreen(
         onShowArchivedGroupRecordsChange = viewModel::setShowArchivedGroupRecords,
         onHideReferenceRangesChange = viewModel::setHideReferenceRanges,
         onHideMedicationDetailsChange = viewModel::setHideMedicationDetails,
-        onOpenWidgetSettings = { openWidgetDefaultStyle(context) },
+        onOpenWidgetSettings = onWidgetsClick,
         onBackupRestoreClick = onBackupRestoreClick,
         scheduledBackup = scheduledBackup,
         now = timeSnapshot.instant(),

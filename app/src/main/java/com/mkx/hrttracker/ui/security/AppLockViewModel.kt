@@ -44,8 +44,6 @@ class AppLockViewModel @Inject constructor(
     private var otherPromptInFlight = false
     private var stoppedForOtherPrompt = false
     private var nextPromptId = 0L
-    // startUnlocked: the first lock decision, still to come, is "unlocked".
-    private var startsUnlocked = false
 
     val uiState: StateFlow<AppLockUiState> = combine(
         securitySettings,
@@ -79,9 +77,9 @@ class AppLockViewModel @Inject constructor(
 
                     // The first read decides, a failed one as locked.
                     !isReady.value -> {
-                        isUnlocked.value = !security.lockEnabled || startsUnlocked
+                        isUnlocked.value = !security.lockEnabled
                         isReady.value = true
-                        if (!isUnlocked.value) {
+                        if (security.lockEnabled) {
                             requestUnlock()
                         }
                     }
@@ -95,19 +93,6 @@ class AppLockViewModel @Inject constructor(
                     }
                 }
             }
-        }
-    }
-
-    // For a window opened from inside the unlocked app, which no other app can open
-    // (WidgetConfigActivity's in-app entry): its first lock decision is "unlocked", so it doesn't
-    // ask again. Leaving it and coming back still relocks as anywhere else. Call it once, on a
-    // fresh launch only: a window restored after process death must ask.
-    fun startUnlocked() {
-        startsUnlocked = true
-        if (isReady.value && !isUnlocked.value) {
-            isUnlocked.value = true
-            pendingPrompt.value = null
-            errorMessageRes.value = null
         }
     }
 

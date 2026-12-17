@@ -158,6 +158,7 @@ import com.mkx.hrttracker.ui.settings.BackupKeysScreen
 import com.mkx.hrttracker.ui.settings.BackupSettingsScreen
 import com.mkx.hrttracker.ui.settings.SettingsScreen
 import com.mkx.hrttracker.util.medicineDisplayName
+import com.mkx.hrttracker.widget.WidgetStyleScreen
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -271,6 +272,19 @@ sealed class Screen(val route: String, @get:StringRes val label: Int) {
         R.string.settings_backup_passkeys
     ) {
         const val baseRoute = "settings_backup_keys"
+
+        fun createRoute(
+            topLevelParentRoute: String,
+        ): String {
+            return "$baseRoute?$TOP_LEVEL_PARENT_ARG=$topLevelParentRoute"
+        }
+    }
+
+    data object SettingsWidgets : Screen(
+        "settings_widgets?$TOP_LEVEL_PARENT_ARG={$TOP_LEVEL_PARENT_ARG}",
+        R.string.settings_widget_appearance
+    ) {
+        const val baseRoute = "settings_widgets"
 
         fun createRoute(
             topLevelParentRoute: String,
@@ -1469,6 +1483,11 @@ fun HrtTrackerNavHost(
                                             Screen.SettingsBackup.createRoute(Screen.Settings.route)
                                         )
                                     },
+                                    onWidgetsClick = {
+                                        navController.navigate(
+                                            Screen.SettingsWidgets.createRoute(Screen.Settings.route)
+                                        )
+                                    },
                                 )
                                 else -> Unit
                             }
@@ -1666,6 +1685,19 @@ fun HrtTrackerNavHost(
                             onDoneMessage = showDoneMessage,
                             viewModel = hiltViewModel(settingsEntry),
                         )
+                    }
+                }
+                composable(
+                    route = Screen.SettingsWidgets.route,
+                    arguments = listOf(
+                        navArgument(TOP_LEVEL_PARENT_ARG) {
+                            type = NavType.StringType
+                            defaultValue = Screen.Settings.route
+                        }
+                    )
+                ) {
+                    RoutedTopChromeHazeProvider(navController, it) {
+                        WidgetStyleScreen(onNavigateBack = { navController.popBackStackSafely() })
                     }
                 }
                 composable(

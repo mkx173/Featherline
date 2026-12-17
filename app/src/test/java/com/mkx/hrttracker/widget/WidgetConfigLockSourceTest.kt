@@ -97,26 +97,6 @@ class WidgetConfigLockSourceTest {
         )
     }
 
-    @Test
-    fun widgetConfigActivity_startsUnlockedOnlyThroughItsPrivateEntry() {
-        val onCreate = source("app/src/main/java/com/mkx/hrttracker/widget/WidgetConfigActivity.kt")
-            .substringAfter("override fun onCreate(").substringBefore("setContent {")
-        assertTrue(
-            "Only the in-app alias, decided from the started component (never an extra, which " +
-                "any app can set), and only a fresh launch, not a restore after process death.",
-            onCreate.contains("editsDefault = intent?.component?.className == DEFAULT_STYLE_ALIAS") &&
-                onCreate.contains("if (editsDefault && savedInstanceState == null) {\n" +
-                    "            appLockViewModel.startUnlocked()"),
-        )
-        val manifest = source("app/src/main/AndroidManifest.xml")
-        val alias = manifest.substringAfter("<activity-alias").substringBefore("/>")
-        assertTrue(
-            "No other app may start the alias that skips the unlock.",
-            alias.contains("android:name=\".widget.WidgetDefaultStyleActivity\"") &&
-                alias.contains("android:exported=\"false\""),
-        )
-    }
-
     private fun source(relativePath: String): String {
         return File(projectRoot(), relativePath).readText()
     }
