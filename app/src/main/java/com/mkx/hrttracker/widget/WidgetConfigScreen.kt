@@ -70,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -95,7 +96,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -107,6 +107,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -141,6 +142,7 @@ import com.mkx.hrttracker.ui.journal.AnchorSelectorSheet
 import com.mkx.hrttracker.ui.journal.FlagSwatch
 import com.mkx.hrttracker.ui.journal.HeroBackgroundColors
 import com.mkx.hrttracker.ui.journal.NoneSwatch
+import com.mkx.hrttracker.ui.journal.prideFlagLabelRes
 import com.mkx.hrttracker.ui.settings.labelRes
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import kotlin.math.min
@@ -467,6 +469,7 @@ internal fun WidgetConfigScreen(
                         items = listOf(
                             HrtDropdownMenuItem(
                                 text = stringResource(R.string.widget_config_reset_default),
+                                enabled = liveAppearance != WidgetAppearance.Default,
                                 onClick = resetToDefault,
                             ),
                         ),
@@ -926,6 +929,12 @@ private fun AdaptiveColorCard(hue: Float?, restingHue: Float, onHueChange: (Floa
     val rowInteractions = remember { MutableInteractionSource() }
     val switchInteractions = remember { MutableInteractionSource() }
     val sliderDescription = stringResource(R.string.widget_config_seed_hue)
+    // Hold the last custom hue across the collapse animation so the thumb doesn't jump to
+    // restingHue while the card closes; opening custom again still starts at restingHue.
+    var displayedHue by remember { mutableFloatStateOf(hue ?: restingHue) }
+    if (hue != null) {
+        displayedHue = hue
+    }
     ExpandingCard(
         expanded = !adaptive,
         rowInteractions = rowInteractions,
@@ -966,15 +975,14 @@ private fun AdaptiveColorCard(hue: Float?, restingHue: Float, onHueChange: (Floa
             )
         },
         below = {
-            val shownHue = hue ?: restingHue
             TrackSlider(
-                value = shownHue,
+                value = displayedHue,
                 onValueChange = onHueChange,
                 // Ends at 359 so the canonical mod-360 stored value round-trips to the
                 // same thumb position (360 would alias to 0 and snap the handle far-left).
                 valueRange = 0f..359f,
                 track = { sliderState -> WidgetHueSpectrumTrack(sliderState) },
-                thumbColor = hueSwatchColor(shownHue),
+                thumbColor = hueSwatchColor(displayedHue),
                 modifier = Modifier.semantics { contentDescription = sliderDescription },
             )
         },
@@ -991,14 +999,23 @@ private fun GradientCard(
     onFlagChange: (PrideFlag?) -> Unit,
 ) {
     val rowInteractions = remember { MutableInteractionSource() }
+    val selectionLabel = stringResource(
+        flag?.let(::prideFlagLabelRes) ?: R.string.journal_hero_background_none,
+    )
+    val expandStateLabel = stringResource(
+        if (expanded) R.string.home_low_stock_expanded_state else R.string.home_low_stock_collapsed_state,
+    )
+    val rowStateDescription = "$selectionLabel, $expandStateLabel"
     ExpandingCard(
         expanded = expanded,
         rowInteractions = rowInteractions,
-        rowTap = Modifier.clickable(
-            interactionSource = rowInteractions,
-            indication = ripple(),
-            onClick = { onExpandedChange(!expanded) },
-        ),
+        rowTap = Modifier
+            .clickable(
+                interactionSource = rowInteractions,
+                indication = ripple(),
+                onClick = { onExpandedChange(!expanded) },
+            )
+            .semantics { stateDescription = rowStateDescription },
         row = {
             RowLeadingIcon(painterResource(R.drawable.ic_format_paint), size = 24.dp)
             Spacer(modifier = Modifier.width(12.dp))
@@ -1121,7 +1138,7 @@ private fun WidgetPreview(
     modifier: Modifier = Modifier,
     // The default style's one scale for every type; else fit to the constraints.
     scale: Float? = null,
-    // Lifts the widget off the default style's plate; the wallpaper takes none, as on the launcher.
+    // Lifts the widget off the preview window's plate or wallpaper.
     shadowElevation: Dp = 0.dp,
 ) {
     val sizeDp = render?.sizeDp ?: placeholderSizeDp

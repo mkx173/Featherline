@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -283,6 +284,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                             // rememberSaveable RESTORE the previous widget's selection instead
                             // of re-seeding from the new widget's persisted state.
                             key(appWidgetId) {
+                                var isSaving by remember { mutableStateOf(false) }
                                 WidgetConfigScreen(
                                     initialAppearance = loaded.appearance,
                                     configType = configType,
@@ -292,7 +294,10 @@ class WidgetConfigActivity : AppCompatActivity() {
                                     initialAnchorId = loaded.initialAnchorId,
                                     initialBackgroundFlag = loaded.initialBackgroundFlag,
                                     today = java.time.LocalDate.now(),
+                                    isSaving = isSaving,
                                     onSaveAnchor = { appearance, anchorId, backgroundFlag ->
+                                        if (isSaving) return@WidgetConfigScreen
+                                        isSaving = true
                                         // Captured NOW: onNewIntent can retarget the mutable
                                         // appWidgetId while these writes are in flight, and the
                                         // selection must land on the widget whose screen was saved.
@@ -349,6 +354,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                                                     // contract belongs to the new id, and finishing
                                                     // would close it under the user.
                                                     if (appWidgetId == targetWidgetId) {
+                                                        isSaving = false
                                                         // The anchor id IS the required configuration:
                                                         // confirm placement only once it is persisted.
                                                         // Otherwise keep the default RESULT_CANCELED so
@@ -393,11 +399,14 @@ class WidgetConfigActivity : AppCompatActivity() {
                                         }
                                     },
                                     onSave = { appearance ->
+                                        if (isSaving) return@WidgetConfigScreen
+                                        isSaving = true
+                                        val targetWidgetId = appWidgetId
                                         setResult(
                                             RESULT_OK,
                                             Intent().putExtra(
                                                 AppWidgetManager.EXTRA_APPWIDGET_ID,
-                                                appWidgetId,
+                                                targetWidgetId,
                                             ),
                                         )
                                         appScope.launch {
@@ -426,7 +435,10 @@ class WidgetConfigActivity : AppCompatActivity() {
                                                 // a window where process death right after finish()
                                                 // loses the save the launcher believes succeeded.
                                                 withContext(NonCancellable + Dispatchers.Main) {
-                                                    finish()
+                                                    if (appWidgetId == targetWidgetId) {
+                                                        isSaving = false
+                                                        finish()
+                                                    }
                                                 }
                                             }
                                         }
