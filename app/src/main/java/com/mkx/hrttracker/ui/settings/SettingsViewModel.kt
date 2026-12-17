@@ -31,8 +31,6 @@ import com.mkx.hrttracker.util.AppDiagnosticsExportedFile
 import com.mkx.hrttracker.util.AppLockSecurityManager
 import com.mkx.hrttracker.util.AppTimeSnapshot
 import com.mkx.hrttracker.util.AppTimeSource
-import com.mkx.hrttracker.widget.WidgetAppearance
-import com.mkx.hrttracker.widget.WidgetAppearanceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -61,7 +59,6 @@ class SettingsViewModel @Inject constructor(
     private val appLockSecurityManager: AppLockSecurityManager,
     private val medicationReminderScheduler: MedicationReminderScheduler,
     private val diagnosticsExportService: AppDiagnosticsExportService,
-    private val widgetAppearanceRepository: WidgetAppearanceRepository,
     e2EstimateRepository: E2EstimateRepository,
     private val weightSyncCoordinator: WeightSyncCoordinator,
     private val healthConnectCapabilityReconciler: HealthConnectCapabilityReconciler,
@@ -253,23 +250,6 @@ class SettingsViewModel @Inject constructor(
                     medicationReminderScheduler.refreshDoseReminderNotifications()
                 }
             }
-        }
-    }
-
-    val widgetAppearance: StateFlow<WidgetAppearance> = widgetAppearanceRepository
-        .effectiveFor(null)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WidgetAppearance.Default)
-
-    fun setWidgetAppearance(appearance: WidgetAppearance) {
-        launchSettingsMutation {
-            // The legacy→store migration may still be in flight on a fresh upgrade (it runs
-            // fire-and-forget from HomeWidgetManager.start). Await it first — it is idempotent,
-            // so this is safe — so the seed lands before this write rather than after it. A
-            // migration failure surfaces as a Save failure rather than a silent clobber.
-            widgetAppearanceRepository.migrateFromLegacySettingsIfNeeded()
-            // The in-app dialog now edits every appearance field (parity with the launcher
-            // editor for pre-Android-12 users), so write the whole value.
-            widgetAppearanceRepository.setDefault(appearance)
         }
     }
 

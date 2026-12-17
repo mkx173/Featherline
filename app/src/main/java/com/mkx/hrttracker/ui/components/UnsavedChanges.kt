@@ -222,12 +222,18 @@ fun UnsavedChangesDialog(
 
 @Composable
 private fun UnsavedChangesDialog(state: UnsavedChangesState, leave: UnsavedChangesState.Leave) {
+    UnsavedChangesAlert(onDiscard = state::discard, onKeepEditing = { state.keepEditing(leave) })
+}
+
+/** The dialog itself, for an editor that tracks its own changes (the widget editor's window). */
+@Composable
+fun UnsavedChangesAlert(onDiscard: () -> Unit, onKeepEditing: () -> Unit) {
     HazeAlertDialog(
-        onDismissRequest = { state.keepEditing(leave) },
+        onDismissRequest = onKeepEditing,
         title = { Text(text = stringResource(R.string.unsaved_changes_title)) },
         text = { Text(text = stringResource(R.string.unsaved_changes_confirmation)) },
         confirmButton = {
-            TextButton(onClick = state::discard) {
+            TextButton(onClick = onDiscard) {
                 Text(
                     text = stringResource(R.string.unsaved_changes_discard),
                     color = MaterialTheme.colorScheme.error,
@@ -235,7 +241,7 @@ private fun UnsavedChangesDialog(state: UnsavedChangesState, leave: UnsavedChang
             }
         },
         dismissButton = {
-            TextButton(onClick = { state.keepEditing(leave) }) {
+            TextButton(onClick = onKeepEditing) {
                 Text(text = stringResource(R.string.cancel))
             }
         },

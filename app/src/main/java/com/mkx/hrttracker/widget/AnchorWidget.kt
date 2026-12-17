@@ -576,10 +576,12 @@ internal suspend fun composeAnchorRemoteViews(
     anchor: TrackedDate?,
     backgroundFlag: PrideFlag?,
     appWidgetId: Int,
+    // Composes at this size instead (the default style's preview, which has no widget).
+    sizeDp: DpSize? = null,
 ): WidgetConfigPreviewRender {
     // Live launcher options → the instance's actual cell size (WYSIWYG, matching the dose
     // widgets' preview); invalid id / no options → the fixed reference preview size.
-    val size = anchorWidgetPreviewSizeDp(context, appWidgetId)
+    val size = sizeDp ?: anchorWidgetPreviewSizeDp(context, appWidgetId)
     // Read the same settings the real widget does rather than assuming the applicationContext
     // resolves them: below API 33 the app context lags AppCompatDelegate.setApplicationLocales,
     // so relying on it would render the preview chrome in the system language even when the real

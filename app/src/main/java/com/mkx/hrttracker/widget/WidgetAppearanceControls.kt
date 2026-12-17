@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.widget
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -16,9 +17,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import com.materialkolor.hct.Hct
 import kotlin.math.roundToInt
 
-// Shared appearance-slider building blocks used by both the launcher-reconfigure editor
-// (WidgetConfigScreen) and the in-app appearance dialog (SettingsScreen), so the two
-// surfaces present the same accent / saturation / light-balance controls.
+// Appearance-slider building blocks used by the widget editor (WidgetConfigScreen) for
+// accent hue, saturation, and light-balance controls.
 
 // Tone-60/chroma-48 cut: a recognizable, mode-independent preview of a hue.
 internal fun hueSwatchColor(hue: Float): Color =
@@ -44,10 +44,30 @@ internal fun TrackSlider(
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
     track: @Composable (SliderState) -> Unit,
+    // The thumb in this colour (the hue slider shows the chosen hue on it).
+    thumbColor: Color? = null,
+    modifier: Modifier = Modifier,
 ) {
     val state = remember(valueRange) { SliderState(value, trackRange = valueRange) }
     state.value = value
-    Slider(state = state, onValueChange = onValueChange, track = track)
+    if (thumbColor == null) {
+        Slider(state = state, onValueChange = onValueChange, modifier = modifier, track = track)
+        return
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+    Slider(
+        state = state,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        interactionSource = interactionSource,
+        thumb = {
+            SliderDefaults.Thumb(
+                interactionSource = interactionSource,
+                colors = SliderDefaults.colors(thumbColor = thumbColor),
+            )
+        },
+        track = track,
+    )
 }
 
 // Material 3 Expressive centered track: the active indicator grows from the track midpoint,
@@ -60,12 +80,12 @@ internal fun WidgetCenteredSliderTrack(sliderState: SliderState) {
 
 // Hue picker: the default expressive track tinted with the hue spectrum via SrcAtop, so the
 // thumb/track gap and rounded ends match the other rows and the gradient stays continuous
-// across the gap. Chroma/tone match hueSwatchColor so the bar matches the swatch dot.
+// across the gap. Chroma/tone match hueSwatchColor so the bar matches the slider thumb.
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun WidgetHueSpectrumTrack(sliderState: SliderState) {
-    // Stops span the hue slider's 0..359 range (HueSliderRow's valueRange), not 0..360, so
-    // the colour under the thumb matches the swatch dot at every position (359 is visually
+    // Stops span the hue slider's 0..359 range (AdaptiveColorCard's valueRange), not 0..360, so
+    // the colour under the thumb matches the thumb swatch at every position (359 is visually
     // red, the same as 360). Remember the Brush itself — not just the stop list — so a drag
     // doesn't reallocate the gradient shader on every draw pass; the default endX resolves to
     // the full track width from the draw size when the shader is built.

@@ -15,8 +15,6 @@ import com.mkx.hrttracker.ui.settings.SettingsViewModel
 import com.mkx.hrttracker.util.AppLockSecurityManager
 import com.mkx.hrttracker.util.FakeAppTimeSource
 import com.mkx.hrttracker.util.appLanguageLocale
-import com.mkx.hrttracker.widget.WidgetAppearance
-import com.mkx.hrttracker.widget.WidgetAppearanceRepository
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
@@ -142,9 +140,6 @@ class GrantVsStaleReconcileTest {
         val appLock: AppLockSecurityManager = mockk(relaxed = true) {
             every { availabilityErrorMessageRes() } returns null
         }
-        val widgetAppearanceRepository: WidgetAppearanceRepository = mockk {
-            every { effectiveFor(null) } returns flowOf(WidgetAppearance.Default)
-        }
         return SettingsViewModel(
             settingsRepository = repository,
             userProfileRepository = userProfileRepository,
@@ -152,7 +147,6 @@ class GrantVsStaleReconcileTest {
             appLockSecurityManager = appLock,
             medicationReminderScheduler = scheduler,
             diagnosticsExportService = mockk(),
-            widgetAppearanceRepository = widgetAppearanceRepository,
             e2EstimateRepository = e2EstimateRepository,
             weightSyncCoordinator = mockk(relaxed = true),
             healthConnectCapabilityReconciler = mockk(relaxed = true),

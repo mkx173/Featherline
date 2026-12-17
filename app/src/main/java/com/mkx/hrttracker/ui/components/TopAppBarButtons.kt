@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
@@ -62,6 +62,8 @@ private val TopAppBarButtonGap: Dp = 2.dp
 private val TopAppBarButtonInnerCorner: Dp = 4.dp
 private val TopAppBarMainGap: Dp = 6.dp
 private val TopAppBarButtonEndNudge: Dp = 2.dp
+// Lifts the buttons off the page under the bar: Material 3's elevation level 1.
+private val TopAppBarButtonShadowElevation: Dp = 1.dp
 // From the bar's edge to its outer buttons, after the bar's own 4dp: the body's 16dp inset.
 val TopAppBarButtonEdgeInset: Dp = 12.dp
 
@@ -236,7 +238,7 @@ fun TopAppBarButton(
     Box(
         modifier = modifier
             .size(TopAppBarButtonSize)
-            .clip(shape)
+            .shadow(TopAppBarButtonShadowElevation, shape, clip = true)
             .then(
                 // Frosted over the page, its color the tint; solid where there is no blur.
                 if (hazed) Modifier.hazeChrome(style = HazeMaterials.regular(containerColor = containerColor))
