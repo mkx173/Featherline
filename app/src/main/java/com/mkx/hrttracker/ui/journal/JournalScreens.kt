@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.journal
 
 import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.ui.components.StopScrollingOffScreen
 import com.mkx.hrttracker.ui.components.TopAppBarCrossfadeIcon
 import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
 import com.mkx.hrttracker.ui.components.TopAppBarActions
@@ -186,6 +187,7 @@ fun JournalScreenContent(
     scrollToTopSignal: Int = 0,
 ) {
     val listState = rememberLazyListState()
+    StopScrollingOffScreen(listState)
     val scrollBehavior = pinnedTopAppBarScrollBehavior(lazyListState = listState)
     // The day of the Today composer's session. A session is open while an editor is (new or
     // existing, changed or not, empty or not), a save is in flight, a failed draft is held, or a

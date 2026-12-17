@@ -11,6 +11,8 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.DragInteraction
@@ -18,6 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -197,6 +200,16 @@ private suspend fun PointerInputScope.swipe(
             }
         }
     }
+}
+
+/**
+ * Stops [state] once its top-level page is off screen: the pages stay composed, so a fling left
+ * running would carry on there, and the page would come back still scrolling.
+ */
+@Composable
+fun StopScrollingOffScreen(state: ScrollableState) {
+    val shown = LocalModalHostShown.current
+    LaunchedEffect(state, shown) { if (!shown) state.stopScroll() }
 }
 
 /** Leaves vertical fling velocity to the pages' ancestors and keeps the horizontal rest. */
