@@ -8,10 +8,12 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,10 +21,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +42,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -47,15 +53,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,23 +76,30 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -103,8 +116,6 @@ import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.HrtDropdownMenu
 import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
-import com.mkx.hrttracker.ui.components.HrtPill
-import com.mkx.hrttracker.ui.components.HrtPillSize
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.TopAppBarActions
@@ -117,10 +128,10 @@ import com.mkx.hrttracker.ui.journal.HeroBackgroundColors
 import com.mkx.hrttracker.ui.journal.NoneSwatch
 import com.mkx.hrttracker.ui.settings.labelRes
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.conflate
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.conflate
 
 // Full-screen launcher-reconfigure layout: an opaque scaffold whose "wallpaper window"
 // is a transparent hole (BlendMode.Clear punch-out) showing the system wallpaper —
@@ -177,6 +188,8 @@ internal fun WidgetConfigScreen(
     }
     var darkModeOption by rememberSaveable { mutableStateOf(sanitizedInitial.darkMode) }
     var isDarkModeMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    // The hue the system's palette would give, where the hue slider starts.
+    val restingHue = remember { defaultSeedHue() }
     var isMoreMenuExpanded by rememberSaveable { mutableStateOf(false) }
     // Only the controls: nothing is saved until Save.
     val resetToDefault = {
@@ -663,6 +676,15 @@ internal fun WidgetConfigScreen(
                                     )
                                 }
                             }
+                            // On: the system's palette (seedHue null). Off: a hue of one's own,
+                            // picked on the slider below it, which starts where the system's is.
+                            item {
+                                AdaptiveColorCard(
+                                    hue = seedHue,
+                                    restingHue = restingHue,
+                                    onHueChange = { seedHue = it },
+                                )
+                            }
                             item {
                                 SliderRow(
                                     label = stringResource(
@@ -685,19 +707,6 @@ internal fun WidgetConfigScreen(
                                     value = backgroundAlpha,
                                     valueRange = 0.5f..1f,
                                     onValueChange = { backgroundAlpha = snapToWholePercent(it) },
-                                )
-                            }
-                            item {
-                                HueSliderRow(
-                                    label = stringResource(R.string.widget_config_seed_hue),
-                                    icon = painterResource(R.drawable.ic_palette),
-                                    hue = seedHue,
-                                    restingHue = remember { defaultSeedHue() },
-                                    onHueChange = { seedHue = it },
-                                    resetLabel = stringResource(
-                                        R.string.widget_config_seed_dynamic,
-                                    ),
-                                    onReset = { seedHue = null },
                                 )
                             }
                             item {
@@ -843,68 +852,84 @@ private fun SliderRow(
     }
 }
 
-// A hue slider row with a live swatch and a reset affordance. While [hue] is null
-// the slider rests at [restingHue] (the value the system would derive) and the
-// reset button is disabled; grabbing the slider promotes the resting value to an
-// explicit pick.
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+// Accent color, as a settings row with a switch: on, adaptive, the system's palette ([hue] null); off, a
+// hue of one's own, on a slider the card grows to show, starting where the system's hue is. The
+// title line is laid out as PreferenceSegmentedListItem's (its padding, a 48dp switch) and is the
+// part that toggles; the card holds still for the slider below it. As SplitSwitchListItem's off
+// row, a tap on the line ripples it (edge to edge, rounding the card's corners) and leaves the
+// switch alone, and a tap on the switch presses its thumb alone. The track is the hue spectrum and
+// the thumb takes the chosen colour.
 @Composable
-private fun HueSliderRow(
-    label: String,
-    icon: Painter,
-    hue: Float?,
-    restingHue: Float,
-    onHueChange: (Float) -> Unit,
-    resetLabel: String,
-    onReset: () -> Unit,
-) {
-    EditorSegmentedListItem {
+private fun AdaptiveColorCard(hue: Float?, restingHue: Float, onHueChange: (Float?) -> Unit) {
+    val adaptive = hue == null
+    val onAdaptiveChange = { on: Boolean -> onHueChange(if (on) null else restingHue) }
+    val rowInteractions = remember { MutableInteractionSource() }
+    val switchInteractions = remember { MutableInteractionSource() }
+    val sliderDescription = stringResource(R.string.widget_config_seed_hue)
+    val padding = ListItemDefaults.ContentPadding
+    val layoutDirection = LocalLayoutDirection.current
+    EditorSegmentedListItem(contentPadding = PaddingValues(0.dp), pressInteractions = rowInteractions) {
         Column {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = adaptive,
+                        interactionSource = rowInteractions,
+                        indication = ripple(),
+                        role = Role.Switch,
+                        onValueChange = onAdaptiveChange,
+                    )
+                    .padding(padding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RowLeadingIcon(icon, size = 16.dp)
+                RowLeadingIcon(painterResource(R.drawable.ic_palette), size = 22.dp)
                 Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .background(hueSwatchColor(hue ?: restingHue), CircleShape),
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                // SELECTED = Dynamic active (hue == null): the pill fills with the
-                // secondaryContainer accent. Tapping it while already selected is a
-                // no-op; tapping while an explicit hue is set resets back to Dynamic.
-                val dynamicSelected = hue == null
-                CompositionLocalProvider(
-                    LocalMinimumInteractiveComponentSize provides Dp.Unspecified,
-                ) {
-                    HrtPill(
-                        label = resetLabel,
-                        containerColor = if (dynamicSelected) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        },
-                        size = HrtPillSize.Small,
-                        onClick = if (dynamicSelected) null else onReset,
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.widget_config_seed_hue),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Normal,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (adaptive) R.string.widget_config_accent_adaptive else R.string.widget_config_accent_custom,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Spacer(modifier = Modifier.width(12.dp))
+                // Its own taps, with its own press; the row's toggle above is the one stop for
+                // TalkBack and the keyboard.
+                Switch(
+                    checked = adaptive,
+                    onCheckedChange = onAdaptiveChange,
+                    modifier = Modifier
+                        .clearAndSetSemantics {}
+                        .focusProperties { canFocus = false },
+                    interactionSource = switchInteractions,
+                )
             }
-            TrackSlider(
-                value = hue ?: restingHue,
-                onValueChange = onHueChange,
-                // Ends at 359 so the canonical mod-360 stored value round-trips to the
-                // same thumb position (360 would alias to 0 and snap the handle far-left).
-                valueRange = 0f..359f,
-                // The track IS the hue spectrum, so the thumb reads directly as the hue.
-                track = { sliderState -> WidgetHueSpectrumTrack(sliderState) },
-            )
+            AnimatedVisibility(visible = !adaptive) {
+                val shownHue = hue ?: restingHue
+                TrackSlider(
+                    value = shownHue,
+                    onValueChange = onHueChange,
+                    // Ends at 359 so the canonical mod-360 stored value round-trips to the
+                    // same thumb position (360 would alias to 0 and snap the handle far-left).
+                    valueRange = 0f..359f,
+                    track = { sliderState -> WidgetHueSpectrumTrack(sliderState) },
+                    thumbColor = hueSwatchColor(shownHue),
+                    modifier = Modifier
+                        .padding(
+                            start = padding.calculateStartPadding(layoutDirection),
+                            end = padding.calculateEndPadding(layoutDirection),
+                            bottom = padding.calculateBottomPadding(),
+                        )
+                        .semantics { contentDescription = sliderDescription },
+                )
+            }
         }
     }
 }

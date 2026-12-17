@@ -668,6 +668,8 @@
     <string name="settings_widget_dark_mode">深色模式</string>
     <string name="widget_config_title">小工具設定</string>
     <string name="widget_config_seed_hue">主題色</string>
+    <string name="widget_config_accent_adaptive">自動調整</string>
+    <string name="widget_config_accent_custom">自訂</string>
     <string name="widget_config_seed_dynamic">動態</string>
     <string name="widget_config_saturation">飽和度</string>
     <string name="widget_config_balance">明暗平衡</string>

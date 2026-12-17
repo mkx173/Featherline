@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.widget
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -44,10 +45,30 @@ internal fun TrackSlider(
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
     track: @Composable (SliderState) -> Unit,
+    // The thumb in this colour (the hue slider shows the chosen hue on it).
+    thumbColor: Color? = null,
+    modifier: Modifier = Modifier,
 ) {
     val state = remember(valueRange) { SliderState(value, trackRange = valueRange) }
     state.value = value
-    Slider(state = state, onValueChange = onValueChange, track = track)
+    if (thumbColor == null) {
+        Slider(state = state, onValueChange = onValueChange, modifier = modifier, track = track)
+        return
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+    Slider(
+        state = state,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        interactionSource = interactionSource,
+        thumb = {
+            SliderDefaults.Thumb(
+                interactionSource = interactionSource,
+                colors = SliderDefaults.colors(thumbColor = thumbColor),
+            )
+        },
+        track = track,
+    )
 }
 
 // Material 3 Expressive centered track: the active indicator grows from the track midpoint,
