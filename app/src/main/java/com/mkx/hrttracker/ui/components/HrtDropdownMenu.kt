@@ -26,8 +26,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
@@ -74,16 +76,13 @@ fun HrtDropdownMenu(
         return
     }
     val scrollState = rememberScrollState()
-    val currentOnExitFinished by rememberUpdatedState(onExitFinished)
 
     HrtDropdownMenuPopup(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = modifier,
+        onExitFinished = onExitFinished,
     ) {
-        DisposableEffect(Unit) {
-            onDispose { currentOnExitFinished() }
-        }
         DropdownMenuGroup(
             modifier = Modifier.verticalScroll(scrollState),
             shapes = MenuDefaults.groupShapes(),
@@ -123,11 +122,15 @@ fun HrtDropdownMenuPopup(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    // Once the menu has gone, after its exit animation, or when it opens again before then: for
+    // work held back so the menu doesn't jank on its way out, such as a pick that redraws the page.
+    onExitFinished: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val exemption = LocalPagerSwipeExemption.current
     val shown = LocalModalHostShown.current
     val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+    val currentOnExitFinished by rememberUpdatedState(onExitFinished)
     if (expanded && !shown) LaunchedEffect(Unit) { currentOnDismissRequest() }
     // Above the app lock: gone at once, rather than animating out over it, and open again after.
     if (LocalAppLocked.current) return
@@ -139,6 +142,17 @@ fun HrtDropdownMenuPopup(
         modifier = modifier,
         properties = pagerMenuPopupProperties(exemption),
     ) {
+        DisposableEffect(Unit) { onDispose { currentOnExitFinished() } }
+        // Opened again while it was still going, it never leaves: its exit ends here.
+        var closed by remember { mutableStateOf(false) }
+        LaunchedEffect(expanded && shown) {
+            if (!(expanded && shown)) {
+                closed = true
+            } else if (closed) {
+                closed = false
+                currentOnExitFinished()
+            }
+        }
         CountOpenMenu(exemption)
         KeepOpenOnBackSwipes(screen, onTap = { currentOnDismissRequest() }, exemption = exemption)
         content()

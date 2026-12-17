@@ -12,7 +12,6 @@ import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -409,15 +408,11 @@ private fun CalibrationUnitSplitButton(
         HrtDropdownMenuPopup(
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            onExitFinished = {
+                pendingUnit?.let(onUnitChange)
+                pendingUnit = null
+            },
         ) {
-            DisposableEffect(Unit) {
-                onDispose {
-                    pendingUnit?.let { unit ->
-                        onUnitChange(unit)
-                        pendingUnit = null
-                    }
-                }
-            }
             CalibrationUnitMenuGroup(
                 analyteKey = analyteKey,
                 selectedUnit = selectedUnit,

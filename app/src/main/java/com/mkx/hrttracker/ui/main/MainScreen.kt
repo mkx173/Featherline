@@ -1,5 +1,9 @@
 package com.mkx.hrttracker.ui.main
 
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.calibration.CalibrationUnitMenuGroup
 import com.mkx.hrttracker.ui.components.StopScrollingOffScreen
@@ -35,7 +39,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -316,11 +319,13 @@ internal fun HomeMoreOptionsMenu(
     var expanded by remember { mutableStateOf(false) }
     // The display unit's own menu, cascading beside its item over the open menu.
     var unitMenuOpen by remember { mutableStateOf(false) }
+    // Opened from a keyboard, the unit menu takes focus so the keys can reach its units; from a
+    // touch it leaves focus with the menu under it, as M3's cascading menus do.
+    var unitMenuByKeys by remember { mutableStateOf(false) }
+    val inputModeManager = LocalInputModeManager.current
     // Apply the picked unit only after the menu has finished dismissing. Switching it
     // immediately re-renders the chart underneath the menu on the same frame, which
-    // janks and swallows the dropdown's short dismiss animation. Deferring to onDispose
-    // lets the menu animate out first, then applies the change. (Mirrors the settings
-    // dropdowns' onExitFinished deferral.)
+    // janks and swallows the dropdown's short dismiss animation.
     var pendingUnit by remember { mutableStateOf<BloodUnitKey?>(null) }
 
     fun dismissMenus() {
@@ -342,15 +347,11 @@ internal fun HomeMoreOptionsMenu(
         HrtDropdownMenuPopup(
             expanded = expanded,
             onDismissRequest = ::dismissMenus,
+            onExitFinished = {
+                pendingUnit?.let(onUnitSelected)
+                pendingUnit = null
+            },
         ) {
-            DisposableEffect(Unit) {
-                onDispose {
-                    pendingUnit?.let { unit ->
-                        onUnitSelected(unit)
-                        pendingUnit = null
-                    }
-                }
-            }
             DropdownMenuGroup(
                 shapes = MenuDefaults.groupShape(0, 1),
             ) {
@@ -358,10 +359,17 @@ internal fun HomeMoreOptionsMenu(
                     // Shared with the unit menu's group, so a pointer moving onto it keeps it open.
                     val unitItemInteractions = remember { MutableInteractionSource() }
                     val unitItemHovered by unitItemInteractions.collectIsHoveredAsState()
+                    val unitMenuState = stringResource(
+                        if (unitMenuOpen) R.string.home_low_stock_expanded_state else R.string.home_low_stock_collapsed_state
+                    )
                     DropdownMenuItem(
-                        onClick = { unitMenuOpen = !unitMenuOpen },
+                        onClick = {
+                            unitMenuByKeys = inputModeManager.inputMode == InputMode.Keyboard
+                            unitMenuOpen = !unitMenuOpen
+                        },
                         text = { Text(text = stringResource(R.string.main_display_unit)) },
                         shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.semantics { stateDescription = unitMenuState },
                         trailingContent = {
                             Icon(
                                 imageVector = Icons.Rounded.ChevronRight,
@@ -377,8 +385,12 @@ internal fun HomeMoreOptionsMenu(
                         popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(
                             MenuAnchorPosition.End,
                         ),
-                        // The menu under it keeps focus, Back and a tap outside, and closes both.
-                        properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
+                        // From a touch, the menu under it keeps focus, Back and a tap outside, and
+                        // closes both. From the keys, it has them, and Back closes it alone.
+                        properties = PopupProperties(
+                            focusable = unitMenuByKeys,
+                            dismissOnClickOutside = unitMenuByKeys,
+                        ),
                     ) {
                         CalibrationUnitMenuGroup(
                             analyteKey = BloodAnalyteKey.E2,
