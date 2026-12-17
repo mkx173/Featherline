@@ -145,6 +145,7 @@ import com.mkx.hrttracker.ui.journal.NoneSwatch
 import com.mkx.hrttracker.ui.journal.prideFlagLabelRes
 import com.mkx.hrttracker.ui.settings.labelRes
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
+import com.mkx.hrttracker.util.rememberUses24HourTimeFormat
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -347,6 +348,9 @@ internal fun WidgetConfigScreen(
     } else {
         LocalConfiguration.current.screenHeightDp.dp * PREVIEW_MAX_HEIGHT_FRACTION
     }
+    // The example's times (no snapshot) read the system's 12/24-hour choice when they render:
+    // a key, so changing it in system settings redraws the preview, as the app's own times do.
+    val uses24HourFormat = rememberUses24HourTimeFormat()
     val previewRender by produceState<WidgetConfigPreviewRender?>(
         initialValue = null,
         // anchors is a key (not just selectedAnchorId) because this producer's closure
@@ -354,7 +358,7 @@ internal fun WidgetConfigScreen(
         // the selected anchor without its id changing, and without a restart the running
         // producer would keep rendering the stale capture even on appearance emissions.
         previewConfigType, previewSizeOverrideDp, appWidgetId, snapshot, anchors, selectedAnchorId,
-        selectedFlagName,
+        selectedFlagName, uses24HourFormat,
     ) {
         // Conflated live rendering: always render the LATEST control values, but never
         // queue more than one render. While a render is in flight, slider ticks only
