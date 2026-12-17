@@ -63,6 +63,7 @@ import com.mkx.hrttracker.ui.theme.DefaultSeedColor
 import com.mkx.hrttracker.ui.theme.systemColorSchemes
 import com.mkx.hrttracker.util.currentAppLocale
 import com.mkx.hrttracker.util.localizedShortTimeFormatter
+import com.mkx.hrttracker.util.uses24HourTimeFormat
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -1309,7 +1310,8 @@ private fun previewSnapshot(context: Context): WidgetSnapshotRecord {
     val eveningDoseTime = LocalDateTime.of(2026, 1, 1, 21, 0)
     val timeFormatter = localizedShortTimeFormatter(
         context.currentAppLocale(),
-        uses24HourFormat = android.text.format.DateFormat.is24HourFormat(context),
+        // The system's 12/24-hour choice, as the real widget's rows (WidgetSnapshotRepository).
+        uses24HourFormat = context.uses24HourTimeFormat(),
     )
     val medicationName = context.getString(R.string.widget_example_medication)
     val oralLabel = context.getString(R.string.medication_application_oral)
