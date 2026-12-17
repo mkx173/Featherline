@@ -18,7 +18,7 @@ class DefaultStylePreviewLayoutTest {
         assertSize(WidgetConfigType.ANCHOR, 186f, 98f)
 
         // A 395dp-wide window: the Dose list sets the scale, (395 - 48) / its width.
-        val layout = defaultStylePreviewLayout(sizes.values, windowWidth = 395.dp, maxWindowHeight = 314.dp)
+        val layout = previewWindowLayout(sizes.values, windowWidth = 395.dp, maxWindowHeight = 314.dp)
         val list = sizes.getValue(WidgetConfigType.LARGE)
         assertEquals(347f / list.width.value, layout.scale, 0.001f)
         assertEquals(list.height.value * layout.scale + 48f, layout.windowHeight.value, 0.01f)

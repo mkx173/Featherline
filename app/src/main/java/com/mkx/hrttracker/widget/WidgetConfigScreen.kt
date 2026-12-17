@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -33,7 +34,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -57,11 +57,13 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -90,6 +92,8 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -102,6 +106,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -117,12 +122,18 @@ import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtDropdownMenu
 import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
 import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.TopAppBarActions
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.UnsavedChangesAlert
+import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
+import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
+import com.mkx.hrttracker.ui.components.pinnedTopAppBarScrollBehavior
+import com.mkx.hrttracker.ui.components.rememberPageTitleState
+import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.journal.AddDateSheet
 import com.mkx.hrttracker.ui.journal.AnchorSelectorSheet
 import com.mkx.hrttracker.ui.journal.FlagSwatch
@@ -377,401 +388,427 @@ internal fun WidgetConfigScreen(
             }
     }
 
+    val scrollState = rememberScrollState()
+    val scrollBehavior = pinnedTopAppBarScrollBehavior(
+        scrollState = scrollState,
+        state = rememberTopAppBarState(),
+    )
+    val pageTitleText = stringResource(
+        if (editsDefault) R.string.settings_widget_appearance else R.string.widget_config_title,
+    )
+    val pageTitle = rememberPageTitleState()
+    val previewSizes = if (editsDefault) defaultStyleSizesDp.values else listOf(previewPlaceholderSizeDp)
+    // Back leaves without saving, as Cancel did; Save is the bar's main action.
+    val barNavigation: @Composable () -> Unit = {
+        TopAppBarNavigation {
+            TopAppBarButton(onClick = leave) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
+                    contentDescription = stringResource(R.string.cancel),
+                )
+            }
+        }
+    }
+    val barActions: @Composable RowScope.() -> Unit = {
+        val saveAction: @Composable () -> Unit = {
+            TopAppBarButton(
+                onClick = save,
+                enabled = canSave,
+                colors = TopAppBarButtonDefaults.filledColors(),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_check),
+                    contentDescription = stringResource(R.string.save),
+                )
+            }
+        }
+        if (!editsDefault) {
+            TopAppBarActions(main = saveAction)
+        } else {
+            TopAppBarActions(main = saveAction, more = {
+                Box {
+                    TopAppBarButton(
+                        onClick = { isMoreMenuExpanded = true },
+                        expanded = isMoreMenuExpanded,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.more_options),
+                        )
+                    }
+                    HrtDropdownMenu(
+                        expanded = isMoreMenuExpanded,
+                        onDismissRequest = { isMoreMenuExpanded = false },
+                        items = listOf(
+                            HrtDropdownMenuItem(
+                                text = stringResource(R.string.widget_config_reset_default),
+                                onClick = resetToDefault,
+                            ),
+                        ),
+                    )
+                }
+            })
+        }
+    }
+    val previewWindow: @Composable () -> Unit = {
+        // Each type at one scale in one window height (on the default style, the
+        // tallest's), so the rows below stay put as the preview swaps.
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val layout = previewWindowLayout(previewSizes, maxWidth, maxPreviewHeightDp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(layout.windowHeight)
+                    .drawBehind {
+                        drawRoundRect(
+                            color = windowPlateColor ?: Color.Black,
+                            cornerRadius = CornerRadius(
+                                WALLPAPER_WINDOW_CORNER_DP.dp.toPx(),
+                            ),
+                            blendMode = if (windowPlateColor != null) {
+                                BlendMode.SrcOver
+                            } else {
+                                BlendMode.Clear
+                            },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                WidgetPreview(
+                    render = previewRender,
+                    placeholderSizeDp = previewPlaceholderSizeDp,
+                    scale = layout.scale,
+                    shadowElevation = if (editsDefault) WIDGET_SHADOW_ELEVATION else 0.dp,
+                    modifier = Modifier.padding(WIDGET_PREVIEW_WINDOW_INSET),
+                )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        // 10 = window corner (28) − button radius (18): concentric.
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // The default style's swap to the next widget type.
+                    if (editsDefault) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                val types = WidgetConfigType.entries
+                                previewType = types[(previewType.ordinal + 1) % types.size]
+                            },
+                            modifier = Modifier
+                                .shadow(WINDOW_BUTTON_SHADOW_ELEVATION, CircleShape)
+                                .size(36.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sync_alt),
+                                contentDescription = stringResource(R.string.widget_config_preview_next),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    // Preview-only light/dark flip, only meaningful while the saved
+                    // selection follows the system. The icon shows the appearance the
+                    // tap switches TO: a light preview offers the moon (→ dark), a
+                    // dark preview offers the sun (→ light).
+                    if (darkModeOption == DarkModeOption.FOLLOW_SYSTEM) {
+                        FilledTonalIconButton(
+                            onClick = { previewDark = !previewDark },
+                            modifier = Modifier
+                                .shadow(WINDOW_BUTTON_SHADOW_ELEVATION, CircleShape)
+                                .size(36.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (previewDark) {
+                                        R.drawable.ic_sunny
+                                    } else {
+                                        R.drawable.ic_moon_stars
+                                    },
+                                ),
+                                contentDescription = stringResource(
+                                    R.string.widget_config_preview_toggle,
+                                ),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val rows: @Composable () -> Unit = {
+        if (configType == WidgetConfigType.ANCHOR) {
+            HrtSection(title = null) {
+                item {
+                    PreferenceSegmentedListItem(
+                        title = stringResource(
+                            R.string.widget_config_bg_gradient,
+                        ),
+                        onClick = {
+                            isGradientExpanded = !isGradientExpanded
+                        },
+                        leadingContent = {
+                            RowLeadingIcon(
+                                painterResource(R.drawable.ic_format_paint),
+                                size = 24.dp,
+                            )
+                        },
+                        trailingContent = {
+                            // Same rotating chevron as MainLowStockSection's
+                            // expandable header.
+                            val chevronRotation = animateFloatAsState(
+                                targetValue = if (isGradientExpanded) {
+                                    180f
+                                } else {
+                                    0f
+                                },
+                                label = "GradientExpandChevronRotation",
+                            ).value
+                            Row(
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(8.dp),
+                            ) {
+                                GradientSelectionSwatch(selectedFlag)
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                    modifier = Modifier.graphicsLayer {
+                                        rotationZ = chevronRotation
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
+                animatedItem(visible = isGradientExpanded) {
+                    // None + 9 flags = 10 swatches → a centred 2×5 grid.
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.extraSmall,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp)
+                                .selectableGroup(),
+                            maxItemsInEachRow = 5,
+                            horizontalArrangement = Arrangement.spacedBy(
+                                12.dp,
+                                Alignment.CenterHorizontally,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            NoneSwatch(
+                                selected = selectedFlag == null,
+                                onClick = { selectedFlagName = null },
+                            )
+                            PrideFlag.entries.forEach { flag ->
+                                FlagSwatch(
+                                    flag = flag,
+                                    selected = flag == selectedFlag,
+                                    onClick = { selectedFlagName = flag.name },
+                                )
+                            }
+                        }
+                    }
+                }
+                item {
+                    PreferenceSegmentedListItem(
+                        title = stringResource(
+                            R.string.anchor_config_row_title,
+                        ),
+                        // With no dates yet the row opens AddDateSheet, not the
+                        // selector, so it must promise the action it performs.
+                        supportingText = selectedAnchor?.name ?: stringResource(
+                            if (anchors.isEmpty()) {
+                                R.string.journal_add_date
+                            } else {
+                                R.string.anchor_config_choose
+                            },
+                        ),
+                        onClick = { isAnchorSheetOpen = true },
+                        leadingContent = {
+                            RowLeadingIcon(
+                                painterResource(R.drawable.ic_event),
+                                size = 24.dp,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.list_segment_gap)))
+
+        HrtSection(title = null) {
+            item {
+                Box {
+                    PreferenceSegmentedListItem(
+                        title = stringResource(
+                            R.string.settings_widget_dark_mode,
+                        ),
+                        supportingText = stringResource(darkModeOption.labelRes),
+                        onClick = { isDarkModeMenuExpanded = true },
+                        leadingContent = {
+                            RowLeadingIcon(
+                                painterResource(R.drawable.ic_dark_mode),
+                                size = 24.dp,
+                            )
+                        },
+                    )
+                    HrtDropdownMenu(
+                        expanded = isDarkModeMenuExpanded,
+                        onDismissRequest = { isDarkModeMenuExpanded = false },
+                        modifier = Modifier.width(IntrinsicSize.Min),
+                        items = DarkModeOption.entries.map { option ->
+                            HrtDropdownMenuItem(
+                                text = stringResource(option.labelRes),
+                                onClick = { darkModeOption = option },
+                            )
+                        },
+                    )
+                }
+            }
+            // On: the system's palette (seedHue null). Off: a hue of one's own,
+            // picked on the slider below it, which starts where the system's is.
+            item {
+                AdaptiveColorCard(
+                    hue = seedHue,
+                    restingHue = restingHue,
+                    onHueChange = { seedHue = it },
+                )
+            }
+            item {
+                SliderRow(
+                    label = stringResource(
+                        R.string.settings_widget_content_scale,
+                    ),
+                    icon = painterResource(R.drawable.ic_loupe),
+                    iconSize = 18.dp,
+                    value = contentScale,
+                    valueRange = 0.5f..1.5f,
+                    onValueChange = { contentScale = snapToWholePercent(it) },
+                )
+            }
+            item {
+                SliderRow(
+                    label = stringResource(
+                        R.string.settings_widget_background_opacity,
+                    ),
+                    icon = painterResource(R.drawable.ic_deblur),
+                    iconSize = 18.dp,
+                    value = backgroundAlpha,
+                    valueRange = 0.5f..1f,
+                    onValueChange = { backgroundAlpha = snapToWholePercent(it) },
+                )
+            }
+            item {
+                SliderRow(
+                    label = stringResource(R.string.widget_config_saturation),
+                    icon = painterResource(R.drawable.ic_colors),
+                    iconSize = 18.dp,
+                    value = saturation,
+                    valueRange = 0f..1f,
+                    onValueChange = { saturation = snapToWholePercent(it) },
+                )
+            }
+            item {
+                SliderRow(
+                    label = stringResource(R.string.widget_config_balance),
+                    icon = painterResource(R.drawable.ic_contrast_circle),
+                    iconSize = 18.dp,
+                    value = balance,
+                    valueRange = 0f..1f,
+                    onValueChange = { balance = snapToWholePercent(it) },
+                    centered = true,
+                )
+            }
+        }
+    }
     // Offscreen compositing so the wallpaper window's BlendMode.Clear punches a real
     // transparent hole in the opaque background instead of painting black over it. The
     // opaque background stays full-bleed; AppContentContainer caps/centers only the body
-    // on wide screens (its chrome-haze source is a no-op here — this activity provides
-    // no LocalChromeHazeState).
+    // on wide screens.
     Box(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .background(MaterialTheme.colorScheme.background)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Pinned bar: the preview and the Cancel/Save actions stay pinned while only the
-            // control rows between them scroll, so the bar exists only for the title (not a
-            // scroll source). It consumes the status-bar inset; the body below pads the
-            // remaining sides. Full-width on purpose — AppContentContainer caps only the body.
-            HazeTopAppBar(
-                title = {
-                    val title = stringResource(
-                        if (editsDefault) R.string.settings_widget_appearance else R.string.widget_config_title,
+        if (editsDefault) {
+            // Settings › Widgets, as the app's other pages: the title at the top of the page,
+            // handed to the bar as it scrolls under it, the preview scrolling with the rows.
+            Scaffold(
+                modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+                containerColor = Color.Transparent,
+                topBar = {
+                    HazeTopAppBar(
+                        modifier = Modifier.topAppBarScrollToTop(scrollBehavior, scrollState),
+                        title = {
+                            Text(
+                                text = pageTitleText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        pageTitle = pageTitle,
+                        scrollBehavior = scrollBehavior,
+                        navigationIcon = barNavigation,
+                        actions = barActions,
                     )
-                    Text(
-                        text = title,
-                    )
                 },
-                scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(),
-                // Back leaves without saving, as Cancel did; Save is the bar's main action.
-                navigationIcon = {
-                    TopAppBarNavigation {
-                        TopAppBarButton(onClick = leave) {
-                            Icon(
-                                imageVector = ImageVector.vectorResource(R.drawable.ic_arrow_back),
-                                contentDescription = stringResource(R.string.cancel),
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    val saveAction: @Composable () -> Unit = {
-                        TopAppBarButton(
-                            onClick = save,
-                            enabled = canSave,
-                            colors = TopAppBarButtonDefaults.filledColors(),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_check),
-                                contentDescription = stringResource(R.string.save),
-                            )
-                        }
-                    }
-                    if (!editsDefault) {
-                        TopAppBarActions(main = saveAction)
-                    } else {
-                        TopAppBarActions(main = saveAction, more = {
-                            Box {
-                                TopAppBarButton(
-                                    onClick = { isMoreMenuExpanded = true },
-                                    expanded = isMoreMenuExpanded,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
-                                        contentDescription = stringResource(R.string.more_options),
-                                    )
-                                }
-                                HrtDropdownMenu(
-                                    expanded = isMoreMenuExpanded,
-                                    onDismissRequest = { isMoreMenuExpanded = false },
-                                    items = listOf(
-                                        HrtDropdownMenuItem(
-                                            text = stringResource(R.string.widget_config_reset_default),
-                                            onClick = resetToDefault,
-                                        ),
-                                    ),
-                                )
-                            }
-                        })
-                    }
-                },
-            )
-            AppContentContainer {
-                // The rows scroll to the screen's bottom edge: the bottom inset and padding
-                // are the scrolling content's last space, not a band under it.
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                        .padding(
-                            start = dimensionResource(R.dimen.padding_medium),
-                            top = dimensionResource(R.dimen.padding_medium),
-                            end = dimensionResource(R.dimen.padding_medium),
-                        ),
-                ) {
-                    // The wallpaper window hugs the fitted preview height (preview + inset on
-                    // every side) rather than claiming all leftover space. No content-size
-                    // animation: WidgetPreview reserves its final footprint from the
-                    // placeholder size, so the hole lands at its final size on the FIRST
-                    // frame and the widget fades in inside it once the first render arrives.
-                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        // On the default style every type is drawn at one scale in one window
-                        // height, so the text keeps its size and the rows below stay put as the
-                        // preview swaps.
-                        val defaultLayout = if (editsDefault) {
-                            defaultStylePreviewLayout(defaultStyleSizesDp.values, maxWidth, maxPreviewHeightDp)
-                        } else {
-                            null
-                        }
-                        val windowHeight = defaultLayout?.windowHeight
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (windowHeight != null) {
-                                        Modifier.height(windowHeight)
-                                    } else {
-                                        Modifier.heightIn(max = maxPreviewHeightDp)
-                                    },
-                                )
-                                .drawBehind {
-                                    drawRoundRect(
-                                        color = windowPlateColor ?: Color.Black,
-                                        cornerRadius = CornerRadius(
-                                            WALLPAPER_WINDOW_CORNER_DP.dp.toPx(),
-                                        ),
-                                        blendMode = if (windowPlateColor != null) {
-                                            BlendMode.SrcOver
-                                        } else {
-                                            BlendMode.Clear
-                                        },
-                                    )
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            WidgetPreview(
-                                render = previewRender,
-                                placeholderSizeDp = previewPlaceholderSizeDp,
-                                scale = defaultLayout?.scale,
-                                shadowElevation = if (editsDefault) WIDGET_SHADOW_ELEVATION else 0.dp,
-                                modifier = Modifier.padding(WIDGET_PREVIEW_WINDOW_INSET),
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    // 10 = window corner (28) − button radius (18): concentric.
-                                    .padding(10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                // The default style's swap to the next widget type.
-                                if (editsDefault) {
-                                    FilledTonalIconButton(
-                                        onClick = {
-                                            val types = WidgetConfigType.entries
-                                            previewType = types[(previewType.ordinal + 1) % types.size]
-                                        },
-                                        modifier = Modifier
-                                            .shadow(WINDOW_BUTTON_SHADOW_ELEVATION, CircleShape)
-                                            .size(36.dp),
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_sync_alt),
-                                            contentDescription = stringResource(R.string.widget_config_preview_next),
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                                // Preview-only light/dark flip, only meaningful while the saved
-                                // selection follows the system. The icon shows the appearance the
-                                // tap switches TO: a light preview offers the moon (→ dark), a
-                                // dark preview offers the sun (→ light).
-                                if (darkModeOption == DarkModeOption.FOLLOW_SYSTEM) {
-                                    FilledTonalIconButton(
-                                        onClick = { previewDark = !previewDark },
-                                        modifier = Modifier
-                                            .shadow(WINDOW_BUTTON_SHADOW_ELEVATION, CircleShape)
-                                            .size(36.dp),
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(
-                                                if (previewDark) {
-                                                    R.drawable.ic_sunny
-                                                } else {
-                                                    R.drawable.ic_moon_stars
-                                                },
-                                            ),
-                                            contentDescription = stringResource(
-                                                R.string.widget_config_preview_toggle,
-                                            ),
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    // The control rows take the remaining height and scroll under the pinned
-                    // preview.
+            ) { innerPadding ->
+                AppContentContainer(modifier = Modifier.paddingBehindTopAppBar(innerPadding)) {
                     Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(scrollState)
+                            .padding(appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp)),
                     ) {
-                        if (configType == WidgetConfigType.ANCHOR) {
-                            HrtSection(title = null) {
-                                item {
-                                    PreferenceSegmentedListItem(
-                                        title = stringResource(
-                                            R.string.widget_config_bg_gradient,
-                                        ),
-                                        onClick = {
-                                            isGradientExpanded = !isGradientExpanded
-                                        },
-                                        leadingContent = {
-                                            RowLeadingIcon(
-                                                painterResource(R.drawable.ic_format_paint),
-                                                size = 24.dp,
-                                            )
-                                        },
-                                        trailingContent = {
-                                            // Same rotating chevron as MainLowStockSection's
-                                            // expandable header.
-                                            val chevronRotation = animateFloatAsState(
-                                                targetValue = if (isGradientExpanded) {
-                                                    180f
-                                                } else {
-                                                    0f
-                                                },
-                                                label = "GradientExpandChevronRotation",
-                                            ).value
-                                            Row(
-                                                verticalAlignment =
-                                                    Alignment.CenterVertically,
-                                                horizontalArrangement =
-                                                    Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                GradientSelectionSwatch(selectedFlag)
-                                                Icon(
-                                                    imageVector = Icons.Rounded.ExpandMore,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme
-                                                        .onSurfaceVariant,
-                                                    modifier = Modifier.graphicsLayer {
-                                                        rotationZ = chevronRotation
-                                                    },
-                                                )
-                                            }
-                                        },
-                                    )
-                                }
-                                animatedItem(visible = isGradientExpanded) {
-                                    // None + 9 flags = 10 swatches → a centred 2×5 grid.
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = MaterialTheme.shapes.extraSmall,
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                                    ) {
-                                        FlowRow(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 16.dp)
-                                                .selectableGroup(),
-                                            maxItemsInEachRow = 5,
-                                            horizontalArrangement = Arrangement.spacedBy(
-                                                12.dp,
-                                                Alignment.CenterHorizontally,
-                                            ),
-                                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            NoneSwatch(
-                                                selected = selectedFlag == null,
-                                                onClick = { selectedFlagName = null },
-                                            )
-                                            PrideFlag.entries.forEach { flag ->
-                                                FlagSwatch(
-                                                    flag = flag,
-                                                    selected = flag == selectedFlag,
-                                                    onClick = { selectedFlagName = flag.name },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                item {
-                                    PreferenceSegmentedListItem(
-                                        title = stringResource(
-                                            R.string.anchor_config_row_title,
-                                        ),
-                                        // With no dates yet the row opens AddDateSheet, not the
-                                        // selector, so it must promise the action it performs.
-                                        supportingText = selectedAnchor?.name ?: stringResource(
-                                            if (anchors.isEmpty()) {
-                                                R.string.journal_add_date
-                                            } else {
-                                                R.string.anchor_config_choose
-                                            },
-                                        ),
-                                        onClick = { isAnchorSheetOpen = true },
-                                        leadingContent = {
-                                            RowLeadingIcon(
-                                                painterResource(R.drawable.ic_event),
-                                                size = 24.dp,
-                                            )
-                                        },
-                                    )
-                                }
-                            }
+                        PageTitle(text = pageTitleText, state = pageTitle)
+                        previewWindow()
+                        Spacer(modifier = Modifier.height(16.dp))
+                        rows()
+                    }
+                }
+            }
+        } else {
+            // The launcher's editor for one widget: the title in a plain bar and the preview
+            // pinned under it, over the wallpaper, while only the rows scroll. The bottom inset
+            // is the rows' last space, so they scroll to the screen's edge.
+            Column(modifier = Modifier.fillMaxSize()) {
+                HazeTopAppBar(
+                    title = { Text(text = pageTitleText) },
+                    scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(),
+                    navigationIcon = barNavigation,
+                    actions = barActions,
+                )
+                AppContentContainer {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
+                            .padding(
+                                start = dimensionResource(R.dimen.padding_medium),
+                                top = dimensionResource(R.dimen.padding_medium),
+                                end = dimensionResource(R.dimen.padding_medium),
+                            ),
+                    ) {
+                        previewWindow()
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            rows()
+                            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                            Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.systemBars))
                         }
-
-                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.list_segment_gap)))
-
-                        HrtSection(title = null) {
-                            item {
-                                Box {
-                                    PreferenceSegmentedListItem(
-                                        title = stringResource(
-                                            R.string.settings_widget_dark_mode,
-                                        ),
-                                        supportingText = stringResource(darkModeOption.labelRes),
-                                        onClick = { isDarkModeMenuExpanded = true },
-                                        leadingContent = {
-                                            RowLeadingIcon(
-                                                painterResource(R.drawable.ic_dark_mode),
-                                                size = 24.dp,
-                                            )
-                                        },
-                                    )
-                                    HrtDropdownMenu(
-                                        expanded = isDarkModeMenuExpanded,
-                                        onDismissRequest = { isDarkModeMenuExpanded = false },
-                                        modifier = Modifier.width(IntrinsicSize.Min),
-                                        items = DarkModeOption.entries.map { option ->
-                                            HrtDropdownMenuItem(
-                                                text = stringResource(option.labelRes),
-                                                onClick = { darkModeOption = option },
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                            // On: the system's palette (seedHue null). Off: a hue of one's own,
-                            // picked on the slider below it, which starts where the system's is.
-                            item {
-                                AdaptiveColorCard(
-                                    hue = seedHue,
-                                    restingHue = restingHue,
-                                    onHueChange = { seedHue = it },
-                                )
-                            }
-                            item {
-                                SliderRow(
-                                    label = stringResource(
-                                        R.string.settings_widget_content_scale,
-                                    ),
-                                    icon = painterResource(R.drawable.ic_loupe),
-                                    iconSize = 18.dp,
-                                    value = contentScale,
-                                    valueRange = 0.5f..1.5f,
-                                    onValueChange = { contentScale = snapToWholePercent(it) },
-                                )
-                            }
-                            item {
-                                SliderRow(
-                                    label = stringResource(
-                                        R.string.settings_widget_background_opacity,
-                                    ),
-                                    icon = painterResource(R.drawable.ic_deblur),
-                                    iconSize = 18.dp,
-                                    value = backgroundAlpha,
-                                    valueRange = 0.5f..1f,
-                                    onValueChange = { backgroundAlpha = snapToWholePercent(it) },
-                                )
-                            }
-                            item {
-                                SliderRow(
-                                    label = stringResource(R.string.widget_config_saturation),
-                                    icon = painterResource(R.drawable.ic_colors),
-                                    iconSize = 18.dp,
-                                    value = saturation,
-                                    valueRange = 0f..1f,
-                                    onValueChange = { saturation = snapToWholePercent(it) },
-                                )
-                            }
-                            item {
-                                SliderRow(
-                                    label = stringResource(R.string.widget_config_balance),
-                                    icon = painterResource(R.drawable.ic_contrast_circle),
-                                    iconSize = 18.dp,
-                                    value = balance,
-                                    valueRange = 0f..1f,
-                                    onValueChange = { balance = snapToWholePercent(it) },
-                                    centered = true,
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
-                        Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.systemBars))
                     }
                 }
             }
@@ -1132,16 +1169,17 @@ internal fun defaultGridWidgetSizeDp(portraitWidthDp: Float, type: WidgetConfigT
     return DpSize((columns * columnPitch - 15f).dp, (rows * rowPitch - 12f).dp)
 }
 
-internal data class DefaultStylePreviewLayout(val scale: Float, val windowHeight: Dp)
+internal data class PreviewWindowLayout(val scale: Float, val windowHeight: Dp)
 
-// The default style previews every type at one scale, so the text keeps its size as the preview
-// swaps: the largest, at most 1, at which every size fits the window ([windowWidth] by at most
-// [maxWindowHeight], less the inset on each side), and the window as tall as the tallest.
-internal fun defaultStylePreviewLayout(
+// The preview window for widgets of [sizesDp] (the default style: every type, so the text keeps
+// its size as the preview swaps; a widget's own editor: that widget): the largest scale, at most 1,
+// at which every size fits the window ([windowWidth] by at most [maxWindowHeight], less the inset
+// on each side), and the window as tall as the tallest.
+internal fun previewWindowLayout(
     sizesDp: Collection<DpSize>,
     windowWidth: Dp,
     maxWindowHeight: Dp,
-): DefaultStylePreviewLayout {
+): PreviewWindowLayout {
     val inset = WIDGET_PREVIEW_WINDOW_INSET * 2
     val tallest = sizesDp.maxOf { it.height }
     val scale = minOf(
@@ -1149,7 +1187,7 @@ internal fun defaultStylePreviewLayout(
         (windowWidth - inset) / sizesDp.maxOf { it.width },
         (maxWindowHeight - inset) / tallest,
     )
-    return DefaultStylePreviewLayout(scale = scale, windowHeight = tallest * scale + inset)
+    return PreviewWindowLayout(scale = scale, windowHeight = tallest * scale + inset)
 }
 
 // An elevation shadow that stops at the outline: under a widget whose background is less than
