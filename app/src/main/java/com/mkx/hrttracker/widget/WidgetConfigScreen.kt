@@ -14,6 +14,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -59,7 +61,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -478,7 +479,7 @@ internal fun WidgetConfigScreen(
                     render = previewRender,
                     placeholderSizeDp = previewPlaceholderSizeDp,
                     scale = layout.scale,
-                    shadowElevation = if (editsDefault) WIDGET_SHADOW_ELEVATION else 0.dp,
+                    shadowElevation = WIDGET_SHADOW_ELEVATION,
                     modifier = Modifier.padding(WIDGET_PREVIEW_WINDOW_INSET),
                 )
                 Row(
@@ -540,82 +541,12 @@ internal fun WidgetConfigScreen(
         if (configType == WidgetConfigType.ANCHOR) {
             HrtSection(title = null) {
                 item {
-                    PreferenceSegmentedListItem(
-                        title = stringResource(
-                            R.string.widget_config_bg_gradient,
-                        ),
-                        onClick = {
-                            isGradientExpanded = !isGradientExpanded
-                        },
-                        leadingContent = {
-                            RowLeadingIcon(
-                                painterResource(R.drawable.ic_format_paint),
-                                size = 24.dp,
-                            )
-                        },
-                        trailingContent = {
-                            // Same rotating chevron as MainLowStockSection's
-                            // expandable header.
-                            val chevronRotation = animateFloatAsState(
-                                targetValue = if (isGradientExpanded) {
-                                    180f
-                                } else {
-                                    0f
-                                },
-                                label = "GradientExpandChevronRotation",
-                            ).value
-                            Row(
-                                verticalAlignment =
-                                    Alignment.CenterVertically,
-                                horizontalArrangement =
-                                    Arrangement.spacedBy(8.dp),
-                            ) {
-                                GradientSelectionSwatch(selectedFlag)
-                                Icon(
-                                    imageVector = Icons.Rounded.ExpandMore,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme
-                                        .onSurfaceVariant,
-                                    modifier = Modifier.graphicsLayer {
-                                        rotationZ = chevronRotation
-                                    },
-                                )
-                            }
-                        },
+                    GradientCard(
+                        flag = selectedFlag,
+                        expanded = isGradientExpanded,
+                        onExpandedChange = { isGradientExpanded = it },
+                        onFlagChange = { selectedFlagName = it?.name },
                     )
-                }
-                animatedItem(visible = isGradientExpanded) {
-                    // None + 9 flags = 10 swatches → a centred 2×5 grid.
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.extraSmall,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
-                        FlowRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp)
-                                .selectableGroup(),
-                            maxItemsInEachRow = 5,
-                            horizontalArrangement = Arrangement.spacedBy(
-                                12.dp,
-                                Alignment.CenterHorizontally,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            NoneSwatch(
-                                selected = selectedFlag == null,
-                                onClick = { selectedFlagName = null },
-                            )
-                            PrideFlag.entries.forEach { flag ->
-                                FlagSwatch(
-                                    flag = flag,
-                                    selected = flag == selectedFlag,
-                                    onClick = { selectedFlagName = flag.name },
-                                )
-                            }
-                        }
-                    }
                 }
                 item {
                     PreferenceSegmentedListItem(
@@ -913,20 +844,19 @@ private fun SliderRow(
     }
 }
 
-// Accent color, as a settings row with a switch: on, adaptive, the system's palette ([hue] null); off, a
-// hue of one's own, on a slider the card grows to show, starting where the system's hue is. The
-// title line is laid out as PreferenceSegmentedListItem's (its padding, a 48dp switch) and is the
-// part that toggles; the card holds still for the slider below it. As SplitSwitchListItem's off
-// row, a tap on the line ripples it (edge to edge, rounding the card's corners) and leaves the
-// switch alone, and a tap on the switch presses its thumb alone. The track is the hue spectrum and
-// the thumb takes the chosen colour.
+// A settings row whose card grows in place to show [below] under it. The title line is the row,
+// laid out as PreferenceSegmentedListItem's (its padding, Material's 56dp one-line minimum, so the
+// card is that row's height closed and the line holds still as it opens), and takes the row's tap:
+// [rowTap] with [rowInteractions], whose ripple fills the line edge to edge and whose press rounds
+// the card's corners, as a clickable row's does. [below] sits at the row's side and bottom insets.
 @Composable
-private fun AdaptiveColorCard(hue: Float?, restingHue: Float, onHueChange: (Float?) -> Unit) {
-    val adaptive = hue == null
-    val onAdaptiveChange = { on: Boolean -> onHueChange(if (on) null else restingHue) }
-    val rowInteractions = remember { MutableInteractionSource() }
-    val switchInteractions = remember { MutableInteractionSource() }
-    val sliderDescription = stringResource(R.string.widget_config_seed_hue)
+private fun ExpandingCard(
+    expanded: Boolean,
+    rowInteractions: MutableInteractionSource,
+    rowTap: Modifier,
+    row: @Composable RowScope.() -> Unit,
+    below: @Composable () -> Unit,
+) {
     val padding = ListItemDefaults.ContentPadding
     val layoutDirection = LocalLayoutDirection.current
     EditorSegmentedListItem(contentPadding = PaddingValues(0.dp), pressInteractions = rowInteractions) {
@@ -934,65 +864,155 @@ private fun AdaptiveColorCard(hue: Float?, restingHue: Float, onHueChange: (Floa
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .toggleable(
-                        value = adaptive,
-                        interactionSource = rowInteractions,
-                        indication = ripple(),
-                        role = Role.Switch,
-                        onValueChange = onAdaptiveChange,
-                    )
+                    .heightIn(min = ONE_LINE_ROW_HEIGHT)
+                    .then(rowTap)
                     .padding(padding),
                 verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RowLeadingIcon(painterResource(R.drawable.ic_palette), size = 22.dp)
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.widget_config_seed_hue),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Normal,
-                    )
-                    Text(
-                        text = stringResource(
-                            if (adaptive) R.string.widget_config_accent_adaptive else R.string.widget_config_accent_custom,
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                // Its own taps, with its own press; the row's toggle above is the one stop for
-                // TalkBack and the keyboard.
-                Switch(
-                    checked = adaptive,
-                    onCheckedChange = onAdaptiveChange,
-                    modifier = Modifier
-                        .clearAndSetSemantics {}
-                        .focusProperties { canFocus = false },
-                    interactionSource = switchInteractions,
-                )
-            }
-            AnimatedVisibility(visible = !adaptive) {
-                val shownHue = hue ?: restingHue
-                TrackSlider(
-                    value = shownHue,
-                    onValueChange = onHueChange,
-                    // Ends at 359 so the canonical mod-360 stored value round-trips to the
-                    // same thumb position (360 would alias to 0 and snap the handle far-left).
-                    valueRange = 0f..359f,
-                    track = { sliderState -> WidgetHueSpectrumTrack(sliderState) },
-                    thumbColor = hueSwatchColor(shownHue),
-                    modifier = Modifier
-                        .padding(
-                            start = padding.calculateStartPadding(layoutDirection),
-                            end = padding.calculateEndPadding(layoutDirection),
-                            bottom = padding.calculateBottomPadding(),
-                        )
-                        .semantics { contentDescription = sliderDescription },
-                )
+                content = row,
+            )
+            AnimatedVisibility(visible = expanded) {
+                Box(
+                    modifier = Modifier.padding(
+                        start = padding.calculateStartPadding(layoutDirection),
+                        end = padding.calculateEndPadding(layoutDirection),
+                        bottom = padding.calculateBottomPadding(),
+                    ),
+                ) { below() }
             }
         }
     }
+}
+
+// Accent color, as a settings row with a switch: on, adaptive, the system's palette ([hue] null);
+// off, a hue of one's own, on a slider the card grows to show, starting where the system's hue is.
+// As SplitSwitchListItem's off row, a tap on the line ripples it and leaves the switch alone, and
+// a tap on the switch presses its thumb alone. The track is the hue spectrum and the thumb takes
+// the chosen colour.
+@Composable
+private fun AdaptiveColorCard(hue: Float?, restingHue: Float, onHueChange: (Float?) -> Unit) {
+    val adaptive = hue == null
+    val onAdaptiveChange = { on: Boolean -> onHueChange(if (on) null else restingHue) }
+    val rowInteractions = remember { MutableInteractionSource() }
+    val switchInteractions = remember { MutableInteractionSource() }
+    val sliderDescription = stringResource(R.string.widget_config_seed_hue)
+    ExpandingCard(
+        expanded = !adaptive,
+        rowInteractions = rowInteractions,
+        rowTap = Modifier.toggleable(
+            value = adaptive,
+            interactionSource = rowInteractions,
+            indication = ripple(),
+            role = Role.Switch,
+            onValueChange = onAdaptiveChange,
+        ),
+        row = {
+            RowLeadingIcon(painterResource(R.drawable.ic_palette), size = 22.dp)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.widget_config_seed_hue),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Normal,
+                )
+                Text(
+                    text = stringResource(
+                        if (adaptive) R.string.widget_config_accent_adaptive else R.string.widget_config_accent_custom,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            // Its own taps, with its own press; the row's toggle above is the one stop for
+            // TalkBack and the keyboard.
+            Switch(
+                checked = adaptive,
+                onCheckedChange = onAdaptiveChange,
+                modifier = Modifier
+                    .clearAndSetSemantics {}
+                    .focusProperties { canFocus = false },
+                interactionSource = switchInteractions,
+            )
+        },
+        below = {
+            val shownHue = hue ?: restingHue
+            TrackSlider(
+                value = shownHue,
+                onValueChange = onHueChange,
+                // Ends at 359 so the canonical mod-360 stored value round-trips to the
+                // same thumb position (360 would alias to 0 and snap the handle far-left).
+                valueRange = 0f..359f,
+                track = { sliderState -> WidgetHueSpectrumTrack(sliderState) },
+                thumbColor = hueSwatchColor(shownHue),
+                modifier = Modifier.semantics { contentDescription = sliderDescription },
+            )
+        },
+    )
+}
+
+// The Timeline widget's gradient: the row shows the chosen flag (or none) and opens the card on
+// its swatches, None and the nine flags in a centred 2×5 grid.
+@Composable
+private fun GradientCard(
+    flag: PrideFlag?,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onFlagChange: (PrideFlag?) -> Unit,
+) {
+    val rowInteractions = remember { MutableInteractionSource() }
+    ExpandingCard(
+        expanded = expanded,
+        rowInteractions = rowInteractions,
+        rowTap = Modifier.clickable(
+            interactionSource = rowInteractions,
+            indication = ripple(),
+            onClick = { onExpandedChange(!expanded) },
+        ),
+        row = {
+            RowLeadingIcon(painterResource(R.drawable.ic_format_paint), size = 24.dp)
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = stringResource(R.string.widget_config_bg_gradient),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Normal,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            // Same rotating chevron as MainLowStockSection's expandable header.
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (expanded) 180f else 0f,
+                label = "GradientExpandChevronRotation",
+            )
+            GradientSelectionSwatch(flag)
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
+            )
+        },
+        below = {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .selectableGroup(),
+                maxItemsInEachRow = 5,
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                NoneSwatch(selected = flag == null, onClick = { onFlagChange(null) })
+                PrideFlag.entries.forEach { entry ->
+                    FlagSwatch(
+                        flag = entry,
+                        selected = entry == flag,
+                        onClick = { onFlagChange(entry) },
+                    )
+                }
+            }
+        },
+    )
 }
 
 // The Gradient row's trailing "current selection" indicator: the selected flag's chromatic
@@ -1252,11 +1272,15 @@ private const val WALLPAPER_WINDOW_CORNER_DP = 28
 // (which hugs this composable) stands off the fit-scaled preview on every side.
 private val WIDGET_PREVIEW_WINDOW_INSET = 24.dp
 
+// Material 3's one-line list item height (ListTokens.ItemOneLineContainerHeight), which a
+// PreferenceSegmentedListItem of one line is.
+private val ONE_LINE_ROW_HEIGHT = 56.dp
+
 // The window's buttons sit over the widget and the plate or wallpaper: Material 3's elevation
 // level 2, as the app's other floating labels.
 private val WINDOW_BUTTON_SHADOW_ELEVATION = 3.dp
 
-// The widget on the default style's plate: Material 3's elevation level 1.
+// The widget on the window's plate or wallpaper: Material 3's elevation level 1.
 private val WIDGET_SHADOW_ELEVATION = 1.dp
 
 // Room around the widget for its shadow inside OutlineShadow's layer.
