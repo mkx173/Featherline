@@ -637,7 +637,6 @@
     <string name="settings_calibration_notes_label">Poznámky</string>
     <string name="settings_calibration_results">Výsledky vyšetření</string>
     <string name="settings_calibration_add_analyte">Přidat výsledek</string>
-    <string name="settings_calibration_value_label">Hodnota</string>
     <string name="settings_calibration_error_invalid_number">Zadejte platnou hodnotu.</string>
     <string name="settings_calibration_target_range">Cílové rozmezí %1$s–%2$s %3$s</string>
     <string name="settings_calibration_target_upper">Cílová hodnota &lt;%1$s %2$s</string>
