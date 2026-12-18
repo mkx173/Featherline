@@ -79,9 +79,14 @@ private val TopAppBarButtonGap: Dp = 2.dp
 private val TopAppBarButtonInnerCorner: Dp = 4.dp
 private val TopAppBarMainGap: Dp = 6.dp
 private val TopAppBarButtonEndNudge: Dp = 2.dp
-// Lifts the buttons off the page under the bar: the pill bar's shadow, scaled from its 64dp to the
-// buttons' 48dp (24dp blur and 4dp down become 18dp and 3dp), black at 10%.
-private val TopAppBarButtonShadow = Shadow(radius = 18.dp, color = Color.Black.copy(alpha = 0.1f), offset = DpOffset(0.dp, 3.dp))
+// Lifts the buttons off the page under the bar: after the pill bar's shadow, scaled from its 64dp
+// to the buttons' 48dp (24dp blur and 4dp down become 18dp and 3dp), spread 4dp, black at 5%.
+private val TopAppBarButtonShadow = Shadow(
+    radius = 18.dp,
+    color = Color.Black.copy(alpha = 0.05f),
+    spread = 4.dp,
+    offset = DpOffset(0.dp, 3.dp),
+)
 // From the bar's edge to its outer buttons, after the bar's own 4dp: the body's 16dp inset.
 val TopAppBarButtonEdgeInset: Dp = 12.dp
 
@@ -91,7 +96,7 @@ private val LocalTopAppBarButtonPosition = compositionLocalOf { TopAppBarButtonP
 
 /**
  * The bar's buttons' shadows, which the bar draws ([topAppBarButtonShadows]) rather than each
- * button: Material's bar clips its row to 64dp, 8dp past a button, and the shadow reaches 21dp. The
+ * button: Material's bar clips its row to 64dp, 8dp past a button, and the shadow reaches 25dp. The
  * bar draws them behind its row with every button cut out, as iOS 26's glass buttons are (measured
  * on 26.5): no shadow shows through a frosted button, or falls on the one beside it.
  */
