@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
@@ -58,7 +62,8 @@ data class HrtDropdownMenuItem(
     val enabled: Boolean = true,
     val supportingText: String? = null,
     val trailingIcon: (@Composable () -> Unit)? = null,
-    // The current choice: in tertiary, and the menu opens with it over the middle of its anchor.
+    // The current choice: in tertiary with a check mark, and the menu opens with it over the middle
+    // of its anchor.
     val selected: Boolean = false,
 )
 
@@ -137,14 +142,24 @@ fun HrtDropdownMenu(
                 val supportingText: (@Composable () -> Unit)? =
                     item.supportingText?.let { text -> { Text(text = text) } }
                 if (selectedIndex >= 0) {
-                    // As Home's unit menu: the current choice in tertiary, with no check mark.
+                    // As Home's unit menu: the current choice in tertiary, with a check mark.
                     SelectableDropdownMenuItem(
                         selected = index == selectedIndex,
                         onClick = onClick,
                         text = { Text(text = item.text) },
                         shapes = MenuDefaults.itemShape(index, items.size),
                         modifier = if (index == selectedIndex) measureSelected else Modifier,
-                        trailingContent = item.trailingIcon,
+                        trailingContent = if (index == selectedIndex) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(MenuDefaults.TrailingIconSize),
+                                )
+                            }
+                        } else {
+                            item.trailingIcon
+                        },
                         supportingText = supportingText,
                         enabled = item.enabled,
                     )
