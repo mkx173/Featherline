@@ -70,7 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 
-// The top app bar's buttons, as the redesign's: circles on surfaceContainer; side by side they join
+// The top app bar's buttons, as the redesign's: circles in the pill bar's color; side by side they join
 // as an HrtSection's rows do (2dp apart, 4dp inner corners, round outer ends), and a pressed one
 // morphs into a circle. More joins the group, last; the page's main action (Save) is its own
 // circle, last of all, set apart.
@@ -148,10 +148,10 @@ internal fun Modifier.topAppBarButtonShadows(shadows: TopAppBarButtonShadows): M
     onPlaced { shadows.host = it }.drawBehind { with(shadows) { draw() } }
 
 object TopAppBarButtonDefaults {
-    /** surfaceContainer, with onSurfaceVariant icons: a plain button. */
+    /** The pill bar's color ([chromeGlassColor]), with onSurfaceVariant icons: a plain button. */
     @Composable
     fun colors(
-        containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor: Color = chromeGlassColor(),
         contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     ): IconButtonColors = IconButtonDefaults.iconButtonColors(
         containerColor = containerColor,
@@ -262,11 +262,10 @@ fun TopAppBarButton(
             .size(TopAppBarButtonSize)
             .then(if (shadow != null) Modifier.onPlaced { shadow.coordinates = it } else Modifier)
             .clip(shape)
-            .then(
-                // Frosted over the page, its color the tint; solid where there is no blur.
-                if (hazed) Modifier.hazeChrome(style = HazeMaterials.regular(containerColor = containerColor))
-                else Modifier.background(containerColor)
-            )
+            // Frosted over the page, its color the tint; solid where there is no blur. The opaque
+            // container stays under the blur, as the pill bar's, for the blur's empty first frame.
+            .background(containerColor)
+            .then(if (hazed) Modifier.hazeChrome(style = HazeMaterials.regular(containerColor = containerColor)) else Modifier)
             .indication(
                 interactionSource = interactionSource,
                 // The button's own content color: ripple() alone took the bar's, lost on a filled Save.

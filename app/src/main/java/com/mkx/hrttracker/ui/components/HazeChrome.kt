@@ -122,6 +122,7 @@ import com.mkx.hrttracker.ui.hideBottomSheet
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
+import com.mkx.hrttracker.ui.theme.isAppInDarkTheme
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import dev.chrisbanes.haze.hazeSource
@@ -235,6 +236,15 @@ fun effectiveHazeBlurEnabled(
 fun Modifier.hazeSourceArea(state: HazeState?): Modifier {
     return if (!LocalHazeBlurEnabled.current || state == null) this else hazeSource(state)
 }
+
+/**
+ * The floating chrome's glass (the pill bar, the top bar's buttons), after Kyant0/AndroidLiquidGlass's
+ * bottom tabs: the theme background. In dark the background all but vanished into the page, and a
+ * shadow can't show there, so it takes surfaceContainer instead.
+ */
+@Composable
+fun chromeGlassColor(): Color =
+    if (isAppInDarkTheme()) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background
 
 @Composable
 fun Modifier.hazeChrome(

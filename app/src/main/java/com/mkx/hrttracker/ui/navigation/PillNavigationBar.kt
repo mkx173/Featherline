@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.ui.util.lerp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.components.LocalHazeBlurEnabled
+import com.mkx.hrttracker.ui.components.chromeGlassColor
 import com.mkx.hrttracker.ui.components.hazeChrome
 import com.mkx.hrttracker.ui.components.redrawWhilePagesMove
 import com.mkx.hrttracker.ui.theme.isAppInDarkTheme
@@ -189,11 +190,10 @@ internal fun PillNavigationBar(
     // toward it.
     val nudge = remember { Animatable(0f) }
     val layoutDirection = LocalLayoutDirection.current
-    // After Kyant0/AndroidLiquidGlass's bottom tabs: a container tinted at 40% over the blur, and a
-    // faint neutral indicator. The container is surfaceContainer, a step off the page, in both
-    // themes: the theme background all but vanished into the page in dark.
+    // After Kyant0/AndroidLiquidGlass's bottom tabs: the floating chrome's color (chromeGlassColor)
+    // tinted at 40% over the blur, and a faint neutral indicator.
     val dark = isAppInDarkTheme()
-    val containerColor = MaterialTheme.colorScheme.surfaceContainer
+    val containerColor = chromeGlassColor()
     val indicatorColor = if (dark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.1f)
     val blurStyle = remember(containerColor) {
         HazeBlurStyle {
