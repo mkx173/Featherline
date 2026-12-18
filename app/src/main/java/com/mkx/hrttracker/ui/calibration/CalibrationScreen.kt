@@ -402,7 +402,6 @@ private fun CalibrationScreenContent(
                         item(key = "month-${monthGroup.yearMonth}") {
                             CalibrationMonthHeader(
                                 monthLabel = monthGroup.monthLabel,
-                                panelCount = monthGroup.panels.size,
                             )
                         }
 
@@ -614,7 +613,6 @@ private fun calibrationHistoryTargetRangeSummary(
 @Composable
 private fun CalibrationMonthHeader(
     monthLabel: String,
-    panelCount: Int,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -632,12 +630,6 @@ private fun CalibrationMonthHeader(
         HorizontalDivider(
             modifier = Modifier.weight(1f),
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-        )
-        Text(
-            text = panelCount.toString(),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
         )
     }
 }

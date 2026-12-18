@@ -38,6 +38,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.printToString
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -64,6 +65,7 @@ import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.reminder.REMINDER_CHANNEL_ID
 import com.mkx.hrttracker.testing.E2eEntryPoint
+import com.mkx.hrttracker.ui.main.MainViewModel
 import com.mkx.hrttracker.util.dateLabelFormatter
 import com.mkx.hrttracker.util.uses24HourTimeFormat
 import com.mkx.hrttracker.util.localizedShortTimeFormatter
@@ -215,13 +217,13 @@ class MedicationDayE2eTest {
         // The app reads the clock by the minute, so 03:59:00 shows the same Home as 03:59:59.
         device.setTime(day.plusDays(1).atTime(3, 59))
         // The night-owl plan's evening is still today, with its dose done; only 03:59 reads 1/1.
-        assertTodayCount("1/1")
+        assertTodayCount(1, 1)
         assertTodayDate(day.plusDays(1))
         assertTodayMedicine(before)
         assertTodayMedicine(exact)
         assertTrue(compose.onAllNodes(hasText(text(R.string.main_last_night_title).uppercase())).fetchSemanticsNodes().isEmpty())
         device.setTime(day.plusDays(1).atTime(4, 0))
-        assertTodayCount("0/1")
+        assertTodayCount(0, 1)
         assertTodayDate(day.plusDays(1))
         assertTodayMedicine(before)
         assertTodayMedicine(exact)
@@ -271,7 +273,7 @@ class MedicationDayE2eTest {
         val midnight = medicine("Midnight dose")
         group(midnight, listOf(LocalTime.of(1, 0)))
         assertTodayDate(day)
-        assertTodayCount("0/4")
+        assertTodayCount(0, 4)
         await { todayExists(hasText(moon(clock(1, 0)))) }
         // The midnight plan's 01:00 opens the day; the night-owl plan's comes after its evening.
         val midnightRow = todayTop(hasText("Midnight dose"))
@@ -299,12 +301,12 @@ class MedicationDayE2eTest {
             device.setTime(time)
             // Today's header is the calendar date; the 01:00 dose still counts toward the evening.
             assertTodayDate(time.toLocalDate())
-            assertTodayCount("$index/3")
+            assertTodayCount(index, 3)
             compose.onAllNodes(hasContentDescription(text(R.string.main_today_quick_log)) and hasAnyAncestor(hasTestTag("main_today_section")))[0]
                 .performSemanticsAction(SemanticsActions.OnClick)
             awaitText(text(R.string.save))
             compose.onNodeWithText(text(R.string.save)).performSemanticsAction(SemanticsActions.OnClick)
-            assertTodayCount("${index + 1}/3")
+            assertTodayCount(index + 1, 3)
             await { compose.onAllNodes(hasText(text(R.string.save))).fetchSemanticsNodes().isEmpty() }
         }
         val records = io { entryPoint.medicationLogRepository().getEntries() }
@@ -314,7 +316,7 @@ class MedicationDayE2eTest {
             records.map { it.scheduledFor }.toSet(),
         )
         scenario!!.recreate()
-        assertTodayCount("3/3")
+        assertTodayCount(3, 3)
         tab(R.string.tab_plan)
         selectPlanDate(day)
         await { compose.onAllNodesWithTag("plan_day_row").fetchSemanticsNodes().size == 3 }
@@ -331,10 +333,10 @@ class MedicationDayE2eTest {
         // At 01:00 Today holds the evening's overdue 23:00 (no plain time), not tonight's.
         await { todayExists(hasText("Evening dose")) && !todayExists(hasText(clock(23, 0))) }
         val manual = log(medicine, day.plusDays(1).atTime(1, 0))
-        assertTodayCount("0/1")
+        assertTodayCount(0, 1)
         io { entryPoint.medicationLogRepository().deleteEntries(listOf(manual.uuid)) }
         log(medicine, day.plusDays(1).atTime(1, 0), group, day.atTime(23, 0))
-        assertTodayCount("1/1")
+        assertTodayCount(1, 1)
         device.setTime(day.plusDays(1).atTime(6, 0))
         assertTodayDate(day.plusDays(1))
         history()
@@ -349,7 +351,7 @@ class MedicationDayE2eTest {
         val nightOwlPlan = group(medicine("Weekly night owl"), listOf(LocalTime.of(1, 0)), setOf(DayOfWeek.MONDAY), dayBoundary = nightOwl)
         val midnightPlan = group(medicine("Weekly midnight"), listOf(LocalTime.of(1, 0)), setOf(DayOfWeek.MONDAY))
         assertTodayDate(monday)
-        assertTodayCount("0/2")
+        assertTodayCount(0, 2)
         tab(R.string.tab_plan)
         compose.onNodeWithTag("plan_calendar_day_$monday").performClick()
         await { compose.onAllNodesWithTag("plan_day_row").fetchSemanticsNodes().size == 2 }
@@ -473,7 +475,7 @@ class MedicationDayE2eTest {
         val lastNight = text(R.string.main_last_night_title).uppercase()
         // Before 04:00 both plans' 01:00 doses are Today's and overdue, and nothing is Last night.
         await {
-            todayExists(hasText("0/2", substring = true)) &&
+            todayCount() == (0 to 2) &&
                 compose.onAllNodes(hasText(lastNight)).fetchSemanticsNodes().isEmpty() &&
                 !todayExists(hasText(moon(clock(1, 0))))
         }
@@ -659,7 +661,7 @@ class MedicationDayE2eTest {
         val midnightGroup = group(midnight, listOf(LocalTime.of(1, 0)))
         log(midnight, day.plusDays(1).atTime(1, 0), midnightGroup, day.plusDays(1).atTime(1, 0))
         device.setTime(day.plusDays(1).atTime(3, 58))
-        assertTodayCount("2/2")
+        assertTodayCount(2, 2)
         E2eWidgetHost(context).use { host ->
             host.attach(scenario!!)
             awaitWidgetCount(host, "2/2")
@@ -735,8 +737,10 @@ class MedicationDayE2eTest {
 
         tab(R.string.tab_plan)
         selectPlanDate(day)
-        awaitText("1/1")
-        compose.onNodeWithText("0/1", substring = true).assertDoesNotExist()
+        // The late dose fulfills the day's one slot: its row reads Logged.
+        val logged = text(R.string.plan_schedule_entry_logged).uppercase()
+        await { compose.onAllNodes(hasText(logged, substring = true) and hasAnyAncestor(hasTestTag("plan_day_row"))).fetchSemanticsNodes().size == 1 }
+        compose.onAllNodesWithTag("plan_day_row").assertCountEquals(1)
     }
 
     @Test
@@ -1081,7 +1085,16 @@ class MedicationDayE2eTest {
     private fun todayExists(matcher: SemanticsMatcher) = compose.onAllNodes(matcher and hasAnyAncestor(hasTestTag("main_today_section"))).fetchSemanticsNodes().isNotEmpty()
     private fun assertTodayMedicine(medicine: Medicine) = await { todayExists(hasText((medicine.selection as MedicineSelection.Custom).medicationName)) }
     private fun assertTodayDate(date: LocalDate) = await { todayExists(hasText(dateText(date), substring = true, ignoreCase = true)) }
-    private fun assertTodayCount(count: String) = await { todayExists(hasText(count, substring = true)) }
+    /** Today's scheduled doses, done and in all, from Home's state: the screen doesn't count them. */
+    private fun assertTodayCount(done: Int, total: Int) = await { todayCount() == (done to total) }
+    private fun todayCount(): Pair<Int, Int> {
+        var count = 0 to 0
+        scenario!!.onActivity { activity ->
+            val today = ViewModelProvider(activity)[MainViewModel::class.java].uiState.value.todaySection
+            count = today.doneCount to today.totalCount
+        }
+        return count
+    }
     private fun dateText(date: LocalDate) = dateLabelFormatter(Locale.ENGLISH, LocalDate.now())(date)
     private fun clock(hour: Int, minute: Int): String = LocalTime.of(hour, minute)
         .format(localizedShortTimeFormatter(Locale.ENGLISH, context.uses24HourTimeFormat()))

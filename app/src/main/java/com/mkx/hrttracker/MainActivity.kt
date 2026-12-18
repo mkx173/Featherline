@@ -87,6 +87,7 @@ import com.mkx.hrttracker.ui.security.appLockContentLayers
 import com.mkx.hrttracker.ui.security.applyHideScreenContent
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
+import com.mkx.hrttracker.util.LocalAppLanguageFollowsSystem
 import com.mkx.hrttracker.util.rememberAppLanguageContext
 import com.mkx.hrttracker.widget.EXTRA_OPEN_MILESTONES
 import dagger.hilt.android.AndroidEntryPoint
@@ -269,6 +270,7 @@ class MainActivity : AppCompatActivity() {
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
                 LocalConfiguration provides localizedContext.resources.configuration,
+                LocalAppLanguageFollowsSystem provides settingsState.appLanguageFollowsSystem,
                 // Overriding LocalContext detaches the Activity that LocalActivity
                 // resolves by walking the context chain, so provide it explicitly.
                 LocalActivity provides this@MainActivity,

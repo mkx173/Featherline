@@ -848,6 +848,7 @@ class CalibrationEditorViewModel @Inject constructor(
         }
     }
 
+    // A row left blank isn't saved, as a removed one: an existing result cleared is deleted.
     private fun buildResultInputs(
         state: CalibrationEditorUiState,
     ): List<BloodTestResultInput> {
@@ -996,8 +997,9 @@ sealed interface CalibrationScanResult {
  * The form with a scan's results in it, each marked [ScanMark.READ]: the collected date and time
  * when the report gives them, and each result's value and unit. A test the report prints whose
  * value the form cannot take gets an empty row marked [ScanMark.MISSING], and so do the date and
- * time when the report has none. A blank row the scan did not reach goes, since an empty row keeps
- * Save off; a value the user typed stays, and when the scan fills no row, so do the date and time.
+ * time when the report has none. A blank row the scan did not reach goes, so the form holds what
+ * the report has; a value the user typed stays, and when the scan fills no row, so do the date and
+ * time.
  */
 internal fun CalibrationEditorUiState.withScannedResults(
     outcome: BloodReportScanOutcome,
@@ -1096,12 +1098,10 @@ internal fun defaultCalibrationDrafts(
     }
 }
 
+// At least one result; a row left blank is left out, as if removed (buildResultInputs).
 internal fun canSaveCalibrationEditorState(state: CalibrationEditorUiState): Boolean {
-    if (state.drafts.isEmpty()) return false
     if (state.collectedDateMark == ScanMark.MISSING || state.collectedTimeMark == ScanMark.MISSING) return false
-    return state.drafts.all { draft ->
-        draft.valueText.trim().isNotEmpty()
-    }
+    return state.drafts.any { draft -> draft.valueText.isNotBlank() }
 }
 
 internal fun isCalibrationEditorBusy(state: CalibrationEditorUiState): Boolean {
@@ -1113,9 +1113,10 @@ internal fun isCalibrationEditorBusy(state: CalibrationEditorUiState): Boolean {
             state.isFinished
 }
 
+// What was typed but isn't a number. A blank row is not one: it is left out.
 internal fun invalidCalibrationDraftKeys(state: CalibrationEditorUiState): Set<String> {
     return state.drafts.mapNotNull { draft ->
-        if (parseCalibrationNumericInput(draft.valueText) == null) {
+        if (draft.valueText.isNotBlank() && parseCalibrationNumericInput(draft.valueText) == null) {
             draft.draftKey
         } else {
             null

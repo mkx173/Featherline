@@ -119,7 +119,8 @@ class CalibrationScanFillTest {
             filled.drafts.map { Triple(it.draftKey, it.valueText, it.scanMark) },
         )
         assertEquals(defaultCalibrationUnitFor(BloodAnalyteKey.LH, SettingsState()), filled.drafts.last().unit)
-        assertFalse(canSaveCalibrationEditorState(filled))
+        // The rows it couldn't read don't hold up Save: left blank, they are left out.
+        assertTrue(canSaveCalibrationEditorState(filled))
         // A value the user typed is not marked.
         assertNull(form.withScannedResults(outcome, SettingsState()).drafts.single { it.analyteKey == BloodAnalyteKey.T }.scanMark)
     }

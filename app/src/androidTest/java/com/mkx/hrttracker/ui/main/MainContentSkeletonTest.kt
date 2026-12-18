@@ -124,7 +124,7 @@ class MainContentSkeletonTest {
     }
 
     @Test
-    fun manualTodayRowUsesIconIndicatorInsteadOfTextLabel() {
+    fun manualTodayRowShowsNoManualLabelOrIcon() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val manualLabel = context.getString(R.string.plan_entry_label_manual)
 
@@ -139,8 +139,10 @@ class MainContentSkeletonTest {
             }
         }
 
+        // Home's rows carry no source icon or label (the record editor shows it): a manual record
+        // reads as any other.
         composeRule.onNodeWithText(manualLabel, useUnmergedTree = true).assertDoesNotExist()
-        composeRule.onNodeWithContentDescription(manualLabel, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithContentDescription(manualLabel, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

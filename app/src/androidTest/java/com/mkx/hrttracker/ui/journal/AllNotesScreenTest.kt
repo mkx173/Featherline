@@ -76,8 +76,9 @@ class AllNotesScreenTest {
         composeRule.onNodeWithText(title).assertIsDisplayed()
         composeRule.onNodeWithText(june).assertIsDisplayed()
         composeRule.onNodeWithText(may).assertIsDisplayed()
-        composeRule.onAllNodesWithText("2").assertCountEquals(1)
-        composeRule.onAllNodesWithText("1").assertCountEquals(1)
+        // The month headers carry no note count.
+        composeRule.onAllNodesWithText("2").assertCountEquals(0)
+        composeRule.onAllNodesWithText("1").assertCountEquals(0)
         composeRule.onNodeWithText("June note").assertIsDisplayed()
         composeRule.onNodeWithText("Earlier June").assertIsDisplayed()
         composeRule.onNodeWithText("May note").assertIsDisplayed()

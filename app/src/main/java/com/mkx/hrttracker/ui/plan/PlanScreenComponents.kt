@@ -152,19 +152,9 @@ internal fun LazyListScope.selectedDaySectionItems(
     // that repeats.
     clockNow: Instant? = null,
 ) {
-    val scheduledRows = rows.filterIsInstance<SelectedDayRowModel.Scheduled>()
-    val scheduledCount = scheduledRows.size
-    val completedScheduledCount = scheduledRows.count { it.entry.isFulfilled }
-    val offPlanCount = rows.size - scheduledCount
+    val hasOffPlanRecord = rows.any { it is SelectedDayRowModel.Unplanned }
     val patchesByUuid = patches.associateBy { patch -> patch.record.uuid }
     val nowInstant = clockNow ?: now.atZone(ZoneId.systemDefault()).toInstant()
-    val countLabel = selectedDayHeaderCountLabel(
-        date = date,
-        today = today,
-        completedScheduledCount = completedScheduledCount,
-        scheduledCount = scheduledCount,
-        offPlanCount = offPlanCount
-    )
 
     item(
         key = "selected-day-header",
@@ -175,8 +165,7 @@ internal fun LazyListScope.selectedDaySectionItems(
             today = today,
             dayStatus = overallStatus,
             hasMissedDose = hasMissedDose,
-            hasOffPlanRecord = offPlanCount > 0,
-            countLabel = countLabel,
+            hasOffPlanRecord = hasOffPlanRecord,
             appLocale = appLocale,
             modifier = Modifier.padding(top = 4.dp)
         )
@@ -990,26 +979,6 @@ private fun SelectedDayMedicationIconSurface(
                     .offset(x = 3.dp, y = (-3).dp)
             )
         }
-    }
-}
-
-internal fun selectedDayHeaderCountLabel(
-    date: LocalDate,
-    today: LocalDate,
-    completedScheduledCount: Int,
-    scheduledCount: Int,
-    offPlanCount: Int
-): String? {
-    return if (scheduledCount > 0) {
-        if (offPlanCount > 0) {
-            "$completedScheduledCount/$scheduledCount ($offPlanCount)"
-        } else {
-            "$completedScheduledCount/$scheduledCount"
-        }
-    } else if (offPlanCount > 0) {
-        "($offPlanCount)"
-    } else {
-        null
     }
 }
 

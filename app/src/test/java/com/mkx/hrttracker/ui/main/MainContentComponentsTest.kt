@@ -269,68 +269,6 @@ class MainContentComponentsTest {
     }
 
     @Test
-    fun mainTodayCountLabel_omits_manual_count_when_absent() {
-        assertEquals(
-            "1/4 DONE",
-            mainTodayCountLabel(
-                doneCount = 1,
-                totalCount = 4,
-                manualCount = 0,
-                doneLabel = "DONE",
-                manualLabel = "MANUAL"
-            )
-        )
-    }
-
-    @Test
-    fun mainTodayCountLabel_appends_manual_count_when_present() {
-        assertEquals(
-            "1/4 DONE \u00b7 2 MANUAL",
-            mainTodayCountLabel(
-                doneCount = 1,
-                totalCount = 4,
-                manualCount = 2,
-                doneLabel = "DONE",
-                manualLabel = "MANUAL"
-            )
-        )
-    }
-
-    @Test
-    fun mainTodayCountLabel_keeps_fraction_when_only_manual_records_are_present() {
-        assertEquals(
-            "2 MANUAL",
-            mainTodayCountLabel(
-                doneCount = 0,
-                totalCount = 0,
-                manualCount = 2,
-                doneLabel = "DONE",
-                manualLabel = "MANUAL"
-            )
-        )
-    }
-
-    @Test
-    fun mainTodayCountLabel_uses_supplied_localized_labels() {
-        assertEquals(
-            "1/4 LOCAL_DONE \u00b7 2 LOCAL_MANUAL",
-            mainTodayCountLabel(
-                doneCount = 1,
-                totalCount = 4,
-                manualCount = 2,
-                doneLabel = "LOCAL_DONE",
-                manualLabel = "LOCAL_MANUAL"
-            )
-        )
-    }
-
-    @Test
-    fun mainTodayCountLabel_has_resource_labels() {
-        assertTrue(R.string.main_today_summary_done_label != 0)
-        assertTrue(R.string.main_today_summary_manual_label != 0)
-    }
-
-    @Test
     fun mainAntiandrogenInfoPills_addsManualRecordChipAfterLastDoseForManualRows() {
         assertEquals(
             listOf(
@@ -372,54 +310,6 @@ class MainContentComponentsTest {
                 dueText = "Tomorrow",
                 isManualRow = false,
                 manualRecordText = "Manual record",
-            )
-        )
-    }
-
-    @Test
-    fun mainTodayCountLabel_omits_empty_count() {
-        assertNull(
-            mainTodayCountLabel(
-                doneCount = 0,
-                totalCount = 0,
-                manualCount = 0,
-                doneLabel = "DONE",
-                manualLabel = "MANUAL"
-            )
-        )
-    }
-
-    @Test
-    fun mainTodayCompactCountLabel_uses_short_form_for_time_range_headers() {
-        assertEquals(
-            "1/4",
-            mainTodayCompactCountLabel(
-                doneCount = 1,
-                totalCount = 4,
-                manualCount = 0
-            )
-        )
-        assertEquals(
-            "(2)",
-            mainTodayCompactCountLabel(
-                doneCount = 0,
-                totalCount = 0,
-                manualCount = 2
-            )
-        )
-        assertEquals(
-            "1/4 (2)",
-            mainTodayCompactCountLabel(
-                doneCount = 1,
-                totalCount = 4,
-                manualCount = 2
-            )
-        )
-        assertNull(
-            mainTodayCompactCountLabel(
-                doneCount = 0,
-                totalCount = 0,
-                manualCount = 0
             )
         )
     }

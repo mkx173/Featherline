@@ -234,6 +234,7 @@ fun TopAppBarButton(
     // passed to it, dropped the ripple they had just started. Clipped from outside instead, as
     // EditorSegmentedListItem's corners.
     val containerColor = if (enabled) colors.containerColor else colors.disabledContainerColor
+    val contentColor = if (enabled) colors.contentColor else colors.disabledContentColor
     val hazed = LocalHazeBlurEnabled.current && LocalChromeHazeState.current != null
     Box(
         modifier = modifier
@@ -246,7 +247,8 @@ fun TopAppBarButton(
             )
             .indication(
                 interactionSource = rippleInteractionSource,
-                indication = ripple(),
+                // The button's own content color: ripple() alone took the bar's, lost on a filled Save.
+                indication = ripple(color = contentColor),
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -258,7 +260,7 @@ fun TopAppBarButton(
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides if (enabled) colors.contentColor else colors.disabledContentColor,
+            LocalContentColor provides contentColor,
         ) {
             Box(Modifier.offset(x = nudge)) { content() }
         }

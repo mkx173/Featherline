@@ -50,7 +50,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
@@ -217,7 +216,6 @@ import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.SegmentedProgress
 import com.mkx.hrttracker.ui.components.SheetLineEnter
 import com.mkx.hrttracker.ui.components.SheetLineExit
-import com.mkx.hrttracker.ui.components.bottomEdgePadding
 import com.mkx.hrttracker.ui.components.ownImePadding
 import com.mkx.hrttracker.ui.components.hazeSourceArea
 import com.mkx.hrttracker.ui.components.hiddenUnderAppLock
@@ -2005,10 +2003,8 @@ private fun BackupPageBody(
                     start = dimensionResource(R.dimen.padding_large),
                     end = dimensionResource(R.dimen.padding_large),
                     top = dimensionResource(R.dimen.padding_medium),
-                    // As a sheet's: on the bar, which the frame pads; off the edge or the keyboard.
-                    bottom = bottomEdgePadding(
-                        WindowInsets.navigationBarsIgnoringVisibility.getBottom(LocalDensity.current),
-                    ),
+                    // As a sheet's: padding_large above the bar or the keyboard, which the frame pads.
+                    bottom = dimensionResource(R.dimen.padding_large),
                 ),
             horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_small)),
             verticalAlignment = Alignment.CenterVertically,

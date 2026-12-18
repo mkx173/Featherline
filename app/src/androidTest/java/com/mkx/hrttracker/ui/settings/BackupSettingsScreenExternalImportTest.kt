@@ -71,7 +71,9 @@ class BackupSettingsScreenExternalImportTest {
             }
         }
 
-        composeRule.onNodeWithText(context.getString(R.string.external_import_review_title))
+        // The title and the confirm button read the same (Import, 导入): the button is the one with
+        // a click.
+        composeRule.onNode(hasText(context.getString(R.string.external_import_review_title)) and !hasClickAction())
             .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.external_import_source, "NoMTF"))
             .assertIsDisplayed()
@@ -102,7 +104,8 @@ class BackupSettingsScreenExternalImportTest {
                 1,
             ),
         ).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.external_import_confirm)).assertIsDisplayed()
+        composeRule.onNode(hasText(context.getString(R.string.external_import_confirm)) and hasClickAction())
+            .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.cancel)).assertIsDisplayed()
     }
 

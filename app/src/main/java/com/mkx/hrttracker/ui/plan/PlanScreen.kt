@@ -68,7 +68,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -731,58 +730,9 @@ private fun LazyListScope.regimenSectionItems(
     hrtSection(
         key = "regimen",
         header = {
-            val dailyCount = remember(groups) {
-                groups.count { it.schedule.type == MedicationGroupScheduleType.DAILY }
-            }
-            val weeklyCount = groups.size - dailyCount
-            val regimenSummary = if (groups.isEmpty()) {
-                null
-            } else {
-                listOfNotNull(
-                    pluralStringResource(
-                        R.plurals.plan_regimen_group_count,
-                        groups.size,
-                        groups.size
-                    ),
-                    if (dailyCount > 0) {
-                        pluralStringResource(
-                            R.plurals.plan_regimen_daily_count,
-                            dailyCount,
-                            dailyCount
-                        )
-                    } else {
-                        null
-                    },
-                    if (weeklyCount > 0) {
-                        pluralStringResource(
-                            R.plurals.plan_regimen_weekly_count,
-                            weeklyCount,
-                            weeklyCount
-                        )
-                    } else {
-                        null
-                    }
-                ).joinToString(" · ")
-            }
-
             Column {
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
-                HrtSectionHeader(
-                    text = stringResource(R.string.plan_regimen_title),
-                    trailingAlignByBaseline = true,
-                    trailing = if (regimenSummary != null) {
-                        {
-                            Text(
-                                text = regimenSummary.uppercase(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.alignByBaseline(),
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                )
+                HrtSectionHeader(text = stringResource(R.string.plan_regimen_title))
             }
         },
     ) {

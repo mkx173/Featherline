@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -124,6 +123,7 @@ import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtDropdownMenu
 import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
+import com.mkx.hrttracker.ui.components.PreferenceMenuListItem
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
@@ -275,9 +275,10 @@ internal fun WidgetConfigScreen(
         backgroundAlpha = backgroundAlpha,
         darkMode = darkModeOption,
     )
-    val canSave = !isSaving && (configType != WidgetConfigType.ANCHOR || selectedAnchor != null)
+    // Not isSaving: Save keeps its look while it runs (blocked, not disabled), or it blinks gray.
+    val canSave = configType != WidgetConfigType.ANCHOR || selectedAnchor != null
     val save: () -> Unit = {
-        if (canSave) {
+        if (canSave && !isSaving) {
             if (configType == WidgetConfigType.ANCHOR) {
                 selectedAnchor?.let { onSaveAnchor(liveAppearance, it.id, selectedFlag) }
             } else {
@@ -610,32 +611,27 @@ internal fun WidgetConfigScreen(
 
         HrtSection(title = stringResource(R.string.settings_appearance)) {
             item {
-                Box {
-                    PreferenceSegmentedListItem(
-                        title = stringResource(
-                            R.string.settings_widget_dark_mode,
-                        ),
-                        supportingText = stringResource(darkModeOption.labelRes),
-                        onClick = { isDarkModeMenuExpanded = true },
-                        leadingContent = {
-                            RowLeadingIcon(
-                                painterResource(R.drawable.ic_dark_mode),
-                                size = 24.dp,
-                            )
-                        },
-                    )
-                    HrtDropdownMenu(
-                        expanded = isDarkModeMenuExpanded,
-                        onDismissRequest = { isDarkModeMenuExpanded = false },
-                        modifier = Modifier.width(IntrinsicSize.Min),
-                        items = DarkModeOption.entries.map { option ->
-                            HrtDropdownMenuItem(
-                                text = stringResource(option.labelRes),
-                                onClick = { darkModeOption = option },
-                            )
-                        },
-                    )
-                }
+                PreferenceMenuListItem(
+                    title = stringResource(
+                        R.string.settings_widget_dark_mode,
+                    ),
+                    value = stringResource(darkModeOption.labelRes),
+                    expanded = isDarkModeMenuExpanded,
+                    onExpandedChange = { isDarkModeMenuExpanded = it },
+                    leadingContent = {
+                        RowLeadingIcon(
+                            painterResource(R.drawable.ic_dark_mode),
+                            size = 24.dp,
+                        )
+                    },
+                    items = DarkModeOption.entries.map { option ->
+                        HrtDropdownMenuItem(
+                            text = stringResource(option.labelRes),
+                            onClick = { darkModeOption = option },
+                            selected = option == darkModeOption,
+                        )
+                    },
+                )
             }
             // On: the system's palette (seedHue null). Off: a hue of one's own,
             // picked on the slider below it, which starts where the system's is.

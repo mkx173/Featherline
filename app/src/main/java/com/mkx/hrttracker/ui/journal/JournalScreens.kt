@@ -1223,7 +1223,6 @@ fun AllNotesScreenContent(
                         ) {
                             AllNotesMonthHeader(
                                 monthLabel = allNotesMonthLabel(group.month),
-                                noteCount = group.notes.size,
                             )
                         }
 
@@ -1268,11 +1267,10 @@ fun AllNotesScreenContent(
 }
 
 // Month section header for the All Notes list, matching the calibration screen's: an uppercased
-// month label, a hairline divider filling the row, and the month's note count on the trailing end.
+// month label and a hairline divider filling the row.
 @Composable
 private fun AllNotesMonthHeader(
     monthLabel: String,
-    noteCount: Int,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -1290,12 +1288,6 @@ private fun AllNotesMonthHeader(
         HorizontalDivider(
             modifier = Modifier.weight(1f),
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-        )
-        Text(
-            text = noteCount.toString(),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
         )
     }
 }
