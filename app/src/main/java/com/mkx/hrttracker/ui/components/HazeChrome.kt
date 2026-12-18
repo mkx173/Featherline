@@ -1230,27 +1230,31 @@ private fun TopAppBarFrame(
         pageTitle.barBottom = it.positionInRoot().y + it.size.height
     }
     val handover = pageTitleHandover(pageTitle, shown = barTitleShown)
-    if (backdrop == null) {
-        // ponytail: the Haze blur (with TopAppBarNativeProgressiveBlur off) is not held back for a
-        // page title; hold it like the native one if the title's blur shows there.
-        bar(modifier.hazeTopAppBar(scrollBehavior), handover)
-        return
-    }
-    Box(modifier) {
-        TopAppBarNativeBlur(
-            backdrop,
-            scrollBehavior,
-            handover,
-            // The bar's size plus TopAppBarEdgeExtent below it, where the effect eases out over the page.
-            Modifier.matchParentSize().layout { measurable, constraints ->
-                val extent = TopAppBarEdgeExtent.roundToPx()
-                val placeable = measurable.measure(
-                    constraints.copy(minHeight = constraints.minHeight + extent, maxHeight = constraints.maxHeight + extent),
+    // The buttons' shadows, drawn here, over the bar's background: Material clips its row.
+    val buttonShadows = remember { TopAppBarButtonShadows() }
+    CompositionLocalProvider(LocalTopAppBarButtonShadows provides buttonShadows) {
+        if (backdrop == null) {
+            // ponytail: the Haze blur (with TopAppBarNativeProgressiveBlur off) is not held back for a
+            // page title; hold it like the native one if the title's blur shows there.
+            bar(modifier.hazeTopAppBar(scrollBehavior).topAppBarButtonShadows(buttonShadows), handover)
+        } else {
+            Box(modifier) {
+                TopAppBarNativeBlur(
+                    backdrop,
+                    scrollBehavior,
+                    handover,
+                    // The bar's size plus TopAppBarEdgeExtent below it, where the effect eases out over the page.
+                    Modifier.matchParentSize().layout { measurable, constraints ->
+                        val extent = TopAppBarEdgeExtent.roundToPx()
+                        val placeable = measurable.measure(
+                            constraints.copy(minHeight = constraints.minHeight + extent, maxHeight = constraints.maxHeight + extent),
+                        )
+                        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+                    },
                 )
-                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
-            },
-        )
-        bar(Modifier, handover)
+                bar(Modifier.topAppBarButtonShadows(buttonShadows), handover)
+            }
+        }
     }
 }
 
