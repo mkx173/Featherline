@@ -1132,15 +1132,6 @@
     <string name="reminder_notification_nothing_to_add">已記錄</string>
     <string name="reminder_notification_no_longer_scheduled">這次用藥已不在計劃中</string>
     <string name="widget_quick_log_failed">無法快速記錄用藥</string>
-    <plurals name="plan_regimen_group_count">
-        <item quantity="other">%1$d 群組</item>
-    </plurals>
-    <plurals name="plan_regimen_daily_count">
-        <item quantity="other">%1$d 每日</item>
-    </plurals>
-    <plurals name="plan_regimen_weekly_count">
-        <item quantity="other">%1$d 每週</item>
-    </plurals>
     <plurals name="plan_batch_add_entries_to_add">
         <item quantity="other">將新增 %1$d 條記錄</item>
     </plurals>

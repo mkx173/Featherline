@@ -46,6 +46,11 @@ import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -98,8 +103,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -128,6 +136,7 @@ import com.mkx.hrttracker.ui.calibration.PkCalibrationUiState
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HrtPill
 import com.mkx.hrttracker.ui.components.HrtPillSize
+import com.mkx.hrttracker.ui.components.HrtTooltipBox
 import com.mkx.hrttracker.ui.components.LocalPagerSwipeExemption
 import com.mkx.hrttracker.ui.components.SupportMessageListItem
 import com.mkx.hrttracker.ui.components.exemptFromPagerSwipe
@@ -3566,17 +3575,7 @@ internal fun MainTodaySection(
     val groupedRows = remember(section.rows) { mainTodayDoseRowGroups(section.rows) }
     val nowDate = now.toLocalDate()
     val nowTimeRange = MedicationDayTimeRange.of(now.toLocalTime())
-    val countLabel = mainTodayCountLabel(
-        doneCount = section.doneCount,
-        totalCount = section.totalCount,
-        manualCount = section.manualCount,
-        doneLabel = stringResource(R.string.main_today_summary_done_label),
-        manualLabel = stringResource(R.string.main_today_summary_manual_label)
-    )
-    val sectionSummary = listOfNotNull(
-        dateFormatter(section.date),
-        countLabel
-    ).joinToString(separator = " · ")
+    val sectionSummary = dateFormatter(section.date)
 
     Column(
         modifier = modifier.fillMaxWidth().testTag("main_today_section"),
@@ -3599,14 +3598,10 @@ internal fun MainTodaySection(
                 groupedRows.forEachIndexed { groupIndex, group ->
                     val timeRange = group.timeRange
                     val rows = group.rows
-                    val scheduledRows = rows.filterNot { row -> row.isManualRecord }
                     MedicationDayTimeRangeHeader(
                         timeRange = timeRange,
                         isCurrent = rows.first().scheduledAt.toLocalDate() == nowDate &&
                             timeRange == nowTimeRange,
-                        doneCount = scheduledRows.count { row -> row.status == MainTodayDoseStatus.DONE },
-                        totalCount = scheduledRows.size,
-                        manualCount = rows.count { row -> row.isManualRecord },
                         timeFormatter = timeFormatter,
                         modifier = Modifier.padding(
                             top = if (groupIndex == 0) 0.dp else 2.dp
@@ -3661,17 +3656,7 @@ internal fun MainLastNightSection(
 ) {
     if (section.rows.isEmpty()) return
 
-    val countLabel = mainTodayCountLabel(
-        doneCount = section.doneCount,
-        totalCount = section.totalCount,
-        manualCount = section.manualCount,
-        doneLabel = stringResource(R.string.main_today_summary_done_label),
-        manualLabel = stringResource(R.string.main_today_summary_manual_label)
-    )
-    val sectionSummary = listOfNotNull(
-        section.date?.let(dateFormatter),
-        countLabel
-    ).joinToString(separator = " · ")
+    val sectionSummary = section.date?.let(dateFormatter)
 
     Column(modifier = modifier.fillMaxWidth()) {
         MainSectionHeader(
@@ -3723,17 +3708,7 @@ internal fun MainComingUpSection(
 ) {
     if (section.rows.isEmpty()) return
 
-    val countLabel = mainTodayCountLabel(
-        doneCount = section.doneCount,
-        totalCount = section.totalCount,
-        manualCount = section.manualCount,
-        doneLabel = stringResource(R.string.main_today_summary_done_label),
-        manualLabel = stringResource(R.string.main_today_summary_manual_label)
-    )
-    val sectionSummary = listOfNotNull(
-        section.date?.let(dateFormatter),
-        countLabel
-    ).joinToString(separator = " · ")
+    val sectionSummary = section.date?.let(dateFormatter)
 
     Column(modifier = modifier.fillMaxWidth()) {
         MainSectionHeader(
@@ -4405,13 +4380,11 @@ private fun MainSectionHeader(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MedicationDayTimeRangeHeader(
     timeRange: MedicationDayTimeRange,
     isCurrent: Boolean,
-    doneCount: Int,
-    totalCount: Int,
-    manualCount: Int,
     timeFormatter: DateTimeFormatter,
     modifier: Modifier = Modifier
 ) {
@@ -4420,12 +4393,8 @@ private fun MedicationDayTimeRangeHeader(
         timeRange = timeRange,
         timeFormatter = timeFormatter
     )
-    val iconDrawableRes = R.drawable.ic_schedule
-    val countLabel = mainTodayCompactCountLabel(
-        doneCount = doneCount,
-        totalCount = totalCount,
-        manualCount = manualCount
-    )
+    val tooltipState = rememberTooltipState()
+    val scope = rememberCoroutineScope()
 
     Row(
         modifier = modifier
@@ -4434,107 +4403,64 @@ private fun MedicationDayTimeRangeHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        HrtPill(
-            containerColor = if (isCurrent) {
-                MaterialTheme.colorScheme.tertiaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
+        // Its hours are in a tooltip, shown by a tap on the pill.
+        HrtTooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            tooltip = {
+                PlainTooltip(
+                    // Material's own workaround, so a screen reader reads it out (b/496338253).
+                    modifier = Modifier.semantics {
+                        liveRegion = LiveRegionMode.Assertive
+                        paneTitle = timeRangeTimeLabel
+                    },
+                ) { Text(timeRangeTimeLabel) }
             },
-            size = HrtPillSize.Medium,
+            state = tooltipState,
         ) {
-            // Both labels share labelMedium, so centring them also lines up their baselines.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    painter = painterResource(iconDrawableRes),
-                    contentDescription = null,
-                    tint = if (isCurrent) {
-                        MaterialTheme.colorScheme.onTertiaryContainer
+            // The header keeps the pill's height: a 48dp touch target would space the groups apart.
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                HrtPill(
+                    containerColor = if (isCurrent) {
+                        MaterialTheme.colorScheme.tertiaryContainer
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        MaterialTheme.colorScheme.surfaceContainer
                     },
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = timeRangeLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isCurrent) {
-                        MaterialTheme.colorScheme.onTertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                )
-                Text(
-                    text = timeRangeTimeLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isCurrent) {
-                        MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.padding(end = 1.dp)
-                )
+                    size = HrtPillSize.Medium,
+                    onClick = { scope.launch { tooltipState.show() } },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_schedule),
+                            contentDescription = null,
+                            tint = if (isCurrent) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = timeRangeLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isCurrent) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                    }
+                }
             }
         }
         HorizontalDivider(
             modifier = Modifier.weight(1f),
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
         )
-        if (countLabel != null) {
-            Text(
-                text = countLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
     }
-}
-
-internal fun mainTodayCountLabel(
-    doneCount: Int,
-    totalCount: Int,
-    manualCount: Int,
-    doneLabel: String,
-    manualLabel: String,
-): String? {
-    val planLabel = if (totalCount > 0) {
-        "$doneCount/$totalCount $doneLabel"
-    } else {
-        null
-    }
-    val manualPart = if (manualCount > 0) {
-        "$manualCount $manualLabel"
-    } else {
-        null
-    }
-
-    return listOfNotNull(planLabel, manualPart)
-        .joinToString(separator = " · ")
-        .takeIf { it.isNotEmpty() }
-}
-
-internal fun mainTodayCompactCountLabel(
-    doneCount: Int,
-    totalCount: Int,
-    manualCount: Int,
-): String? {
-    val planLabel = if (totalCount > 0) {
-        "$doneCount/$totalCount"
-    } else {
-        null
-    }
-    val manualPart = if (manualCount > 0) {
-        "($manualCount)"
-    } else {
-        null
-    }
-
-    return listOfNotNull(planLabel, manualPart)
-        .joinToString(separator = " ")
-        .takeIf { it.isNotEmpty() }
 }
 
 private fun mainTodayEntryEditorIds(row: MainTodayDoseRowUiState): Set<UUID> {
@@ -4867,7 +4793,7 @@ private fun MainSectionHeaderPreview() {
     MainContentComponentPreviewContainer {
         MainSectionHeader(
             title = "Today",
-            summary = "May 5 Tue · 1/4 (1) done",
+            summary = "May 5 Tue",
             emphasize = true
         )
     }
@@ -4882,9 +4808,6 @@ private fun MedicationDayTimeRangeHeaderPreview() {
         MedicationDayTimeRangeHeader(
             timeRange = MedicationDayTimeRange.MORNING,
             isCurrent = true,
-            doneCount = 1,
-            totalCount = 2,
-            manualCount = 1,
             timeFormatter = timeFormatter
         )
     }

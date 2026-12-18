@@ -1096,7 +1096,6 @@ private fun HistoryScreenContent(
                                     ),
                                     hasMissedDose = monthDayStates[date]?.hasMissedDose == true,
                                     hasOffPlanRecord = monthDayStates[date]?.hasOffPlanRecord == true,
-                                    countLabel = dateEntries.size.toString(),
                                     appLocale = appLocale
                                 )
                             }
@@ -2101,7 +2100,6 @@ internal fun HistoryEntryGroupHeader(
     dayStatus: PlanCalendarDayStatus,
     hasMissedDose: Boolean,
     hasOffPlanRecord: Boolean,
-    countLabel: String?,
     appLocale: Locale,
     modifier: Modifier = Modifier
 ) {
@@ -2178,17 +2176,10 @@ internal fun HistoryEntryGroupHeader(
                     .padding(end = 1 .dp),
             )
         }
-        if (!countLabel.isNullOrBlank()) {
-            HorizontalDivider(
-                modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            )
-            Text(
-                text = countLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        )
     }
 }
 
