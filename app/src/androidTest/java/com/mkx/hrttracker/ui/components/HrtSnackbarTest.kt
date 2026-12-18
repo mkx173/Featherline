@@ -16,9 +16,9 @@ class HrtSnackbarTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun showsMessageAndActionThenAutoDismissesAfterFiveSeconds() {
+    fun showsMessageAndActionThenAutoDismissesAfterTenSeconds() {
         val hostState = SnackbarHostState()
-        // Control the clock so the 5s countdown is deterministic.
+        // Control the clock so the countdown is deterministic.
         composeRule.mainClock.autoAdvance = false
 
         composeRule.setContent {
@@ -43,7 +43,11 @@ class HrtSnackbarTest {
         composeRule.onNodeWithText("Low stock: Estradiol").assertIsDisplayed()
         composeRule.onNodeWithText("View").assertIsDisplayed()
 
-        // Advance past the 5s countdown (plus the exit animation); it dismisses.
+        // One with an action waits 10s, not a plain one's 5s: still there at 6s.
+        composeRule.mainClock.advanceTimeBy(5_000)
+        composeRule.onNodeWithText("Low stock: Estradiol").assertIsDisplayed()
+
+        // Advance past the 10s countdown (plus the exit animation); it dismisses.
         composeRule.mainClock.advanceTimeBy(6_000)
         composeRule.onNodeWithText("Low stock: Estradiol").assertDoesNotExist()
     }

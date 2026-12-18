@@ -104,7 +104,8 @@ class HomeCardLayoutDialogTest {
         composeRule.runOnUiThread { action.action() }
         composeRule.onNodeWithText(done).performClick()
 
-        assertEquals(HomeCardType.TIMELINE, committedOrder?.first())
-        assertEquals(5, committedOrder?.size)
+        // Timeline first, every other card after it in the default order.
+        val defaultOrder = HomeCardLayout().order
+        assertEquals(listOf(HomeCardType.TIMELINE) + (defaultOrder - HomeCardType.TIMELINE), committedOrder)
     }
 }

@@ -67,18 +67,17 @@ class WidgetConfigPreviewRenderTest {
         // materialized in the inflated view tree, so a regression back to the LazyColumn path
         // (silent blank list) fails the build instead of shipping an empty preview.
         //
-        // The estradiol medication name is resolved from the SAME context the helper renders
-        // with, so the assertion is locale-consistent (the device/test locale doesn't matter).
-        // previewSnapshot's morning row carries medicationName = estradiol_valerate, which
-        // contains the estradiol string; that name appears only in a dose row's title, never
-        // in the header chrome — so its presence proves the list rows inflated, not the header.
-        val estradiolName = context.getString(R.string.medication_name_estradiol)
+        // With no snapshot the preview shows the example (settingsPreviewSnapshot): its rows'
+        // medication is widget_example_medication, resolved in the app's language, which is the
+        // test context's here. That name appears only in a dose row's title, never in the header
+        // chrome, so its presence proves the list rows inflated, not the header.
+        val medicationName = context.getString(R.string.widget_example_medication)
         val texts = collectTextViewTexts(inflated)
         assertTrue(
             "Large preview list rendered blank: no dose-row TextView contained " +
-                "\"$estradiolName\" (the host-free Column path failed to materialize rows). " +
+                "\"$medicationName\" (the host-free Column path failed to materialize rows). " +
                 "Collected texts=$texts",
-            texts.any { it.contains(estradiolName) },
+            texts.any { it.contains(medicationName) },
         )
     }
 
