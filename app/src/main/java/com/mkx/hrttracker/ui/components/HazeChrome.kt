@@ -1240,8 +1240,14 @@ private fun TopAppBarFrame(
         pageTitle.barBottom = it.positionInRoot().y + it.size.height
     }
     val handover = pageTitleHandover(pageTitle, shown = barTitleShown)
-    // The buttons' shadows, drawn here, over the bar's background: Material clips its row.
-    val buttonShadows = remember { TopAppBarButtonShadows() }
+    // The buttons' shadows, drawn here, over the bar's background: Material clips its row. They
+    // strengthen as the bar takes over: at the page title's hand-over, or without one, as the
+    // content comes under the bar.
+    val buttonShadows = remember(handover, scrollBehavior) {
+        TopAppBarButtonShadows {
+            handover?.value ?: topAppBarOverlapAlpha(scrollBehavior.state.overlappedFraction)
+        }
+    }
     CompositionLocalProvider(LocalTopAppBarButtonShadows provides buttonShadows) {
         if (backdrop == null) {
             // ponytail: the Haze blur (with TopAppBarNativeProgressiveBlur off) is not held back for a

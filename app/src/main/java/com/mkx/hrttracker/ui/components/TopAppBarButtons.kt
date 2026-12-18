@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.util.lerp
 
 // The top app bar's buttons, as the redesign's: circles in the pill bar's color; side by side they join
 // as an HrtSection's rows do (2dp apart, 4dp inner corners, round outer ends), and a pressed one
@@ -80,13 +81,19 @@ private val TopAppBarButtonInnerCorner: Dp = 4.dp
 private val TopAppBarMainGap: Dp = 6.dp
 private val TopAppBarButtonEndNudge: Dp = 2.dp
 // Lifts the buttons off the page under the bar: after the pill bar's shadow, scaled from its 64dp
-// to the buttons' 48dp (24dp blur and 4dp down become 18dp and 3dp), spread 4dp, black at 5%.
+// to the buttons' 48dp (24dp blur and 4dp down become 18dp and 3dp), spread 4dp, in black at an
+// opacity the bar sets as it takes over (TopAppBarButtonShadows).
 private val TopAppBarButtonShadow = Shadow(
     radius = 18.dp,
-    color = Color.Black.copy(alpha = 0.05f),
+    color = Color.Black,
     spread = 4.dp,
     offset = DpOffset(0.dp, 3.dp),
 )
+// Light while the page rests under the bar (its title still in the page), stronger once the bar
+// takes over and content passes under the buttons, as iOS 26's glass buttons' shadow strengthens
+// over content (about 3.5% to 7.5%, measured on 26.5).
+private const val TopAppBarButtonShadowRestOpacity = 0.03f
+private const val TopAppBarButtonShadowTakenOverOpacity = 0.06f
 // From the bar's edge to its outer buttons, after the bar's own 4dp: the body's 16dp inset.
 val TopAppBarButtonEdgeInset: Dp = 12.dp
 
@@ -101,7 +108,11 @@ private val LocalTopAppBarButtonPosition = compositionLocalOf { TopAppBarButtonP
  * on 26.5): no shadow shows through a frosted button, or falls on the one beside it.
  */
 @Stable
-internal class TopAppBarButtonShadows {
+internal class TopAppBarButtonShadows(
+    // How far the bar has taken over, 0 to 1: the page title's hand-over, or for a bar without
+    // one, the content's overlap. Read while drawing, so it redraws only the shadows.
+    private val takenOver: () -> Float,
+) {
     internal class Button {
         // Set on every placement, equal or not, so a button that moves redraws the shadows.
         var coordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
@@ -134,13 +145,18 @@ internal class TopAppBarButtonShadows {
             Triple(button, host.localPositionOf(coordinates, Offset.Zero), coordinates.size.toSize())
         }
         if (placed.isEmpty()) return
+        val opacity = lerp(
+            TopAppBarButtonShadowRestOpacity,
+            TopAppBarButtonShadowTakenOverOpacity,
+            takenOver().coerceIn(0f, 1f),
+        )
         val cut = Path()
         for ((button, at, size) in placed) {
             cut.addPath(Path().apply { addOutline(button.shape.createOutline(size, layoutDirection, this@draw)) }, at)
         }
         clipPath(cut, ClipOp.Difference) {
             for ((button, at, size) in placed) {
-                translate(at.x, at.y) { with(button.painter()) { draw(size) } }
+                translate(at.x, at.y) { with(button.painter()) { draw(size, alpha = opacity) } }
             }
         }
     }
