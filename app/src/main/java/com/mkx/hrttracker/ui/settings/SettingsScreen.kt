@@ -30,7 +30,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -105,8 +104,8 @@ import com.mkx.hrttracker.ui.components.ExactAlarmAccessDialog
 import com.mkx.hrttracker.ui.components.FollowAccessDenial
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
-import com.mkx.hrttracker.ui.components.HrtDropdownMenu
 import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
+import com.mkx.hrttracker.ui.components.PreferenceMenuListItem
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.ScrollToTopSignalEffect
@@ -756,29 +755,23 @@ internal fun SettingsScreenContent(
                     }
 
                     animatedItem(visible = settingsState.screenLockProtectionEnabled) {
-                        Box {
-                            SettingsSegmentedListItem(
-                                title = stringResource(R.string.settings_app_lock_grace_period),
-                                supportingText = stringResource(settingsState.appLockGracePeriodOption.labelRes),
-                                onClick = { setAppLockGracePeriodMenuExpanded(true) },
-                                leadingContent = {
-                                    SettingsLeadingIconSlot(
-                                        painter = painterResource(R.drawable.ic_lock_clock)
-                                    )
-                                }
-                            )
-                            HrtDropdownMenu(
-                                expanded = isAppLockGracePeriodMenuExpanded,
-                                onDismissRequest = { setAppLockGracePeriodMenuExpanded(false) },
-                                modifier = Modifier.width(IntrinsicSize.Min),
-                                items = AppLockGracePeriodOption.entries.map { option ->
-                                    HrtDropdownMenuItem(
-                                        text = stringResource(option.labelRes),
-                                        onClick = { onAppLockGracePeriodOptionChange(option) },
-                                    )
-                                },
-                            )
-                        }
+                        PreferenceMenuListItem(
+                            title = stringResource(R.string.settings_app_lock_grace_period),
+                            value = stringResource(settingsState.appLockGracePeriodOption.labelRes),
+                            expanded = isAppLockGracePeriodMenuExpanded,
+                            onExpandedChange = setAppLockGracePeriodMenuExpanded,
+                            leadingContent = {
+                                SettingsLeadingIconSlot(
+                                    painter = painterResource(R.drawable.ic_lock_clock)
+                                )
+                            },
+                            items = AppLockGracePeriodOption.entries.map { option ->
+                                HrtDropdownMenuItem(
+                                    text = stringResource(option.labelRes),
+                                    onClick = { onAppLockGracePeriodOptionChange(option) },
+                                )
+                            },
+                        )
                     }
 
                     item {
@@ -809,29 +802,23 @@ internal fun SettingsScreenContent(
 
                 HrtSection(title = stringResource(R.string.settings_display)) {
                     item {
-                        Box {
-                            SettingsSegmentedListItem(
-                                title = stringResource(R.string.settings_first_day_of_week),
-                                supportingText = stringResource(settingsState.firstDayOfWeekOption.menuLabelRes),
-                                onClick = { setFirstDayOfWeekMenuExpanded(true) },
-                                leadingContent = {
-                                    SettingsLeadingIconSlot(
-                                        painter = painterResource(R.drawable.ic_today)
-                                    )
-                                }
-                            )
-                            HrtDropdownMenu(
-                                expanded = isFirstDayOfWeekMenuExpanded,
-                                onDismissRequest = { setFirstDayOfWeekMenuExpanded(false) },
-                                modifier = Modifier.width(IntrinsicSize.Min),
-                                items = FirstDayOfWeekOption.entries.map { option ->
-                                    HrtDropdownMenuItem(
-                                        text = stringResource(option.menuLabelRes),
-                                        onClick = { onFirstDayOfWeekOptionChange(option) },
-                                    )
-                                },
-                            )
-                        }
+                        PreferenceMenuListItem(
+                            title = stringResource(R.string.settings_first_day_of_week),
+                            value = stringResource(settingsState.firstDayOfWeekOption.menuLabelRes),
+                            expanded = isFirstDayOfWeekMenuExpanded,
+                            onExpandedChange = setFirstDayOfWeekMenuExpanded,
+                            leadingContent = {
+                                SettingsLeadingIconSlot(
+                                    painter = painterResource(R.drawable.ic_today)
+                                )
+                            },
+                            items = FirstDayOfWeekOption.entries.map { option ->
+                                HrtDropdownMenuItem(
+                                    text = stringResource(option.menuLabelRes),
+                                    onClick = { onFirstDayOfWeekOptionChange(option) },
+                                )
+                            },
+                        )
                     }
 
                     item {
@@ -918,83 +905,71 @@ internal fun SettingsScreenContent(
                     }
 
                     item {
-                        Box {
-                            SettingsSegmentedListItem(
-                                title = stringResource(R.string.settings_app_language),
-                                // From the locale the UI renders in and, beside it, whether it
-                                // follows the system, not the ViewModel's state: that relays a
-                                // change a frame after the locale flips, so the row briefly showed
-                                // the old choice in the new language.
-                                supportingText = stringResource(
-                                    if (LocalAppLanguageFollowsSystem.current) {
-                                        R.string.dark_mode_follow_system
-                                    } else {
-                                        appLanguageOption.labelRes
-                                    }
-                                ),
-                                onClick = { setLanguageMenuExpanded(true) },
-                                leadingContent = {
-                                    SettingsLeadingIconSlot(
-                                        painter = painterResource(R.drawable.ic_language)
-                                    )
+                        PreferenceMenuListItem(
+                            title = stringResource(R.string.settings_app_language),
+                            // From the locale the UI renders in and, beside it, whether it
+                            // follows the system, not the ViewModel's state: that relays a
+                            // change a frame after the locale flips, so the row briefly showed
+                            // the old choice in the new language.
+                            value = stringResource(
+                                if (LocalAppLanguageFollowsSystem.current) {
+                                    R.string.dark_mode_follow_system
+                                } else {
+                                    appLanguageOption.labelRes
                                 }
-                            )
-                            HrtDropdownMenu(
-                                expanded = isLanguageMenuExpanded,
-                                onDismissRequest = { setLanguageMenuExpanded(false) },
-                                modifier = Modifier.width(IntrinsicSize.Min),
-                                items = (listOf(null) + AppLanguageOption.entries).map { option ->
-                                    HrtDropdownMenuItem(
-                                        text = stringResource(
-                                            option?.labelRes ?: R.string.dark_mode_follow_system
-                                        ),
-                                        onClick = {
-                                            pendingLanguageChange = { onAppLanguageOptionChange(option) }
-                                        },
-                                    )
-                                },
-                                onExitFinished = {
-                                    pendingLanguageChange?.invoke()
-                                    pendingLanguageChange = null
-                                },
-                            )
-                        }
+                            ),
+                            expanded = isLanguageMenuExpanded,
+                            onExpandedChange = setLanguageMenuExpanded,
+                            leadingContent = {
+                                SettingsLeadingIconSlot(
+                                    painter = painterResource(R.drawable.ic_language)
+                                )
+                            },
+                            items = (listOf(null) + AppLanguageOption.entries).map { option ->
+                                HrtDropdownMenuItem(
+                                    text = stringResource(
+                                        option?.labelRes ?: R.string.dark_mode_follow_system
+                                    ),
+                                    onClick = {
+                                        pendingLanguageChange = { onAppLanguageOptionChange(option) }
+                                    },
+                                )
+                            },
+                            onExitFinished = {
+                                pendingLanguageChange?.invoke()
+                                pendingLanguageChange = null
+                            },
+                        )
                     }
 
                     item {
-                        Box {
-                            SettingsSegmentedListItem(
-                                title = stringResource(R.string.settings_dark_mode),
-                                // Show the just-picked option immediately even though the actual
-                                // theme switch is deferred until the dropdown finishes dismissing.
-                                supportingText = stringResource(
-                                    (pendingDarkModeOption ?: settingsState.darkModeOption).labelRes
-                                ),
-                                onClick = { setDarkModeMenuExpanded(true) },
-                                leadingContent = {
-                                    SettingsLeadingIconSlot(
-                                        painter = painterResource(R.drawable.ic_dark_mode)
-                                    )
-                                }
-                            )
-                            HrtDropdownMenu(
-                                expanded = isDarkModeMenuExpanded,
-                                onDismissRequest = { setDarkModeMenuExpanded(false) },
-                                modifier = Modifier.width(IntrinsicSize.Min),
-                                items = DarkModeOption.entries.map { option ->
-                                    HrtDropdownMenuItem(
-                                        text = stringResource(option.labelRes),
-                                        onClick = { pendingDarkModeOption = option },
-                                    )
-                                },
-                                onExitFinished = {
-                                    // Apply the deferred switch once the menu is gone. The pending
-                                    // value is cleared by the LaunchedEffect above once the committed
-                                    // setting catches up, so the row never flickers back.
-                                    pendingDarkModeOption?.let(onDarkModeOptionChange)
-                                },
-                            )
-                        }
+                        PreferenceMenuListItem(
+                            title = stringResource(R.string.settings_dark_mode),
+                            // Show the just-picked option immediately even though the actual
+                            // theme switch is deferred until the dropdown finishes dismissing.
+                            value = stringResource(
+                                (pendingDarkModeOption ?: settingsState.darkModeOption).labelRes
+                            ),
+                            expanded = isDarkModeMenuExpanded,
+                            onExpandedChange = setDarkModeMenuExpanded,
+                            leadingContent = {
+                                SettingsLeadingIconSlot(
+                                    painter = painterResource(R.drawable.ic_dark_mode)
+                                )
+                            },
+                            items = DarkModeOption.entries.map { option ->
+                                HrtDropdownMenuItem(
+                                    text = stringResource(option.labelRes),
+                                    onClick = { pendingDarkModeOption = option },
+                                )
+                            },
+                            onExitFinished = {
+                                // Apply the deferred switch once the menu is gone. The pending
+                                // value is cleared by the LaunchedEffect above once the committed
+                                // setting catches up, so the row never flickers back.
+                                pendingDarkModeOption?.let(onDarkModeOptionChange)
+                            },
+                        )
                     }
 
                     item {

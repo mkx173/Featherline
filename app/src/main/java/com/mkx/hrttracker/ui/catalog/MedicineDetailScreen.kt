@@ -10,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -91,8 +90,8 @@ import com.mkx.hrttracker.ui.components.ConnectedButtonGroup
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroupLayout
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
-import com.mkx.hrttracker.ui.components.HrtDropdownMenu
 import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
+import com.mkx.hrttracker.ui.components.PreferenceMenuListItem
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.HrtTooltipBox
 import com.mkx.hrttracker.ui.components.MedicationCard
@@ -487,53 +486,45 @@ private fun MedicineDetailScreenContent(
                                                 warnAtDays,
                                             )
                                         }
-                                        Box {
-                                            PreferenceSegmentedListItem(
-                                                title = stringResource(
-                                                    R.string.stock_warnat_row_title,
-                                                ),
-                                                supportingText = warnAtValueText,
-                                                onClick = { warnAtMenuExpanded = true },
-                                                leadingContent = {
-                                                    Box(
-                                                        modifier = Modifier.size(24.dp),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            painter = painterResource(
-                                                                R.drawable.ic_production_quantity_limits,
-                                                            ),
-                                                            contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(22.dp)
-                                                        )
-                                                    }
-                                                },
-                                            )
-                                            HrtDropdownMenu(
-                                                expanded = warnAtMenuExpanded,
-                                                onDismissRequest = {
-                                                    warnAtMenuExpanded = false
-                                                },
-                                                modifier = Modifier.width(IntrinsicSize.Min),
-                                                items = WARN_AT_OPTIONS.map { days ->
-                                                    val text = if (days <= 0) {
-                                                        stringResource(
-                                                            R.string.stock_warnat_value_off,
-                                                        )
-                                                    } else {
-                                                        stringResource(
-                                                            R.string.stock_warnat_value_days,
-                                                            days,
-                                                        )
-                                                    }
-                                                    HrtDropdownMenuItem(
-                                                        text = text,
-                                                        onClick = { onSubmitWarnAt(days) },
+                                        PreferenceMenuListItem(
+                                            title = stringResource(
+                                                R.string.stock_warnat_row_title,
+                                            ),
+                                            value = warnAtValueText,
+                                            expanded = warnAtMenuExpanded,
+                                            onExpandedChange = { warnAtMenuExpanded = it },
+                                            leadingContent = {
+                                                Box(
+                                                    modifier = Modifier.size(24.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(
+                                                            R.drawable.ic_production_quantity_limits,
+                                                        ),
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(22.dp)
                                                     )
-                                                },
-                                            )
-                                        }
+                                                }
+                                            },
+                                            items = WARN_AT_OPTIONS.map { days ->
+                                                val text = if (days <= 0) {
+                                                    stringResource(
+                                                        R.string.stock_warnat_value_off,
+                                                    )
+                                                } else {
+                                                    stringResource(
+                                                        R.string.stock_warnat_value_days,
+                                                        days,
+                                                    )
+                                                }
+                                                HrtDropdownMenuItem(
+                                                    text = text,
+                                                    onClick = { onSubmitWarnAt(days) },
+                                                )
+                                            },
+                                        )
                                     }
                                 }
                             }
