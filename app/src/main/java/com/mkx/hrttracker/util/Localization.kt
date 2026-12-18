@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -113,6 +114,13 @@ fun rememberAppLocale(): Locale {
         ConfigurationCompat.getLocales(configuration)[0] ?: Locale.getDefault()
     }
 }
+
+/**
+ * Whether the app language follows the system, provided with [rememberAppLanguageContext]'s
+ * context from the same settings: a screen's own ViewModel state relays it a frame after the
+ * locale has flipped, and Settings' language row showed Follow system in the new language.
+ */
+val LocalAppLanguageFollowsSystem = compositionLocalOf { false }
 
 /**
  * The composition's context with its resources in [languageTag], for an activity's content to

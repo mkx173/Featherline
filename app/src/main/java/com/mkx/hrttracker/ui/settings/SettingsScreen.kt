@@ -120,6 +120,7 @@ import com.mkx.hrttracker.ui.components.topAppBarScrollToTop
 import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
 import com.mkx.hrttracker.ui.security.AppLockViewModel
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
+import com.mkx.hrttracker.util.LocalAppLanguageFollowsSystem
 import com.mkx.hrttracker.util.rememberAppLocale
 import java.time.Instant
 import kotlinx.coroutines.launch
@@ -920,16 +921,12 @@ internal fun SettingsScreenContent(
                         Box {
                             SettingsSegmentedListItem(
                                 title = stringResource(R.string.settings_app_language),
-                                // Derive the displayed language from the locale the UI is actually
-                                // rendering in (LocalConfiguration), not the ViewModel's
-                                // appLanguageOption. Both mirror the same setting, but the global
-                                // locale flips a frame before the ViewModel's combine/stateIn relays
-                                // the new option, which made this row briefly show the old language
-                                // name. Reading the live locale keeps it in lockstep with the rest of
-                                // the re-localized UI. Follow system has no locale of its own, so
-                                // it comes from the ViewModel.
+                                // From the locale the UI renders in and, beside it, whether it
+                                // follows the system, not the ViewModel's state: that relays a
+                                // change a frame after the locale flips, so the row briefly showed
+                                // the old choice in the new language.
                                 supportingText = stringResource(
-                                    if (settingsState.appLanguageFollowsSystem) {
+                                    if (LocalAppLanguageFollowsSystem.current) {
                                         R.string.dark_mode_follow_system
                                     } else {
                                         appLanguageOption.labelRes
