@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.runtime.IntState
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,8 +21,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -59,7 +58,7 @@ data class HrtDropdownMenuItem(
     val enabled: Boolean = true,
     val supportingText: String? = null,
     val trailingIcon: (@Composable () -> Unit)? = null,
-    // The current choice: the menu opens with it over the middle of its anchor.
+    // The current choice: in tertiary, and the menu opens with it over the middle of its anchor.
     val selected: Boolean = false,
 )
 
@@ -93,14 +92,25 @@ fun HrtDropdownMenu(
         return
     }
     val scrollState = rememberScrollState()
+    // The choice it opened with, kept while it closes, so a pick moves neither the menu nor its
+    // highlight on the way out. ponytail: a plain slot, written only while open.
+    val openedSelection = remember { intArrayOf(-1) }
+    if (expanded) openedSelection[0] = items.indexOfFirst { it.selected }
+    val selectedIndex = openedSelection[0]
     // The selected item's middle, in px from the menu's top; -1 until it is laid out.
     val selectedCenter = remember { mutableIntStateOf(-1) }
     val group = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val verticalMargin = with(LocalDensity.current) { MenuWindowMargin.roundToPx() }
-    val positionProvider = if (items.any { it.selected }) {
+    val positionProvider = if (selectedIndex >= 0) {
         remember(verticalMargin) { SelectedOverAnchorPositionProvider(selectedCenter, verticalMargin) }
     } else {
         MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below)
+    }
+    val measureSelected = Modifier.onPlaced { coordinates ->
+        group[0]?.let { menu ->
+            selectedCenter.intValue =
+                (menu.localPositionOf(coordinates, Offset.Zero).y + coordinates.size.height / 2f).roundToInt()
+        }
     }
 
     HrtDropdownMenuPopup(
@@ -120,36 +130,34 @@ fun HrtDropdownMenu(
             contentPadding = contentPadding,
         ) {
             items.forEachIndexed { index, item ->
-                DropdownMenuItem(
-                    onClick = {
-                        onDismissRequest()
-                        item.onClick()
-                    },
-                    modifier = if (item.selected) {
-                        Modifier
-                            .semantics { selected = true }
-                            .onPlaced { coordinates ->
-                                group[0]?.let { menu ->
-                                    selectedCenter.intValue =
-                                        (menu.localPositionOf(coordinates, Offset.Zero).y +
-                                            coordinates.size.height / 2f).roundToInt()
-                                }
-                            }
-                    } else {
-                        Modifier
-                    },
-                    text = { Text(text = item.text) },
-                    shape = expressiveMenuItemShape(index = index, count = items.size),
-                    enabled = item.enabled,
-                    supportingText = item.supportingText?.let { supportingText ->
-                        {
-                            Text(
-                                text = supportingText,
-                            )
-                        }
-                    },
-                    trailingContent = item.trailingIcon,
-                )
+                val onClick = {
+                    onDismissRequest()
+                    item.onClick()
+                }
+                val supportingText: (@Composable () -> Unit)? =
+                    item.supportingText?.let { text -> { Text(text = text) } }
+                if (selectedIndex >= 0) {
+                    // As Home's unit menu: the current choice in tertiary, with no check mark.
+                    SelectableDropdownMenuItem(
+                        selected = index == selectedIndex,
+                        onClick = onClick,
+                        text = { Text(text = item.text) },
+                        shapes = MenuDefaults.itemShape(index, items.size),
+                        modifier = if (index == selectedIndex) measureSelected else Modifier,
+                        trailingContent = item.trailingIcon,
+                        supportingText = supportingText,
+                        enabled = item.enabled,
+                    )
+                } else {
+                    DropdownMenuItem(
+                        onClick = onClick,
+                        text = { Text(text = item.text) },
+                        shape = expressiveMenuItemShape(index = index, count = items.size),
+                        enabled = item.enabled,
+                        supportingText = supportingText,
+                        trailingContent = item.trailingIcon,
+                    )
+                }
             }
         }
     }
