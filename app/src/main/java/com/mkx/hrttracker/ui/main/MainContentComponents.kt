@@ -4416,6 +4416,10 @@ private fun MedicationDayTimeRangeHeader(
                 ) { Text(timeRangeTimeLabel) }
             },
             state = tooltipState,
+            // The tap alone shows it; a long press is a tap on release. Material's long press
+            // holds the tooltip for 1.5s at a priority above a tap's, and a tap after a quick
+            // dismiss showed nothing.
+            enableUserInput = false,
         ) {
             // The header keeps the pill's height: a 48dp touch target would space the groups apart.
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
