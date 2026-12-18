@@ -619,16 +619,13 @@ private fun CalibrationEditorScreenContent(
                     )
 
                     if (uiState.isEditing) {
-                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                        // 8dp under the field, as a button under what it acts on reads elsewhere
+                        // (Add analyte above, the plan editor's Add, a sheet's buttons).
+                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
                         HrtFilledTonalButton(
                             text = stringResource(R.string.delete_entries_confirm),
                             onClick = onDeleteClick,
                             modifier = Modifier.fillMaxWidth(),
-                            iconPainter = painterResource(R.drawable.ic_delete),
-                            iconModifier = Modifier.size(
-                                ButtonDefaults.iconSizeFor(ButtonDefaults.MinHeight)
-                            ),
-                            iconSpacing = ButtonDefaults.iconSpacingFor(ButtonDefaults.MinHeight),
                         )
                     }
 

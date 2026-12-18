@@ -789,6 +789,44 @@ class CalibrationEditorViewModelTest {
     }
 
     @Test
+    fun save_leavesABlankRowOutWithoutMarkingIt() = runTest {
+        val resultInputSlot = slot<List<BloodTestResultInput>>()
+        coEvery {
+            repository.savePanel(
+                uuid = any(),
+                collectedAt = any(),
+                collectedAtTimeZoneId = any(),
+                notes = any(),
+                results = capture(resultInputSlot),
+                now = any(),
+                isNew = true,
+            )
+        } returns UUID.fromString("5b0f3c2e-8d7a-4e61-9f2b-1c3d4e5f6a7b")
+
+        val viewModel = CalibrationEditorViewModel(
+            repository,
+            medicationLogRepository,
+            settingsRepository,
+            SavedStateHandle(),
+            pkStorageRepository = pkStorageRepository,
+            e2EstimateRepository = e2EstimateRepository,
+            appTimeSource = appTimeSource,
+        )
+        advanceUntilIdle()
+        viewModel.updateAnalyteValue(BloodAnalyteKey.E2, "152.4")
+        // T's row stays blank.
+
+        viewModel.save()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isSaved)
+        assertTrue(viewModel.uiState.value.invalidDraftKeys.isEmpty())
+        val saved = resultInputSlot.captured.single() as BloodTestResultInput.Builtin
+        assertEquals(BloodAnalyteKey.E2, saved.analyteKey)
+        assertEquals(152.4, saved.value, 1e-9)
+    }
+
+    @Test
     fun save_persistsE2AndAdditionalBuiltins() = runTest {
         val resultInputSlot = slot<List<BloodTestResultInput>>()
         val panelUuid = UUID.fromString("35ab5226-f26d-4c22-918d-785e6687e4e2")
@@ -1379,17 +1417,23 @@ class CalibrationEditorViewModelTest {
     }
 
     @Test
-    fun canSaveCalibrationEditorState_requiresAllDraftsNonEmpty() {
+    fun canSaveCalibrationEditorState_needsOneValueAndLeavesBlankRowsOut() {
         val emptyState = CalibrationEditorUiState()
         val e2Draft = emptyState.drafts.first { it.analyteKey == BloodAnalyteKey.E2 }
         val tDraft = emptyState.drafts.first { it.analyteKey == BloodAnalyteKey.T }
 
         assertFalse(canSaveCalibrationEditorState(emptyState))
 
+        // A blank row doesn't hold up Save: it is left out, as if removed.
         val partialState = emptyState.copy(
             drafts = listOf(e2Draft.copy(valueText = "95"), tDraft),
         )
-        assertFalse(canSaveCalibrationEditorState(partialState))
+        assertTrue(canSaveCalibrationEditorState(partialState))
+
+        val onlySpacesState = emptyState.copy(
+            drafts = listOf(e2Draft.copy(valueText = "  "), tDraft),
+        )
+        assertFalse(canSaveCalibrationEditorState(onlySpacesState))
 
         val validState = emptyState.copy(
             drafts = listOf(
