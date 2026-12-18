@@ -522,6 +522,11 @@ private fun MedicineDetailScreenContent(
                                                 HrtDropdownMenuItem(
                                                     text = text,
                                                     onClick = { onSubmitWarnAt(days) },
+                                                    selected = if (days <= 0) {
+                                                        warnAtDays <= 0
+                                                    } else {
+                                                        days == warnAtDays
+                                                    },
                                                 )
                                             },
                                         )

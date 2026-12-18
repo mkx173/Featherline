@@ -769,6 +769,7 @@ internal fun SettingsScreenContent(
                                 HrtDropdownMenuItem(
                                     text = stringResource(option.labelRes),
                                     onClick = { onAppLockGracePeriodOptionChange(option) },
+                                    selected = option == settingsState.appLockGracePeriodOption,
                                 )
                             },
                         )
@@ -816,6 +817,7 @@ internal fun SettingsScreenContent(
                                 HrtDropdownMenuItem(
                                     text = stringResource(option.menuLabelRes),
                                     onClick = { onFirstDayOfWeekOptionChange(option) },
+                                    selected = option == settingsState.firstDayOfWeekOption,
                                 )
                             },
                         )
@@ -905,14 +907,15 @@ internal fun SettingsScreenContent(
                     }
 
                     item {
+                        // From the locale the UI renders in and, beside it, whether it
+                        // follows the system, not the ViewModel's state: that relays a
+                        // change a frame after the locale flips, so the row briefly showed
+                        // the old choice in the new language.
+                        val languageFollowsSystem = LocalAppLanguageFollowsSystem.current
                         PreferenceMenuListItem(
                             title = stringResource(R.string.settings_app_language),
-                            // From the locale the UI renders in and, beside it, whether it
-                            // follows the system, not the ViewModel's state: that relays a
-                            // change a frame after the locale flips, so the row briefly showed
-                            // the old choice in the new language.
                             value = stringResource(
-                                if (LocalAppLanguageFollowsSystem.current) {
+                                if (languageFollowsSystem) {
                                     R.string.dark_mode_follow_system
                                 } else {
                                     appLanguageOption.labelRes
@@ -932,6 +935,11 @@ internal fun SettingsScreenContent(
                                     ),
                                     onClick = {
                                         pendingLanguageChange = { onAppLanguageOptionChange(option) }
+                                    },
+                                    selected = if (languageFollowsSystem) {
+                                        option == null
+                                    } else {
+                                        option == appLanguageOption
                                     },
                                 )
                             },
@@ -961,6 +969,7 @@ internal fun SettingsScreenContent(
                                 HrtDropdownMenuItem(
                                     text = stringResource(option.labelRes),
                                     onClick = { pendingDarkModeOption = option },
+                                    selected = option == (pendingDarkModeOption ?: settingsState.darkModeOption),
                                 )
                             },
                             onExitFinished = {

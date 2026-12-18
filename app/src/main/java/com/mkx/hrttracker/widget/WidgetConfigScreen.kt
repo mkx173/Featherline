@@ -628,6 +628,7 @@ internal fun WidgetConfigScreen(
                         HrtDropdownMenuItem(
                             text = stringResource(option.labelRes),
                             onClick = { darkModeOption = option },
+                            selected = option == darkModeOption,
                         )
                     },
                 )

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -95,7 +94,8 @@ fun PreferenceSegmentedListItem(
 
 /**
  * A preference row that picks one of a few options from a menu: the chosen option at its end,
- * with a down chevron, and the menu hanging from the row's end.
+ * with a down chevron. The menu opens over the row with the chosen one (the [items]' selected)
+ * over the row's middle.
  */
 @Composable
 fun PreferenceMenuListItem(
@@ -132,18 +132,13 @@ fun PreferenceMenuListItem(
                 }
             },
         )
-        // Anchored to a sliver at the row's end, as tall as the row: the menu can't start there
-        // without leaving the screen, so Material ends it there instead, below the row or above.
-        Box(modifier = Modifier.matchParentSize(), contentAlignment = Alignment.TopEnd) {
-            Box(modifier = Modifier.fillMaxHeight().width(0.dp)) {
-                HrtDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { onExpandedChange(false) },
-                    modifier = Modifier.width(IntrinsicSize.Min),
-                    items = items,
-                    onExitFinished = onExitFinished,
-                )
-            }
-        }
+        // With its selected item over the row's middle and its end at the row's end.
+        HrtDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { onExpandedChange(false) },
+            modifier = Modifier.width(IntrinsicSize.Min),
+            items = items,
+            onExitFinished = onExitFinished,
+        )
     }
 }
