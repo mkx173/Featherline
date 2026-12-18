@@ -997,8 +997,9 @@ sealed interface CalibrationScanResult {
  * The form with a scan's results in it, each marked [ScanMark.READ]: the collected date and time
  * when the report gives them, and each result's value and unit. A test the report prints whose
  * value the form cannot take gets an empty row marked [ScanMark.MISSING], and so do the date and
- * time when the report has none. A blank row the scan did not reach goes, since an empty row keeps
- * Save off; a value the user typed stays, and when the scan fills no row, so do the date and time.
+ * time when the report has none. A blank row the scan did not reach goes, so the form holds what
+ * the report has; a value the user typed stays, and when the scan fills no row, so do the date and
+ * time.
  */
 internal fun CalibrationEditorUiState.withScannedResults(
     outcome: BloodReportScanOutcome,
