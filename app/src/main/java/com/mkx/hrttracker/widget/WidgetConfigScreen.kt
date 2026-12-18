@@ -275,9 +275,10 @@ internal fun WidgetConfigScreen(
         backgroundAlpha = backgroundAlpha,
         darkMode = darkModeOption,
     )
-    val canSave = !isSaving && (configType != WidgetConfigType.ANCHOR || selectedAnchor != null)
+    // Not isSaving: Save keeps its look while it runs (blocked, not disabled), or it blinks gray.
+    val canSave = configType != WidgetConfigType.ANCHOR || selectedAnchor != null
     val save: () -> Unit = {
-        if (canSave) {
+        if (canSave && !isSaving) {
             if (configType == WidgetConfigType.ANCHOR) {
                 selectedAnchor?.let { onSaveAnchor(liveAppearance, it.id, selectedFlag) }
             } else {
