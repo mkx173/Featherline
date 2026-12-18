@@ -856,24 +856,6 @@
     </plurals>
     <string name="reminder_notification_nothing_to_add">Již zaznamenáno.</string>
     <string name="widget_quick_log_failed">Dávku se nepodařilo rychle zaznamenat.</string>
-    <plurals name="plan_regimen_group_count">
-        <item quantity="one">%1$d skupina</item>
-        <item quantity="few">%1$d skupiny</item>
-        <item quantity="many">%1$d skupin</item>
-        <item quantity="other">%1$d skupin</item>
-    </plurals>
-    <plurals name="plan_regimen_daily_count">
-        <item quantity="one">%1$d denně</item>
-        <item quantity="few">%1$d denně</item>
-        <item quantity="many">%1$d denně</item>
-        <item quantity="other">%1$d denně</item>
-    </plurals>
-    <plurals name="plan_regimen_weekly_count">
-        <item quantity="one">%1$d týdně</item>
-        <item quantity="few">%1$d týdně</item>
-        <item quantity="many">%1$d týdně</item>
-        <item quantity="other">%1$d týdně</item>
-    </plurals>
     <plurals name="plan_batch_add_entries_to_add">
         <item quantity="one">Bude přidán %1$d záznam</item>
         <item quantity="few">Budou přidány %1$d záznamy</item>
