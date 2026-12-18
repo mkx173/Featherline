@@ -63,31 +63,14 @@ import com.mkx.hrttracker.R
 internal val LocalSheetDismissFocusRequester = compositionLocalOf<FocusRequester?> { null }
 
 /**
- * A sheet's bottom padding, by the navigation pill's rule: on a gesture handle or a 3-button
- * bar the content sits right on it, with the bar's inset alone; with no bar it keeps
- * padding_large off the edge. The keyboard is an edge too ([bottomEdgePadding]).
+ * A sheet's bottom padding: padding_large above the navigation bar's inset, a gesture handle and
+ * a 3-button bar alike (only the navigation pill sits right on the bar). With the keyboard up the
+ * sheet pads the keyboard above the bar, so the same padding_large stays above the keyboard.
  */
 @Composable
-internal fun sheetBottomPadding(): Dp {
-    val bar = WindowInsets.navigationBars.getBottom(LocalDensity.current)
-    return with(LocalDensity.current) { bar.toDp() } + bottomEdgePadding(bar)
-}
-
-/**
- * What goes above the navigation bar's inset at the bottom of a sheet or a full-screen page:
- * nothing on a bar, padding_large with no bar; and as the keyboard rises over the bar,
- * padding_large above it, growing with the keyboard (a sheet's or page's own keyboard
- * padding leaves out the bar's inset, so without this the content would touch it).
- * [bar]: the bar's inset, in px, that the caller pads below this.
- */
-@Composable
-internal fun bottomEdgePadding(bar: Int): Dp {
-    val density = LocalDensity.current
-    val edge = dimensionResource(R.dimen.padding_large)
-    if (bar == 0) return edge
-    val keyboardOverBar = (ownImeBottom() - bar).coerceIn(0, with(density) { edge.roundToPx() })
-    return with(density) { keyboardOverBar.toDp() }
-}
+internal fun sheetBottomPadding(): Dp =
+    with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() } +
+        dimensionResource(R.dimen.padding_large)
 
 /**
  * The keyboard's inset, in px, as far as it is this window's own. Every window gets the inset of
@@ -232,7 +215,7 @@ internal fun HrtSheetScaffold(
                     .then(if (fillAvailableHeight) Modifier.fillMaxSize() else Modifier)
                     .fillMaxWidth(),
             ) {
-                // The content scrolls above the bottom row, which stays right on the bar: inside the
+                // The content scrolls above the bottom row, which stays above the bar: inside the
                 // scroll, a sheet grown to full height (a large font) left it under the gesture handle.
                 Column(
                     modifier = Modifier
