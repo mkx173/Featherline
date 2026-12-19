@@ -40,10 +40,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -169,18 +173,25 @@ internal fun Modifier.topAppBarButtonShadows(shadows: TopAppBarButtonShadows): M
     onPlaced { shadows.host = it }.drawBehind { with(shadows) { draw() } }
 
 object TopAppBarButtonDefaults {
-    /** The pill bar's color ([chromeGlassColor]), with onSurfaceVariant icons: a plain button. */
+    /**
+     * The pill bar's color ([chromeGlassColor]), with onSurfaceVariant icons: a plain button. With
+     * blur off, a bare icon, as Material's icon button.
+     */
     @Composable
     fun colors(
-        containerColor: Color = chromeGlassColor(),
+        containerColor: Color = if (LocalHazeBlurEnabled.current) chromeGlassColor() else Color.Transparent,
         contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     ): IconButtonColors = IconButtonDefaults.iconButtonColors(
         containerColor = containerColor,
         contentColor = contentColor,
         // Material's disabled container is onSurface at 12% over the surface. Composited here, so
-        // it stays opaque: the page scrolls under the bar and showed through it.
-        disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-            .compositeOver(MaterialTheme.colorScheme.surface),
+        // it stays opaque: the page scrolls under the bar and showed through it. None for a bare icon.
+        disabledContainerColor = if (containerColor == Color.Transparent) {
+            Color.Transparent
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                .compositeOver(MaterialTheme.colorScheme.surface)
+        },
         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
     )
 
@@ -216,7 +227,74 @@ fun TopAppBarButton(
     content: @Composable () -> Unit,
 ) {
     val position = LocalTopAppBarButtonPosition.current
+    // With blur off the buttons are bare icons, each a circle as Alone: no shadow, no joined shape
+    // or round end to nudge from.
+    val glass = LocalHazeBlurEnabled.current
     val interactionSource = remember { MutableInteractionSource() }
+    // Keeps the active press ripple fixed while [expanded] (e.g. overflow menu open), releasing
+    // it to fade out once the menu closes.
+    val rippleInteractionSource = remember { MutableInteractionSource() }
+    val currentExpanded by rememberUpdatedState(expanded)
+    LaunchedEffect(interactionSource, rippleInteractionSource) {
+        var activePress: PressInteraction.Press? = null
+        var heldRelease: PressInteraction.Release? = null
+        var syntheticPress: PressInteraction.Press? = null
+
+        launch {
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> {
+                        heldRelease?.let {
+                            rippleInteractionSource.emit(it)
+                            heldRelease = null
+                        }
+                        syntheticPress?.let {
+                            rippleInteractionSource.emit(PressInteraction.Cancel(it))
+                            syntheticPress = null
+                        }
+                        activePress = interaction
+                        rippleInteractionSource.emit(interaction)
+                    }
+                    is PressInteraction.Release -> {
+                        // Wait one frame so onClick's state update (expanded = true) has recomposed.
+                        withFrameNanos { }
+                        if (currentExpanded && activePress == interaction.press) {
+                            heldRelease = interaction
+                        } else {
+                            if (activePress == interaction.press) activePress = null
+                            rippleInteractionSource.emit(interaction)
+                        }
+                    }
+                    is PressInteraction.Cancel -> {
+                        if (activePress == interaction.press) activePress = null
+                        heldRelease = null
+                        rippleInteractionSource.emit(interaction)
+                    }
+                    else -> rippleInteractionSource.emit(interaction)
+                }
+            }
+        }
+
+        snapshotFlow { currentExpanded }.collect { isExpanded ->
+            if (isExpanded) {
+                if (activePress == null && syntheticPress == null) {
+                    val press = PressInteraction.Press(Offset.Zero)
+                    syntheticPress = press
+                    rippleInteractionSource.emit(press)
+                }
+            } else {
+                heldRelease?.let { release ->
+                    heldRelease = null
+                    activePress = null
+                    rippleInteractionSource.emit(release)
+                }
+                syntheticPress?.let { press ->
+                    syntheticPress = null
+                    rippleInteractionSource.emit(PressInteraction.Release(press))
+                }
+            }
+        }
+    }
     // The ends of a group carry their icon 2dp in from their round side: a round end looks
     // lighter, so this centres the icon to the eye. Once morphed into a circle, both sides are
     // round and the offset animates back to 0.
@@ -227,7 +305,7 @@ fun TopAppBarButton(
     }
     val shape: Shape
     val nudge: Dp
-    if (position == TopAppBarButtonPosition.Alone) {
+    if (position == TopAppBarButtonPosition.Alone || !glass) {
         shape = CircleShape
         nudge = 0.dp
     } else {
@@ -268,8 +346,8 @@ fun TopAppBarButton(
     // EditorSegmentedListItem's corners.
     val containerColor = if (enabled) colors.containerColor else colors.disabledContainerColor
     val contentColor = if (enabled) colors.contentColor else colors.disabledContentColor
-    val hazed = LocalHazeBlurEnabled.current && LocalChromeHazeState.current != null
-    val shadows = LocalTopAppBarButtonShadows.current
+    val hazed = glass && LocalChromeHazeState.current != null
+    val shadows = LocalTopAppBarButtonShadows.current.takeIf { glass }
     val shadow = remember(shadows) { shadows?.let { TopAppBarButtonShadows.Button() } }
     if (shadows != null && shadow != null) {
         DisposableEffect(shadows, shadow) {
@@ -288,7 +366,7 @@ fun TopAppBarButton(
             .background(containerColor)
             .then(if (hazed) Modifier.hazeChrome(style = HazeMaterials.regular(containerColor = containerColor)) else Modifier)
             .indication(
-                interactionSource = interactionSource,
+                interactionSource = rippleInteractionSource,
                 // The button's own content color: ripple() alone took the bar's, lost on a filled Save.
                 indication = ripple(color = contentColor),
             )
