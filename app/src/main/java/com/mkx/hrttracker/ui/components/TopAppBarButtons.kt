@@ -93,8 +93,8 @@ private val TopAppBarButtonShadow = Shadow(
     spread = 4.dp,
     offset = DpOffset(0.dp, 3.dp),
 )
-// Light while the page rests under the bar (its title still in the page), stronger once the bar
-// takes over and content passes under the buttons, as iOS 26's glass buttons' shadow strengthens
+// Light while the page rests under the bar (its title still in the page), stronger as it scrolls
+// on and content passes under the buttons, as iOS 26's glass buttons' shadow strengthens
 // over content (about 3.5% to 7.5%, measured on 26.5).
 private const val TopAppBarButtonShadowRestOpacity = 0.03f
 private const val TopAppBarButtonShadowTakenOverOpacity = 0.06f
@@ -113,8 +113,9 @@ private val LocalTopAppBarButtonPosition = compositionLocalOf { TopAppBarButtonP
  */
 @Stable
 internal class TopAppBarButtonShadows(
-    // How far the bar has taken over, 0 to 1: the page title's hand-over, or for a bar without
-    // one, the content's overlap. Read while drawing, so it redraws only the shadows.
+    // How far the bar has taken over, 0 to 1, with the page's scroll: past the page title's
+    // hand-over, or for a bar without one, the content's overlap. Read while drawing, so it
+    // redraws only the shadows.
     private val takenOver: () -> Float,
 ) {
     internal class Button {

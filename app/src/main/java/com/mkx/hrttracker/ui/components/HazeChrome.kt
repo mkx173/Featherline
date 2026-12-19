@@ -1061,21 +1061,39 @@ class PageTitleState internal constructor(
     // [listState] has dropped it, which it does only past the top.
     internal var titleCenter by mutableFloatStateOf(Float.NaN)
 
-    /** Whether the bar has taken over from the page title. */
-    internal val handedOver: Boolean
+    // How far the title's middle has passed the hand-over line, in px: from 0 there, infinite once
+    // it is gone, NaN while unknown.
+    private val pastHandoverPx: Float
         get() {
             // A large single-frame scroll in a LazyColumn can measure item 0 only to advance
             // past it, skipping placement without disposing it until a subsequent scroll
             // (`remeasureNeeded`). Checking the list's visible layout catches that immediately.
             val visibleItems = listState?.layoutInfo?.visibleItemsInfo
             if (!visibleItems.isNullOrEmpty() && visibleItems.first().index > 0) {
-                return true
+                return Float.POSITIVE_INFINITY
             }
             val handoverY = if (barOpaque) barBottom else barBottom - barRowHalfPx
             return when {
-                titleCenter == Float.NEGATIVE_INFINITY -> true
-                titleCenter.isNaN() || handoverY.isNaN() -> restoredHandedOver
-                else -> titleCenter <= handoverY
+                titleCenter == Float.NEGATIVE_INFINITY -> Float.POSITIVE_INFINITY
+                titleCenter.isNaN() || handoverY.isNaN() -> Float.NaN
+                else -> handoverY - titleCenter
+            }
+        }
+
+    /** Whether the bar has taken over from the page title. */
+    internal val handedOver: Boolean
+        get() = pastHandoverPx.let { if (it.isNaN()) restoredHandedOver else it >= 0f }
+
+    /**
+     * How far the page has scrolled on since the hand-over, 0 to 1 over half the bar's row: the
+     * distance the bar's background takes to come in ([topAppBarOverlapAlpha]).
+     */
+    internal val scrolledPastHandover: Float
+        get() = pastHandoverPx.let {
+            if (it.isNaN()) {
+                if (restoredHandedOver) 1f else 0f
+            } else {
+                (it / barRowHalfPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
             }
         }
 }
@@ -1241,11 +1259,15 @@ private fun TopAppBarFrame(
     }
     val handover = pageTitleHandover(pageTitle, shown = barTitleShown)
     // The buttons' shadows, drawn here, over the bar's background: Material clips its row. They
-    // strengthen as the bar takes over: at the page title's hand-over, or without one, as the
-    // content comes under the bar.
-    val buttonShadows = remember(handover, scrollBehavior) {
+    // strengthen with the page's scroll, as the bar's own background does; on a page with a title,
+    // only once the title has handed over.
+    val buttonShadows = remember(scrollBehavior, pageTitle, barTitleShown) {
         TopAppBarButtonShadows {
-            handover?.value ?: topAppBarOverlapAlpha(scrollBehavior.state.overlappedFraction)
+            if (pageTitle == null || barTitleShown) {
+                topAppBarOverlapAlpha(scrollBehavior.state.overlappedFraction)
+            } else {
+                pageTitle.scrolledPastHandover
+            }
         }
     }
     CompositionLocalProvider(LocalTopAppBarButtonShadows provides buttonShadows) {

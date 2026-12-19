@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -191,6 +192,7 @@ class PageTitleHandoverTest {
         lateinit var scrollColumnTo: suspend (Int) -> Unit
         var scroll28DpPx = 0
         var scroll60DpPx = 0
+        var scroll120DpPx = 0
 
         composeRule.setContent {
             val scrollState = rememberScrollState()
@@ -200,6 +202,7 @@ class PageTitleHandoverTest {
             scrollColumnTo = { value -> scrollState.scrollTo(value) }
             scroll28DpPx = with(LocalDensity.current) { 28.dp.roundToPx() }
             scroll60DpPx = with(LocalDensity.current) { 60.dp.roundToPx() }
+            scroll120DpPx = with(LocalDensity.current) { 120.dp.roundToPx() }
 
             HrtTrackerTheme(dynamicColor = false) {
                 CompositionLocalProvider(
@@ -240,6 +243,8 @@ class PageTitleHandoverTest {
         }
         composeRule.waitForIdle()
         assertFalse(pageTitleState.handedOver)
+        // The bar buttons' shadow waits for the hand-over.
+        assertEquals(0f, pageTitleState.scrolledPastHandover)
 
         // Past bar center (~54dp), the translucent bar takes over.
         composeRule.runOnIdle {
@@ -247,6 +252,15 @@ class PageTitleHandoverTest {
         }
         composeRule.waitForIdle()
         assertTrue(pageTitleState.handedOver)
+        // A few dp on, the shadow has started, and it follows the scroll from there.
+        assertTrue(pageTitleState.scrolledPastHandover in 0.01f..0.5f)
+
+        // Half the bar's row past the hand-over, it is full.
+        composeRule.runOnIdle {
+            scope.launch { scrollColumnTo(scroll120DpPx) }
+        }
+        composeRule.waitForIdle()
+        assertEquals(1f, pageTitleState.scrolledPastHandover)
     }
 
     @Test
