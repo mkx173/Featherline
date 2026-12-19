@@ -23,6 +23,7 @@ import com.mkx.hrttracker.model.medication.testMedicine
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.ReminderCapabilityReconciler
+import com.mkx.hrttracker.reminder.ReminderDeliveryHealth
 import com.mkx.hrttracker.reminder.ReminderNotificationManager
 import com.mkx.hrttracker.reminder.ReminderScheduleStore
 import com.mkx.hrttracker.reminder.ShownDoseReminder
@@ -99,6 +100,7 @@ class BackupRestoreRemindersTest {
 
     @Before
     fun setUp() {
+        every { reminderScheduleStore.deliveryHealth } returns MutableStateFlow(ReminderDeliveryHealth())
         mockkStatic(PendingIntent::class)
         mockkStatic(Uri::class)
         mockkStatic("com.mkx.hrttracker.reminder.NotificationPermissionsKt")

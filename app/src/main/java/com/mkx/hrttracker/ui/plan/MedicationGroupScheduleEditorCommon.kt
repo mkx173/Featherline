@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.SplitSwitchListItem
 import com.mkx.hrttracker.ui.components.DangerZoneListItem
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
@@ -328,7 +329,37 @@ internal fun NotificationsCard(
     onToggle: (Boolean) -> Unit,
     index: Int? = null,
     count: Int? = null,
+    /**
+     * Exact alarms not allowed: the line says "Check permissions", in bold ink (status, never the
+     * error colour), and the row splits: its text side is [onCheckClick], the checkbox only toggles.
+     */
+    showCheck: Boolean = false,
+    onCheckClick: () -> Unit = {},
 ) {
+    val leadingIcon: @Composable () -> Unit = {
+        Icon(
+            painter = painterResource(R.drawable.ic_notifications),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (showCheck) {
+        SplitSwitchListItem(
+            title = stringResource(R.string.group_notifications_reminder),
+            checked = enabled,
+            onCheckedChange = onToggle,
+            onClick = onCheckClick,
+            index = index,
+            count = count,
+            enabled = toggleEnabled,
+            supportingText = stringResource(R.string.check_permissions),
+            supportingTextStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            supportingTextColor = MaterialTheme.colorScheme.onSurface,
+            checkbox = true,
+            leadingContent = leadingIcon,
+        )
+        return
+    }
     PreferenceSegmentedListItem(
         title = stringResource(R.string.group_notifications_reminder),
         supportingText = stringResource(R.string.group_notifications_summary),
@@ -347,13 +378,7 @@ internal fun NotificationsCard(
         } else {
             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         },
-        leadingContent = {
-            Icon(
-                painter = painterResource(R.drawable.ic_notifications),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
+        leadingContent = leadingIcon,
         trailingContent = {
             Checkbox(
                 checked = enabled,

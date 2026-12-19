@@ -180,8 +180,19 @@ internal const val KEEP_SCHEDULED_BACKUPS = 10
 // still parse, so they keep their labels and their place in retention.
 internal const val SCHEDULED_BACKUP_EXTENSION = ".flbackup"
 internal const val LEGACY_SCHEDULED_BACKUP_EXTENSION = ".hrtbackup"
+/**
+ * Back up automatically's line says "Check permissions": it is on, and the daily work hasn't run
+ * for [DAILY_WORK_STALLED_AFTER] since its last run or since backup was turned on, the later.
+ */
+internal fun isDailyWorkStalled(isOn: Boolean, dailyWorkRanAt: Instant?, onSince: Instant?, now: Instant): Boolean {
+    if (!isOn) return false
+    val since = listOfNotNull(dailyWorkRanAt, onSince).maxOrNull() ?: return false
+    return Duration.between(since, now) >= DAILY_WORK_STALLED_AFTER
+}
+
 private val CATCH_UP_AFTER: Duration = Duration.ofHours(24)
 private val STALE_AFTER: Duration = Duration.ofDays(3)
+internal val DAILY_WORK_STALLED_AFTER: Duration = Duration.ofHours(36)
 
 private const val MAX_MODEL_LENGTH = 32
 private val OUTSIDE_FILE_NAME = Regex("[^A-Za-z0-9._-]+")

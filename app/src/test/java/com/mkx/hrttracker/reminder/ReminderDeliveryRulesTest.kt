@@ -1,0 +1,79 @@
+package com.mkx.hrttracker.reminder
+
+import com.mkx.hrttracker.data.backup.isDailyWorkStalled
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Duration
+import java.time.Instant
+
+/** When the "Check permissions" line shows: Dose reminders' and Back up automatically's. */
+class ReminderDeliveryRulesTest {
+    private val boot = Instant.parse("2026-12-01T00:00:00Z")
+    private val nine = Instant.parse("2026-12-01T09:00:00Z")
+    private fun minutes(n: Long) = Duration.ofMinutes(n)
+
+    @Test
+    fun delivery_lateFails_andALaterOnTimeOneClears() {
+        val late = ReminderDeliveryHealth().afterDelivery(nine, nine + minutes(15), boot)
+        assertTrue(late.hasFailed)
+        // An earlier alert delivered on time is older news: the late one stands.
+        assertTrue(late.afterDelivery(nine - minutes(60), nine - minutes(50), boot).hasFailed)
+        val later = nine + minutes(60 * 12)
+        assertFalse(late.afterDelivery(later, later + minutes(14), boot).hasFailed)
+        // The phone was off at its time: says nothing.
+        assertFalse(ReminderDeliveryHealth().afterDelivery(boot - minutes(1), nine, boot).hasFailed)
+    }
+
+    @Test
+    fun start_missedAfterBootFails_beforeBootOrNotYetLateDoesNot() {
+        val start = { armed: Instant, now: Instant ->
+            ReminderDeliveryHealth().afterStart(true, listOf(armed), now, boot)
+        }
+        assertTrue(start(nine, nine + minutes(15)).hasFailed)
+        assertFalse(start(nine, nine + minutes(14)).hasFailed)
+        assertFalse(start(boot - minutes(1), nine).hasFailed)
+    }
+
+    @Test
+    fun missed_failsOnce_andAnOnTimeDeliveryAfterItClears() {
+        // A force stop wiped the 09:00 alarm; the store still has it armed at the next start.
+        val now = nine + minutes(30)
+        val failed = ReminderDeliveryHealth().afterStart(true, listOf(nine), now, boot)
+        assertTrue(failed.hasFailed)
+        val cleared = failed.afterDelivery(nine + minutes(60), nine + minutes(61), boot)
+        assertFalse(cleared.hasFailed)
+        // The same alert read again at the next start doesn't bring it back.
+        assertFalse(cleared.afterStart(true, listOf(nine), now + minutes(120), boot).hasFailed)
+    }
+
+    @Test
+    fun switchOff_clears_andTheLineShowsOnlyWhileOn() {
+        val failed = ReminderDeliveryHealth().failed(nine)
+        assertEquals(ReminderCheck.FAILED, reminderCheck(remindersOn = true, hasExactAlarmAccess = true, health = failed))
+        assertEquals(ReminderCheck.NONE, reminderCheck(remindersOn = false, hasExactAlarmAccess = false, health = failed))
+        // A start with reminders off clears, so a miss from then doesn't show once they are on.
+        val off = failed.afterStart(false, listOf(nine + minutes(1)), nine + minutes(30), boot)
+        assertEquals(ReminderCheck.NONE, reminderCheck(remindersOn = true, hasExactAlarmAccess = true, health = off))
+    }
+
+    @Test
+    fun exactAlarm_comesFirst_andDontRemindHidesOnlyIt() {
+        val failed = ReminderDeliveryHealth().failed(nine)
+        assertEquals(ReminderCheck.EXACT_ALARM, reminderCheck(true, hasExactAlarmAccess = false, health = failed))
+        val hidden = failed.copy(exactAlarmLineHidden = true)
+        assertEquals(ReminderCheck.FAILED, reminderCheck(true, hasExactAlarmAccess = false, health = hidden))
+        assertEquals(ReminderCheck.NONE, reminderCheck(true, hasExactAlarmAccess = false, health = hidden.ok(nine + minutes(1))))
+    }
+
+    @Test
+    fun backup_stalledAfter36HoursFromTheLaterOfLastRunAndTurnedOn() {
+        val ran = nine
+        assertFalse(isDailyWorkStalled(true, ran, null, ran + minutes(36 * 60 - 1)))
+        assertTrue(isDailyWorkStalled(true, ran, null, ran + minutes(36 * 60)))
+        // Turned on since the last run: counts from then.
+        assertFalse(isDailyWorkStalled(true, ran, ran + minutes(60), ran + minutes(36 * 60)))
+        assertFalse(isDailyWorkStalled(false, ran, null, ran + minutes(48 * 60)))
+    }
+}

@@ -6,9 +6,11 @@ import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,9 +45,29 @@ class ReminderCapabilityReconciler @Inject constructor(
     // once even when capability matches the construction-time seed.
     private var lastReconciledSnapshot: ReminderCapabilityState? = null
 
+    /**
+     * Whether reminders arrive, for Dose reminders' "Check permissions" line. Loaded from the app's
+     * start, so a screen has the stored value at its first frame instead of a blank default.
+     */
+    val deliveryHealth: StateFlow<ReminderDeliveryHealth> = medicationReminderScheduler.deliveryHealth
+        .stateIn(appScope, SharingStarted.Eagerly, ReminderDeliveryHealth())
+
+    /** "Don’t remind me again" on the exact-alarm sheet: its line never shows again. */
+    fun hideExactAlarmLine() {
+        appScope.launch {
+            runCatching { medicationReminderScheduler.hideExactAlarmLine() }
+                .onFailure { throwable -> diagnosticsLogger.warning(TAG, "exact_alarm_line_hide_failed", throwable) }
+        }
+    }
+
     fun requestReconcile(reason: String) {
         diagnosticsLogger.info(TAG, "reminder_capability_request_reconcile reason=$reason")
         appScope.launch {
+            // Before the pass, which arms a missed alert again.
+            // ponytail: only on the app's own requests, not in daily work: the line shows only in the
+            // app, and a force-stopped or frozen app runs no daily work anyway.
+            runCatching { medicationReminderScheduler.checkDeliveryHealth() }
+                .onFailure { throwable -> diagnosticsLogger.warning(TAG, "reminder_delivery_check_failed reason=$reason", throwable) }
             runCatching { reconcile(reason) }
                 .onFailure { throwable ->
                     diagnosticsLogger.warning(

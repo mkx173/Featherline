@@ -113,6 +113,7 @@ import com.mkx.hrttracker.data.importer.importFailureOf
 import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.internalStorageRootUri
+import com.mkx.hrttracker.data.backup.isDailyWorkStalled
 import com.mkx.hrttracker.data.backup.isScheduledBackupStale
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
@@ -1051,6 +1052,8 @@ internal data class AutoBackupRows(
     val showBackgroundRow: Boolean = false,
     // The folder can't be reached: Manage backups' line is the error, in the error colour.
     val isFolderUnreachable: Boolean = false,
+    // The daily work stopped running: Back up automatically's line says "Check permissions".
+    val showCheck: Boolean = false,
 )
 
 /**
@@ -1128,6 +1131,7 @@ internal fun autoBackupRows(
         isDone = !isRunningShown && backUpNow == BackUpNowStatus.WRITTEN,
         showBackgroundRow = isStale && !isBatteryOptimizationExempt,
         isFolderUnreachable = shownList.second,
+        showCheck = isDailyWorkStalled(state.isOn, state.dailyWorkRanAt, state.onSince, now),
     )
 }
 
@@ -1179,9 +1183,13 @@ private fun AutoBackupSection(
                 title = stringResource(R.string.settings_backup_auto),
                 supportingText = when {
                     hasNoKey && !rows.isOn -> stringResource(R.string.settings_backup_set_up_first)
+                    rows.showCheck -> stringResource(R.string.check_permissions)
                     rows.isOn -> stringResource(R.string.settings_backup_auto_summary_on)
                     else -> stringResource(R.string.settings_backup_auto_summary_off)
                 },
+                // Status, not loss: bold ink, never the error colour.
+                supportingTextStyle = staleStatusStyle().takeIf { rows.showCheck },
+                supportingTextColor = MaterialTheme.colorScheme.onSurface.takeIf { rows.showCheck },
                 onClick = if (isUnavailable) null else { { if (!isBlocked) onAutoBackupChange(!rows.isOn) } },
                 leadingContent = {
                     SettingsLeadingIconSlot(

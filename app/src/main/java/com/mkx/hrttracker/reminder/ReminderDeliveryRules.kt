@@ -1,0 +1,85 @@
+package com.mkx.hrttracker.reminder
+
+import java.time.Duration
+import java.time.Instant
+
+// When Dose reminders' line says "Check permissions", with no platform import: the iOS app ports
+// these. Exact alarm access is read live; late and missed reminders are a sticky flag, kept as the
+// newest failure and the newest sign reminders work, and the newer one wins. A force stop alone is
+// no failure: the alarms it wiped stay armed in the store, so one whose time passes shows as missed.
+
+/** A reminder delivered this late, or still undelivered this long after its time, failed. */
+internal val REMINDER_LATE_AFTER: Duration = Duration.ofMinutes(15)
+
+/**
+ * The newest reminder failure (late or missed) and the newest sign reminders work (one
+ * delivered on time, or the switch off), each by when it happened; null before the first. And
+ * whether the user chose "Don’t remind me again" on the exact-alarm sheet.
+ */
+data class ReminderDeliveryHealth(
+    val failedAt: Instant? = null,
+    val okAt: Instant? = null,
+    val exactAlarmLineHidden: Boolean = false,
+) {
+    val hasFailed: Boolean get() = failedAt != null && (okAt == null || failedAt.isAfter(okAt))
+
+    fun failed(at: Instant) = copy(failedAt = if (failedAt == null || at.isAfter(failedAt)) at else failedAt)
+
+    fun ok(at: Instant) = copy(okAt = if (okAt == null || at.isAfter(okAt)) at else okAt)
+}
+
+/**
+ * The alarm armed for [alertAt] was delivered at [now]: late fails, on time clears, each as of
+ * [alertAt]. One whose time is before [bootAt] says nothing: the phone was off.
+ */
+internal fun ReminderDeliveryHealth.afterDelivery(alertAt: Instant, now: Instant, bootAt: Instant): ReminderDeliveryHealth =
+    when {
+        alertAt.isBefore(bootAt) -> this
+        Duration.between(alertAt, now) >= REMINDER_LATE_AFTER -> failed(alertAt)
+        else -> ok(alertAt)
+    }
+
+/**
+ * At app start: each alert still armed, with no delivery marked, [REMINDER_LATE_AFTER] past its
+ * time and after [bootAt], fails as of its time (a repeat too, as for late ones). With reminders off it clears instead, so
+ * a failure from while they were off never shows once on. Run again over the same alerts it
+ * changes nothing: failures only move forward.
+ */
+internal fun ReminderDeliveryHealth.afterStart(
+    remindersOn: Boolean,
+    armedAlerts: Collection<Instant>,
+    now: Instant,
+    bootAt: Instant,
+): ReminderDeliveryHealth {
+    if (!remindersOn) return ok(now)
+    val missed = armedAlerts.filter { at ->
+        !at.isBefore(bootAt) && Duration.between(at, now) >= REMINDER_LATE_AFTER
+    }
+    return missed.fold(this) { health, at -> health.failed(at) }
+}
+
+/** Why a reminder switch's line says "Check permissions", if it does. */
+enum class ReminderCheck {
+    NONE,
+
+    /** Exact alarms not allowed: the row splits and its text side opens the exact-alarm sheet. */
+    EXACT_ALARM,
+
+    /** Reminders failed: the line alone, for now. */
+    FAILED,
+}
+
+/**
+ * Only while the switch is on. With both causes, the exact-alarm one: its sheet comes first.
+ * "Don’t remind me again" hides only that cause; a failure still shows.
+ */
+internal fun reminderCheck(
+    remindersOn: Boolean,
+    hasExactAlarmAccess: Boolean,
+    health: ReminderDeliveryHealth,
+): ReminderCheck = when {
+    !remindersOn -> ReminderCheck.NONE
+    !hasExactAlarmAccess && !health.exactAlarmLineHidden -> ReminderCheck.EXACT_ALARM
+    health.hasFailed -> ReminderCheck.FAILED
+    else -> ReminderCheck.NONE
+}

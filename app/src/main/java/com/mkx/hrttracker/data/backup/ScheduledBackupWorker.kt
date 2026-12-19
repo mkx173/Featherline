@@ -46,6 +46,15 @@ class ScheduledBackupWorker(
         val keyStore = entryPoint.backupKeyStore()
         val restoreService = entryPoint.backupRestoreService()
         if (inputData.getBoolean(REARM_REMINDERS, false)) {
+            // The daily run, as Back up automatically's "Check permissions" counts it. Best effort:
+            // a failed write never stops the re-arm or the backup.
+            try {
+                entryPoint.scheduledBackupStore().recordDailyWorkRun(Instant.now())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                AppDiagnosticsLogger().warning(TAG, "daily_work_run_record_failed", error)
+            }
             rearmReminders(reconcile = { entryPoint.reminderCapabilityReconciler().reconcile("daily_work", forceReschedule = true) })
         }
         val outcome = try {
@@ -118,6 +127,8 @@ class ScheduledBackupScheduler @Inject constructor(
         // backups off a run is one pass that arms nothing. Gate it if that matters.
         queueDaily()
         val state = store.current()
+        // From the first start that watches it: an update doesn't count the time before.
+        if (state.dailyWorkRanAt == null) store.recordDailyWorkRun(now)
         if (isCatchUpDue(state.isOn, state.lastSuccessAt, now)) queueNow(ExistingWorkPolicy.KEEP)
     }
 

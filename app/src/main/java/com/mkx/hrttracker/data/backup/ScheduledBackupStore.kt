@@ -53,6 +53,8 @@ data class ScheduledBackupState(
     val deleteOldFiles: Boolean = false,
     /** When it was turned on, so a first backup that never comes is noticed too. */
     val onSince: Instant? = null,
+    /** When the daily work last ran in the background, or the first app start that watched it. */
+    val dailyWorkRanAt: Instant? = null,
 ) {
     val isOn: Boolean get() = folderUri != null
 }
@@ -81,6 +83,7 @@ class ScheduledBackupStore internal constructor(
             error = preferences[errorKey]?.let { name -> ScheduledBackupError.entries.firstOrNull { it.name == name } },
             deleteOldFiles = preferences[deleteOldFilesKey] == true,
             onSince = preferences[onSinceKey]?.let(Instant::ofEpochMilli),
+            dailyWorkRanAt = preferences[dailyWorkRanAtKey]?.let(Instant::ofEpochMilli),
         )
     }
 
@@ -138,6 +141,10 @@ class ScheduledBackupStore internal constructor(
         dataStore.edit { it[errorKey] = error.name }
     }
 
+    suspend fun recordDailyWorkRun(at: Instant) {
+        dataStore.edit { it[dailyWorkRanAtKey] = at.toEpochMilli() }
+    }
+
     suspend fun setDeleteOldFiles(deleteOldFiles: Boolean) {
         dataStore.edit { it[deleteOldFilesKey] = deleteOldFiles }
     }
@@ -159,5 +166,7 @@ class ScheduledBackupStore internal constructor(
         val errorKey = stringPreferencesKey("error")
         val deleteOldFilesKey = booleanPreferencesKey("delete_old_files")
         val onSinceKey = longPreferencesKey("on_since")
+        // Epoch millis: the daily work's last run, or the first app start with none.
+        val dailyWorkRanAtKey = longPreferencesKey("daily_work_ran_at")
     }
 }

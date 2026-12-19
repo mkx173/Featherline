@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -34,7 +35,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
@@ -54,7 +57,8 @@ fun SplitRowDivider(modifier: Modifier = Modifier) {
  * [belowContent] goes under both, inside the card, at the row's side insets: for a row that opens
  * in place. A tap on the text side ripples the row, not [belowContent]: a ripple keeps the size
  * it had at the press on some phones (Samsung's), so one over a card that opens under it would
- * cover only the closed card.
+ * cover only the closed card. [checkbox] draws a checkbox in the switch's place, for a row that
+ * has one.
  */
 @Composable
 fun SplitSwitchListItem(
@@ -67,6 +71,9 @@ fun SplitSwitchListItem(
     count: Int? = null,
     enabled: Boolean = true,
     supportingText: String? = null,
+    supportingTextStyle: TextStyle? = null,
+    supportingTextColor: Color? = null,
+    checkbox: Boolean = false,
     leadingContent: (@Composable () -> Unit)? = null,
     belowContent: (@Composable () -> Unit)? = null,
 ) {
@@ -131,8 +138,8 @@ fun SplitSwitchListItem(
                         supportingText?.let { supporting ->
                             Text(
                                 text = supporting,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = supportingTextStyle ?: MaterialTheme.typography.bodyMedium,
+                                color = supportingTextColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = if (checked) Modifier else Modifier.clearAndSetSemantics {},
                             )
                         }
@@ -159,18 +166,27 @@ fun SplitSwitchListItem(
                             interactionSource = if (checked) switchInteractions else rowInteractions,
                             indication = null,
                             enabled = enabled,
-                            role = Role.Switch,
+                            role = if (checkbox) Role.Checkbox else Role.Switch,
                             onValueChange = onCheckedChange,
                         ),
                 )
                 // 3: Visual Switch (semantics cleared; only draws).
                 Box(modifier = Modifier.clearAndSetSemantics {}) {
-                    Switch(
-                        checked = checked,
-                        onCheckedChange = null,
-                        enabled = enabled,
-                        interactionSource = switchInteractions,
-                    )
+                    if (checkbox) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = null,
+                            enabled = enabled,
+                            interactionSource = switchInteractions,
+                        )
+                    } else {
+                        Switch(
+                            checked = checked,
+                            onCheckedChange = null,
+                            enabled = enabled,
+                            interactionSource = switchInteractions,
+                        )
+                    }
                 }
                 // 4: When off, taps on the switch half press the switch thumb alone without
                 //    rippling the full row.

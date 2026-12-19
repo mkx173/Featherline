@@ -422,10 +422,15 @@
     <string name="group_notifications_reenable_message">Reminders are turned off in Settings. Once turned on, reminders for this group will also be enabled.</string>
     <string name="group_notifications_reenable_confirm">Turn on</string>
     <string name="group_notifications_inexact_warning">Reminders may be delayed.</string>
+    <!-- A switch row's line while what it runs has failed: Dose reminders, Back up automatically, Remind me. -->
+    <string name="check_permissions">Check permissions</string>
     <string name="group_notifications_exact_alarm_title">Allow exact alarms?</string>
     <string name="group_notifications_exact_alarm_message">Without exact alarms, reminders may be delayed. You can continue or open system settings.</string>
     <string name="group_notifications_exact_alarm_settings">Open settings</string>
     <string name="group_notifications_exact_alarm_skip">Skip</string>
+    <string name="exact_alarm_sheet_title">Allow exact alarms</string>
+    <string name="exact_alarm_sheet_message">Without exact alarms, reminders may arrive late.</string>
+    <string name="exact_alarm_sheet_hide">Don’t remind me again</string>
     <string name="group_schedule_title">Schedule</string>
     <string name="group_past_plans_title">Past schedule</string>
     <string name="group_schedule_weekly">Weekly</string>
