@@ -1,23 +1,9 @@
 package com.mkx.hrttracker.ui.calibration
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.SelectableDropdownMenuItem
-import androidx.compose.material3.SplitButtonDefaults
-import androidx.compose.material3.SplitButtonLayout
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import com.mkx.hrttracker.ui.components.HrtDropdownMenuPopup
-import com.mkx.hrttracker.ui.components.HrtTooltipBox
 import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
@@ -96,6 +82,8 @@ import com.mkx.hrttracker.ui.components.HazeDialogSurface
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
+import com.mkx.hrttracker.ui.components.PreferenceMenuListItem
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.SupportMessageListItem
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
@@ -334,95 +322,22 @@ private fun CalibrationUnitsScreenContent(
 private fun CalibrationUnitPreferenceItem(
     analyteKey: BloodAnalyteKey,
     selectedUnit: BloodUnitKey,
-    index: Int? = null,
-    count: Int? = null,
-    onUnitChange: (BloodUnitKey) -> Unit,
-) {
-    val title = stringResource(calibrationAnalyteFullNameRes(analyteKey))
-    PreferenceSegmentedListItem(
-        title = title,
-        index = index,
-        count = count,
-        trailingContent = {
-            CalibrationUnitSplitButton(
-                analyteKey = analyteKey,
-                selectedUnit = selectedUnit,
-                onUnitChange = onUnitChange,
-            )
-        },
-    )
-}
-
-// As M3's SplitButtonWithDropdownMenuSample, but either side opens the units: the leading one
-// shows the unit chosen.
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun CalibrationUnitSplitButton(
-    analyteKey: BloodAnalyteKey,
-    selectedUnit: BloodUnitKey,
     onUnitChange: (BloodUnitKey) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    // Applied once the menu has gone, so its check doesn't move while it fades, as Home's.
-    var pendingUnit by remember { mutableStateOf<BloodUnitKey?>(null) }
-    Box {
-        SplitButtonLayout(
-            leadingButton = {
-                SplitButtonDefaults.TonalLeadingButton(onClick = { expanded = true }) {
-                    Text(text = calibrationUnitLabel(selectedUnit))
-                }
-            },
-            trailingButton = {
-                val description = stringResource(R.string.settings_calibration_unit_label)
-                val state = stringResource(
-                    if (expanded) R.string.home_low_stock_expanded_state else R.string.home_low_stock_collapsed_state
-                )
-                HrtTooltipBox(
-                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                    tooltip = { PlainTooltip { Text(description) } },
-                    state = rememberTooltipState(),
-                ) {
-                    SplitButtonDefaults.TonalTrailingButton(
-                        checked = expanded,
-                        onCheckedChange = { expanded = it },
-                        modifier = Modifier.semantics {
-                            stateDescription = state
-                            contentDescription = description
-                        },
-                    ) {
-                        val rotation by animateFloatAsState(
-                            targetValue = if (expanded) 180f else 0f,
-                            label = "unitMenuArrow",
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(SplitButtonDefaults.TrailingIconSize)
-                                .graphicsLayer { rotationZ = rotation },
-                        )
-                    }
-                }
-            },
-        )
-        HrtDropdownMenuPopup(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            onExitFinished = {
-                pendingUnit?.let(onUnitChange)
-                pendingUnit = null
-            },
-        ) {
-            CalibrationUnitMenuGroup(
-                analyteKey = analyteKey,
-                selectedUnit = selectedUnit,
-                onUnitSelected = { unit ->
-                    pendingUnit = unit
-                    expanded = false
-                },
+    PreferenceMenuListItem(
+        title = stringResource(calibrationAnalyteFullNameRes(analyteKey)),
+        value = calibrationUnitLabel(selectedUnit),
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        items = calibrationAllowedUnitsFor(analyteKey).map { unit ->
+            HrtDropdownMenuItem(
+                text = calibrationUnitLabel(unit),
+                onClick = { onUnitChange(unit) },
+                selected = unit == selectedUnit,
             )
-        }
-    }
+        },
+    )
 }
 
 /** The units [analyteKey] can be shown in, [selectedUnit] checked: Home's unit menu and this page's. */
