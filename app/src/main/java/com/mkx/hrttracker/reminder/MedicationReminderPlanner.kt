@@ -73,7 +73,7 @@ internal fun MedicationGroup.nextReminderAlert(
     skippedThrough: LocalDateTime?,
     zone: ZoneId = ZoneId.systemDefault(),
 ): ReminderAlert? =
-    reminderAlerts(reminderDosesFrom(after, repeats, zone), entries, repeats, skippedThrough, zone)
+    reminderAlerts(reminderDosesFrom(listOf(this), after, repeats, zone), entries, repeats, skippedThrough, zone)
         .firstOrNull { alert -> alert.alertAt.isAfter(after) }
 
 /**
@@ -90,7 +90,7 @@ internal fun MedicationGroup.latestDueReminderAlert(
     skippedThrough: LocalDateTime?,
     zone: ZoneId = ZoneId.systemDefault(),
 ): ReminderAlert? =
-    reminderAlerts(reminderDosesFrom(since, repeats, zone), entries, repeats, skippedThrough, zone)
+    reminderAlerts(reminderDosesFrom(listOf(this), since, repeats, zone), entries, repeats, skippedThrough, zone)
         .filter { alert -> !alert.alertAt.isBefore(since) }
         .takeWhile { alert -> !alert.alertAt.isAfter(now) }
         .lastOrNull()
@@ -105,12 +105,40 @@ internal fun MedicationGroup.latestDueReminderAlert(
 internal val ALERT_CURRENT_FOR: Duration = Duration.ofHours(1)
 
 /**
- * The wall time from which a plan's doses can still have an alert at or after [instant]: one
- * repeat span back, and a day more for a dose a clock change moved. The entries a pass reads
- * start here too, so a dose logged since it was due counts as logged.
+ * The wall time from which [groups]' doses can still have an alert at or after [instant]: one
+ * repeat span back, and a day more for a dose a clock change moved. Repeats until logged have no
+ * span: a dose rings until the plan's next one, so it goes back to each plan's latest dose before
+ * that day, a week for a weekly plan. The entries a pass reads start here too, so a dose logged
+ * since it was due counts as logged.
  */
-internal fun reminderDosesFrom(instant: Instant, repeats: ReminderRepeats, zone: ZoneId): LocalDateTime =
-    LocalDateTime.ofInstant(instant.minus(Duration.ofMinutes(repeats.spanMinutes)), zone).minusDays(1)
+internal fun reminderDosesFrom(
+    groups: List<MedicationGroup>,
+    instant: Instant,
+    repeats: ReminderRepeats,
+    zone: ZoneId,
+): LocalDateTime {
+    val from = LocalDateTime.ofInstant(instant.minus(Duration.ofMinutes(repeats.spanMinutes)), zone).minusDays(1)
+    if (!repeats.untilLogged) return from
+    return groups.mapNotNull { group -> group.latestDoseAtOrBefore(from) }.minOrNull() ?: from
+}
+
+/** The plan's latest dose at or before [time], however far back its schedule puts it. */
+private fun MedicationGroup.latestDoseAtOrBefore(time: LocalDateTime): LocalDateTime? {
+    val planStart = schedule.timeSlots.minOfOrNull { slot -> slot.effectiveFrom } ?: return null
+    var lookbackDays = 8L
+    while (true) {
+        val start = time.minusDays(lookbackDays)
+        occurrencesInPlanWindowFrom(start)
+            .map(MedicationGroupSlotOccurrence::scheduledFor)
+            // Past midnight, a night-owl day's doses can come a little out of order.
+            .takeWhile { doseAt -> !doseAt.isAfter(time.plusDays(1)) }
+            .filter { doseAt -> !doseAt.isAfter(time) }
+            .maxOrNull()
+            ?.let { doseAt -> return doseAt }
+        if (start.isBefore(planStart)) return null
+        lookbackDays *= 4
+    }
+}
 
 /**
  * Every alert of the plan's doses from [dosesFrom] on, in instant order. A dose rings while it

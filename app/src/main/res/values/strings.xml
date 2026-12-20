@@ -678,6 +678,8 @@
     <string name="settings_reminder_repeats_count">Repeats</string>
     <string name="settings_reminder_repeats_interval">Interval (min)</string>
     <string name="settings_reminder_repeats_interval_value">%1$d min</string>
+    <string name="settings_reminder_repeats_until_logged">Until logged</string>
+    <string name="settings_reminder_repeats_value_until_logged">Every %1$d min until logged</string>
     <string name="settings_reminders_permission_off_summary">Notifications are off for this app.</string>
     <string name="settings_reminders_notifications_unavailable">Enable app notifications in system settings.</string>
     <string name="settings_appearance">Appearance</string>

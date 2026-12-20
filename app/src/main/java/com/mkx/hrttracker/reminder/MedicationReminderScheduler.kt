@@ -184,7 +184,7 @@ class MedicationReminderScheduler private constructor(
         }
 
         val entries = medicationLogRepository.getScheduledGroupEntriesSince(
-            reminderDosesFrom(now, settings.reminderRepeats, ZoneId.systemDefault())
+            reminderDosesFrom(groups, now, settings.reminderRepeats, ZoneId.systemDefault())
         )
         val plans = buildNextMedicationReminderPlans(
             groups = groups,
@@ -260,8 +260,10 @@ class MedicationReminderScheduler private constructor(
         }
 
         // ponytail: the snapshot holds the entries of a buffered window of days around its build
-        // day, which takes in the day and repeat span back of any dose a fresh snapshot rings.
-        val since = reminderDosesFrom(now, settings.reminderRepeats, ZoneId.systemDefault())
+        // day, which takes in the day and repeat span back of any dose a fresh snapshot rings. With
+        // repeats until logged a sparse plan's latest dose can be before it, and looks unlogged here:
+        // its alarm rings nothing, as the receiver reads the log, and the full pass sets it right.
+        val since = reminderDosesFrom(groups, now, settings.reminderRepeats, ZoneId.systemDefault())
         val entries = snapshot.scheduleEntries.filter { entry ->
             val scheduledFor = entry.scheduledFor
             entry.sourceGroupUuid != null &&
@@ -388,7 +390,7 @@ class MedicationReminderScheduler private constructor(
         val armedPassed = armedAt?.takeUnless { at -> at.isAfter(clockNow) }
         val entries = if (active) {
             medicationLogRepository.getScheduledGroupEntriesSince(
-                reminderDosesFrom(minOf(after, armedPassed ?: after), repeats, ZoneId.systemDefault())
+                reminderDosesFrom(listOf(group), minOf(after, armedPassed ?: after), repeats, ZoneId.systemDefault())
             )
         } else {
             emptyList()

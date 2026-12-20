@@ -23,11 +23,13 @@ import com.mkx.hrttracker.ui.components.rememberScrollFieldState
 import com.mkx.hrttracker.util.rememberAppLocale
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** The Repeat reminders row's value: "Off", or "3 × 15 min". */
+/** The Repeat reminders row's value: "Off", "3 × 15 min", or "Every 15 min until logged". */
 @Composable
 internal fun reminderRepeatsLabel(repeats: ReminderRepeats): String =
     if (repeats.count == 0) {
         stringResource(R.string.settings_reminder_repeats_off)
+    } else if (repeats.untilLogged) {
+        stringResource(R.string.settings_reminder_repeats_value_until_logged, repeats.intervalMinutes)
     } else {
         stringResource(R.string.settings_reminder_repeats_value, repeats.count, repeats.intervalMinutes)
     }
@@ -57,7 +59,10 @@ internal fun ReminderRepeatsWheels(
         itemCount = intervals.size,
         initialOption = intervals.indexOf(repeats.intervalMinutes).coerceAtLeast(0),
     )
-    val countLabels = RepeatCounts.map(Int::toString)
+    // The sign for no end, as the words don't fit a wheel; TalkBack reads them.
+    val countLabels = RepeatCounts.map { if (it == ReminderRepeats.UNTIL_LOGGED) "∞" else it.toString() }
+    val untilLogged = stringResource(R.string.settings_reminder_repeats_until_logged)
+    val countDescriptions = RepeatCounts.map { if (it == ReminderRepeats.UNTIL_LOGGED) untilLogged else it.toString() }
     val intervalDescriptions = intervals.map { minutes ->
         stringResource(R.string.settings_reminder_repeats_interval_value, minutes)
     }
@@ -125,6 +130,7 @@ internal fun ReminderRepeatsWheels(
         LabeledScrollField(
             state = countState,
             labels = countLabels,
+            descriptions = countDescriptions,
             label = stringResource(R.string.settings_reminder_repeats_count),
             modifier = Modifier.weight(1f),
         )

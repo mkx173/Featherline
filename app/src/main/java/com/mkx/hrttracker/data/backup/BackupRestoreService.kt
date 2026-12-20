@@ -1266,7 +1266,8 @@ private fun BackupSettingsSnapshot.toValidatedSettings(): ValidatedBackupSetting
         null
     } else {
         ReminderRepeats(
-            count = requireNotNull(reminderRepeatCount) { "Reminder repeat count is missing." },
+            count = reminderRepeatExtendedCount
+                ?: requireNotNull(reminderRepeatCount) { "Reminder repeat count is missing." },
             intervalMinutes = requireNotNull(reminderRepeatIntervalMinutes) {
                 "Reminder repeat interval is missing."
             },

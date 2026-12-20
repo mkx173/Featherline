@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a patch comes off by its wear time, a "Patch automatically removed" reminder comes, while reminders are on in Settings. Its Confirm records that time as the patch's removal. A patch logged from a plan follows that plan's reminders as well. Tapping the reminder opens Home at the patch on the Patch card. The Patch card can be moved in Home's layout, but not hidden.
 - History shows how each patch ends: Until Dec 16 08:00 or Until removed while it is on, then Automatically removed or Manually removed with the time. Tapping a patch there opens its sheet.
 - Import's review lists how many "Remove patch" records it will remove, next to the new, updated and existing counts, when there are any.
+- Repeat reminders can go on until you log the dose: turn the count in Settings to ∞. They still stop when you log or skip the dose, or when the plan's next dose is due. The count can also be 6, 12 or 24. Backups keep it, and an earlier version of the app that restores one repeats 4 times.
 
 ### Fixed
 

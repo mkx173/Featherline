@@ -18,7 +18,8 @@ model-checked by the `verify-reminders` skill.
    zone: a time the clocks skip rings once they have, an hour later; a
    time they repeat rings on its first pass), then *count* repeats *i*
    minutes apart in real time (Settings → Repeat reminders, one setting
-   for every plan, default 3 × 15 min; count Off or 1-4, interval 15-60
+   for every plan, default 3 × 15 min; count Off, 1-4, 6, 12, 24 or
+   until logged, which has no count to end it; interval 15-60
    min in 5-minute steps, from 15 because Doze holds alarms to about one
    in 15 minutes; a stored or restored interval under 15 reads as 15;
    any other value outside these reads as the default from the store,
@@ -84,9 +85,17 @@ sequenceDiagram
   `missingSlotCounts` says it misses some medication (a dose logged
   early or late, even outside its window, is taken) and it is after the
   plan's skip watermark. Its alerts are the dose time plus k × the
-  interval, k = 0..count, before the plan's next dose (`withNextDoseAt`):
+  interval, k = 0..count (`ReminderRepeats.UNTIL_LOGGED` is a count no
+  dose reaches), before the plan's next dose (`withNextDoseAt`):
   the earliest moment of any later dose, which on a spring-forward night
   can be a dose after the gap that comes before one in it.
+- `reminderDosesFrom(groups, instant, repeats)` — the dose time a pass
+  starts from, for the alerts and for the log entries it reads: one
+  repeat span and a day back. Until logged has no span, so it goes back
+  to each plan's latest dose before that day, however sparse the plan.
+  The pass from the Home snapshot can lack a sparse plan's older entries
+  and arm a logged dose's repeat; its delivery reads the log and posts
+  nothing.
 - `nextReminderAlert(after, …)` — the first alert strictly after a
   time. An alert at exactly `now` has rung, so arming it again
   would ring a just-tapped reminder again. Startup and the other writers

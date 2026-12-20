@@ -149,15 +149,18 @@ fun SettingsState.calibrationDefaultUnitFor(analyteKey: BloodAnalyteKey): BloodU
 
 /**
  * How often a dose reminder rings while its dose is unlogged: at the dose time, then [count] more
- * times, [intervalMinutes] apart. One setting for every plan, so plans that share a dose time
- * share their alert times too.
+ * times, [intervalMinutes] apart, or with [UNTIL_LOGGED] for as long as it takes: until the dose is
+ * logged or skipped, or the plan's next dose is due. One setting for every plan, so plans that
+ * share a dose time share their alert times too.
  */
 data class ReminderRepeats(
     val count: Int = DEFAULT_COUNT,
     val intervalMinutes: Int = DEFAULT_INTERVAL_MINUTES,
 ) {
-    /** From the dose time to its last alert. */
-    val spanMinutes: Long get() = count.toLong() * intervalMinutes
+    val untilLogged: Boolean get() = count == UNTIL_LOGGED
+
+    /** From the dose time to its last alert; [untilLogged] has none, so no span. */
+    val spanMinutes: Long get() = if (untilLogged) 0 else count.toLong() * intervalMinutes
 
     fun isValid(): Boolean = count in COUNTS && intervalMinutes in INTERVALS_MINUTES
 
@@ -172,8 +175,14 @@ data class ReminderRepeats(
         const val DEFAULT_COUNT = 3
         const val DEFAULT_INTERVAL_MINUTES = 15
 
+        /** The count with no end. Larger than any other, so a count above 0 is still "on". */
+        const val UNTIL_LOGGED = Int.MAX_VALUE
+
+        /** The most an earlier build takes: a backup with more is one it would reject. */
+        const val MAX_COUNT_BEFORE_UNTIL_LOGGED = 4
+
         /** 0 is Off: the dose rings once. */
-        val COUNTS: List<Int> = (0..4).toList()
+        val COUNTS: List<Int> = (0..MAX_COUNT_BEFORE_UNTIL_LOGGED) + listOf(6, 12, 24, UNTIL_LOGGED)
         // From 15: in Doze, Android lets an app's alarms go off about once per 15 minutes.
         val INTERVALS_MINUTES: List<Int> = (15..60 step 5).toList()
     }

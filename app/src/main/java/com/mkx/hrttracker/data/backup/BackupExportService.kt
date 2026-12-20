@@ -27,6 +27,7 @@ import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
+import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.util.backupFileNameTimestampFormatter
 import com.mkx.hrttracker.widget.WidgetAppearanceCodec
 import com.mkx.hrttracker.widget.WidgetAppearanceRepository
@@ -319,7 +320,10 @@ class BackupExportService @Inject constructor(
                     hazeBlurEnabled = settings.hazeBlurEnabled,
                     classicNavigationBarEnabled = settings.classicNavigationBarEnabled,
                     remindersEnabled = settings.remindersEnabled,
-                    reminderRepeatCount = settings.reminderRepeats.count,
+                    reminderRepeatCount = settings.reminderRepeats.count
+                        .coerceAtMost(ReminderRepeats.MAX_COUNT_BEFORE_UNTIL_LOGGED),
+                    reminderRepeatExtendedCount = settings.reminderRepeats.count
+                        .takeIf { it > ReminderRepeats.MAX_COUNT_BEFORE_UNTIL_LOGGED },
                     reminderRepeatIntervalMinutes = settings.reminderRepeats.intervalMinutes,
                     healthConnectWeightSyncEnabled = settings.healthConnectWeightSyncEnabled,
                     showArchivedGroupRecords = settings.showArchivedGroupRecords,

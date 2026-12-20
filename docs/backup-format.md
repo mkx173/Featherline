@@ -395,7 +395,10 @@ flattened into the parent's JSON.
   steps of 5; both absent before repeats, and the restore then keeps the
   device's; an interval under 15, as earlier builds offered, restores as
   15 with its count; one without the other, or any other value outside
-  those, rejects the backup), and the home-card layout
+  those, rejects the backup), `reminderRepeatExtendedCount` (the count
+  when it is 6, 12, 24 or until logged, 2147483647, which earlier builds
+  don't have: `reminderRepeatCount` then holds 4, the most they take, and
+  this one wins where it is known), and the home-card layout
   `homeCardOrder` / `homeCardHidden`). `appLanguageOption` is an
   `AppLanguageOption` name, or `FOLLOW_SYSTEM` when the app follows the
   phone's language; it came without a snapshot version bump. The restore
@@ -856,7 +859,7 @@ declaration are forward-compatible: Moshi reads missing fields as the
 default. This is how `lastSeenTimeZoneId`, `hideReferenceRanges`,
 `pkCalibrationIntroSeen`, `healthConnectWeightSyncEnabled`,
 `reminderRepeatCount` / `reminderRepeatIntervalMinutes`,
-`homeE2ChartWindow`, `homeCardOrder` / `homeCardHidden`, `archivedAtLocalIso`,
+`reminderRepeatExtendedCount`, `homeE2ChartWindow`, `homeCardOrder` / `homeCardHidden`, `archivedAtLocalIso`,
 `includePastScheduledSlots`, `replacedByGroupUuid`,
 `recreatedFromGroupUuid`, `BackupMedicineSnapshot.displayDoseUnit`, and
 the optional `BackupMedicineSnapshot.stock` object (the entire stock

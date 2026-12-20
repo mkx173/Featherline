@@ -165,7 +165,7 @@ internal fun handleDoseReminder(
                         ?: now
                     val group = medicationGroupRepository.getGroup(groupUuid)
                     val entries = medicationLogRepository.getScheduledGroupEntriesSince(
-                        reminderDosesFrom(minOf(since, now), repeats, zone)
+                        reminderDosesFrom(listOfNotNull(group), minOf(since, now), repeats, zone)
                     )
                     val alert = group?.latestDueReminderAlert(
                         since = since,

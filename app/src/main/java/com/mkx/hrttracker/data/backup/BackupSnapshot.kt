@@ -45,6 +45,9 @@ data class BackupSettingsSnapshot(
     // Both null in a backup from before reminder repeats: the restore keeps the device's setting.
     val reminderRepeatCount: Int? = null,
     val reminderRepeatIntervalMinutes: Int? = null,
+    // The count when it is one builds before repeats until logged don't have, and would reject the
+    // backup for: reminderRepeatCount then has the most they take. Wins over it when present.
+    val reminderRepeatExtendedCount: Int? = null,
     // Null in a backup from before weight sync: the restore keeps the device's setting.
     val healthConnectWeightSyncEnabled: Boolean? = null,
     val showArchivedGroupRecords: Boolean = true,
