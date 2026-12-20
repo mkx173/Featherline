@@ -78,7 +78,10 @@ internal fun HrtSnackbar(snackbarData: SnackbarData) {
     val accessibilityManager = LocalAccessibilityManager.current
     val hasControls = actionLabel != null || visuals.withDismissAction
     val durationMs = if (actionLabel != null) SNACKBAR_WITH_ACTION_DURATION_MS else SNACKBAR_DURATION_MS
-    LaunchedEffect(snackbarData) {
+    // Not under the app lock, which hides it: it would end unread. It starts over at the unlock.
+    val isAppLocked = LocalAppLocked.current
+    LaunchedEffect(snackbarData, isAppLocked) {
+        if (isAppLocked) return@LaunchedEffect
         val timeout = accessibilityManager?.calculateRecommendedTimeoutMillis(
             originalTimeoutMillis = durationMs.toLong(),
             containsIcons = visuals is DoneMessageVisuals || visuals is ErrorMessageVisuals,
