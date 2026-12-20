@@ -109,6 +109,7 @@ class AutoBackupRowsFolderTest {
         assertEquals("10 backups", noName.listLine)
         assertEquals("Featherline", notListed.listLine)
     }
+
     @Test
     fun backUpNow_theCountChangesAsBackingUpLeaves_notUnderIt() {
         val one = listOf(StoredBackup(id = "1", name = "f1.flbackup", sizeBytes = 1, modifiedAtEpochMillis = 0))

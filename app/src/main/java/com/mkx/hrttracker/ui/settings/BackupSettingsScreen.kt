@@ -1114,8 +1114,9 @@ internal fun autoBackupRows(
         ).joinToString(" · ").ifEmpty { null }
     }
     // The folder is listed again as soon as the backup is written: its count (or its error, and
-    // its colour) changes as "Backing up…" leaves, not under it.
-    var shownList by remember { mutableStateOf(listLine to isFolderUnreachable) }
+    // its colour) changes as "Backing up…" leaves, not under it. A new folder starts afresh, so the
+    // old one's line isn't held for it.
+    var shownList by remember(state.folderUri) { mutableStateOf(listLine to isFolderUnreachable) }
     if (!isRunningShown) shownList = listLine to isFolderUnreachable
     return AutoBackupRows(
         isOn = state.isOn,

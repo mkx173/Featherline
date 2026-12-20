@@ -35,7 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -208,7 +208,9 @@ fun BackupFilesScreen(
     val pageTitleText = stringResource(R.string.settings_backup_auto_list)
     val pageTitle = rememberPageTitleState()
     val showLoading = rememberShownAtLeast(!autoBackup.isLoaded)
-    val pullState = rememberPullToRefreshState()
+    // Not saveable, as TopUpdatingIndicator's: a page restored after its work ended would replay
+    // the indicator going.
+    val pullState = remember { PullToRefreshState() }
     // A delete shows the same indicator. Each holds its minimum in the ViewModel, so the list
     // changes as it leaves.
     val isRefreshing = autoBackup.isRefreshing || autoBackup.isDeleting

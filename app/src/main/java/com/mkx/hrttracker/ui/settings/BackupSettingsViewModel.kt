@@ -282,7 +282,6 @@ class BackupSettingsViewModel @Inject constructor(
     // Automatic backup: its rows, and the Manage backups page's list. The folder is listed again
     // on each backup, on a folder change and when the page asks (it resumed).
     private val autoBackupMessage = MutableStateFlow<Int?>(null)
-    private val isDeletingBackups = MutableStateFlow(false)
     private val isRefreshingBackups = MutableStateFlow(false)
 
     val autoBackup: StateFlow<AutoBackupUiState> = combine(
@@ -290,7 +289,7 @@ class BackupSettingsViewModel @Inject constructor(
         // no placeholder first, so the switch and the count never show a default that flips.
         autoBackupRepository.loaded.filterNotNull(),
         autoBackupMessage,
-        isDeletingBackups,
+        autoBackupRepository.isDeleting,
         isRefreshingBackups,
     ) { loaded, messageRes, isDeleting, isRefreshing ->
         autoBackupUiState(loaded.state, loaded.folder, messageRes, isDeleting, isRefreshing)
@@ -298,7 +297,8 @@ class BackupSettingsViewModel @Inject constructor(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         // Already read when the page opens, so its first frame has it.
-        initialValue = autoBackupRepository.loaded.value?.let { autoBackupUiState(it.state, it.folder, null, false, false) }
+        initialValue = autoBackupRepository.loaded.value
+            ?.let { autoBackupUiState(it.state, it.folder, null, autoBackupRepository.isDeleting.value, false) }
             ?: AutoBackupUiState(),
     )
 
@@ -325,8 +325,9 @@ class BackupSettingsViewModel @Inject constructor(
             messageRes = messageRes,
         )
 
+    /** A page came back. Not during a delete, which lists the folder once it ends: no sooner. */
     fun refreshAutoBackup() {
-        autoBackupRepository.refresh()
+        if (!autoBackupRepository.isDeleting.value) autoBackupRepository.refresh()
     }
 
     /**
@@ -439,7 +440,7 @@ class BackupSettingsViewModel @Inject constructor(
 
     /** Manage backups' pull to refresh: the folder listed again. */
     fun pullRefreshAutoBackup() {
-        if (isRefreshingBackups.value || isDeletingBackups.value) return
+        if (isRefreshingBackups.value || autoBackupRepository.isDeleting.value) return
         isRefreshingBackups.value = true
         viewModelScope.launch {
             try {
@@ -468,8 +469,7 @@ class BackupSettingsViewModel @Inject constructor(
      * is a snackbar on whatever page is open then.
      */
     fun deleteStoredBackups(files: List<StoredBackup>) {
-        if (files.isEmpty() || isDeletingBackups.value) return
-        isDeletingBackups.value = true
+        if (files.isEmpty() || !autoBackupRepository.isDeleting.compareAndSet(false, true)) return
         appScope.launch {
             val failed = try {
                 relistAfterHold {
@@ -487,7 +487,7 @@ class BackupSettingsViewModel @Inject constructor(
                     }
                 }
             } finally {
-                isDeletingBackups.value = false
+                autoBackupRepository.isDeleting.value = false
             }
             val total = files.size
             appMessages.post(

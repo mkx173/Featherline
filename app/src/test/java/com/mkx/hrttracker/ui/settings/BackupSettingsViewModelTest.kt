@@ -417,6 +417,68 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
+    fun relist_waitsForItsOwnListing_notOneBegunBefore() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
+        val repository = autoBackupRepository()
+        repository.loaded
+        advanceUntilIdle()
+        val deleted = StoredBackup("doc-1", "featherline-backup-2026-10-01_09-15-00.hrtbackup", 3, 1)
+        val listedWhenDone = CompletableDeferred<List<StoredBackup>?>()
+        var listings = 0
+        // A slow listing a page began before the delete ends just as Delete asks for its own,
+        // with the file still in it.
+        coEvery { folderStorage.list() } coAnswers {
+            if (++listings > 1) return@coAnswers emptyList()
+            launch {
+                repository.relist()
+                listedWhenDone.complete(repository.loaded.value?.folder?.files)
+            }
+            listOf(deleted)
+        }
+
+        repository.refresh()
+        advanceUntilIdle()
+
+        assertEquals(emptyList<StoredBackup>(), listedWhenDone.await())
+    }
+
+    @Test
+    fun relist_stopsWaiting_whenTheFolderGoesBeforeItsFirstListing() = runTest {
+        val repository = autoBackupRepository()
+        repository.loaded
+        advanceUntilIdle()
+        coEvery { folderStorage.list() } coAnswers { awaitCancellation() }
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
+        runCurrent()
+
+        val relisted = async { repository.relist() }
+        runCurrent()
+        assertFalse(relisted.isCompleted)
+        // Automatic backup turned off while the folder is still being listed.
+        scheduledBackupState.value = ScheduledBackupState()
+        runCurrent()
+
+        assertTrue(relisted.isCompleted)
+    }
+
+    @Test
+    fun aNewFolder_isNotGivenTheOldOnesList_whileItIsListed() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
+        val file = StoredBackup("doc-1", "featherline-backup-2026-10-01_09-15-00.hrtbackup", 3, 1)
+        coEvery { folderStorage.list() } returns listOf(file)
+        val repository = autoBackupRepository()
+        repository.loaded
+        advanceUntilIdle()
+        assertEquals(listOf(file), repository.loaded.value?.folder?.files)
+
+        coEvery { folderStorage.list() } coAnswers { awaitCancellation() }
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Ab")
+        runCurrent()
+
+        assertNull(repository.loaded.value?.folder)
+    }
+
+    @Test
     fun pendingRestoreRequest_staysInViewModelUntilCleared() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
