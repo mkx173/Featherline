@@ -110,8 +110,31 @@ class ReminderScheduleStore internal constructor(
         }
     }
 
+    /** Each group's last snooze. One whose time has come stays: its repeats count from there. */
+    internal suspend fun getSnoozes(): Map<UUID, ReminderSnooze> =
+        dataStore.data.first()[snoozesKey].orEmpty()
+            .decode { value ->
+                val (until, doseAt) = value.split(SEPARATOR, limit = 2).takeIf { it.size == 2 } ?: return@decode null
+                runCatching { ReminderSnooze(LocalDateTime.parse(doseAt), Instant.ofEpochMilli(until.toLong())) }
+                    .getOrNull()
+            }
+            .mapNotNull { (uuid, snooze) -> snooze?.let { uuid to it } }
+            .toMap()
+
+    /** Replaces [uuid]'s snooze: one value per plan. */
+    internal suspend fun snooze(uuid: UUID, snooze: ReminderSnooze) {
+        dataStore.edit { preferences ->
+            preferences[snoozesKey] = preferences[snoozesKey].orEmpty().withoutGroup(uuid)
+                .plus(storageValue(uuid, "${snooze.until.toEpochMilli()}$SEPARATOR${snooze.doseAt}"))
+        }
+    }
+
+    /** The snoozes go with the watermarks. */
     suspend fun clearSkippedThrough() {
-        dataStore.edit { preferences -> preferences.remove(skippedThroughKey) }
+        dataStore.edit { preferences ->
+            preferences.remove(skippedThroughKey)
+            preferences.remove(snoozesKey)
+        }
     }
 
     suspend fun isReconcilePending(): Boolean {
@@ -151,6 +174,8 @@ class ReminderScheduleStore internal constructor(
         val scheduledGroupUuidsKey = stringSetPreferencesKey("scheduled_group_uuids")
         // Each value is "<uuid>\u001F<dose's local date-time>".
         val skippedThroughKey = stringSetPreferencesKey("skipped_through")
+        // Each value is "<uuid>\u001F<snooze end's epoch millis>\u001F<dose's local date-time>".
+        val snoozesKey = stringSetPreferencesKey("snoozes")
         val reconcilePendingKey = booleanPreferencesKey("reconcile_pending")
         // Each value is "<patch record uuid>\u001F<removal alert's epoch millis>".
         val patchRemovalAlarmsKey = stringSetPreferencesKey("patch_removal_alarms")

@@ -208,6 +208,7 @@ class StartupPreloaderTest {
             coEvery { getScheduledReminders() } returns emptyMap()
             coEvery { replaceScheduledReminders(any()) } returns Unit
             coEvery { getSkippedThrough() } returns emptyMap()
+            coEvery { getSnoozes() } returns emptyMap()
             coEvery { isReconcilePending() } answers { reconcilePending.get() }
             coEvery { setReconcilePending(any()) } answers { reconcilePending.set(firstArg()) }
             // The patch removal pass, with no patch to remind of.

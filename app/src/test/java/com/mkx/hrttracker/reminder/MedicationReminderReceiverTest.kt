@@ -86,6 +86,7 @@ class MedicationReminderReceiverTest {
         coEvery { medicationLogRepository.getScheduledGroupEntriesSince(any()) } returns emptyList()
         coEvery { medicationReminderScheduler.awaitsReminderDelivery(any(), any()) } returns true
         coEvery { medicationReminderScheduler.skippedThrough(any()) } returns null
+        coEvery { medicationReminderScheduler.snooze(any()) } returns null
         every { medicationReminderScheduler.claimAlertSound(any()) } returns true
     }
 
@@ -96,7 +97,7 @@ class MedicationReminderReceiverTest {
         deliver(now = scheduledAt)
 
         coVerifyOrder {
-            reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any())
+            reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), offersSnooze = any(), alarm = any())
             e2EstimateRepository.warmHome()
             pendingResult.finish()
         }
@@ -110,7 +111,7 @@ class MedicationReminderReceiverTest {
 
         deliver(now)
 
-        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
+        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), offersSnooze = any(), alarm = any()) }
         coVerify(exactly = 1) { medicationReminderScheduler.rescheduleGroup(group.uuid, after = now.toInstant(ZoneOffset.UTC)) }
     }
 
@@ -129,7 +130,7 @@ class MedicationReminderReceiverTest {
     fun aDelivery61MinutesLate_postsNothing() = runTest {
         deliver(now = lastRepeat.plusMinutes(61), alertAt = lastRepeat)
 
-        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
+        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), offersSnooze = any(), alarm = any()) }
         coVerify(exactly = 1) { medicationReminderScheduler.rescheduleGroup(group.uuid, any()) }
     }
 
@@ -140,7 +141,7 @@ class MedicationReminderReceiverTest {
 
         clearMocks(reminderNotificationManager)
         deliver(now = lastRepeat.plusHours(1), alertAt = lastRepeat)
-        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
+        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), offersSnooze = any(), alarm = any()) }
     }
 
     @Test
@@ -161,7 +162,7 @@ class MedicationReminderReceiverTest {
 
         assertEquals(listOf(group.uuid to scheduledAt), postedSlots())
         coVerify { medicationReminderScheduler.claimAlertSound(repeatAt.toInstant(ZoneOffset.UTC)) }
-        coVerify { reminderNotificationManager.showDoseReminderNotification(any(), any(), silent = false, alarm = any()) }
+        coVerify { reminderNotificationManager.showDoseReminderNotification(any(), any(), silent = false, offersSnooze = any(), alarm = any()) }
     }
 
     @Test
@@ -171,7 +172,7 @@ class MedicationReminderReceiverTest {
         deliver(now = scheduledAt)
 
         coVerify(exactly = 1) {
-            reminderNotificationManager.showDoseReminderNotification(any(), any(), silent = true, alarm = any())
+            reminderNotificationManager.showDoseReminderNotification(any(), any(), silent = true, offersSnooze = any(), alarm = any())
         }
     }
 
@@ -199,7 +200,7 @@ class MedicationReminderReceiverTest {
         // The once-daily plan's 09:00 dose is hours past its last alert: nothing.
         clearMocks(reminderNotificationManager)
         deliver(now)
-        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
+        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), offersSnooze = any(), alarm = any()) }
     }
 
     @Test
@@ -210,7 +211,7 @@ class MedicationReminderReceiverTest {
 
         deliver(now = scheduledAt.plusMinutes(90), alertAt = lastRepeat.plusMinutes(1))
 
-        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
+        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), offersSnooze = any(), alarm = any()) }
         coVerify(exactly = 1) { medicationReminderScheduler.rescheduleGroup(group.uuid, any()) }
     }
 
@@ -220,7 +221,7 @@ class MedicationReminderReceiverTest {
 
         deliver(now = scheduledAt.plusMinutes(15), alertAt = scheduledAt.plusMinutes(15))
 
-        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
+        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), offersSnooze = any(), alarm = any()) }
     }
 
     @Test
@@ -231,7 +232,7 @@ class MedicationReminderReceiverTest {
 
         deliver(now = scheduledAt)
 
-        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
+        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), offersSnooze = any(), alarm = any()) }
         coVerifyOrder {
             medicationReminderScheduler.markReminderDelivered(group.uuid, scheduledAt.toInstant(ZoneOffset.UTC))
             medicationReminderScheduler.rescheduleGroup(group.uuid, scheduledAt.toInstant(ZoneOffset.UTC))
@@ -258,7 +259,7 @@ class MedicationReminderReceiverTest {
 
         deliver(now = scheduledAt.plusMinutes(15), alertAt = scheduledAt.plusMinutes(15))
 
-        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
+        coVerify(exactly = 0) { reminderNotificationManager.showDoseReminderNotification(any(), any(), any(), offersSnooze = any(), alarm = any()) }
     }
 
     @Test
@@ -328,7 +329,7 @@ class MedicationReminderReceiverTest {
     /** The slots of the one reminder posted, by group and time. */
     private fun postedSlots(): List<Pair<UUID, LocalDateTime>> {
         val bundle = slot<MedicationReminderBundle>()
-        coVerify(exactly = 1) { reminderNotificationManager.showDoseReminderNotification(capture(bundle), any(), any(), alarm = any()) }
+        coVerify(exactly = 1) { reminderNotificationManager.showDoseReminderNotification(capture(bundle), any(), any(), offersSnooze = any(), alarm = any()) }
         return bundle.captured.slots.map { slot -> slot.groupUuid to slot.scheduledAt }
     }
 }

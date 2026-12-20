@@ -43,14 +43,21 @@ model-checked by the `verify-reminders` skill.
 4. **Skip** stops that dose's alerts and dismisses the notification. It
    logs nothing, so Home still shows the dose as missed. Toast:
    "Notifications will stop for this dose."
-5. **A swipe** (or Clear all) dismisses the notification, and the alerts
+5. **Snooze** puts the dose off by the minutes set in Settings → Snooze
+   (Off, 5, 15, 30, 45, 60 or 120; default 15; on an idle phone Doze can
+   make a 5 ring late):
+   its alerts then count from the snooze's end in place of the dose time,
+   the full count again. Rule 2's stops hold, so one put off past the
+   plan's next dose rings no more. Toast: the plan's next alert. With Off
+   the button is gone.
+6. **A swipe** (or Clear all) dismisses the notification, and the alerts
    go on. A toast names the plan's next alert; after Clear all, one toast
    names the earliest next alert of the plans dismissed together.
-6. **The full-screen alarm**, off by default, changes how an alert
+7. **The full-screen alarm**, off by default, changes how an alert
    shows, never when. With it on, an alert that comes while the phone is
    locked or its screen is off turns the screen on and rings over the
    lock screen; see [The full-screen alarm](#the-full-screen-alarm).
-7. **A tap on the body** opens the app on the dose's row and leaves the
+8. **A tap on the body** opens the app on the dose's row and leaves the
    reminder; it goes when the dose is logged (from the reminder or in the
    app) or skipped, when it is swiped, or once the dose's day is over: at
    the plan's next dose at the same schedule time (tomorrow's, for a daily
@@ -84,7 +91,7 @@ sequenceDiagram
 
 [`MedicationReminderPlanner.kt`](../app/src/main/java/com/mkx/hrttracker/reminder/MedicationReminderPlanner.kt):
 
-- `reminderAlerts(dosesFrom, entries, repeats, skippedThrough)` — every
+- `reminderAlerts(dosesFrom, entries, repeats, skippedThrough, snooze)` — every
   alert of a plan's doses from a time on, in instant order. A dose rings while
   `missingSlotCounts` says it misses some medication (a dose logged
   early or late, even outside its window, is taken) and it is after the
@@ -140,6 +147,8 @@ delivery runs under `withReminderScheduleLock`.
   Log now, a widget quick-log, the editor's save, and Skip.
 - `skipThrough(groupUuid, doseAt)` — Skip: moves the plan's watermark
   (never back) and reschedules it, in one hold.
+- `snooze(groupUuid, doseAt, until)` — Snooze: stores the plan's snooze
+  and reschedules it, in one hold.
 - `claimAlertSound(alertAt)` — the sound rule, with the last sounded
   alert instant kept in memory. A process death between two plans'
   alarms gives two sounds, which is the safe way to fail.
@@ -162,6 +171,8 @@ empty) holds:
   with no time, as v1.4.2 stored it, takes any delivery. A missing key
   means delivered, cancelled, or reminders off. A pass reads it to
   cancel orphans and to arm again an alert that passed undelivered;
+- each plan's last **snooze**: its dose and end. One per plan, kept after
+  it has rung, as the repeats count from its end; a restore drops it;
 - each plan's **skip watermark**: the latest dose time you tapped Skip
   on. Alerts consider only doses after it. One value per plan, so it
   never grows past the plans ever skipped; a restore clears them all;
@@ -186,7 +197,8 @@ dose's ring at its new local time was lost.
   the next alert. With reminders off it posts nothing.
 - [`MedicationReminderActionReceiver`](../app/src/main/java/com/mkx/hrttracker/reminder/MedicationReminderActionReceiver.kt)
   — Log now (`ACTION_MEDICATION_REMINDER_LOG_NOW`), Skip
-  (`ACTION_MEDICATION_REMINDER_SKIP`), and the notification's delete
+  (`ACTION_MEDICATION_REMINDER_SKIP`), Snooze
+  (`ACTION_MEDICATION_REMINDER_SNOOZE`), and the notification's delete
   intent (`ACTION_MEDICATION_REMINDER_DISMISSED`). A v1.4.2 Remind later
   tap or snooze alarm does nothing.
 - [`MedicationReminderRescheduleReceiver`](../app/src/main/java/com/mkx/hrttracker/reminder/MedicationReminderRescheduleReceiver.kt)
@@ -204,6 +216,9 @@ dose's ring at its new local time was lost.
   shows a logged or a stock toast, cancels the notification and
   reschedules the plan. It logs an archived or muted plan's dose too:
   the tap is explicit.
+- `snooze` — in one hold: cancels the notification, stores the plan's
+  snooze (`ReminderSnooze`: the dose and the snooze's end) and arms its
+  next alert; then the toast.
 - `skip` — in one hold: cancels the notification, moves the watermark,
   reschedules the plan; then the toast.
 - `dismissed` — the swipe's toast, from the plan's armed alert: "Next
@@ -311,8 +326,8 @@ per device. It adds no alarm, store or scheduling of its own:
   repeat's post cancels the one on screen first. The reconcile's reposts
   carry none.
 - The activity reads the dose again from the log, so one logged or
-  skipped meanwhile closes it. Hold to log and
-  Hold to skip send the notification's own broadcasts; Dismiss only closes it, as does no
+  skipped meanwhile closes it. Hold to log, Hold to skip and
+  Snooze send the notification's own broadcasts; Dismiss only closes it, as does no
   answer within the ring time (30 s, or 1, 2, 5 or 10 min), and the repeats go
   on. A volume key silences it. Plans due together queue, one after
   another. Where the system opened only the first, a closing alarm opens

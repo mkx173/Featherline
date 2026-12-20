@@ -32,7 +32,7 @@ Featherline logs doses across injection, patch, gel, oral, and sublingual routes
 ## Features
 
 - Log doses across injection, patch, gel, oral, and sublingual routes
-- Configurable reminder schedules with repeat reminders, an optional full-screen alarm, Skip, and exact-alarm handling
+- Configurable reminder schedules with repeat reminders, an optional full-screen alarm, Snooze, Skip, and exact-alarm handling
 - Group medications and apply schedules to grouped doses
 - Optional medicine stock tracking with low-stock warnings and schedule-aware "days remaining" estimates
 - Estradiol pharmacokinetic projection from your dose history

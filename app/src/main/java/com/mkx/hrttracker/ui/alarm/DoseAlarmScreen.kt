@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -86,6 +87,9 @@ internal fun DoseAlarmScreen(
     hideMedicationDetails: Boolean,
     onLog: () -> Unit,
     onSkip: () -> Unit,
+    /** 0: no Snooze. */
+    snoozeMinutes: Int,
+    onSnooze: () -> Unit,
     onDismiss: () -> Unit,
     onOpenApp: () -> Unit,
 ) {
@@ -184,6 +188,19 @@ internal fun DoseAlarmScreen(
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = halfWidth(),
                 )
+                // A tap is enough: the dose rings again.
+                if (snoozeMinutes > 0) {
+                    FilledTonalButton(
+                        onClick = onSnooze,
+                        modifier = halfWidth(),
+                        contentPadding = ButtonPadding,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dose_alarm_snooze, snoozeMinutes),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
             }
             ButtonPair {
                 OutlinedButton(onClick = onDismiss, modifier = halfWidth(), contentPadding = ButtonPadding) {
@@ -366,6 +383,8 @@ private fun DoseAlarmScreenPreview() {
             hideMedicationDetails = false,
             onLog = {},
             onSkip = {},
+            snoozeMinutes = 15,
+            onSnooze = {},
             onDismiss = {},
             onOpenApp = {},
         )

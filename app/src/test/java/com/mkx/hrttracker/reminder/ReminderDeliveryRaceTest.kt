@@ -104,6 +104,7 @@ class ReminderDeliveryRaceTest {
         coEvery { reminderScheduleStore.setReconcilePending(any()) } just Runs
         coEvery { reminderScheduleStore.isReconcilePending() } returns false
         coEvery { reminderScheduleStore.getSkippedThrough() } answers { skipped.toMap() }
+        coEvery { reminderScheduleStore.getSnoozes() } returns emptyMap()
         coEvery { reminderScheduleStore.skipThrough(any(), any()) } answers { skipped[firstArg()] = secondArg() }
         coEvery { settingsRepository.getCurrentSettings() } answers { SettingsState(remindersEnabled = remindersEnabled) }
         coEvery { groupRepository.getGroups() } answers { groups }
@@ -111,10 +112,10 @@ class ReminderDeliveryRaceTest {
         coEvery { logRepository.getScheduledGroupEntriesSince(any()) } returns emptyList()
         every { notificationManager.activeDoseReminders() } returns emptyMap()
         every {
-            notificationManager.showDoseReminderNotification(any(), any(), silent = false, alarm = any())
+            notificationManager.showDoseReminderNotification(any(), any(), silent = false, offersSnooze = any(), alarm = any())
         } answers { audiblePosts += firstArg<MedicationReminderBundle>() }
         every {
-            notificationManager.showDoseReminderNotification(any(), any(), silent = true, alarm = any())
+            notificationManager.showDoseReminderNotification(any(), any(), silent = true, offersSnooze = any(), alarm = any())
         } answers { silentPosts += firstArg<MedicationReminderBundle>() }
 
         scheduler = MedicationReminderScheduler(

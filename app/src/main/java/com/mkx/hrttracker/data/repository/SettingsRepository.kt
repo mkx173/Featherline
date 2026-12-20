@@ -26,10 +26,12 @@ import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
+import com.mkx.hrttracker.model.settings.DEFAULT_REMINDER_SNOOZE_MINUTES
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.DoseAlarmSettings
 import com.mkx.hrttracker.model.settings.DoseAlarmVibrationPattern
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
+import com.mkx.hrttracker.model.settings.REMINDER_SNOOZE_MINUTES
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SecuritySettingsState
 import com.mkx.hrttracker.model.settings.SettingsState
@@ -152,6 +154,7 @@ class SettingsRepository internal constructor(
     private val reminderRepeatCountKey = intPreferencesKey("reminder_repeat_count")
     private val reminderRepeatLastCountKey = intPreferencesKey("reminder_repeat_last_count")
     private val reminderRepeatIntervalKey = intPreferencesKey("reminder_repeat_interval_minutes")
+    private val reminderSnoozeMinutesKey = intPreferencesKey("reminder_snooze_minutes")
     private val doseAlarmEnabledKey = booleanPreferencesKey("dose_alarm_enabled")
     private val doseAlarmSoundEnabledKey = booleanPreferencesKey("dose_alarm_sound_enabled")
     private val doseAlarmSoundUriKey = stringPreferencesKey("dose_alarm_sound_uri")
@@ -508,6 +511,11 @@ class SettingsRepository internal constructor(
         }
     }
 
+    suspend fun setReminderSnoozeMinutes(minutes: Int) {
+        require(minutes in REMINDER_SNOOZE_MINUTES) { "Unsupported snooze: $minutes" }
+        activeDataStore().edit { preferences -> preferences[reminderSnoozeMinutesKey] = minutes }
+    }
+
     /** Changes the full-screen alarm's settings from what is stored, so two quick changes both land. */
     suspend fun updateDoseAlarm(transform: (DoseAlarmSettings) -> DoseAlarmSettings) {
         activeDataStore().edit { preferences ->
@@ -825,6 +833,9 @@ class SettingsRepository internal constructor(
                     ?: preferences[reminderRepeatCountKey]
                 ).takeIf { it != null && it != 0 && it in ReminderRepeats.COUNTS }
                 ?: ReminderRepeats.DEFAULT_COUNT,
+            reminderSnoozeMinutes = preferences[reminderSnoozeMinutesKey]
+                ?.takeIf { it in REMINDER_SNOOZE_MINUTES }
+                ?: DEFAULT_REMINDER_SNOOZE_MINUTES,
             doseAlarm = doseAlarmFrom(preferences),
             healthConnectWeightSyncEnabled = preferences[healthConnectWeightSyncEnabledKey] ?: false,
             showArchivedGroupRecords = preferences[showArchivedGroupRecordsKey] ?: true,

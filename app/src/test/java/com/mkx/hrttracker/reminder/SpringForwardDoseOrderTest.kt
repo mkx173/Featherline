@@ -108,13 +108,14 @@ class SpringForwardDoseOrderTest {
         coEvery { reminderScheduleStore.setReconcilePending(any()) } just Runs
         coEvery { reminderScheduleStore.isReconcilePending() } returns false
         coEvery { reminderScheduleStore.getSkippedThrough() } returns emptyMap()
+        coEvery { reminderScheduleStore.getSnoozes() } returns emptyMap()
         coEvery { settingsRepository.getCurrentSettings() } answers { SettingsState(reminderRepeats = repeats) }
         coEvery { groupRepository.getGroups() } returns listOf(plan)
         coEvery { groupRepository.getGroup(any()) } returns plan
         coEvery { logRepository.getScheduledGroupEntriesSince(any()) } returns emptyList()
         every { notificationManager.activeDoseReminders() } returns emptyMap()
         every {
-            notificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any())
+            notificationManager.showDoseReminderNotification(any(), any(), any(), offersSnooze = any(), alarm = any())
         } answers { posts += firstArg<MedicationReminderBundle>() }
         scheduler = MedicationReminderScheduler(
             context = context,

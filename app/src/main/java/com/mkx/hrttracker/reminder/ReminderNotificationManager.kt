@@ -130,6 +130,7 @@ class ReminderNotificationManager @Inject constructor(
         bundle: MedicationReminderBundle,
         hideMedicationDetails: Boolean = false,
         silent: Boolean = false,
+        offersSnooze: Boolean = false,
         alarm: DoseAlarmSettings? = null,
     ) {
         if (!canPostNotifications()) {
@@ -237,6 +238,19 @@ class ReminderNotificationManager @Inject constructor(
                     notificationTag = notificationTag,
                 )
             )
+            .apply {
+                if (offersSnooze) {
+                    addAction(
+                        R.drawable.ic_snooze,
+                        localizedContext.getString(R.string.reminder_notification_action_snooze),
+                        buildReminderActionPendingIntent(
+                            action = ACTION_MEDICATION_REMINDER_SNOOZE,
+                            bundle = bundle,
+                            notificationTag = notificationTag,
+                        )
+                    )
+                }
+            }
             .addAction(
                 R.drawable.ic_edit_square,
                 localizedContext.getString(R.string.reminder_notification_action_log_now),

@@ -81,6 +81,7 @@
     <string name="reminder_notification_single_title">该用药了</string>
     <string name="reminder_notification_scheduled_at">计划于 %1$s %2$s</string>
     <string name="reminder_notification_action_log_now">立即记录</string>
+    <string name="reminder_notification_action_snooze">稍后提醒</string>
     <string name="reminder_notification_action_skip">跳过</string>
     <string name="reminder_notification_skipped">这次用药不会再通知</string>
     <string name="reminder_notification_next">下次提醒：%1$s</string>
@@ -678,6 +679,7 @@
     <string name="dose_alarm_settings_try">试一下闹钟</string>
     <string name="dose_alarm_hold_to_log">按住以记录</string>
     <string name="dose_alarm_hold_to_skip">按住以跳过</string>
+    <string name="dose_alarm_snooze">%1$d 分钟后提醒</string>
     <string name="dose_alarm_dismiss">关闭</string>
     <string name="dose_alarm_open_app">打开应用</string>
     <string name="dose_alarm_preview_plan">早上</string>

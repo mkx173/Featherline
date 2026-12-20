@@ -32,6 +32,12 @@ internal data class ReminderAlert(
     val alertAt: Instant,
 )
 
+/** Snooze: the dose at [doseAt] rings next at [until], with its repeats counted from there. */
+internal data class ReminderSnooze(
+    val doseAt: LocalDateTime,
+    val until: Instant,
+)
+
 internal fun buildNextMedicationReminderPlans(
     groups: List<MedicationGroup>,
     entries: List<MedicationLogEntry>,
@@ -43,6 +49,8 @@ internal fun buildNextMedicationReminderPlans(
     /** Each group's skip watermark: its doses at or before it don't ring. */
     skippedThrough: Map<UUID, LocalDateTime> = emptyMap(),
     zone: ZoneId = ZoneId.systemDefault(),
+    /** Each group's last snooze. */
+    snoozes: Map<UUID, ReminderSnooze> = emptyMap(),
 ): List<MedicationReminderPlan> =
     groups.asSequence()
         .filter(MedicationGroup::isActive)
@@ -59,7 +67,7 @@ internal fun buildNextMedicationReminderPlans(
                     return@mapNotNull MedicationReminderPlan(group.uuid, group.name, alertAt, doseAt = null)
                 }
             // Strictly after now: an alert at exactly now has rung.
-            group.nextReminderAlert(after = now, entries, repeats, skippedThrough[group.uuid], zone)
+            group.nextReminderAlert(after = now, entries, repeats, skippedThrough[group.uuid], zone, snoozes[group.uuid])
                 ?.let { alert -> MedicationReminderPlan(group.uuid, group.name, alert.alertAt, alert.doseAt) }
         }
         .sortedBy { plan -> plan.alertAt }
@@ -72,8 +80,9 @@ internal fun MedicationGroup.nextReminderAlert(
     repeats: ReminderRepeats,
     skippedThrough: LocalDateTime?,
     zone: ZoneId = ZoneId.systemDefault(),
+    snooze: ReminderSnooze? = null,
 ): ReminderAlert? =
-    reminderAlerts(reminderDosesFrom(listOf(this), after, repeats, zone), entries, repeats, skippedThrough, zone)
+    reminderAlerts(dosesFrom(after, repeats, zone, snooze), entries, repeats, skippedThrough, zone, snooze)
         .firstOrNull { alert -> alert.alertAt.isAfter(after) }
 
 /**
@@ -89,8 +98,9 @@ internal fun MedicationGroup.latestDueReminderAlert(
     repeats: ReminderRepeats,
     skippedThrough: LocalDateTime?,
     zone: ZoneId = ZoneId.systemDefault(),
+    snooze: ReminderSnooze? = null,
 ): ReminderAlert? =
-    reminderAlerts(reminderDosesFrom(listOf(this), since, repeats, zone), entries, repeats, skippedThrough, zone)
+    reminderAlerts(dosesFrom(since, repeats, zone, snooze), entries, repeats, skippedThrough, zone, snooze)
         .filter { alert -> !alert.alertAt.isBefore(since) }
         .takeWhile { alert -> !alert.alertAt.isAfter(now) }
         .lastOrNull()
@@ -109,18 +119,33 @@ internal val ALERT_CURRENT_FOR: Duration = Duration.ofHours(1)
  * repeat span back, and a day more for a dose a clock change moved. Repeats until logged have no
  * span: a dose rings until the plan's next one, so it goes back to each plan's latest dose before
  * that day, a week for a weekly plan. The entries a pass reads start here too, so a dose logged
- * since it was due counts as logged.
+ * since it was due counts as logged. A snooze still ringing can be of an older dose: back to it.
  */
 internal fun reminderDosesFrom(
     groups: List<MedicationGroup>,
     instant: Instant,
     repeats: ReminderRepeats,
     zone: ZoneId,
+    snoozes: Map<UUID, ReminderSnooze> = emptyMap(),
 ): LocalDateTime {
-    val from = LocalDateTime.ofInstant(instant.minus(Duration.ofMinutes(repeats.spanMinutes)), zone).minusDays(1)
-    if (!repeats.untilLogged) return from
-    return groups.mapNotNull { group -> group.latestDoseAtOrBefore(from) }.minOrNull() ?: from
+    val firstAlertFrom = instant.minus(Duration.ofMinutes(repeats.spanMinutes))
+    val from = LocalDateTime.ofInstant(firstAlertFrom, zone).minusDays(1)
+    return groups.mapNotNull { group ->
+        val snoozedDoseAt = snoozes[group.uuid]
+            ?.takeUnless { snooze -> snooze.until.isBefore(firstAlertFrom) }
+            ?.doseAt
+        val latestDoseAt = if (repeats.untilLogged) group.latestDoseAtOrBefore(from) else null
+        listOfNotNull(snoozedDoseAt, latestDoseAt).minOrNull()
+    }.plus(from).min()
 }
+
+private fun MedicationGroup.dosesFrom(
+    instant: Instant,
+    repeats: ReminderRepeats,
+    zone: ZoneId,
+    snooze: ReminderSnooze?,
+): LocalDateTime =
+    reminderDosesFrom(listOf(this), instant, repeats, zone, snooze?.let { mapOf(uuid to it) }.orEmpty())
 
 /** The plan's latest dose at or before [time], however far back its schedule puts it. */
 private fun MedicationGroup.latestDoseAtOrBefore(time: LocalDateTime): LocalDateTime? {
@@ -148,7 +173,9 @@ private fun MedicationGroup.latestDoseAtOrBefore(time: LocalDateTime): LocalDate
  * real time, and never at or after the instant of the plan's next dose: the earliest instant of
  * any later dose. That is the next dose's own but on a spring-forward night, where a later dose
  * after the gap comes before one in it: 02:10 (03:10) rings nothing when 03:05 follows, as the
- * 03:05 reminder covers it (decision V7). Nothing is stored per alert.
+ * 03:05 reminder covers it (decision V7). A dose with a [snooze] rings from the snooze's end in
+ * place of its own instant, so one put off past the next dose rings no more. Nothing is stored
+ * per alert.
  */
 internal fun MedicationGroup.reminderAlerts(
     dosesFrom: LocalDateTime,
@@ -156,6 +183,7 @@ internal fun MedicationGroup.reminderAlerts(
     repeats: ReminderRepeats,
     skippedThrough: LocalDateTime?,
     zone: ZoneId = ZoneId.systemDefault(),
+    snooze: ReminderSnooze? = null,
 ): Sequence<ReminderAlert> =
     occurrencesInPlanWindowFrom(start = dosesFrom).withNextDoseAt(zone).flatMap { (dose, nextDose) ->
         val doseAt = dose.scheduledFor
@@ -169,7 +197,7 @@ internal fun MedicationGroup.reminderAlerts(
         if (!rings) {
             emptySequence()
         } else {
-            val first = doseAt.atZone(zone).toInstant()
+            val first = snooze?.takeIf { it.doseAt == doseAt }?.until ?: doseAt.atZone(zone).toInstant()
             (0..repeats.count).asSequence()
                 .map { k -> ReminderAlert(doseAt, first.plus(Duration.ofMinutes(k.toLong() * repeats.intervalMinutes))) }
                 .takeWhile { alert -> nextDose == null || alert.alertAt.isBefore(nextDose) }

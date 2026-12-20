@@ -132,6 +132,7 @@ class BackupRestoreRemindersTest {
         coEvery { reminderScheduleStore.setReconcilePending(any()) } answers { reconcilePending = firstArg() }
         coEvery { reminderScheduleStore.isReconcilePending() } answers { reconcilePending }
         coEvery { reminderScheduleStore.getSkippedThrough() } answers { skipped.toMap() }
+        coEvery { reminderScheduleStore.getSnoozes() } returns emptyMap()
         coEvery { reminderScheduleStore.clearSkippedThrough() } answers { skipped.clear() }
         coEvery { logRepository.getScheduledGroupEntriesSince(any()) } returns emptyList()
         // The patch removal pass, with no patch to remind of.
@@ -194,6 +195,7 @@ class BackupRestoreRemindersTest {
                 match { bundle -> bundle.notificationTag == shownBundle.notificationTag },
                 any(),
                 silent = true,
+                offersSnooze = any(),
                 alarm = any(),
             )
         }
@@ -309,7 +311,7 @@ class BackupRestoreRemindersTest {
         reconciler.reconcile(reason = "main_activity_on_resume")
         started.rescheduleAll()
 
-        verify(exactly = 1) { notificationManager.showDoseReminderNotification(any(), any(), silent = true, alarm = any()) }
+        verify(exactly = 1) { notificationManager.showDoseReminderNotification(any(), any(), silent = true, offersSnooze = any(), alarm = any()) }
         assertFalse(reconcilePending)
     }
 
@@ -328,7 +330,7 @@ class BackupRestoreRemindersTest {
         val (started, _) = process()
         started.rescheduleAll()
 
-        verify(exactly = 1) { notificationManager.showDoseReminderNotification(any(), any(), silent = true, alarm = any()) }
+        verify(exactly = 1) { notificationManager.showDoseReminderNotification(any(), any(), silent = true, offersSnooze = any(), alarm = any()) }
     }
 
     private fun emptySnapshotBytes(): ByteArray = backupCrypto.encryptSnapshotJson(

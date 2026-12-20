@@ -164,8 +164,15 @@ internal fun handleDoseReminder(
                         ?: legacyScheduledAt?.atZone(zone)?.toInstant()
                         ?: now
                     val group = medicationGroupRepository.getGroup(groupUuid)
+                    val snooze = medicationReminderScheduler.snooze(groupUuid)
                     val entries = medicationLogRepository.getScheduledGroupEntriesSince(
-                        reminderDosesFrom(listOfNotNull(group), minOf(since, now), repeats, zone)
+                        reminderDosesFrom(
+                            groups = listOfNotNull(group),
+                            instant = minOf(since, now),
+                            repeats = repeats,
+                            zone = zone,
+                            snoozes = snooze?.let { mapOf(groupUuid to it) }.orEmpty(),
+                        )
                     )
                     val alert = group?.latestDueReminderAlert(
                         since = since,
@@ -174,6 +181,7 @@ internal fun handleDoseReminder(
                         repeats = repeats,
                         skippedThrough = medicationReminderScheduler.skippedThrough(groupUuid),
                         zone = zone,
+                        snooze = snooze,
                     )
                     val bundle = if (group != null && alert != null) {
                         buildMedicationReminderBundle(scheduledAt = alert.doseAt, group = group, entries = entries)
@@ -194,6 +202,7 @@ internal fun handleDoseReminder(
                             bundle,
                             hideMedicationDetails = current.hideMedicationDetails,
                             silent = !sounds,
+                            offersSnooze = current.reminderSnoozeMinutes > 0,
                             alarm = current.doseAlarm.takeIf { it.appliesTo(groupUuid) },
                         )
                         diagnosticsLogger.info(

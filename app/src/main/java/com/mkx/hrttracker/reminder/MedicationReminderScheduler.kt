@@ -183,8 +183,9 @@ class MedicationReminderScheduler private constructor(
             return@withReminderScheduleLock
         }
 
+        val snoozes = reminderScheduleStore.getSnoozes()
         val entries = medicationLogRepository.getScheduledGroupEntriesSince(
-            reminderDosesFrom(groups, now, settings.reminderRepeats, ZoneId.systemDefault())
+            reminderDosesFrom(groups, now, settings.reminderRepeats, ZoneId.systemDefault(), snoozes)
         )
         val plans = buildNextMedicationReminderPlans(
             groups = groups,
@@ -193,6 +194,7 @@ class MedicationReminderScheduler private constructor(
             armed = stored.armedAlerts(),
             repeats = settings.reminderRepeats,
             skippedThrough = reminderScheduleStore.getSkippedThrough(),
+            snoozes = snoozes,
         )
 
         // Stored first: a failure after leaves a key with no alarm, which the next pass arms,
@@ -263,7 +265,8 @@ class MedicationReminderScheduler private constructor(
         // day, which takes in the day and repeat span back of any dose a fresh snapshot rings. With
         // repeats until logged a sparse plan's latest dose can be before it, and looks unlogged here:
         // its alarm rings nothing, as the receiver reads the log, and the full pass sets it right.
-        val since = reminderDosesFrom(groups, now, settings.reminderRepeats, ZoneId.systemDefault())
+        val snoozes = reminderScheduleStore.getSnoozes()
+        val since = reminderDosesFrom(groups, now, settings.reminderRepeats, ZoneId.systemDefault(), snoozes)
         val entries = snapshot.scheduleEntries.filter { entry ->
             val scheduledFor = entry.scheduledFor
             entry.sourceGroupUuid != null &&
@@ -277,6 +280,7 @@ class MedicationReminderScheduler private constructor(
             armed = stored.armedAlerts(),
             repeats = settings.reminderRepeats,
             skippedThrough = reminderScheduleStore.getSkippedThrough(),
+            snoozes = snoozes,
         )
 
         // Stored first, as in rescheduleAll.
@@ -354,7 +358,16 @@ class MedicationReminderScheduler private constructor(
     suspend fun skippedThrough(groupUuid: UUID): LocalDateTime? =
         reminderScheduleStore.getSkippedThrough()[groupUuid]
 
-    /** Drops every skip watermark, as a restore does: a skipped dose rings again if still due. */
+    /** Snooze: [groupUuid]'s dose at [doseAt] rings next at [until], and its alarm moves there. */
+    suspend fun snooze(groupUuid: UUID, doseAt: LocalDateTime, until: Instant, now: Instant? = null) =
+        withReminderScheduleLock {
+            reminderScheduleStore.snooze(groupUuid, ReminderSnooze(doseAt, until))
+            rescheduleGroup(groupUuid, after = now)
+        }
+
+    internal suspend fun snooze(groupUuid: UUID): ReminderSnooze? = reminderScheduleStore.getSnoozes()[groupUuid]
+
+    /** Drops every skip watermark and snooze, as a restore does: a skipped dose rings again if still due. */
     suspend fun clearSkips() = withReminderScheduleLock { reminderScheduleStore.clearSkippedThrough() }
 
     suspend fun rescheduleGroup(
@@ -388,9 +401,10 @@ class MedicationReminderScheduler private constructor(
         // Armed for an alert that passed and hasn't come, as an inexact alarm can be an hour
         // late when another dose is logged.
         val armedPassed = armedAt?.takeUnless { at -> at.isAfter(clockNow) }
+        val snoozes = if (active) reminderScheduleStore.getSnoozes() else emptyMap()
         val entries = if (active) {
             medicationLogRepository.getScheduledGroupEntriesSince(
-                reminderDosesFrom(listOf(group), minOf(after, armedPassed ?: after), repeats, ZoneId.systemDefault())
+                reminderDosesFrom(listOf(group), minOf(after, armedPassed ?: after), repeats, ZoneId.systemDefault(), snoozes)
             )
         } else {
             emptyList()
@@ -431,6 +445,7 @@ class MedicationReminderScheduler private constructor(
                 entries = entries,
                 repeats = repeats,
                 skippedThrough = skippedThrough,
+                snooze = snoozes[groupUuid],
             ) != null
         }
         val plan = buildNextMedicationReminderPlans(
@@ -440,6 +455,7 @@ class MedicationReminderScheduler private constructor(
             armed = undelivered?.let { at -> mapOf(groupUuid to at) }.orEmpty(),
             repeats = repeats,
             skippedThrough = skippedThrough?.let { at -> mapOf(groupUuid to at) }.orEmpty(),
+            snoozes = snoozes,
         ).firstOrNull() ?: return diagnosticsLogger.info(
             TAG,
             "reminder_reschedule_group_skipped reason=no_plan groupUuid=$groupUuid entries=${entries.size}"
@@ -480,7 +496,8 @@ class MedicationReminderScheduler private constructor(
         val entries = medicationLogRepository.getScheduledGroupEntriesSince(
             shown.values.flatMap(ShownDoseReminder::slots).minOf(MedicationReminderSlot::scheduledAt)
         )
-        val hideMedicationDetails = settingsRepository.getCurrentSettings().hideMedicationDetails
+        val settings = settingsRepository.getCurrentSettings()
+        val hideMedicationDetails = settings.hideMedicationDetails
         val now = LocalDateTime.ofInstant(instantNow(), ZoneId.systemDefault())
         var cancelled = 0
         var reposted = 0
@@ -506,6 +523,7 @@ class MedicationReminderScheduler private constructor(
                     bundle = remaining,
                     hideMedicationDetails = hideMedicationDetails,
                     silent = true,
+                    offersSnooze = settings.reminderSnoozeMinutes > 0,
                 )
                 reposted++
             }

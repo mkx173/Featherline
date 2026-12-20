@@ -94,6 +94,10 @@ enum class AppLockGracePeriodOption(val durationMillis: Long) {
     }
 }
 
+/** 0 is Off. Doze holds alarms to about one in 15 minutes, so on an idle phone 5 can ring late. */
+val REMINDER_SNOOZE_MINUTES: List<Int> = listOf(0, 5, 15, 30, 45, 60, 120)
+const val DEFAULT_REMINDER_SNOOZE_MINUTES = 15
+
 data class SettingsState(
     val darkModeOption: DarkModeOption = DarkModeOption.FOLLOW_SYSTEM,
     val adaptiveColorEnabled: Boolean = true,
@@ -113,6 +117,8 @@ data class SettingsState(
     // The count repeats had when last on: Off stores a count of 0, so the switch turns them back on
     // with this. Kept on the device only; a backup holds the repeats themselves.
     val reminderRepeatLastCount: Int = ReminderRepeats.DEFAULT_COUNT,
+    // How long a reminder's Snooze puts its dose off, one of REMINDER_SNOOZE_MINUTES; 0 is no Snooze.
+    val reminderSnoozeMinutes: Int = DEFAULT_REMINDER_SNOOZE_MINUTES,
     val doseAlarm: DoseAlarmSettings = DoseAlarmSettings(),
     // Intent flag: the user wants weight synced with Health Connect. Sync also
     // needs Health Connect access (HealthConnectCapabilityReconciler).

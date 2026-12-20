@@ -93,6 +93,7 @@ import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
+import com.mkx.hrttracker.model.settings.REMINDER_SNOOZE_MINUTES
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.canScheduleExactAlarms
@@ -353,6 +354,7 @@ fun SettingsScreen(
         onWeightSyncNow = viewModel::syncWeightNow,
         onRemindersEnabledChange = onRemindersEnabledChange,
         onReminderRepeatsChange = viewModel::setReminderRepeats,
+        onReminderSnoozeMinutesChange = viewModel::setReminderSnoozeMinutes,
         onDoseAlarmClick = onDoseAlarmClick,
         onOpenNotificationSettings = onOpenNotificationSettings,
         healthConnectDenial = accessDenials.healthConnect,
@@ -415,6 +417,7 @@ internal fun SettingsScreenContent(
     onWeightSyncNow: () -> Unit = {},
     onRemindersEnabledChange: (Boolean) -> Unit,
     onReminderRepeatsChange: (ReminderRepeats) -> Unit = {},
+    onReminderSnoozeMinutesChange: (Int) -> Unit = {},
     onDoseAlarmClick: () -> Unit = {},
     onOpenNotificationSettings: () -> Unit = {},
     /** The weight sheet's Health Connect denial; the app's, from [rememberAccessDenials]. */
@@ -705,6 +708,29 @@ internal fun SettingsScreenContent(
                                         onScrollingChange = { reminderRepeatsScrolling = it },
                                     )
                                 }
+                            },
+                        )
+                    }
+
+                    animatedItem(
+                        visible = (settingsState.remindersEnabled || isReminderEnablePending) &&
+                            hasNotificationAccess
+                    ) {
+                        var isSnoozeMenuExpanded by rememberSaveable { mutableStateOf(false) }
+                        PreferenceMenuListItem(
+                            title = stringResource(R.string.reminder_notification_action_snooze),
+                            value = reminderSnoozeLabel(settingsState.reminderSnoozeMinutes),
+                            expanded = isSnoozeMenuExpanded,
+                            onExpandedChange = { isSnoozeMenuExpanded = it },
+                            leadingContent = {
+                                SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_timer))
+                            },
+                            items = REMINDER_SNOOZE_MINUTES.map { minutes ->
+                                HrtDropdownMenuItem(
+                                    text = reminderSnoozeLabel(minutes),
+                                    onClick = { onReminderSnoozeMinutesChange(minutes) },
+                                    selected = minutes == settingsState.reminderSnoozeMinutes,
+                                )
                             },
                         )
                     }
@@ -1452,6 +1478,14 @@ internal fun reminderEnableStep(
     !areNotificationsEnabled -> ReminderEnableStep.ASK_TO_ALLOW_IN_SETTINGS
     else -> ReminderEnableStep.ENABLE
 }
+
+@Composable
+private fun reminderSnoozeLabel(minutes: Int): String =
+    if (minutes == 0) {
+        stringResource(R.string.settings_reminder_repeats_off)
+    } else {
+        stringResource(R.string.settings_reminder_repeats_interval_value, minutes)
+    }
 
 internal fun shouldShowAdaptiveColor(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
     sdkInt >= Build.VERSION_CODES.S

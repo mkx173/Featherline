@@ -35,6 +35,7 @@ import com.mkx.hrttracker.model.settings.DoseAlarmSettings
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.ACTION_MEDICATION_REMINDER_LOG_NOW
 import com.mkx.hrttracker.reminder.ACTION_MEDICATION_REMINDER_SKIP
+import com.mkx.hrttracker.reminder.ACTION_MEDICATION_REMINDER_SNOOZE
 import com.mkx.hrttracker.reminder.EXTRA_NOTIFICATION_TAG
 import com.mkx.hrttracker.reminder.EXTRA_REMINDER_SLOTS
 import com.mkx.hrttracker.reminder.MedicationReminderBundle
@@ -62,7 +63,7 @@ import javax.inject.Inject
  * the phone is locked or its screen is off; it turns the screen on, shows over the lock screen and
  * rings until it is answered or [DoseAlarmSettings.ringSeconds] pass.
  *
- * It is another face of the notification, not a second pipeline: Log and Skip send the
+ * It is another face of the notification, not a second pipeline: Log, Skip and Snooze send the
  * notification's own broadcasts, and Dismiss or no answer only closes it, so the notification and
  * its repeats go on. It shows no more than the notification does on the lock screen: medication
  * details follow Hide medication details, and stay hidden over the lock screen with app lock on.
@@ -180,6 +181,8 @@ class DoseAlarmActivity : AppCompatActivity() {
                         (settings.screenLockProtectionEnabled && isKeyguardLocked()),
                     onLog = { answer(request, bundle, ACTION_MEDICATION_REMINDER_LOG_NOW) },
                     onSkip = { answer(request, bundle, ACTION_MEDICATION_REMINDER_SKIP) },
+                    snoozeMinutes = settings.reminderSnoozeMinutes,
+                    onSnooze = { answer(request, bundle, ACTION_MEDICATION_REMINDER_SNOOZE) },
                     onDismiss = { close(request, reason = "dismissed") },
                     onOpenApp = { openApp(bundle) },
                 )
@@ -293,6 +296,8 @@ class DoseAlarmActivity : AppCompatActivity() {
             val slot = request.slots.first()
             val skippedThrough = medicationReminderScheduler.skippedThrough(slot.groupUuid)
             if (skippedThrough != null && !slot.scheduledAt.isAfter(skippedThrough)) return null
+            val snooze = medicationReminderScheduler.snooze(slot.groupUuid)
+            if (snooze?.doseAt == slot.scheduledAt && snooze.until.isAfter(Instant.now())) return null
             val group = medicationGroupRepository.getGroup(slot.groupUuid) ?: return null
             remainingMedicationReminderBundle(
                 slots = request.slots,

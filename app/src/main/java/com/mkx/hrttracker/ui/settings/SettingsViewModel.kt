@@ -290,6 +290,18 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** The reminders on screen take the button, or lose it. */
+    fun setReminderSnoozeMinutes(minutes: Int) {
+        launchSettingsMutation {
+            settingsRepository.setReminderSnoozeMinutes(minutes)
+            withContext(NonCancellable) {
+                runReminderSideEffectBestEffort {
+                    medicationReminderScheduler.refreshDoseReminderNotifications()
+                }
+            }
+        }
+    }
+
     /** Null follows the system. */
     fun setAppLanguageOption(option: AppLanguageOption?) {
         settingsRepository.setAppLanguageOption(option)

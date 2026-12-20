@@ -80,6 +80,7 @@
     <string name="reminder_notification_single_title">Time for your dose</string>
     <string name="reminder_notification_scheduled_at">Scheduled %1$s, %2$s</string>
     <string name="reminder_notification_action_log_now">Log now</string>
+    <string name="reminder_notification_action_snooze">Snooze</string>
     <string name="reminder_notification_action_skip">Skip</string>
     <string name="reminder_notification_skipped">Notifications will stop for this dose.</string>
     <string name="reminder_notification_next">Next reminder: %1$s</string>
@@ -704,6 +705,7 @@
     <string name="dose_alarm_settings_try">Try the alarm</string>
     <string name="dose_alarm_hold_to_log">Hold to log</string>
     <string name="dose_alarm_hold_to_skip">Hold to skip</string>
+    <string name="dose_alarm_snooze">Snooze %1$d min</string>
     <string name="dose_alarm_dismiss">Dismiss</string>
     <string name="dose_alarm_open_app">Open app</string>
     <string name="dose_alarm_preview_plan">Morning</string>

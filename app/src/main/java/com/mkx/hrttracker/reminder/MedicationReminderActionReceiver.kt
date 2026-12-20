@@ -145,6 +145,11 @@ internal fun handleReminderAction(
                     notificationTag = notificationTag,
                 )
 
+                ACTION_MEDICATION_REMINDER_SNOOZE -> actionHandler.snooze(
+                    slots = slots,
+                    notificationTag = notificationTag,
+                )
+
                 ACTION_MEDICATION_REMINDER_DISMISSED -> actionHandler.dismissed(slots = slots)
 
                 // A v1.4.2 Remind later on a reminder still on screen, or its snooze alarm: posts nothing.
@@ -175,6 +180,10 @@ const val ACTION_MEDICATION_REMINDER_LOG_NOW =
     "com.mkx.hrttracker.action.MEDICATION_REMINDER_LOG_NOW"
 const val ACTION_MEDICATION_REMINDER_SKIP =
     "com.mkx.hrttracker.action.MEDICATION_REMINDER_SKIP"
+
+/** Not v1.4.2's Remind later action, whose taps and alarms stay ignored. */
+const val ACTION_MEDICATION_REMINDER_SNOOZE =
+    "com.mkx.hrttracker.action.MEDICATION_REMINDER_SNOOZE_DOSE"
 
 /** The notification's delete intent: you swiped it away, or tapped Clear all. */
 const val ACTION_MEDICATION_REMINDER_DISMISSED =
