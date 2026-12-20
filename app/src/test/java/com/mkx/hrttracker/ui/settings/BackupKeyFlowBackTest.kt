@@ -417,4 +417,125 @@ class BackupKeyFlowBackTest {
         assertEquals("Stock is low", appHost.currentSnackbarData?.visuals?.message)
         assertEquals(mapOf("Unable to set up encryption" to true, "Deleted 2 backups" to false), hadItsTurn)
     }
+
+    // A message that reaches a key page while one of its sheets is open (a delete's result, say)
+    // waits under the sheet's scrim, then gets its full time once the sheet closes.
+    @Test
+    fun aPageSnackbar_waitsWhileASheetIsOverThePage_thenGetsItsTime() {
+        val appHost = SnackbarHostState()
+        var setup by mutableStateOf(
+            BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true, isDiscardShown = true)
+        )
+        var postMessage by mutableStateOf(false)
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                if (postMessage) {
+                    LaunchedEffect(Unit) { appHost.showOnOpenPage(DoneMessageVisuals("Deleted 2 backups")) }
+                }
+                BackupKeyFlow(
+                    keySetup = setup,
+                    isPasskeyInProgress = false,
+                    setupDone = null,
+                    newKeyActive = null,
+                    passkeyVerify = null,
+                    keyCreatedLabel = null,
+                    onIntroContinue = {},
+                    onBack = {},
+                    onCancelSetup = {},
+                    onKeepKey = {},
+                    onSaved = {},
+                    onConfirmInputChange = {},
+                    onConfirm = {},
+                    onChoose = {},
+                    onNotNowRequest = {},
+                    onDismissNotNow = {},
+                    onNotNow = {},
+                    onSetupDone = {},
+                    onUsePasskey = {},
+                    onLeavePasskeyVerify = {},
+                    onStopPasskeyVerify = {},
+                    onDismissLeavePasskeyVerify = {},
+                    onKeep = {},
+                    onLeaveNewKeyActive = {},
+                    onConfirmLeave = {},
+                    onDismissLeave = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val pageHost = PageSnackbarHosts.single()
+
+        composeRule.mainClock.autoAdvance = false
+        postMessage = true
+        Snapshot.sendApplyNotifications()
+        // Far past its five seconds, under the Discard sheet.
+        composeRule.mainClock.advanceTimeBy(30_000)
+        assertEquals("Deleted 2 backups", pageHost.currentSnackbarData?.visuals?.message)
+
+        setup = setup.copy(isDiscardShown = false)
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(2_000)
+        assertEquals("Deleted 2 backups", pageHost.currentSnackbarData?.visuals?.message)
+        composeRule.mainClock.advanceTimeBy(30_000)
+        assertNull(pageHost.currentSnackbarData)
+    }
+
+    // Discard closes its sheet and the key page at once: a delete's result held under the sheet the
+    // whole time was never seen, so it is not counted as shown and comes back on the page left.
+    @Test
+    fun aPageSnackbar_heldUnderTheDiscardSheet_isNotCountedAsShownWhenDiscardClosesThePage() {
+        val appHost = SnackbarHostState()
+        var setup by mutableStateOf<BackupKeySetupUiState?>(
+            BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true, isDiscardShown = true)
+        )
+        var postMessage by mutableStateOf(false)
+        var hadItsTurn: Boolean? = null
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                if (postMessage) {
+                    LaunchedEffect(Unit) { hadItsTurn = appHost.showOnOpenPage(DoneMessageVisuals("Deleted 2 backups")) }
+                }
+                BackupKeyFlow(
+                    keySetup = setup,
+                    isPasskeyInProgress = false,
+                    setupDone = null,
+                    newKeyActive = null,
+                    passkeyVerify = null,
+                    keyCreatedLabel = null,
+                    onIntroContinue = {},
+                    onBack = {},
+                    onCancelSetup = {},
+                    onKeepKey = {},
+                    onSaved = {},
+                    onConfirmInputChange = {},
+                    onConfirm = {},
+                    onChoose = {},
+                    onNotNowRequest = {},
+                    onDismissNotNow = {},
+                    onNotNow = {},
+                    onSetupDone = {},
+                    onUsePasskey = {},
+                    onLeavePasskeyVerify = {},
+                    onStopPasskeyVerify = {},
+                    onDismissLeavePasskeyVerify = {},
+                    onKeep = {},
+                    onLeaveNewKeyActive = {},
+                    onConfirmLeave = {},
+                    onDismissLeave = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val pageHost = PageSnackbarHosts.single()
+
+        composeRule.runOnIdle { postMessage = true }
+        composeRule.waitForIdle()
+        assertEquals("Deleted 2 backups", pageHost.currentSnackbarData?.visuals?.message)
+
+        // Discard: the sheet and the page close together.
+        composeRule.runOnIdle { setup = null }
+        composeRule.waitForIdle()
+        assertTrue(PageSnackbarHosts.isEmpty())
+        assertEquals(false, hadItsTurn)
+    }
 }

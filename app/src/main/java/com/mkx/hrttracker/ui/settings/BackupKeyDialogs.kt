@@ -208,7 +208,10 @@ import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.LocalNavigationLock
+import com.mkx.hrttracker.ui.components.LocalOverlayNavigationLock
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
+import com.mkx.hrttracker.ui.components.NavigationLockState
+import com.mkx.hrttracker.ui.components.PageSnackbarHosts
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.SegmentedProgress
 import com.mkx.hrttracker.ui.components.SheetLineEnter
@@ -1767,9 +1770,14 @@ private class BackupWindowMotion(val back: SeekableBack<Boolean>, val isClosing:
 
 private val LocalBackupWindowMotion = staticCompositionLocalOf<BackupWindowMotion?> { null }
 
-// A [BackupSecureWindow]'s own snackbar queue (rememberPageSnackbarHostState): kept across a flow's
-// steps, gone once the window starts to close.
-private val LocalPageSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
+// A [BackupSecureWindow]'s own snackbar queue (rememberPageSnackbarHostState) and the lock for
+// sheets or dialogs over it: kept across a flow's steps, gone once the window starts to close.
+private class PageSnackbarScope(
+    val hostState: SnackbarHostState,
+    val overlayLock: NavigationLockState,
+)
+
+private val LocalPageSnackbarScope = staticCompositionLocalOf<PageSnackbarScope?> { null }
 
 /**
  * [content] (a [BackupSecureWindow]) while [value] is set, and with the last value while the window
@@ -1874,9 +1882,13 @@ private fun BackupSecureWindow(
         // Its own haze source: a sheet opened as [overlay] blurs this page, not the one under the window.
         val hazeState = rememberChromeHazeState()
         val snackbarHostState = rememberPageSnackbarHostState(isOpen = !isClosing)
+        val overlayLock = remember { NavigationLockState() }
+        val snackbarScope = remember(snackbarHostState, overlayLock) {
+            PageSnackbarScope(snackbarHostState, overlayLock)
+        }
         CompositionLocalProvider(
             LocalChromeHazeState provides hazeState,
-            LocalPageSnackbarHostState provides snackbarHostState,
+            LocalPageSnackbarScope provides snackbarScope,
         ) {
             Box(
                 modifier = Modifier
@@ -1897,7 +1909,11 @@ private fun BackupSecureWindow(
                 }
             }
             // Its sheets go with what opened them; none comes back as the window closes.
-            if (!isClosing) overlay()
+            if (!isClosing) {
+                CompositionLocalProvider(LocalOverlayNavigationLock provides overlayLock) {
+                    overlay()
+                }
+            }
         }
     }
 }
@@ -1999,8 +2015,12 @@ private fun BackupPageBody(
  */
 @Composable
 private fun PageSnackbarHost(modifier: Modifier = Modifier) {
-    val hostState = LocalPageSnackbarHostState.current ?: return
-    SnackbarHost(hostState = hostState, modifier = modifier) { data -> HrtSnackbar(data) }
+    val scope = LocalPageSnackbarScope.current ?: return
+    SnackbarHost(hostState = scope.hostState, modifier = modifier) { data ->
+        // Held while a sheet, dialog or another full-screen page is over this window.
+        val isCovered = scope.overlayLock.isLocked || PageSnackbarHosts.lastOrNull() !== scope.hostState
+        HrtSnackbar(data, isHeld = isCovered)
+    }
 }
 
 @Composable

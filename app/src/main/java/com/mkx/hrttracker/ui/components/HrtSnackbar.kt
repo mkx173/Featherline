@@ -36,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import java.util.IdentityHashMap
 
 private const val SNACKBAR_DURATION_MS = 5_000
 
@@ -84,8 +85,8 @@ fun rememberPageSnackbarHostState(isOpen: Boolean): SnackbarHostState {
 /**
  * Shows [visuals] on the queue of the topmost open full-screen page, or on this one, the app's, when
  * none is open. A page's messages go with it: shown or still waiting, each ends as the page starts
- * to close, and none shows on the page below. False for one whose turn had not come by then: its
- * caller may show it again, on the page left.
+ * to close, and none shows on the page below. False for one not seen by then, waiting its turn or
+ * held under a sheet the whole time: its caller may show it again, on the page left.
  */
 suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean {
     val pageHost = PageSnackbarHosts.lastOrNull()
@@ -94,20 +95,29 @@ suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean 
         return true
     }
     var hadItsTurn = true
-    coroutineScope {
-        val shown = launch { pageHost.showSnackbar(visuals) }
-        val closed = launch {
-            snapshotFlow { pageHost in PageSnackbarHosts }.first { !it }
-            if (shown.isActive) {
-                hadItsTurn = pageHost.currentSnackbarData?.visuals === visuals
-                shown.cancel()
+    PageMessagesSeen[visuals] = false
+    try {
+        coroutineScope {
+            val shown = launch { pageHost.showSnackbar(visuals) }
+            val closed = launch {
+                snapshotFlow { pageHost in PageSnackbarHosts }.first { !it }
+                if (shown.isActive) {
+                    hadItsTurn = PageMessagesSeen[visuals] == true
+                    shown.cancel()
+                }
             }
+            shown.join()
+            closed.cancel()
         }
-        shown.join()
-        closed.cancel()
+    } finally {
+        PageMessagesSeen.remove(visuals)
     }
     return hadItsTurn
 }
+
+// The messages showOnOpenPage has on a page's queue, and whether each has been seen: HrtSnackbar's
+// timer ran for it, with nothing over it. Main thread only.
+private val PageMessagesSeen = IdentityHashMap<SnackbarVisuals, Boolean>()
 
 private val SnackbarIconSize = 20.dp
 
@@ -130,6 +140,7 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
     val isPaused = LocalAppLocked.current || isHeld
     LaunchedEffect(snackbarData, isPaused) {
         if (isPaused) return@LaunchedEffect
+        PageMessagesSeen.replace(visuals, true)
         val timeout = accessibilityManager?.calculateRecommendedTimeoutMillis(
             originalTimeoutMillis = durationMs.toLong(),
             containsIcons = visuals is DoneMessageVisuals || visuals is ErrorMessageVisuals,
