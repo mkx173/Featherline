@@ -164,8 +164,8 @@ fun BackupFilesScreen(
     }
     // During a delete Back leaves the page, which the delete outlives.
     BackHandler(enabled = isSelecting && !autoBackup.isDeleting) { selectedIds = emptyList() }
-    // The selection stays through its delete, blocked, and ends as the indicator leaves.
-    var wasDeleting by remember { mutableStateOf(autoBackup.isDeleting) }
+    // Save this with the selection: the delete can finish while the screen is being recreated.
+    var wasDeleting by rememberSaveable { mutableStateOf(autoBackup.isDeleting) }
     LaunchedEffect(autoBackup.isDeleting) {
         if (wasDeleting && !autoBackup.isDeleting) selectedIds = emptyList()
         wasDeleting = autoBackup.isDeleting
@@ -426,6 +426,8 @@ fun BackupFilesScreen(
             slidesAwayOnConfirm = true,
             onConfirm = {
                 isDeleteAsked = false
+                // State may be saved before the first frame showing the delete.
+                wasDeleting = true
                 viewModel.deleteStoredBackups(selected)
             },
             onDismiss = { isDeleteAsked = false },
