@@ -56,7 +56,9 @@ import com.mkx.hrttracker.startup.StartupTiming
 import com.mkx.hrttracker.ui.HrtTrackerApp
 import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.LocalHazePerformanceMode
+import com.mkx.hrttracker.ui.components.AppMessages
 import com.mkx.hrttracker.ui.components.InsetsDispatchedAgainWhenShown
+import com.mkx.hrttracker.ui.components.LocalAppMessages
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.LocalHazeBlurEnabled
 import com.mkx.hrttracker.ui.components.LocalNavigationLock
@@ -186,6 +188,9 @@ class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var scheduledBackupScheduler: ScheduledBackupScheduler
 
+    @Inject
+    lateinit var appMessages: AppMessages
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val startupTimingEnabled =
             (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -280,6 +285,7 @@ class MainActivity : AppCompatActivity() {
                 LocalHazePerformanceMode provides HazePerformanceMode.Quality,
                 LocalNavigationLock provides navigationLock,
                 LocalUnsavedChanges provides unsavedChanges,
+                LocalAppMessages provides appMessages,
             ) {
                 HrtTrackerTheme(
                     darkTheme = isDarkTheme,

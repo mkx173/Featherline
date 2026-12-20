@@ -69,10 +69,13 @@ import com.mkx.hrttracker.data.importer.ImportSource
 import com.mkx.hrttracker.data.importer.WrongImportSourceException
 import com.mkx.hrttracker.data.importer.isFeatherlineSnapshot
 import com.mkx.hrttracker.di.AppScope
+import com.mkx.hrttracker.ui.components.AppMessage
+import com.mkx.hrttracker.ui.components.AppMessages
 import com.mkx.hrttracker.ui.security.AuthenticationPromptRequest
 import com.mkx.hrttracker.util.AppLockSecurityManager
 import com.mkx.hrttracker.util.AppTimeSnapshot
 import com.mkx.hrttracker.util.AppTimeSource
+import com.mkx.hrttracker.util.UPDATING_MIN_HOLD_MILLIS
 import com.mkx.hrttracker.util.withAppLanguage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -89,6 +92,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -127,7 +132,9 @@ class BackupSettingsViewModel @Inject constructor(
     private val scheduledBackupStore: ScheduledBackupStore,
     private val backupFolders: BackupFolders,
     appTimeSource: AppTimeSource,
-    // Where a read or write the user gave up on runs to its end ([abandonableIo]).
+    // Delete's result, said on whatever page is open when it ends.
+    private val appMessages: AppMessages,
+    // Where a read or write the user gave up on runs to its end ([abandonableIo]), and Delete runs.
     @param:AppScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     // The app's clock: "Last backed up …" moves on with each minute while the page is open.
@@ -276,6 +283,7 @@ class BackupSettingsViewModel @Inject constructor(
     // on each backup, on a folder change and when the page asks (it resumed).
     private val autoBackupMessage = MutableStateFlow<Int?>(null)
     private val isDeletingBackups = MutableStateFlow(false)
+    private val isRefreshingBackups = MutableStateFlow(false)
 
     val autoBackup: StateFlow<AutoBackupUiState> = combine(
         // Read ahead from Settings and kept live (AutoBackupRepository), as calibration's data;
@@ -283,13 +291,14 @@ class BackupSettingsViewModel @Inject constructor(
         autoBackupRepository.loaded.filterNotNull(),
         autoBackupMessage,
         isDeletingBackups,
-    ) { loaded, messageRes, isDeleting ->
-        autoBackupUiState(loaded.state, loaded.folder, messageRes, isDeleting)
+        isRefreshingBackups,
+    ) { loaded, messageRes, isDeleting, isRefreshing ->
+        autoBackupUiState(loaded.state, loaded.folder, messageRes, isDeleting, isRefreshing)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         // Already read when the page opens, so its first frame has it.
-        initialValue = autoBackupRepository.loaded.value?.let { autoBackupUiState(it.state, it.folder, null, false) }
+        initialValue = autoBackupRepository.loaded.value?.let { autoBackupUiState(it.state, it.folder, null, false, false) }
             ?: AutoBackupUiState(),
     )
 
@@ -298,6 +307,7 @@ class BackupSettingsViewModel @Inject constructor(
         folder: AutoBackupFolder?,
         messageRes: Int?,
         isDeleting: Boolean,
+        isRefreshing: Boolean,
     ): AutoBackupUiState =
         AutoBackupUiState(
             isLoaded = true,
@@ -311,6 +321,7 @@ class BackupSettingsViewModel @Inject constructor(
             files = folder?.files,
             deviceId = folder?.deviceId,
             isDeleting = isDeleting,
+            isRefreshing = isRefreshing,
             messageRes = messageRes,
         )
 
@@ -426,30 +437,70 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** Delete on the Manage backups page. The list is read again after, whatever was deleted. */
-    fun deleteStoredBackups(files: List<StoredBackup>, onDone: () -> Unit) {
-        if (isDeletingBackups.value) return
-        isDeletingBackups.value = true
+    /** Manage backups' pull to refresh: the folder listed again. */
+    fun pullRefreshAutoBackup() {
+        if (isRefreshingBackups.value || isDeletingBackups.value) return
+        isRefreshingBackups.value = true
         viewModelScope.launch {
             try {
-                val folderUri = scheduledBackupStore.current().folderUri ?: return@launch
-                val storage = backupFolders.storage(folderUri)
-                var failed = 0
-                for (file in files) {
-                    try {
-                        storage.delete(file)
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        failed++
+                relistAfterHold {}
+            } finally {
+                isRefreshingBackups.value = false
+            }
+        }
+    }
+
+    /**
+     * Manage backups' work under its indicator: [work], then the folder listed again, no sooner
+     * than [UPDATING_MIN_HOLD_MILLIS] after the start, so the list changes as the indicator leaves.
+     */
+    private suspend fun <T> relistAfterHold(work: suspend () -> T): T = coroutineScope {
+        val hold = launch { delay(UPDATING_MIN_HOLD_MILLIS) }
+        val result = work()
+        hold.join()
+        autoBackupRepository.relist()
+        result
+    }
+
+    /**
+     * Delete on the Manage backups page, under the pull to refresh indicator, until the folder
+     * has been listed again. It runs in the app's scope, so the user can leave, and its result
+     * is a snackbar on whatever page is open then.
+     */
+    fun deleteStoredBackups(files: List<StoredBackup>) {
+        if (files.isEmpty() || isDeletingBackups.value) return
+        isDeletingBackups.value = true
+        appScope.launch {
+            val failed = try {
+                relistAfterHold {
+                    val folderUri = scheduledBackupStore.current().folderUri ?: return@relistAfterHold files.size
+                    val storage = backupFolders.storage(folderUri)
+                    files.count { file ->
+                        try {
+                            storage.delete(file)
+                            false
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            true
+                        }
                     }
                 }
-                if (failed > 0) autoBackupMessage.value = R.string.settings_backup_files_delete_failed
             } finally {
                 isDeletingBackups.value = false
-                refreshAutoBackup()
-                onDone()
             }
+            val total = files.size
+            appMessages.post(
+                when {
+                    failed == 0 -> AppMessage(isError = false) {
+                        it.resources.getQuantityString(R.plurals.settings_backup_files_deleted, total, total)
+                    }
+                    total == 1 -> AppMessage(isError = true) { it.getString(R.string.settings_backup_files_delete_failed) }
+                    else -> AppMessage(isError = true) {
+                        it.getString(R.string.settings_backup_files_delete_failed_some, failed, total)
+                    }
+                },
+            )
         }
     }
 
@@ -2691,7 +2742,10 @@ data class AutoBackupUiState(
     val files: List<StoredBackup>? = null,
     // This device's id, which its automatic backups carry; read with the list.
     val deviceId: String? = null,
+    // Delete on Manage backups, until the folder has been listed again: under the pull to refresh indicator.
     val isDeleting: Boolean = false,
+    // Manage backups' pull to refresh.
+    val isRefreshing: Boolean = false,
     // A message for the snackbar, then consumed.
     @param:StringRes val messageRes: Int? = null,
 )

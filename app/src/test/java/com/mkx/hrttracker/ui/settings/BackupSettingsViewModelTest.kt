@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.AppMessages
 import com.mkx.hrttracker.data.backup.AutoBackupRepository
 import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.BackupCrypto
@@ -70,6 +71,7 @@ import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.data.importer.ExternalTrackerSourceApp
 import com.mkx.hrttracker.util.AppLockSecurityManager
 import com.mkx.hrttracker.util.FakeAppTimeSource
+import com.mkx.hrttracker.util.UPDATING_MIN_HOLD_MILLIS
 import com.mkx.hrttracker.util.withAppLanguage
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -103,6 +105,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -150,6 +153,7 @@ class BackupSettingsViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     // Where an abandoned read or write runs on: the test's own scheduler.
     private val appScope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val appMessages = AppMessages()
     // PasskeySlots' remembered AAGUID of a password manager that failed PRF.
     private var failedAaguid: String? = null
 
@@ -395,14 +399,21 @@ class BackupSettingsViewModelTest {
 
         coEvery { folderStorage.delete(file) } just Runs
         coEvery { folderStorage.delete(other) } throws IOException("Provider refused")
-        var done = false
-        viewModel.deleteStoredBackups(listOf(file, other)) { done = true }
+        every { applicationContext.getString(R.string.settings_backup_files_delete_failed_some, 1, 2) } returns "1 of 2"
+        viewModel.deleteStoredBackups(listOf(file, other))
+        // Under the indicator for its minimum, with the list as it was.
+        advanceTimeBy(UPDATING_MIN_HOLD_MILLIS - 1)
+        runCurrent()
+        coVerify { folderStorage.delete(file) }
+        assertTrue(viewModel.autoBackup.value.isDeleting)
         advanceUntilIdle()
 
-        coVerify { folderStorage.delete(file) }
-        assertTrue(done)
+        // Then until the folder has been listed again.
         assertFalse(viewModel.autoBackup.value.isDeleting)
-        assertEquals(R.string.settings_backup_files_delete_failed, viewModel.autoBackup.value.messageRes)
+        // Said by the app's snackbar, wherever the user is by then.
+        val message = appMessages.messages.first()
+        assertTrue(message.isError)
+        assertEquals("1 of 2", message.text(applicationContext))
     }
 
     @Test
@@ -4550,6 +4561,7 @@ class BackupSettingsViewModelTest {
             scheduledBackupStore = scheduledBackupStore,
             backupFolders = backupFolders,
             appTimeSource = FakeAppTimeSource(LocalDateTime.of(2026, 12, 2, 12, 0)),
+            appMessages = appMessages,
             appScope = appScope,
         )
     }

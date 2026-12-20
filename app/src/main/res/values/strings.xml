@@ -897,6 +897,11 @@
     <string name="settings_backup_files_delete_fab">Delete selected backups</string>
     <string name="settings_backup_files_delete_message">You cannot undo this.</string>
     <string name="settings_backup_files_delete_failed">Unable to delete the backup</string>
+    <string name="settings_backup_files_delete_failed_some">Unable to delete %1$d of %2$d backups</string>
+    <plurals name="settings_backup_files_deleted">
+        <item quantity="one">Deleted %1$d backup</item>
+        <item quantity="other">Deleted %1$d backups</item>
+    </plurals>
     <string name="settings_backup_replace_intro_auto_title">Old automatic backups are deleted</string>
     <string name="settings_backup_files_model_id" translatable="false">%1$s (%2$s)</string>
     <plurals name="settings_backup_auto_count">

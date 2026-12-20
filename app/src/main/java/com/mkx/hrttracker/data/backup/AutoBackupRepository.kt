@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -57,6 +58,15 @@ class AutoBackupRepository @Inject constructor(
     /** Lists the folder again: a page came back, or files were deleted. */
     fun refresh() {
         refreshes.update { it + 1 }
+    }
+
+    /** [refresh], returning once the folder has been listed again: at once with no folder. */
+    suspend fun relist() {
+        val before = loaded.value ?: return
+        if (before.state.folderUri == null) return
+        refresh()
+        // A new listing is a new folder object; a state change alone keeps the old one.
+        loaded.first { it?.folder !== before.folder }
     }
 
     private suspend fun read(folderUri: String): AutoBackupFolder = try {

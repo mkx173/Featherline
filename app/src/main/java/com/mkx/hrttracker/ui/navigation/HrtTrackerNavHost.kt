@@ -112,6 +112,7 @@ import com.mkx.hrttracker.ui.catalog.stock.AdjustStockSheet
 import com.mkx.hrttracker.ui.components.HrtSnackbar
 import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
 import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
+import com.mkx.hrttracker.ui.components.LocalAppMessages
 import com.mkx.hrttracker.ui.components.LocalAppContentStartInset
 import com.mkx.hrttracker.ui.components.LocalTopAppBarBackdrop
 import com.mkx.hrttracker.ui.components.PageSnackbars
@@ -858,6 +859,14 @@ fun HrtTrackerNavHost(
         snackbarScope.launch {
             navigationLock.awaitWindowsClosed()
             snackbarHostState.showSnackbar(message = message, withDismissAction = true, duration = SnackbarDuration.Indefinite)
+        }
+    }
+    // Posted by work that outlived its page (Delete on Manage backups), shown on the page open now.
+    val appMessages = LocalAppMessages.current
+    LaunchedEffect(appMessages) {
+        appMessages.messages.collect { message ->
+            val text = message.text(latestSnackbarContext)
+            if (message.isError) showErrorMessage(text) else showDoneMessage(text)
         }
     }
     // Such a message ends when a sheet, page or mutation starts over it: under that window's
