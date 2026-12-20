@@ -149,6 +149,19 @@ internal fun MedicationGroup.reminderAlerts(
     }
 
 /**
+ * Whether [alertAt] is a repeat of the dose at [doseAt]: the dose's instant plus k × the interval,
+ * k from 1 to the count, as [reminderAlerts] rings them. With repeats off, none is.
+ */
+internal fun ReminderRepeats.isRepeatOf(
+    doseAt: LocalDateTime,
+    alertAt: Instant,
+    zone: ZoneId = ZoneId.systemDefault(),
+): Boolean {
+    val sinceDose = Duration.between(doseAt.atZone(zone).toInstant(), alertAt)
+    return (1..count).any { k -> sinceDose == Duration.ofMinutes(k.toLong() * intervalMinutes) }
+}
+
+/**
  * Each occurrence with the earliest instant of the plan's doses after it in wall time, or null
  * past its last.
  */

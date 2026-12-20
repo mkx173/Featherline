@@ -178,24 +178,28 @@ class MedicationReminderActionHandler @Inject constructor(
     }
 
     /**
-     * You swiped the reminder away, or tapped Clear all: its alerts go on. A toast names the
-     * plan's next one, the alert its alarm is armed for.
+     * You swiped the reminder away, or tapped Clear all: its alerts go on. While its dose has a
+     * repeat ahead, a toast names it, the alert the plan's alarm is armed for.
      */
     suspend fun dismissed(
         slots: List<MedicationReminderSlot>,
         now: Instant = Instant.now(),
     ) {
         // First: the toast reads the app language from it.
-        if (!settingsRepository.getCurrentSettings().remindersEnabled) {
+        val settings = settingsRepository.getCurrentSettings()
+        if (!settings.remindersEnabled) {
             diagnosticsLogger.info(TAG, "reminder_action_dismissed_skipped reason=master_disabled")
             return
         }
-        // One plan per reminder.
-        val nextAlertAt = slots.firstOrNull()
-            ?.let { slot -> medicationReminderScheduler.armedAlertAt(slot.groupUuid) }
+        // One plan per reminder, ringing on for its latest dose.
+        val slot = slots.maxByOrNull(MedicationReminderSlot::scheduledAt) ?: return
+        val nextAlertAt = medicationReminderScheduler.armedAlertAt(slot.groupUuid)
             ?.takeIf { alertAt -> alertAt.isAfter(now) }
+            // With repeats off, or after the dose's last, the alarm is for a later dose: the
+            // reminder swiped away won't come back, so no toast.
+            ?.takeIf { alertAt -> settings.reminderRepeats.isRepeatOf(slot.scheduledAt, alertAt) }
         diagnosticsLogger.info(TAG, "reminder_action_dismissed slots=${slots.size} nextAlertAt=$nextAlertAt")
-        // None armed, or one due now: no toast.
+        // None armed, one due now, or another dose's: no toast.
         nextAlertAt?.let(reminderNotificationManager::showNextReminderToast)
     }
 
