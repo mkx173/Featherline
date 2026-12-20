@@ -1104,24 +1104,29 @@ internal fun autoBackupRows(
                 ?: stringResource(R.string.settings_backup_auto_now_failed)) to true
         else -> status.line to status.isError
     }
+    val listLine = if (isFolderUnreachable) {
+        stringResource(R.string.settings_backup_auto_error_folder)
+    } else {
+        // "Featherline · 10 backups"; the name alone until the folder is listed.
+        listOfNotNull(
+            state.folderName,
+            state.files?.size?.let { pluralStringResource(R.plurals.settings_backup_auto_count, it, it) },
+        ).joinToString(" · ").ifEmpty { null }
+    }
+    // The folder is listed again as soon as the backup is written: its count (or its error, and
+    // its colour) changes as "Backing up…" leaves, not under it.
+    var shownList by remember { mutableStateOf(listLine to isFolderUnreachable) }
+    if (!isRunningShown) shownList = listLine to isFolderUnreachable
     return AutoBackupRows(
         isOn = state.isOn,
         statusLine = line,
         isStatusError = isError,
         isStatusStale = isStatusShown && status.isStale,
-        listLine = if (isFolderUnreachable) {
-            stringResource(R.string.settings_backup_auto_error_folder)
-        } else {
-            // "Featherline · 10 backups"; the name alone until the folder is listed.
-            listOfNotNull(
-                state.folderName,
-                state.files?.size?.let { pluralStringResource(R.plurals.settings_backup_auto_count, it, it) },
-            ).joinToString(" · ").ifEmpty { null }
-        },
+        listLine = shownList.first,
         isRunning = isRunningShown,
         isDone = !isRunningShown && backUpNow == BackUpNowStatus.WRITTEN,
         showBackgroundRow = isStale && !isBatteryOptimizationExempt,
-        isFolderUnreachable = isFolderUnreachable,
+        isFolderUnreachable = shownList.second,
     )
 }
 
