@@ -868,7 +868,9 @@
     <string name="settings_backup_files_delete_fab">刪除所選備份</string>
     <string name="settings_backup_files_delete_message">呢個操作冇得撤銷</string>
     <string name="settings_backup_files_delete_failed">未能刪除備份</string>
-    <string name="settings_backup_files_delete_failed_some">%2$d 個備份中有 %1$d 個未能刪除</string>
+    <plurals name="settings_backup_files_delete_failed_some">
+        <item quantity="other">未能刪除 %1$d 個備份</item>
+    </plurals>
     <plurals name="settings_backup_files_deleted">
         <item quantity="other">已刪除 %1$d 個備份</item>
     </plurals>

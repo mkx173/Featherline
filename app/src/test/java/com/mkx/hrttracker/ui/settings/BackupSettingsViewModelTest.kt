@@ -3,6 +3,7 @@ package com.mkx.hrttracker.ui.settings
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
+import android.content.res.Resources
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -399,7 +400,9 @@ class BackupSettingsViewModelTest {
 
         coEvery { folderStorage.delete(file) } just Runs
         coEvery { folderStorage.delete(other) } throws IOException("Provider refused")
-        every { applicationContext.getString(R.string.settings_backup_files_delete_failed_some, 1, 2) } returns "1 of 2"
+        val resources = mockk<Resources>()
+        every { applicationContext.resources } returns resources
+        every { resources.getQuantityString(R.plurals.settings_backup_files_delete_failed_some, 1, 1) } returns "1 backup"
         viewModel.deleteStoredBackups(listOf(file, other))
         // Under the indicator for its minimum, with the list as it was.
         advanceTimeBy(UPDATING_MIN_HOLD_MILLIS - 1)
@@ -413,7 +416,7 @@ class BackupSettingsViewModelTest {
         // Said by the app's snackbar, wherever the user is by then.
         val message = appMessages.messages.first()
         assertTrue(message.isError)
-        assertEquals("1 of 2", message.text(applicationContext))
+        assertEquals("1 backup", message.text(applicationContext))
     }
 
     @Test

@@ -497,7 +497,7 @@ class BackupSettingsViewModel @Inject constructor(
                     }
                     total == 1 -> AppMessage(isError = true) { it.getString(R.string.settings_backup_files_delete_failed) }
                     else -> AppMessage(isError = true) {
-                        it.getString(R.string.settings_backup_files_delete_failed_some, failed, total)
+                        it.resources.getQuantityString(R.plurals.settings_backup_files_delete_failed_some, failed, failed)
                     }
                 },
             )
