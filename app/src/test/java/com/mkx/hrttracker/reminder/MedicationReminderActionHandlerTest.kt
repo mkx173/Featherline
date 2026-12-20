@@ -885,6 +885,7 @@ class MedicationReminderActionHandlerTest {
         val now = testInstant(scheduledAt.plusMinutes(5))
         val next = testInstant(scheduledAt.plusMinutes(15))
         coEvery { reminderScheduler.armedAlertAt(groupUuid) } returns next
+        coEvery { groupRepository.getGroup(groupUuid) } returns dailyAtNine(groupUuid)
 
         actionHandler.dismissed(
             slots = listOf(MedicationReminderSlot(groupUuid, scheduledAt, null)),
@@ -913,23 +914,31 @@ class MedicationReminderActionHandlerTest {
     }
 
     @Test
-    fun dismissed_showsNoToast_whenTheArmedAlertIsALaterDoses() = runTest {
+    fun dismissed_showsNoToast_whenTheAlarmIsForALaterDose() = runTest {
         val scheduledAt = LocalDateTime.of(2026, 4, 20, 9, 0)
         val groupUuid = UUID.fromString("9f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c")
         val slots = listOf(MedicationReminderSlot(groupUuid, scheduledAt, null))
-        val now = testInstant(scheduledAt.plusMinutes(1))
+        coEvery { groupRepository.getGroup(groupUuid) } returns dailyAtNine(groupUuid)
+        coEvery { reminderScheduler.armedAlertAt(groupUuid) } returns testInstant(scheduledAt.plusDays(1))
 
-        // Repeats off: the alarm is for the next day's dose.
+        // Repeats off.
         coEvery { settingsRepository.getCurrentSettings() } returns
             SettingsState(remindersEnabled = true, reminderRepeats = ReminderRepeats(count = 0))
-        coEvery { reminderScheduler.armedAlertAt(groupUuid) } returns testInstant(scheduledAt.plusDays(1))
-        actionHandler.dismissed(slots = slots, now = now)
-        // Repeats on, past the last (3 × 15 minutes): the next dose's again.
+        actionHandler.dismissed(slots = slots, now = testInstant(scheduledAt.plusMinutes(1)))
+        // Repeats on, its last (3 × 15 minutes) swiped.
         coEvery { settingsRepository.getCurrentSettings() } returns SettingsState(remindersEnabled = true)
         actionHandler.dismissed(slots = slots, now = testInstant(scheduledAt.plusMinutes(46)))
 
         verify(exactly = 0) { notificationManager.showNextReminderToast(any()) }
     }
+
+    private fun dailyAtNine(uuid: UUID) = medicationGroup(
+        uuid = uuid,
+        name = "Estradiol",
+        time = LocalTime.of(9, 0),
+        medicationKey = MedicationKey.ESTRADIOL,
+        medicationCount = 1,
+    )
 
     private fun medicationGroup(
         uuid: UUID,

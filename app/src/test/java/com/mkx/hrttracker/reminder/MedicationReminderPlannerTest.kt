@@ -14,6 +14,7 @@ import com.mkx.hrttracker.model.medication.testMedicine
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -581,6 +582,28 @@ class MedicationReminderPlannerTest {
             ),
             alerts,
         )
+    }
+
+    @Test
+    fun anAlertOnTheNextDose_isThatDoses_notARepeat() {
+        // Doses an hour apart, repeats every 30 minutes: 10:00 is on the 09:00 dose's grid, but
+        // it is the 10:00 dose's own alert.
+        val group = dailyAtNine().copy(
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 4, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(9, 0), LocalTime.of(10, 0)),
+            )
+        )
+        val repeats = ReminderRepeats(count = 4, intervalMinutes = 30)
+        val nine = LocalDateTime.of(2026, 4, 20, 9, 0)
+
+        assertTrue(group.isAlertOfDose(nine, nine.plusMinutes(30).toInstant(ZoneOffset.UTC), repeats, utc))
+        assertFalse(group.isAlertOfDose(nine, nine.plusHours(1).toInstant(ZoneOffset.UTC), repeats, utc))
+        // Repeats off: only the dose's own.
+        assertFalse(group.isAlertOfDose(nine, nine.plusMinutes(30).toInstant(ZoneOffset.UTC), ReminderRepeats(count = 0), utc))
     }
 
     @Test

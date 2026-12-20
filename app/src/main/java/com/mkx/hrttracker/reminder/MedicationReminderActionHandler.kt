@@ -196,10 +196,13 @@ class MedicationReminderActionHandler @Inject constructor(
         val nextAlertAt = medicationReminderScheduler.armedAlertAt(slot.groupUuid)
             ?.takeIf { alertAt -> alertAt.isAfter(now) }
             // With repeats off, or after the dose's last, the alarm is for a later dose: the
-            // reminder swiped away won't come back, so no toast.
-            ?.takeIf { alertAt -> settings.reminderRepeats.isRepeatOf(slot.scheduledAt, alertAt) }
+            // reminder swiped away won't come back.
+            ?.takeIf { alertAt ->
+                medicationGroupRepository.getGroup(slot.groupUuid)
+                    ?.isAlertOfDose(slot.scheduledAt, alertAt, settings.reminderRepeats) == true
+            }
         diagnosticsLogger.info(TAG, "reminder_action_dismissed slots=${slots.size} nextAlertAt=$nextAlertAt")
-        // None armed, one due now, or another dose's: no toast.
+        // None armed, one due now, or a later dose's: no toast.
         nextAlertAt?.let(reminderNotificationManager::showNextReminderToast)
     }
 
