@@ -4,6 +4,10 @@ import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.AccessibilityManager
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -44,11 +48,17 @@ class HrtSnackbarTest {
         ): Long = if (containsControls) 20_000 else originalTimeoutMillis
     }
 
+    private var isAppLocked by mutableStateOf(false)
+    private var isHeld by mutableStateOf(false)
+
     private fun show(data: Data) {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            CompositionLocalProvider(LocalAccessibilityManager provides slowerWithControls) {
-                HrtSnackbar(data)
+            CompositionLocalProvider(
+                LocalAccessibilityManager provides slowerWithControls,
+                LocalAppLocked provides isAppLocked,
+            ) {
+                HrtSnackbar(data, isHeld = isHeld)
             }
         }
     }
@@ -68,6 +78,38 @@ class HrtSnackbarTest {
         val data = Data(Visuals(actionLabel = null))
         show(data)
         composeRule.mainClock.advanceTimeBy(5_500)
+        assertEquals(1, data.dismissed)
+    }
+
+    @Test
+    fun underTheAppLock_waitsForTheUnlock_thenGetsItsFiveSeconds() {
+        isAppLocked = true
+        val data = Data(Visuals(actionLabel = null))
+        show(data)
+        composeRule.mainClock.advanceTimeBy(30_000)
+        assertEquals(0, data.dismissed)
+
+        isAppLocked = false
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(4_500)
+        assertEquals(0, data.dismissed)
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals(1, data.dismissed)
+    }
+
+    @Test
+    fun whileHeld_waits_thenGetsItsFiveSeconds() {
+        isHeld = true
+        val data = Data(Visuals(actionLabel = null))
+        show(data)
+        composeRule.mainClock.advanceTimeBy(30_000)
+        assertEquals(0, data.dismissed)
+
+        isHeld = false
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(4_500)
+        assertEquals(0, data.dismissed)
+        composeRule.mainClock.advanceTimeBy(1_000)
         assertEquals(1, data.dismissed)
     }
 }

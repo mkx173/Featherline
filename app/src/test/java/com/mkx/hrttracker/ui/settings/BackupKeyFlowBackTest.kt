@@ -7,7 +7,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,12 +22,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.mkx.hrttracker.R
-import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
-import com.mkx.hrttracker.ui.components.PageSnackbars
+import com.mkx.hrttracker.ui.components.DoneMessageVisuals
+import com.mkx.hrttracker.ui.components.PageSnackbarHosts
+import com.mkx.hrttracker.ui.components.showOnOpenPage
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -323,10 +323,13 @@ class BackupKeyFlowBackTest {
         assertTrue(dialog.isShowing)
     }
 
-    // A snackbar shown on the flow survives a step change, never shows on a window underneath, and goes when the flow closes.
+    // A message posted on the flow goes to the flow window's own queue: not behind the app's snackbar
+    // under it, across a step change, never onto the window underneath, and gone when the flow closes.
+    // One still waiting its turn then is reported as not shown, for its poster to show on the page left.
     @Test
-    fun aFlowSnackbar_staysAcrossStepChanges_isHiddenFromTheWindowBelow_andGoesWhenTheFlowCloses() {
-        val hostState = SnackbarHostState()
+    fun aFlowSnackbar_isNotBehindTheAppsSnackbar_staysAcrossStepChanges_andGoesWhenTheFlowCloses() {
+        val hadItsTurn = mutableMapOf<String, Boolean>()
+        val appHost = SnackbarHostState()
         var showRecoveryKey by mutableStateOf(true)
         var setup by mutableStateOf<BackupKeySetupUiState?>(
             BackupKeySetupUiState(
@@ -343,44 +346,49 @@ class BackupKeyFlowBackTest {
         var postMessage by mutableStateOf(false)
         composeRule.setContent {
             HrtTrackerTheme(dynamicColor = false) {
-                CompositionLocalProvider(LocalAppSnackbarHostState provides hostState) {
-                    if (postMessage) {
-                        LaunchedEffect(Unit) {
-                            hostState.showSnackbar("Unable to set up encryption", duration = SnackbarDuration.Indefinite)
+                // The app's snackbar, up since before the windows opened and held under them.
+                LaunchedEffect(Unit) {
+                    appHost.showSnackbar("Stock is low", actionLabel = "View", duration = SnackbarDuration.Indefinite)
+                }
+                if (postMessage) {
+                    LaunchedEffect(Unit) {
+                        // The second waits behind the first.
+                        listOf("Unable to set up encryption", "Deleted 2 backups").forEach { text ->
+                            launch { hadItsTurn[text] = appHost.showOnOpenPage(DoneMessageVisuals(text)) }
                         }
                     }
-                    BackupWindow( "K7QM3XRT9F2BHW4D".takeIf { showRecoveryKey }) { shown ->
-                        BackupRecoveryKeyPage(recoveryKey = shown, createdLabel = null, onDone = { showRecoveryKey = false })
-                    }
-                    BackupKeyFlow(
-                        keySetup = setup,
-                        isPasskeyInProgress = false,
-                        setupDone = null,
-                        newKeyActive = null,
-                        passkeyVerify = verify,
-                        keyCreatedLabel = null,
-                        onIntroContinue = {},
-                        onBack = {},
-                        onCancelSetup = {},
-                        onKeepKey = {},
-                        onSaved = {},
-                        onConfirmInputChange = {},
-                        onConfirm = {},
-                        onChoose = {},
-                        onNotNowRequest = {},
-                        onDismissNotNow = {},
-                        onNotNow = {},
-                        onSetupDone = {},
-                        onUsePasskey = {},
-                        onLeavePasskeyVerify = {},
-                        onStopPasskeyVerify = {},
-                        onDismissLeavePasskeyVerify = {},
-                        onKeep = {},
-                        onLeaveNewKeyActive = {},
-                        onConfirmLeave = {},
-                        onDismissLeave = {},
-                    )
                 }
+                BackupWindow( "K7QM3XRT9F2BHW4D".takeIf { showRecoveryKey }) { shown ->
+                    BackupRecoveryKeyPage(recoveryKey = shown, createdLabel = null, onDone = { showRecoveryKey = false })
+                }
+                BackupKeyFlow(
+                    keySetup = setup,
+                    isPasskeyInProgress = false,
+                    setupDone = null,
+                    newKeyActive = null,
+                    passkeyVerify = verify,
+                    keyCreatedLabel = null,
+                    onIntroContinue = {},
+                    onBack = {},
+                    onCancelSetup = {},
+                    onKeepKey = {},
+                    onSaved = {},
+                    onConfirmInputChange = {},
+                    onConfirm = {},
+                    onChoose = {},
+                    onNotNowRequest = {},
+                    onDismissNotNow = {},
+                    onNotNow = {},
+                    onSetupDone = {},
+                    onUsePasskey = {},
+                    onLeavePasskeyVerify = {},
+                    onStopPasskeyVerify = {},
+                    onDismissLeavePasskeyVerify = {},
+                    onKeep = {},
+                    onLeaveNewKeyActive = {},
+                    onConfirmLeave = {},
+                    onDismissLeave = {},
+                )
             }
         }
         composeRule.waitForIdle()
@@ -392,16 +400,142 @@ class BackupKeyFlowBackTest {
         }
         composeRule.waitForIdle()
 
-        val active = hostState.currentSnackbarData
-        assertNotNull(active)
-        assertTrue(active in PageSnackbars)
+        // The Recovery key window's queue, then the flow's above it.
+        assertEquals(2, PageSnackbarHosts.size)
+        val (keyHost, flowHost) = PageSnackbarHosts.toList()
+        assertEquals("Unable to set up encryption", flowHost.currentSnackbarData?.visuals?.message)
+        assertEquals("Stock is low", appHost.currentSnackbarData?.visuals?.message)
         // Drawn only on the topmost flow window, never duplicated onto the Recovery key window underneath.
         composeRule.onAllNodesWithText("Unable to set up encryption").assertCountEquals(1)
 
-        // Closing the flow window dismisses its snackbar and clears PageSnackbars once gone.
+        // Closing the flow window ends its message: it moves to no queue below.
         composeRule.runOnIdle { setup = null }
         composeRule.waitForIdle()
-        assertNull(hostState.currentSnackbarData)
-        assertTrue(PageSnackbars.isEmpty())
+        assertEquals(listOf(keyHost), PageSnackbarHosts.toList())
+        assertNull(flowHost.currentSnackbarData)
+        assertNull(keyHost.currentSnackbarData)
+        assertEquals("Stock is low", appHost.currentSnackbarData?.visuals?.message)
+        assertEquals(mapOf("Unable to set up encryption" to true, "Deleted 2 backups" to false), hadItsTurn)
+    }
+
+    // A message that reaches a key page while one of its sheets is open (a delete's result, say)
+    // waits under the sheet's scrim, then gets its full time once the sheet closes.
+    @Test
+    fun aPageSnackbar_waitsWhileASheetIsOverThePage_thenGetsItsTime() {
+        val appHost = SnackbarHostState()
+        var setup by mutableStateOf(
+            BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true, isDiscardShown = true)
+        )
+        var postMessage by mutableStateOf(false)
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                if (postMessage) {
+                    LaunchedEffect(Unit) { appHost.showOnOpenPage(DoneMessageVisuals("Deleted 2 backups")) }
+                }
+                BackupKeyFlow(
+                    keySetup = setup,
+                    isPasskeyInProgress = false,
+                    setupDone = null,
+                    newKeyActive = null,
+                    passkeyVerify = null,
+                    keyCreatedLabel = null,
+                    onIntroContinue = {},
+                    onBack = {},
+                    onCancelSetup = {},
+                    onKeepKey = {},
+                    onSaved = {},
+                    onConfirmInputChange = {},
+                    onConfirm = {},
+                    onChoose = {},
+                    onNotNowRequest = {},
+                    onDismissNotNow = {},
+                    onNotNow = {},
+                    onSetupDone = {},
+                    onUsePasskey = {},
+                    onLeavePasskeyVerify = {},
+                    onStopPasskeyVerify = {},
+                    onDismissLeavePasskeyVerify = {},
+                    onKeep = {},
+                    onLeaveNewKeyActive = {},
+                    onConfirmLeave = {},
+                    onDismissLeave = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val pageHost = PageSnackbarHosts.single()
+
+        composeRule.mainClock.autoAdvance = false
+        postMessage = true
+        Snapshot.sendApplyNotifications()
+        // Far past its five seconds, under the Discard sheet.
+        composeRule.mainClock.advanceTimeBy(30_000)
+        assertEquals("Deleted 2 backups", pageHost.currentSnackbarData?.visuals?.message)
+
+        setup = setup.copy(isDiscardShown = false)
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(2_000)
+        assertEquals("Deleted 2 backups", pageHost.currentSnackbarData?.visuals?.message)
+        composeRule.mainClock.advanceTimeBy(30_000)
+        assertNull(pageHost.currentSnackbarData)
+    }
+
+    // Discard closes its sheet and the key page at once: a delete's result held under the sheet the
+    // whole time was never seen, so it is not counted as shown and comes back on the page left.
+    @Test
+    fun aPageSnackbar_heldUnderTheDiscardSheet_isNotCountedAsShownWhenDiscardClosesThePage() {
+        val appHost = SnackbarHostState()
+        var setup by mutableStateOf<BackupKeySetupUiState?>(
+            BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true, isDiscardShown = true)
+        )
+        var postMessage by mutableStateOf(false)
+        var hadItsTurn: Boolean? = null
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                if (postMessage) {
+                    LaunchedEffect(Unit) { hadItsTurn = appHost.showOnOpenPage(DoneMessageVisuals("Deleted 2 backups")) }
+                }
+                BackupKeyFlow(
+                    keySetup = setup,
+                    isPasskeyInProgress = false,
+                    setupDone = null,
+                    newKeyActive = null,
+                    passkeyVerify = null,
+                    keyCreatedLabel = null,
+                    onIntroContinue = {},
+                    onBack = {},
+                    onCancelSetup = {},
+                    onKeepKey = {},
+                    onSaved = {},
+                    onConfirmInputChange = {},
+                    onConfirm = {},
+                    onChoose = {},
+                    onNotNowRequest = {},
+                    onDismissNotNow = {},
+                    onNotNow = {},
+                    onSetupDone = {},
+                    onUsePasskey = {},
+                    onLeavePasskeyVerify = {},
+                    onStopPasskeyVerify = {},
+                    onDismissLeavePasskeyVerify = {},
+                    onKeep = {},
+                    onLeaveNewKeyActive = {},
+                    onConfirmLeave = {},
+                    onDismissLeave = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val pageHost = PageSnackbarHosts.single()
+
+        composeRule.runOnIdle { postMessage = true }
+        composeRule.waitForIdle()
+        assertEquals("Deleted 2 backups", pageHost.currentSnackbarData?.visuals?.message)
+
+        // Discard: the sheet and the page close together.
+        composeRule.runOnIdle { setup = null }
+        composeRule.waitForIdle()
+        assertTrue(PageSnackbarHosts.isEmpty())
+        assertEquals(false, hadItsTurn)
     }
 }

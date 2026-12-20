@@ -1,9 +1,14 @@
 package com.mkx.hrttracker.ui.settings
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.StoredBackup
+import com.mkx.hrttracker.ui.components.STATUS_LINE_MIN_MILLIS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -103,5 +108,29 @@ class AutoBackupRowsFolderTest {
         assertFalse(both.isFolderUnreachable)
         assertEquals("10 backups", noName.listLine)
         assertEquals("Featherline", notListed.listLine)
+    }
+
+    @Test
+    fun backUpNow_theCountChangesAsBackingUpLeaves_notUnderIt() {
+        val one = listOf(StoredBackup(id = "1", name = "f1.flbackup", sizeBytes = 1, modifiedAtEpochMillis = 0))
+        var current by mutableStateOf(state.copy(error = null, files = one) to BackUpNowStatus.RUNNING)
+        lateinit var rows: AutoBackupRows
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            rows = autoBackupRows(current.first, current.second, true, now)
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        // Written, and the folder listed again, while "Backing up…" still holds.
+        current = current.first.copy(files = one + one.first().copy(id = "2")) to BackUpNowStatus.WRITTEN
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("Backing up…", rows.statusLine)
+        assertEquals("Featherline · 1 backup", rows.listLine)
+
+        // The hold, then the frames that end it.
+        composeRule.mainClock.advanceTimeBy(STATUS_LINE_MIN_MILLIS + 50)
+        assertEquals("Backed up", rows.statusLine)
+        assertEquals("Featherline · 2 backups", rows.listLine)
     }
 }

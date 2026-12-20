@@ -3,12 +3,14 @@ package com.mkx.hrttracker.ui.settings
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
+import android.content.res.Resources
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.AppMessages
 import com.mkx.hrttracker.data.backup.AutoBackupRepository
 import com.mkx.hrttracker.data.backup.BackUpNowStatus
 import com.mkx.hrttracker.data.backup.BackupCrypto
@@ -70,6 +72,7 @@ import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.data.importer.ExternalTrackerSourceApp
 import com.mkx.hrttracker.util.AppLockSecurityManager
 import com.mkx.hrttracker.util.FakeAppTimeSource
+import com.mkx.hrttracker.util.UPDATING_MIN_HOLD_MILLIS
 import com.mkx.hrttracker.util.withAppLanguage
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -103,6 +106,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -150,6 +154,7 @@ class BackupSettingsViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     // Where an abandoned read or write runs on: the test's own scheduler.
     private val appScope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val appMessages = AppMessages()
     // PasskeySlots' remembered AAGUID of a password manager that failed PRF.
     private var failedAaguid: String? = null
 
@@ -395,14 +400,85 @@ class BackupSettingsViewModelTest {
 
         coEvery { folderStorage.delete(file) } just Runs
         coEvery { folderStorage.delete(other) } throws IOException("Provider refused")
-        var done = false
-        viewModel.deleteStoredBackups(listOf(file, other)) { done = true }
+        val resources = mockk<Resources>()
+        every { applicationContext.resources } returns resources
+        every { resources.getQuantityString(R.plurals.settings_backup_files_delete_failed_some, 1, 1) } returns "1 backup"
+        viewModel.deleteStoredBackups(listOf(file, other))
+        // Under the indicator for its minimum, with the list as it was.
+        advanceTimeBy(UPDATING_MIN_HOLD_MILLIS - 1)
+        runCurrent()
+        coVerify { folderStorage.delete(file) }
+        assertTrue(viewModel.autoBackup.value.isDeleting)
         advanceUntilIdle()
 
-        coVerify { folderStorage.delete(file) }
-        assertTrue(done)
+        // Then until the folder has been listed again.
         assertFalse(viewModel.autoBackup.value.isDeleting)
-        assertEquals(R.string.settings_backup_files_delete_failed, viewModel.autoBackup.value.messageRes)
+        // Said by the app's snackbar, wherever the user is by then.
+        val message = appMessages.messages.first()
+        assertTrue(message.isError)
+        assertEquals("1 backup", message.text(applicationContext))
+    }
+
+    @Test
+    fun relist_waitsForItsOwnListing_notOneBegunBefore() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
+        val repository = autoBackupRepository()
+        repository.loaded
+        advanceUntilIdle()
+        val deleted = StoredBackup("doc-1", "featherline-backup-2026-10-01_09-15-00.hrtbackup", 3, 1)
+        val listedWhenDone = CompletableDeferred<List<StoredBackup>?>()
+        var listings = 0
+        // A slow listing a page began before the delete ends just as Delete asks for its own,
+        // with the file still in it.
+        coEvery { folderStorage.list() } coAnswers {
+            if (++listings > 1) return@coAnswers emptyList()
+            launch {
+                repository.relist()
+                listedWhenDone.complete(repository.loaded.value?.folder?.files)
+            }
+            listOf(deleted)
+        }
+
+        repository.refresh()
+        advanceUntilIdle()
+
+        assertEquals(emptyList<StoredBackup>(), listedWhenDone.await())
+    }
+
+    @Test
+    fun relist_stopsWaiting_whenTheFolderGoesBeforeItsFirstListing() = runTest {
+        val repository = autoBackupRepository()
+        repository.loaded
+        advanceUntilIdle()
+        coEvery { folderStorage.list() } coAnswers { awaitCancellation() }
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
+        runCurrent()
+
+        val relisted = async { repository.relist() }
+        runCurrent()
+        assertFalse(relisted.isCompleted)
+        // Automatic backup turned off while the folder is still being listed.
+        scheduledBackupState.value = ScheduledBackupState()
+        runCurrent()
+
+        assertTrue(relisted.isCompleted)
+    }
+
+    @Test
+    fun aNewFolder_isNotGivenTheOldOnesList_whileItIsListed() = runTest {
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Aa")
+        val file = StoredBackup("doc-1", "featherline-backup-2026-10-01_09-15-00.hrtbackup", 3, 1)
+        coEvery { folderStorage.list() } returns listOf(file)
+        val repository = autoBackupRepository()
+        repository.loaded
+        advanceUntilIdle()
+        assertEquals(listOf(file), repository.loaded.value?.folder?.files)
+
+        coEvery { folderStorage.list() } coAnswers { awaitCancellation() }
+        scheduledBackupState.value = ScheduledBackupState(folderUri = "content://com.android.externalstorage.documents/tree/primary%3Ab")
+        runCurrent()
+
+        assertNull(repository.loaded.value?.folder)
     }
 
     @Test
@@ -4550,6 +4626,7 @@ class BackupSettingsViewModelTest {
             scheduledBackupStore = scheduledBackupStore,
             backupFolders = backupFolders,
             appTimeSource = FakeAppTimeSource(LocalDateTime.of(2026, 12, 2, 12, 0)),
+            appMessages = appMessages,
             appScope = appScope,
         )
     }

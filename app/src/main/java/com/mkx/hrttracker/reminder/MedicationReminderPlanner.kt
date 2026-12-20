@@ -149,6 +149,21 @@ internal fun MedicationGroup.reminderAlerts(
     }
 
 /**
+ * Whether [alertAt] is one of the dose at [doseAt]'s alerts, as [reminderAlerts] rings them: so
+ * never one at or after the plan's next dose, which is that dose's own. Logged or skipped doesn't
+ * matter here, only whose alert it is.
+ */
+internal fun MedicationGroup.isAlertOfDose(
+    doseAt: LocalDateTime,
+    alertAt: Instant,
+    repeats: ReminderRepeats,
+    zone: ZoneId = ZoneId.systemDefault(),
+): Boolean =
+    reminderAlerts(dosesFrom = doseAt, entries = emptyList(), repeats = repeats, skippedThrough = null, zone = zone)
+        .takeWhile { alert -> alert.doseAt == doseAt }
+        .any { alert -> alert.alertAt == alertAt }
+
+/**
  * Each occurrence with the earliest instant of the plan's doses after it in wall time, or null
  * past its last.
  */

@@ -103,19 +103,29 @@ private const val MODAL_DISMISS_TIMEOUT_MILLIS = 1_000L
 val LocalNavigationLock = staticCompositionLocalOf { NavigationLockState() }
 
 /**
+ * Optional local lock for a full-screen window's own overlays (sheets or dialogs over it):
+ * [NavigationLockEffect] acquires and releases this alongside [LocalNavigationLock], so the
+ * window can tell when an overlay is over it without conflating its own lock.
+ */
+val LocalOverlayNavigationLock = staticCompositionLocalOf<NavigationLockState?> { null }
+
+/**
  * Holds the navigation lock while [active] and this composable is composed. [busy] for a
  * mutation, which deep links wait for too; false for an open modal window, which they close.
  */
 @Composable
 fun NavigationLockEffect(active: Boolean, busy: Boolean = true) {
     val lock = LocalNavigationLock.current
-    DisposableEffect(lock, active, busy) {
+    val overlayLock = LocalOverlayNavigationLock.current
+    DisposableEffect(lock, overlayLock, active, busy) {
         if (active) {
             lock.acquire(busy)
+            overlayLock?.acquire(busy)
         }
         onDispose {
             if (active) {
                 lock.release(busy)
+                overlayLock?.release(busy)
             }
         }
     }

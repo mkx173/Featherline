@@ -1,4 +1,7 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+)
 
 package com.mkx.hrttracker.ui.settings
 
@@ -30,6 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.animateFloatingActionButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -93,7 +99,8 @@ import java.time.ZoneId
 /**
  * The Manage backups page: the folder automatic backup writes to, then its automatic
  * backups and the ones saved there by hand. Tap a backup to restore it; select
- * some, as on History, to delete them. Shares the Backup page's ViewModel.
+ * some, as on History, to delete them: the pull to refresh indicator shows meanwhile, and the
+ * page can be left. Pull down to list the folder again. Shares the Backup page's ViewModel.
  */
 @Composable
 fun BackupFilesScreen(
@@ -155,7 +162,14 @@ fun BackupFilesScreen(
     fun toggle(file: StoredBackup) {
         selectedIds = if (file.id in selectedIds) selectedIds - file.id else selectedIds + file.id
     }
-    BackHandler(enabled = isSelecting) { selectedIds = emptyList() }
+    // During a delete Back leaves the page, which the delete outlives.
+    BackHandler(enabled = isSelecting && !autoBackup.isDeleting) { selectedIds = emptyList() }
+    // Save this with the selection: the delete can finish while the screen is being recreated.
+    var wasDeleting by rememberSaveable { mutableStateOf(autoBackup.isDeleting) }
+    LaunchedEffect(autoBackup.isDeleting) {
+        if (wasDeleting && !autoBackup.isDeleting) selectedIds = emptyList()
+        wasDeleting = autoBackup.isDeleting
+    }
     // The selected files left the folder under the delete sheet: it doesn't come back with the next selection.
     LaunchedEffect(isSelecting) { if (!isSelecting) isDeleteAsked = false }
     // The top bar flips between its two faces, as History's does. The selection face goes on
@@ -168,7 +182,8 @@ fun BackupFilesScreen(
         shownCanSelectAll = selected.size < files.size
     }
 
-    val isBusy = uiState.isBackupRestoreInProgress || uiState.pendingRestoreRequest != null
+    // A delete blocks the page too: the rows keep their look, and taps do nothing.
+    val isBusy = uiState.isBackupRestoreInProgress || uiState.pendingRestoreRequest != null || autoBackup.isDeleting
     val folderUnreachable = autoBackup.error == ScheduledBackupError.FOLDER
     val locale = rememberAppLocale()
     val timeFormatter = rememberLocalizedShortTimeFormatter(locale)
@@ -200,6 +215,12 @@ fun BackupFilesScreen(
     val pageTitleText = stringResource(R.string.settings_backup_auto_list)
     val pageTitle = rememberPageTitleState()
     val showLoading = rememberShownAtLeast(!autoBackup.isLoaded)
+    // Not saveable, as TopUpdatingIndicator's: a page restored after its work ended would replay
+    // the indicator going.
+    val pullState = remember { PullToRefreshState() }
+    // A delete shows the same indicator. Each holds its minimum in the ViewModel, so the list
+    // changes as it leaves.
+    val isRefreshing = autoBackup.isRefreshing || autoBackup.isDeleting
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -244,7 +265,7 @@ fun BackupFilesScreen(
                                 }
                             },
                             back = {
-                                TopAppBarButton(onClick = { selectedIds = emptyList() }) {
+                                TopAppBarButton(onClick = { if (!isBusy) selectedIds = emptyList() }) {
                                     Icon(
                                         imageVector = ImageVector.vectorResource(R.drawable.ic_close),
                                         contentDescription = stringResource(R.string.history_cancel_selection),
@@ -264,7 +285,7 @@ fun BackupFilesScreen(
                             TopAppBarActions {
                                 item {
                                     TopAppBarButton(
-                                        onClick = { selectedIds = files.map { it.id } },
+                                        onClick = { if (!isBusy) selectedIds = files.map { it.id } },
                                         enabled = shownCanSelectAll,
                                     ) {
                                         Icon(
@@ -283,7 +304,7 @@ fun BackupFilesScreen(
         floatingActionButton = {
             // Scales in from the bottom right as selection starts and out as it ends, as on History.
             FloatingActionButton(
-                onClick = { if (isSelecting) isDeleteAsked = true },
+                onClick = { if (isSelecting && !isBusy) isDeleteAsked = true },
                 modifier = Modifier
                     // Outside animateFloatingActionButton, or it widens the bounds its pivot is taken from.
                     .padding(bottom = LocalAppContentBottomInset.current)
@@ -304,73 +325,91 @@ fun BackupFilesScreen(
                 }
                 return@AppContentContainer
             }
-            Column(
-                modifier = Modifier
-                    .verticalScroll(scrollState)
-                    .padding(appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp)),
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = viewModel::pullRefreshAutoBackup,
+                state = pullState,
+                indicator = {
+                    PullToRefreshDefaults.LoadingIndicator(
+                        state = pullState,
+                        isRefreshing = isRefreshing,
+                        // Under the top bar, which the page scrolls behind.
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = innerPadding.calculateTopPadding()),
+                    )
+                },
             ) {
-                PageTitle(text = pageTitleText, state = pageTitle)
-                HrtSection(title = null, topPadding = false) {
-                    item {
-                        SettingsSegmentedListItem(
-                            title = stringResource(R.string.settings_backup_auto_folder),
-                            supportingText = if (folderUnreachable) {
-                                stringResource(R.string.settings_backup_auto_error_folder)
-                            } else {
-                                autoBackup.folderName
-                            },
-                            supportingTextColor = MaterialTheme.colorScheme.error.takeIf { folderUnreachable },
-                            // Blocked while selecting or opening a backup: keeps its look, does nothing.
-                            onClick = {
-                                if (isSelecting || isBusy) return@SettingsSegmentedListItem
-                                try {
-                                    folderLauncher.launch(backupFolderPickerStartUri(autoBackup.folderUri, folderUnreachable))
-                                } catch (_: Exception) {
-                                    onErrorMessage(context.getString(R.string.settings_backup_auto_error_folder))
-                                }
-                            },
-                            leadingContent = {
-                                SettingsLeadingIconSlot(
-                                    painter = painterResource(R.drawable.ic_folder_open),
-                                )
-                            },
-                            trailingContent = { SettingsChevronTrailingIcon() },
+                Column(
+                    modifier = Modifier
+                        // The whole page takes the pull, however short the list.
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(appContentPaddingValuesBehindTopAppBar(innerPadding, top = 0.dp)),
+                ) {
+                    PageTitle(text = pageTitleText, state = pageTitle)
+                    HrtSection(title = null, topPadding = false) {
+                        item {
+                            SettingsSegmentedListItem(
+                                title = stringResource(R.string.settings_backup_auto_folder),
+                                supportingText = if (folderUnreachable) {
+                                    stringResource(R.string.settings_backup_auto_error_folder)
+                                } else {
+                                    autoBackup.folderName
+                                },
+                                supportingTextColor = MaterialTheme.colorScheme.error.takeIf { folderUnreachable },
+                                // Blocked while selecting or opening a backup: keeps its look, does nothing.
+                                onClick = {
+                                    if (isSelecting || isBusy) return@SettingsSegmentedListItem
+                                    try {
+                                        folderLauncher.launch(backupFolderPickerStartUri(autoBackup.folderUri, folderUnreachable))
+                                    } catch (_: Exception) {
+                                        onErrorMessage(context.getString(R.string.settings_backup_auto_error_folder))
+                                    }
+                                },
+                                leadingContent = {
+                                    SettingsLeadingIconSlot(
+                                        painter = painterResource(R.drawable.ic_folder_open),
+                                    )
+                                },
+                                trailingContent = { SettingsChevronTrailingIcon() },
+                            )
+                        }
+                    }
+
+                    // A folder that can't be listed lists nothing; one not listed yet waits. One that
+                    // lists is shown, to restore from, though a backup's folder error stays on the
+                    // Folder row until a backup gets through.
+                    if (autoBackup.files != null) {
+                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                        BackupFilesSection(
+                            sectionTitle = stringResource(R.string.settings_backup_files_auto_section),
+                            emptyText = stringResource(R.string.settings_backup_files_auto_empty),
+                            files = automatic,
+                            isAutomatic = true,
+                            selectedIds = selectedIds,
+                            isSelecting = isSelecting,
+                            isBusy = isBusy,
+                            rowTitle = rowTitle,
+                            detail = rowDetail,
+                            onToggle = ::toggle,
+                            onOpen = viewModel::openStoredBackup,
+                        )
+                        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                        BackupFilesSection(
+                            sectionTitle = stringResource(R.string.settings_backup_files_manual),
+                            emptyText = stringResource(R.string.settings_backup_files_manual_empty),
+                            files = manual,
+                            isAutomatic = false,
+                            selectedIds = selectedIds,
+                            isSelecting = isSelecting,
+                            isBusy = isBusy,
+                            rowTitle = rowTitle,
+                            detail = rowDetail,
+                            onToggle = ::toggle,
+                            onOpen = viewModel::openStoredBackup,
                         )
                     }
-                }
-
-                // A folder that can't be listed lists nothing; one not listed yet waits. One that
-                // lists is shown, to restore from, though a backup's folder error stays on the
-                // Folder row until a backup gets through.
-                if (autoBackup.files != null) {
-                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
-                    BackupFilesSection(
-                        sectionTitle = stringResource(R.string.settings_backup_files_auto_section),
-                        emptyText = stringResource(R.string.settings_backup_files_auto_empty),
-                        files = automatic,
-                        isAutomatic = true,
-                        selectedIds = selectedIds,
-                        isSelecting = isSelecting,
-                        isBusy = isBusy,
-                        rowTitle = rowTitle,
-                        detail = rowDetail,
-                        onToggle = ::toggle,
-                        onOpen = viewModel::openStoredBackup,
-                    )
-                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
-                    BackupFilesSection(
-                        sectionTitle = stringResource(R.string.settings_backup_files_manual),
-                        emptyText = stringResource(R.string.settings_backup_files_manual_empty),
-                        files = manual,
-                        isAutomatic = false,
-                        selectedIds = selectedIds,
-                        isSelecting = isSelecting,
-                        isBusy = isBusy,
-                        rowTitle = rowTitle,
-                        detail = rowDetail,
-                        onToggle = ::toggle,
-                        onOpen = viewModel::openStoredBackup,
-                    )
                 }
             }
         }
@@ -383,11 +422,13 @@ fun BackupFilesScreen(
             detail = stringResource(R.string.settings_backup_files_delete_message),
             confirmLabel = stringResource(R.string.delete_entries_confirm),
             isDestructive = true,
-            // Quick work: the sheet slides away at once, with no spinner, and the rows go when deleted.
+            // The sheet slides away at once; the pull to refresh indicator shows the delete.
             slidesAwayOnConfirm = true,
             onConfirm = {
                 isDeleteAsked = false
-                viewModel.deleteStoredBackups(selected) { selectedIds = emptyList() }
+                // State may be saved before the first frame showing the delete.
+                wasDeleting = true
+                viewModel.deleteStoredBackups(selected)
             },
             onDismiss = { isDeleteAsked = false },
         )
@@ -447,7 +488,7 @@ private fun BackupFilesSection(
                     modifier = Modifier.semantics {
                         customActions = listOf(
                             CustomAccessibilityAction(if (isSelected) selectedLabel else selectLabel) {
-                                onToggle(file)
+                                if (!isBusy) onToggle(file)
                                 true
                             },
                         )

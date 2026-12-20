@@ -19,10 +19,15 @@ import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAccessibilityManager
@@ -31,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import java.util.IdentityHashMap
 
 private const val SNACKBAR_DURATION_MS = 5_000
 
@@ -51,22 +57,73 @@ class ErrorMessageVisuals(override val message: String) : SnackbarVisuals {
     override val duration: SnackbarDuration = SnackbarDuration.Indefinite
 }
 
-/**
- * The app's snackbar host, for a full-screen window over the activity (the backup key pages) that
- * hides it: the window draws the same snackbar over itself. Null where none is provided.
- */
-val LocalAppSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
+/** Information, with no icon (Your backups stay in the folder). */
+class InfoMessageVisuals(override val message: String) : SnackbarVisuals {
+    override val actionLabel: String? = null
+    override val withDismissAction: Boolean = true
+    override val duration: SnackbarDuration = SnackbarDuration.Indefinite
+}
 
 /**
- * The snackbars a full-screen page is showing as its own: the app's host, under the page, draws
- * none of them, so a predictive back that uncovers the page below doesn't show them there too.
+ * The snackbar queues of the full-screen pages open over the app, topmost last. Such a page covers
+ * the app's snackbar, so it has a queue of its own: what the app was showing waits under the page
+ * and comes back after, and never stands ahead of the page's own messages.
  */
-val PageSnackbars = mutableStateListOf<SnackbarData>()
+val PageSnackbarHosts = mutableStateListOf<SnackbarHostState>()
+
+/** A full-screen page's own queue: in [PageSnackbarHosts] while the page [isOpen], not as it closes. */
+@Composable
+fun rememberPageSnackbarHostState(isOpen: Boolean): SnackbarHostState {
+    val hostState = remember { SnackbarHostState() }
+    DisposableEffect(isOpen) {
+        if (isOpen) PageSnackbarHosts += hostState
+        onDispose { PageSnackbarHosts -= hostState }
+    }
+    return hostState
+}
+
+/**
+ * Shows [visuals] on the queue of the topmost open full-screen page, or on this one, the app's, when
+ * none is open. A page's messages go with it: shown or still waiting, each ends as the page starts
+ * to close, and none shows on the page below. False for one not seen by then, waiting its turn or
+ * held under a sheet the whole time: its caller may show it again, on the page left.
+ */
+suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean {
+    val pageHost = PageSnackbarHosts.lastOrNull()
+    if (pageHost == null) {
+        showSnackbar(visuals)
+        return true
+    }
+    var hadItsTurn = true
+    PageMessagesSeen[visuals] = false
+    try {
+        coroutineScope {
+            val shown = launch { pageHost.showSnackbar(visuals) }
+            val closed = launch {
+                snapshotFlow { pageHost in PageSnackbarHosts }.first { !it }
+                if (shown.isActive) {
+                    hadItsTurn = PageMessagesSeen[visuals] == true
+                    shown.cancel()
+                }
+            }
+            shown.join()
+            closed.cancel()
+        }
+    } finally {
+        PageMessagesSeen.remove(visuals)
+    }
+    return hadItsTurn
+}
+
+// The messages showOnOpenPage has on a page's queue, and whether each has been seen: HrtSnackbar's
+// timer ran for it, with nothing over it. Main thread only.
+private val PageMessagesSeen = IdentityHashMap<SnackbarVisuals, Boolean>()
 
 private val SnackbarIconSize = 20.dp
 
+/** [isHeld]: something is over it, so its time doesn't run: the app's host, under a sheet or a dialog. */
 @Composable
-internal fun HrtSnackbar(snackbarData: SnackbarData) {
+internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
     val visuals = snackbarData.visuals
     val message = visuals.message
     val actionLabel = visuals.actionLabel
@@ -78,7 +135,12 @@ internal fun HrtSnackbar(snackbarData: SnackbarData) {
     val accessibilityManager = LocalAccessibilityManager.current
     val hasControls = actionLabel != null || visuals.withDismissAction
     val durationMs = if (actionLabel != null) SNACKBAR_WITH_ACTION_DURATION_MS else SNACKBAR_DURATION_MS
-    LaunchedEffect(snackbarData) {
+    // Not under the app lock, which hides it, nor while held: it would end unread. It starts over
+    // once nothing is over it.
+    val isPaused = LocalAppLocked.current || isHeld
+    LaunchedEffect(snackbarData, isPaused) {
+        if (isPaused) return@LaunchedEffect
+        PageMessagesSeen.replace(visuals, true)
         val timeout = accessibilityManager?.calculateRecommendedTimeoutMillis(
             originalTimeoutMillis = durationMs.toLong(),
             containsIcons = visuals is DoneMessageVisuals || visuals is ErrorMessageVisuals,

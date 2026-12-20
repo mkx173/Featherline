@@ -34,6 +34,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailDefaults
@@ -111,10 +112,9 @@ import com.mkx.hrttracker.ui.catalog.nudge.StockTrackingNudgeViewModel
 import com.mkx.hrttracker.ui.catalog.stock.AdjustStockSheet
 import com.mkx.hrttracker.ui.components.HrtSnackbar
 import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
-import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
+import com.mkx.hrttracker.ui.components.LocalAppMessages
 import com.mkx.hrttracker.ui.components.LocalAppContentStartInset
 import com.mkx.hrttracker.ui.components.LocalTopAppBarBackdrop
-import com.mkx.hrttracker.ui.components.PageSnackbars
 import com.mkx.hrttracker.ui.components.TopAppBarBackdrop
 import com.mkx.hrttracker.ui.components.LocalAppLocked
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
@@ -124,6 +124,7 @@ import com.mkx.hrttracker.ui.components.LocalUnsavedChanges
 import com.mkx.hrttracker.ui.components.PagerSwipeExemption
 import com.mkx.hrttracker.ui.components.DoneMessageVisuals
 import com.mkx.hrttracker.ui.components.ErrorMessageVisuals
+import com.mkx.hrttracker.ui.components.InfoMessageVisuals
 import com.mkx.hrttracker.ui.components.StockNudgeVisuals
 import com.mkx.hrttracker.ui.components.UnsavedChangesDialog
 import com.mkx.hrttracker.ui.components.UnsavedChangesState
@@ -132,6 +133,7 @@ import com.mkx.hrttracker.ui.components.hazeChrome
 import com.mkx.hrttracker.ui.components.hazeNavigationSuiteColors
 import com.mkx.hrttracker.ui.components.redrawWhilePagesMove
 import com.mkx.hrttracker.ui.components.rememberChromeHazeState
+import com.mkx.hrttracker.ui.components.showOnOpenPage
 import com.mkx.hrttracker.ui.components.springToPage
 import com.mkx.hrttracker.ui.components.stockInventoryCountText
 import com.mkx.hrttracker.ui.history.HistoryScreen
@@ -838,26 +840,30 @@ fun HrtTrackerNavHost(
     }
 
     // How a page posts to this host: the message, resolved by the page in the current language,
-    // shown for HrtSnackbar's five seconds. In this scope, so it outlives the page. Led by a
-    // check for something done. Each waits for a page closing with it to have gone.
-    val showDoneMessage: (String) -> Unit = { message ->
+    // shown for HrtSnackbar's five seconds. In this scope, so it outlives the page. Each waits for
+    // a page closing with it to have gone, then goes to the full-screen page open over this host,
+    // which has its own queue, or else to this one. A page's own message goes with that page.
+    // [outlivesPage], the result of work that isn't the page's: still waiting its turn when the
+    // page closes, it is shown on the page left.
+    val showMessage: (SnackbarVisuals, Boolean) -> Unit = { visuals, outlivesPage ->
         snackbarScope.launch {
-            navigationLock.awaitWindowsClosed()
-            snackbarHostState.showSnackbar(DoneMessageVisuals(message))
+            do {
+                navigationLock.awaitWindowsClosed()
+            } while (!snackbarHostState.showOnOpenPage(visuals) && outlivesPage)
         }
     }
-    // The same, led by the error icon for something that failed.
-    val showErrorMessage: (String) -> Unit = { message ->
-        snackbarScope.launch {
-            navigationLock.awaitWindowsClosed()
-            snackbarHostState.showSnackbar(ErrorMessageVisuals(message))
-        }
-    }
+    // Led by a check for something done.
+    val showDoneMessage: (String) -> Unit = { message -> showMessage(DoneMessageVisuals(message), false) }
+    // Led by the error icon for something that failed.
+    val showErrorMessage: (String) -> Unit = { message -> showMessage(ErrorMessageVisuals(message), false) }
     // Information, with no icon (Your backups stay in the folder).
-    val showInfoMessage: (String) -> Unit = { message ->
-        snackbarScope.launch {
-            navigationLock.awaitWindowsClosed()
-            snackbarHostState.showSnackbar(message = message, withDismissAction = true, duration = SnackbarDuration.Indefinite)
+    val showInfoMessage: (String) -> Unit = { message -> showMessage(InfoMessageVisuals(message), false) }
+    // Posted by work that outlived its page (Delete on Manage backups), shown on the page open now.
+    val appMessages = LocalAppMessages.current
+    LaunchedEffect(appMessages) {
+        appMessages.messages.collect { message ->
+            val text = message.text(latestSnackbarContext)
+            showMessage(if (message.isError) ErrorMessageVisuals(text) else DoneMessageVisuals(text), true)
         }
     }
     // Such a message ends when a sheet, page or mutation starts over it: under that window's
@@ -1599,29 +1605,26 @@ fun HrtTrackerNavHost(
                         runCatching { navController.getBackStackEntry(Screen.Main.route) }
                             .getOrNull() ?: backStackEntry
                     }
-                    // Its key pages are windows over the snackbar: they draw it over themselves.
                     RoutedTopChromeHazeProvider(navController, backStackEntry) {
-                        CompositionLocalProvider(LocalAppSnackbarHostState provides snackbarHostState) {
-                            BackupSettingsScreen(
-                                modifier = modifier,
-                                // The arrow waits as system Back does while the page holds the lock.
-                                onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
-                                onPasskeysClick = {
-                                    navController.navigate(
-                                        Screen.SettingsBackupKeys.createRoute(Screen.Settings.route)
-                                    )
-                                },
-                                onBackupsClick = {
-                                    navController.navigate(
-                                        Screen.SettingsBackupFiles.createRoute(Screen.Settings.route)
-                                    )
-                                },
-                                onErrorMessage = showErrorMessage,
-                                onDoneMessage = showDoneMessage,
-                                onInfoMessage = showInfoMessage,
-                                viewModel = hiltViewModel(settingsEntry),
-                            )
-                        }
+                        BackupSettingsScreen(
+                            modifier = modifier,
+                            // The arrow waits as system Back does while the page holds the lock.
+                            onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
+                            onPasskeysClick = {
+                                navController.navigate(
+                                    Screen.SettingsBackupKeys.createRoute(Screen.Settings.route)
+                                )
+                            },
+                            onBackupsClick = {
+                                navController.navigate(
+                                    Screen.SettingsBackupFiles.createRoute(Screen.Settings.route)
+                                )
+                            },
+                            onErrorMessage = showErrorMessage,
+                            onDoneMessage = showDoneMessage,
+                            onInfoMessage = showInfoMessage,
+                            viewModel = hiltViewModel(settingsEntry),
+                        )
                     }
                 }
                 composable(
@@ -1640,16 +1643,13 @@ fun HrtTrackerNavHost(
                             .getOrNull() ?: backStackEntry
                     }
                     RoutedTopChromeHazeProvider(navController, backStackEntry) {
-                        // Unlock, opened here, draws the snackbar over itself, as on the Backup page.
-                        CompositionLocalProvider(LocalAppSnackbarHostState provides snackbarHostState) {
-                            BackupFilesScreen(
-                                modifier = modifier,
-                                onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
-                                onErrorMessage = showErrorMessage,
-                                onDoneMessage = showDoneMessage,
-                                viewModel = hiltViewModel(settingsEntry),
-                            )
-                        }
+                        BackupFilesScreen(
+                            modifier = modifier,
+                            onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
+                            onErrorMessage = showErrorMessage,
+                            onDoneMessage = showDoneMessage,
+                            viewModel = hiltViewModel(settingsEntry),
+                        )
                     }
                 }
                 composable(
@@ -2082,6 +2082,7 @@ private fun BoxScope.NavHostSnackbarHost(
     pillBottom: Dp?,
     pillShown: () -> Float,
 ) {
+    val navigationLock = LocalNavigationLock.current
     val latestTarget by rememberUpdatedState {
         if (pillBottom == null) restBottom else lerp(restBottom, pillBottom, pillShown())
     }
@@ -2108,8 +2109,10 @@ private fun BoxScope.NavHostSnackbarHost(
                 if (target >= (pillBottom ?: restBottom)) reached.bottom = maxOf(reached.bottom, target)
                 IntOffset(0, -maxOf(reached.bottom, target).roundToPx())
             },
-        // A full-screen page's own is drawn by that page only.
-        snackbar = { snackbarData -> if (snackbarData !in PageSnackbars) HrtSnackbar(snackbarData) },
+        // One shown under a sheet or a dialog, as a delete's result arriving while one is open, waits
+        // for it to close; so does one under a full-screen page, which shows its own messages from
+        // its own queue, and one under a write that holds the navigation lock, for a moment.
+        snackbar = { snackbarData -> HrtSnackbar(snackbarData, isHeld = navigationLock.isLocked) },
     )
 }
 
