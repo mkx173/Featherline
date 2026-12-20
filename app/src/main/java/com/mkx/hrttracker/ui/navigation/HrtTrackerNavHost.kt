@@ -2091,6 +2091,7 @@ private fun BoxScope.NavHostSnackbarHost(
     pillBottom: Dp?,
     pillShown: () -> Float,
 ) {
+    val navigationLock = LocalNavigationLock.current
     val latestTarget by rememberUpdatedState {
         if (pillBottom == null) restBottom else lerp(restBottom, pillBottom, pillShown())
     }
@@ -2117,8 +2118,12 @@ private fun BoxScope.NavHostSnackbarHost(
                 if (target >= (pillBottom ?: restBottom)) reached.bottom = maxOf(reached.bottom, target)
                 IntOffset(0, -maxOf(reached.bottom, target).roundToPx())
             },
-        // A full-screen page's own is drawn by that page only.
-        snackbar = { snackbarData -> if (snackbarData !in PageSnackbars) HrtSnackbar(snackbarData) },
+        // A full-screen page's own is drawn by that page only. One shown under a sheet or a dialog, as
+        // a delete's result arriving while one is open, waits for it to close; so does one under a
+        // write that holds the navigation lock, for a moment.
+        snackbar = { snackbarData ->
+            if (snackbarData !in PageSnackbars) HrtSnackbar(snackbarData, isHeld = navigationLock.isLocked)
+        },
     )
 }
 

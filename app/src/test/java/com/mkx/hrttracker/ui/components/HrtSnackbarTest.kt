@@ -49,6 +49,7 @@ class HrtSnackbarTest {
     }
 
     private var isAppLocked by mutableStateOf(false)
+    private var isHeld by mutableStateOf(false)
 
     private fun show(data: Data) {
         composeRule.mainClock.autoAdvance = false
@@ -57,7 +58,7 @@ class HrtSnackbarTest {
                 LocalAccessibilityManager provides slowerWithControls,
                 LocalAppLocked provides isAppLocked,
             ) {
-                HrtSnackbar(data)
+                HrtSnackbar(data, isHeld = isHeld)
             }
         }
     }
@@ -89,6 +90,22 @@ class HrtSnackbarTest {
         assertEquals(0, data.dismissed)
 
         isAppLocked = false
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(4_500)
+        assertEquals(0, data.dismissed)
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals(1, data.dismissed)
+    }
+
+    @Test
+    fun whileHeld_waits_thenGetsItsFiveSeconds() {
+        isHeld = true
+        val data = Data(Visuals(actionLabel = null))
+        show(data)
+        composeRule.mainClock.advanceTimeBy(30_000)
+        assertEquals(0, data.dismissed)
+
+        isHeld = false
         Snapshot.sendApplyNotifications()
         composeRule.mainClock.advanceTimeBy(4_500)
         assertEquals(0, data.dismissed)

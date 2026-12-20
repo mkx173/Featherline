@@ -65,8 +65,9 @@ val PageSnackbars = mutableStateListOf<SnackbarData>()
 
 private val SnackbarIconSize = 20.dp
 
+/** [isHeld]: something is over it, so its time doesn't run: the app's host, under a sheet or a dialog. */
 @Composable
-internal fun HrtSnackbar(snackbarData: SnackbarData) {
+internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
     val visuals = snackbarData.visuals
     val message = visuals.message
     val actionLabel = visuals.actionLabel
@@ -78,10 +79,11 @@ internal fun HrtSnackbar(snackbarData: SnackbarData) {
     val accessibilityManager = LocalAccessibilityManager.current
     val hasControls = actionLabel != null || visuals.withDismissAction
     val durationMs = if (actionLabel != null) SNACKBAR_WITH_ACTION_DURATION_MS else SNACKBAR_DURATION_MS
-    // Not under the app lock, which hides it: it would end unread. It starts over at the unlock.
-    val isAppLocked = LocalAppLocked.current
-    LaunchedEffect(snackbarData, isAppLocked) {
-        if (isAppLocked) return@LaunchedEffect
+    // Not under the app lock, which hides it, nor while held: it would end unread. It starts over
+    // once nothing is over it.
+    val isPaused = LocalAppLocked.current || isHeld
+    LaunchedEffect(snackbarData, isPaused) {
+        if (isPaused) return@LaunchedEffect
         val timeout = accessibilityManager?.calculateRecommendedTimeoutMillis(
             originalTimeoutMillis = durationMs.toLong(),
             containsIcons = visuals is DoneMessageVisuals || visuals is ErrorMessageVisuals,
