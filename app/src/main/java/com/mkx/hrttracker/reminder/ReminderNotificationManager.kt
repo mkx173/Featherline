@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.reminder
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -30,8 +32,10 @@ import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.settings.DoseAlarmSettings
 import com.mkx.hrttracker.toStorageValue
 import com.mkx.hrttracker.data.repository.SettingsRepository
+import com.mkx.hrttracker.ui.alarm.DoseAlarmActivity
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.util.currentAppLocale
 import com.mkx.hrttracker.util.dateLabelFormatter
@@ -78,6 +82,19 @@ class ReminderNotificationManager @Inject constructor(
                 resolvedContext.getString(R.string.reminder_notification_channel_description)
         }
         notificationManager.createNotificationChannel(channel)
+        // Soundless: the alarm screen does the ringing. A channel, as setSilent on the other one
+        // would keep the system from opening the full-screen intent.
+        notificationManager.createNotificationChannel(
+            NotificationChannel(
+                ALARM_CHANNEL_ID,
+                resolvedContext.getString(R.string.dose_alarm_channel_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = resolvedContext.getString(R.string.dose_alarm_channel_description)
+                setSound(null, null)
+                enableVibration(false)
+            }
+        )
         diagnosticsLogger.info(
             TAG,
             "reminder_notification_channel_created channelId=$REMINDER_CHANNEL_ID " +
@@ -103,11 +120,17 @@ class ReminderNotificationManager @Inject constructor(
      * Posts [bundle], one plan's doses at one time, under its tag. [silent] posts it with no
      * sound, vibration or heads-up: a repost, or a plan that shares its alert time with one that
      * sounded already.
+     *
+     * With [alarm], the plan's full-screen alarm, and the phone locked or its screen off, it opens
+     * the alarm screen ([DoseAlarmActivity]), which rings in its place, and does so for a [silent]
+     * one too: each plan's dose has its own alarm. In use, or where Android or the channels'
+     * settings don't let it, the reminder is the plain one.
      */
     fun showDoseReminderNotification(
         bundle: MedicationReminderBundle,
         hideMedicationDetails: Boolean = false,
         silent: Boolean = false,
+        alarm: DoseAlarmSettings? = null,
     ) {
         if (!canPostNotifications()) {
             diagnosticsLogger.info(
@@ -127,13 +150,16 @@ class ReminderNotificationManager @Inject constructor(
         val contentIntent = PendingIntent.getActivity(
             context,
             REMINDER_NOTIFICATION_REQUEST_CODE,
-            buildReminderNotificationContentIntent(bundle, notificationTag),
+            buildReminderContentIntent(context, bundle, notificationTag),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val title = localizedContext.getString(R.string.reminder_notification_single_title)
         val body = bundle.items.first().groupName
+        val opensAlarm = alarm != null && canOpenDoseAlarm()
+        // With the alarm's sound off, the reminder's own sound still plays, once.
+        val channelId = if (opensAlarm && (silent || alarm.soundEnabled)) ALARM_CHANNEL_ID else REMINDER_CHANNEL_ID
 
-        val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification_icon)
             .setContentTitle(title)
             .setContentText(body)
@@ -162,9 +188,26 @@ class ReminderNotificationManager @Inject constructor(
             )
             // No setAutoCancel: a tap on the body opens the app (on the lock screen, after an
             // unlock) and leaves the reminder until the dose is logged or skipped, or it is swiped.
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setCategory(if (opensAlarm) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             // No setOnlyAlertOnce: a repeat posts under the same tag, and must sound.
-            .setSilent(silent)
+            .setSilent(silent && !opensAlarm)
+            .apply {
+                if (opensAlarm) {
+                    // Android 16 bundles an app's ungrouped notifications as they come in and marks
+                    // them silent, and a silent one opens no full-screen intent. One with a group
+                    // of its own is bundled only seconds later, when the alarm is already open.
+                    setGroup(notificationTag)
+                    setFullScreenIntent(
+                        PendingIntent.getActivity(
+                            context,
+                            REMINDER_NOTIFICATION_REQUEST_CODE,
+                            DoseAlarmActivity.intent(context, bundle),
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                        ),
+                        true,
+                    )
+                }
+            }
             // Read back by activeDoseReminders to tell which doses this one is
             // for, and whether what it shows has changed since.
             .addExtras(
@@ -206,6 +249,8 @@ class ReminderNotificationManager @Inject constructor(
             .build()
 
         try {
+            // An update in place opens no full-screen intent: a repeat's takes a new post.
+            if (opensAlarm) NotificationManagerCompat.from(context).cancel(notificationTag, DOSE_REMINDER_NOTIFICATION_ID)
             NotificationManagerCompat.from(context).notify(
                 notificationTag,
                 DOSE_REMINDER_NOTIFICATION_ID,
@@ -214,7 +259,7 @@ class ReminderNotificationManager @Inject constructor(
             diagnosticsLogger.info(
                 TAG,
                 "reminder_notification_shown tag=$notificationTag " +
-                        "items=${bundle.items.size} silent=$silent"
+                        "items=${bundle.items.size} silent=$silent alarm=$opensAlarm"
             )
         } catch (_: SecurityException) {
             // Notification permission can be revoked after the preflight check.
@@ -624,6 +669,30 @@ class ReminderNotificationManager @Inject constructor(
             .toMap()
     }
 
+    /** The intents of the full-screen alarms posted from [since] on and still on screen, oldest first. */
+    internal fun activeDoseAlarms(since: Instant): List<Intent> {
+        val active = try {
+            context.getSystemService(NotificationManager::class.java).activeNotifications
+        } catch (_: Throwable) {
+            return emptyList()
+        }
+        return active
+            .filter { posted ->
+                posted.tag?.startsWith(DOSE_REMINDER_TAG_PREFIX) == true &&
+                        posted.notification.fullScreenIntent != null &&
+                        posted.postTime >= since.toEpochMilli()
+            }
+            .sortedBy { posted -> posted.postTime }
+            .map { posted ->
+                Intent()
+                    .putStringArrayListExtra(
+                        EXTRA_REMINDER_SLOTS,
+                        posted.notification.extras.getStringArrayList(EXTRA_REMINDER_SLOTS),
+                    )
+                    .putExtra(EXTRA_NOTIFICATION_TAG, posted.tag)
+            }
+    }
+
     fun canPostNotifications(): Boolean {
         try {
             if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
@@ -641,34 +710,31 @@ class ReminderNotificationManager @Inject constructor(
                 ) == PackageManager.PERMISSION_GRANTED
     }
 
+    /**
+     * Whether a full-screen alarm posted now would open: the phone is locked or its screen off,
+     * the app may use full-screen intents, and neither channel was turned down in the system's
+     * settings. Turning off Dose reminders there turns off its alarms with them.
+     */
+    private fun canOpenDoseAlarm(): Boolean {
+        val isInUse = context.getSystemService(PowerManager::class.java)?.isInteractive == true &&
+                context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true
+        if (isInUse || !canUseFullScreenIntents(context)) return false
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        return notificationManager.getNotificationChannel(REMINDER_CHANNEL_ID)?.importance !=
+                NotificationManager.IMPORTANCE_NONE &&
+                (notificationManager.getNotificationChannel(ALARM_CHANNEL_ID)?.importance ?: 0) >=
+                NotificationManager.IMPORTANCE_HIGH
+    }
+
     private fun buildReminderActionPendingIntent(
         action: String,
         bundle: MedicationReminderBundle,
         notificationTag: String,
     ): PendingIntent {
-        val intent = Intent(context, MedicationReminderActionReceiver::class.java).apply {
-            this.action = action
-            data = reminderNotificationActionData(action, bundle)
-            putStringArrayListExtra(
-                EXTRA_REMINDER_SLOTS,
-                ArrayList(bundle.slots.map(MedicationReminderSlot::toStorageValue)),
-            )
-            // Log-now uses targets to restrict writes to medications shown in
-            // the notification body. Skip and a swipe operate at slot level,
-            // so targets would just be dead weight.
-            if (action == ACTION_MEDICATION_REMINDER_LOG_NOW) {
-                putStringArrayListExtra(
-                    EXTRA_REMINDER_LOG_TARGETS,
-                    ArrayList(bundle.logTargets.map(MedicationReminderLogTarget::toStorageValue)),
-                )
-            }
-            putExtra(EXTRA_NOTIFICATION_TAG, notificationTag)
-        }
-
         return PendingIntent.getBroadcast(
             context,
             REMINDER_NOTIFICATION_REQUEST_CODE,
-            intent,
+            buildReminderActionIntent(context, action, bundle, notificationTag),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
@@ -680,28 +746,53 @@ class ReminderNotificationManager @Inject constructor(
             Toast.makeText(localizedContext, text, Toast.LENGTH_SHORT).show()
         }
     }
+}
 
-    private fun buildReminderNotificationContentIntent(
-        bundle: MedicationReminderBundle,
-        notificationTag: String,
-    ): Intent {
-        return Intent(context, MainActivity::class.java).apply {
-            data = reminderNotificationContentData(notificationTag)
-            // Reuse the running MainActivity (onNewIntent) like the widget rows, so the Home
-            // deep link can ask an editor with unsaved changes before leaving it; CLEAR_TASK
-            // would destroy that editor first.
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP
-            val targets = reminderNotificationScheduledHighlightTargetStorageValues(bundle)
-            if (targets.isNotEmpty()) {
-                putExtra(EXTRA_HIGHLIGHT_KIND, HIGHLIGHT_KIND_SCHEDULED)
-                putStringArrayListExtra(
-                    EXTRA_HIGHLIGHT_SCHEDULED_TARGETS,
-                    ArrayList(targets),
-                )
-            }
-        }
+/** The broadcast [action] sends for [bundle]: the notification's buttons, and the alarm screen's. */
+internal fun buildReminderActionIntent(
+    context: Context,
+    action: String,
+    bundle: MedicationReminderBundle,
+    notificationTag: String,
+): Intent = Intent(context, MedicationReminderActionReceiver::class.java).apply {
+    this.action = action
+    data = reminderNotificationActionData(action, bundle)
+    putStringArrayListExtra(
+        EXTRA_REMINDER_SLOTS,
+        ArrayList(bundle.slots.map(MedicationReminderSlot::toStorageValue)),
+    )
+    // Log-now uses targets to restrict writes to medications shown in
+    // the notification body. Skip and a swipe operate at slot level,
+    // so targets would just be dead weight.
+    if (action == ACTION_MEDICATION_REMINDER_LOG_NOW) {
+        putStringArrayListExtra(
+            EXTRA_REMINDER_LOG_TARGETS,
+            ArrayList(bundle.logTargets.map(MedicationReminderLogTarget::toStorageValue)),
+        )
+    }
+    putExtra(EXTRA_NOTIFICATION_TAG, notificationTag)
+}
+
+/** Opens Home at [bundle]'s doses. */
+internal fun buildReminderContentIntent(
+    context: Context,
+    bundle: MedicationReminderBundle,
+    notificationTag: String,
+): Intent = Intent(context, MainActivity::class.java).apply {
+    data = reminderNotificationContentData(notificationTag)
+    // Reuse the running MainActivity (onNewIntent) like the widget rows, so the Home
+    // deep link can ask an editor with unsaved changes before leaving it; CLEAR_TASK
+    // would destroy that editor first.
+    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP
+    val targets = reminderNotificationScheduledHighlightTargetStorageValues(bundle)
+    if (targets.isNotEmpty()) {
+        putExtra(EXTRA_HIGHLIGHT_KIND, HIGHLIGHT_KIND_SCHEDULED)
+        putStringArrayListExtra(
+            EXTRA_HIGHLIGHT_SCHEDULED_TARGETS,
+            ArrayList(targets),
+        )
     }
 }
 
@@ -798,6 +889,7 @@ private const val REMINDER_NOTIFICATION_CONTENT_URI_PREFIX =
 private const val REMINDER_NOTIFICATION_ACTION_URI_PREFIX =
     "hrttracker://medication-reminder-action"
 const val REMINDER_CHANNEL_ID = "dose_reminders"
+internal const val ALARM_CHANNEL_ID = "dose_alarm"
 private const val EXTRA_REMINDER_CONTENT_HASH = "reminderContentHash"
 // As VERSION_COPY_THROTTLE_MS in SettingsScreen.
 internal const val NEXT_REMINDER_TOAST_THROTTLE_MS = 2_000L

@@ -114,7 +114,7 @@ class SpringForwardDoseOrderTest {
         coEvery { logRepository.getScheduledGroupEntriesSince(any()) } returns emptyList()
         every { notificationManager.activeDoseReminders() } returns emptyMap()
         every {
-            notificationManager.showDoseReminderNotification(any(), any(), any())
+            notificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any())
         } answers { posts += firstArg<MedicationReminderBundle>() }
         scheduler = MedicationReminderScheduler(
             context = context,

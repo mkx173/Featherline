@@ -154,6 +154,7 @@ import com.mkx.hrttracker.ui.postLogStockWarningSnackbarMessage
 import com.mkx.hrttracker.ui.settings.BackupFilesScreen
 import com.mkx.hrttracker.ui.settings.BackupKeysScreen
 import com.mkx.hrttracker.ui.settings.BackupSettingsScreen
+import com.mkx.hrttracker.ui.settings.DoseAlarmSettingsScreen
 import com.mkx.hrttracker.ui.settings.SettingsScreen
 import com.mkx.hrttracker.util.medicineDisplayName
 import com.mkx.hrttracker.widget.WidgetStyleScreen
@@ -283,6 +284,19 @@ sealed class Screen(val route: String, @get:StringRes val label: Int) {
         R.string.settings_widget_appearance
     ) {
         const val baseRoute = "settings_widgets"
+
+        fun createRoute(
+            topLevelParentRoute: String,
+        ): String {
+            return "$baseRoute?$TOP_LEVEL_PARENT_ARG=$topLevelParentRoute"
+        }
+    }
+
+    data object SettingsDoseAlarm : Screen(
+        "settings_dose_alarm?$TOP_LEVEL_PARENT_ARG={$TOP_LEVEL_PARENT_ARG}",
+        R.string.dose_alarm_settings_title
+    ) {
+        const val baseRoute = "settings_dose_alarm"
 
         fun createRoute(
             topLevelParentRoute: String,
@@ -1477,6 +1491,11 @@ fun HrtTrackerNavHost(
                                             Screen.SettingsWidgets.createRoute(Screen.Settings.route)
                                         )
                                     },
+                                    onDoseAlarmClick = {
+                                        navController.navigate(
+                                            Screen.SettingsDoseAlarm.createRoute(Screen.Settings.route)
+                                        )
+                                    },
                                 )
                                 else -> Unit
                             }
@@ -1690,6 +1709,22 @@ fun HrtTrackerNavHost(
                             modifier = modifier,
                             onNavigateBack = { navController.popBackStackSafely() },
                             onSaved = { navController.popBackStack() },
+                        )
+                    }
+                }
+                composable(
+                    route = Screen.SettingsDoseAlarm.route,
+                    arguments = listOf(
+                        navArgument(TOP_LEVEL_PARENT_ARG) {
+                            type = NavType.StringType
+                            defaultValue = Screen.Settings.route
+                        }
+                    )
+                ) {
+                    RoutedTopChromeHazeProvider(navController, it) {
+                        DoseAlarmSettingsScreen(
+                            modifier = modifier,
+                            onNavigateBack = { navController.popBackStackSafely() },
                         )
                     }
                 }

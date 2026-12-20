@@ -295,6 +295,7 @@ private fun navigationRouteContextFor(
         Screen.SettingsCalibration.baseRoute -> childContext(defaultTopLevelScreen = Screen.Settings)
         Screen.SettingsCalibrationUnits.baseRoute -> childContext(defaultTopLevelScreen = Screen.Settings)
         Screen.SettingsWidgets.baseRoute -> childContext(defaultTopLevelScreen = Screen.Settings)
+        Screen.SettingsDoseAlarm.baseRoute -> childContext(defaultTopLevelScreen = Screen.Settings)
         Screen.SettingsCalibrationEntry.baseRoute -> childContext(defaultTopLevelScreen = Screen.Settings)
         else -> null
     }

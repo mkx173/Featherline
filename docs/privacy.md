@@ -96,11 +96,13 @@ It is gated by the screen lock: the export asks for the device credential (biome
 
 ## Permissions
 
-Six permissions are declared in [`AndroidManifest.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/AndroidManifest.xml):
+Eight permissions are declared in [`AndroidManifest.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/AndroidManifest.xml):
 
 - `android.permission.POST_NOTIFICATIONS` — dose reminder notifications. On Android 13+ the app asks for it when you turn reminders on (in onboarding, Settings or a plan's editor); on earlier API levels the permission is granted at install.
 - `android.permission.RECEIVE_BOOT_COMPLETED` — lets [`MedicationReminderRescheduleReceiver`](https://github.com/mkx173/Featherline/blob/main/app/src/main/AndroidManifest.xml#L92-L103) re-arm pending alarms after a reboot. Without this, reminders silently stop after the device restarts.
 - `android.permission.SCHEDULE_EXACT_ALARM` — exact-time dose reminders. The reminder pipeline calls `setExactAndAllowWhileIdle` to fire alarms during Doze; the runtime requires this permission for that API. See [reminders.md](reminders.md) for the full pipeline.
+- `android.permission.USE_FULL_SCREEN_INTENT` — the optional full-screen dose alarm, off by default. It opens over the lock screen, and shows no more than the reminder's notification does: with Hide medication details on, or the app lock on while the phone is locked, only the plan's name. On Android 14 and later it can be withdrawn in the system's settings.
+- `android.permission.VIBRATE` — the full-screen alarm's vibration.
 - `android.permission.health.READ_WEIGHT` — optional Health Connect weight sync. Requested only when the user turns sync on in the weight sheet; Health Connect shows its own grant screen, which links to the canonical policy. After a denial, the sheet shows a message that opens Health Connect, every time it opens, until access is granted or the app restarts; access granted on the return from that message turns sync on, granted any other way it turns nothing on. The app reads the latest weight record and its measurement time and stores them in the user profile in the encrypted database, replacing the weight there. Nothing is written to Health Connect.
 - `android.permission.health.READ_HEALTH_DATA_HISTORY` — requested alongside READ_WEIGHT where Health Connect supports it, because without it Health Connect hides records from more than 30 days before the first grant. Sync works without it.
 
@@ -124,4 +126,4 @@ Three things the user made outside the sandbox stay: backup files, wherever they
 - [architecture.md](architecture.md) — layer map confirming the absence of a networking sub-package.
 - [data-model.md](data-model.md) — Room entities held inside `hrt_tracker.db`.
 - [backup-format.md](backup-format.md) — the user-controlled encrypted backup format.
-- [reminders.md](reminders.md) — the reminder pipeline that consumes the three reminder permissions.
+- [reminders.md](reminders.md) — the reminder pipeline that consumes the reminder permissions.

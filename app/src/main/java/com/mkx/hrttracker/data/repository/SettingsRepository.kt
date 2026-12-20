@@ -27,6 +27,8 @@ import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
+import com.mkx.hrttracker.model.settings.DoseAlarmSettings
+import com.mkx.hrttracker.model.settings.DoseAlarmVibrationPattern
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SecuritySettingsState
@@ -150,6 +152,13 @@ class SettingsRepository internal constructor(
     private val reminderRepeatCountKey = intPreferencesKey("reminder_repeat_count")
     private val reminderRepeatLastCountKey = intPreferencesKey("reminder_repeat_last_count")
     private val reminderRepeatIntervalKey = intPreferencesKey("reminder_repeat_interval_minutes")
+    private val doseAlarmEnabledKey = booleanPreferencesKey("dose_alarm_enabled")
+    private val doseAlarmSoundEnabledKey = booleanPreferencesKey("dose_alarm_sound_enabled")
+    private val doseAlarmSoundUriKey = stringPreferencesKey("dose_alarm_sound_uri")
+    private val doseAlarmVibrationEnabledKey = booleanPreferencesKey("dose_alarm_vibration_enabled")
+    private val doseAlarmVibrationPatternKey = stringPreferencesKey("dose_alarm_vibration_pattern")
+    private val doseAlarmRingSecondsKey = intPreferencesKey("dose_alarm_ring_seconds")
+    private val doseAlarmExcludedGroupsKey = stringSetPreferencesKey("dose_alarm_excluded_groups")
     private val healthConnectWeightSyncEnabledKey =
         booleanPreferencesKey("health_connect_weight_sync_enabled")
     private val showArchivedGroupRecordsKey = booleanPreferencesKey("show_archived_group_records")
@@ -499,6 +508,35 @@ class SettingsRepository internal constructor(
         }
     }
 
+    /** Changes the full-screen alarm's settings from what is stored, so two quick changes both land. */
+    suspend fun updateDoseAlarm(transform: (DoseAlarmSettings) -> DoseAlarmSettings) {
+        activeDataStore().edit { preferences ->
+            val alarm = transform(doseAlarmFrom(preferences))
+            preferences[doseAlarmEnabledKey] = alarm.enabled
+            preferences[doseAlarmSoundEnabledKey] = alarm.soundEnabled
+            alarm.soundUri?.let { uri -> preferences[doseAlarmSoundUriKey] = uri }
+                ?: preferences.remove(doseAlarmSoundUriKey)
+            preferences[doseAlarmVibrationEnabledKey] = alarm.vibrationEnabled
+            preferences[doseAlarmVibrationPatternKey] = alarm.vibrationPattern.name
+            preferences[doseAlarmRingSecondsKey] = alarm.ringSeconds
+            preferences[doseAlarmExcludedGroupsKey] = alarm.excludedGroupUuids.map(UUID::toString).toSet()
+        }
+    }
+
+    private fun doseAlarmFrom(preferences: Preferences): DoseAlarmSettings = DoseAlarmSettings(
+        enabled = preferences[doseAlarmEnabledKey] ?: false,
+        soundEnabled = preferences[doseAlarmSoundEnabledKey] ?: false,
+        soundUri = preferences[doseAlarmSoundUriKey],
+        vibrationEnabled = preferences[doseAlarmVibrationEnabledKey] ?: true,
+        vibrationPattern = DoseAlarmVibrationPattern.fromStorageValue(preferences[doseAlarmVibrationPatternKey]),
+        ringSeconds = preferences[doseAlarmRingSecondsKey]
+            ?.takeIf { it in DoseAlarmSettings.RING_SECONDS }
+            ?: DoseAlarmSettings.DEFAULT_RING_SECONDS,
+        excludedGroupUuids = preferences[doseAlarmExcludedGroupsKey].orEmpty()
+            .mapNotNull { value -> runCatching { UUID.fromString(value) }.getOrNull() }
+            .toSet(),
+    )
+
     suspend fun setHealthConnectWeightSyncEnabled(enabled: Boolean) {
         activeDataStore().edit { preferences ->
             preferences[healthConnectWeightSyncEnabledKey] = enabled
@@ -787,6 +825,7 @@ class SettingsRepository internal constructor(
                     ?: preferences[reminderRepeatCountKey]
                 ).takeIf { it != null && it != 0 && it in ReminderRepeats.COUNTS }
                 ?: ReminderRepeats.DEFAULT_COUNT,
+            doseAlarm = doseAlarmFrom(preferences),
             healthConnectWeightSyncEnabled = preferences[healthConnectWeightSyncEnabledKey] ?: false,
             showArchivedGroupRecords = preferences[showArchivedGroupRecordsKey] ?: true,
             hideReferenceRanges = preferences[hideReferenceRangesKey] ?: false,

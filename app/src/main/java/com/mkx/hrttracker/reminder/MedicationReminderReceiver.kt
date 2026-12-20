@@ -194,6 +194,7 @@ internal fun handleDoseReminder(
                             bundle,
                             hideMedicationDetails = current.hideMedicationDetails,
                             silent = !sounds,
+                            alarm = current.doseAlarm.takeIf { it.appliesTo(groupUuid) },
                         )
                         diagnosticsLogger.info(
                             TAG,

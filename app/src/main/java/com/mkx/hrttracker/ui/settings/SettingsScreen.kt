@@ -132,6 +132,7 @@ fun SettingsScreen(
     onCalibrationClick: () -> Unit = {},
     onBackupRestoreClick: () -> Unit = {},
     onWidgetsClick: () -> Unit = {},
+    onDoseAlarmClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
     appLockViewModel: AppLockViewModel = hiltViewModel(
         viewModelStoreOwner = LocalActivity.current as ComponentActivity
@@ -352,6 +353,7 @@ fun SettingsScreen(
         onWeightSyncNow = viewModel::syncWeightNow,
         onRemindersEnabledChange = onRemindersEnabledChange,
         onReminderRepeatsChange = viewModel::setReminderRepeats,
+        onDoseAlarmClick = onDoseAlarmClick,
         onOpenNotificationSettings = onOpenNotificationSettings,
         healthConnectDenial = accessDenials.healthConnect,
         onRequestExactAlarmAccess = {
@@ -413,6 +415,7 @@ internal fun SettingsScreenContent(
     onWeightSyncNow: () -> Unit = {},
     onRemindersEnabledChange: (Boolean) -> Unit,
     onReminderRepeatsChange: (ReminderRepeats) -> Unit = {},
+    onDoseAlarmClick: () -> Unit = {},
     onOpenNotificationSettings: () -> Unit = {},
     /** The weight sheet's Health Connect denial; the app's, from [rememberAccessDenials]. */
     healthConnectDenial: AccessDenial = remember { AccessDenial() },
@@ -703,6 +706,29 @@ internal fun SettingsScreenContent(
                                     )
                                 }
                             },
+                        )
+                    }
+
+                    animatedItem(
+                        visible = (settingsState.remindersEnabled || isReminderEnablePending) &&
+                            hasNotificationAccess
+                    ) {
+                        SettingsSegmentedListItem(
+                            title = stringResource(R.string.dose_alarm_settings_title),
+                            supportingText = stringResource(
+                                if (settingsState.doseAlarm.enabled) {
+                                    R.string.dose_alarm_settings_on
+                                } else {
+                                    R.string.settings_reminder_repeats_off
+                                }
+                            ),
+                            onClick = onDoseAlarmClick,
+                            leadingContent = {
+                                SettingsLeadingIconSlot(
+                                    painter = painterResource(R.drawable.ic_alarm_filled)
+                                )
+                            },
+                            trailingContent = { SettingsChevronTrailingIcon() },
                         )
                     }
 
@@ -1533,7 +1559,7 @@ internal fun SettingsSegmentedListItem(
 }
 
 @Composable
-private fun SettingsSupportMessage(
+internal fun SettingsSupportMessage(
     text: String,
     icon: ImageVector? = null,
     painter: Painter? = null,

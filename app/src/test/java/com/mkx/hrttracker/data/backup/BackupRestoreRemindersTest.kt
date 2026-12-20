@@ -194,6 +194,7 @@ class BackupRestoreRemindersTest {
                 match { bundle -> bundle.notificationTag == shownBundle.notificationTag },
                 any(),
                 silent = true,
+                alarm = any(),
             )
         }
         verify(exactly = 0) { notificationManager.cancelDoseReminderNotification(any()) }
@@ -308,7 +309,7 @@ class BackupRestoreRemindersTest {
         reconciler.reconcile(reason = "main_activity_on_resume")
         started.rescheduleAll()
 
-        verify(exactly = 1) { notificationManager.showDoseReminderNotification(any(), any(), silent = true) }
+        verify(exactly = 1) { notificationManager.showDoseReminderNotification(any(), any(), silent = true, alarm = any()) }
         assertFalse(reconcilePending)
     }
 
@@ -327,7 +328,7 @@ class BackupRestoreRemindersTest {
         val (started, _) = process()
         started.rescheduleAll()
 
-        verify(exactly = 1) { notificationManager.showDoseReminderNotification(any(), any(), silent = true) }
+        verify(exactly = 1) { notificationManager.showDoseReminderNotification(any(), any(), silent = true, alarm = any()) }
     }
 
     private fun emptySnapshotBytes(): ByteArray = backupCrypto.encryptSnapshotJson(

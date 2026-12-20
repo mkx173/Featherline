@@ -817,7 +817,7 @@ class MedicationReminderActionHandlerTest {
 
         actionHandler.logNow(slots = listOf(slot), logTargets = null, notificationTag = "tag", now = testInstant(scheduledAt.plusMinutes(20)))
 
-        verify(exactly = 0) { notificationManager.showDoseReminderNotification(any(), any(), any()) }
+        verify(exactly = 0) { notificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
         coVerify(exactly = 0) { logRepository.saveNewEntries(any()) }
         verify { notificationManager.showDoseReminderNoLongerScheduledToast() }
     }

@@ -46,7 +46,11 @@ model-checked by the `verify-reminders` skill.
 5. **A swipe** (or Clear all) dismisses the notification, and the alerts
    go on. A toast names the plan's next alert; after Clear all, one toast
    names the earliest next alert of the plans dismissed together.
-6. **A tap on the body** opens the app on the dose's row and leaves the
+6. **The full-screen alarm**, off by default, changes how an alert
+   shows, never when. With it on, an alert that comes while the phone is
+   locked or its screen is off turns the screen on and rings over the
+   lock screen; see [The full-screen alarm](#the-full-screen-alarm).
+7. **A tap on the body** opens the app on the dose's row and leaves the
    reminder; it goes when the dose is logged (from the reminder or in the
    app) or skipped, when it is swiped, or once the dose's day is over: at
    the plan's next dose at the same schedule time (tomorrow's, for a daily
@@ -217,8 +221,9 @@ dose's ring at its new local time was lost.
 ### Notify
 
 [`ReminderNotificationManager.kt`](../app/src/main/java/com/mkx/hrttracker/reminder/ReminderNotificationManager.kt)
-owns one channel, `dose_reminders` at `IMPORTANCE_HIGH`, whose name and
-description are in the app language. Every string, date and time a
+owns two channels, `dose_reminders` and `dose_alarm` (see [The
+full-screen alarm](#the-full-screen-alarm)), both at `IMPORTANCE_HIGH`,
+whose names and descriptions are in the app language. Every string, date and time a
 reminder or toast shows is resolved in the app language, also in a
 process an alarm woke (`SettingsRepository.appLanguageTag()`). With
 Follow system that is the phone's language mapped to a supported one, as
@@ -280,10 +285,50 @@ dose (V4), until the plan's next dose at the same schedule time: then the
 next pass cancels it (`doseLifetimeEnded`), the bound v1.4.2's snoozes
 had.
 
+### The full-screen alarm
+
+Settings → Full-screen alarm (`DoseAlarmSettings`) is off by default,
+and each plan can be left out. It is kept on the device only, not in a
+backup: the sound is the device's, and Android grants full-screen access
+per device. It adds no alarm, store or scheduling of its own:
+
+- The receiver passes the plan's alarm settings to
+  `showDoseReminderNotification`. When the phone is locked or its screen
+  is off, the app may use full-screen intents and neither channel was
+  turned down, the post carries a full-screen intent for
+  [`DoseAlarmActivity`](../app/src/main/java/com/mkx/hrttracker/ui/alarm/DoseAlarmActivity.kt)
+  and `CATEGORY_ALARM`. Otherwise, the phone in use included, it is the
+  plain reminder.
+- Such a post goes on `dose_alarm`, a channel with no sound or
+  vibration, as the activity rings. It never uses `setSilent`: SystemUI
+  opens no full-screen intent for a silenced notification. So a plan
+  that shares its alert time with another opens its alarm too. With the
+  alarm's sound off, the default, it goes on `dose_reminders`, whose sound plays once.
+- Its notification has a group of its own. Android 16 bundles an app's
+  ungrouped notifications as they arrive and marks them silent, so with
+  another reminder on screen the alarm would not open.
+- A full-screen intent opens for a new notification, not an update, so a
+  repeat's post cancels the one on screen first. The reconcile's reposts
+  carry none.
+- The activity reads the dose again from the log, so one logged or
+  skipped meanwhile closes it. Hold to log and
+  Hold to skip send the notification's own broadcasts; Dismiss only closes it, as does no
+  answer within the ring time (30 s, or 1, 2, 5 or 10 min), and the repeats go
+  on. A volume key silences it. Plans due together queue, one after
+  another. Where the system opened only the first, a closing alarm opens
+  the next one still on screen (`activeDoseAlarms`).
+- Its sound, when on, plays at alarm volume (`USAGE_ALARM`). It shows what the
+  notification would: with Hide medication details on, or app lock on
+  while the phone is locked, the plan's name alone.
+- Android 14 and later can withhold `USE_FULL_SCREEN_INTENT`; Settings
+  then shows a message that opens the system's page for it. On Google
+  Play the permission needs a declaration in the Play Console, and apps
+  whose core use isn't alarms or calls don't get it granted up front.
+
 ### Capability and permissions
 
-- `NotificationPermissions.kt` — `canPostNotifications` and
-  `canScheduleExactAlarms`.
+- `NotificationPermissions.kt` — `canPostNotifications`,
+  `canScheduleExactAlarms` and `canUseFullScreenIntents`.
 - [`ReminderCapabilityReconciler.kt`](../app/src/main/java/com/mkx/hrttracker/reminder/ReminderCapabilityReconciler.kt)
   — re-reads both, publishes them, turns the master switch off when
   notification access is gone, and runs `rescheduleAll`. It skips the

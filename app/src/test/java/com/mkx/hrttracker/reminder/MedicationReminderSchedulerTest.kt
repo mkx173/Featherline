@@ -203,7 +203,7 @@ class MedicationReminderSchedulerTest {
 
         verify { notificationManager.cancelDoseReminderNotification(shown.notificationTag) }
         verify(exactly = 0) {
-            notificationManager.showDoseReminderNotification(any(), any(), any())
+            notificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any())
         }
     }
 
@@ -234,7 +234,7 @@ class MedicationReminderSchedulerTest {
 
         verify { notificationManager.cancelDoseReminderNotification(shown.notificationTag) }
         verify(exactly = 0) {
-            notificationManager.showDoseReminderNotification(any(), any(), any())
+            notificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any())
         }
     }
 
@@ -273,7 +273,7 @@ class MedicationReminderSchedulerTest {
 
         verify { notificationManager.cancelDoseReminderNotification(shown.notificationTag) }
         verify(exactly = 0) {
-            notificationManager.showDoseReminderNotification(any(), any(), any())
+            notificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any())
         }
         coVerify {
             reminderScheduleStore.replaceScheduledReminders(
@@ -295,7 +295,7 @@ class MedicationReminderSchedulerTest {
         scheduler.rescheduleGroup(nowArchived.uuid, after = testInstant(reminderNow))
 
         verify { notificationManager.cancelDoseReminderNotification(shown.notificationTag) }
-        verify(exactly = 0) { notificationManager.showDoseReminderNotification(any(), any(), any()) }
+        verify(exactly = 0) { notificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
     }
 
     @Test
@@ -311,7 +311,7 @@ class MedicationReminderSchedulerTest {
 
         verify(exactly = 0) { notificationManager.cancelDoseReminderNotification(any()) }
         verify(exactly = 0) {
-            notificationManager.showDoseReminderNotification(any(), any(), any())
+            notificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any())
         }
     }
 
@@ -335,6 +335,7 @@ class MedicationReminderSchedulerTest {
                 bundle = match { bundle -> bundle.notificationTag == shown.notificationTag },
                 hideMedicationDetails = true,
                 silent = true,
+                alarm = any(),
             )
         }
     }
@@ -357,7 +358,7 @@ class MedicationReminderSchedulerTest {
         clock = testInstant(LocalDateTime.of(2026, 4, 24, 10, 0))
         scheduler.rescheduleGroup(group.uuid, after = clock)
         verify(exactly = 1) { notificationManager.cancelDoseReminderNotification(shown.notificationTag) }
-        verify(exactly = 0) { notificationManager.showDoseReminderNotification(any(), any(), any()) }
+        verify(exactly = 0) { notificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
     }
 
     @Test
@@ -378,6 +379,7 @@ class MedicationReminderSchedulerTest {
                 bundle = match { bundle -> bundle.notificationTag == shown.notificationTag },
                 hideMedicationDetails = false,
                 silent = true,
+                alarm = any(),
             )
         }
     }
@@ -429,6 +431,7 @@ class MedicationReminderSchedulerTest {
                 },
                 hideMedicationDetails = false,
                 silent = true,
+                alarm = any(),
             )
         }
     }
@@ -455,6 +458,7 @@ class MedicationReminderSchedulerTest {
                 },
                 hideMedicationDetails = false,
                 silent = true,
+                alarm = any(),
             )
         }
     }
@@ -484,6 +488,7 @@ class MedicationReminderSchedulerTest {
                     },
                     hideMedicationDetails = false,
                     silent = true,
+                    alarm = any(),
                 )
             }
         }
@@ -511,7 +516,7 @@ class MedicationReminderSchedulerTest {
         verify(exactly = 1) { notificationManager.cancelDoseReminderNotification(removedShown.notificationTag) }
         verify(exactly = 0) { notificationManager.cancelAllDoseReminderNotifications() }
         verify(exactly = 0) {
-            notificationManager.showDoseReminderNotification(any(), any(), any())
+            notificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any())
         }
     }
 
@@ -828,6 +833,7 @@ class MedicationReminderSchedulerTest {
                 bundle = match { bundle -> bundle.notificationTag == shown.notificationTag },
                 hideMedicationDetails = false,
                 silent = true,
+                alarm = any(),
             )
         }
     }
@@ -902,6 +908,7 @@ class MedicationReminderSchedulerTest {
                 bundle = match { bundle -> bundle.notificationTag == shown.notificationTag },
                 hideMedicationDetails = false,
                 silent = true,
+                alarm = any(),
             )
         }
     }
@@ -1024,6 +1031,7 @@ class MedicationReminderSchedulerTest {
                 bundle = match { bundle -> bundle.slots.map(MedicationReminderSlot::scheduledAt) == listOf(noon) },
                 hideMedicationDetails = any(),
                 silent = false,
+                alarm = any(),
             )
         }
         assertEquals(listOf(testInstant(noon.plusMinutes(15)).toEpochMilli()), armedAlarms.values.toList())
@@ -1045,6 +1053,7 @@ class MedicationReminderSchedulerTest {
                 bundle = match { bundle -> bundle.slots.map(MedicationReminderSlot::scheduledAt) == listOf(noon) },
                 hideMedicationDetails = any(),
                 silent = false,
+                alarm = any(),
             )
         }
         assertEquals(listOf(testInstant(morning.plusDays(1)).toEpochMilli()), armedAlarms.values.toList())
@@ -1067,6 +1076,7 @@ class MedicationReminderSchedulerTest {
                 bundle = match { bundle -> bundle.slots.single().groupUuid == twiceDaily.uuid },
                 hideMedicationDetails = any(),
                 silent = false,
+                alarm = any(),
             )
         }
         verify(exactly = 1) {
@@ -1074,6 +1084,7 @@ class MedicationReminderSchedulerTest {
                 bundle = match { bundle -> bundle.slots.single().groupUuid == other.uuid },
                 hideMedicationDetails = any(),
                 silent = true,
+                alarm = any(),
             )
         }
     }
@@ -1087,7 +1098,7 @@ class MedicationReminderSchedulerTest {
 
         deliverReminder(alertAt = noon, now = jumped)
 
-        verify(exactly = 0) { notificationManager.showDoseReminderNotification(any(), any(), any()) }
+        verify(exactly = 0) { notificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
         assertEquals(listOf(testInstant(morning.plusDays(1)).toEpochMilli()), armedAlarms.values.toList())
     }
 
@@ -1099,7 +1110,7 @@ class MedicationReminderSchedulerTest {
 
         plans.forEach { plan -> deliverReminder(alertAt = noon, now = jumped, groupUuid = plan.uuid) }
 
-        verify(exactly = 0) { notificationManager.showDoseReminderNotification(any(), any(), any()) }
+        verify(exactly = 0) { notificationManager.showDoseReminderNotification(any(), any(), any(), alarm = any()) }
     }
 
     @Test
@@ -1116,6 +1127,7 @@ class MedicationReminderSchedulerTest {
                     bundle = match { bundle -> bundle.slots.single().groupUuid == plan.uuid },
                     hideMedicationDetails = any(),
                     silent = index > 0,
+                    alarm = any(),
                 )
             }
         }

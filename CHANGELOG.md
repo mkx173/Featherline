@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - History shows how each patch ends: Until Dec 16 08:00 or Until removed while it is on, then Automatically removed or Manually removed with the time. Tapping a patch there opens its sheet.
 - Import's review lists how many "Remove patch" records it will remove, next to the new, updated and existing counts, when there are any.
 - Repeat reminders can go on until you log the dose: turn the count in Settings to ∞. They still stop when you log or skip the dose, or when the plan's next dose is due. The count can also be 6, 12 or 24. Backups keep it, and an earlier version of the app that restores one repeats 4 times.
+- Dose reminders can open a full-screen alarm. Turn it on in Settings under Full-screen alarm; it is off by default. When your phone is locked or its screen is off, a reminder then turns the screen on, shows over the lock screen and vibrates. Turn on Ring for an alarm sound too, at alarm volume even in silent mode. Hold to log or Hold to skip answers it, and Dismiss closes it while the reminder and its repeats go on. You can choose the alarm sound, the vibration and how long it goes on (30 seconds to 10 minutes), leave out plans, and try it first. While you use the phone, reminders show as before. It follows Hide medication details, and with the app lock on it shows only the plan's name over the lock screen. On Android 14 and later, Android may ask you to allow full-screen notifications first.
 
 ### Fixed
 

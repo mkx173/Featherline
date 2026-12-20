@@ -111,10 +111,10 @@ class ReminderDeliveryRaceTest {
         coEvery { logRepository.getScheduledGroupEntriesSince(any()) } returns emptyList()
         every { notificationManager.activeDoseReminders() } returns emptyMap()
         every {
-            notificationManager.showDoseReminderNotification(any(), any(), silent = false)
+            notificationManager.showDoseReminderNotification(any(), any(), silent = false, alarm = any())
         } answers { audiblePosts += firstArg<MedicationReminderBundle>() }
         every {
-            notificationManager.showDoseReminderNotification(any(), any(), silent = true)
+            notificationManager.showDoseReminderNotification(any(), any(), silent = true, alarm = any())
         } answers { silentPosts += firstArg<MedicationReminderBundle>() }
 
         scheduler = MedicationReminderScheduler(
