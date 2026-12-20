@@ -83,8 +83,8 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -97,7 +97,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -207,11 +206,9 @@ import com.mkx.hrttracker.ui.components.HrtStateIcon
 import com.mkx.hrttracker.ui.components.HrtStateSheet
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
-import com.mkx.hrttracker.ui.components.LocalAppSnackbarHostState
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.LocalNavigationLock
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
-import com.mkx.hrttracker.ui.components.PageSnackbars
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.SegmentedProgress
 import com.mkx.hrttracker.ui.components.SheetLineEnter
@@ -219,6 +216,7 @@ import com.mkx.hrttracker.ui.components.SheetLineExit
 import com.mkx.hrttracker.ui.components.ownImePadding
 import com.mkx.hrttracker.ui.components.hazeSourceArea
 import com.mkx.hrttracker.ui.components.hiddenUnderAppLock
+import com.mkx.hrttracker.ui.components.rememberPageSnackbarHostState
 import com.mkx.hrttracker.ui.components.rememberChromeHazeState
 import com.mkx.hrttracker.ui.components.rememberModalWindowAllowed
 import com.mkx.hrttracker.ui.components.rememberShownAtLeast
@@ -1769,14 +1767,9 @@ private class BackupWindowMotion(val back: SeekableBack<Boolean>, val isClosing:
 
 private val LocalBackupWindowMotion = staticCompositionLocalOf<BackupWindowMotion?> { null }
 
-// The snackbars a [BackupSecureWindow] showed as its own: kept across a flow's steps, claimed only
-// by the topmost open window, and dismissed once the window starts to close.
-private class WindowSnackbars(val beforeOpen: SnackbarData?) {
-    val shown = mutableSetOf<SnackbarData>()
-}
-
-private val OpenWindowSnackbars = mutableStateListOf<WindowSnackbars>()
-private val LocalWindowSnackbars = staticCompositionLocalOf<WindowSnackbars?> { null }
+// A [BackupSecureWindow]'s own snackbar queue (rememberPageSnackbarHostState): kept across a flow's
+// steps, gone once the window starts to close.
+private val LocalPageSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
 
 /**
  * [content] (a [BackupSecureWindow]) while [value] is set, and with the last value while the window
@@ -1880,25 +1873,10 @@ private fun BackupSecureWindow(
         ) { open -> if (open) 1f else 0f }
         // Its own haze source: a sheet opened as [overlay] blurs this page, not the one under the window.
         val hazeState = rememberChromeHazeState()
-        val snackbarHostState = LocalAppSnackbarHostState.current
-        val windowSnackbars = remember { WindowSnackbars(beforeOpen = snackbarHostState?.currentSnackbarData) }
-        val dismissWindowSnackbars = {
-            snackbarHostState?.currentSnackbarData?.takeIf { it in windowSnackbars.shown }?.dismiss()
-        }
-        DisposableEffect(isClosing) {
-            if (!isClosing) OpenWindowSnackbars += windowSnackbars else dismissWindowSnackbars()
-            onDispose { OpenWindowSnackbars -= windowSnackbars }
-        }
-        // A window with no close motion (a test's) has gone at once.
-        DisposableEffect(Unit) {
-            onDispose {
-                dismissWindowSnackbars()
-                PageSnackbars.removeAll(windowSnackbars.shown)
-            }
-        }
+        val snackbarHostState = rememberPageSnackbarHostState(isOpen = !isClosing)
         CompositionLocalProvider(
             LocalChromeHazeState provides hazeState,
-            LocalWindowSnackbars provides windowSnackbars,
+            LocalPageSnackbarHostState provides snackbarHostState,
         ) {
             Box(
                 modifier = Modifier
@@ -1994,7 +1972,7 @@ private fun BackupPageBody(
                 verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
                 content = content,
             )
-            AppSnackbarHost(modifier = Modifier.align(Alignment.BottomCenter))
+            PageSnackbarHost(modifier = Modifier.align(Alignment.BottomCenter))
         }
         Row(
             modifier = Modifier
@@ -2014,31 +1992,15 @@ private fun BackupPageBody(
 }
 
 /**
- * The app's snackbar, drawn by a window that hides the app's own: a key page. A sheet shows none (a
- * Toast instead). What the window showed is its own: it stays across a flow's steps, goes as the
- * window starts to close, and never shows on a window or page below. A message posted with the
- * window closing waits for it to have gone, so this never shows it.
+ * The window's own snackbars, over the page: the app's are under the window. A sheet shows none (a
+ * Toast instead). A message stays across a flow's steps, goes as the window starts to close, and
+ * never shows on a window or page below. One posted with the window closing waits for it to have
+ * gone, so this never shows it.
  */
 @Composable
-private fun AppSnackbarHost(modifier: Modifier = Modifier) {
-    val hostState = LocalAppSnackbarHostState.current ?: return
-    val windowSnackbars = LocalWindowSnackbars.current
-    SnackbarHost(hostState = hostState, modifier = modifier) { data ->
-        if (windowSnackbars == null) {
-            HrtSnackbar(data)
-            return@SnackbarHost
-        }
-        val isOurs = data in windowSnackbars.shown ||
-            (data !== windowSnackbars.beforeOpen && data !in PageSnackbars && OpenWindowSnackbars.lastOrNull() === windowSnackbars)
-        if (isOurs) {
-            if (data !in windowSnackbars.shown) {
-                SideEffect {
-                    if (windowSnackbars.shown.add(data)) PageSnackbars += data
-                }
-            }
-            HrtSnackbar(data)
-        }
-    }
+private fun PageSnackbarHost(modifier: Modifier = Modifier) {
+    val hostState = LocalPageSnackbarHostState.current ?: return
+    SnackbarHost(hostState = hostState, modifier = modifier) { data -> HrtSnackbar(data) }
 }
 
 @Composable
