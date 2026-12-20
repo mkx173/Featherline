@@ -162,7 +162,14 @@ fun BackupFilesScreen(
     fun toggle(file: StoredBackup) {
         selectedIds = if (file.id in selectedIds) selectedIds - file.id else selectedIds + file.id
     }
-    BackHandler(enabled = isSelecting) { selectedIds = emptyList() }
+    // During a delete Back leaves the page, which the delete outlives.
+    BackHandler(enabled = isSelecting && !autoBackup.isDeleting) { selectedIds = emptyList() }
+    // The selection stays through its delete, blocked, and ends as the indicator leaves.
+    var wasDeleting by remember { mutableStateOf(autoBackup.isDeleting) }
+    LaunchedEffect(autoBackup.isDeleting) {
+        if (wasDeleting && !autoBackup.isDeleting) selectedIds = emptyList()
+        wasDeleting = autoBackup.isDeleting
+    }
     // The selected files left the folder under the delete sheet: it doesn't come back with the next selection.
     LaunchedEffect(isSelecting) { if (!isSelecting) isDeleteAsked = false }
     // The top bar flips between its two faces, as History's does. The selection face goes on
@@ -258,7 +265,7 @@ fun BackupFilesScreen(
                                 }
                             },
                             back = {
-                                TopAppBarButton(onClick = { selectedIds = emptyList() }) {
+                                TopAppBarButton(onClick = { if (!isBusy) selectedIds = emptyList() }) {
                                     Icon(
                                         imageVector = ImageVector.vectorResource(R.drawable.ic_close),
                                         contentDescription = stringResource(R.string.history_cancel_selection),
@@ -278,7 +285,7 @@ fun BackupFilesScreen(
                             TopAppBarActions {
                                 item {
                                     TopAppBarButton(
-                                        onClick = { selectedIds = files.map { it.id } },
+                                        onClick = { if (!isBusy) selectedIds = files.map { it.id } },
                                         enabled = shownCanSelectAll,
                                     ) {
                                         Icon(
@@ -297,7 +304,7 @@ fun BackupFilesScreen(
         floatingActionButton = {
             // Scales in from the bottom right as selection starts and out as it ends, as on History.
             FloatingActionButton(
-                onClick = { if (isSelecting) isDeleteAsked = true },
+                onClick = { if (isSelecting && !isBusy) isDeleteAsked = true },
                 modifier = Modifier
                     // Outside animateFloatingActionButton, or it widens the bounds its pivot is taken from.
                     .padding(bottom = LocalAppContentBottomInset.current)
@@ -420,7 +427,6 @@ fun BackupFilesScreen(
             onConfirm = {
                 isDeleteAsked = false
                 viewModel.deleteStoredBackups(selected)
-                selectedIds = emptyList()
             },
             onDismiss = { isDeleteAsked = false },
         )
