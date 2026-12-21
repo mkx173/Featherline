@@ -429,10 +429,7 @@
     <string name="check_permissions_message">Your phone may be stopping Featherline in the background. In App info, turn off battery restrictions and allow Autostart.</string>
     <string name="check_permissions_open_app_info">Open App info</string>
     <string name="check_permissions_dismiss">Dismiss</string>
-    <string name="group_notifications_exact_alarm_title">Allow exact alarms?</string>
-    <string name="group_notifications_exact_alarm_message">Without exact alarms, reminders may be delayed. You can continue or open system settings.</string>
     <string name="group_notifications_exact_alarm_settings">Open settings</string>
-    <string name="group_notifications_exact_alarm_skip">Skip</string>
     <string name="exact_alarm_sheet_title">Allow exact alarms</string>
     <string name="exact_alarm_sheet_message">Without exact alarms, reminders may arrive late.</string>
     <string name="exact_alarm_sheet_hide">Don’t remind me again</string>

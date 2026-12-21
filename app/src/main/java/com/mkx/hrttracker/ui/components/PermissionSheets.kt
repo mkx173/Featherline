@@ -23,32 +23,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.hideBottomSheet
 
-@Composable
-fun ExactAlarmAccessDialog(
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    HazeAlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(text = stringResource(R.string.group_notifications_exact_alarm_title))
-        },
-        text = {
-            Text(text = stringResource(R.string.group_notifications_exact_alarm_message))
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(text = stringResource(R.string.group_notifications_exact_alarm_settings))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.group_notifications_exact_alarm_skip))
-            }
-        }
-    )
-}
-
 /**
  * "Allow exact alarms", from a reminder switch's split row while exact alarms aren't allowed.
  * Open settings opens Android's exact-alarm setting, and the line goes once it is allowed; Don’t

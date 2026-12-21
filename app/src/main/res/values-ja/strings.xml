@@ -349,10 +349,7 @@
     <string name="group_notifications_reenable_message">設定でリマインダーが無効になっています。有効にすると、このグループのリマインダーも有効になります。</string>
     <string name="group_notifications_reenable_confirm">有効化</string>
     <string name="group_notifications_inexact_warning">リマインダーの送信は、遅れる場合もあります。</string>
-    <string name="group_notifications_exact_alarm_title">正確なアラームを許可しますか？</string>
-    <string name="group_notifications_exact_alarm_message">アラームの正確な時刻設定を許可しない場合、リマインダーが遅れる可能性があります。そのまま続行するか、設定画面で有効にしてください。</string>
     <string name="group_notifications_exact_alarm_settings">設定 を開く</string>
-    <string name="group_notifications_exact_alarm_skip">スキップ</string>
     <string name="group_schedule_title">スケジュール</string>
     <string name="group_past_plans_title">過去のスケジュール</string>
     <string name="group_schedule_weekly">毎週</string>

@@ -115,7 +115,6 @@ import com.mkx.hrttracker.ui.components.ColorPaletteSwatchGrid
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroup
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroupLayout
 import com.mkx.hrttracker.ui.components.DatePickerModal
-import com.mkx.hrttracker.ui.components.ExactAlarmAccessDialog
 import com.mkx.hrttracker.ui.components.ExactAlarmSheet
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
@@ -189,8 +188,10 @@ fun MedicationGroupEditorScreen(
     val hasExactAlarmAccess = reminderCapabilityState.hasExactAlarmAccess
     val reminderNotificationsUnavailableMessage =
         stringResource(R.string.settings_reminders_notifications_unavailable)
-    var isExactAlarmDialogVisible by rememberSaveable { mutableStateOf(false) }
-    var showInexactReminderWarning by rememberSaveable { mutableStateOf(false) }
+    val showInexactReminderWarning = resolveInexactReminderWarningVisibility(
+        hasNotificationAccess = hasNotificationAccess,
+        canScheduleExactAlarms = hasExactAlarmAccess
+    )
     var pendingNotificationEnableRequest by rememberSaveable { mutableStateOf<String?>(null) }
     var hasRequestedNotificationPermission by rememberSaveable { mutableStateOf(false) }
     val startedAsNewGroupCreationFlow = rememberStartedAsNewGroupCreationFlow(uiState)
@@ -213,7 +214,6 @@ fun MedicationGroupEditorScreen(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         reminderCapabilityReconciler.requestReconcile("medication_group_editor_exact_alarm_result")
-        isExactAlarmDialogVisible = false
     }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -225,11 +225,6 @@ fun MedicationGroupEditorScreen(
             }
             if (shouldEnableGroupNotifications(pendingNotificationEnableRequest)) {
                 viewModel.updateNotificationsEnabled(true)
-                val exactAlarmUiState = resolveExactAlarmUiStateAfterEnablingReminders(
-                    canScheduleExactAlarms = hasExactAlarmAccess
-                )
-                showInexactReminderWarning = exactAlarmUiState.showInexactReminderWarning
-                isExactAlarmDialogVisible = exactAlarmUiState.showExactAlarmDialog
             }
         } else {
             if (shouldEnableMasterReminders(pendingNotificationEnableRequest)) {
@@ -288,11 +283,6 @@ fun MedicationGroupEditorScreen(
         } else {
             viewModel.setMasterRemindersEnabled(true)
             viewModel.updateNotificationsEnabled(true)
-            val exactAlarmUiState = resolveExactAlarmUiStateAfterEnablingReminders(
-                canScheduleExactAlarms = hasExactAlarmAccess
-            )
-            showInexactReminderWarning = exactAlarmUiState.showInexactReminderWarning
-            isExactAlarmDialogVisible = exactAlarmUiState.showExactAlarmDialog
         }
     }
 
@@ -325,17 +315,6 @@ fun MedicationGroupEditorScreen(
     LaunchedEffect(hasNotificationAccess) {
         if (!hasNotificationAccess) {
             pendingNotificationEnableRequest = null
-            isExactAlarmDialogVisible = false
-            showInexactReminderWarning = false
-        }
-    }
-
-    LaunchedEffect(hasNotificationAccess, hasExactAlarmAccess, isExactAlarmDialogVisible) {
-        if (!isExactAlarmDialogVisible) {
-            showInexactReminderWarning = resolveInexactReminderWarningVisibility(
-                hasNotificationAccess = hasNotificationAccess,
-                canScheduleExactAlarms = hasExactAlarmAccess
-            )
         }
     }
 
@@ -347,19 +326,6 @@ fun MedicationGroupEditorScreen(
                 reminderCapabilityReconciler.hideExactAlarmLine()
             },
             onDismiss = { isExactAlarmSheetVisible = false },
-        )
-    }
-
-    if (isExactAlarmDialogVisible) {
-        ExactAlarmAccessDialog(
-            onConfirm = {
-                isExactAlarmDialogVisible = false
-                maybeRequestExactAlarmAccess(context, exactAlarmAccessLauncher::launch)
-            },
-            onDismiss = {
-                isExactAlarmDialogVisible = false
-                showInexactReminderWarning = true
-            }
         )
     }
 
@@ -393,11 +359,6 @@ fun MedicationGroupEditorScreen(
             if (!enabled) {
                 viewModel.updateNotificationsEnabled(false)
                 pendingNotificationEnableRequest = null
-                isExactAlarmDialogVisible = false
-                showInexactReminderWarning = resolveInexactReminderWarningVisibility(
-                    hasNotificationAccess = hasNotificationAccess,
-                    canScheduleExactAlarms = hasExactAlarmAccess
-                )
             } else if (
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(
@@ -429,11 +390,6 @@ fun MedicationGroupEditorScreen(
                 }
             } else {
                 viewModel.updateNotificationsEnabled(true)
-                val exactAlarmUiState = resolveExactAlarmUiStateAfterEnablingReminders(
-                    canScheduleExactAlarms = hasExactAlarmAccess
-                )
-                showInexactReminderWarning = exactAlarmUiState.showInexactReminderWarning
-                isExactAlarmDialogVisible = exactAlarmUiState.showExactAlarmDialog
             }
         },
         onRequestExactAlarmAccess = {
@@ -2274,20 +2230,6 @@ internal fun resolveInexactReminderWarningVisibility(
     hasNotificationAccess: Boolean,
     canScheduleExactAlarms: Boolean,
 ): Boolean = hasNotificationAccess && !canScheduleExactAlarms
-
-internal data class ExactAlarmReminderEnableUiState(
-    val showInexactReminderWarning: Boolean,
-    val showExactAlarmDialog: Boolean,
-)
-
-internal fun resolveExactAlarmUiStateAfterEnablingReminders(
-    canScheduleExactAlarms: Boolean,
-): ExactAlarmReminderEnableUiState {
-    return ExactAlarmReminderEnableUiState(
-        showInexactReminderWarning = !canScheduleExactAlarms,
-        showExactAlarmDialog = false,
-    )
-}
 
 internal const val GROUP_ONLY_NOTIFICATION_ENABLE_REQUEST = "group_only"
 internal const val MASTER_AND_GROUP_NOTIFICATION_ENABLE_REQUEST = "master_and_group"

@@ -408,10 +408,7 @@
     <string name="check_permissions_message">你的手机可能在后台停止了 Featherline，请在应用信息中关闭电池限制并允许自启动</string>
     <string name="check_permissions_open_app_info">打开应用信息</string>
     <string name="check_permissions_dismiss">忽略</string>
-    <string name="group_notifications_exact_alarm_title">允许精确闹钟？</string>
-    <string name="group_notifications_exact_alarm_message">如果不允许精确闹钟，提醒可能会延迟，可以继续或前往设置开启</string>
     <string name="group_notifications_exact_alarm_settings">打开设置</string>
-    <string name="group_notifications_exact_alarm_skip">跳过</string>
     <string name="exact_alarm_sheet_title">允许精确闹钟</string>
     <string name="exact_alarm_sheet_message">如果不允许精确闹钟，提醒可能会延迟</string>
     <string name="exact_alarm_sheet_hide">不再提醒</string>

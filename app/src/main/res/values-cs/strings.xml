@@ -376,10 +376,7 @@
     <string name="group_notifications_reenable_message">Připomínky jsou v Nastavení vypnuté. Po jejich zapnutí se aktivují také připomínky pro tuto skupinu.</string>
     <string name="group_notifications_reenable_confirm">Zapnout</string>
     <string name="group_notifications_inexact_warning">Připomínky mohou být zpožděné.</string>
-    <string name="group_notifications_exact_alarm_title">Povolit přesné alarmy?</string>
-    <string name="group_notifications_exact_alarm_message">Bez přesných alarmů mohou mít připomínky zpoždění. Můžete pokračovat nebo otevřít nastavení.</string>
     <string name="group_notifications_exact_alarm_settings">Otevřít nastavení</string>
-    <string name="group_notifications_exact_alarm_skip">Přeskočit</string>
     <string name="group_schedule_title">Rozvrh</string>
     <string name="group_past_plans_title">Minulý rozvrh</string>
     <string name="group_schedule_weekly">Týdenní</string>

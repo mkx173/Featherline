@@ -408,10 +408,7 @@
     <string name="check_permissions_message">你部手機可能喺背景停咗 Featherline，請喺應用程式資料度關閉電池限制同允許自動啟動</string>
     <string name="check_permissions_open_app_info">開啟應用程式資料</string>
     <string name="check_permissions_dismiss">忽略</string>
-    <string name="group_notifications_exact_alarm_title">允許精確鬧鐘？</string>
-    <string name="group_notifications_exact_alarm_message">如果唔允許精確鬧鐘，提醒可能會延遲，你可以繼續，或者去設定開啟</string>
     <string name="group_notifications_exact_alarm_settings">開啟設定</string>
-    <string name="group_notifications_exact_alarm_skip">跳過</string>
     <string name="exact_alarm_sheet_title">允許精確鬧鐘</string>
     <string name="exact_alarm_sheet_message">如果唔允許精確鬧鐘，提醒可能會延遲</string>
     <string name="exact_alarm_sheet_hide">唔使再提醒</string>
