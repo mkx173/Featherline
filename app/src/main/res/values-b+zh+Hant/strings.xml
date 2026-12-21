@@ -405,7 +405,7 @@
     <string name="check_permissions">檢查權限</string>
     <string name="check_permissions_reminders_title">提醒未按時送達</string>
     <string name="check_permissions_backup_title">自動備份未按排程執行</string>
-    <string name="check_permissions_message">手機可能在背景停止了 Featherline，在應用程式資訊中關閉電池限制並開啟自動啟動，如果手機沒有自動啟動，可以跳過</string>
+    <string name="check_permissions_message">你的手機可能在背景停止了 Featherline，請在應用程式資訊中關閉電池限制並允許自動啟動</string>
     <string name="check_permissions_open_app_info">開啟應用程式資訊</string>
     <string name="check_permissions_dismiss">忽略</string>
     <string name="group_notifications_exact_alarm_title">允許精確鬧鐘？</string>
