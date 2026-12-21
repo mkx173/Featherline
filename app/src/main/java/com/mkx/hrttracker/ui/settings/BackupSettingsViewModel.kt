@@ -318,6 +318,8 @@ class BackupSettingsViewModel @Inject constructor(
             onSince = state.onSince,
             dailyWorkRanAt = state.dailyWorkRanAt,
             dailyWorkLate = state.dailyWorkLate,
+            checkDismissedAt = state.checkDismissedAt,
+            failureLineHidden = state.failureLineHidden,
             // A folder the page can't list says so before a backup has tried it.
             error = state.error ?: ScheduledBackupError.FOLDER.takeIf { state.isOn && folder?.isUnreachable == true },
             files = folder?.files,
@@ -364,6 +366,11 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     /** The files stay in the folder; the daily work stays for the reminders. */
+    /** Dismiss, Open App info or [forever] "Don’t remind me again" on the backup failure sheet. */
+    fun dismissChecks(forever: Boolean) {
+        viewModelScope.launch { dismissPermissionChecks(medicationReminderScheduler, scheduledBackupStore, forever) }
+    }
+
     fun turnOffAutoBackup() {
         viewModelScope.launch {
             val oldUri = scheduledBackupStore.current().folderUri ?: return@launch
@@ -2743,6 +2750,9 @@ data class AutoBackupUiState(
     val dailyWorkRanAt: Instant? = null,
     // That run came late: the line stays until one comes on time.
     val dailyWorkLate: Boolean = false,
+    // Dismiss and "Don’t remind me again" on a failure sheet ([showsBackupCheck]).
+    val checkDismissedAt: Instant? = null,
+    val failureLineHidden: Boolean = false,
     val error: ScheduledBackupError? = null,
     // Every backup file in the folder (.flbackup or an older .hrtbackup); null until listed, or when it can't be.
     val files: List<StoredBackup>? = null,

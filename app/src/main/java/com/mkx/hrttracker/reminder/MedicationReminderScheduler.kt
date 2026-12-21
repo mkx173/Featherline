@@ -351,6 +351,14 @@ class MedicationReminderScheduler private constructor(
         health.copy(exactAlarmLineHidden = true)
     }
 
+    /**
+     * Dismiss on a failure sheet: Dose reminders' failure line goes until a newer failure.
+     * [forever]: "Don’t remind me again", which never shows it again.
+     */
+    suspend fun dismissDeliveryFailure(now: Instant, forever: Boolean = false) = recordDeliveryHealth { health ->
+        health.ok(now).copy(failureLineHidden = health.failureLineHidden || forever)
+    }
+
     /** Best effort: the line's record never stops a delivery or a pass. */
     private suspend fun recordDeliveryHealth(transform: (ReminderDeliveryHealth) -> ReminderDeliveryHealth) {
         try {

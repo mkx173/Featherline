@@ -57,6 +57,10 @@ data class ScheduledBackupState(
     val dailyWorkRanAt: Instant? = null,
     /** Whether that run came late ([isDailyRunLate]): the line stays until one comes on time. */
     val dailyWorkLate: Boolean = false,
+    /** Dismiss on a failure sheet: a stall begun before it doesn't show ([showsBackupCheck]). */
+    val checkDismissedAt: Instant? = null,
+    /** "Don’t remind me again" on a failure sheet: the line never shows. */
+    val failureLineHidden: Boolean = false,
 ) {
     val isOn: Boolean get() = folderUri != null
 }
@@ -87,6 +91,8 @@ class ScheduledBackupStore internal constructor(
             onSince = preferences[onSinceKey]?.let(Instant::ofEpochMilli),
             dailyWorkRanAt = preferences[dailyWorkRanAtKey]?.let(Instant::ofEpochMilli),
             dailyWorkLate = preferences[dailyWorkLateKey] == true,
+            checkDismissedAt = preferences[checkDismissedAtKey]?.let(Instant::ofEpochMilli),
+            failureLineHidden = preferences[failureLinesHiddenKey] == true,
         )
     }
 
@@ -106,6 +112,7 @@ class ScheduledBackupStore internal constructor(
                     preferences.remove(folderUriKey)
                     preferences.remove(onSinceKey)
                     preferences.remove(dailyWorkLateKey)
+                    preferences.remove(checkDismissedAtKey)
                     // Turned on again later, it isn't stale from before it was off.
                     preferences.remove(lastSuccessAtKey)
                 }
@@ -152,8 +159,21 @@ class ScheduledBackupStore internal constructor(
                 previousRanAt = preferences[dailyWorkRanAtKey]?.let(Instant::ofEpochMilli),
                 onSince = preferences[onSinceKey]?.let(Instant::ofEpochMilli),
                 runAt = at,
+                checkDismissedAt = preferences[checkDismissedAtKey]?.let(Instant::ofEpochMilli),
             )
             preferences[dailyWorkRanAtKey] = at.toEpochMilli()
+        }
+    }
+
+    /**
+     * Dismiss on a failure sheet: the line goes until a new stall or late run. [forever]: "Don’t
+     * remind me again", which never shows it again; turning backup off doesn't undo that.
+     */
+    suspend fun dismissCheck(at: Instant, forever: Boolean = false) {
+        dataStore.edit { preferences ->
+            preferences[checkDismissedAtKey] = at.toEpochMilli()
+            preferences.remove(dailyWorkLateKey)
+            if (forever) preferences[failureLinesHiddenKey] = true
         }
     }
 
@@ -181,5 +201,9 @@ class ScheduledBackupStore internal constructor(
         // Epoch millis: the daily work's last run, or the first app start with none.
         val dailyWorkRanAtKey = longPreferencesKey("daily_work_ran_at")
         val dailyWorkLateKey = booleanPreferencesKey("daily_work_late")
+        // Epoch millis of the last Dismiss on a failure sheet; turning backup off removes it.
+        val checkDismissedAtKey = longPreferencesKey("check_dismissed_at")
+        // True once "Don’t remind me again" on a failure sheet; reminder_schedule holds the same key.
+        val failureLinesHiddenKey = booleanPreferencesKey("failure_lines_hidden")
     }
 }

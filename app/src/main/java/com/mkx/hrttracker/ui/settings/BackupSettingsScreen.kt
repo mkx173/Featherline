@@ -113,9 +113,11 @@ import com.mkx.hrttracker.data.importer.importFailureOf
 import com.mkx.hrttracker.data.backup.OpenBackupFolder
 import com.mkx.hrttracker.data.backup.ScheduledBackupError
 import com.mkx.hrttracker.data.backup.internalStorageRootUri
-import com.mkx.hrttracker.data.backup.isDailyWorkStalled
+import com.mkx.hrttracker.data.backup.showsBackupCheck
 import com.mkx.hrttracker.data.backup.isScheduledBackupStale
 import com.mkx.hrttracker.ui.components.AppContentContainer
+import com.mkx.hrttracker.ui.components.CheckPermissionsSheet
+import com.mkx.hrttracker.ui.components.SplitSwitchListItem
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtSection
@@ -463,6 +465,7 @@ fun BackupSettingsScreen(
         },
         onBackUpNowClick = { if (!isBackupActionBlocked) viewModel.backUpNow() },
         onBackupsClick = { if (!isBackupActionBlocked) onBackupsClick() },
+        onDismissChecks = viewModel::dismissChecks,
         onBackgroundActivityClick = {
             try {
                 context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
@@ -815,6 +818,8 @@ internal fun BackupSettingsScreenContent(
     onBackUpNowClick: () -> Unit = {},
     onBackupsClick: () -> Unit = {},
     onBackgroundActivityClick: () -> Unit = {},
+    // Dismiss, Open App info, or "Don’t remind me again" ([forever]) on the backup failure sheet.
+    onDismissChecks: (forever: Boolean) -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     val scrollBehavior = pinnedTopAppBarScrollBehavior(
@@ -887,6 +892,7 @@ internal fun BackupSettingsScreenContent(
                     onBackUpNowClick = onBackUpNowClick,
                     onBackupsClick = onBackupsClick,
                     onBackgroundActivityClick = onBackgroundActivityClick,
+                    onDismissChecks = onDismissChecks,
                 )
 
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
@@ -1131,7 +1137,15 @@ internal fun autoBackupRows(
         isDone = !isRunningShown && backUpNow == BackUpNowStatus.WRITTEN,
         showBackgroundRow = isStale && !isBatteryOptimizationExempt,
         isFolderUnreachable = shownList.second,
-        showCheck = isDailyWorkStalled(state.isOn, state.dailyWorkRanAt, state.onSince, now) || (state.isOn && state.dailyWorkLate),
+        showCheck = showsBackupCheck(
+            isOn = state.isOn,
+            dailyWorkRanAt = state.dailyWorkRanAt,
+            onSince = state.onSince,
+            dailyWorkLate = state.dailyWorkLate,
+            checkDismissedAt = state.checkDismissedAt,
+            failureLineHidden = state.failureLineHidden,
+            now = now,
+        ),
     )
 }
 
@@ -1173,23 +1187,48 @@ private fun AutoBackupSection(
     onBackUpNowClick: () -> Unit,
     onBackupsClick: () -> Unit,
     onBackgroundActivityClick: () -> Unit,
+    onDismissChecks: (forever: Boolean) -> Unit,
 ) {
+    var showCheckSheet by rememberSaveable { mutableStateOf(false) }
+    if (showCheckSheet) {
+        CheckPermissionsSheet(
+            forBackup = true,
+            onDismissCheck = onDismissChecks,
+            onDismiss = { showCheckSheet = false },
+        )
+    }
     HrtSection(title = stringResource(R.string.settings_backup_auto_section), topPadding = false) {
         item {
             // Before the first key it can't be turned on: its switch looks it, the row keeps
             // its look and takes no tap. While something else runs taps do nothing.
             val isUnavailable = hasNoKey && !rows.isOn
+            if (rows.showCheck) {
+                // Split while the line says "Check permissions": the text side opens the sheet,
+                // the switch side only toggles. Off clears the line, so nothing moves.
+                SplitSwitchListItem(
+                    title = stringResource(R.string.settings_backup_auto),
+                    checked = rows.isOn,
+                    onCheckedChange = { if (!isBlocked) onAutoBackupChange(it) },
+                    onClick = { if (!isBlocked) showCheckSheet = true },
+                    // Status, not loss: bold ink, never the error colour.
+                    supportingText = stringResource(R.string.check_permissions),
+                    supportingTextStyle = staleStatusStyle(),
+                    supportingTextColor = MaterialTheme.colorScheme.onSurface,
+                    leadingContent = {
+                        SettingsLeadingIconSlot(
+                            painter = painterResource(R.drawable.ic_autorenew),
+                        )
+                    },
+                )
+                return@item
+            }
             SettingsSegmentedListItem(
                 title = stringResource(R.string.settings_backup_auto),
                 supportingText = when {
                     hasNoKey && !rows.isOn -> stringResource(R.string.settings_backup_set_up_first)
-                    rows.showCheck -> stringResource(R.string.check_permissions)
                     rows.isOn -> stringResource(R.string.settings_backup_auto_summary_on)
                     else -> stringResource(R.string.settings_backup_auto_summary_off)
                 },
-                // Status, not loss: bold ink, never the error colour.
-                supportingTextStyle = staleStatusStyle().takeIf { rows.showCheck },
-                supportingTextColor = MaterialTheme.colorScheme.onSurface.takeIf { rows.showCheck },
                 onClick = if (isUnavailable) null else { { if (!isBlocked) onAutoBackupChange(!rows.isOn) } },
                 leadingContent = {
                     SettingsLeadingIconSlot(

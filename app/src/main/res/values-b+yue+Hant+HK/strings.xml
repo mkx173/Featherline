@@ -403,6 +403,11 @@
     <string name="group_notifications_inexact_warning">提醒可能會延遲</string>
     <!-- A switch row's line while what it runs has failed: Dose reminders, Back up automatically, Remind me. -->
     <string name="check_permissions">檢查權限</string>
+    <string name="check_permissions_reminders_title">提醒冇準時送達</string>
+    <string name="check_permissions_backup_title">自動備份冇按排程執行</string>
+    <string name="check_permissions_message">部手機可能喺背景停咗 Featherline，喺應用程式資料度關閉電池限制同開啟自動啟動，如果部手機冇自動啟動，可以跳過</string>
+    <string name="check_permissions_open_app_info">開啟應用程式資料</string>
+    <string name="check_permissions_dismiss">忽略</string>
     <string name="group_notifications_exact_alarm_title">允許精確鬧鐘？</string>
     <string name="group_notifications_exact_alarm_message">如果唔允許精確鬧鐘，提醒可能會延遲，你可以繼續，或者去設定開啟</string>
     <string name="group_notifications_exact_alarm_settings">開啟設定</string>

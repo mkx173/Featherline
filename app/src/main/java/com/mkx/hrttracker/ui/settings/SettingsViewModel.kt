@@ -1,5 +1,8 @@
 package com.mkx.hrttracker.ui.settings
 
+import java.time.Instant
+import java.io.IOException
+import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -62,7 +65,7 @@ class SettingsViewModel @Inject constructor(
     e2EstimateRepository: E2EstimateRepository,
     private val weightSyncCoordinator: WeightSyncCoordinator,
     private val healthConnectCapabilityReconciler: HealthConnectCapabilityReconciler,
-    scheduledBackupStore: ScheduledBackupStore,
+    private val scheduledBackupStore: ScheduledBackupStore,
     appTimeSource: AppTimeSource,
     private val backupKeyStore: BackupKeyStore,
     private val autoBackupRepository: AutoBackupRepository,
@@ -279,6 +282,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** Every plan's alerts move to the new repeats: each armed alarm is armed again. */
+    /** Dismiss, Open App info or [forever] "Don’t remind me again" on Dose reminders' failure sheet. */
+    fun dismissChecks(forever: Boolean) {
+        viewModelScope.launch { dismissPermissionChecks(medicationReminderScheduler, scheduledBackupStore, forever) }
+    }
+
     fun setReminderRepeats(repeats: ReminderRepeats) {
         launchSettingsMutation {
             settingsRepository.setReminderRepeats(repeats)
@@ -473,4 +481,23 @@ sealed class WeightMutationEvent {
 
 sealed class SettingsMutationEvent {
     data class Failure(val error: Throwable) : SettingsMutationEvent()
+}
+
+/**
+ * Dismiss or Open App info on either failure sheet: clears both lines, reminders' and backup's,
+ * until a newer failure. [forever], "Don’t remind me again": hides both for good.
+ */
+internal suspend fun dismissPermissionChecks(
+    scheduler: MedicationReminderScheduler,
+    backupStore: ScheduledBackupStore,
+    forever: Boolean,
+    now: Instant = Instant.now(),
+) {
+    scheduler.dismissDeliveryFailure(now, forever)
+    try {
+        backupStore.dismissCheck(now, forever)
+    } catch (error: IOException) {
+        // The backup line stays; the reminders' is cleared.
+        AppDiagnosticsLogger().warning("SettingsViewModel", "dismiss_checks_backup_failed", error)
+    }
 }

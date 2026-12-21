@@ -7,8 +7,12 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import com.mkx.hrttracker.ui.calibration.CalibrationUnitMenuGroup
 import com.mkx.hrttracker.ui.components.StopScrollingOffScreen
+import com.mkx.hrttracker.ui.components.CheckPermissionsSheet
+import com.mkx.hrttracker.reminder.HomeCheck
 import com.mkx.hrttracker.ui.components.TopAppBarButton
+import com.mkx.hrttracker.ui.components.TopAppBarButtonDefaults
 import com.mkx.hrttracker.ui.components.TopAppBarActions
+import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
 import com.mkx.hrttracker.ui.components.rememberPageTitleState
 import com.mkx.hrttracker.ui.calibration.PkCalibrationRoutesSheet
@@ -161,6 +165,9 @@ fun MainScreen(
     var showCardLayoutDialog by remember { mutableStateOf(false) }
     val pkCalibrationSheetState by viewModel.pkCalibrationSheetState.collectAsStateWithLifecycle()
     var showCalibrationRoutesSheet by remember { mutableStateOf(false) }
+    val homeCheck = rememberHomeCheck()
+    // The cause the sheet was opened for: it keeps its title while its icon goes.
+    var checkSheetFor by rememberSaveable { mutableStateOf<HomeCheck?>(null) }
 
     LaunchedEffect(highlightRequest, highlightEffectsEnabled) {
         val activeRequest = highlightRequest
@@ -231,6 +238,33 @@ fun MainScreen(
                     )
                 },
                 pageTitle = pageTitle,
+                // Reminders or automatic backup failed: one icon, its sheet says which.
+                navigationIcon = {
+                    if (homeCheck.check != HomeCheck.NONE) {
+                        TopAppBarNavigation {
+                            // Rose, the app's "needs attention" (a dose due soon, low stock): a
+                            // status, not a shortcut, and never red (DESIGN.md: Red Means Loss).
+                            TopAppBarButton(
+                                onClick = { checkSheetFor = homeCheck.check },
+                                colors = TopAppBarButtonDefaults.colors(
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                ),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_settings_alert),
+                                    contentDescription = stringResource(
+                                        if (homeCheck.check == HomeCheck.REMINDERS) {
+                                            R.string.check_permissions_reminders_title
+                                        } else {
+                                            R.string.check_permissions_backup_title
+                                        }
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                },
                 actions = {
                     TopAppBarActions(more = {
                         HomeMoreOptionsMenu(
@@ -277,6 +311,14 @@ fun MainScreen(
             )
             TopUpdatingIndicator(isUpdating = uiState.isUpdating, innerPadding = innerPadding)
         }
+    }
+
+    checkSheetFor?.let { cause ->
+        CheckPermissionsSheet(
+            forBackup = cause == HomeCheck.BACKUP,
+            onDismissCheck = homeCheck.dismiss,
+            onDismiss = { checkSheetFor = null },
+        )
     }
 
     if (showCardLayoutDialog) {

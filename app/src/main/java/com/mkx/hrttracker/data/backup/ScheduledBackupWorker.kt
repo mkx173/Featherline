@@ -27,7 +27,12 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import com.mkx.hrttracker.di.AppScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -114,8 +119,15 @@ interface ScheduledBackupEntryPoint {
 class ScheduledBackupScheduler @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val store: ScheduledBackupStore,
+    @AppScope appScope: CoroutineScope,
 ) {
     private val workManager get() = WorkManager.getInstance(context)
+
+    /**
+     * The stored state, read from the app's start (MainActivity injects this), so Home has it at
+     * its first frame for its "Check permissions" line.
+     */
+    val state: StateFlow<ScheduledBackupState> = store.state.stateIn(appScope, SharingStarted.Eagerly, ScheduledBackupState())
 
     /**
      * On every app start: the daily work again (kept if queued), and a backup now

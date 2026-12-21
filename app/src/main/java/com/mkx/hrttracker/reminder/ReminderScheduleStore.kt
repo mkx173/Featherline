@@ -145,6 +145,7 @@ class ReminderScheduleStore internal constructor(
             next.failedAt?.let { preferences[deliveryFailedAtKey] = it.toEpochMilli() }
             next.okAt?.let { preferences[deliveryOkAtKey] = it.toEpochMilli() }
             if (next.exactAlarmLineHidden) preferences[exactAlarmLineHiddenKey] = true
+            if (next.failureLineHidden) preferences[failureLinesHiddenKey] = true
         }
     }
 
@@ -152,6 +153,7 @@ class ReminderScheduleStore internal constructor(
         failedAt = this[deliveryFailedAtKey]?.let(Instant::ofEpochMilli),
         okAt = this[deliveryOkAtKey]?.let(Instant::ofEpochMilli),
         exactAlarmLineHidden = this[exactAlarmLineHiddenKey] == true,
+        failureLineHidden = this[failureLinesHiddenKey] == true,
     )
 
     private fun storageValue(uuid: UUID, value: String): String = "$uuid$SEPARATOR$value"
@@ -184,6 +186,9 @@ class ReminderScheduleStore internal constructor(
         val deliveryOkAtKey = longPreferencesKey("delivery_ok_at")
         // True once "Don’t remind me again" on the exact-alarm sheet: that cause's line never shows.
         val exactAlarmLineHiddenKey = booleanPreferencesKey("exact_alarm_line_hidden")
+        // True once "Don’t remind me again" on a failure sheet: Dose reminders' failure line never
+        // shows. scheduled_backup holds the same key for Back up automatically's.
+        val failureLinesHiddenKey = booleanPreferencesKey("failure_lines_hidden")
         const val SEPARATOR = "\u001F"
     }
 }

@@ -195,8 +195,41 @@ internal fun isDailyWorkStalled(isOn: Boolean, dailyWorkRanAt: Instant?, onSince
  * app's held work runs the moment the app is opened, which would clear the line before anyone sees
  * it, so a late run keeps the line until the next run on time. No run before: never late.
  */
-internal fun isDailyRunLate(isOn: Boolean, previousRanAt: Instant?, onSince: Instant?, runAt: Instant): Boolean =
-    previousRanAt != null && isDailyWorkStalled(isOn, previousRanAt, onSince, runAt)
+internal fun isDailyRunLate(
+    isOn: Boolean,
+    previousRanAt: Instant?,
+    onSince: Instant?,
+    runAt: Instant,
+    // Dismiss on a failure sheet: a run that ends a stall begun before it isn't late any more.
+    checkDismissedAt: Instant? = null,
+): Boolean = previousRanAt != null && isDailyWorkStalled(isOn, previousRanAt, onSince, runAt) &&
+        stalledSinceDismissal(previousRanAt, onSince, checkDismissedAt, runAt)
+
+/**
+ * Back up automatically's line says "Check permissions": it is on, and its last run came late or it
+ * is stalled now, and the user hasn't chosen "Don’t remind me again" on a failure sheet. A stall
+ * counts from 36 h after the later of the last run and backup turned on; one that began before a
+ * Dismiss ([checkDismissedAt]) stays hidden, and the next one shows.
+ */
+internal fun showsBackupCheck(
+    isOn: Boolean,
+    dailyWorkRanAt: Instant?,
+    onSince: Instant?,
+    dailyWorkLate: Boolean,
+    checkDismissedAt: Instant?,
+    failureLineHidden: Boolean,
+    now: Instant,
+): Boolean = isOn && !failureLineHidden && (
+        dailyWorkLate || isDailyWorkStalled(isOn, dailyWorkRanAt, onSince, now) &&
+                stalledSinceDismissal(dailyWorkRanAt, onSince, checkDismissedAt, now)
+        )
+
+// The stall began after the dismissal. One dated after now (the clock went back) counts as now.
+private fun stalledSinceDismissal(ranAt: Instant?, onSince: Instant?, checkDismissedAt: Instant?, now: Instant): Boolean {
+    val dismissedAt = checkDismissedAt?.coerceAtMost(now) ?: return true
+    val stalledFrom = listOfNotNull(ranAt, onSince).maxOrNull()?.plus(DAILY_WORK_STALLED_AFTER) ?: return false
+    return stalledFrom.isAfter(dismissedAt)
+}
 
 private val CATCH_UP_AFTER: Duration = Duration.ofHours(24)
 private val STALE_AFTER: Duration = Duration.ofDays(3)

@@ -1,7 +1,16 @@
 package com.mkx.hrttracker.reminder
 
 import com.mkx.hrttracker.data.backup.isDailyRunLate
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.mkx.hrttracker.data.backup.ScheduledBackupStore
 import com.mkx.hrttracker.data.backup.isDailyWorkStalled
+import com.mkx.hrttracker.data.backup.showsBackupCheck
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,6 +20,9 @@ import java.time.Instant
 
 /** When the "Check permissions" line shows: Dose reminders' and Back up automatically's. */
 class ReminderDeliveryRulesTest {
+    @get:Rule
+    val tmpFolder = TemporaryFolder()
+    private val dispatcher = UnconfinedTestDispatcher()
     private val boot = Instant.parse("2026-12-01T00:00:00Z")
     private val nine = Instant.parse("2026-12-01T09:00:00Z")
     private fun minutes(n: Long) = Duration.ofMinutes(n)
@@ -97,5 +109,64 @@ class ReminderDeliveryRulesTest {
         assertFalse(isDailyRunLate(true, ran, null, ran + minutes(24 * 60)))
         // No run before (a first run, or the first start after an update): never late.
         assertFalse(isDailyRunLate(true, null, ran - minutes(48 * 60), ran))
+    }
+
+    @Test
+    fun dismiss_clearsTheFailureUntilANewerOne_andDontRemindHidesItForGood() {
+        val dismissed = ReminderDeliveryHealth().failed(nine).ok(nine + minutes(5))
+        assertEquals(ReminderCheck.NONE, reminderCheck(true, hasExactAlarmAccess = true, health = dismissed))
+        assertEquals(ReminderCheck.FAILED, reminderCheck(true, true, dismissed.failed(nine + minutes(60))))
+        val hidden = dismissed.copy(failureLineHidden = true).failed(nine + minutes(60))
+        assertEquals(ReminderCheck.NONE, reminderCheck(true, true, hidden))
+        // It hides failures only: the exact-alarm cause still shows.
+        assertEquals(ReminderCheck.EXACT_ALARM, reminderCheck(true, false, hidden))
+    }
+
+    @Test
+    fun backup_dismissHidesTheStallAndItsLateRun_untilANewOne() {
+        val ran = nine
+        val stalled = ran + minutes(40 * 60)
+        val dismissedAt = ran + minutes(38 * 60)
+        val shows = { ranAt: Instant, late: Boolean, dismissed: Instant?, hidden: Boolean, now: Instant ->
+            showsBackupCheck(true, ranAt, null, late, dismissed, hidden, now)
+        }
+        assertTrue(shows(ran, false, null, false, stalled))
+        assertFalse(shows(ran, false, dismissedAt, false, stalled))
+        // The run that ends the dismissed stall isn't late; one that ends a stall begun after is.
+        assertFalse(isDailyRunLate(true, ran, null, stalled, checkDismissedAt = dismissedAt))
+        assertTrue(isDailyRunLate(true, ran, null, stalled, checkDismissedAt = ran + minutes(30 * 60)))
+        // A run after the dismissal, then 36 h without one: a new stall.
+        val nextRun = ran + minutes(41 * 60)
+        assertTrue(shows(nextRun, false, dismissedAt, false, nextRun + minutes(36 * 60)))
+        assertTrue(shows(nextRun, true, dismissedAt, false, nextRun))
+        // Don't remind me again: neither a stall nor a late run shows.
+        assertFalse(shows(nextRun, true, dismissedAt, true, nextRun + minutes(36 * 60)))
+    }
+
+    @Test
+    fun backup_turningOffClearsTheDismissal_butNotDontRemind() = runTest(dispatcher) {
+        val store = ScheduledBackupStore(
+            PreferenceDataStoreFactory.create(
+                scope = TestScope(dispatcher),
+                produceFile = { tmpFolder.root.resolve("backup.preferences_pb") },
+            )
+        )
+        store.setFolder("content://folder", nine)
+        store.dismissCheck(nine + minutes(1), forever = true)
+        assertEquals(nine + minutes(1), store.current().checkDismissedAt)
+        store.setFolder(null)
+        assertNull(store.current().checkDismissedAt)
+        assertTrue(store.current().failureLineHidden)
+    }
+
+    @Test
+    fun home_remindersFirst_thenBackup_neverExactAlarmsAlone() {
+        val failed = ReminderDeliveryHealth().failed(nine)
+        assertEquals(HomeCheck.REMINDERS, homeCheck(remindersOn = true, health = failed, backupCheckShows = true))
+        assertEquals(HomeCheck.BACKUP, homeCheck(remindersOn = false, health = failed, backupCheckShows = true))
+        assertEquals(HomeCheck.BACKUP, homeCheck(true, failed.ok(nine + minutes(1)), backupCheckShows = true))
+        assertEquals(HomeCheck.NONE, homeCheck(true, failed.copy(failureLineHidden = true), backupCheckShows = false))
+        // Exact alarms off says nothing here: a healthy, on reminder shows no line.
+        assertEquals(HomeCheck.NONE, homeCheck(true, ReminderDeliveryHealth(), backupCheckShows = false))
     }
 }

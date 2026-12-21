@@ -424,6 +424,11 @@
     <string name="group_notifications_inexact_warning">Reminders may be delayed.</string>
     <!-- A switch row's line while what it runs has failed: Dose reminders, Back up automatically, Remind me. -->
     <string name="check_permissions">Check permissions</string>
+    <string name="check_permissions_reminders_title">Reminders didn’t arrive on time</string>
+    <string name="check_permissions_backup_title">Automatic backup didn’t run on schedule</string>
+    <string name="check_permissions_message">Your phone may be stopping Featherline in the background. In App info, turn off battery restrictions and turn on Autostart. If your phone has no Autostart, skip it.</string>
+    <string name="check_permissions_open_app_info">Open App info</string>
+    <string name="check_permissions_dismiss">Dismiss</string>
     <string name="group_notifications_exact_alarm_title">Allow exact alarms?</string>
     <string name="group_notifications_exact_alarm_message">Without exact alarms, reminders may be delayed. You can continue or open system settings.</string>
     <string name="group_notifications_exact_alarm_settings">Open settings</string>

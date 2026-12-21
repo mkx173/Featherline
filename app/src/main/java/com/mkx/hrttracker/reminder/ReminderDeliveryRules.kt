@@ -13,13 +13,15 @@ internal val REMINDER_LATE_AFTER: Duration = Duration.ofMinutes(15)
 
 /**
  * The newest reminder failure (late or missed) and the newest sign reminders work (one
- * delivered on time, or the switch off), each by when it happened; null before the first. And
- * whether the user chose "Don’t remind me again" on the exact-alarm sheet.
+ * delivered on time, the switch off, or Dismiss on a failure sheet), each by when it happened; null
+ * before the first. And whether the user chose "Don’t remind me again": on the exact-alarm sheet,
+ * or on a failure sheet, which hides every failure line, reminders' and backup's, for good.
  */
 data class ReminderDeliveryHealth(
     val failedAt: Instant? = null,
     val okAt: Instant? = null,
     val exactAlarmLineHidden: Boolean = false,
+    val failureLineHidden: Boolean = false,
 ) {
     val hasFailed: Boolean get() = failedAt != null && (okAt == null || failedAt.isAfter(okAt))
 
@@ -68,13 +70,14 @@ enum class ReminderCheck {
     /** Exact alarms not allowed: the row splits and its text side opens the exact-alarm sheet. */
     EXACT_ALARM,
 
-    /** Reminders failed: the line alone, for now. */
+    /** Reminders failed: the row splits and its text side opens the reminders sheet. */
     FAILED,
 }
 
 /**
  * Only while the switch is on. With both causes, the exact-alarm one: its sheet comes first.
- * "Don’t remind me again" hides only that cause; a failure still shows.
+ * Each sheet's "Don’t remind me again" hides only its own: the exact-alarm one that cause, a
+ * failure sheet's every failure.
  */
 internal fun reminderCheck(
     remindersOn: Boolean,
@@ -83,6 +86,19 @@ internal fun reminderCheck(
 ): ReminderCheck = when {
     !remindersOn -> ReminderCheck.NONE
     !hasExactAlarmAccess && !health.exactAlarmLineHidden -> ReminderCheck.EXACT_ALARM
-    health.hasFailed -> ReminderCheck.FAILED
+    health.hasFailed && !health.failureLineHidden -> ReminderCheck.FAILED
     else -> ReminderCheck.NONE
+}
+
+/** Home's "didn't arrive" icon, if any: one for both failures, reminders' first. */
+enum class HomeCheck { NONE, REMINDERS, BACKUP }
+
+/**
+ * Reminders failed (on, not dismissed, not hidden), else the backup's line would show
+ * ([backupCheckShows]). Exact alarms alone show nothing here, and don't hide a failure.
+ */
+internal fun homeCheck(remindersOn: Boolean, health: ReminderDeliveryHealth, backupCheckShows: Boolean): HomeCheck = when {
+    reminderCheck(remindersOn, hasExactAlarmAccess = true, health = health) == ReminderCheck.FAILED -> HomeCheck.REMINDERS
+    backupCheckShows -> HomeCheck.BACKUP
+    else -> HomeCheck.NONE
 }

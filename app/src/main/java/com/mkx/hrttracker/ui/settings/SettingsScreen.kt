@@ -102,6 +102,7 @@ import com.mkx.hrttracker.reminder.reminderCheck
 import com.mkx.hrttracker.ui.components.SplitSwitchListItem
 import com.mkx.hrttracker.ui.components.AccessDenial
 import com.mkx.hrttracker.ui.components.AppContentContainer
+import com.mkx.hrttracker.ui.components.CheckPermissionsSheet
 import com.mkx.hrttracker.ui.components.ExactAlarmSheet
 import com.mkx.hrttracker.ui.components.FollowAccessDenial
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
@@ -351,6 +352,7 @@ fun SettingsScreen(
         isReminderEnablePending = isReminderEnablePending,
         reminderCheck = reminderCheck,
         onHideExactAlarmLine = reminderCapabilityReconciler::hideExactAlarmLine,
+        onDismissChecks = viewModel::dismissChecks,
         onWeightSave = viewModel::setWeight,
         onWeightUnitChange = viewModel::setWeightUnit,
         onWeightClear = viewModel::clearWeight,
@@ -416,6 +418,8 @@ internal fun SettingsScreenContent(
     reminderCheck: ReminderCheck = ReminderCheck.NONE,
     /** "Don’t remind me again" on the exact-alarm sheet. */
     onHideExactAlarmLine: () -> Unit = {},
+    /** Dismiss, Open App info, or "Don’t remind me again" ([forever]) on the reminders failure sheet. */
+    onDismissChecks: (forever: Boolean) -> Unit = {},
     onWeightSave: (Double, WeightUnit) -> Unit,
     onWeightClear: () -> Unit,
     onWeightUnitChange: (WeightUnit) -> Unit = {},
@@ -459,6 +463,7 @@ internal fun SettingsScreenContent(
     val context = LocalContext.current
     var showWeightDialog by rememberSaveable { mutableStateOf(false) }
     var showExactAlarmSheet by rememberSaveable { mutableStateOf(false) }
+    var showRemindersCheckSheet by rememberSaveable { mutableStateOf(false) }
     var isReminderRepeatsOpen by rememberSaveable { mutableStateOf(false) }
     // A close request takes effect after the wheels save their last turn, as in patch wear time.
     var reminderRepeatsScrolling by remember { mutableStateOf(false) }
@@ -640,14 +645,21 @@ internal fun SettingsScreenContent(
                                 painter = painterResource(R.drawable.ic_notifications)
                             )
                         }
-                        if (reminderCheck == ReminderCheck.EXACT_ALARM) {
-                            // Split while exact alarms aren't allowed: the text side opens the
-                            // sheet, the switch side only toggles. Off clears it, so nothing moves.
+                        if (reminderCheck != ReminderCheck.NONE) {
+                            // Split while the line says "Check permissions": the text side opens
+                            // its cause's sheet, the switch side only toggles. Off clears it, so
+                            // nothing moves.
                             SplitSwitchListItem(
                                 title = stringResource(R.string.settings_reminders),
                                 checked = isRemindersChecked,
                                 onCheckedChange = onRemindersEnabledChange,
-                                onClick = { showExactAlarmSheet = true },
+                                onClick = {
+                                    if (reminderCheck == ReminderCheck.EXACT_ALARM) {
+                                        showExactAlarmSheet = true
+                                    } else {
+                                        showRemindersCheckSheet = true
+                                    }
+                                },
                                 enabled = reminderSwitchEnabled,
                                 supportingText = stringResource(R.string.check_permissions),
                                 supportingTextStyle = staleStatusStyle(),
@@ -657,12 +669,7 @@ internal fun SettingsScreenContent(
                         } else {
                             SettingsSegmentedListItem(
                                 title = stringResource(R.string.settings_reminders),
-                                // Status, not loss: bold ink, never the error colour.
-                                supportingText = stringResource(
-                                    if (reminderCheck != ReminderCheck.NONE) R.string.check_permissions else R.string.settings_reminders_summary
-                                ),
-                                supportingTextStyle = staleStatusStyle().takeIf { reminderCheck != ReminderCheck.NONE },
-                                supportingTextColor = MaterialTheme.colorScheme.onSurface.takeIf { reminderCheck != ReminderCheck.NONE },
+                                supportingText = stringResource(R.string.settings_reminders_summary),
                                 enabled = reminderSwitchEnabled,
                                 // Pin the title color to the enabled/disabled value directly instead of
                                 // letting it ride the list-item's animated content color. The switch's
@@ -1324,6 +1331,14 @@ internal fun SettingsScreenContent(
                 onHideExactAlarmLine()
             },
             onDismiss = { showExactAlarmSheet = false },
+        )
+    }
+
+    if (showRemindersCheckSheet) {
+        CheckPermissionsSheet(
+            forBackup = false,
+            onDismissCheck = onDismissChecks,
+            onDismiss = { showRemindersCheckSheet = false },
         )
     }
 
