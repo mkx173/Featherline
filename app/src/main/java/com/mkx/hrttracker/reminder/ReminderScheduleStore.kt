@@ -7,11 +7,15 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDateTime
 import java.util.UUID
@@ -130,6 +134,28 @@ class ReminderScheduleStore internal constructor(
         }
     }
 
+    /** Whether reminders arrive, for Dose reminders' "Check permissions" line. A failed read shows none. */
+    val deliveryHealth: Flow<ReminderDeliveryHealth> = dataStore.data
+        .map { preferences -> preferences.deliveryHealth() }
+        .catch { error -> if (error is IOException) emit(ReminderDeliveryHealth()) else throw error }
+
+    suspend fun updateDeliveryHealth(transform: (ReminderDeliveryHealth) -> ReminderDeliveryHealth) {
+        dataStore.edit { preferences ->
+            val next = transform(preferences.deliveryHealth())
+            next.failedAt?.let { preferences[deliveryFailedAtKey] = it.toEpochMilli() }
+            next.okAt?.let { preferences[deliveryOkAtKey] = it.toEpochMilli() }
+            if (next.exactAlarmLineHidden) preferences[exactAlarmLineHiddenKey] = true
+            if (next.failureLineHidden) preferences[failureLinesHiddenKey] = true
+        }
+    }
+
+    private fun Preferences.deliveryHealth() = ReminderDeliveryHealth(
+        failedAt = this[deliveryFailedAtKey]?.let(Instant::ofEpochMilli),
+        okAt = this[deliveryOkAtKey]?.let(Instant::ofEpochMilli),
+        exactAlarmLineHidden = this[exactAlarmLineHiddenKey] == true,
+        failureLineHidden = this[failureLinesHiddenKey] == true,
+    )
+
     private fun storageValue(uuid: UUID, value: String): String = "$uuid$SEPARATOR$value"
 
     private fun Set<String>.withoutGroup(uuid: UUID): Set<String> =
@@ -154,6 +180,15 @@ class ReminderScheduleStore internal constructor(
         val reconcilePendingKey = booleanPreferencesKey("reconcile_pending")
         // Each value is "<patch record uuid>\u001F<removal alert's epoch millis>".
         val patchRemovalAlarmsKey = stringSetPreferencesKey("patch_removal_alarms")
+        // Epoch millis of the newest reminder failure (late, missed, force stop), and of the newest
+        // on-time delivery or switch-off; the newer one wins.
+        val deliveryFailedAtKey = longPreferencesKey("delivery_failed_at")
+        val deliveryOkAtKey = longPreferencesKey("delivery_ok_at")
+        // True once "Don’t remind me again" on the exact-alarm sheet: that cause's line never shows.
+        val exactAlarmLineHiddenKey = booleanPreferencesKey("exact_alarm_line_hidden")
+        // True once "Don’t remind me again" on a failure sheet: Dose reminders' failure line never
+        // shows. scheduled_backup holds the same key for Back up automatically's.
+        val failureLinesHiddenKey = booleanPreferencesKey("failure_lines_hidden")
         const val SEPARATOR = "\u001F"
     }
 }

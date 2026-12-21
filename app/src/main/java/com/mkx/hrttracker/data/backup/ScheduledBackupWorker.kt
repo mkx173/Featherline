@@ -27,7 +27,12 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import com.mkx.hrttracker.di.AppScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -46,6 +51,17 @@ class ScheduledBackupWorker(
         val keyStore = entryPoint.backupKeyStore()
         val restoreService = entryPoint.backupRestoreService()
         if (inputData.getBoolean(REARM_REMINDERS, false)) {
+            // The daily run, as Back up automatically's "Check permissions" counts it: its first
+            // attempt only (the count goes back to 0 each period), as a retry ~30 s after a late
+            // run would count as on time and clear the line. Best effort: a failed write never
+            // stops the re-arm or the backup.
+            try {
+                if (runAttemptCount == 0) entryPoint.scheduledBackupStore().recordDailyWorkRun(Instant.now())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                AppDiagnosticsLogger().warning(TAG, "daily_work_run_record_failed", error)
+            }
             rearmReminders(reconcile = { entryPoint.reminderCapabilityReconciler().reconcile("daily_work", forceReschedule = true) })
         }
         val outcome = try {
@@ -105,8 +121,15 @@ interface ScheduledBackupEntryPoint {
 class ScheduledBackupScheduler @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val store: ScheduledBackupStore,
+    @AppScope appScope: CoroutineScope,
 ) {
     private val workManager get() = WorkManager.getInstance(context)
+
+    /**
+     * The stored state, read from the app's start (MainActivity injects this), so Home has it at
+     * its first frame for its "Check permissions" line.
+     */
+    val state: StateFlow<ScheduledBackupState> = store.state.stateIn(appScope, SharingStarted.Eagerly, ScheduledBackupState())
 
     /**
      * On every app start: the daily work again (kept if queued), and a backup now
@@ -117,6 +140,8 @@ class ScheduledBackupScheduler @Inject constructor(
         // ponytail: always queued, for its reminder re-arm too; with reminders and
         // backups off a run is one pass that arms nothing. Gate it if that matters.
         queueDaily()
+        // Not recordDailyWorkRun: only the worker's runs say whether a run was late.
+        store.pullTimesBackAtAppStart()
         val state = store.current()
         if (isCatchUpDue(state.isOn, state.lastSuccessAt, now)) queueNow(ExistingWorkPolicy.KEEP)
     }

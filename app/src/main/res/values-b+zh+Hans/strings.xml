@@ -401,10 +401,17 @@
     <string name="group_notifications_reenable_message">提醒已在设置中关闭，重新开启后，此分组的提醒也会生效</string>
     <string name="group_notifications_reenable_confirm">开启</string>
     <string name="group_notifications_inexact_warning">提醒可能会延迟</string>
-    <string name="group_notifications_exact_alarm_title">允许精确闹钟？</string>
-    <string name="group_notifications_exact_alarm_message">如果不允许精确闹钟，提醒可能会延迟，可以继续或前往设置开启</string>
+    <!-- A switch row's line while what it runs has failed: Dose reminders, Back up automatically, Remind me. -->
+    <string name="check_permissions">检查权限</string>
+    <string name="check_permissions_reminders_title">提醒未按时送达</string>
+    <string name="check_permissions_backup_title">自动备份未按计划运行</string>
+    <string name="check_permissions_message">你的手机可能在后台停止了 Featherline，请在应用信息中关闭电池限制并允许自启动</string>
+    <string name="check_permissions_open_app_info">打开应用信息</string>
+    <string name="check_permissions_dismiss">忽略</string>
     <string name="group_notifications_exact_alarm_settings">打开设置</string>
-    <string name="group_notifications_exact_alarm_skip">跳过</string>
+    <string name="exact_alarm_sheet_title">允许精确闹钟</string>
+    <string name="exact_alarm_sheet_message">如果不允许精确闹钟，提醒可能会延迟</string>
+    <string name="exact_alarm_sheet_hide">不再提醒</string>
     <string name="group_schedule_title">计划</string>
     <string name="group_past_plans_title">过去的计划</string>
     <string name="group_schedule_weekly">每周</string>

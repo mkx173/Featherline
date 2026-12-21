@@ -38,6 +38,7 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -671,6 +672,32 @@ class MedicationGroupEditorDeleteRecordsTest {
             reconcileMark.committed()
             medicationReminderScheduler.rescheduleAll(any())
         }
+    }
+
+    @Test
+    fun setMasterRemindersEnabled_showsRemindersOnBeforeTheWriteComesBack() = runTest {
+        settingsStateFlow.value = SettingsState(remindersEnabled = false)
+        every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+        every { medicationLogRepository.observeEntries() } returns flowOf(emptyList())
+        coEvery { medicationReminderScheduler.markReconcilePending() } coAnswers { awaitCancellation() }
+        val viewModel = MedicationGroupEditorViewModel(
+            medicationGroupRepository = medicationGroupRepository,
+            medicationLogRepository = medicationLogRepository,
+            medicineRepository = medicineRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            context = context,
+            savedStateHandle = SavedStateHandle(),
+            appTimeSource = appTimeSource,
+        )
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.remindersEnabled)
+
+        viewModel.setMasterRemindersEnabled(true)
+        runCurrent()
+
+        assertTrue(viewModel.uiState.value.remindersEnabled)
+        viewModel.viewModelScope.cancel()
     }
 
     @Test

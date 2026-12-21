@@ -396,10 +396,7 @@
     <string name="unit_mcg">μg</string>
     <string name="unit_grams">g</string>
     <string name="unit_percent">%</string>
-    <string name="group_notifications_exact_alarm_title">¿Permitir alarmas exactas?</string>
-    <string name="group_notifications_exact_alarm_message">Sin alarmas exactas, los recordatorios se pueden retrasar. Puedes continuar o abrir los ajustes.</string>
     <string name="group_notifications_exact_alarm_settings">Abrir ajustes</string>
-    <string name="group_notifications_exact_alarm_skip">Saltar</string>
     <string name="group_schedule_title">Horario</string>
     <string name="group_past_plans_title">Horario pasado</string>
     <string name="group_schedule_weekly">Semanal</string>

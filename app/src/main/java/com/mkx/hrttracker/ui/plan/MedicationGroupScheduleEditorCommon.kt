@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.SplitSwitchListItem
 import com.mkx.hrttracker.ui.components.DangerZoneListItem
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
@@ -328,39 +329,46 @@ internal fun NotificationsCard(
     onToggle: (Boolean) -> Unit,
     index: Int? = null,
     count: Int? = null,
+    /**
+     * Exact alarms not allowed: the line says "Check permissions", in bold ink (status, never the
+     * error colour), and the row splits: its text side is [onCheckClick], the checkbox only toggles.
+     */
+    showCheck: Boolean = false,
+    onCheckClick: () -> Unit = {},
 ) {
-    PreferenceSegmentedListItem(
+    val leadingIcon: @Composable () -> Unit = {
+        Icon(
+            painter = painterResource(R.drawable.ic_notifications),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    // One row either way, so the checkbox animates when a tap turns on the line too.
+    SplitSwitchListItem(
         title = stringResource(R.string.group_notifications_reminder),
-        supportingText = stringResource(R.string.group_notifications_summary),
+        checked = enabled,
+        onCheckedChange = onToggle,
+        onClick = if (showCheck) onCheckClick else null,
         index = index,
         count = count,
+        // Off (e.g. viewing an archived group), the row takes no tap and has no ripple.
         enabled = toggleEnabled,
-        // Null onClick drops the row's ripple when the toggle itself isn't
-        // tappable (e.g., viewing an archived group).
-        onClick = if (toggleEnabled) {
-            { onToggle(!enabled) }
+        supportingText = stringResource(
+            if (showCheck) R.string.check_permissions else R.string.group_notifications_summary
+        ),
+        supportingTextStyle = if (showCheck) {
+            MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
         } else {
             null
         },
+        supportingTextColor = if (showCheck) MaterialTheme.colorScheme.onSurface else null,
         titleColor = if (toggleEnabled) {
             MaterialTheme.colorScheme.onSurface
         } else {
             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         },
-        leadingContent = {
-            Icon(
-                painter = painterResource(R.drawable.ic_notifications),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-        trailingContent = {
-            Checkbox(
-                checked = enabled,
-                onCheckedChange = onToggle,
-                enabled = toggleEnabled
-            )
-        },
+        checkbox = true,
+        leadingContent = leadingIcon,
     )
 }
 

@@ -97,10 +97,13 @@ import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.canScheduleExactAlarms
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
+import com.mkx.hrttracker.reminder.ReminderCheck
+import com.mkx.hrttracker.reminder.reminderCheck
 import com.mkx.hrttracker.ui.components.SplitSwitchListItem
 import com.mkx.hrttracker.ui.components.AccessDenial
 import com.mkx.hrttracker.ui.components.AppContentContainer
-import com.mkx.hrttracker.ui.components.ExactAlarmAccessDialog
+import com.mkx.hrttracker.ui.components.CheckPermissionsSheet
+import com.mkx.hrttracker.ui.components.ExactAlarmSheet
 import com.mkx.hrttracker.ui.components.FollowAccessDenial
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
@@ -172,6 +175,12 @@ fun SettingsScreen(
         remindersEnabled = settingsState.remindersEnabled,
         isReminderEnablePending = isReminderEnablePending,
         isNotificationAccessDenied = notificationAccessDenial.isDenied,
+    )
+    val reminderDeliveryHealth by reminderCapabilityReconciler.deliveryHealth.collectAsStateWithLifecycle()
+    val reminderCheck = reminderCheck(
+        remindersOn = (settingsState.remindersEnabled || isReminderEnablePending) && hasNotificationAccess,
+        hasExactAlarmAccess = reminderCapabilityState.hasExactAlarmAccess,
+        health = reminderDeliveryHealth,
     )
     var isDiagnosticsExportInProgress by rememberSaveable { mutableStateOf(false) }
     val reminderNotificationsUnavailableMessage =
@@ -341,6 +350,9 @@ fun SettingsScreen(
         hasNotificationAccess = hasNotificationAccess,
         reminderSupportState = reminderSupportState,
         isReminderEnablePending = isReminderEnablePending,
+        reminderCheck = reminderCheck,
+        onHideExactAlarmLine = reminderCapabilityReconciler::hideExactAlarmLine,
+        onDismissChecks = viewModel::dismissChecks,
         onWeightSave = viewModel::setWeight,
         onWeightUnitChange = viewModel::setWeightUnit,
         onWeightClear = viewModel::clearWeight,
@@ -402,6 +414,12 @@ internal fun SettingsScreenContent(
     hasNotificationAccess: Boolean,
     reminderSupportState: SettingsReminderSupportState,
     isReminderEnablePending: Boolean = false,
+    /** Why Dose reminders' line says "Check permissions", if it does. */
+    reminderCheck: ReminderCheck = ReminderCheck.NONE,
+    /** "Don’t remind me again" on the exact-alarm sheet. */
+    onHideExactAlarmLine: () -> Unit = {},
+    /** Dismiss, Open App info, or "Don’t remind me again" ([forever]) on the reminders failure sheet. */
+    onDismissChecks: (forever: Boolean) -> Unit = {},
     onWeightSave: (Double, WeightUnit) -> Unit,
     onWeightClear: () -> Unit,
     onWeightUnitChange: (WeightUnit) -> Unit = {},
@@ -444,7 +462,8 @@ internal fun SettingsScreenContent(
     val settingsState = uiState.settingsState
     val context = LocalContext.current
     var showWeightDialog by rememberSaveable { mutableStateOf(false) }
-    var showExactAlarmRecoveryDialog by rememberSaveable { mutableStateOf(false) }
+    var showExactAlarmSheet by rememberSaveable { mutableStateOf(false) }
+    var showRemindersCheckSheet by rememberSaveable { mutableStateOf(false) }
     var isReminderRepeatsOpen by rememberSaveable { mutableStateOf(false) }
     // A close request takes effect after the wheels save their last turn, as in patch wear time.
     var reminderRepeatsScrolling by remember { mutableStateOf(false) }
@@ -619,48 +638,48 @@ internal fun SettingsScreenContent(
                     reminderSupportState != SettingsReminderSupportState.NOTIFICATION_OFF
                 HrtSection(title = stringResource(R.string.settings_notifications)) {
                     item {
-                        SettingsSegmentedListItem(
+                        val isRemindersChecked = (settingsState.remindersEnabled || isReminderEnablePending) &&
+                                hasNotificationAccess
+                        val reminderLeadingIcon: @Composable () -> Unit = {
+                            SettingsLeadingIconSlot(
+                                painter = painterResource(R.drawable.ic_notifications)
+                            )
+                        }
+                        val showsCheck = reminderCheck != ReminderCheck.NONE
+                        // Split while the line says "Check permissions": the text side opens its
+                        // cause's sheet, the switch side only toggles. One row either way, so the
+                        // switch animates when a tap turns on the line too.
+                        SplitSwitchListItem(
                             title = stringResource(R.string.settings_reminders),
-                            supportingText = stringResource(R.string.settings_reminders_summary),
+                            // Tracks the pending enable too: after a permission grant the capability
+                            // state flips in memory at once while the setting write goes through
+                            // DataStore, so without it the switch shows enabled-but-off for a few
+                            // frames before turning on.
+                            checked = isRemindersChecked,
+                            onCheckedChange = onRemindersEnabledChange,
+                            onClick = when (reminderCheck) {
+                                ReminderCheck.NONE -> null
+                                ReminderCheck.EXACT_ALARM -> { { showExactAlarmSheet = true } }
+                                else -> { { showRemindersCheckSheet = true } }
+                            },
                             enabled = reminderSwitchEnabled,
-                            // Pin the title color to the enabled/disabled value directly instead of
-                            // letting it ride the list-item's animated content color. The switch's
-                            // enabled state snaps when access is granted, but the animated title
-                            // faded in a frame behind it; an explicit color keeps the two in lockstep.
+                            supportingText = stringResource(
+                                if (showsCheck) R.string.check_permissions else R.string.settings_reminders_summary
+                            ),
+                            supportingTextStyle = if (showsCheck) staleStatusStyle() else null,
+                            supportingTextColor = if (showsCheck) MaterialTheme.colorScheme.onSurface else null,
+                            // Pinned to the enabled/disabled value: the switch's enabled state snaps
+                            // when access is granted, and an animated title faded in a frame behind it.
                             titleColor = if (reminderSwitchEnabled) {
                                 MaterialTheme.colorScheme.onSurface
                             } else {
                                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                             },
-                            onClick = {
-                                if (reminderSwitchEnabled) {
-                                    onRemindersEnabledChange(
-                                        !(settingsState.remindersEnabled && hasNotificationAccess)
-                                    )
-                                }
-                            },
-                            leadingContent = {
-                                SettingsLeadingIconSlot(
-                                    painter = painterResource(R.drawable.ic_notifications)
-                                )
-                            },
-                            trailingContent = {
-                                Switch(
-                                    // Track the pending enable too: after a permission grant the
-                                    // capability state flips in memory at once while the setting
-                                    // write goes through DataStore, so without this the switch
-                                    // shows enabled-but-off for a few frames before turning on.
-                                    checked = (settingsState.remindersEnabled || isReminderEnablePending) &&
-                                            hasNotificationAccess,
-                                    onCheckedChange = onRemindersEnabledChange,
-                                    enabled = reminderSwitchEnabled
-                                )
-                            }
+                            leadingContent = reminderLeadingIcon,
                         )
                     }
 
-                    // The same condition as the switch and the exact-alarm message, so this row and
-                    // that message expand on the same frame, as one motion.
+                    // The same condition as the switch, so this row expands on the switch's frame.
                     animatedItem(
                         visible = (settingsState.remindersEnabled || isReminderEnablePending) &&
                             hasNotificationAccess
@@ -713,16 +732,6 @@ internal fun SettingsScreenContent(
                             text = stringResource(R.string.settings_reminders_notifications_unavailable),
                             painter = painterResource(R.drawable.ic_error_outline),
                             onClick = onOpenNotificationSettings,
-                            showChevron = true,
-                        )
-                    }
-                    animatedItem(
-                        visible = reminderSupportState == SettingsReminderSupportState.EXACT_ALARM_OFF
-                    ) {
-                        SettingsSupportMessage(
-                            text = stringResource(R.string.group_notifications_inexact_warning),
-                            painter = painterResource(R.drawable.ic_error_outline),
-                            onClick = { showExactAlarmRecoveryDialog = true },
                             showChevron = true,
                         )
                     }
@@ -1290,13 +1299,22 @@ internal fun SettingsScreenContent(
         }
     }
 
-    if (showExactAlarmRecoveryDialog) {
-        ExactAlarmAccessDialog(
-            onConfirm = {
-                showExactAlarmRecoveryDialog = false
-                onRequestExactAlarmAccess()
+    if (showExactAlarmSheet) {
+        ExactAlarmSheet(
+            onOpenSettings = onRequestExactAlarmAccess,
+            onHideLine = {
+                showExactAlarmSheet = false
+                onHideExactAlarmLine()
             },
-            onDismiss = { showExactAlarmRecoveryDialog = false }
+            onDismiss = { showExactAlarmSheet = false },
+        )
+    }
+
+    if (showRemindersCheckSheet) {
+        CheckPermissionsSheet(
+            forBackup = false,
+            onDismissCheck = onDismissChecks,
+            onDismiss = { showRemindersCheckSheet = false },
         )
     }
 

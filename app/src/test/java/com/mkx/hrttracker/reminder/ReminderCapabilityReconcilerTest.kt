@@ -8,12 +8,14 @@ import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
+import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -35,6 +37,7 @@ class ReminderCapabilityReconcilerTest {
     fun setUp() {
         mockkStatic("com.mkx.hrttracker.reminder.NotificationPermissionsKt")
         coEvery { medicationReminderScheduler.rescheduleAll(any(), any()) } just Runs
+        every { medicationReminderScheduler.deliveryHealth } returns MutableStateFlow(ReminderDeliveryHealth())
         coEvery { settingsRepository.turnRemindersOffUnless(any()) } returns true
     }
 

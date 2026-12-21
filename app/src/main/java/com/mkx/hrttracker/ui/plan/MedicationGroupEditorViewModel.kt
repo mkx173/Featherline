@@ -525,6 +525,9 @@ class MedicationGroupEditorViewModel @Inject constructor(
     }
 
     fun setMasterRemindersEnabled(enabled: Boolean) {
+        // Now, not when the settings write comes back: with notifications just allowed, the
+        // permission arrives first, and "Reminders are off in Settings" showed for a frame.
+        _uiState.update { it.copy(remindersEnabled = enabled) }
         viewModelScope.launch {
             // Startup reconciles if the process dies before the reschedule; it outlives this editor.
             val reconcileMark = markReconcilePendingBestEffort()

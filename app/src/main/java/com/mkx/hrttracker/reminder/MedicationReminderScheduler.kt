@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.net.toUri
 import com.mkx.hrttracker.data.repository.HomeSnapshotRecord
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
@@ -17,6 +18,7 @@ import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -173,6 +175,8 @@ class MedicationReminderScheduler private constructor(
             )
             uuidsToCancel.forEach(::cancelReminderAlarm)
             reminderScheduleStore.replaceScheduledReminders(emptyMap())
+            // Off clears Dose reminders' "Check permissions".
+            recordDeliveryHealth { health -> health.ok(now) }
             diagnosticsLogger.info(
                 TAG,
                 "reminder_reschedule_all_complete groups=${groups.size} entries=0 plans=0 stored=0"
@@ -317,8 +321,59 @@ class MedicationReminderScheduler private constructor(
             val stored = reminderScheduleStore.getScheduledReminders()
             if (groupUuid in stored && stored[groupUuid] == alertAt) {
                 reminderScheduleStore.removeScheduledGroupUuid(groupUuid)
+                // Its first delivery: on time or late, for Dose reminders' line.
+                if (alertAt != null) {
+                    val now = instantNow()
+                    recordDeliveryHealth { health -> health.afterDelivery(alertAt, now, bootAt(now)) }
+                }
             }
         }
+
+    /** Whether reminders arrive, for Dose reminders' "Check permissions" line. */
+    val deliveryHealth: Flow<ReminderDeliveryHealth> get() = reminderScheduleStore.deliveryHealth
+
+    /**
+     * At app start: records the reminders that failed since ([ReminderDeliveryHealth.afterStart]),
+     * from the alerts still armed. Reads only this store, never the database: at a cold start the
+     * database takes seconds to open, and the line should be there when Settings opens.
+     */
+    suspend fun checkDeliveryHealth() {
+        val now = instantNow()
+        val remindersOn = settingsRepository.getCurrentSettings().remindersEnabled
+        // A patch's removal alarm counts as a dose's: for off-plan patches it is the only alarm.
+        val armedAlerts = reminderScheduleStore.getScheduledReminders().armedAlerts().map { (_, alertAt) -> alertAt } +
+            reminderScheduleStore.getPatchRemovalAlarms().values
+        reminderScheduleStore.updateDeliveryHealth { health ->
+            health.afterStart(remindersOn, armedAlerts, now, bootAt(now))
+        }
+    }
+
+    /** "Don’t remind me again" on the exact-alarm sheet. */
+    suspend fun hideExactAlarmLine() = reminderScheduleStore.updateDeliveryHealth { health ->
+        health.copy(exactAlarmLineHidden = true)
+    }
+
+    /**
+     * Dismiss on a failure sheet: Dose reminders' failure line goes until a newer failure.
+     * [forever]: "Don’t remind me again", which never shows it again.
+     */
+    suspend fun dismissDeliveryFailure(now: Instant, forever: Boolean = false) = recordDeliveryHealth { health ->
+        health.ok(now).copy(failureLineHidden = health.failureLineHidden || forever)
+    }
+
+    /** Best effort: the line's record never stops a delivery or a pass. */
+    private suspend fun recordDeliveryHealth(transform: (ReminderDeliveryHealth) -> ReminderDeliveryHealth) {
+        try {
+            reminderScheduleStore.updateDeliveryHealth(transform)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            diagnosticsLogger.warning(TAG, "reminder_delivery_health_write_failed", error)
+        }
+    }
+
+    /** When the phone last started, as a wall-clock instant. */
+    private fun bootAt(now: Instant): Instant = now.minusMillis(SystemClock.elapsedRealtime())
 
     /**
      * Whether a post for the alert at [alertAt] should sound: the first plan to arrive at an alert
@@ -548,6 +603,9 @@ class MedicationReminderScheduler private constructor(
     suspend fun markPatchRemovalDelivered(recordUuid: UUID, alertAt: Instant) = withReminderScheduleLock {
         if (reminderScheduleStore.getPatchRemovalAlarms()[recordUuid] == alertAt) {
             reminderScheduleStore.removePatchRemovalAlarm(recordUuid)
+            // Its first delivery: on time or late, for Dose reminders' line, as a dose alert's.
+            val now = instantNow()
+            recordDeliveryHealth { health -> health.afterDelivery(alertAt, now, bootAt(now)) }
         }
     }
 

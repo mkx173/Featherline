@@ -316,6 +316,10 @@ class BackupSettingsViewModel @Inject constructor(
             folderName = folder?.name,
             lastSuccessAt = state.lastSuccessAt,
             onSince = state.onSince,
+            dailyWorkRanAt = state.dailyWorkRanAt,
+            dailyWorkLate = state.dailyWorkLate,
+            checkDismissedAt = state.checkDismissedAt,
+            failureLineHidden = state.failureLineHidden,
             // A folder the page can't list says so before a backup has tried it.
             error = state.error ?: ScheduledBackupError.FOLDER.takeIf { state.isOn && folder?.isUnreachable == true },
             files = folder?.files,
@@ -358,6 +362,13 @@ class BackupSettingsViewModel @Inject constructor(
             if (oldUri != null && oldUri != uri) backupFolders.releaseGrant(oldUri)
             scheduledBackupScheduler.queueDaily()
             backUpNowRunId.value = scheduledBackupScheduler.queueNow()
+        }
+    }
+
+    /** Dismiss, Open App info or [forever] "Don’t remind me again" on the backup failure sheet. */
+    fun dismissChecks(forever: Boolean) {
+        viewModelScope.launch {
+            dismissPermissionChecks(medicationReminderScheduler, scheduledBackupStore, hideBackup = forever)
         }
     }
 
@@ -2737,6 +2748,13 @@ data class AutoBackupUiState(
     val lastSuccessAt: Instant? = null,
     // When automatic backup was turned on: with no backup yet, the stale warning counts from it.
     val onSince: Instant? = null,
+    // The daily work's last run: 36 h without one, Back up automatically says "Check permissions".
+    val dailyWorkRanAt: Instant? = null,
+    // That run came late: the line stays until one comes on time.
+    val dailyWorkLate: Boolean = false,
+    // Dismiss and "Don’t remind me again" on a failure sheet ([showsBackupCheck]).
+    val checkDismissedAt: Instant? = null,
+    val failureLineHidden: Boolean = false,
     val error: ScheduledBackupError? = null,
     // Every backup file in the folder (.flbackup or an older .hrtbackup); null until listed, or when it can't be.
     val files: List<StoredBackup>? = null,
