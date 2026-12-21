@@ -11,6 +11,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.AccessibilityManager
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -98,18 +99,55 @@ class HrtSnackbarTest {
     }
 
     @Test
-    fun whileHeld_waits_thenGetsItsFiveSeconds() {
+    fun whileHeld_waitsOutOfSight_thenGetsItsFiveSeconds() {
         isHeld = true
         val data = Data(Visuals(actionLabel = null))
         show(data)
         composeRule.mainClock.advanceTimeBy(30_000)
         assertEquals(0, data.dismissed)
+        composeRule.onNodeWithText("Stock is low").assertDoesNotExist()
 
         isHeld = false
         Snapshot.sendApplyNotifications()
-        composeRule.mainClock.advanceTimeBy(4_500)
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.onNodeWithText("Stock is low").assertExists()
+        composeRule.mainClock.advanceTimeBy(4_000)
         assertEquals(0, data.dismissed)
         composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals(1, data.dismissed)
+    }
+
+    @Test
+    fun withAnAction_heldPartWay_goesOnWithTheTimeItHadLeft() {
+        val data = Data(Visuals(actionLabel = "View"))
+        show(data)
+        composeRule.mainClock.advanceTimeBy(3_000)
+
+        isHeld = true
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(30_000)
+        assertEquals(0, data.dismissed)
+        composeRule.onNodeWithText("Stock is low").assertExists()
+
+        // 20 seconds with its button, 3 of them run.
+        isHeld = false
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(16_500)
+        assertEquals(0, data.dismissed)
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals(1, data.dismissed)
+    }
+
+    @Test
+    fun withoutAnAction_endsWhenSomethingOpensOverIt() {
+        val data = Data(Visuals(actionLabel = null))
+        show(data)
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals(0, data.dismissed)
+
+        isHeld = true
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(100)
         assertEquals(1, data.dismissed)
     }
 }

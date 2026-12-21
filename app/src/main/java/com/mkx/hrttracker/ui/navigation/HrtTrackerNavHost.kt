@@ -866,15 +866,6 @@ fun HrtTrackerNavHost(
             showMessage(if (message.isError) ErrorMessageVisuals(text) else DoneMessageVisuals(text), true)
         }
     }
-    // Such a message ends when a sheet, page or mutation starts over it: under that window's
-    // scrim it can't be read, and it would come back after. The stock snackbars, with their
-    // action or counted dismiss, are left as they were.
-    LaunchedEffect(navigationLock.isLocked) {
-        if (!navigationLock.isLocked) return@LaunchedEffect
-        snackbarHostState.currentSnackbarData
-            ?.takeIf { it.visuals.actionLabel == null && it.visuals !is StockNudgeVisuals }
-            ?.dismiss()
-    }
 
     LaunchedEffect(pendingNudge) {
         val medicine = pendingNudge ?: return@LaunchedEffect
