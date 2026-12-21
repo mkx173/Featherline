@@ -16,10 +16,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,7 +37,6 @@ import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -1221,9 +1218,7 @@ fun AllNotesScreenContent(
                             key = "all-notes-header-${group.month}",
                             contentType = "journal-month-header",
                         ) {
-                            AllNotesMonthHeader(
-                                monthLabel = allNotesMonthLabel(group.month),
-                            )
+                            HrtSectionHeader(text = allNotesMonthLabel(group.month))
                         }
 
                         itemsIndexed(
@@ -1263,32 +1258,6 @@ fun AllNotesScreenContent(
                 }
             }
         }
-    }
-}
-
-// Month section header for the All Notes list, matching the calibration screen's: an uppercased
-// month label and a hairline divider filling the row.
-@Composable
-private fun AllNotesMonthHeader(
-    monthLabel: String,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 10.dp, top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = monthLabel.uppercase(),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-        )
     }
 }
 
