@@ -76,7 +76,7 @@ internal fun ExactAlarmSheet(
  * row. Open App info opens the app's page in Android's settings and counts as Dismiss, made once
  * that page covers the app, so the line doesn't go while it is still seen; Dismiss
  * ([onDismissCheck] false) clears both failure lines until a newer failure; Don’t remind me again
- * ([onDismissCheck] true) hides both for good. A scrim tap, Back or a drag closes it, the line stays.
+ * ([onDismissCheck] true) clears both too and hides this sheet's line for good, not the other's. A scrim tap, Back or a drag closes it, the line stays.
  */
 @Composable
 internal fun CheckPermissionsSheet(

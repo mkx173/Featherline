@@ -365,12 +365,14 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** The files stay in the folder; the daily work stays for the reminders. */
     /** Dismiss, Open App info or [forever] "Don’t remind me again" on the backup failure sheet. */
     fun dismissChecks(forever: Boolean) {
-        viewModelScope.launch { dismissPermissionChecks(medicationReminderScheduler, scheduledBackupStore, forever) }
+        viewModelScope.launch {
+            dismissPermissionChecks(medicationReminderScheduler, scheduledBackupStore, hideBackup = forever)
+        }
     }
 
+    /** The files stay in the folder; the daily work stays for the reminders. */
     fun turnOffAutoBackup() {
         viewModelScope.launch {
             val oldUri = scheduledBackupStore.current().folderUri ?: return@launch

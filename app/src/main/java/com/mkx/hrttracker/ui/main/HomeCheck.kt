@@ -34,8 +34,11 @@ interface HomeCheckEntryPoint {
     fun appTimeSource(): AppTimeSource
 }
 
-/** Home's top-bar icon and what its sheet's buttons do: Dismiss ([forever] false) or "Don’t remind me again". */
-class HomeCheckState(val check: HomeCheck, val dismiss: (forever: Boolean) -> Unit)
+/**
+ * Home's top-bar icon and what its sheet's buttons do, for the [cause] it was opened for: Dismiss
+ * ([forever] false) or "Don’t remind me again".
+ */
+class HomeCheckState(val check: HomeCheck, val dismiss: (cause: HomeCheck, forever: Boolean) -> Unit)
 
 /**
  * Home's "Check permissions" icon, from the same state and rules as the Settings rows. Every flow
@@ -69,9 +72,14 @@ fun rememberHomeCheck(): HomeCheckState {
         ),
     )
     val scope = rememberCoroutineScope()
-    return HomeCheckState(check) { forever ->
+    return HomeCheckState(check) { cause, forever ->
         scope.launch {
-            dismissPermissionChecks(entryPoint.medicationReminderScheduler(), entryPoint.scheduledBackupStore(), forever)
+            dismissPermissionChecks(
+                entryPoint.medicationReminderScheduler(),
+                entryPoint.scheduledBackupStore(),
+                hideReminders = forever && cause == HomeCheck.REMINDERS,
+                hideBackup = forever && cause == HomeCheck.BACKUP,
+            )
         }
     }
 }

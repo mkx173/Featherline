@@ -316,7 +316,7 @@ fun MainScreen(
     checkSheetFor?.let { cause ->
         CheckPermissionsSheet(
             forBackup = cause == HomeCheck.BACKUP,
-            onDismissCheck = homeCheck.dismiss,
+            onDismissCheck = { forever -> homeCheck.dismiss(cause, forever) },
             onDismiss = { checkSheetFor = null },
         )
     }
