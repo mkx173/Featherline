@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.takeOrElse
 
 /** The hairline between a split row's two sides: this row's, and the patch sheet's removed status row's. */
 @Composable
@@ -82,6 +84,10 @@ fun SplitSwitchListItem(
     val start = padding.calculateStartPadding(layoutDirection)
     val end = padding.calculateEndPadding(layoutDirection)
     val vertical = Modifier.padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
+    // A plain switch row's switch takes taps, so Material sizes it to this touch target (48dp)
+    // and the row grows to fit; this one only draws, so the row counts the target itself, or it
+    // is 4dp shorter than the rows around it (12dp less for one line).
+    val touchTarget = LocalMinimumInteractiveComponentSize.current.takeOrElse { 0.dp }
     // A tap anywhere on the switch's target presses the switch itself: its thumb shows the press.
     val switchInteractions = remember { MutableInteractionSource() }
     // The text side's tap, on or off, is the whole row's: its ripple is drawn by an indication on
@@ -217,7 +223,8 @@ fun SplitSwitchListItem(
             val switchPlaceable = measurables[3].measure(loose)
             val switchSlotWidth = (switchPlaceable.width + endPx * 2).coerceAtMost(constraints.maxWidth)
             val leftWidth = (constraints.maxWidth - dividerPlaceable.width - switchSlotWidth).coerceAtLeast(0)
-            val minRowHeight = maxOf(constraints.minHeight, switchPlaceable.height + verticalPadPx, dividerPlaceable.height)
+            val switchHeight = maxOf(switchPlaceable.height, touchTarget.roundToPx())
+            val minRowHeight = maxOf(constraints.minHeight, switchHeight + verticalPadPx, dividerPlaceable.height)
             val leftPlaceable = measurables[0].measure(
                 constraints.copy(minWidth = leftWidth, maxWidth = leftWidth, minHeight = minRowHeight)
             )
