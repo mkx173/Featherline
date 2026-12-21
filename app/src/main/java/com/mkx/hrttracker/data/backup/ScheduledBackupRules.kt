@@ -190,6 +190,14 @@ internal fun isDailyWorkStalled(isOn: Boolean, dailyWorkRanAt: Instant?, onSince
     return Duration.between(since, now) >= DAILY_WORK_STALLED_AFTER
 }
 
+/**
+ * A daily run at [runAt] came late: [isDailyWorkStalled] held when it started. On HyperOS a frozen
+ * app's held work runs the moment the app is opened, which would clear the line before anyone sees
+ * it, so a late run keeps the line until the next run on time. No run before: never late.
+ */
+internal fun isDailyRunLate(isOn: Boolean, previousRanAt: Instant?, onSince: Instant?, runAt: Instant): Boolean =
+    previousRanAt != null && isDailyWorkStalled(isOn, previousRanAt, onSince, runAt)
+
 private val CATCH_UP_AFTER: Duration = Duration.ofHours(24)
 private val STALE_AFTER: Duration = Duration.ofDays(3)
 internal val DAILY_WORK_STALLED_AFTER: Duration = Duration.ofHours(36)

@@ -55,6 +55,8 @@ data class ScheduledBackupState(
     val onSince: Instant? = null,
     /** When the daily work last ran in the background, or the first app start that watched it. */
     val dailyWorkRanAt: Instant? = null,
+    /** Whether that run came late ([isDailyRunLate]): the line stays until one comes on time. */
+    val dailyWorkLate: Boolean = false,
 ) {
     val isOn: Boolean get() = folderUri != null
 }
@@ -84,6 +86,7 @@ class ScheduledBackupStore internal constructor(
             deleteOldFiles = preferences[deleteOldFilesKey] == true,
             onSince = preferences[onSinceKey]?.let(Instant::ofEpochMilli),
             dailyWorkRanAt = preferences[dailyWorkRanAtKey]?.let(Instant::ofEpochMilli),
+            dailyWorkLate = preferences[dailyWorkLateKey] == true,
         )
     }
 
@@ -102,6 +105,7 @@ class ScheduledBackupStore internal constructor(
                 folderUri == null -> {
                     preferences.remove(folderUriKey)
                     preferences.remove(onSinceKey)
+                    preferences.remove(dailyWorkLateKey)
                     // Turned on again later, it isn't stale from before it was off.
                     preferences.remove(lastSuccessAtKey)
                 }
@@ -142,7 +146,15 @@ class ScheduledBackupStore internal constructor(
     }
 
     suspend fun recordDailyWorkRun(at: Instant) {
-        dataStore.edit { it[dailyWorkRanAtKey] = at.toEpochMilli() }
+        dataStore.edit { preferences ->
+            preferences[dailyWorkLateKey] = isDailyRunLate(
+                isOn = preferences[folderUriKey] != null,
+                previousRanAt = preferences[dailyWorkRanAtKey]?.let(Instant::ofEpochMilli),
+                onSince = preferences[onSinceKey]?.let(Instant::ofEpochMilli),
+                runAt = at,
+            )
+            preferences[dailyWorkRanAtKey] = at.toEpochMilli()
+        }
     }
 
     suspend fun setDeleteOldFiles(deleteOldFiles: Boolean) {
@@ -168,5 +180,6 @@ class ScheduledBackupStore internal constructor(
         val onSinceKey = longPreferencesKey("on_since")
         // Epoch millis: the daily work's last run, or the first app start with none.
         val dailyWorkRanAtKey = longPreferencesKey("daily_work_ran_at")
+        val dailyWorkLateKey = booleanPreferencesKey("daily_work_late")
     }
 }

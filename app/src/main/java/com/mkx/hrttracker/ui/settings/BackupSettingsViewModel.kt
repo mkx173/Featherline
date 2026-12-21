@@ -317,6 +317,7 @@ class BackupSettingsViewModel @Inject constructor(
             lastSuccessAt = state.lastSuccessAt,
             onSince = state.onSince,
             dailyWorkRanAt = state.dailyWorkRanAt,
+            dailyWorkLate = state.dailyWorkLate,
             // A folder the page can't list says so before a backup has tried it.
             error = state.error ?: ScheduledBackupError.FOLDER.takeIf { state.isOn && folder?.isUnreachable == true },
             files = folder?.files,
@@ -2740,6 +2741,8 @@ data class AutoBackupUiState(
     val onSince: Instant? = null,
     // The daily work's last run: 36 h without one, Back up automatically says "Check permissions".
     val dailyWorkRanAt: Instant? = null,
+    // That run came late: the line stays until one comes on time.
+    val dailyWorkLate: Boolean = false,
     val error: ScheduledBackupError? = null,
     // Every backup file in the folder (.flbackup or an older .hrtbackup); null until listed, or when it can't be.
     val files: List<StoredBackup>? = null,

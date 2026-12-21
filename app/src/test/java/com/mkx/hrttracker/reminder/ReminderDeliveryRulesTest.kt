@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.reminder
 
+import com.mkx.hrttracker.data.backup.isDailyRunLate
 import com.mkx.hrttracker.data.backup.isDailyWorkStalled
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,5 +76,15 @@ class ReminderDeliveryRulesTest {
         // Turned on since the last run: counts from then.
         assertFalse(isDailyWorkStalled(true, ran, ran + minutes(60), ran + minutes(36 * 60)))
         assertFalse(isDailyWorkStalled(false, ran, null, ran + minutes(48 * 60)))
+    }
+
+    @Test
+    fun backup_aRunAfter36HoursIsLate_theFirstRunNever() {
+        val ran = nine
+        // Held by a freezer and run when the app opened: late, so the line stays.
+        assertTrue(isDailyRunLate(true, ran, null, ran + minutes(37 * 60)))
+        assertFalse(isDailyRunLate(true, ran, null, ran + minutes(24 * 60)))
+        // No run before (a first run, or the first start after an update): never late.
+        assertFalse(isDailyRunLate(true, null, ran - minutes(48 * 60), ran))
     }
 }

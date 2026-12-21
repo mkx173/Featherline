@@ -1131,7 +1131,7 @@ internal fun autoBackupRows(
         isDone = !isRunningShown && backUpNow == BackUpNowStatus.WRITTEN,
         showBackgroundRow = isStale && !isBatteryOptimizationExempt,
         isFolderUnreachable = shownList.second,
-        showCheck = isDailyWorkStalled(state.isOn, state.dailyWorkRanAt, state.onSince, now),
+        showCheck = isDailyWorkStalled(state.isOn, state.dailyWorkRanAt, state.onSince, now) || (state.isOn && state.dailyWorkLate),
     )
 }
 
