@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.PagerState
@@ -2091,23 +2091,28 @@ private fun BoxScope.NavHostSnackbarHost(
     // pill is all the way up, that is its new floor, and a sub page opening under it leaves it
     // there. The one leaving keeps its place as it fades.
     val reached = remember { SnackbarReach() }
+    val ime = WindowInsets.ime
     val shownSnackbar = snackbarHostState.currentSnackbarData
     // In composition, before its first frame is placed: the one before may have climbed higher.
     if (shownSnackbar != null && shownSnackbar !== reached.snackbar) {
         reached.snackbar = shownSnackbar
         reached.bottom = latestTarget()
+        reached.ime = Int.MAX_VALUE
     }
     SnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .imePadding()
             // Centred on the body beside the pill; the rail sits beside this already.
             .padding(start = LocalAppContentStartInset.current)
             .offset {
                 val target = latestTarget()
                 if (target >= (pillBottom ?: restBottom)) reached.bottom = maxOf(reached.bottom, target)
-                IntOffset(0, -maxOf(reached.bottom, target).roundToPx())
+                // A keyboard opening leaves it where it is, under the keyboard; one shown with the
+                // keyboard up sits just above it, and goes down with it as it closes. The keyboard's
+                // inset counts from the screen's edge, so it replaces the floor, not adds to it.
+                reached.ime = minOf(reached.ime, ime.getBottom(this))
+                IntOffset(0, -maxOf(maxOf(reached.bottom, target).roundToPx(), reached.ime))
             },
         // One shown under a sheet or a dialog, as a delete's result arriving while one is open, waits
         // for it to close; so does one under a full-screen page, which shows its own messages from
@@ -2116,10 +2121,12 @@ private fun BoxScope.NavHostSnackbarHost(
     )
 }
 
-// The snackbar on screen and its floor: plain fields, written as it is placed.
+// The snackbar on screen, its floor and the keyboard under it: plain fields, written as it is placed.
 private class SnackbarReach {
     var snackbar: SnackbarData? = null
     var bottom: Dp = 0.dp
+    // The keyboard's height it sits above, in px.
+    var ime: Int = 0
 }
 
 // Tap-debounced popBackStack: only fires while the current entry is RESUMED.
