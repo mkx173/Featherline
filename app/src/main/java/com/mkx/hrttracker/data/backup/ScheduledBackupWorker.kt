@@ -140,14 +140,9 @@ class ScheduledBackupScheduler @Inject constructor(
         // ponytail: always queued, for its reminder re-arm too; with reminders and
         // backups off a run is one pass that arms nothing. Gate it if that matters.
         queueDaily()
-        // A dismissal or an "on since" after now (the clock was moved back) would hide every stall
-        // until that date: both become now.
-        store.pullFutureTimesBack(now)
+        // Not recordDailyWorkRun: only the worker's runs say whether a run was late.
+        store.pullTimesBackAtAppStart()
         val state = store.current()
-        // From the first start that watches it: an update doesn't count the time before. A run
-        // time after now (the clock was moved back) restarts it too: it would hide a stall.
-        val ranAt = state.dailyWorkRanAt
-        if (ranAt == null || ranAt.isAfter(now)) store.recordDailyWorkRun(now)
         if (isCatchUpDue(state.isOn, state.lastSuccessAt, now)) queueNow(ExistingWorkPolicy.KEEP)
     }
 

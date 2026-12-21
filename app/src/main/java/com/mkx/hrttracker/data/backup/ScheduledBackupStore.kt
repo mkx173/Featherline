@@ -166,17 +166,28 @@ class ScheduledBackupStore internal constructor(
     }
 
     /**
-     * Dismiss on a failure sheet: the line goes until a new stall or late run. [forever]: "Don’t
-     * remind me again", which never shows it again; turning backup off doesn't undo that.
+     * At app start. The daily run's time starts at the first start that watches it: an update
+     * doesn't count the time before. A run time, dismissal or "on since" after now (the clock was
+     * moved back) becomes now, since each would hide a stall until that date. A clock fix isn't a
+     * run, so a late run stays late.
+     *
+     * The clock is read inside the edit: edits run one at a time, so a run the worker recorded in
+     * an earlier edit (frozen work some phones release when the app opens) is never after now.
      */
-    /** At app start: a dismissal or an "on since" after [now] (the clock was moved back) becomes [now]. */
-    suspend fun pullFutureTimesBack(now: Instant) {
+    suspend fun pullTimesBackAtAppStart(clock: () -> Instant = Instant::now) {
         dataStore.edit { preferences ->
-            for (key in listOf(onSinceKey, checkDismissedAtKey)) {
-                if ((preferences[key] ?: continue) > now.toEpochMilli()) preferences[key] = now.toEpochMilli()
+            val now = clock().toEpochMilli()
+            if (preferences[dailyWorkRanAtKey] == null) preferences[dailyWorkRanAtKey] = now
+            for (key in listOf(dailyWorkRanAtKey, onSinceKey, checkDismissedAtKey)) {
+                if ((preferences[key] ?: continue) > now) preferences[key] = now
             }
         }
     }
+
+    /**
+     * Dismiss on a failure sheet: the line goes until a new stall or late run. [forever]: "Don’t
+     * remind me again", which never shows it again; turning backup off doesn't undo that.
+     */
 
     suspend fun dismissCheck(at: Instant, forever: Boolean = false) {
         dataStore.edit { preferences ->

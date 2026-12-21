@@ -170,15 +170,43 @@ class ReminderDeliveryRulesTest {
         val ahead = nine + minutes(3 * 24 * 60)
         store.setFolder("content://folder", ahead)
         store.dismissCheck(ahead)
-        store.pullFutureTimesBack(nine)
+        store.pullTimesBackAtAppStart { nine }
         assertEquals(nine, store.current().onSince)
         assertEquals(nine, store.current().checkDismissedAt)
+        // The first start that watches the daily run starts its time.
+        assertEquals(nine, store.current().dailyWorkRanAt)
         // A stall that begins after the clock came back shows, not days later.
         val ranAt = nine + minutes(1)
         assertTrue(showsBackupCheck(true, ranAt, nine, false, nine, false, ranAt + minutes(37 * 60)))
         // Times not ahead stay.
-        store.pullFutureTimesBack(nine + minutes(60))
+        store.pullTimesBackAtAppStart { nine + minutes(60) }
         assertEquals(nine, store.current().checkDismissedAt)
+        assertEquals(nine, store.current().dailyWorkRanAt)
+    }
+
+    @Test
+    fun backup_appStart_neverClearsALateRun() = runTest(dispatcher) {
+        val store = ScheduledBackupStore(
+            PreferenceDataStoreFactory.create(
+                scope = TestScope(dispatcher),
+                produceFile = { tmpFolder.root.resolve("backup.preferences_pb") },
+            )
+        )
+        store.setFolder("content://folder", nine)
+        store.recordDailyWorkRun(nine)
+        // Held by a phone that freezes the app, then released when it opens.
+        val late = nine + minutes(40 * 60)
+        store.recordDailyWorkRun(late)
+        assertTrue(store.current().dailyWorkLate)
+        // App start just after that run: nothing changes.
+        store.pullTimesBackAtAppStart { late + Duration.ofMillis(10) }
+        assertEquals(late, store.current().dailyWorkRanAt)
+        assertTrue(store.current().dailyWorkLate)
+        // The run is after the clock (moved back): its time is pulled back, and it stays late.
+        val back = late - Duration.ofMillis(20)
+        store.pullTimesBackAtAppStart { back }
+        assertEquals(back, store.current().dailyWorkRanAt)
+        assertTrue(store.current().dailyWorkLate)
     }
 
     @Test
