@@ -343,49 +343,32 @@ internal fun NotificationsCard(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    if (showCheck) {
-        SplitSwitchListItem(
-            title = stringResource(R.string.group_notifications_reminder),
-            checked = enabled,
-            onCheckedChange = onToggle,
-            onClick = onCheckClick,
-            index = index,
-            count = count,
-            enabled = toggleEnabled,
-            supportingText = stringResource(R.string.check_permissions),
-            supportingTextStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-            supportingTextColor = MaterialTheme.colorScheme.onSurface,
-            checkbox = true,
-            leadingContent = leadingIcon,
-        )
-        return
-    }
-    PreferenceSegmentedListItem(
+    // One row either way, so the checkbox animates when a tap turns on the line too.
+    SplitSwitchListItem(
         title = stringResource(R.string.group_notifications_reminder),
-        supportingText = stringResource(R.string.group_notifications_summary),
+        checked = enabled,
+        onCheckedChange = onToggle,
+        onClick = if (showCheck) onCheckClick else null,
         index = index,
         count = count,
+        // Off (e.g. viewing an archived group), the row takes no tap and has no ripple.
         enabled = toggleEnabled,
-        // Null onClick drops the row's ripple when the toggle itself isn't
-        // tappable (e.g., viewing an archived group).
-        onClick = if (toggleEnabled) {
-            { onToggle(!enabled) }
+        supportingText = stringResource(
+            if (showCheck) R.string.check_permissions else R.string.group_notifications_summary
+        ),
+        supportingTextStyle = if (showCheck) {
+            MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
         } else {
             null
         },
+        supportingTextColor = if (showCheck) MaterialTheme.colorScheme.onSurface else null,
         titleColor = if (toggleEnabled) {
             MaterialTheme.colorScheme.onSurface
         } else {
             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         },
+        checkbox = true,
         leadingContent = leadingIcon,
-        trailingContent = {
-            Checkbox(
-                checked = enabled,
-                onCheckedChange = onToggle,
-                enabled = toggleEnabled
-            )
-        },
     )
 }
 

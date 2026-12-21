@@ -645,62 +645,38 @@ internal fun SettingsScreenContent(
                                 painter = painterResource(R.drawable.ic_notifications)
                             )
                         }
-                        if (reminderCheck != ReminderCheck.NONE) {
-                            // Split while the line says "Check permissions": the text side opens
-                            // its cause's sheet, the switch side only toggles. Off clears it, so
-                            // nothing moves.
-                            SplitSwitchListItem(
-                                title = stringResource(R.string.settings_reminders),
-                                checked = isRemindersChecked,
-                                onCheckedChange = onRemindersEnabledChange,
-                                onClick = {
-                                    if (reminderCheck == ReminderCheck.EXACT_ALARM) {
-                                        showExactAlarmSheet = true
-                                    } else {
-                                        showRemindersCheckSheet = true
-                                    }
-                                },
-                                enabled = reminderSwitchEnabled,
-                                supportingText = stringResource(R.string.check_permissions),
-                                supportingTextStyle = staleStatusStyle(),
-                                supportingTextColor = MaterialTheme.colorScheme.onSurface,
-                                leadingContent = reminderLeadingIcon,
-                            )
-                        } else {
-                            SettingsSegmentedListItem(
-                                title = stringResource(R.string.settings_reminders),
-                                supportingText = stringResource(R.string.settings_reminders_summary),
-                                enabled = reminderSwitchEnabled,
-                                // Pin the title color to the enabled/disabled value directly instead of
-                                // letting it ride the list-item's animated content color. The switch's
-                                // enabled state snaps when access is granted, but the animated title
-                                // faded in a frame behind it; an explicit color keeps the two in lockstep.
-                                titleColor = if (reminderSwitchEnabled) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                },
-                                onClick = {
-                                    if (reminderSwitchEnabled) {
-                                        onRemindersEnabledChange(
-                                            !(settingsState.remindersEnabled && hasNotificationAccess)
-                                        )
-                                    }
-                                },
-                                leadingContent = reminderLeadingIcon,
-                                trailingContent = {
-                                    Switch(
-                                        // Track the pending enable too: after a permission grant the
-                                        // capability state flips in memory at once while the setting
-                                        // write goes through DataStore, so without this the switch
-                                        // shows enabled-but-off for a few frames before turning on.
-                                        checked = isRemindersChecked,
-                                        onCheckedChange = onRemindersEnabledChange,
-                                        enabled = reminderSwitchEnabled
-                                    )
-                                }
-                            )
-                        }
+                        val showsCheck = reminderCheck != ReminderCheck.NONE
+                        // Split while the line says "Check permissions": the text side opens its
+                        // cause's sheet, the switch side only toggles. One row either way, so the
+                        // switch animates when a tap turns on the line too.
+                        SplitSwitchListItem(
+                            title = stringResource(R.string.settings_reminders),
+                            // Tracks the pending enable too: after a permission grant the capability
+                            // state flips in memory at once while the setting write goes through
+                            // DataStore, so without it the switch shows enabled-but-off for a few
+                            // frames before turning on.
+                            checked = isRemindersChecked,
+                            onCheckedChange = onRemindersEnabledChange,
+                            onClick = when (reminderCheck) {
+                                ReminderCheck.NONE -> null
+                                ReminderCheck.EXACT_ALARM -> { { showExactAlarmSheet = true } }
+                                else -> { { showRemindersCheckSheet = true } }
+                            },
+                            enabled = reminderSwitchEnabled,
+                            supportingText = stringResource(
+                                if (showsCheck) R.string.check_permissions else R.string.settings_reminders_summary
+                            ),
+                            supportingTextStyle = if (showsCheck) staleStatusStyle() else null,
+                            supportingTextColor = if (showsCheck) MaterialTheme.colorScheme.onSurface else null,
+                            // Pinned to the enabled/disabled value: the switch's enabled state snaps
+                            // when access is granted, and an animated title faded in a frame behind it.
+                            titleColor = if (reminderSwitchEnabled) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            },
+                            leadingContent = reminderLeadingIcon,
+                        )
                     }
 
                     // The same condition as the switch, so this row expands on the switch's frame.

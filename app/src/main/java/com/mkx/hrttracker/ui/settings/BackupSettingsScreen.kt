@@ -1202,44 +1202,27 @@ private fun AutoBackupSection(
             // Before the first key it can't be turned on: its switch looks it, the row keeps
             // its look and takes no tap. While something else runs taps do nothing.
             val isUnavailable = hasNoKey && !rows.isOn
-            if (rows.showCheck) {
-                // Split while the line says "Check permissions": the text side opens the sheet,
-                // the switch side only toggles. Off clears the line, so nothing moves.
-                SplitSwitchListItem(
-                    title = stringResource(R.string.settings_backup_auto),
-                    checked = rows.isOn,
-                    onCheckedChange = { if (!isBlocked) onAutoBackupChange(it) },
-                    onClick = { if (!isBlocked) showCheckSheet = true },
-                    // Status, not loss: bold ink, never the error colour.
-                    supportingText = stringResource(R.string.check_permissions),
-                    supportingTextStyle = staleStatusStyle(),
-                    supportingTextColor = MaterialTheme.colorScheme.onSurface,
-                    leadingContent = {
-                        SettingsLeadingIconSlot(
-                            painter = painterResource(R.drawable.ic_autorenew),
-                        )
-                    },
-                )
-                return@item
-            }
-            SettingsSegmentedListItem(
+            // Split while the line says "Check permissions": the text side opens the sheet, the
+            // switch side only toggles. One row either way, so the switch animates as it turns on
+            // or off.
+            SplitSwitchListItem(
                 title = stringResource(R.string.settings_backup_auto),
+                checked = rows.isOn,
+                onCheckedChange = { if (!isBlocked) onAutoBackupChange(it) },
+                onClick = if (rows.showCheck) { { if (!isBlocked) showCheckSheet = true } } else null,
+                enabled = !isUnavailable,
                 supportingText = when {
+                    rows.showCheck -> stringResource(R.string.check_permissions)
                     hasNoKey && !rows.isOn -> stringResource(R.string.settings_backup_set_up_first)
                     rows.isOn -> stringResource(R.string.settings_backup_auto_summary_on)
                     else -> stringResource(R.string.settings_backup_auto_summary_off)
                 },
-                onClick = if (isUnavailable) null else { { if (!isBlocked) onAutoBackupChange(!rows.isOn) } },
+                // Status, not loss: bold ink, never the error colour.
+                supportingTextStyle = if (rows.showCheck) staleStatusStyle() else null,
+                supportingTextColor = if (rows.showCheck) MaterialTheme.colorScheme.onSurface else null,
                 leadingContent = {
                     SettingsLeadingIconSlot(
                         painter = painterResource(R.drawable.ic_autorenew),
-                    )
-                },
-                trailingContent = {
-                    Switch(
-                        checked = rows.isOn,
-                        onCheckedChange = { if (!isBlocked) onAutoBackupChange(it) },
-                        enabled = !isUnavailable,
                     )
                 },
             )
