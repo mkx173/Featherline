@@ -50,6 +50,17 @@ class ReminderDeliveryRulesTest {
     }
 
     @Test
+    fun start_aTimeAfterNow_countsAsNow() {
+        // The clock was moved back: a failure stored days ahead doesn't pin the line until then.
+        val stuck = ReminderDeliveryHealth(failedAt = nine + minutes(5 * 24 * 60), okAt = nine - minutes(60))
+        val started = stuck.afterStart(true, emptyList(), nine, boot)
+        assertEquals(nine, started.failedAt)
+        // Turning reminders off clears it, and so does a delivery on time after now.
+        assertFalse(stuck.afterStart(false, emptyList(), nine, boot).hasFailed)
+        assertFalse(started.afterDelivery(nine + minutes(60), nine + minutes(61), boot).hasFailed)
+    }
+
+    @Test
     fun switchOff_clears_andTheLineShowsOnlyWhileOn() {
         val failed = ReminderDeliveryHealth().failed(nine)
         assertEquals(ReminderCheck.FAILED, reminderCheck(remindersOn = true, hasExactAlarmAccess = true, health = failed))

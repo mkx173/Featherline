@@ -127,8 +127,10 @@ class ScheduledBackupScheduler @Inject constructor(
         // backups off a run is one pass that arms nothing. Gate it if that matters.
         queueDaily()
         val state = store.current()
-        // From the first start that watches it: an update doesn't count the time before.
-        if (state.dailyWorkRanAt == null) store.recordDailyWorkRun(now)
+        // From the first start that watches it: an update doesn't count the time before. A run
+        // time after now (the clock was moved back) restarts it too: it would hide a stall.
+        val ranAt = state.dailyWorkRanAt
+        if (ranAt == null || ranAt.isAfter(now)) store.recordDailyWorkRun(now)
         if (isCatchUpDue(state.isOn, state.lastSuccessAt, now)) queueNow(ExistingWorkPolicy.KEEP)
     }
 

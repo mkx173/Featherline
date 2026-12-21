@@ -51,11 +51,14 @@ internal fun ReminderDeliveryHealth.afterStart(
     now: Instant,
     bootAt: Instant,
 ): ReminderDeliveryHealth {
-    if (!remindersOn) return ok(now)
+    // A time after now means the clock was moved back: it counts as now, so a failure stored
+    // ahead can't pin the line until then, past what turning reminders off can clear.
+    val health = copy(failedAt = failedAt?.coerceAtMost(now), okAt = okAt?.coerceAtMost(now))
+    if (!remindersOn) return health.ok(now)
     val missed = armedAlerts.filter { at ->
         !at.isBefore(bootAt) && Duration.between(at, now) >= REMINDER_LATE_AFTER
     }
-    return missed.fold(this) { health, at -> health.failed(at) }
+    return missed.fold(health) { current, at -> current.failed(at) }
 }
 
 /** Why a reminder switch's line says "Check permissions", if it does. */
