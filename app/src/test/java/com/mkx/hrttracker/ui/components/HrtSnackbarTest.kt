@@ -12,6 +12,10 @@ import androidx.compose.ui.platform.AccessibilityManager
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -49,15 +53,31 @@ class HrtSnackbarTest {
         ): Long = if (containsControls) 20_000 else originalTimeoutMillis
     }
 
+    // As TalkBack on Android 8 and 9, for one with controls: no end.
+    private val withNoEnd = object : AccessibilityManager {
+        override fun calculateRecommendedTimeoutMillis(
+            originalTimeoutMillis: Long,
+            containsIcons: Boolean,
+            containsText: Boolean,
+            containsControls: Boolean,
+        ): Long = Long.MAX_VALUE
+    }
+
+    private val app = object : LifecycleOwner {
+        val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+        override val lifecycle: Lifecycle get() = registry
+    }
+
     private var isAppLocked by mutableStateOf(false)
     private var isHeld by mutableStateOf(false)
 
-    private fun show(data: Data) {
+    private fun show(data: Data, accessibilityManager: AccessibilityManager = slowerWithControls) {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             CompositionLocalProvider(
-                LocalAccessibilityManager provides slowerWithControls,
+                LocalAccessibilityManager provides accessibilityManager,
                 LocalAppLocked provides isAppLocked,
+                LocalLifecycleOwner provides app,
             ) {
                 HrtSnackbar(data, isHeld = isHeld)
             }
@@ -149,5 +169,35 @@ class HrtSnackbarTest {
         Snapshot.sendApplyNotifications()
         composeRule.mainClock.advanceTimeBy(100)
         assertEquals(1, data.dismissed)
+    }
+
+    @Test
+    fun inTheBackground_waits_thenGoesOnWithTheTimeItHadLeft() {
+        val data = Data(Visuals(actionLabel = null))
+        show(data)
+        composeRule.mainClock.advanceTimeBy(2_000)
+
+        app.registry.currentState = Lifecycle.State.CREATED
+        composeRule.mainClock.advanceTimeBy(30_000)
+        assertEquals(0, data.dismissed)
+
+        app.registry.currentState = Lifecycle.State.RESUMED
+        composeRule.mainClock.advanceTimeBy(2_500)
+        assertEquals(0, data.dismissed)
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals(1, data.dismissed)
+    }
+
+    @Test
+    fun withNoEnd_staysAndAsksForNoFrames() {
+        val data = Data(Visuals(actionLabel = "View"))
+        show(data, accessibilityManager = withNoEnd)
+        composeRule.mainClock.advanceTimeBy(60_000)
+        assertEquals(0, data.dismissed)
+
+        // Idle at once: no countdown is asking for every frame.
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(0, data.dismissed)
     }
 }

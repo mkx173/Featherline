@@ -27,7 +27,6 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +48,9 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -166,10 +168,12 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
     LaunchedEffect(snackbarData, isHeld) {
         if (isHeld && hasShown && actionLabel == null) snackbarData.dismiss()
     }
-    // The time it has run, kept across a pause, and the share left, for the bar.
+    // The time it has run, kept across a pause, and the share left, for the bar; null for one with
+    // no end, which has no bar.
     val ranMs = remember(snackbarData) { mutableLongStateOf(0L) }
-    val timeLeft = remember(snackbarData) { mutableFloatStateOf(1f) }
-    LaunchedEffect(snackbarData, isPaused) {
+    val timeLeft = remember(snackbarData) { mutableStateOf<Float?>(1f) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(snackbarData, isPaused, lifecycle) {
         if (isPaused) return@LaunchedEffect
         hasShown = true
         PageMessagesSeen.replace(visuals, true)
@@ -179,17 +183,26 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
             containsText = true,
             containsControls = hasControls,
         ) ?: durationMs.toLong()
-        // Counted in frame times, not an animation, which "Remove animations" would end at once.
-        // No frames are drawn in the background, so it waits there too.
-        val ranBefore = ranMs.longValue
-        val start = withFrameMillis { it }
-        while (ranMs.longValue < timeout) {
-            withFrameMillis { now ->
-                ranMs.longValue = ranBefore + now - start
-                timeLeft.floatValue = (1f - ranMs.longValue.toFloat() / timeout).coerceAtLeast(0f)
-            }
+        // TalkBack on Android 8 and 9 asks that one with controls stay until it is dismissed.
+        if (timeout == Long.MAX_VALUE) {
+            timeLeft.value = null
+            return@LaunchedEffect
         }
-        snackbarData.dismiss()
+        // Counted in frame times, not an animation, which "Remove animations" would end at once.
+        // Only while the app is on screen: frames stop in the background, but the first one back
+        // is stamped with the time spent away, so each stretch on screen counts from its own first
+        // frame.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val ranBefore = ranMs.longValue
+            val start = withFrameMillis { it }
+            while (ranMs.longValue < timeout) {
+                withFrameMillis { now ->
+                    ranMs.longValue = ranBefore + now - start
+                    timeLeft.value = (1f - ranMs.longValue.toFloat() / timeout).coerceAtLeast(0f)
+                }
+            }
+            snackbarData.dismiss()
+        }
     }
 
     // The X and a swipe: the user's own dismissal, which the stock nudge counts toward opting out.
@@ -224,7 +237,7 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
                         val barHeight = SnackbarTimeBarHeight.toPx()
                         onDrawWithContent {
                             drawContent()
-                            val width = size.width * timeLeft.floatValue
+                            val width = size.width * (timeLeft.value ?: return@onDrawWithContent)
                             val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
                             clipPath(clip) {
                                 drawRect(timeBarColor, Offset(left, size.height - barHeight), Size(width, barHeight))
