@@ -169,6 +169,15 @@ class ScheduledBackupStore internal constructor(
      * Dismiss on a failure sheet: the line goes until a new stall or late run. [forever]: "Don’t
      * remind me again", which never shows it again; turning backup off doesn't undo that.
      */
+    /** At app start: a dismissal or an "on since" after [now] (the clock was moved back) becomes [now]. */
+    suspend fun pullFutureTimesBack(now: Instant) {
+        dataStore.edit { preferences ->
+            for (key in listOf(onSinceKey, checkDismissedAtKey)) {
+                if ((preferences[key] ?: continue) > now.toEpochMilli()) preferences[key] = now.toEpochMilli()
+            }
+        }
+    }
+
     suspend fun dismissCheck(at: Instant, forever: Boolean = false) {
         dataStore.edit { preferences ->
             preferences[checkDismissedAtKey] = at.toEpochMilli()

@@ -51,10 +51,12 @@ class ScheduledBackupWorker(
         val keyStore = entryPoint.backupKeyStore()
         val restoreService = entryPoint.backupRestoreService()
         if (inputData.getBoolean(REARM_REMINDERS, false)) {
-            // The daily run, as Back up automatically's "Check permissions" counts it. Best effort:
-            // a failed write never stops the re-arm or the backup.
+            // The daily run, as Back up automatically's "Check permissions" counts it: its first
+            // attempt only (the count goes back to 0 each period), as a retry ~30 s after a late
+            // run would count as on time and clear the line. Best effort: a failed write never
+            // stops the re-arm or the backup.
             try {
-                entryPoint.scheduledBackupStore().recordDailyWorkRun(Instant.now())
+                if (runAttemptCount == 0) entryPoint.scheduledBackupStore().recordDailyWorkRun(Instant.now())
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -138,6 +140,9 @@ class ScheduledBackupScheduler @Inject constructor(
         // ponytail: always queued, for its reminder re-arm too; with reminders and
         // backups off a run is one pass that arms nothing. Gate it if that matters.
         queueDaily()
+        // A dismissal or an "on since" after now (the clock was moved back) would hide every stall
+        // until that date: both become now.
+        store.pullFutureTimesBack(now)
         val state = store.current()
         // From the first start that watches it: an update doesn't count the time before. A run
         // time after now (the clock was moved back) restarts it too: it would hide a stall.

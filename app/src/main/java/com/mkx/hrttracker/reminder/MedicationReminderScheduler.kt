@@ -340,7 +340,9 @@ class MedicationReminderScheduler private constructor(
     suspend fun checkDeliveryHealth() {
         val now = instantNow()
         val remindersOn = settingsRepository.getCurrentSettings().remindersEnabled
-        val armedAlerts = reminderScheduleStore.getScheduledReminders().armedAlerts().map { (_, alertAt) -> alertAt }
+        // A patch's removal alarm counts as a dose's: for off-plan patches it is the only alarm.
+        val armedAlerts = reminderScheduleStore.getScheduledReminders().armedAlerts().map { (_, alertAt) -> alertAt } +
+            reminderScheduleStore.getPatchRemovalAlarms().values
         reminderScheduleStore.updateDeliveryHealth { health ->
             health.afterStart(remindersOn, armedAlerts, now, bootAt(now))
         }
@@ -601,6 +603,9 @@ class MedicationReminderScheduler private constructor(
     suspend fun markPatchRemovalDelivered(recordUuid: UUID, alertAt: Instant) = withReminderScheduleLock {
         if (reminderScheduleStore.getPatchRemovalAlarms()[recordUuid] == alertAt) {
             reminderScheduleStore.removePatchRemovalAlarm(recordUuid)
+            // Its first delivery: on time or late, for Dose reminders' line, as a dose alert's.
+            val now = instantNow()
+            recordDeliveryHealth { health -> health.afterDelivery(alertAt, now, bootAt(now)) }
         }
     }
 

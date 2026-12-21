@@ -160,6 +160,28 @@ class ReminderDeliveryRulesTest {
     }
 
     @Test
+    fun backup_aClockMovedBack_pullsAFutureDismissalAndOnSinceBackToNow() = runTest(dispatcher) {
+        val store = ScheduledBackupStore(
+            PreferenceDataStoreFactory.create(
+                scope = TestScope(dispatcher),
+                produceFile = { tmpFolder.root.resolve("backup.preferences_pb") },
+            )
+        )
+        val ahead = nine + minutes(3 * 24 * 60)
+        store.setFolder("content://folder", ahead)
+        store.dismissCheck(ahead)
+        store.pullFutureTimesBack(nine)
+        assertEquals(nine, store.current().onSince)
+        assertEquals(nine, store.current().checkDismissedAt)
+        // A stall that begins after the clock came back shows, not days later.
+        val ranAt = nine + minutes(1)
+        assertTrue(showsBackupCheck(true, ranAt, nine, false, nine, false, ranAt + minutes(37 * 60)))
+        // Times not ahead stay.
+        store.pullFutureTimesBack(nine + minutes(60))
+        assertEquals(nine, store.current().checkDismissedAt)
+    }
+
+    @Test
     fun home_remindersFirst_thenBackup_neverExactAlarmsAlone() {
         val failed = ReminderDeliveryHealth().failed(nine)
         assertEquals(HomeCheck.REMINDERS, homeCheck(remindersOn = true, health = failed, backupCheckShows = true))
