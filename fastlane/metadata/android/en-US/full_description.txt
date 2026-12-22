@@ -4,7 +4,7 @@ Everything you log — doses, schedules, personal notes — stays in an encrypte
 
 Track your routine, the way you actually live it
 
-Build a personal medication schedule, daily or weekly. Get reminders at dose times, which can repeat while a dose is not logged, with quick actions to log or skip it. You can also note when you've taken something outside your plan. Your schedule, your records, your pace.
+Build a personal medication schedule, daily or weekly. Get reminders at dose times, with quick actions to log or skip a dose. You can also note when you've taken something outside your plan. Your schedule, your records, your pace.
 
 Visualize your routine
 
