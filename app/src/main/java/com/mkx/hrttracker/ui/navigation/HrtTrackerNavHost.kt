@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -2066,7 +2067,7 @@ fun HrtTrackerNavHost(
 // Its own recomposition scope, and the height is read in layout, so the snackbar following the
 // pill each frame neither recomposes the NavHost nor itself.
 @Composable
-private fun BoxScope.NavHostSnackbarHost(
+internal fun BoxScope.NavHostSnackbarHost(
     snackbarHostState: SnackbarHostState,
     restBottom: Dp,
     // Null without the pill (side navigation).
@@ -2090,6 +2091,15 @@ private fun BoxScope.NavHostSnackbarHost(
         reached.bottom = latestTarget()
         reached.ime = Int.MAX_VALUE
     }
+    // Whether a keyboard opened over it. The inset is the state this follows; the reach is as last
+    // placed, or not yet (MAX_VALUE) for one shown with the keyboard up, which sits above it.
+    val density = LocalDensity.current
+    val isUnderKeyboard by remember(shownSnackbar, density) {
+        derivedStateOf {
+            val floor = with(density) { maxOf(reached.bottom, latestTarget()).roundToPx() }
+            ime.getBottom(density) > maxOf(floor, reached.ime)
+        }
+    }
     SnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier
@@ -2107,8 +2117,15 @@ private fun BoxScope.NavHostSnackbarHost(
             },
         // One shown under a sheet or a dialog, as a delete's result arriving while one is open, waits
         // for it to close; so does one under a full-screen page, which shows its own messages from
-        // its own queue, and one under a write that holds the navigation lock, for a moment.
-        snackbar = { snackbarData -> HrtSnackbar(snackbarData, isHeld = navigationLock.isLocked) },
+        // its own queue, and one under a write that holds the navigation lock, for a moment. One with
+        // an action also waits out a keyboard over it; one without runs out there.
+        snackbar = { snackbarData ->
+            HrtSnackbar(
+                snackbarData,
+                isHeld = navigationLock.isLocked ||
+                    (snackbarData.visuals.actionLabel != null && isUnderKeyboard),
+            )
+        },
     )
 }
 

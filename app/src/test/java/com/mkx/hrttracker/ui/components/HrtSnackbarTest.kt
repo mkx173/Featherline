@@ -5,6 +5,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -199,5 +200,25 @@ class HrtSnackbarTest {
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
         assertEquals(0, data.dismissed)
+    }
+
+    @Test
+    fun drawnAnewByAnotherPage_goesOnWithTheTimeItHadLeft() {
+        val data = Data(Visuals(actionLabel = null))
+        var step by mutableStateOf(0)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides app) {
+                key(step) { HrtSnackbar(data) }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(3_000)
+
+        step = 1
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_500)
+        assertEquals(0, data.dismissed)
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals(1, data.dismissed)
     }
 }

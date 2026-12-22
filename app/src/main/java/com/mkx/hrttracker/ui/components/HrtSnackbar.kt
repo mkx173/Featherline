@@ -27,6 +27,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 import java.util.IdentityHashMap
+import java.util.WeakHashMap
 
 private const val SNACKBAR_DURATION_MS = 5_000
 
@@ -139,6 +141,10 @@ suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean 
 // timer ran for it, with nothing over it. Main thread only.
 private val PageMessagesSeen = IdentityHashMap<SnackbarVisuals, Boolean>()
 
+// How long each message has been in sight, kept with the message and not the composable: each step of
+// a backup flow draws the shown one anew, and it goes on from there. Main thread only.
+private val SnackbarRanMs = WeakHashMap<SnackbarData, MutableLongState>()
+
 private val SnackbarIconSize = 20.dp
 
 private val SnackbarTimeBarHeight = 3.dp
@@ -150,8 +156,8 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
     val message = visuals.message
     val actionLabel = visuals.actionLabel
 
-    // The host shows each one Indefinite; this is its one timer. A bar along the bottom edge
-    // shrinks as it runs.
+    // The host shows each one Indefinite; this is its one timer. On one with an action, a bar along
+    // the bottom edge shrinks as it runs.
     // Five seconds (ten with an action), or what the system's "Time to take action" setting and
     // TalkBack ask for: longer for a snackbar with a button or the X, so its action stays reachable.
     val accessibilityManager = LocalAccessibilityManager.current
@@ -168,10 +174,10 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
     LaunchedEffect(snackbarData, isHeld) {
         if (isHeld && hasShown && actionLabel == null) snackbarData.dismiss()
     }
-    // The time it has run, kept across a pause, and the share left, for the bar; null for one with
-    // no end, which has no bar.
-    val ranMs = remember(snackbarData) { mutableLongStateOf(0L) }
-    val timeLeft = remember(snackbarData) { mutableStateOf<Float?>(1f) }
+    // The time it has run, kept across a pause, and the share left, for the bar; null for no bar:
+    // one without an action, or with no end.
+    val ranMs = remember(snackbarData) { SnackbarRanMs.getOrPut(snackbarData) { mutableLongStateOf(0L) } }
+    val timeLeft = remember(snackbarData) { mutableStateOf(if (actionLabel != null) 1f else null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(snackbarData, isPaused, lifecycle) {
         if (isPaused) return@LaunchedEffect
@@ -198,7 +204,9 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
             while (ranMs.longValue < timeout) {
                 withFrameMillis { now ->
                     ranMs.longValue = ranBefore + now - start
-                    timeLeft.value = (1f - ranMs.longValue.toFloat() / timeout).coerceAtLeast(0f)
+                    if (actionLabel != null) {
+                        timeLeft.value = (1f - ranMs.longValue.toFloat() / timeout).coerceAtLeast(0f)
+                    }
                 }
             }
             snackbarData.dismiss()
