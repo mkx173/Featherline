@@ -2596,8 +2596,9 @@ class BackupSettingsViewModel @Inject constructor(
 
     /**
      * "Backup restored"'s Yes ([adopt]) or No, the X and Back too: keeps the file's
-     * recovery key on Yes, then zeroes it. Busy as the restore while it installs, so a
-     * backup can't start a key of its own meanwhile.
+     * recovery key on Yes, then zeroes it, and either way the snackbar says how the restore
+     * went. Busy as the restore while it installs, so a backup can't start a key of its own
+     * meanwhile.
      */
     fun finishRestored(adopt: Boolean) {
         if (!restored.value) return
@@ -2606,6 +2607,7 @@ class BackupSettingsViewModel @Inject constructor(
         restoredKey = null
         setBackupRestoreInProgress(true)
         viewModelScope.launch {
+            var isKeyFailed = false
             try {
                 // Re-check the phone has no key: canAdopt was fixed at file open, where a
                 // one-off Keystore failure reads as No key, and install would overwrite a real one.
@@ -2618,14 +2620,16 @@ class BackupSettingsViewModel @Inject constructor(
             } catch (_: Exception) {
                 // The data is restored; only the key wasn't kept, and that is said. The
                 // phone reads as No key and the next backup sets up a key (Flow A).
+                isKeyFailed = true
                 encryptionKey.update { it.copy(messageRes = R.string.settings_backup_restore_adopt_key_failed) }
             } finally {
                 key.mk.fill(0)
                 setBackupRestoreInProgress(false)
             }
-            // The page said Backup restored; only a step that failed still needs saying.
-            if (key.outcome == BackupRestoreOutcome.FOLLOW_UP_FAILED) {
-                restoreEvents.tryEmit(BackupRestoreEvent.FollowUpFailed)
+            // A key not kept is said on its own: Backup restored after it would only stack up.
+            when {
+                key.outcome == BackupRestoreOutcome.FOLLOW_UP_FAILED -> restoreEvents.tryEmit(BackupRestoreEvent.FollowUpFailed)
+                !isKeyFailed -> restoreEvents.tryEmit(BackupRestoreEvent.Success)
             }
         }
     }

@@ -2723,8 +2723,8 @@ class BackupSettingsViewModelTest {
         assertNull(viewModel.restoredKey)
         assertFalse(viewModel.uiState.value.isRestoredShown)
         assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
-        // The page said it: no snackbar after it.
-        assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
+        // Said on the page left too, by the snackbar.
+        assertEquals(listOf(BackupRestoreEvent.Success), viewModel.backupRestoreEvents.replayCache)
     }
 
     @Test
@@ -2809,6 +2809,8 @@ class BackupSettingsViewModelTest {
             R.string.settings_backup_restore_adopt_key_failed,
             viewModel.uiState.value.encryptionKey.messageRes,
         )
+        // That alone, not Backup restored after it.
+        assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
     }
 
     @Test
@@ -2885,7 +2887,8 @@ class BackupSettingsViewModelTest {
         assertArrayEquals(ByteArray(32), heldMk)
         assertNull(viewModel.restoredKey)
         assertFalse(viewModel.uiState.value.isRestoredShown)
-        assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
+        // Skip says it as Use does.
+        assertEquals(listOf(BackupRestoreEvent.Success), viewModel.backupRestoreEvents.replayCache)
     }
 
     // Yes keeps the key once: a second close (Back after Yes) does nothing more.
