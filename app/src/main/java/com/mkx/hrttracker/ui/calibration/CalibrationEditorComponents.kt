@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.components.ScanMark
 import com.mkx.hrttracker.ui.components.ScanMarkIcon
+import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
@@ -318,7 +319,7 @@ internal fun CalibrationAnalyteCard(
                 label = null,
                 supportingText = if (isError) {
                     {
-                        Text(text = stringResource(R.string.settings_calibration_error_invalid_number))
+                        HrtErrorText(stringResource(R.string.settings_calibration_error_invalid_number))
                     }
                 } else {
                     null
@@ -501,7 +502,7 @@ internal fun CalibrationCustomAnalyteCard(
                 label = null,
                 supportingText = if (isError) {
                     {
-                        Text(text = stringResource(R.string.settings_calibration_error_invalid_number))
+                        HrtErrorText(stringResource(R.string.settings_calibration_error_invalid_number))
                     }
                 } else {
                     null

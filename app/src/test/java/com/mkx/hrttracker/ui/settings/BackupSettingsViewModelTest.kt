@@ -983,11 +983,13 @@ class BackupSettingsViewModelTest {
         viewModel.requestBackupRestore("wrong")
         advanceUntilIdle()
 
-        // The page stays with its error, the file isn't wiped, and no snackbar is posted.
+        // The page stays with its error and the file isn't wiped; the snackbar says it may be damaged.
         assertTrue(viewModel.uiState.value.pendingRestoreRequest!!.isWrongPassword)
         assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
         assertEquals(1.toByte(), bytes[0])
-        assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
+        val event = viewModel.backupRestoreEvents.replayCache.single() as BackupRestoreEvent.Failure
+        assertEquals(R.string.settings_backup_restore_failed, event.messageRes())
+        viewModel.consumeBackupRestoreEvent()
 
         viewModel.onRestorePasswordEdited()
         advanceUntilIdle()
@@ -1874,7 +1876,7 @@ class BackupSettingsViewModelTest {
         viewModel.onKeyConfirmInputChanged(typed.dropLast(1))
         viewModel.confirmKeySetup()
         runCurrent()
-        assertEquals(R.string.settings_backup_key_confirm_wrong, viewModel.uiState.value.keySetup?.confirm?.errorRes)
+        assertEquals(1, viewModel.uiState.value.keySetup?.confirm?.wrongAttempts)
         // Typing again clears it.
         viewModel.onKeyConfirmInputChanged(typed)
         runCurrent()
@@ -2002,13 +2004,13 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         val confirm = checkNotNull(viewModel.uiState.value.keySetup?.confirm)
         assertEquals(wrong, confirm.input)
-        assertEquals(R.string.settings_backup_key_confirm_wrong, confirm.errorRes)
+        assertEquals(1, confirm.wrongAttempts)
         assertFalse(checkNotNull(viewModel.uiState.value.keySetup).isChoosing)
 
         // A new paste clears the line.
         viewModel.onKeyConfirmInputChanged(setup.recoveryKey)
         runCurrent()
-        assertNull(viewModel.uiState.value.keySetup?.confirm?.errorRes)
+        assertEquals(0, viewModel.uiState.value.keySetup?.confirm?.wrongAttempts)
         viewModel.confirmKeySetup()
         advanceUntilIdle()
         assertTrue(checkNotNull(viewModel.uiState.value.keySetup).isChoosing)
@@ -2137,10 +2139,7 @@ class BackupSettingsViewModelTest {
         // Confirm with nothing typed says so and installs nothing.
         viewModel.confirmKeySetup()
         advanceUntilIdle()
-        assertEquals(
-            R.string.settings_backup_key_confirm_wrong,
-            viewModel.uiState.value.keySetup?.confirm?.errorRes,
-        )
+        assertEquals(1, viewModel.uiState.value.keySetup?.confirm?.wrongAttempts)
 
         // Back: the key page, the same key, still held; what was typed waits for Confirm.
         viewModel.onKeyConfirmInputChanged("K7QM")
@@ -2193,10 +2192,7 @@ class BackupSettingsViewModelTest {
         viewModel.onKeyConfirmInputChanged(fileRecoveryKey)
         viewModel.confirmKeySetup()
         advanceUntilIdle()
-        assertEquals(
-            R.string.settings_backup_key_confirm_wrong,
-            viewModel.uiState.value.keySetup?.confirm?.errorRes,
-        )
+        assertEquals(1, viewModel.uiState.value.keySetup?.confirm?.wrongAttempts)
         assertNull(viewModel.uiState.value.encryptionKey.newKeyActive)
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
         // Back and again: the same new key, what was typed kept for Confirm.
@@ -2277,18 +2273,14 @@ class BackupSettingsViewModelTest {
         coEvery { recoveryKeyPasswordManager.read(activity) } returns null
         viewModel.useSavedRecoveryKey(activity)
         advanceUntilIdle()
-        assertTrue(checkNotNull(viewModel.uiState.value.restoreKey).isNoSavedKey)
-        // Typing clears the line.
-        viewModel.onUnlockInputChanged("K7QM")
-        runCurrent()
-        assertFalse(checkNotNull(viewModel.uiState.value.restoreKey).isNoSavedKey)
+        assertEquals(R.string.settings_backup_key_no_saved, viewModel.takeKeyMessage())
 
         coEvery { recoveryKeyPasswordManager.read(activity) } returns RecoveryKey.format(fileRecoveryKey)
         viewModel.useSavedRecoveryKey(activity)
         advanceUntilIdle()
         val filled = checkNotNull(viewModel.uiState.value.restoreKey)
         assertEquals(fileRecoveryKey, filled.input)
-        assertFalse(filled.isNoSavedKey)
+        assertNull(viewModel.takeKeyMessage())
         assertFalse(filled.isUnlocking)
         assertFalse(filled.isUnlocked)
         assertNull(viewModel.restoreMasterKey)
@@ -2621,7 +2613,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun useSavedKey_withNoPasswordManager_staysAndSaysNoSavedKeyFound() = runTest {
+    fun useSavedKey_withNoPasswordManager_staysAndSaysSoEachTime() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         openV4Restore(viewModel, phoneMk = null)
@@ -2629,21 +2621,19 @@ class BackupSettingsViewModelTest {
 
         viewModel.useSavedRecoveryKey(activity)
         advanceUntilIdle()
-        assertTrue(checkNotNull(viewModel.uiState.value.restoreKey).isNoSavedKey)
+        assertEquals(R.string.settings_backup_password_manager_unavailable, viewModel.takeKeyMessage())
 
         // Asked again, it answers again: not hidden after the first miss.
-        viewModel.onUnlockInputChanged("")
         viewModel.useSavedRecoveryKey(activity)
         advanceUntilIdle()
-        assertTrue(checkNotNull(viewModel.uiState.value.restoreKey).isNoSavedKey)
+        assertEquals(R.string.settings_backup_password_manager_unavailable, viewModel.takeKeyMessage())
         coVerify(exactly = 2) { recoveryKeyPasswordManager.read(activity) }
 
         // A cancelled sheet says nothing.
-        viewModel.onUnlockInputChanged("")
         coEvery { recoveryKeyPasswordManager.read(activity) } throws SavedKeyCancelledException(IOException())
         viewModel.useSavedRecoveryKey(activity)
         advanceUntilIdle()
-        assertFalse(checkNotNull(viewModel.uiState.value.restoreKey).isNoSavedKey)
+        assertNull(viewModel.takeKeyMessage())
     }
 
     @Test
@@ -2960,7 +2950,9 @@ class BackupSettingsViewModelTest {
         val state = unlock(viewModel, wrongKey)
 
         assertFalse(state.isUnlocked)
-        assertTrue(state.isWrongKey)
+        assertEquals(1, state.wrongAttempts)
+        // The field says it; the snackbar doesn't too.
+        assertNull(viewModel.takeKeyMessage())
         assertNull(viewModel.restoreMasterKey)
         assertNotNull(viewModel.uiState.value.pendingRestoreRequest)
         // No attempt limit: the right key still opens it.
@@ -2976,7 +2968,14 @@ class BackupSettingsViewModelTest {
         val state = unlock(viewModel, "U" + fileRecoveryKey.drop(1))
 
         assertFalse(state.isUnlocked)
-        assertTrue(state.isWrongKey)
+        assertEquals(1, state.wrongAttempts)
+        // Tried again as it is: counted again, so the field shakes again.
+        viewModel.unlockBackupRestore()
+        runCurrent()
+        assertEquals(2, viewModel.uiState.value.restoreKey?.wrongAttempts)
+        viewModel.onUnlockInputChanged("U")
+        runCurrent()
+        assertEquals(0, viewModel.uiState.value.restoreKey?.wrongAttempts)
         assertTrue(unlock(viewModel, fileRecoveryKey).isUnlocked)
     }
 
@@ -3462,36 +3461,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun unlockErrors_theLatestIsTheOneSet() = runTest {
-        val viewModel = createViewModel()
-        advanceUntilIdle()
-        openV4Restore(viewModel, phoneMk = null)
-        fun errors(): List<Boolean> {
-            runCurrent()
-            return checkNotNull(viewModel.uiState.value.restoreKey).let {
-                listOf(it.isNotAKey, it.isWrongKey, it.isNoSavedKey, it.isPasteEmpty, it.isScanFailed)
-            }
-        }
-
-        coEvery { recoveryKeyPasswordManager.read(activity) } returns null
-        viewModel.useSavedRecoveryKey(activity)
-        advanceUntilIdle()
-        assertEquals(listOf(false, false, true, false, false), errors())
-        // Paste with no key on the clipboard, then a scanner that won't open: each takes over.
-        viewModel.onUnlockPasteEmpty()
-        assertEquals(listOf(false, false, false, true, false), errors())
-        viewModel.onUnlockScanFailed()
-        assertEquals(listOf(false, false, false, false, true), errors())
-        viewModel.onUnlockPasteEmpty()
-        assertEquals(listOf(false, false, false, true, false), errors())
-        viewModel.onUnlockScanned("https://example.com")
-        assertEquals(listOf(true, false, false, false, false), errors())
-        viewModel.onUnlockInputChanged("A")
-        assertEquals(listOf(false, false, false, false, false), errors())
-    }
-
-    @Test
-    fun confirmPasteEmpty_takesOverAnOlderError_typingClearsIt() = runTest {
+    fun confirmWrongKey_countsEachTry_typingClearsIt() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         val setup = startKeySetup(viewModel)
@@ -3499,18 +3469,13 @@ class BackupSettingsViewModelTest {
         viewModel.onKeyConfirmInputChanged(RecoveryKey.fieldSymbols(setup.recoveryKey).dropLast(1))
         viewModel.confirmKeySetup()
         runCurrent()
-        assertEquals(R.string.settings_backup_key_confirm_wrong, viewModel.uiState.value.keySetup?.confirm?.errorRes)
-
-        viewModel.onKeyConfirmPasteEmpty()
-        runCurrent()
-        assertEquals(R.string.settings_backup_key_clipboard_empty, viewModel.uiState.value.keySetup?.confirm?.errorRes)
+        assertEquals(1, viewModel.uiState.value.keySetup?.confirm?.wrongAttempts)
         viewModel.confirmKeySetup()
         runCurrent()
-        assertEquals(R.string.settings_backup_key_confirm_wrong, viewModel.uiState.value.keySetup?.confirm?.errorRes)
-        viewModel.onKeyConfirmPasteEmpty()
+        assertEquals(2, viewModel.uiState.value.keySetup?.confirm?.wrongAttempts)
         viewModel.onKeyConfirmInputChanged("A")
         runCurrent()
-        assertNull(viewModel.uiState.value.keySetup?.confirm?.errorRes)
+        assertEquals(0, viewModel.uiState.value.keySetup?.confirm?.wrongAttempts)
     }
 
     @Test
@@ -3524,30 +3489,15 @@ class BackupSettingsViewModelTest {
         assertEquals("", viewModel.uiState.value.restoreKey?.input)
         viewModel.onUnlockScanned("https://example.com")
         advanceUntilIdle()
+        // Nothing was typed, so nothing is wrong in the field: the snackbar's.
         var state = checkNotNull(viewModel.uiState.value.restoreKey)
-        assertTrue(state.isNotAKey)
+        assertEquals(R.string.settings_backup_key_not_a_key, viewModel.takeKeyMessage())
+        assertEquals(0, state.wrongAttempts)
         assertFalse(state.isUnlocking)
-        viewModel.onUnlockInputChanged("A")
-        advanceUntilIdle()
-        assertFalse(checkNotNull(viewModel.uiState.value.restoreKey).isNotAKey)
-
-        // The scanner wouldn't open: said under the field until the next edit or scan.
-        viewModel.onUnlockScanFailed()
-        advanceUntilIdle()
-        assertTrue(checkNotNull(viewModel.uiState.value.restoreKey).isScanFailed)
-        viewModel.onUnlockInputChanged("")
-        advanceUntilIdle()
-        assertFalse(checkNotNull(viewModel.uiState.value.restoreKey).isScanFailed)
-        viewModel.onUnlockScanFailed()
-        // A cancelled scan says nothing new and leaves the line as it was.
-        viewModel.onUnlockScanned(null)
-        advanceUntilIdle()
-        assertTrue(checkNotNull(viewModel.uiState.value.restoreKey).isScanFailed)
 
         viewModel.onUnlockScanned(fileRecoveryKey)
         advanceUntilIdle()
         state = checkNotNull(viewModel.uiState.first { it.restoreKey?.isUnlocking != true }.restoreKey)
-        assertFalse(state.isScanFailed)
         assertEquals(fileRecoveryKey, state.input)
         assertTrue(state.isUnlocked)
         assertNotNull(viewModel.restoreMasterKey)

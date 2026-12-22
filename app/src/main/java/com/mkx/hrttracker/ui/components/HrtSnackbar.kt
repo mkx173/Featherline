@@ -116,6 +116,11 @@ suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean 
         showSnackbar(visuals)
         return true
     }
+    // It answers the last tap: one in sight makes way, or each tap of a chip that finds nothing
+    // (Paste) would queue five more seconds of the same.
+    pageHost.currentSnackbarData
+        ?.takeIf { it.visuals.actionLabel == null && PageMessagesSeen[it.visuals] == true }
+        ?.dismiss()
     var hadItsTurn = true
     PageMessagesSeen[visuals] = false
     try {

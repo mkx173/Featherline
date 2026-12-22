@@ -593,7 +593,9 @@ fun BackupSettingsScreen(
         onSaved = viewModel::onKeySavedClick,
         onConfirmInputChange = viewModel::onKeyConfirmInputChanged,
         onConfirm = viewModel::confirmKeySetup,
-        onConfirmPasteEmpty = viewModel::onKeyConfirmPasteEmpty,
+        onConfirmPasteEmpty = {
+            latestOnErrorMessage(latestContext.getString(R.string.settings_backup_key_clipboard_empty))
+        },
         onNotNowRequest = viewModel::requestSkipSetupChoice,
         onDismissNotNow = viewModel::dismissSkipSetupChoice,
         onNotNow = viewModel::skipSetupChoice,
@@ -669,7 +671,8 @@ internal fun BackupRestorePages(
         }
     }
     // C1 Scan. The library asks for the camera; back returns no contents,
-    // which leaves C1 as it was.
+    // which leaves C1 as it was. No scan at all is the snackbar's, over Unlock.
+    val onScanFailed = { latestOnErrorMessage(latestContext.getString(R.string.settings_backup_scan_failed)) }
     val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
         val intent = result.originalIntent
         when {
@@ -678,7 +681,7 @@ internal fun BackupRestorePages(
             intent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true ->
                 latestOnErrorMessage(latestContext.getString(R.string.settings_backup_scan_no_camera))
             intent?.getBooleanExtra(RecoveryKeyScanActivity.EXTRA_CAMERA_FAILED, false) == true ->
-                viewModel.onUnlockScanFailed()
+                onScanFailed()
             else -> viewModel.onUnlockScanned(result.contents)
         }
     }
@@ -755,8 +758,8 @@ internal fun BackupRestorePages(
                             .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, false)
                     )
                 } catch (_: Exception) {
-                    // No scanner activity: said under the field; Paste and typing remain.
-                    viewModel.onUnlockScanFailed()
+                    // No scanner activity: Paste and typing remain.
+                    onScanFailed()
                 }
             },
             onCancel = viewModel::clearPendingRestoreRequest,
@@ -764,8 +767,9 @@ internal fun BackupRestorePages(
             onUseSecurityKey = viewModel::unlockBackupRestoreWithSecurityKey,
             onUseKeyChoice = viewModel::onUseKeyClick,
             onUseSavedKey = useSavedKey,
-            isPasswordManagerMissing = !uiState.isPasswordManagerOffered,
-            onPasteEmpty = viewModel::onUnlockPasteEmpty,
+            onPasteEmpty = {
+                latestOnErrorMessage(latestContext.getString(R.string.settings_backup_key_clipboard_empty))
+            },
             overlay = {
                 if (encryptionKey.isKeyChoiceShown) {
                     BackupKeyChoiceSheet(

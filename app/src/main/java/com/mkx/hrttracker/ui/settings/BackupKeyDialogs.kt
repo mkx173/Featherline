@@ -147,7 +147,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.editableText
-import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -204,7 +203,9 @@ import com.mkx.hrttracker.ui.components.HrtSheetLine
 import com.mkx.hrttracker.ui.components.HrtSnackbar
 import com.mkx.hrttracker.ui.components.HrtStateIcon
 import com.mkx.hrttracker.ui.components.HrtStateSheet
+import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
+import com.mkx.hrttracker.ui.components.shakeOnWrong
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.LocalNavigationLock
@@ -715,15 +716,12 @@ private fun BackupKeyConfirmBody(
     isInProgress: Boolean,
     onInputChange: (String) -> Unit,
     onConfirm: () -> Unit,
-    // Paste found no key on the clipboard: said under Paste until the plate changes.
+    // Paste found no key on the clipboard: the snackbar's.
     onPasteEmpty: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val canConfirm = RecoveryKey.isFull(state.input) && !isInProgress
-    val isPasteEmpty = state.errorRes == R.string.settings_backup_key_clipboard_empty
-    // Under the plate: not the key shown. Paste's own is under Paste.
-    val errorMessage = state.errorRes?.takeUnless { isPasteEmpty }?.let { stringResource(it) }
     BackupPageBody(
         modifier = modifier,
         bottomBar = {
@@ -737,29 +735,21 @@ private fun BackupKeyConfirmBody(
         },
     ) {
         BackupPageTitle(stringResource(R.string.settings_backup_key_confirm_title))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RecoveryKeyPlateField(
-                value = state.input,
-                onValueChange = onInputChange,
-                wrongGroups = if (state.errorRes == R.string.settings_backup_key_confirm_wrong) {
-                    recoveryKeyWrongGroups(state.input, recoveryKey)
-                } else {
-                    emptySet()
-                },
-                errorMessage = errorMessage,
-                readOnly = isInProgress,
-                onDone = { if (canConfirm) onConfirm() },
-            )
-            // No helper line: an error adds its own and pushes Paste down.
-            errorMessage?.let { BackupErrorLine(it) }
-        }
+        // Not the key shown: the plate shakes, its wrong groups in red.
+        RecoveryKeyPlateField(
+            value = state.input,
+            onValueChange = onInputChange,
+            wrongGroups = if (state.wrongAttempts > 0) recoveryKeyWrongGroups(state.input, recoveryKey) else emptySet(),
+            wrongAttempts = state.wrongAttempts,
+            readOnly = isInProgress,
+            onDone = { if (canConfirm) onConfirm() },
+        )
         BackupChipButton(
             text = stringResource(R.string.settings_backup_key_paste),
             icon = ImageVector.vectorResource(R.drawable.ic_content_paste),
             blocked = isInProgress,
             onClick = { clipboardRecoveryKey(context)?.let(onInputChange) ?: onPasteEmpty() },
         )
-        if (isPasteEmpty) BackupChipErrorNote(stringResource(R.string.settings_backup_key_clipboard_empty))
         BackupKeyNote(
             painter = painterResource(R.drawable.ic_visibility_off),
             text = stringResource(R.string.settings_backup_key_screenshots_off),
@@ -1414,9 +1404,7 @@ internal fun BackupUnlockPage(
     onUseKeyChoice: () -> Unit = {},
     // Null: no password manager, no chip.
     onUseSavedKey: (() -> Unit)? = null,
-    // A call this session found no password manager: Use saved key's miss says that, as Choose does.
-    isPasswordManagerMissing: Boolean = false,
-    // Paste found no key on the clipboard: said under the chips until the field changes.
+    // Paste found no key on the clipboard: the snackbar's.
     onPasteEmpty: () -> Unit = {},
     overlay: @Composable () -> Unit = {},
 ) {
@@ -1499,17 +1487,11 @@ internal fun BackupUnlockPage(
             onValueChange = onInputChange,
             // Under the button and "or" the field needs no visible label; TalkBack still reads one.
             showLabel = !hasKeys,
-            // At most one is set, the latest.
-            errorMessage = when {
-                isUnlocking -> null
-                state.isNotAKey -> stringResource(R.string.settings_backup_key_not_a_key)
-                // Not "the key created <date>": after a same-day Replace that date names this phone's key too.
-                state.isWrongKey -> stringResource(R.string.settings_backup_unlock_wrong_key)
-                else -> null
-            },
+            wrongAttempts = if (isUnlocking) 0 else state.wrongAttempts,
             readOnly = isBusy,
             onDone = { if (canUnlock) onUnlock() },
         )
+        // A chip that found nothing is the snackbar's: nothing was typed wrong.
         RecoveryKeyFieldChips(
             blocked = isBusy,
             onInputChange = onInputChange,
@@ -1517,17 +1499,6 @@ internal fun BackupUnlockPage(
             onUseSavedKey = onUseSavedKey,
             onScan = onScan,
         )
-        // A chip that found nothing says so under the chips, not the field: nothing was typed wrong.
-        when {
-            state.isPasteEmpty -> R.string.settings_backup_key_clipboard_empty
-            state.isNoSavedKey -> if (isPasswordManagerMissing) {
-                R.string.settings_backup_password_manager_unavailable
-            } else {
-                R.string.settings_backup_key_no_saved
-            }
-            state.isScanFailed -> R.string.settings_backup_scan_failed
-            else -> null
-        }?.let { BackupChipErrorNote(stringResource(it)) }
         BackupKeyNote(
             painter = painterResource(R.drawable.ic_visibility_off),
             text = stringResource(R.string.settings_backup_key_screenshots_off),
@@ -1597,16 +1568,16 @@ internal fun BackupRestorePasswordPage(
     val passwordState = remember { TextFieldState() }
     val password = passwordState.text.toString()
     var passwordVisible by remember { mutableStateOf(false) }
-    var showValidationError by remember { mutableStateOf(false) }
+    // Restore tapped on one too short to be a password, since the last edit.
+    var tooShortAttempts by remember { mutableIntStateOf(0) }
     // Edited, typed or pasted: its error goes, and the page hears of it.
     val currentOnPasswordEdited by rememberUpdatedState(onPasswordEdited)
     LaunchedEffect(passwordState) {
         snapshotFlow { passwordState.text.toString() }.drop(1).collect {
-            showValidationError = false
+            tooShortAttempts = 0
             currentOnPasswordEdited()
         }
     }
-    val validationError = validateBackupPasswordInput(password, minimumPasswordLength)
     val submit = {
         if (!isWorking) {
             // Read now: Done can come before the last character typed has been composed.
@@ -1614,7 +1585,7 @@ internal fun BackupRestorePasswordPage(
             if (validateBackupPasswordInput(typed, minimumPasswordLength) == null) {
                 onRestore(typed)
             } else {
-                showValidationError = true
+                tooShortAttempts++
             }
         }
     }
@@ -1640,11 +1611,17 @@ internal fun BackupRestorePasswordPage(
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        val errorMessage = when (validationError.takeIf { showValidationError }) {
+        val wrongAttempts = when {
+            isWorking -> 0
+            isWrongPassword -> 1
+            else -> tooShortAttempts
+        }
+        // For TalkBack. The restore's own, wrong password or corrupted file, is the snackbar's.
+        val errorMessage = when (validateBackupPasswordInput(password, minimumPasswordLength)) {
             BackupPasswordValidationError.REQUIRED -> stringResource(R.string.settings_backup_password_required)
             BackupPasswordValidationError.TOO_SHORT ->
                 stringResource(R.string.settings_backup_password_min_length, minimumPasswordLength)
-            null -> if (isWrongPassword && !isWorking) stringResource(R.string.settings_backup_restore_failed) else null
+            null -> null
         }
         HrtSecureTextField(
             state = passwordState,
@@ -1653,14 +1630,13 @@ internal fun BackupRestorePasswordPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .releaseFocusWhile(isWorking)
+                .shakeOnWrong(wrongAttempts, errorMessage)
                 .semantics { contentDataType = ContentDataType.None },
             label = stringResource(R.string.settings_backup_password_label),
             visible = passwordVisible,
             // Read-only while it restores, keeping its look.
             readOnly = isWorking,
-            isError = errorMessage != null,
-            // No helper line: an error adds its own, last on the page.
-            supportingText = errorMessage?.let { message -> { BackupErrorText(message) } },
+            isError = wrongAttempts > 0,
             imeAction = ImeAction.Done,
             onKeyboardAction = { submit() },
             trailingIcon = {
@@ -2182,7 +2158,7 @@ private fun RecoveryKeyPlateField(
     value: String,
     onValueChange: (String) -> Unit,
     wrongGroups: Set<Int>,
-    errorMessage: String?,
+    wrongAttempts: Int,
     readOnly: Boolean,
     onDone: () -> Unit,
 ) {
@@ -2205,6 +2181,7 @@ private fun RecoveryKeyPlateField(
             },
             modifier = Modifier
                 .fillMaxWidth()
+                .shakeOnWrong(wrongAttempts, stringResource(R.string.settings_backup_key_confirm_wrong))
                 .semantics {
                     // Every text field is autofillable unless it says otherwise: without a
                     // password type the autofill service would still offer its saved
@@ -2213,7 +2190,6 @@ private fun RecoveryKeyPlateField(
                     contentDescription = label
                     // The key as typed, not the padded grid: empty reads as empty, not as blanks.
                     editableText = AnnotatedString(value)
-                    errorMessage?.let { error(it) }
                 },
             readOnly = readOnly,
             textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -2404,18 +2380,16 @@ internal fun recoveryKeyQrMatrix(recoveryKey: String): BitMatrix = QRCodeWriter(
 
 private const val QR_QUIET_ZONE_MODULES = 4
 
-/** A small icon and a line under a page's controls, as "Screenshots off". [isError]: in the error colour, read out when it comes. */
+/** A small icon and a line under a page's controls, as "Screenshots off". */
 @Composable
 private fun BackupKeyNote(
     painter: Painter,
     text: String,
-    isError: Boolean = false,
 ) {
-    val color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = if (isError) Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite } else Modifier,
     ) {
         Icon(
             painter = painter,
@@ -2427,43 +2401,6 @@ private fun BackupKeyNote(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
             color = color,
-        )
-    }
-}
-
-/** A chip that found nothing (Paste, Use password manager, Scan): said under the chips, which stay where they are. */
-@Composable
-private fun BackupChipErrorNote(text: String) {
-    BackupKeyNote(
-        painter = painterResource(R.drawable.ic_error),
-        text = text,
-        isError = true,
-    )
-}
-
-@Composable
-private fun BackupErrorLine(text: String, modifier: Modifier = Modifier) {
-    BackupErrorText(text = text, modifier = modifier.padding(horizontal = 16.dp))
-}
-
-/** The error icon and text: [BackupErrorLine]'s, and a text field's supporting line when it errs. */
-@Composable
-private fun BackupErrorText(text: String, modifier: Modifier = Modifier) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_error),
-            contentDescription = null,
-            // As tall as bodySmall's 16sp line, so it sits on the first line.
-            modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.error,
-        )
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
         )
     }
 }
@@ -2526,8 +2463,8 @@ private fun BackupChipButton(
  * The recovery key input (Confirm, Unlock). Not masked, since typos have to be
  * visible. The text is the bare symbols ([RecoveryKey.fieldSymbols]);
  * [RecoveryKeyOutputTransformation] shows the groups. A [value] set from
- * outside (Paste, Use saved key, Scan) puts the cursor at the end. [errorMessage]
- * adds a line under it.
+ * outside (Paste, Use saved key, Scan) puts the cursor at the end. Each of
+ * [wrongAttempts] shakes it, in the error colour until it is edited (0).
  */
 @Composable
 internal fun RecoveryKeyField(
@@ -2535,7 +2472,7 @@ internal fun RecoveryKeyField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     showLabel: Boolean = true,
-    errorMessage: String? = null,
+    wrongAttempts: Int = 0,
     // Read-only while it unlocks, keeping its look: the result answers the key it was given.
     readOnly: Boolean = false,
     onDone: () -> Unit = {},
@@ -2557,6 +2494,8 @@ internal fun RecoveryKeyField(
         modifier = modifier
             .fillMaxWidth()
             .releaseFocusWhile(readOnly)
+            // Not "the key created <date>": after a same-day Replace that date names this phone's key too.
+            .shakeOnWrong(wrongAttempts, stringResource(R.string.settings_backup_unlock_wrong_key))
             .semantics {
                 // Not autofillable, as the plate: the password manager would open over the
                 // page on its own. Use saved key reads it through Credential Manager.
@@ -2567,9 +2506,7 @@ internal fun RecoveryKeyField(
         placeholder = RECOVERY_KEY_PLACEHOLDER,
         textStyle = monospace,
         lineLimits = TextFieldLineLimits.SingleLine,
-        isError = errorMessage != null,
-        // No helper line: an error adds its own and pushes the chips down.
-        supportingText = errorMessage?.let { message -> { BackupErrorText(message) } },
+        isError = wrongAttempts > 0,
         // Password keeps the keyboard from learning or suggesting the key.
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Characters,
@@ -2586,7 +2523,7 @@ internal fun RecoveryKeyField(
 
 /**
  * A key or password field gives up focus as its work starts, and nothing hands it back: still
- * focused, it would bring the keyboard back as it turns editable again, a wrong key's error under it.
+ * focused, it would bring the keyboard back as it turns editable again, over a wrong key.
  */
 private fun Modifier.releaseFocusWhile(readOnly: Boolean): Modifier = focusProperties { canFocus = !readOnly }
 
@@ -3300,10 +3237,10 @@ internal fun BackupSecurityKeySheet(
             state = pinState,
             label = stringResource(R.string.settings_backup_security_key_pin_label),
             isError = prompt.isWrongPin,
-            // A wrong PIN adds its line, and the sheet grows upward.
+            // A wrong PIN adds its line, with the attempts left, and the sheet grows upward.
             supportingText = if (prompt.isWrongPin) {
                 {
-                    BackupErrorText(
+                    HrtErrorText(
                         prompt.pinRetries?.let { retries ->
                             pluralStringResource(R.plurals.settings_backup_security_key_wrong_pin, retries, retries)
                         } ?: stringResource(R.string.settings_backup_security_key_pin_failed)
@@ -3497,7 +3434,7 @@ private fun BackupKeyConfirmPageWrongPreview() {
         keySetup = previewKeySetup.copy(
             confirm = BackupKeyConfirmUiState(
                 input = PREVIEW_RECOVERY_KEY.dropLast(1) + "E",
-                errorRes = R.string.settings_backup_key_confirm_wrong,
+                wrongAttempts = 1,
             ),
         ),
     )
@@ -3627,26 +3564,8 @@ private fun BackupUnlockPageBothPreview() {
 @Composable
 private fun BackupUnlockPageWrongKeyPreview() {
     BackupUnlockPagePreviewContent(
-        BackupRestoreKeyUiState(isUnlocked = false, canAdopt = false, input = PREVIEW_RECOVERY_KEY, isWrongKey = true)
+        BackupRestoreKeyUiState(isUnlocked = false, canAdopt = false, input = PREVIEW_RECOVERY_KEY, wrongAttempts = 1)
     )
-}
-
-@Preview(name = "Unlock (C1) · not a key", showBackground = true, widthDp = 390, heightDp = 844)
-@Composable
-private fun BackupUnlockPageNotAKeyPreview() {
-    BackupUnlockPagePreviewContent(BackupRestoreKeyUiState(isUnlocked = false, canAdopt = false, isNotAKey = true))
-}
-
-@Preview(name = "Unlock (C1) · no saved key found", showBackground = true, widthDp = 390, heightDp = 844)
-@Composable
-private fun BackupUnlockPageNoSavedKeyPreview() {
-    BackupUnlockPagePreviewContent(BackupRestoreKeyUiState(isUnlocked = false, canAdopt = false, isNoSavedKey = true))
-}
-
-@Preview(name = "Unlock (C1) · scanner won't open", showBackground = true, widthDp = 390, heightDp = 844)
-@Composable
-private fun BackupUnlockPageScanFailedPreview() {
-    BackupUnlockPagePreviewContent(BackupRestoreKeyUiState(isUnlocked = false, canAdopt = false, isScanFailed = true))
 }
 
 @Preview(name = "Older backup · password", showBackground = true, widthDp = 390, heightDp = 844)

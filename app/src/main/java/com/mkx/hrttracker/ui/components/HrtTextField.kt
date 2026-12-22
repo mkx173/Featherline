@@ -1,10 +1,14 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -12,6 +16,7 @@ import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.text.input.ImeAction
@@ -23,12 +28,20 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -36,14 +49,16 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.mkx.hrttracker.R
 
 /**
  * The app's text field, a tonal plate one step above what it sits on ([LocalContainerTone]:
  * surfaceContainerLow on a page, surfaceContainer on a sheet or a page's card, surfaceContainerHighest
  * on a dialog), with 16dp corners and no outline or indicator line in any state. Its [label]
- * sits above the plate and never moves, in the error colour on an error. Focus changes no
- * colour: the cursor shows it. The error line is [supportingText]. Disabled fades the
- * whole field to 38%, together; read-only (blocked by other work) keeps its look.
+ * sits above the plate and never moves. On an error the label and what was typed are in the
+ * error colour; the error line, where it needs words, is an [HrtErrorText] as [supportingText].
+ * Focus changes no colour: the cursor shows it. Disabled fades the whole field to 38%,
+ * together; read-only (blocked by other work) keeps its look.
  *
  * [modifier] is the plate's (focus, test tags, semantics).
  */
@@ -252,7 +267,7 @@ private fun HrtTextFieldFrame(
         focusedTextColor = text,
         unfocusedTextColor = text,
         disabledTextColor = text,
-        errorTextColor = text,
+        errorTextColor = scheme.error.faded(),
         focusedContainerColor = plate,
         unfocusedContainerColor = plate,
         disabledContainerColor = plate,
@@ -296,6 +311,64 @@ private fun HrtTextFieldFrame(
             interactionSource,
         )
     }
+}
+
+/** The error icon and a line of text: a field's supporting line on an error. TalkBack reads it as it comes. */
+@Composable
+fun HrtErrorText(text: String, modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.bodySmall
+    val color = MaterialTheme.colorScheme.error
+    // As Compose sizes the line: from the font's size, as Android scales large text less than small.
+    val lineHeight = with(LocalDensity.current) { style.fontSize.toDp() } * (style.lineHeight.value / style.fontSize.value)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_error),
+            contentDescription = null,
+            // As tall as a line of the text, with the icon drawn in its middle: on the first line.
+            modifier = Modifier.size(width = 16.dp, height = lineHeight),
+            tint = color,
+        )
+        Text(text = text, style = style, color = color)
+    }
+}
+
+/**
+ * Shakes a field whose key or password was wrong: with its text in the error colour, that says so
+ * without a line. [attempts] counts the wrong ones and is 0 once the field is edited; each more
+ * shakes it again, and one already shaken (composed anew after a rotation) doesn't. With
+ * animations off only the colour shows. [message] is for TalkBack; null where a snackbar says it.
+ */
+@Composable
+internal fun Modifier.shakeOnWrong(attempts: Int, message: String?): Modifier {
+    val view = LocalView.current
+    val offset = remember { Animatable(0f) }
+    val shaken = remember { intArrayOf(attempts) }
+    LaunchedEffect(attempts) {
+        val isNew = attempts > shaken[0]
+        shaken[0] = attempts
+        // Edited mid-shake: back in place at once.
+        offset.snapTo(0f)
+        if (!isNew) return@LaunchedEffect
+        // Deprecated for live regions, but this field's would read the whole key out first.
+        @Suppress("DEPRECATION")
+        message?.let(view::announceForAccessibility)
+        offset.animateTo(
+            targetValue = 0f,
+            animationSpec = keyframes {
+                durationMillis = 400
+                -8f at 50
+                8f at 120
+                -6f at 190
+                6f at 260
+                -3f at 330
+            },
+        )
+    }
+    return graphicsLayer { translationX = offset.value.dp.toPx() }
+        .semantics { if (attempts > 0 && message != null) error(message) }
 }
 
 private const val DISABLED_ALPHA = 0.38f

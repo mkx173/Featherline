@@ -2,10 +2,14 @@ package com.mkx.hrttracker.ui.components
 
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -220,5 +224,31 @@ class HrtSnackbarTest {
         assertEquals(0, data.dismissed)
         composeRule.mainClock.advanceTimeBy(1_000)
         assertEquals(1, data.dismissed)
+    }
+
+    // Paste tapped again and again with an empty clipboard: each tap is answered, and none queue up.
+    @Test
+    fun onAPage_aNewMessageReplacesTheOneInSight() {
+        val appHost = SnackbarHostState()
+        val posted = mutableStateListOf<String>()
+        composeRule.setContent {
+            val pageHost = rememberPageSnackbarHostState(isOpen = true)
+            SnackbarHost(pageHost) { HrtSnackbar(it) }
+            posted.forEach { text ->
+                key(text) { LaunchedEffect(Unit) { appHost.showOnOpenPage(ErrorMessageVisuals(text)) } }
+            }
+        }
+        composeRule.mainClock.autoAdvance = false
+        posted += "First"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("First").assertExists()
+
+        posted += "Second"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+
+        composeRule.onNodeWithText("First").assertDoesNotExist()
+        composeRule.onNodeWithText("Second").assertExists()
     }
 }
