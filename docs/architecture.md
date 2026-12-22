@@ -44,8 +44,9 @@ are organized by role:
   Seven sub-packages, including `model/journal` for pure journal date
   and note logic.
 - [`data`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data) — Room, DataStore, backup
-  codec, and external-import plumbing. Four sub-packages:
-  `backup`, `importer`, `local`, and `repository`. `data/repository`
+  codec, external-import plumbing, and the report-scan seam. Five
+  sub-packages: `backup`, `importer`, `local`, `reportscan`, and
+  `repository`. `data/repository`
   holds 12 `*Repository` classes plus the Home cache stores, the
   `E2Derivation` estimate functions, the
   `MedicationEntityMappers`, `MedicineEntityMappers`, and
@@ -56,10 +57,14 @@ are organized by role:
   sub-packages plus `components`, `navigation`, `theme`.
 - [`di`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/di) — Hilt modules. Two files.
 - [`reminder`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/reminder) — AlarmManager pipeline,
-  capability reconciliation, notification text and channels. 15 files;
-  documented in detail in [reminders.md](reminders.md).
+  capability reconciliation, delivery-failure checks, notification text
+  and channels. 17 files; documented in detail in
+  [reminders.md](reminders.md).
 - [`startup`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/startup) — Hilt-eager startup
   preloader and timing instrumentation. Two files.
+- [`healthconnect`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/healthconnect) — Health Connect
+  weight sync: the manager, `WeightSyncCoordinator`, the capability
+  reconciler, and the permissions-rationale activity. Four files.
 - [`util`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/util) — app-wide helpers
   (formatters, lock manager, time source, diagnostics, toast). Not a
   catch-all "lib"; entries earn their place by being used in two or
@@ -67,8 +72,11 @@ are organized by role:
 - [`widget`](https://github.com/mkx173/Featherline/tree/642ffa739a76211a3e9dd422d66f329296055bf2/app/src/main/java/com/mkx/hrttracker/widget) — the home-screen Glance
   widget: snapshot builder, encrypted DataStore, three `GlanceAppWidget`
   surfaces (two dose widgets plus the journal-driven anchor widget and
-  its pinned-shortcut manager), the periodic refresh worker, and the
-  quick-log `ActionCallback`. Documented in detail in [widget.md](widget.md).
+  its pinned-shortcut manager), the periodic refresh worker, the
+  quick-log `ActionCallback`, and the appearance editors
+  (`WidgetConfigActivity` for one placed widget, `WidgetStyleScreen` for
+  the default style at Settings › Widgets). Documented in detail in
+  [widget.md](widget.md).
 
 Two files sit at the package root, outside any sub-package:
 [`HrtTrackerApplication.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/HrtTrackerApplication.kt)
@@ -196,9 +204,12 @@ See
 [`data/backup`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/backup)
 holds `BackupExportService`, `BackupRestoreService`, `BackupCrypto`,
 `BackupSnapshot`, and `BackupSnapshotJsonCodec` — the compressed,
-encrypted backup format used for manual user-driven backups — plus the
+encrypted backup format used for manual and automatic backups — plus the
 backup key: `BackupKeyStore`, `Keyring` (`KeyringCrypto`), `RecoveryKey`,
-`PasskeySlots` and `SecurityKeySlots`.
+`PasskeySlots` and `SecurityKeySlots`. Automatic backup is
+`ScheduledBackupWorker` and `ScheduledBackupScheduler` (WorkManager),
+`ScheduledBackupStore`, the `BackupStorage` interface with its
+`FolderBackupStorage`, and `AutoBackupRepository` for the backup pages.
 Detailed in [backup-format.md](backup-format.md).
 
 [`data/importer`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/importer)
@@ -210,6 +221,13 @@ goes through the restore (`BackupRestoreService.restoreValidatedSnapshot`),
 not the parser. `ImportFailure` maps a failed file to what the screen
 says. The plain export itself is `BackupExportService.writePlainExport`
 in `data/backup`.
+
+[`data/reportscan`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/reportscan)
+is the seam for reading a photographed blood-test report on the device:
+the `BloodReportScanner` interface, `BloodReportScanSupport`, and a
+Hilt module that declares the scanner optional. Only the `play` flavor
+binds one (`MlKitBloodReportScanner` in `app/src/play`: ML Kit and
+Gemini Nano); elsewhere the editor shows no scan button.
 
 ## Within `model/`
 
@@ -243,7 +261,9 @@ in `data/backup`.
   ordering helpers.
 - [`model/bloodtest`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/model/bloodtest) — analyte catalog
   (`BloodTestCatalog`), unit-conversion factor table, and the
-  `AllowedAnalyteUnit` validation pattern. Detailed in
+  `AllowedAnalyteUnit` validation pattern. Its `scan` package
+  (`BloodReportScan`) holds the report scan's prompt, OCR row joining,
+  and the checks on what the on-device model returns. Detailed in
   [blood-tests.md](blood-tests.md).
 - [`model/pk`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/model/pk) — pharmacokinetic constants
   (`PkCatalog`), the three-compartment simulation, planned-entry
@@ -259,6 +279,8 @@ in `data/backup`.
   weight-unit preference).
 - [`model/settings`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/model/settings) — settings value types
   consumed by `SettingsRepository`.
+- [`model/home`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/model/home) — `HomeCardType`,
+  the Home cards and which of them can be hidden.
 
 ## Within `ui/`
 
@@ -269,7 +291,8 @@ Feature sub-packages, one screen tree each:
   which also carries the estimate disclaimer), 7-day/30-day PK trend chart,
   today/last-night/upcoming sections, antiandrogen status cards, and
   the collapsible low-stock section (`MainLowStockSection`) that lists
-  medicines in a warning state.
+  medicines in a warning state. A top-bar icon (`HomeCheck.kt`) appears
+  when reminders or automatic backup have failed.
 - [`ui/plan`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/plan) — the plan tab: medication-group
   list, the group editor, the batch-add flow (with an opt-in
   stock-deduction preview that projects before/after stock per
@@ -289,7 +312,8 @@ Feature sub-packages, one screen tree each:
   `E2EstimateRepository.observeCalibration`, which renders the fit
   stored in the E2 inputs for the page and takes the lab flags from the
   results and reviews stored beside it; review choices are written through
-  `PkCalibrationStorageRepository`.
+  `PkCalibrationStorageRepository`. A new panel in the editor can also be
+  filled from a scanned report (`CalibrationReportScan.kt`).
 - [`ui/settings`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/settings) — the settings tab.
 - [`ui/security`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/security) — the app-lock screen and
   authentication prompt.
@@ -319,9 +343,10 @@ Feature sub-packages, one screen tree each:
   entry). Consumes `Medicine` identity from `ui/catalog`; does not own it.
 - [`ui/log`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/log) — the medication-log-entry sheet
   (`MedicationLogEntryScreen`): edit an existing entry, or quick-log a
-  scheduled dose from a group. Medicine identity is locked and only the
-  applied date/time is editable — direct manual logs are created from the
-  catalog dose sheets above, not here.
+  scheduled dose from a group. Medicine identity is locked; the applied
+  date/time, the actual amount taken and a patch's wear can be edited —
+  direct manual logs are created from the catalog dose sheets above, not
+  here. `PatchSheet` is the sheet for a patch put on.
 
 Shared sub-packages:
 
@@ -334,7 +359,9 @@ Shared sub-packages:
   shared scroll-to-top helpers behind every screen's double-tap and
   tab-retap animation, and the `HazeChrome` helpers that draw the
   translucent blur behind app bars, bottom sheets, and dialogs
-  (Android 12+, off below that or via the "Background blur" setting).
+  (Android 13+, off below that or via the "Background blur effect"
+  setting). Also `HrtStateSheet` (every backup and report-scan sheet),
+  the permission sheets (`PermissionSheets.kt`), and `HrtSnackbar`.
 - [`ui/navigation`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/navigation) — the `HrtTrackerNavHost`, the
   `Screen` sealed class, and the navigation-transition specs. See
   the section below.
@@ -347,8 +374,8 @@ Shared sub-packages:
 
 ## Dependency injection
 
-Hilt is the DI framework. The application has two top-level modules,
-both installed in `SingletonComponent`:
+Hilt is the DI framework. `di/` holds two app-wide modules, both
+installed in `SingletonComponent`:
 
 - [`AppCoroutineModule`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/di/AppCoroutineModule.kt)
   — provides `@DefaultDispatcher CoroutineDispatcher`
@@ -366,8 +393,16 @@ both installed in `SingletonComponent`:
   and each new collector's first value are a fresh clock read, so the first
   frame after a resume never uses the paused ticker's last minute.
 
-Consumer pattern: `@AndroidEntryPoint` on `MainActivity` and the
-reminder broadcast receivers; `@HiltViewModel` on ViewModels. The
+Two features declare their own module beside their code:
+`HealthConnectModule` in `healthconnect/`, and
+`BloodReportScannerModule` in `data/reportscan`, whose optional binding
+the `play` flavor's `PlayBloodReportScannerModule` fills.
+
+Consumer pattern: `@AndroidEntryPoint` on `MainActivity`,
+`WidgetConfigActivity` and the reminder broadcast receivers;
+`@HiltViewModel` on ViewModels. `ScheduledBackupWorker` and a few
+composables (`rememberHomeCheck` among them) reach singletons through
+their own `@EntryPoint` interfaces. The
 widget package's receivers, worker, and `ActionCallback` are not
 `@AndroidEntryPoint` — they reach singletons through
 `EntryPointAccessors.fromApplication(..., WidgetEntryPoint::class.java)`
@@ -380,11 +415,12 @@ stores are `@Singleton` and constructor-injected.
 Navigation is single-Activity, single-NavHost. The entry point is
 [`HrtTrackerNavHost`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/ui/navigation/HrtTrackerNavHost.kt),
 which routes between Compose destinations declared via a `Screen`
-sealed class. At time of writing the app exposes 18 `Screen`
+sealed class. At time of writing the app exposes 19 `Screen`
 destinations, grouped by feature area: `Main`, `Plan` (plus
 `PlanBatchAdd`, `PlanArchivedGroups`), `Journal` (plus
 `JournalMilestones`, `JournalAllNotes`), `History`, `Settings` (plus
-`SettingsBackup`, `SettingsBackupFiles`, `SettingsBackupKeys`, `SettingsCalibration`,
+`SettingsBackup`, `SettingsBackupFiles`, `SettingsBackupKeys`, `SettingsWidgets`,
+`SettingsCalibration`,
 `SettingsCalibrationUnits`, `SettingsCalibrationEntry`),
 `EditMedicationGroup`, and the catalog
 pair `Medicines` and `MedicineDetail` (the medicine manager opens
@@ -392,10 +428,13 @@ its "Create medicine" form as a bottom sheet rather than its own
 destination). The host wraps
 the `NavHost` in
 [`EdgeToEdgeNavigationSuiteScaffold`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/ui/navigation/EdgeToEdgeNavigationSuiteScaffold.kt),
-a `NavigationSuiteScaffold` variant that adapts its navigation
-component to the current window width class and paints content
-full-height behind the bottom bar; screens pad their scrollable region
-above the bar via `LocalAppContentBottomInset`. Layout configuration
+the surface behind the app's navigation. The navigation is a floating
+`PillNavigationBar`, or with the classic navigation bar setting the
+stock Material bar and rail; `rememberNavigationSuiteType` picks bottom
+or side from the window size. Side navigation stays beside every page.
+The bottom bar is drawn inside the `Main` destination only, over the
+pages, which pad their scrollable region above it via
+`LocalAppContentBottomInset`. Layout configuration
 changes (rotation, fold posture, window resize) are declared in
 `configChanges` and handled in place by recomposition rather than
 activity recreation. The
@@ -403,18 +442,21 @@ suite surfaces four of the screens (Main, Plan, Journal, Settings) from
 the `topLevelNavigationItems` list. They are not destinations of their
 own but the pages of
 [`TopLevelPager`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/ui/navigation/TopLevelPager.kt),
-a `HorizontalPager` registered as the `Main` route: the pages stay
-composed, so a tab switch or swipe only moves them, and a page off screen
-is held at STARTED, so its data stays current but only the pages on
-screen are resumed. Sideways swipes are taken from page content even
-while a list is still scrolling (`pagerSwipe`). The rest
+registered as the `Main` route: the pages stay
+composed, so a tab switch only shows another one, and a page off screen
+is held at STARTED, so its data stays current but only the page on
+screen is resumed. Swiping between the pages (a `HorizontalPager` with
+`pagerSwipe`) is behind the code-only switch
+`TopLevelNavigationExperiments.bodySwipeAndSlideEnabled`, which is off.
+The rest
 are reached via in-screen actions, pushed over the pager, and tracked back
 to their top-level parent via the `topLevelParent` nav-argument.
 
 Routed-screen body content is capped at 640dp by
 [`AppContentContainer`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/ui/components/AppContentContainer.kt),
 applied inside each screen's own `Scaffold` body. The top app bar
-stays full-width — only the scrollable content centers within the cap.
+stays full-width, with its title and actions padded in to the same
+column (`appContentColumn`).
 This avoids scroll-elevation color seams at the top-bar edges while
 keeping cards and charts at a comfortable reading width on tablets.
 
@@ -430,6 +472,13 @@ opened while its route is animating out is held back, and if the route
 is no longer the current back-stack destination its open state is
 cleared via `onDismissRequest` (per-route signal provided by the
 NavHost) so it cannot reappear on the next visit.
+
+The host also owns the app's snackbar. Pages post to it through
+callbacks, or through `AppMessages` for work that outlives its page. A
+message waits for closing modal windows (`awaitWindowsClosed`), and goes
+to the own queue of a full-screen page open over the host, when there is
+one (`rememberPageSnackbarHostState`, `showOnOpenPage`). `HrtSnackbar`
+runs the timer, which stops under the app lock.
 
 A deep link (a reminder's or a widget row's tap to its dose; an anchor
 shortcut's or anchor widget's tap to milestones, the same
@@ -461,7 +510,8 @@ The four `NavHost` transition slots
 host. Each call resolves a motion pattern from the initial and target
 routes — `NESTED_FORWARD` / `NESTED_BACKWARD` (Material shared-axis X,
 used for in-section forward and pop navigation) or `NONE` (switching
-between Main / Plan / Settings sections is instant) — and applies the
+between Main / Plan / Journal / Settings sections is instant) — and
+applies the
 matching spec.
 Features do not redefine transitions.
 

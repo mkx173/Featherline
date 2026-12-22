@@ -32,14 +32,17 @@ Featherline 支持注射、贴剂、凝胶、口服、舌下五种给药途径�
 ## 功能
 
 - 记录注射、贴剂、凝胶、口服、舌下五种给药途径的剂量
+- 贴片佩戴时长与到时自动移除，首页卡片显示正在佩戴的贴片
 - 可配置的用药提醒，支持重复提醒、跳过与精准闹钟权限处理
-- 药品分组，并对分组统一应用提醒计划
+- 药品分组，并对分组统一应用提醒计划；每个计划可开启修仙模式，将 04:00 前的用药计入前一天晚上
 - 可选的药品库存追踪，提供低库存提醒与结合用药计划的「剩余天数」预估
 - 基于用药历史的雌二醇药代曲线预测
 - 估算校准：根据你自己的 E2 检查结果按给药途径缩放雌二醇估算，显示各途径的可信度，将差异较大的结果放入待检查列表，并在首页图表上显示预测区间
 - 化验项目目录，支持单位自动换算（pg/mL ↔ pmol/L，ng/dL ↔ nmol/L）
-- 加密、压缩的备份格式，恢复过程带完整校验
-- 导出为 JSON（未加密，需验证屏幕锁），以及从 Featherline JSON、hrt.transmtf.com 或 hrt.mahiro.uk 导入
+- Google Play 版可用设备上的模型（Gemini Nano，限支持的手机）扫描血检报告单
+- 加密、压缩的备份，可手动备份或每天自动备份到文件夹，用恢复密钥、通行密钥或安全密钥打开，恢复过程带完整校验
+- 导出为 JSON（未加密，需验证屏幕锁），以及从 Featherline JSON、hrt.transmtf.com、hrt.mahiro.uk 或 HRT Recorder 导入
+- 从 Health Connect 同步体重（只读）
 - 应用锁，支持生物识别解锁
 - 桌面快速记录小组件，提供两种尺寸，可显示进度、下次剂量并直接点击记录
 - 日记标签页，可在时间线上追踪重要日期及里程碑，并为每天记录笔记；可将任意日期固定到桌面，以锚点小组件或快捷方式显示已过天数
@@ -88,7 +91,7 @@ Kotlin、Jetpack Compose 与 Material 3、Hilt 依赖注入、Room + SQLCipher �
 
 ## 参与贡献
 
-欢迎贡献。请先阅读 [行为准则](CODE_OF_CONDUCT.md)，再阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 了解开发流程、分支规范以及提交变更的方式。
+欢迎贡献。请先阅读 [行为准则](CODE_OF_CONDUCT.md)，再阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 了解开发流程、提交信息规范以及提交变更的方式。
 
 也欢迎通过 [Hosted Weblate](https://hosted.weblate.org/projects/featherline/) 贡献翻译。
 

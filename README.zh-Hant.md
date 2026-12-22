@@ -32,14 +32,17 @@ Featherline 可記錄注射、貼片、凝膠、口服及舌下等給藥途徑�
 ## 功能特色
 
 - 記錄注射、貼片、凝膠、口服及舌下等給藥途徑的用藥
+- 貼片佩戴時長與到時自動移除，主頁卡片顯示正在佩戴的貼片
 - 可自訂的提醒排程，支援重複提醒、跳過與精確鬧鐘處理
-- 將藥物分組，並對組內用藥套用排程
+- 將藥物分組，並對組內用藥套用排程；每個計劃可開啟夜貓子模式，將 04:00 前的用藥計入前一天晚上
 - 選配的藥物庫存追蹤，提供庫存不足警告，以及配合排程計算的「剩餘天數」估算
 - 依據用藥記錄預測雌二醇藥物動力學曲線
 - 估算校準：依給藥途徑將雌二醇預測曲線對齊你自己的 E2 檢查結果，並提供各途徑的信賴度、異常結果複核清單，以及主頁圖表上的預測區間
 - 血液檢查項目目錄，自動換算單位（pg/mL ↔ pmol/L、ng/dL ↔ nmol/L）
-- 加密、壓縮的備份格式，附完整還原驗證
-- 匯出為 JSON（未加密，需驗證螢幕鎖定），以及從 Featherline JSON、hrt.transmtf.com 或 hrt.mahiro.uk 匯入
+- Google Play 版可用裝置上的模型（Gemini Nano，限支援的手機）掃描血檢報告單
+- 加密、壓縮的備份，可手動備份或每天自動備份到資料夾，用復原金鑰、密碼金鑰或安全金鑰開啟，附完整還原驗證
+- 匯出為 JSON（未加密，需驗證螢幕鎖定），以及從 Featherline JSON、hrt.transmtf.com、hrt.mahiro.uk 或 HRT Recorder 匯入
+- 從 Health Connect 同步體重（唯讀）
 - 應用程式鎖，支援生物辨識解鎖
 - 主畫面快速記錄小工具，提供兩種尺寸，顯示進度、下一次用藥，點擊即可記錄
 - 日記分頁：以時間軸記錄重要日子與里程碑，也可記錄每日心得；任何日期都能釘選到主畫面，成為顯示累計天數的時間軸小工具或捷徑
@@ -88,7 +91,7 @@ Kotlin、Jetpack Compose（Material 3）、Hilt 相依性注入、Room 搭配 SQ
 
 ## 參與貢獻
 
-歡迎貢獻。請先閱讀 [行為準則](CODE_OF_CONDUCT.md)，再參閱 [CONTRIBUTING.md](CONTRIBUTING.md) 了解開發流程、分支慣例與提案方式。
+歡迎貢獻。請先閱讀 [行為準則](CODE_OF_CONDUCT.md)，再參閱 [CONTRIBUTING.md](CONTRIBUTING.md) 了解開發流程、提交訊息慣例與提案方式。
 
 歡迎在 [Hosted Weblate](https://hosted.weblate.org/projects/featherline/) 參與翻譯。
 

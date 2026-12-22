@@ -13,15 +13,16 @@ download links, see the [repo README](../README.md).
 ## Domain deep-dives
 
 - [Reminders](reminders.md) — AlarmManager pipeline, notification
-  channels, repeats, Skip and swipe, exact-alarm permission handling.
+  channels, repeats, Skip and swipe, patch removal reminders,
+  exact-alarm permission handling.
 - [Widget](widget.md) — Glance app-widget pipeline, snapshot
   persistence, refresh triggers, quick-log action contract.
 - [PK differences](pk-differences.md) — upstream PK reference and the
   specific differences in Featherline.
 - [Blood tests](blood-tests.md) — analyte catalog, unit-conversion
   factor table, validation pattern.
-- [Backup format](backup-format.md) — v3 compressed backup spec,
-  restore validation, forward-compatibility policy.
+- [Backup format](backup-format.md) — v4 encrypted backup spec, plain
+  JSON export, restore validation, forward-compatibility policy.
 
 ## Operations
 

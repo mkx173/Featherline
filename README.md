@@ -32,14 +32,17 @@ Featherline logs doses across injection, patch, gel, oral, and sublingual routes
 ## Features
 
 - Log doses across injection, patch, gel, oral, and sublingual routes
+- Patch wear time with automatic removal, and a Home card for the patches you are wearing
 - Configurable reminder schedules with repeat reminders, Skip, and exact-alarm handling
-- Group medications and apply schedules to grouped doses
+- Group medications and apply schedules to grouped doses, with a per-plan Night owl mode that counts doses before 04:00 toward the previous evening
 - Optional medicine stock tracking with low-stock warnings and schedule-aware "days remaining" estimates
 - Estradiol pharmacokinetic projection from your dose history
 - Estimate calibration: scale the estradiol projection per route to your own E2 results, with per-route confidence, a review list for results that disagree, and a prediction interval on the Home chart
 - Blood test catalog with automatic unit conversion (pg/mL ↔ pmol/L, ng/dL ↔ nmol/L)
-- Encrypted, compressed backup format with restore validation
-- Export as JSON (unencrypted, behind the screen lock) and import from Featherline JSON, hrt.transmtf.com or hrt.mahiro.uk
+- In the Google Play version, blood test report scanning with an on-device model (Gemini Nano, on supported phones)
+- Encrypted, compressed backups, by hand or daily to a folder, opened with a recovery key, passkey, or security key, with restore validation
+- Export as JSON (unencrypted, behind the screen lock) and import from Featherline JSON, hrt.transmtf.com, hrt.mahiro.uk or HRT Recorder
+- Body weight sync from Health Connect (read-only)
 - App lock with biometric unlock
 - Home-screen quick-log widget in two sizes, with progress, next-dose, and tap-to-log
 - Journal tab to track meaningful dates on a timeline with milestones, plus per-day notes; pin any date to your home screen as an anchor widget or shortcut showing its running day count
@@ -88,7 +91,7 @@ Detailed instructions, flavors, and CI behavior: see [docs/building.md](docs/bui
 
 ## Contributing
 
-Contributions are welcome. Read the [Code of Conduct](CODE_OF_CONDUCT.md) first, then see [CONTRIBUTING.md](CONTRIBUTING.md) for development workflow, branching conventions, and how to propose changes.
+Contributions are welcome. Read the [Code of Conduct](CODE_OF_CONDUCT.md) first, then see [CONTRIBUTING.md](CONTRIBUTING.md) for development workflow, commit conventions, and how to propose changes.
 
 Translation contributions are welcome on [Hosted Weblate](https://hosted.weblate.org/projects/featherline/).
 

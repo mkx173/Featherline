@@ -109,10 +109,10 @@ components:
     rounded: "{rounded.full}"
     height: "64dp"
   icon-button:
-    backgroundColor: "{colors.plate}"
-    textColor: "{colors.ink}"
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.ink-secondary}"
     rounded: "{rounded.full}"
-    size: "38dp"
+    size: "48dp"
   text-field:
     backgroundColor: "{colors.plate}"
     textColor: "{colors.ink}"
@@ -131,7 +131,7 @@ Source of truth: the All-in-One redesign, https://claude.ai/artifact/1abFSFQTEfY
 
 A calm daily record: rows, times, ticks. Nothing on screen is louder than the next dose. The design was reached by subtraction, starting from shipped components and removing chips, counters, helper text and duplicate meta until each screen holds only what the user acts on. Home leads with one large estradiol number and its chart; everything below is lists of plain rows on tonal plates.
 
-Density is moderate and even. Pages sit on a quiet canvas, content sits on slightly darker plates, and nothing floats except the navigation pill, sheets and popovers. Hierarchy comes from five font sizes, weight and ink, never from extra colors, borders or shadows. Android and iOS get the same screens, order and copy; only native polarity, fonts and list grammar change per platform.
+Density is moderate and even. Pages sit on a quiet canvas, content sits on slightly darker plates, and nothing floats except the navigation pill, the top bar's buttons, sheets and popovers. Hierarchy comes from five font sizes, weight and ink, never from extra colors, borders or shadows. Android and iOS get the same screens, order and copy; only native polarity, fonts and list grammar change per platform.
 
 **Key Characteristics:**
 - One accent (Ink Blue) for done, selected and the chart; one attention color (Rose) for due soon and low stock.
@@ -210,11 +210,12 @@ Depth is tonal. Canvas, plate and plate-subtle are three steps of the same blue-
 
 ### Shadow Vocabulary
 - **Floating pill** (`0 4px 24px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.05)`; dark `0 8px 28px rgba(0,0,0,0.45)`; AMOLED 0.65): the navigation pill, with a 24px backdrop blur and a hairline edge.
+- **Top bar button** (`0 3px 18px 4px rgba(0,0,0,0.03)`, 0.06 once the title has moved into the bar; none with blur off): lifts the buttons off the page that scrolls under them.
 - **Popover** (`0 10px 28px rgba(0,0,0,0.14)`): the in-range popover above the hero card, with a hairline edge on canvas.
 - **Sheet**: no shadow and no blur; a scrim (light `rgba(16,18,28,0.28)`, dark 0.55, AMOLED 0.68) sets it apart. Dialogs have no blur either; only the top app bar and the navigation pill blur what scrolls under them.
 
 ### Named Rules
-**The Flat Page Rule.** If it scrolls, it is flat. Shadows belong only to the nav pill, popovers and sheets.
+**The Flat Page Rule.** If it scrolls, it is flat. Shadows belong only to the nav pill, the top bar's buttons and popovers.
 
 ## Shapes
 
@@ -224,7 +225,7 @@ On Android, lists are M3 Expressive segmented lists: each row is its own plate, 
 
 Corners are squircles: a custom `CornerBasedShape` built from `PolygonShape` corners with smoothing about 0.6, supporting lerp and copy so M3 shape morphs keep working. Where squircles cannot be drawn, plain round corners at the same radii are correct.
 
-Joined controls share the same grammar. Two or more top-bar actions side by side join with 2dp gaps, 4dp inner corners and fully round outer ends; a lone action stays a circle; More is always its own circle, set 6dp apart. The Android 7D/30D toggle is a connected button group (2dp gap, 5dp inner corners), and the selected segment morphs to a full pill.
+Joined controls share the same grammar. Two or more top-bar actions side by side join with 2dp gaps, 4dp inner corners and fully round outer ends; a lone action stays a circle; More joins the group, last. The page's main action (Save) is its own circle, last of all, set 6dp apart. The Android 7D/30D toggle is a connected button group (2dp gap, 5dp inner corners), and the selected segment morphs to a full pill.
 
 ## Components
 
@@ -236,7 +237,7 @@ Soft and quiet throughout: tonal fills, round shapes, no outlines or shadows on 
 - **Primary:** Ink Blue fill, `on-ink-blue` text, Body 600, 12dp × 14dp padding. One per view at most (Save, Add plan).
 - **Tonal:** Plate Subtle fill, Ink text; the partner of Primary (Skip, Add record, Cancel).
 - **Add:** full-width, at least 48dp tall, Ink Blue Soft fill, Ink Blue text with a leading plus; ends a list (Add medicine, Add plan).
-- **Icon button:** 38dp circle on Plate; presses scale to 0.92. Android uses the vertical three-dot More, iOS the horizontal one.
+- **Icon button** (the top bar's): 48dp circle in the nav pill's color, Canvas in light and Plate in dark, with an Ink Secondary icon; joined ones morph to a circle while pressed. Save is filled with the primary color. With blur off the buttons are bare icons. Android uses the vertical three-dot More, iOS the horizontal one.
 - **Text toggles** (7D/30D on the chart, Day N, Low stock): no pill and no fill, so outside The Labeled Icon Rule; Caption 600 with a trailing chevron or swap icon; at least 44dp hit target.
 
 ### Cards / Containers
@@ -269,7 +270,7 @@ Set by the backup flow redesign (Dec 2026) for the whole app. Screens adopt them
 - **Confirmations are bottom sheets** (`HrtConfirmSheet`; an editor or a picker is `HrtSheetScaffold`, a title with Cancel and the confirm under the content) with no header icon: a title that asks the question and names the action, at most one line on what happens, then two equal buttons: the dismiss (tonal) and the action (filled), never "OK". The dismiss is "Cancel" when it backs out of an action and "Go back" when it keeps unfinished work. While the action runs, its button looks disabled and the sheet can't be closed. A button that deletes something (Discard, Remove) is filled with the error container on Android (Material `errorContainer`, `onErrorContainer` text); on iOS it takes the destructive role, red text on a neutral fill (white on system red would be 3.6:1). Restore, Stop and other actions keep the normal fill. iOS: the same sheet with its buttons stacked, the action on top in the destructive role. Centered dialogs remain only for system date and time pickers, and for a second question asked over an open sheet; existing ones become sheets when their screen is redesigned.
 - **A second question over a sheet is a dialog** (2026-12-16). A sheet that must ask before it goes (stop adding the passkey?) shows a centered dialog over itself, the question as its title, one line on what happens, the dismiss and the action as text buttons; it never turns itself into the question. Go back leaves the sheet as it was; the action closes the dialog and slides the sheet away.
 - **Toast, snackbar or inline.** Where a message goes, above, decides between a field's line, a row's line and the snackbar. On a sheet that stays open, and with no app screen in front (a notification action, the widget, work after the app closed), Android uses a Toast. iOS has none: with no screen in front it updates the notification or shows the message when the app next opens; on a sheet, the way is still open, to settle with the iOS port.
-- **Snackbar.** One app-level host, the same component on iOS (drawn in-app). A leading icon: a check for something done, the error icon for a failure, none for information. At most two lines; an optional text action at the end (Undo, View), and the close X. It stays five seconds, or as long as the system's accessibility timeout asks (longer with a button, and with TalkBack or VoiceOver on). It sits above the navigation pill on the top-level pages and at the bottom on sub pages, which have no pill; one still showing when Back brings the pill back follows the pill as it fades in, frame by frame with a predictive back's gesture, and back down if the gesture is cancelled; it never drops below where it appeared, and once the pill is all the way up it never drops below that either: a sub page opened under it leaves it where it is (2026-12-16). Above the keyboard when one is open. It names where a file went, never the file: "Saved to Documents" (a name is long and says nothing); with no folder name to give, just what was done ("Backup saved").
+- **Snackbar.** One app-level host, the same component on iOS (drawn in-app). A leading icon: a check for something done, the error icon for a failure, none for information. At most two lines; an optional text action at the end (Undo, View), and the close X. It stays five seconds, ten with an action, or as long as the system's accessibility timeout asks (longer with a button, and with TalkBack or VoiceOver on). With an action, a 3dp bar along the bottom edge shrinks as the time runs. A swipe either way dismisses it, as the X does. Its time stops under the app lock and in the background. One that arrives under a sheet, a dialog or a full-screen page waits out of sight until that closes, then gets all its time; when one opens over a snackbar already showing, one with an action waits, paused, and one without ends. It sits above the navigation pill on the top-level pages and at the bottom on sub pages, which have no pill; one still showing when Back brings the pill back follows the pill as it fades in, frame by frame with a predictive back's gesture, and back down if the gesture is cancelled; it never drops below where it appeared, and once the pill is all the way up it never drops below that either: a sub page opened under it leaves it where it is (2026-12-16). One shown with the keyboard open sits just above it and goes down with it; a keyboard that opens later leaves it where it is, underneath, where one with an action waits, paused. It names where a file went, never the file: "Saved to Documents" (a name is long and says nothing); with no folder name to give, just what was done ("Backup saved").
 
 ### Navigation
 - **Phone:** a floating glass pill, 20dp above the bottom edge, 344dp wide, four items at 56dp. Icon 21dp over a Caption label. The active item is Ink Blue on a subtle ink indicator (8% in light, 11–12% in dark).

@@ -54,7 +54,7 @@ There is no CI test job today, so your local run is the gating signal. The test-
 
 ## Commit messages
 
-This repo follows conventional-commits. The prefixes that have appeared so far:
+This repo follows conventional-commits. The main prefixes:
 
 - `feat:` — new user-facing capability
 - `fix:` — bug fix

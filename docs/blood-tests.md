@@ -3,8 +3,9 @@
 How Featherline models lab analytes, converts between units without
 drift, and validates unit choices at the layer boundary.
 The whole subsystem lives in
-[`model/bloodtest/`](https://github.com/mkx173/Featherline/tree/c13fb98e8109fec775ea4722794475945d5165bb/app/src/main/java/com/mkx/hrttracker/model/bloodtest)
-(three files, ~234 LOC).
+[`model/bloodtest/`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/model/bloodtest)
+(three files, ~240 LOC, plus the [report scan](#report-scan)'s rules in
+`scan/`).
 
 ## Analyte catalog
 
@@ -43,8 +44,10 @@ the catalog `definitions` map and the `BloodAnalyteKey` enum,
 resource (and to a `CalibrationCanonicalTarget` if a reference range
 applies — today only `E2` and `T` declare one), and default-unit
 persistence/resolution runs through `SettingsRepository` and
-`SettingsState.calibrationDefaultUnitFor`. Each touch is mechanical;
-include the calibration UI surfaces as a second seat.
+`SettingsState.calibrationDefaultUnitFor`. The report scan lists the
+analytes and the unit parts its model may answer with in
+`MlKitBloodReportScanner`, so a new one is added there too. Each touch is
+mechanical; include the calibration UI surfaces as a second seat.
 
 ## Factor-table pattern
 
@@ -94,6 +97,31 @@ The trade-off: trend math on custom analytes is
 unit-agnostic and only meaningful row-to-row within the same custom
 analyte, since two rows for the same custom analyte are assumed to
 share their `unitLabel`.
+
+## Report scan
+
+The `play` build can fill the editor from a photo of a lab report. The
+on-device model reads builtin analytes only, and
+[`BloodReportScan`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/bloodtest/scan/BloodReportScan.kt)
+decides what the form takes:
+
+- A unit is compared by its letters alone and must be one the analyte
+  allows. Five other spellings of the same amount are taken too: `ng/L`
+  as pg/mL, `µg/L` as ng/mL, `µIU/mL` and `mU/L` as mIU/L, and `U/L` as
+  IU/L.
+- A bound such as `<0.2`, a value of zero or below, or a unit the analyte
+  does not allow is not filled.
+- An analyte read more than once, on one page or across pages, is kept
+  once when the readings agree within 2% after conversion, and dropped
+  when they differ.
+- Pages whose collection times lie more than an hour apart are taken as
+  different reports, and nothing is filled.
+
+The user checks the filled rows before saving. In the editor, scanned or
+typed, a row left blank is not saved (clearing an existing result deletes
+it), and Save needs at least one result. After a scan that filled a
+result, it also needs the collection date and time, where the report
+printed none.
 
 ## External import reconciliation
 

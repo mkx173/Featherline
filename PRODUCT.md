@@ -23,16 +23,16 @@ Everything stays on device in an encrypted database: no account, no telemetry, n
 ## Operating Context
 
 - Daily logging from Home, the home-screen quick-log widget, or reminder notifications (Log, Skip).
-- Plans group medications under one schedule; reminders repeat until a dose is logged or skipped.
+- Plans group medications under one schedule; reminders repeat, a set number of times, until a dose is logged or skipped.
 - Blood test results come from the user's labs, in canonical or clinical units.
 - Journal tracks meaningful dates (anchors, derived milestones) and one note per day; see CONTEXT.md for the domain terms.
-- Encrypted, compressed backups the user moves themselves; app lock with biometrics.
-- Weight is read once, latest-only, from Health Connect when sync is on.
+- Encrypted, compressed backups, made by hand or daily to a folder on the device, that the user moves themselves; app lock with biometrics.
+- Weight is read from Health Connect, latest value only, when sync is on.
 
 ## Capabilities and Constraints
 
 - Not a medical device and not medical advice. The PK projection is a population-average estimate, optionally scaled to the user's results; it is never presented as a dosing instruction (docs/safety.md).
-- E2 in-range reference is the fixed WPATH SOC-8 range (100–200 pg/mL) from BloodTestCatalog; the user's clinician's target may differ.
+- E2 in-range reference is the fixed WPATH SOC-8 range (100–200 pg/mL); the user's clinician's target may differ.
 - No network calls, so no cloud features, update checks or remote content unless the planned opt-in end-to-end encrypted cloud backup ships.
 - Maintained languages: English, Simplified Chinese, Traditional Chinese, Cantonese (Hong Kong). Other locales are community-maintained and left as they are. Chinese strings follow the punctuation rules in AGENTS.md.
 - Dynamic color stays; the design palette is its fallback and the iOS palette.

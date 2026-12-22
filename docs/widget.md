@@ -8,7 +8,7 @@ events, and quick-log taps. A third surface, the journal-driven
 `HrtAnchorWidget`, follows a separate pipeline described under
 [Anchor widget](#anchor-widget). The whole subsystem lives in
 [`widget/`](../app/src/main/java/com/mkx/hrttracker/widget)
-(33 files). For where it sits in the layer map, see
+(34 files). For where it sits in the layer map, see
 [architecture.md](architecture.md).
 
 ## Sequence
@@ -68,7 +68,8 @@ Each `WidgetDoseRow` carries the identity (`groupUuid`,
 (`DONE` / `DUE_SOON` / `OVERDUE` / `UPCOMING` / `LOGGED_OUT_OF_WINDOW`),
 display strings, and a `MedicationGroupColorKey` for the accent.
 Mirroring the Plan page, unlogged doses from archived groups (the home
-snapshot's `archivedGroups`) also surface as rows, flagged
+snapshot's `archivedGroups`) also surface as rows while
+`showArchivedGroupRecords` is on, flagged
 `isFromArchivedGroup = true` to draw an archived-group icon in the
 trailing area.
 `medicationUuid` is the per-group slot id (`MedicationGroupMedication.uuid`)
@@ -124,7 +125,7 @@ widget then falls back to its empty-setup composable rather than
 rendering against an obsolete shape.
 
 The store is also the
-[`GlanceStateDefinition`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/widget/HrtWidget.kt#L565)
+[`GlanceStateDefinition`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/widget/HrtWidget.kt#L569)
 for both widgets, so Glance composables read straight from the same
 file via `currentState<WidgetSnapshotState>()`. There is no in-memory
 cache to keep coherent.
@@ -160,7 +161,9 @@ hosts two `GlanceAppWidget` subclasses:
   done-badge panel below.
 - `HrtWidgetLarge` — `SizeMode.Exact`, targeting a 4×2 launcher cell by
   default and resizable down to 3×2, with a scrollable `LazyColumn` of
-  dose rows grouped under `Last night` / `Today` / `Tonight` headers.
+  dose rows grouped under `Last night` / `Today` / `Tonight` headers
+  (`This morning` in place of `Tonight` when the Coming up rows are a
+  night-owl plan's).
 
 Each widget also declares a `previewSizeMode = SizeMode.Responsive(...)`
 that drives the launcher picker preview (via `providePreview`); the
@@ -244,9 +247,9 @@ live snapshot — fed by two delivery channels:
 - **Static XML (Android 12+ fallback).** Each `appwidget-provider`
   declares `android:previewLayout="@layout/hrt_widget_medium_preview"`
   / `hrt_widget_large_preview`. These are hand-built `RemoteViews`
-  layouts (under `res/layout/`) that mirror the Compose output with
-  hardcoded sample data and translatable strings; they are what the
-  picker shows when no generated preview is available.
+  layouts (under `res/layout/`) that mirror the Compose layout and
+  `previewSnapshot()`'s example, hardcoded, with translatable strings;
+  they are what the picker shows when no generated preview is available.
 - **Generated dynamic preview (Android 15+).** `HrtWidgetMedium` /
   `HrtWidgetLarge` override `providePreview(context, widgetCategory)`,
   which routes through `provideHrtPreviewContent`. That host runs the
@@ -275,7 +278,7 @@ at design time.
 
 ## Reconfigure
 
-On API 31+ each provider adds `android:configure` plus
+On API 31+ each dose widget's provider adds `android:configure` plus
 `android:widgetFeatures="reconfigurable|configuration_optional"` in their
 `xml-v31/` provider info, so the launcher's long-press menu offers a
 reconfigure affordance (the base `xml/` variant omits this, so older
@@ -296,8 +299,21 @@ light and dark look without touching the saved value. The activity uses `Theme.H
 paints an opaque offscreen-composited scaffold and punches a `BlendMode.Clear`
 hole in it for the wallpaper window. The system bars therefore sit over the
 opaque scaffold as in `MainActivity`, fixing the black nav bar the old
-translucent-dialog window showed on API < 35. It deliberately does **not**
-reuse the in-app `WidgetAppearanceDialog`.
+translucent-dialog window showed on API < 35. The accent color row is a
+switch (Adaptive, or off with a hue slider under it), Save is in the top
+bar, and leaving with unsaved changes asks first.
+
+Settings › Widgets is the same `WidgetConfigScreen` with `editsDefault`,
+hosted by
+[`WidgetStyleScreen`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/widget/WidgetStyleScreen.kt)
+as a page of the app's `NavHost`, and edits the default appearance.
+`WidgetStyleViewModel` reads it after the legacy migration and saves it
+with `setDefault`; a failed save toasts and keeps the page. It has no
+date or gradient rows, and its preview scrolls with the rows on a plain
+plate instead of the wallpaper. A button on the preview steps through the
+medium, large and anchor widgets, sized as on a phone launcher's default
+grid (`defaultGridWidgetSizeDp`), always with example data. Its More menu
+has Reset to default, which changes only the controls until Save.
 
 The preview is a host-free render of the real widget:
 `composeWidgetPreviewRemoteViews` in `HrtWidget.kt` runs the same
@@ -306,6 +322,9 @@ path as the live push (sharing `resolveWidgetRenderSize`, so the two cannot
 diverge), composed at the widget's **actual** launcher cell size with the same
 user-selected content scale for true WYSIWYG — falling back to the fixed
 reference preview size when no live options are available (fresh placement).
+With no stored snapshot, and always in Settings › Widgets, it renders example
+data under the app's settings (`settingsPreviewSnapshot`: language, hidden
+medication details, adaptive color, E2 unit).
 A conflated `snapshotFlow` over the control values keeps the preview on the latest
 values without queueing renders, and the resulting `RemoteViews` is applied with the
 **application** context (the AppCompat activity's inflater would otherwise
@@ -551,7 +570,7 @@ before the callback does; out of budget, the run carries on in the app
 scope. When nothing was saved (the slot already fulfilled) it only
 repaints with `updateAllHrtWidgets`. Any failure from the group read
 on, a database that can't open included, is logged, refreshes the
-widget and shows the "Unable to quick-log dose." toast.
+widget and shows the "Unable to quick-log dose" toast.
 
 Because the persist runs through `saveNewEntries`, quick-logged doses
 deduct medicine stock for tracking-enabled medicines just like an
@@ -584,7 +603,7 @@ target the wrong group. Manual records (which carry
 non-nullable key is safe.
 
 `collapseToGroupRow` in
-[`HrtWidget.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/widget/HrtWidget.kt#L498)
+[`HrtWidget.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/widget/HrtWidget.kt#L502)
 is the seat that produces the representative row: it picks the
 strongest status (`DONE` > `OVERDUE` > `DUE_SOON` > `UPCOMING` >
 `LOGGED_OUT_OF_WINDOW`), forwards `groupUuid` / `scheduleTimeUuid`, and
@@ -629,7 +648,7 @@ renders the `RemoteViews`.
 is a third `GlanceAppWidget`, targeting a 2×1 launcher cell, that shows
 one journal date (an "anchor") and its running day count. Unlike the
 dose widgets it does **not** read the home snapshot: its per-instance
-Glance state is just an `anchorId`
+Glance state is just an `anchorId` and an optional gradient flag
 ([`AnchorWidgetState.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/widget/AnchorWidgetState.kt)),
 and the name, date, and day count are read live from the journal at
 compose time; the chrome and content scale (background, opacity, palette,

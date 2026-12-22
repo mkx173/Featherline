@@ -13,7 +13,7 @@ format used for manual backups, and the plain JSON export, see
 - [`HrtTrackerDatabase`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt)
   is the Room database at schema version 15. It declares 13 entities
   and exposes 8 DAOs. `exportSchema` is on; compiler-produced schema
-  JSON for each schema version (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time) is committed under `app/schemas` and
+  JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time) is committed under `app/schemas` and
   is also packaged as an instrumentation-test asset for Room migration
   validation.
 - [`DatabaseHolder`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabaseHolder.kt)
@@ -292,12 +292,13 @@ The slot-fulfillment link is `sourceGroupUuid` / `scheduleTimeUuid` /
 `scheduledForIso`, all nullable — a manual dose has no source group.
 No FK to `medication_groups` either, so deleting a group does not
 cascade into the log; the repository nulls these columns out via
-`reclassifyEntriesForDeletedGroup`. The entity declares one secondary
-index, `(category, appliedAtEpochMillis)`, which serves the
+`reclassifyEntriesForDeletedGroup`. The entity declares two secondary
+indices. `(category, appliedAtEpochMillis)` serves the
 latest/category-bounded log reads and the home snapshot's
 latest-antiandrogen lookup (a single-pass `ROW_NUMBER()` window query
 that picks the latest entry per `(applicationType, medicineUuid,
-sourceGroupUuid)` identity). The primary key remains `uuid`.
+sourceGroupUuid, dose instruction)` identity). The primary key remains
+`uuid`.
 External tracker rows add nullable `importSourceApp` and
 `importExternalId` columns. A non-null pair marks an import-owned log,
 and the unique `(importSourceApp, importExternalId)` index lets
@@ -313,7 +314,7 @@ blood-test sitting. Stores
 draw occurred), free-form `notes`, and the two
 `timeSinceLast*DoseMillis` columns that snapshot dose-to-draw offsets
 at panel-save time. Indexed on `collectedAtInstantEpochMillis` to
-support the trend chart's chronological scan. Imported panels also
+support the chronological panel scan. Imported panels also
 store nullable `importSourceApp` and `importPanelKey`; the latter is
 the rounded source epoch-millis panel key. The unique
 `(importSourceApp, importPanelKey)` index is the panel-level reimport
@@ -396,7 +397,7 @@ existing row's UUID for edits.
 
 ### Projection / join data classes
 
-Three `data class` declarations in the same files are not themselves
+Four `data class` declarations in the same files are not themselves
 `@Entity` annotated; they are Room projections or DAO query result
 types:
 
@@ -411,6 +412,8 @@ types:
   chart-trend queries. Carries `panelUuid`, `resultUuid`,
   `collectedAtInstantEpochMillis`, `collectedAtTimeZoneId`, `value`,
   `unitSnapshot`, and `canonicalValue`. Not a row class; not joinable.
+- `ScheduledEntryEntity` — a log row's `uuid` and `scheduledForIso`,
+  read by `MedicationLogDao` when a schedule time moves.
 
 ## Medicine identity and dose shape
 
@@ -500,8 +503,8 @@ Patterns shared across entities:
   helpers on the model enums.
 - **Indices are declared explicitly per entity** on the columns that
   back foreign keys and the columns that drive observed Flow queries
-  (the home-screen panel-by-time scan, the trend-chart sort, the
-  group-items lookup by `groupUuid`). Import provenance indices are
+  (the panel-by-time scan, the group-items lookup by `groupUuid`).
+  Import provenance indices are
   nullable unique composites; SQLite allows multiple ordinary rows
   with null provenance while enforcing one local row for each non-null
   external source/id pair.
@@ -511,7 +514,7 @@ Patterns shared across entities:
 Eight DAO interfaces, each backing the entities in its namesake area.
 
 - [`MedicineDao`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/MedicineDao.kt)
-  — catalog of `medicines`. Active/archived list observers,
+  — catalog of `medicines`. Active list and by-UUID observers,
   by-UUID and by-identity-key lookups, targeted updates
   (`updateDisplayName`, `updatePreparationFields`, `archive`,
   `unarchive`), and the two reference-count queries
@@ -551,8 +554,9 @@ Eight DAO interfaces, each backing the entities in its namesake area.
 - [`BloodTestDao`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/BloodTestDao.kt)
   — panels, results, and custom analytes; the
   `upsertPanelWithResults` `@Transaction`; the
-  `getBuiltinTrendPoints` / `getCustomTrendPoints` projections that
-  feed the chart. Import helpers read panels/results by provenance,
+  `getBuiltinTrendPoints` / `getCustomTrendPoints` per-analyte trend
+  projections (no screen reads them yet). Import helpers read
+  panels/results by provenance,
   enumerate all imported panels for a source, and delete empty
   imported panels left behind after a moved result.
 - [`PkCalibrationDao`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/PkCalibrationDao.kt)
@@ -570,7 +574,8 @@ Eight DAO interfaces, each backing the entities in its namesake area.
   helpers that bulk insert or delete all journal rows.
 - [`HomeDao`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HomeDao.kt)
   — the composite queries feeding the home screen:
-  `observeActiveGroups`, `observeScheduleEntries`,
+  `observeActiveGroups`, `observeArchivedGroups`,
+  `observeScheduleEntries`, `observePatchEntries`,
   `observeLatestAntiandrogenEntriesOnOrBefore` (one row per
   antiandrogen medication signature, picked from the latest applied
   entry on or before the cutoff), and

@@ -109,10 +109,10 @@ components:
     rounded: "{rounded.full}"
     height: "64dp"
   icon-button:
-    backgroundColor: "{colors.plate}"
-    textColor: "{colors.ink}"
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.ink-secondary}"
     rounded: "{rounded.full}"
-    size: "38dp"
+    size: "48dp"
   text-field:
     backgroundColor: "{colors.plate}"
     textColor: "{colors.ink}"
@@ -149,7 +149,7 @@ Rules:
 Elevation:
 - Floating pill: 0 4px 24px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.05)
 - Popover: 0 10px 28px rgba(0,0,0,0.14)
-- Top app bar button: Material 3 elevation level 1 (1dp)
+- Top app bar button: 0 3px 18px 4px rgba(0,0,0,0.03) at rest, 0.06 once the bar takes over; none with blur off
 - Sheet: no shadow and no blur; a scrim (light rgba(16,18,28,0.28), dark 0.55, AMOLED 0.68) sets it apart.
 Don't:
 - Don't use red, green or a warning icon for dose status.

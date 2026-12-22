@@ -251,7 +251,7 @@ writer, on every platform, keeps them.**
   from its top-level members, and only then checks `slots`. A version
   above this build's (`1`) is `NewerBackupVersionException`, whatever
   else that version changed (no `slots`, `slots` of another shape, slots
-  without a `type`), shown as a newer file version is: "Made by a
+  without a `type`), shown as a newer file version is: "Created by a
   newer version of Featherline. Update the app first." A missing or
   lower version is malformed. A change old readers can live with (a new
   member, slot type or slot field) doesn't bump it.
@@ -294,7 +294,10 @@ time cost `3` iterations, memory cost `65 536` KiB (64 MiB),
 parallelism `1` lane, hash length `32` bytes (matches AES-256 key
 length), mode Argon2id. Storing parameters in the envelope rather than
 the binary means raising defaults later won't break old backups —
-they decrypt with the parameters they were written with.
+they decrypt with the parameters they were written with. A reader
+refuses, before deriving anything, a time cost outside 1..10, a memory
+cost outside 1..262 144 KiB (256 MiB), parallelism outside 1..4, or a
+hash length other than 32.
 
 Passwords arrive as `CharArray`; intermediate buffers (UTF-8 password
 bytes, derived key, salt, nonce, decompressed plaintext) are zeroed
@@ -315,12 +318,12 @@ parameter fails the tag check. On decrypt, a tag mismatch becomes
 `BackupDecryptionException`, an `IOException`. For a v2 or v3 file a
 wrong password and tampered ciphertext are not distinguished
 externally: it is the only failure Settings reports as "Wrong password
-or corrupted backup file". A v4 payload is only decrypted once MK is
+or corrupted backup". A v4 payload is only decrypted once MK is
 known to be right (`mkCheck` matched, or a slot unwrapped it), so
 there a tag failure means the file: `DamagedBackupFileException`,
 "This backup is corrupted". A recovery key that fails its slot's
-tag is `WrongRecoveryKeyException`, "That key doesn’t open this
-backup."
+tag is `WrongRecoveryKeyException`, "That recovery key does not open
+this backup".
 
 The plaintext fed into AES-GCM is `gzip(json)`, not the JSON. The
 header's uncompressed-length field is the pre-gzip JSON byte count;
@@ -616,12 +619,12 @@ featherline-<kind>-<model>-<deviceId>-<yyyy-MM-dd_HH-mm-ss>Z[ (n)].flbackup
   retention.
 
 A name that doesn't match this pattern exactly, or whose time isn't a
-real date and time, is not a scheduled backup: a Backup to file export,
+real date and time, is not a scheduled backup: a Back up to file export,
 for one. Retention runs once a new file is written and verified, and
 deletes only this device's (same `deviceId`) `auto` files beyond the
 newest 10, the new one counted when it is one of them (a `manual` one
 takes none of the 10 places); after a Replace key, every one of this
-device's other `auto` files. It never deletes a `manual` file, a Backup
+device's other `auto` files. It never deletes a `manual` file, a Back up
 to file export, or another device's file.
 
 A run that finds its own name already in the folder writes nothing:
@@ -667,7 +670,7 @@ incompatible files are rejected at the cheapest detection point.
    which Settings shows as "This backup is corrupted", apart from
    "wrong password". A container version above this
    app's throws `NewerBackupVersionException`, which Settings shows as
-   "Made by a newer version of Featherline. Update the app first." Runs
+   "Created by a newer version of Featherline. Update the app first." Runs
    before any dialog opens.
 3. **Unlock (v4 only).** `peekRestoreKeyring` reads the keyring from
    the header; one that doesn't decode, has no readable recovery slot,
@@ -677,7 +680,7 @@ incompatible files are rejected at the cheapest detection point.
    `mkCheck`, there is nothing to unlock. Otherwise the user enters or
    scans the recovery key, or uses a passkey or security key from the
    keyring, and the slot yields MK. A phone with no key of its own can
-   keep the file's key ("Use the same recovery key on this phone");
+   keep the file's key ("Use the same recovery key on this device?");
    the keyring is installed only after pass 2 has succeeded and the
    data is in.
 4. **Pass 2 — decrypt + auth-tag verify.** For v2 and v3,
@@ -801,7 +804,7 @@ incompatible files are rejected at the cheapest detection point.
    reposts likewise. A failed step is logged via `AppDiagnosticsLogger.warning`,
    and the others still run. The restore then returns
    `BackupRestoreOutcome.FOLLOW_UP_FAILED` instead of `RESTORED`,
-   and Settings shows "Unable to restore, please try again", the same
+   and Settings shows "Unable to restore backup. Try again.", the same
    as any failure that is neither the password's nor the file's (a file
    that isn't a backup, or fails a later validation pass, shows
    "Not a compatible backup"; one whose header doesn't
@@ -941,7 +944,7 @@ or primitives change. KDF and cipher are recorded as identifier bytes
 [`CIPHER_AES_256_GCM = 1`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)),
 so additions can extend the readable set without bumping. An older
 reader takes a KDF, cipher or compression id above its known ones for
-`NewerBackupVersionException` ("Made by a newer version of
+`NewerBackupVersionException` ("Created by a newer version of
 Featherline. Update the app first."). A bump is reserved for changes
 that break parser invariants — different field ordering, a different
 fixed-header length, a different AAD contract. The magic stays
@@ -962,12 +965,12 @@ inner snapshot version moved.
 | v3 | v5 with additive same-version fields, such as `trackedDates` / `notes` | Same-version pre-field v5 reader | May restore after the version gate; Moshi ignores unknown keys, so the additive data is not imported. |
 | v4 | v2 through v8 | This version | Restores as the same snapshot would from v3, once the recovery key, a passkey or a security key (or this phone's own key) has unlocked it. |
 | v4 | any | v1.4.2 or older | Rejected at `parseContainer`, which there knows no envelope above v3: "Selected file is not a compatible backup". |
-| v4, keyring version 2 or later | any | This version | Rejected when the file is opened with `NewerBackupVersionException`: "Made by a newer version of Featherline. Update the app first." |
+| v4, keyring version 2 or later | any | This version | Rejected when the file is opened with `NewerBackupVersionException`: "Created by a newer version of Featherline. Update the app first." |
 | v4, keyring with slots this version can't use | any | This version | Restores; those slots are not offered at unlock. |
 | v4, no keyring | any | This version | Rejected before any dialog: "Not a compatible backup". |
 | Any | v1 | This version | Rejected by `toValidatedSnapshot`'s floor check — `MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION = 2`. No migration path: the medicine-identity refactor removed the denormalized fields v1 carried. |
-| Future | any | This version | Rejected at `parseContainer` with `NewerBackupVersionException`: "Made by a newer version of Featherline. Update the app first." |
-| v3 or v4 | Future snapshot version | This version | Rejected right after decryption with `NewerBackupVersionException`: "Made by a newer version of Featherline. Update the app first." |
+| Future | any | This version | Rejected at `parseContainer` with `NewerBackupVersionException`: "Created by a newer version of Featherline. Update the app first." |
+| v3 or v4 | Future snapshot version | This version | Rejected right after decryption with `NewerBackupVersionException`: "Created by a newer version of Featherline. Update the app first." |
 
 Writers only emit current envelope + current snapshot version. The
 asymmetry is intentional: older-into-newer restores are supported down

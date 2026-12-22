@@ -1,6 +1,6 @@
 # Security Policy
 
-HRTTracker is a personal-health tracker. Bugs that could expose locally stored
+Featherline is a personal-health tracker. Bugs that could expose locally stored
 medication, blood-test, or calibration data — or that could weaken the app-lock
 boundary — are taken seriously.
 
@@ -9,7 +9,7 @@ boundary — are taken seriously.
 Please **do not** open a public issue for security reports. Use GitHub's private
 vulnerability reporting:
 
-1. Go to <https://github.com/mkx173/HRTTracker/security/advisories/new>.
+1. Go to <https://github.com/mkx173/Featherline/security/advisories/new>.
 2. Describe the issue, the affected version, and a reproduction if you have one.
 3. The maintainer will acknowledge receipt within 7 days and aim to triage
    within 14 days.

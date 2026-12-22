@@ -43,8 +43,8 @@ model-checked by the `verify-reminders` skill.
    logs nothing, so Home still shows the dose as missed. Toast:
    "Notifications will stop for this dose."
 5. **A swipe** (or Clear all) dismisses the notification, and the alerts
-   go on. A toast names the plan's next alert; after Clear all, one toast
-   names the earliest next alert of the plans dismissed together.
+   go on. While the dose has a repeat ahead, a toast names it; after Clear
+   all, one toast names the earliest of them.
 6. **A tap on the body** opens the app on the dose's row and leaves the
    reminder; it goes when the dose is logged (from the reminder or in the
    app) or skipped, when it is swiped, or once the dose's day is over: at
@@ -152,6 +152,9 @@ empty) holds:
 - each plan's **skip watermark**: the latest dose time you tapped Skip
   on. Alerts consider only doses after it. One value per plan, so it
   never grows past the plans ever skipped; a restore clears them all;
+- each patch's armed [removal alarm](#patch-removal-reminders);
+- what Dose reminders' [Check permissions](#check-permissions) line is
+  worked out from;
 - the reconcile-owed flag.
 
 ### A delivery is identified by its instant
@@ -173,9 +176,10 @@ dose's ring at its new local time was lost.
   the next alert. With reminders off it posts nothing.
 - [`MedicationReminderActionReceiver`](../app/src/main/java/com/mkx/hrttracker/reminder/MedicationReminderActionReceiver.kt)
   — Log now (`ACTION_MEDICATION_REMINDER_LOG_NOW`), Skip
-  (`ACTION_MEDICATION_REMINDER_SKIP`), and the notification's delete
-  intent (`ACTION_MEDICATION_REMINDER_DISMISSED`). A v1.4.2 Remind later
-  tap or snooze alarm does nothing.
+  (`ACTION_MEDICATION_REMINDER_SKIP`), the notification's delete intent
+  (`ACTION_MEDICATION_REMINDER_DISMISSED`), and a patch removal
+  reminder's Confirm (`ACTION_PATCH_REMOVAL_CONFIRM`). A v1.4.2 Remind
+  later tap or snooze alarm does nothing.
 - [`MedicationReminderRescheduleReceiver`](../app/src/main/java/com/mkx/hrttracker/reminder/MedicationReminderRescheduleReceiver.kt)
   — `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`,
   `TIMEZONE_CHANGED` and `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`,
@@ -196,8 +200,11 @@ dose's ring at its new local time was lost.
 - `dismissed` — the swipe's toast, from the plan's armed alert: "Next
   reminder: 08:15" today, "Next reminder: Nov 14 · 08:15" another day,
   "Next reminder: Jan 1, 2027 · 08:15" another year (`dateLabelFormatter`
-  and the device's 12/24-hour time). No toast with reminders off or
-  nothing armed ahead. Clear all sends one delete intent per reminder,
+  and the device's 12/24-hour time). No toast with reminders off,
+  nothing armed ahead, or the armed alert a later dose's
+  (`isAlertOfDose`: repeats Off, or past the dose's last), as the
+  reminder swiped away won't come back. Clear all sends one delete
+  intent per reminder,
   each its own broadcast, handled one after another: the first opens a
   500 ms window (`NEXT_REMINDER_TOAST_WINDOW_MS`), the others join it,
   and its end shows one toast for the earliest alert. A dismissal within
@@ -244,7 +251,9 @@ so those arrive only as a configuration change, which
 `HrtTrackerApplication.onConfigurationChanged` reads into the app
 language (`followAndroidAppLanguageSetting`), with or without an
 activity; the screens switch and the reminders are reposted as for one
-made in Settings. One made while the app was dead is caught at the next
+made in Settings. A per-app change that leaves the merged locale list as
+it was brings no configuration change, and is read at the next foreground
+(`onAppForeground`). One made while the app was dead is caught at the next
 start: when the first language differs from the one the last run showed
 (`SettingsRepository.lastRunAppLanguageTag()`, read when the repository
 is built, before this run stores its own; with Follow system it is the
@@ -279,8 +288,8 @@ had.
   — re-reads both, publishes them, turns the master switch off when
   notification access is gone, and runs `rescheduleAll`. It skips the
   pass when nothing changed since its last run, unless forced (the
-  receivers, a restore). `MainActivity.onResume` calls it. Access that
-  comes back leaves reminders off.
+  receivers, a restore, the daily work). `MainActivity.onResume` calls
+  it. Access that comes back leaves reminders off.
 - The Settings switch works as the Health Connect weight-sync switch:
   no message up front. Turning it on asks for `POST_NOTIFICATIONS` on API
   33+ (`reminderEnableStep`); granted, reminders turn on. Denied, or
@@ -301,8 +310,45 @@ had.
   restored page or sheet sees the return. Known limit: a trip still away
   when a deep link closes the weight sheet stays open, so the sheet's
   next opening counts as its return.
-  Exact-alarm access has its own message, as before. Onboarding's
-  notification step and a plan editor's switch have their own flows.
+  Missing exact-alarm access shows as [Check permissions](#check-permissions).
+  Onboarding's notification step and a plan editor's switch have their
+  own flows.
+
+### Check permissions
+
+While reminders are on, the line under a reminder switch says "Check
+permissions" only when something is wrong.
+[`ReminderDeliveryRules.kt`](../app/src/main/java/com/mkx/hrttracker/reminder/ReminderDeliveryRules.kt)
+(no platform imports) holds the rules:
+
+- **Exact alarms not allowed** is read live. **A failure** is stored: a
+  dose or patch removal alarm delivered 15 minutes or more after its time
+  (`REMINDER_LATE_AFTER`), or at app start still armed that long past it
+  (`checkDeliveryHealth`, which `requestReconcile` runs before its pass;
+  it reads the store and settings, not the database). Times before the
+  last boot don't count.
+- The newest event wins: a later on-time delivery, turning reminders off,
+  or Dismiss clears a failure. At app start, a stored time after now (the
+  clock was moved back) becomes now.
+- The store keeps `delivery_failed_at` and `delivery_ok_at` (epoch
+  millis), and `exact_alarm_line_hidden` and `failure_lines_hidden`, the
+  two "Don’t remind me again" choices.
+
+While the line shows, the Dose reminders row splits: the switch side only
+toggles, and the text side opens a sheet (`PermissionSheets.kt`), the
+exact-alarm one first when both apply (`reminderCheck`).
+
+- "Allow exact alarms": Open settings, or "Don’t remind me again".
+- "Reminders didn’t arrive on time": Open App info (which counts as
+  Dismiss once that page covers the app), Dismiss, or "Don’t remind me
+  again". Dismiss clears this line and the automatic backup one until a
+  newer failure; "Don’t remind me again" also hides its own sheet's line
+  for good.
+
+The plan editor's Remind me row does the same for exact alarms only. Home
+shows one top-bar icon for a failure (`homeCheck`: reminders' first, else
+automatic backup's), which opens the same sheet; missing exact-alarm
+access alone shows no icon.
 
 ## Patch removal reminders
 

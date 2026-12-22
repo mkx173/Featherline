@@ -14,7 +14,7 @@ This guide documents the current i18n surface in Featherline and the steps neede
 - App bundle language splits are disabled with `bundle.language.enableSplit = false`, so packaged resources stay available for in-app switching.
 - The app currently exposes `ENGLISH`, `SIMPLIFIED_CHINESE`,
   `TRADITIONAL_CHINESE`, `CANTONESE`, and `CZECH` in `AppLanguageOption`.
-- The only default string intentionally missing from `zh-Hans` is `privacy_policy_url`, marked `translatable="false"`.
+- The only default strings intentionally missing from `zh-Hans` are those marked `translatable="false"`: `anchor_widget_preview_name`, `health_connect_title`, `privacy_policy_url`, and `settings_backup_files_model_id`.
 
 ## Add the Resource Folder
 
@@ -50,11 +50,15 @@ enum class AppLanguageOption(val languageTag: String) {
     ENGLISH(languageTag = "en"),
     SIMPLIFIED_CHINESE(languageTag = "zh-Hans"),
     TRADITIONAL_CHINESE(languageTag = "zh-Hant"),
+    CANTONESE(languageTag = "yue-Hant-HK"),
+    CZECH(languageTag = "cs"),
     FRENCH(languageTag = "fr");
 
     companion object {
         fun fromLocale(locale: Locale): AppLanguageOption {
             return when {
+                locale.language == "yue" -> CANTONESE
+                locale.language == "cs" -> CZECH
                 locale.language == "zh" && locale.script == "Hant" -> TRADITIONAL_CHINESE
                 locale.language == "zh" -> SIMPLIFIED_CHINESE
                 locale.language == "fr" -> FRENCH
@@ -209,7 +213,7 @@ xmllint --noout app/src/main/res/values/strings.xml
 xmllint --noout app/src/main/res/values-fr/strings.xml
 ```
 
-2. Check for missing string/plural names. The only expected missing key in existing `zh-Hans` is `privacy_policy_url` because it is `translatable="false"`. If a locale intentionally omits a translated value, such as a widget preview time left in English, this command will still flag it; document those exceptions. Locale-specific `translatable="false"` overrides will also surface in this raw name comparison.
+2. Check for missing string/plural names. The only expected missing keys in existing `zh-Hans` are the four `translatable="false"` ones listed under Current State. If a locale intentionally omits a translated value, such as a widget preview time left in English, this command will still flag it; document those exceptions. Locale-specific `translatable="false"` overrides will also surface in this raw name comparison.
 
 ```bash
 comm -23 \

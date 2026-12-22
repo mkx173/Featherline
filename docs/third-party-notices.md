@@ -33,10 +33,21 @@ Gauss-Hermite integration and Student-t distribution APIs, from
 - Source: [Hipparchus](https://www.hipparchus.org/)
 - Local license text: [APACHE-2.0.txt](licenses/APACHE-2.0.txt)
 
+### ML Kit (Google Play build only)
+
+The blood test report scan uses ML Kit's GenAI Prompt API (Gemini Nano),
+Chinese text recognition, and document scanner, from
+`com.google.mlkit:genai-prompt`,
+`com.google.android.gms:play-services-mlkit-text-recognition-chinese`, and
+`com.google.android.gms:play-services-mlkit-document-scanner`. The `arm64` and
+`x64` builds (GitHub Releases and F-Droid) do not include them.
+
+- License: [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms)
+
 ### Radix Colors
 
-Featherline's medication group color palettes adapt selected scale values from
-[Radix Colors](https://github.com/radix-ui/colors).
+Featherline's neutral (slate) medication group color palette adapts selected
+scale values from [Radix Colors](https://github.com/radix-ui/colors).
 
 - License: MIT License
 - Copyright: Copyright (c) 2021-2022 Modulz; Copyright (c) 2022-Present WorkOS
@@ -127,8 +138,8 @@ taller than their Latin font (see `ui/theme/CjkFallbackMetrics.kt`).
 
 ### Passkey provider and security key names
 
-The names shown for passkeys and security keys under Backup › Passkeys &
-security keys come from a table in `data/backup/AuthenticatorNames.kt`, looked
+The names shown for passkeys and security keys under Backup & restore ›
+Passkeys & security keys come from a table in `data/backup/AuthenticatorNames.kt`, looked
 up by the authenticator's AAGUID.
 
 - Password manager and platform names: a snapshot of `aaguid.json` (names only,
