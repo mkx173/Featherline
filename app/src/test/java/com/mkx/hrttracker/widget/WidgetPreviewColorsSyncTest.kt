@@ -38,7 +38,6 @@ internal fun widgetPreviewDerivedHexes(): Map<String, Map<String, String>> {
             // the default; the Round-8 alpha boost is 1 here since default backgroundAlpha is 1.0).
             "widget_preview_outline_variant" to hex(s.outlineVariant),
             "widget_preview_primary" to hex(scheme.primary),
-            "widget_preview_on_primary" to hex(scheme.onPrimary),
             // Round 9: DONE check-pill derived from the card (cardTone ∓ 10, primary hue), not the
             // raw scheme primaryContainer; the icon is forced to a contrasting tone in that hue.
             "widget_preview_primary_container" to hex(done.container),

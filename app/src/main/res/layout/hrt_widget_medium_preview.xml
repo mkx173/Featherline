@@ -8,10 +8,11 @@
   unscaled, matching the live widget.
 -->
 <!-- RemoteViews layout: framework ImageView ignores app:tint, so android:tint
-     is required; UseAppTint is a false positive (suppressed file-wide). -->
+     is required; UseAppTint is a false positive (suppressed file-wide). The
+     hardcoded texts are numbers only. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
-    tools:ignore="UseAppTint"
+    tools:ignore="UseAppTint,HardcodedText"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
@@ -80,7 +81,18 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/widget_preview_done_count_label"
+                android:text="/2"
+                android:textColor="@color/widget_preview_on_surface_variant"
+                android:textSize="11sp"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:text="@string/main_today_summary_done_label"
                 android:textColor="@color/widget_preview_on_surface_variant"
                 android:textSize="11sp"
                 android:fontFamily="sans-serif-medium"
@@ -168,7 +180,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/medication_name_estradiol_valerate"
+                    android:text="@string/widget_example_medication"
                     android:textColor="@color/widget_preview_on_surface"
                     android:textSize="11sp"
                     android:fontFamily="sans-serif-medium"
@@ -199,7 +211,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/widget_preview_dose_time"
+                android:text="@string/widget_preview_dose_time_evening"
                 android:textColor="@color/widget_preview_on_surface"
                 android:textSize="11sp"
                 android:maxLines="1" />
@@ -215,15 +227,15 @@
                 <ImageView
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:src="@drawable/widget_preview_action_circle"
+                    android:src="@drawable/widget_preview_navigate_circle"
                     android:importantForAccessibility="no" />
 
                 <ImageView
-                    android:layout_width="19dp"
-                    android:layout_height="19dp"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
                     android:layout_gravity="center"
-                    android:src="@drawable/ic_add"
-                    android:tint="@color/widget_preview_on_primary"
+                    android:src="@drawable/ic_arrow_forward"
+                    android:tint="@color/widget_preview_on_surface_variant"
                     android:importantForAccessibility="no" />
             </FrameLayout>
         </LinearLayout>

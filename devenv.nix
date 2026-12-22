@@ -29,10 +29,10 @@ in
 
   android = {
     enable = true;
-    # Keep SDK 37 for builds; API 36 avoids the API 37 image's graphics crash.
+    # Keep SDK 37.2 for builds (compileSdk); API 36 avoids the API 37 image's graphics crash.
     platforms.version = [
       emulatorApi
-      "37.0"
+      "37.2"
     ];
     buildTools.version = [ "36.0.0" ];
     emulator.enable = true;

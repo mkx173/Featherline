@@ -281,8 +281,8 @@ class HomeWidgetManager @Inject constructor(
         private const val TAG = "HomeWidgetManager"
         private const val WORK_NAME = "widget_daily_refresh"
         private const val GENERATED_PREVIEW_PREFS = "hrt_widget_generated_previews"
-        // v10: anchor watermark re-baked as a layout-anchored glyph (deformation-proof).
-        private const val GENERATED_PREVIEW_VERSION = 10
+        // v11: the dose widgets show one example medication taken twice a day.
+        private const val GENERATED_PREVIEW_VERSION = 11
         private val GENERATED_PREVIEW_RECEIVERS = listOf<Class<out GlanceAppWidgetReceiver>>(
             HrtWidgetMediumReceiver::class.java,
             HrtWidgetLargeReceiver::class.java,

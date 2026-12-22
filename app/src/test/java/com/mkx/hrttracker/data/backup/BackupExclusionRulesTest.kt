@@ -43,6 +43,12 @@ class BackupExclusionRulesTest {
         Exclusion("file", "datastore/scheduled_backup.preferences_pb"),
         Exclusion("file", "diagnostics"),
         Exclusion("file", "keyring.json"),
+        // ML Kit's, in the play build: its usage log and its own settings.
+        Exclusion("database", "com.google.android.datatransport.events"),
+        Exclusion("database", "com.google.android.datatransport.events-journal"),
+        Exclusion("database", "com.google.android.datatransport.events-shm"),
+        Exclusion("database", "com.google.android.datatransport.events-wal"),
+        Exclusion("sharedpref", "com.google.mlkit.internal.xml"),
     )
 
     @Test

@@ -4,7 +4,7 @@ Everything you log — doses, schedules, personal notes — stays in an encrypte
 
 Track your routine, the way you actually live it
 
-Build a personal medication schedule, daily or weekly. Get reminders at dose times, with quick actions to mark doses as taken, log them later, or note when you've taken something outside your plan. Your schedule, your records, your pace.
+Build a personal medication schedule, daily or weekly. Get reminders at dose times that repeat until you log or skip the dose, with quick actions to do either. You can also note when you've taken something outside your plan. Your schedule, your records, your pace.
 
 Visualize your routine
 
@@ -15,12 +15,12 @@ Designed with privacy in mind
 - Local encrypted storage — your data stays on your device by default
 - Optional app lock with biometrics or device password
 - Optional screen content hiding for screenshots and recent apps
-- Password-encrypted backup files you control — bring your records to a new device or keep an external copy
+- Encrypted backup files you control, opened with a recovery key, passkey, or security key — bring your records to a new device or keep an external copy
 
 Features at a glance
 
 - Custom medication schedules, daily or weekly
-- Smart reminders with batch logging
+- Repeating reminders, with logging and skipping right from the notification
 - Routine visualization
 - Calibration to your own test results, with a prediction interval on the chart
 - Month-view history with personal summaries
