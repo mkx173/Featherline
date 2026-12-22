@@ -213,6 +213,8 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
         // TalkBack on Android 8 and 9 asks that one with controls stay until it is dismissed.
         if (timeout == Long.MAX_VALUE) {
             timeLeft.value = null
+            // No time runs for it, but it has been in sight (hasBeenInSight).
+            ranMs.longValue = maxOf(ranMs.longValue, 1L)
             return@LaunchedEffect
         }
         // Counted in frame times, not an animation, which "Remove animations" would end at once.

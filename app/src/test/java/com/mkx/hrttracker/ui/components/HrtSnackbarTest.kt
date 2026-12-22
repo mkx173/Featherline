@@ -257,6 +257,28 @@ class HrtSnackbarTest {
         composeRule.onNodeWithText("Posted leaving Plan").assertExists()
     }
 
+    // TalkBack on Android 8 and 9: no time runs for it, but it has been in sight all the same.
+    @Test
+    fun aPageChange_dismissesOneWithNoEnd() {
+        val host = SnackbarHostState()
+        var page by mutableStateOf("Home")
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAccessibilityManager provides withNoEnd) {
+                DismissSnackbarOnPageChange(host, page)
+                SnackbarHost(host) { HrtSnackbar(it) }
+                LaunchedEffect(Unit) { host.showSnackbar(ErrorMessageVisuals("On Home")) }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("On Home").assertExists()
+
+        page = "Plan"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("On Home").assertDoesNotExist()
+    }
+
     // Paste tapped again and again with an empty clipboard: each tap is answered, and none queue up.
     @Test
     fun onAPage_aNewMessageReplacesTheOneInSight() {
