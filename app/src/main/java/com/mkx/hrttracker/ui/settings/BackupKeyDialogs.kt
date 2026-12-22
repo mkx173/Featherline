@@ -1394,7 +1394,7 @@ internal fun BackupRecoveryKeyPage(
 /**
  * Flow C1: opens a v4 file with its recovery key, which its field shows as
  * typed, or with a passkey or security key from its keyring. Nothing closes
- * while it unlocks; [overlay] carries the sheets over it (C2's confirm among them).
+ * while it unlocks; [overlay] carries the sheets over it, but not C2's confirm (BackupRestorePages).
  */
 @Composable
 internal fun BackupUnlockPage(

@@ -121,6 +121,7 @@ import com.mkx.hrttracker.ui.components.SplitSwitchListItem
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtSection
+import com.mkx.hrttracker.ui.components.HrtSheetHost
 import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.mkx.hrttracker.ui.components.STATUS_LINE_MIN_MILLIS
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
@@ -527,19 +528,20 @@ fun BackupSettingsScreen(
         )
     }
 
-    uiState.pendingFeatherlineImport?.let { pending ->
+    // Each import's sheet slides away as it was, still importing: the import's end clears it.
+    HrtSheetHost(uiState.pendingFeatherlineImport?.let { it to uiState.isExternalImportInProgress }) { (pending, isImporting) ->
         FeatherlineImportConfirmSheet(
             displayName = pending.displayName,
-            isInProgress = uiState.isExternalImportInProgress,
+            isInProgress = isImporting,
             onImport = viewModel::requestFeatherlineImport,
             onCancel = viewModel::dismissFeatherlineImport,
         )
     }
 
-    uiState.pendingExternalImportPreview?.let { preview ->
+    HrtSheetHost(uiState.pendingExternalImportPreview?.let { it to uiState.isExternalImportInProgress }) { (preview, isImporting) ->
         ExternalImportReviewSheet(
             preview = preview,
-            isImporting = uiState.isExternalImportInProgress,
+            isImporting = isImporting,
             onDismissRequest = viewModel::clearPendingExternalImportPreview,
             onImportClick = viewModel::requestExternalImport,
         )
@@ -705,17 +707,6 @@ internal fun BackupRestorePages(
     }
 
     val restoreKey = uiState.restoreKey
-    val restoreConfirmSheet: @Composable (PendingBackupRestoreRequest, BackupRestoreKeyUiState) -> Unit = { request, key ->
-        if (key.isUnlocked) {
-            BackupRestoreConfirmSheet(
-                displayName = request.displayName,
-                state = key,
-                isInProgress = isBackupRestoreInProgress,
-                onRestore = { viewModel.requestBackupRestore() },
-                onCancel = viewModel::dismissRestoreConfirm,
-            )
-        }
-    }
     // Each window closes as it was, still restoring: the restore's end clears the request too.
     BackupWindow(pendingRestoreRequest?.takeIf { restoreKey == null }?.let { it to isBackupRestoreInProgress }) { (request, isInProgress) ->
         BackupRestorePasswordPage(
@@ -730,10 +721,6 @@ internal fun BackupRestorePages(
             isWrongPassword = request.isWrongPassword,
             onPasswordEdited = viewModel::onRestorePasswordEdited,
         )
-    }
-    // This device's own key opens the file: the confirm over the main page.
-    if (pendingRestoreRequest != null && restoreKey != null && !restoreKey.needsUnlock) {
-        restoreConfirmSheet(pendingRestoreRequest, restoreKey)
     }
     val unlock = pendingRestoreRequest?.let { request ->
         restoreKey?.takeIf { it.needsUnlock }?.let { Triple(request, it, isBackupRestoreInProgress) }
@@ -780,8 +767,23 @@ internal fun BackupRestorePages(
                     )
                 }
                 securityKeySheet()
-                restoreConfirmSheet(request, key)
+                // The confirm below is over this page: its snackbar is held, as under its own sheets.
+                NavigationLockEffect(active = key.isUnlocked, busy = false)
             },
+        )
+    }
+    // Over Unlock, or over the main page where this device's own key opens the file. Not one of
+    // Unlock's own sheets, which go at once as its window closes: this one slides away with it.
+    val confirm = pendingRestoreRequest?.let { request ->
+        restoreKey?.takeIf { it.isUnlocked }?.let { Triple(request, it, isBackupRestoreInProgress) }
+    }
+    HrtSheetHost(confirm) { (request, key, isRestoring) ->
+        BackupRestoreConfirmSheet(
+            displayName = request.displayName,
+            state = key,
+            isInProgress = isRestoring,
+            onRestore = { viewModel.requestBackupRestore() },
+            onCancel = viewModel::dismissRestoreConfirm,
         )
     }
 }

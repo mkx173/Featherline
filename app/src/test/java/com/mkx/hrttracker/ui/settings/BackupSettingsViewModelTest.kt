@@ -548,6 +548,11 @@ class BackupSettingsViewModelTest {
         coVerify(exactly = 0) { backupRestoreService.restoreValidatedSnapshot(any()) }
 
         viewModel.requestFeatherlineImport()
+        // Quick work: the sheet stays, waiting, for the spinner's minimum.
+        advanceTimeBy(UPDATING_MIN_HOLD_MILLIS - 1)
+        runCurrent()
+        assertNotNull(viewModel.uiState.value.pendingFeatherlineImport)
+        assertTrue(viewModel.uiState.value.isExternalImportInProgress)
         advanceUntilIdle()
 
         coVerify(exactly = 1) { backupRestoreService.restoreValidatedSnapshot(validated) }
@@ -853,6 +858,11 @@ class BackupSettingsViewModelTest {
         val event = backgroundScope.async { viewModel.externalImportEvents.first() }
 
         viewModel.requestExternalImport()
+        // Quick work: the sheet stays, waiting, for the spinner's minimum.
+        advanceTimeBy(UPDATING_MIN_HOLD_MILLIS - 1)
+        runCurrent()
+        assertNotNull(viewModel.uiState.value.pendingExternalImportPreview)
+        assertTrue(viewModel.uiState.value.isExternalImportInProgress)
         advanceUntilIdle()
 
         val successEvent = event.await() as ExternalImportEvent.Success
@@ -960,6 +970,12 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
 
         viewModel.requestBackupRestore("password")
+        // Quick work: the sheet stays, waiting, for the spinner's minimum.
+        advanceTimeBy(UPDATING_MIN_HOLD_MILLIS - 1)
+        runCurrent()
+        assertNotNull(viewModel.uiState.value.pendingRestoreRequest)
+        assertTrue(viewModel.uiState.value.isBackupRestoreInProgress)
+        assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
         advanceUntilIdle()
 
         assertEquals(

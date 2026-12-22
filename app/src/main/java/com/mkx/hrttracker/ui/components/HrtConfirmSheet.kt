@@ -42,12 +42,14 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -57,6 +59,32 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.hideBottomSheet
+
+// Set by [HrtSheetHost] while the sheet inside slides away: what to call once it has gone.
+private val LocalSheetGone = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * [content] (an [HrtConfirmSheet]) while [value] is set, and with the last value while the sheet
+ * slides away after it goes null, as BackupWindow does for a page: for a sheet that the end of its
+ * own work closes. Only dropped, it would vanish in one frame, its spinner still turning.
+ */
+@Composable
+internal fun <T : Any> HrtSheetHost(value: T?, content: @Composable (T) -> Unit) {
+    var last by remember { mutableStateOf(value) }
+    if (value != null) last = value
+    val shown = last ?: return
+    val isLeaving = value == null
+    if (isLeaving) {
+        // Messages wait while it slides away (NavigationLockState.awaitWindowsClosed).
+        val lock = LocalNavigationLock.current
+        DisposableEffect(lock) {
+            lock.closingStarted()
+            onDispose { lock.closingEnded() }
+        }
+    }
+    val onGone = { last = null }
+    CompositionLocalProvider(LocalSheetGone provides if (isLeaving) onGone else null) { content(shown) }
+}
 
 /**
  * The app's sheet that asks one question (DESIGN.md, "Confirmations are bottom sheets"): an
@@ -85,18 +113,23 @@ internal fun HrtConfirmSheet(
     content: @Composable () -> Unit = {},
 ) {
     var isSlidingAway by remember { mutableStateOf(false) }
-    val isLocked = isInProgress || isSlidingAway
-    val inProgress by rememberUpdatedState(isInProgress)
+    val onGone = LocalSheetGone.current
+    val isLocked = isInProgress || isSlidingAway || onGone != null
+    val vetoesHide by rememberUpdatedState(isInProgress && onGone == null)
     val locked by rememberUpdatedState(isLocked)
     val latestOnConfirm by rememberUpdatedState(onConfirm)
     val latestOnDismiss by rememberUpdatedState(onDismiss)
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        // Only [inProgress] vetoes Hidden: [isSlidingAway] is our own hide, while [dismissLocked]
-        // below already turns off swipe, scrim tap, Back and the drag handle.
-        confirmValueChange = { it != SheetValue.Hidden || !inProgress },
+        // Only work still running vetoes Hidden: [isSlidingAway] and [HrtSheetHost]'s leaving are
+        // our own hides, while [dismissLocked] below already turns off swipe, scrim tap, Back and
+        // the drag handle.
+        confirmValueChange = { it != SheetValue.Hidden || !vetoesHide },
     )
     val scope = rememberCoroutineScope()
+    if (onGone != null) {
+        LaunchedEffect(Unit) { hideBottomSheet(scope, sheetState, onGone) }
+    }
     val dismiss = { if (!locked) latestOnDismiss() }
     val slideAway = { onHidden: () -> Unit ->
         if (!locked) {

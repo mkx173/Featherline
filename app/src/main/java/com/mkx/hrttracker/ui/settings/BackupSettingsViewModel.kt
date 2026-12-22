@@ -2048,7 +2048,7 @@ class BackupSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val outcome = if (keyringJson != null && mk != null) {
-                    val outcome = backupRestoreService.restoreBackupBytes(encryptedBytes = ownedBytes, mk = mk)
+                    val outcome = heldForItsSheet { backupRestoreService.restoreBackupBytes(encryptedBytes = ownedBytes, mk = mk) }
                     if (canAdopt) {
                         // After the commit only: the payload tag just vouched for the
                         // peeked keyring. "Backup restored" asks whether to keep it;
@@ -2060,10 +2060,12 @@ class BackupSettingsViewModel @Inject constructor(
                     }
                     outcome
                 } else {
-                    backupRestoreService.restoreBackupBytes(
-                        encryptedBytes = ownedBytes,
-                        password = checkNotNull(password),
-                    )
+                    heldForItsSheet {
+                        backupRestoreService.restoreBackupBytes(
+                            encryptedBytes = ownedBytes,
+                            password = checkNotNull(password),
+                        )
+                    }
                 }
                 restoreEvents.tryEmit(
                     when (outcome) {
@@ -2092,6 +2094,18 @@ class BackupSettingsViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * [work] whose end closes its own sheet: it returns or throws no sooner than
+     * [UPDATING_MIN_HOLD_MILLIS] after the start. The sheet's own hold goes with the sheet,
+     * so without this one quick work flashes the spinner.
+     */
+    private suspend fun <T> heldForItsSheet(work: suspend () -> T): T {
+        val hold = viewModelScope.launch { delay(UPDATING_MIN_HOLD_MILLIS) }
+        val result = runCatching { work() }
+        hold.join()
+        return result.getOrThrow()
     }
 
     val backupRestoreEvents: SharedFlow<BackupRestoreEvent> = restoreEvents.asSharedFlow()
@@ -2261,7 +2275,7 @@ class BackupSettingsViewModel @Inject constructor(
         setExternalImportInProgress(true)
         viewModelScope.launch {
             try {
-                val outcome = backupRestoreService.restoreValidatedSnapshot(pending.snapshot)
+                val outcome = heldForItsSheet { backupRestoreService.restoreValidatedSnapshot(pending.snapshot) }
                 externalImportEventsInternal.tryEmit(ExternalImportEvent.FeatherlineImported(outcome))
             } catch (error: CancellationException) {
                 // Still active, it was a step's own failure, not a cancel: report it, as restore does.
@@ -2291,10 +2305,13 @@ class BackupSettingsViewModel @Inject constructor(
         setExternalImportInProgress(true)
         viewModelScope.launch {
             try {
-                val result = externalImportService.commit(preview)
+                val result = heldForItsSheet {
+                    externalImportService.commit(preview).also {
+                        // An imported patch still on gets its removal reminder, as one logged here does.
+                        runCatching { medicationReminderScheduler.reschedulePatchRemovals() }
+                    }
+                }
                 externalImportEventsInternal.tryEmit(ExternalImportEvent.Success(result))
-                // An imported patch still on gets its removal reminder, as one logged here does.
-                runCatching { medicationReminderScheduler.reschedulePatchRemovals() }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

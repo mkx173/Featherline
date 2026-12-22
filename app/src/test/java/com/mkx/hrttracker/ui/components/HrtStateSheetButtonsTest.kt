@@ -156,6 +156,44 @@ class HrtStateSheetButtonsTest {
     }
 
     @Test
+    fun sheetInItsHost_slidesAwayWhenItsWorkEnds_andTakesNoTapMeanwhile() {
+        var pending by mutableStateOf<Boolean?>(false)
+        var dismissals = 0
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                HrtSheetHost(pending) { isInProgress ->
+                    HrtConfirmSheet(
+                        icon = ImageVector.vectorResource(R.drawable.ic_check),
+                        title = "Restore backup?",
+                        confirmLabel = "Restore",
+                        isInProgress = isInProgress,
+                        onConfirm = {},
+                        onDismiss = { dismissals++ },
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        fun top() = composeRule.onNodeWithText("Restore backup?").fetchSemanticsNode().positionOnScreen.y
+        val open = top()
+
+        composeRule.mainClock.autoAdvance = false
+        pending = true
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(500L)
+        pending = null
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(100L)
+
+        // Still there, on its way down, and Cancel does nothing.
+        assertTrue(top() > open)
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        composeRule.onNodeWithText("Restore backup?").assertDoesNotExist()
+        assertEquals(0, dismissals)
+    }
+
+    @Test
     fun outgoingButtonInGroup_takesNoTapImmediatelyOnFirstFrame() {
         var hasClose by mutableStateOf(true)
         var closes = 0
