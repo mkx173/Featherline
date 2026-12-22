@@ -65,7 +65,7 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = gitCommitCount
-        versionName = "1.4.2"
+        versionName = "1.5.0"
 
         buildConfigField(
             "String",
