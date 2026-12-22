@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -612,7 +613,11 @@ internal fun MainE2HeroCard(
                         .padding(bottom = 6.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(vertical = 6.dp),
+                        // As tall as the icon button at its end, there or not: what is below
+                        // stays put when the button arrives.
+                        modifier = Modifier
+                            .padding(vertical = 6.dp)
+                            .heightIn(min = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -635,7 +640,11 @@ internal fun MainE2HeroCard(
                         // before the first evaluation (null) or while the value
                         // is still a skeleton: an un-evaluated hero is not
                         // "population", and it would flip a moment later.
-                        if (!showSkeleton && pkCalibration != null) {
+                        if (showSkeleton) {
+                            // Where the icon will be: 4dp, and 4dp more inside its button.
+                            Spacer(modifier = Modifier.width(8.dp))
+                            SkeletonShimmerBlock(modifier = Modifier.size(16.dp), shape = CircleShape)
+                        } else if (pkCalibration != null) {
                             Spacer(modifier = Modifier.width(4.dp))
                             CompositionLocalProvider(
                                 LocalMinimumInteractiveComponentSize provides Dp.Unspecified
@@ -844,7 +853,6 @@ internal fun MainE2ChartCard(
                     .padding(bottom = 6.dp),
             ) {
                 MainE2ChartCardHeader(
-                    modifier = Modifier.padding(vertical = 4.dp),
                     targetRangeLow = targetRangeLow,
                     targetRangeHigh = targetRangeHigh,
                     displayUnit = displayUnit,
@@ -922,7 +930,6 @@ internal fun MainE2ChartCard(
                     .padding(bottom = 6.dp),
             ) {
                 MainE2ChartCardHeader(
-                    modifier = Modifier.padding(vertical = 4.dp),
                     targetRangeLow = targetRangeLow,
                     targetRangeHigh = targetRangeHigh,
                     displayUnit = displayUnit,
@@ -1271,7 +1278,6 @@ internal fun MainE2ChartCard(
         ) {
 
             MainE2ChartCardHeader(
-                modifier = Modifier.padding(vertical = 6.dp),
                 targetRangeLow = targetRangeLow,
                 targetRangeHigh = targetRangeHigh,
                 displayUnit = displayUnit,
@@ -3038,7 +3044,6 @@ private class VerticalLineDecoration(
 
 @Composable
 private fun MainE2ChartCardHeader(
-    modifier: Modifier = Modifier,
     targetRangeLow: Double,
     targetRangeHigh: Double,
     displayUnit: BloodUnitKey,
@@ -3048,7 +3053,10 @@ private fun MainE2ChartCardHeader(
     onChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit = { },
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        // Here, not at the calls: the loading card's header is as tall as the loaded one's.
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
