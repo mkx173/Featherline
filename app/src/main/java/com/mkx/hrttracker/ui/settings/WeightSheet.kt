@@ -74,6 +74,7 @@ import androidx.core.net.toUri
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.ui.components.atLeastNaturalWidth
 import com.mkx.hrttracker.data.repository.roundWeightToTenth
@@ -404,10 +405,12 @@ internal fun WeightSheetContent(
             isError = showValidationError,
             supportingText = {
                 val measuredAt = profile.weightMeasuredAt
+                if (showValidationError) {
+                    HrtErrorText(stringResource(R.string.personalization_weight_validation_invalid))
+                    return@HrtTextField
+                }
                 Text(
                     text = when {
-                        showValidationError ->
-                            stringResource(R.string.personalization_weight_validation_invalid)
                         // Why the last sync kept the field's value. With none
                         // found the status line says so, and the date shows.
                         syncOn && readingProblem == ReadingProblem.INVALID ->

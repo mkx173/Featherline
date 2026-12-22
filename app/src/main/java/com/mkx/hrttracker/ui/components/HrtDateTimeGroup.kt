@@ -179,10 +179,8 @@ fun HrtDateTimeGroup(
         if (timeErrorText != null) {
             // A text field's error line, under the group so the segments keep their shapes. TalkBack
             // hears it from the time's segment.
-            Text(
+            HrtErrorText(
                 text = timeErrorText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
                 modifier = Modifier
                     .padding(start = 16.dp, end = 16.dp, top = 4.dp)
                     .clearAndSetSemantics {},

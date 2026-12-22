@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -116,6 +117,11 @@ suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean 
         showSnackbar(visuals)
         return true
     }
+    // It answers the last tap: one in sight makes way, or each tap of a chip that finds nothing
+    // (Paste) would queue five more seconds of the same.
+    pageHost.currentSnackbarData
+        ?.takeIf { it.visuals.actionLabel == null && PageMessagesSeen[it.visuals] == true }
+        ?.dismiss()
     var hadItsTurn = true
     PageMessagesSeen[visuals] = false
     try {
@@ -137,12 +143,27 @@ suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean 
     return hadItsTurn
 }
 
+/**
+ * Dismisses the snackbar in sight as [page] changes: it was about the page left. One posted as the
+ * page changes hasn't been in sight, so it is the new page's and stays.
+ */
+@Composable
+fun DismissSnackbarOnPageChange(hostState: SnackbarHostState, page: Any?) {
+    LaunchedEffect(page) {
+        hostState.currentSnackbarData?.takeIf { it.hasBeenInSight }?.dismiss()
+    }
+}
+
+/** Whether it has been in sight, on any page. */
+internal val SnackbarData.hasBeenInSight: Boolean
+    get() = Snapshot.withoutReadObservation { (SnackbarRanMs[this]?.longValue ?: 0L) > 0L }
+
 // The messages showOnOpenPage has on a page's queue, and whether each has been seen: HrtSnackbar's
 // timer ran for it, with nothing over it. Main thread only.
 private val PageMessagesSeen = IdentityHashMap<SnackbarVisuals, Boolean>()
 
-// How long each message has been in sight, kept with the message and not the composable: each step of
-// a backup flow draws the shown one anew, and it goes on from there. Main thread only.
+// How long each message has been in sight, kept with the message and not the composable: one posted
+// as a backup flow changes step is drawn by both, and it goes on from there. Main thread only.
 private val SnackbarRanMs = WeakHashMap<SnackbarData, MutableLongState>()
 
 private val SnackbarIconSize = 20.dp
@@ -192,6 +213,8 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
         // TalkBack on Android 8 and 9 asks that one with controls stay until it is dismissed.
         if (timeout == Long.MAX_VALUE) {
             timeLeft.value = null
+            // No time runs for it, but it has been in sight (hasBeenInSight).
+            ranMs.longValue = maxOf(ranMs.longValue, 1L)
             return@LaunchedEffect
         }
         // Counted in frame times, not an animation, which "Remove animations" would end at once.

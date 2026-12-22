@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.ui.components.LocalSheetDismissFocusRequester
 
@@ -106,7 +107,7 @@ internal fun MedicationNumericField(
             null
         },
         supportingText = errorMessageRes?.let { messageRes ->
-            { Text(text = stringResource(messageRes), color = MaterialTheme.colorScheme.error) }
+            { HrtErrorText(stringResource(messageRes)) }
         },
         modifier = modifier
             .fillMaxWidth()

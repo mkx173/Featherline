@@ -4,9 +4,12 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.NavigationBarDefaults
@@ -44,13 +47,16 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScope
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +69,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -111,6 +118,7 @@ import com.mkx.hrttracker.ui.catalog.MedicinesScreen
 import com.mkx.hrttracker.ui.catalog.medicineManagerLaunchMode
 import com.mkx.hrttracker.ui.catalog.nudge.StockTrackingNudgeViewModel
 import com.mkx.hrttracker.ui.catalog.stock.AdjustStockSheet
+import com.mkx.hrttracker.ui.components.DismissSnackbarOnPageChange
 import com.mkx.hrttracker.ui.components.HrtSnackbar
 import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
 import com.mkx.hrttracker.ui.components.LocalAppMessages
@@ -130,6 +138,7 @@ import com.mkx.hrttracker.ui.components.StockNudgeVisuals
 import com.mkx.hrttracker.ui.components.UnsavedChangesDialog
 import com.mkx.hrttracker.ui.components.UnsavedChangesState
 import com.mkx.hrttracker.ui.components.consumeTapsClosingMenus
+import com.mkx.hrttracker.ui.components.hasBeenInSight
 import com.mkx.hrttracker.ui.components.hazeChrome
 import com.mkx.hrttracker.ui.components.hazeNavigationSuiteColors
 import com.mkx.hrttracker.ui.components.redrawWhilePagesMove
@@ -651,14 +660,43 @@ internal class RoutedBottomBar(
 @Composable
 private fun verticalPillStartInset(): Dp = dimensionResource(R.dimen.padding_medium) + VerticalPillNavigationBarWidth
 
+// How far each page of the NavHost has faded in or out, by its entry's id, for what fades with a
+// page but isn't in it: the snackbar. A predictive back's gesture included.
+private class PageFades {
+    val alphas = mutableStateMapOf<String, State<Float>>()
+
+    // Whether the pages now changing fade at all: where they don't, one still running its alpha
+    // would keep the page left on screen until it ended.
+    var isFading = true
+}
+
 @Composable
-private fun RoutedTopChromeHazeProvider(
+private fun AnimatedVisibilityScope.RoutedTopChromeHazeProvider(
     navController: NavHostController,
     backStackEntry: NavBackStackEntry,
+    pageFades: PageFades,
     bottomBar: RoutedBottomBar? = null,
     content: @Composable () -> Unit,
 ) {
     val routeTopChromeHazeState = rememberChromeHazeState()
+    // The page's own fade, run and sought by its transition.
+    val pageAlpha = transition.animateFloat(
+        transitionSpec = {
+            if (pageFades.isFading) {
+                tween(
+                    durationMillis = sharedAxisXTransitionDurationMillis,
+                    easing = if (targetState == EnterExitState.PostExit) sharedAxisXExitFadeEasing else sharedAxisXEnterFadeEasing,
+                )
+            } else {
+                snap()
+            }
+        },
+        label = "pageAlpha",
+    ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+    DisposableEffect(pageFades, backStackEntry.id) {
+        pageFades.alphas[backStackEntry.id] = pageAlpha
+        onDispose { pageFades.alphas -= backStackEntry.id }
+    }
     // Live back-queue read, not currentBackStackEntryAsState(): the State lags
     // navigate()'s synchronous lifecycle drop by a frame (see
     // canOpenOverlaySheetFrom), which is exactly the window the modal gate's
@@ -1196,6 +1234,7 @@ fun HrtTrackerNavHost(
     // How far the pill has faded in: 1 on the top-level pages, 0 on a sub page, and in between
     // as the page transition runs, a predictive back's gesture included. The snackbar follows it.
     var topLevelPillShown by remember { mutableFloatStateOf(0f) }
+    val pageFades = remember { PageFades() }
     // Side navigation beside every page, its destinations picked from it on sub pages too. On a
     // sub page it shows the tab the page was opened from.
     val sideNavigation = !navigationSuiteType.isBottomBar
@@ -1237,9 +1276,13 @@ fun HrtTrackerNavHost(
                 navController = navController,
                 startDestination = Screen.Main.route,
                 enterTransition = { hrtNavHostEnterTransition(density, layoutDirection) },
-                exitTransition = { hrtNavHostExitTransition(density, layoutDirection) },
+                exitTransition = {
+                    hrtNavHostExitTransition(density, layoutDirection).also { pageFades.isFading = it != ExitTransition.None }
+                },
                 popEnterTransition = { hrtNavHostPopEnterTransition(density, layoutDirection) },
-                popExitTransition = { hrtNavHostPopExitTransition(density, layoutDirection) },
+                popExitTransition = {
+                    hrtNavHostPopExitTransition(density, layoutDirection).also { pageFades.isFading = it != ExitTransition.None }
+                },
             ) {
                 composable(Screen.Main.route) { backStackEntry ->
                     // The pages' own enter and exit, which a predictive back seeks with the gesture;
@@ -1268,7 +1311,7 @@ fun HrtTrackerNavHost(
                             )
                         }
                     }
-                    RoutedTopChromeHazeProvider(navController, backStackEntry, bottomBar) {
+                    RoutedTopChromeHazeProvider(navController, backStackEntry, pageFades, bottomBar) {
                         TopLevelPager(
                             state = topLevelPagerState,
                             dragInteractions = topLevelPagerDrags,
@@ -1490,7 +1533,7 @@ fun HrtTrackerNavHost(
                         }
                     )
                 ) {
-                    RoutedTopChromeHazeProvider(navController, it) {
+                    RoutedTopChromeHazeProvider(navController, it, pageFades) {
                         PlanBatchAddScreen(
                             modifier = modifier,
                             onNavigateBack = { navController.popBackStackSafely() },
@@ -1507,7 +1550,7 @@ fun HrtTrackerNavHost(
                         }
                     )
                 ) {
-                    RoutedTopChromeHazeProvider(navController, it) {
+                    RoutedTopChromeHazeProvider(navController, it, pageFades) {
                         ArchivedMedicationGroupsScreen(
                             modifier = modifier,
                             onNavigateBack = { navController.popBackStackSafely() },
@@ -1532,7 +1575,7 @@ fun HrtTrackerNavHost(
                         }
                     )
                 ) { backStackEntry ->
-                    RoutedTopChromeHazeProvider(navController, backStackEntry) {
+                    RoutedTopChromeHazeProvider(navController, backStackEntry, pageFades) {
                         HistoryScreen(
                             modifier = modifier,
                             onNavigateBack = { navController.popBackStackSafely() },
@@ -1561,7 +1604,7 @@ fun HrtTrackerNavHost(
                         defaultValue = false
                     },
                 ) {
-                    RoutedTopChromeHazeProvider(navController, it) {
+                    RoutedTopChromeHazeProvider(navController, it, pageFades) {
                         MilestonesScreen(
                             onNavigateBack = { navController.popBackStackSafely() },
                             openAddDateOnLaunch = it.arguments?.getBoolean(OPEN_ADD_DATE_ARG) == true,
@@ -1573,7 +1616,7 @@ fun HrtTrackerNavHost(
                     route = Screen.JournalAllNotes.route,
                     arguments = topLevelParentArgs(Screen.Journal.route),
                 ) {
-                    RoutedTopChromeHazeProvider(navController, it) {
+                    RoutedTopChromeHazeProvider(navController, it, pageFades) {
                         AllNotesScreen(
                             onNavigateBack = { navController.popBackStackSafely() },
                             modifier = modifier,
@@ -1597,7 +1640,7 @@ fun HrtTrackerNavHost(
                         runCatching { navController.getBackStackEntry(Screen.Main.route) }
                             .getOrNull() ?: backStackEntry
                     }
-                    RoutedTopChromeHazeProvider(navController, backStackEntry) {
+                    RoutedTopChromeHazeProvider(navController, backStackEntry, pageFades) {
                         BackupSettingsScreen(
                             modifier = modifier,
                             // The arrow waits as system Back does while the page holds the lock.
@@ -1634,7 +1677,7 @@ fun HrtTrackerNavHost(
                         runCatching { navController.getBackStackEntry(Screen.Main.route) }
                             .getOrNull() ?: backStackEntry
                     }
-                    RoutedTopChromeHazeProvider(navController, backStackEntry) {
+                    RoutedTopChromeHazeProvider(navController, backStackEntry, pageFades) {
                         BackupFilesScreen(
                             modifier = modifier,
                             onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
@@ -1658,7 +1701,7 @@ fun HrtTrackerNavHost(
                         runCatching { navController.getBackStackEntry(Screen.Main.route) }
                             .getOrNull() ?: backStackEntry
                     }
-                    RoutedTopChromeHazeProvider(navController, backStackEntry) {
+                    RoutedTopChromeHazeProvider(navController, backStackEntry, pageFades) {
                         BackupKeysScreen(
                             modifier = modifier,
                             onNavigateBack = { if (!navigationLock.isLocked) navController.popBackStackSafely() },
@@ -1677,7 +1720,7 @@ fun HrtTrackerNavHost(
                         }
                     )
                 ) {
-                    RoutedTopChromeHazeProvider(navController, it) {
+                    RoutedTopChromeHazeProvider(navController, it, pageFades) {
                         WidgetStyleScreen(
                             modifier = modifier,
                             onNavigateBack = { navController.popBackStackSafely() },
@@ -1694,7 +1737,7 @@ fun HrtTrackerNavHost(
                         }
                     )
                 ) {
-                    RoutedTopChromeHazeProvider(navController, it) {
+                    RoutedTopChromeHazeProvider(navController, it, pageFades) {
                         CalibrationScreen(
                             modifier = modifier,
                             onNavigateBack = { navController.popBackStackSafely() },
@@ -1728,7 +1771,7 @@ fun HrtTrackerNavHost(
                         }
                     )
                 ) {
-                    RoutedTopChromeHazeProvider(navController, it) {
+                    RoutedTopChromeHazeProvider(navController, it, pageFades) {
                         CalibrationUnitsScreen(
                             modifier = modifier,
                             onNavigateBack = { navController.popBackStackSafely() },
@@ -1749,7 +1792,7 @@ fun HrtTrackerNavHost(
                         }
                     )
                 ) {
-                    RoutedTopChromeHazeProvider(navController, it) {
+                    RoutedTopChromeHazeProvider(navController, it, pageFades) {
                         CalibrationEditorScreen(
                             modifier = modifier,
                             onNavigateBack = { navController.popBackStackSafely() },
@@ -1775,7 +1818,7 @@ fun HrtTrackerNavHost(
                         },
                     ),
                 ) { backStackEntry ->
-                    RoutedTopChromeHazeProvider(navController, backStackEntry) {
+                    RoutedTopChromeHazeProvider(navController, backStackEntry, pageFades) {
                         val topLevelParentRoute =
                             backStackEntry.arguments?.getString(TOP_LEVEL_PARENT_ARG)
                                 ?: Screen.Plan.route
@@ -1880,7 +1923,7 @@ fun HrtTrackerNavHost(
                         },
                     ),
                 ) {
-                    RoutedTopChromeHazeProvider(navController, it) {
+                    RoutedTopChromeHazeProvider(navController, it, pageFades) {
                         MedicineDetailScreen(
                             modifier = modifier,
                             onNavigateBack = { navController.popBackStackSafely() },
@@ -1917,7 +1960,7 @@ fun HrtTrackerNavHost(
                         }
                     )
                 ) { backStackEntry ->
-                    RoutedTopChromeHazeProvider(navController, backStackEntry) {
+                    RoutedTopChromeHazeProvider(navController, backStackEntry, pageFades) {
                         val openedFromArchivedGroupsPage =
                             backStackEntry.arguments?.getString(MEDICATION_GROUP_EDITOR_SOURCE_ARG) ==
                                     MEDICATION_GROUP_EDITOR_SOURCE_ARCHIVED_GROUPS
@@ -1994,11 +2037,15 @@ fun HrtTrackerNavHost(
             // page, with no pill, at the bottom, clear of the gesture inset; in between with the
             // pill as Back brings it back (NavHostSnackbarHost).
             val snackbarRestBottom = LocalAppContentBottomInset.current
+            // A tab, or a sub page opened or left.
+            DismissSnackbarOnPageChange(snackbarHostState, page = currentBackStackEntry?.id to currentRoute)
             NavHostSnackbarHost(
                 snackbarHostState = snackbarHostState,
                 restBottom = snackbarRestBottom,
                 pillBottom = maxOf(topLevelBottomBarHeight, snackbarRestBottom).takeIf { navigationSuiteType.isBottomBar },
                 pillShown = { topLevelPillShown },
+                page = currentBackStackEntry?.id,
+                pageAlpha = { id -> pageFades.alphas[id]?.value ?: 1f },
             )
             UnsavedChangesDialog(hazeState = navigationChromeHazeState, state = unsavedChanges)
             optInTarget?.let { projection ->
@@ -2073,15 +2120,19 @@ internal fun BoxScope.NavHostSnackbarHost(
     // Null without the pill (side navigation).
     pillBottom: Dp?,
     pillShown: () -> Float,
+    // The page open now, and how far a page has faded in or out: a snackbar fades with its own.
+    page: String? = null,
+    pageAlpha: (String?) -> Float = { 1f },
 ) {
     val navigationLock = LocalNavigationLock.current
     val latestTarget by rememberUpdatedState {
         if (pillBottom == null) restBottom else lerp(restBottom, pillBottom, pillShown())
     }
+    val latestPageAlpha by rememberUpdatedState(pageAlpha)
     // Each snackbar starts where the page puts it and never drops below that: it follows the pill
     // up as Back brings it, and back down only with a predictive back that is cancelled; once the
-    // pill is all the way up, that is its new floor, and a sub page opening under it leaves it
-    // there. The one leaving keeps its place as it fades.
+    // pill is all the way up, that is its new floor. The one leaving, as a page change makes it,
+    // keeps its place as it fades.
     val reached = remember { SnackbarReach() }
     val ime = WindowInsets.ime
     val shownSnackbar = snackbarHostState.currentSnackbarData
@@ -2120,11 +2171,16 @@ internal fun BoxScope.NavHostSnackbarHost(
         // its own queue, and one under a write that holds the navigation lock, for a moment. One with
         // an action also waits out a keyboard over it; one without runs out there.
         snackbar = { snackbarData ->
-            HrtSnackbar(
-                snackbarData,
-                isHeld = navigationLock.isLocked ||
-                    (snackbarData.visuals.actionLabel != null && isUnderKeyboard),
-            )
+            // Its page: the one it is in sight on. One posted as the page changes takes the new one.
+            val ownPage = remember(snackbarData) { arrayOf(page) }
+            if (!snackbarData.hasBeenInSight) ownPage[0] = page
+            Box(Modifier.graphicsLayer { alpha = latestPageAlpha(ownPage[0]) }) {
+                HrtSnackbar(
+                    snackbarData,
+                    isHeld = navigationLock.isLocked ||
+                        (snackbarData.visuals.actionLabel != null && isUnderKeyboard),
+                )
+            }
         },
     )
 }

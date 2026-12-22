@@ -688,26 +688,13 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    /** Confirm's Paste found no key on the clipboard: said under Paste, in place of an older error. */
-    fun onKeyConfirmPasteEmpty() {
-        if (isKeySetupBusy()) return
-        keySetup.update { setup ->
-            val confirm = setup?.confirm
-            if (confirm == null || setup.isChoosing) {
-                setup
-            } else {
-                setup.copy(confirm = confirm.copy(errorRes = R.string.settings_backup_key_clipboard_empty))
-            }
-        }
-    }
-
     // The setup whose key the Confirm page's field holds, dashes, case and
-    // look-alikes aside. Anything else says so under the field.
+    // look-alikes aside. Anything else shakes the field.
     private fun confirmedKeySetup(): BackupKeySetupUiState? {
         val setup = keySetup.value ?: return null
         val confirm = setup.confirm ?: return null
         if (RecoveryKey.parse(confirm.input) == setup.recoveryKey) return setup
-        keySetup.value = setup.copy(confirm = confirm.copy(errorRes = R.string.settings_backup_key_confirm_wrong))
+        keySetup.value = setup.copy(confirm = confirm.copy(wrongAttempts = confirm.wrongAttempts + 1))
         return null
     }
 
@@ -1087,7 +1074,7 @@ class BackupSettingsViewModel @Inject constructor(
     /**
      * Use saved key, on Unlock: the password manager's sheet, then the key it
      * returns goes in the field. It isn't submitted. Nothing saved, or no
-     * password manager, says so under the field; a cancelled sheet says nothing.
+     * password manager, is the snackbar's; a cancelled sheet says nothing.
      */
     fun useSavedRecoveryKey(activity: Activity) {
         if (restoreKey.value == null || isPasswordManagerInProgress) return
@@ -1110,17 +1097,20 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
-    // Into Unlock's field while it isn't at work. Null: "No saved key found" under it.
+    // Into Unlock's field while it isn't at work. Null: none found, or no password manager to
+    // ask, which the snackbar says.
     private fun fillRecoveryKeyField(input: String?) {
-        restoreKey.update { state ->
-            if (state == null || state.isUnlocked || state.isUnlocking) return@update state
-            state.copy(
-                input = input ?: state.input,
-                isWrongKey = false,
-                isNotAKey = false,
-                isNoSavedKey = input == null,
-                isScanFailed = false,
-                isPasteEmpty = false,
+        val state = restoreKey.value
+        if (state == null || state.isUnlocked || state.isUnlocking) return
+        if (input != null) {
+            onUnlockInputChanged(input)
+        } else {
+            showKeyMessage(
+                if (isPasswordManagerOffered.value) {
+                    R.string.settings_backup_key_no_saved
+                } else {
+                    R.string.settings_backup_password_manager_unavailable
+                }
             )
         }
     }
@@ -2087,12 +2077,10 @@ class BackupSettingsViewModel @Inject constructor(
                 restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
             } catch (error: Exception) {
                 // A password that doesn't open a v2/v3 file: nothing was written, so the file is
-                // kept for another try and the page shows the error under its field.
-                if (keyringJson == null && error is BackupDecryptionException) {
-                    wrongPassword = true
-                } else {
-                    restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
-                }
+                // kept for another try and the page shakes its field. The snackbar says it too:
+                // the file may be what is wrong.
+                wrongPassword = keyringJson == null && error is BackupDecryptionException
+                restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
             } finally {
                 if (wrongPassword) {
                     pendingRestoreRequest.update { it?.withWrongPassword(true) }
@@ -2432,7 +2420,7 @@ class BackupSettingsViewModel @Inject constructor(
             )
         }
 
-    /** The older-backup password was edited: its wrong-password line goes. */
+    /** The older-backup password was edited: it is no longer shown as wrong. */
     fun onRestorePasswordEdited() {
         pendingRestoreRequest.update { if (it?.isWrongPassword == true) it.withWrongPassword(false) else it }
     }
@@ -2445,50 +2433,22 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     fun onUnlockInputChanged(input: String) {
-        restoreKey.update {
-            it?.copy(input = input, isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = false)
-        }
+        restoreKey.update { it?.copy(input = input, wrongAttempts = 0) }
     }
 
     /**
-     * C1 Scan's scanner couldn't open (no camera, the camera busy or failing, no
-     * scanner activity): said under the key field, in place of an older error. Not while it unlocks.
+     * C1 Scan: a recovery key unlocks at once; any other code is the snackbar's. Null
+     * (cancelled) does nothing.
      */
-    fun onUnlockScanFailed() {
-        restoreKey.update {
-            if (it == null || it.isUnlocked || it.isUnlocking) {
-                it
-            } else {
-                it.copy(isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = true, isPasteEmpty = false)
-            }
-        }
-    }
-
-    /** C1 Paste found no key on the clipboard: said under Paste, in place of an older error. */
-    fun onUnlockPasteEmpty() {
-        restoreKey.update {
-            if (it == null || it.isUnlocked || it.isUnlocking) {
-                it
-            } else {
-                it.copy(isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = true)
-            }
-        }
-    }
-
-    /** C1 Scan: a recovery key unlocks at once. Null (cancelled, camera denied) does nothing. */
     fun onUnlockScanned(contents: String?) {
         contents ?: return
         if (restoreKey.value?.let { it.isUnlocked || it.isUnlocking } != false) return
         val recoveryKey = RecoveryKey.parse(contents)
         if (recoveryKey == null) {
-            restoreKey.update {
-                it?.copy(isWrongKey = false, isNotAKey = true, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = false)
-            }
+            showKeyMessage(R.string.settings_backup_key_not_a_key)
             return
         }
-        restoreKey.update {
-            it?.copy(input = recoveryKey, isWrongKey = false, isNotAKey = false, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = false)
-        }
+        onUnlockInputChanged(recoveryKey)
         unlockBackupRestore()
     }
 
@@ -2502,17 +2462,10 @@ class BackupSettingsViewModel @Inject constructor(
         val recoveryKey = RecoveryKey.parse(state.input)
         if (recoveryKey == null) {
             // A full key with a symbol no key has: wrong, as any other.
-            restoreKey.value = state.copy(isWrongKey = true, isNotAKey = false, isNoSavedKey = false, isScanFailed = false, isPasteEmpty = false)
+            restoreKey.value = state.copy(wrongAttempts = state.wrongAttempts + 1)
             return
         }
-        restoreKey.value = state.copy(
-            isUnlocking = true,
-            isWrongKey = false,
-            isNotAKey = false,
-            isNoSavedKey = false,
-            isScanFailed = false,
-            isPasteEmpty = false,
-        )
+        restoreKey.value = state.copy(isUnlocking = true, wrongAttempts = 0)
         viewModelScope.launch {
             var mk: ByteArray? = null
             try {
@@ -2533,7 +2486,7 @@ class BackupSettingsViewModel @Inject constructor(
             } catch (_: WrongRecoveryKeyException) {
                 // No attempt limit: the file is open to offline guessing anyway.
                 if (pendingRestoreRequest.value === request) {
-                    restoreKey.update { it?.copy(isWrongKey = true, isUnlocking = false) }
+                    restoreKey.update { it?.copy(wrongAttempts = it.wrongAttempts + 1, isUnlocking = false) }
                 }
             } catch (error: Exception) {
                 // Not a wrong key: a malformed slot (incompatible) or a crypto
@@ -2587,14 +2540,7 @@ class BackupSettingsViewModel @Inject constructor(
         val state = restoreKey.value ?: return null
         val slots = slotsOf(state)
         if (state.isUnlocked || state.isUnlocking || slots.isEmpty()) return null
-        restoreKey.value = state.copy(
-            isUnlocking = true,
-            isWrongKey = false,
-            isNotAKey = false,
-            isNoSavedKey = false,
-            isScanFailed = false,
-            isPasteEmpty = false,
-        )
+        restoreKey.value = state.copy(isUnlocking = true, wrongAttempts = 0)
         return viewModelScope.launch {
             var mk: ByteArray? = null
             try {
@@ -2915,16 +2861,8 @@ data class BackupRestoreKeyUiState(
     // A No-key phone: after the restore, "Backup restored" offers to keep the file's recovery key.
     val canAdopt: Boolean,
     val input: String = "",
-    val isWrongKey: Boolean = false,
-    // A scanned code that isn't a recovery key; cleared like [isWrongKey].
-    val isNotAKey: Boolean = false,
-    // Use saved key found none; cleared like [isWrongKey].
-    val isNoSavedKey: Boolean = false,
-    // Scan's scanner couldn't open; cleared like [isWrongKey].
-    val isScanFailed: Boolean = false,
-    // Paste found no key on the clipboard; cleared like [isWrongKey]. One of these five at a
-    // time, the latest: each that is set clears the others.
-    val isPasteEmpty: Boolean = false,
+    // Wrong keys tried since the last edit, or since another unlock began: each more shakes the field.
+    val wrongAttempts: Int = 0,
     val isUnlocking: Boolean = false,
     // The file's recovery key's [RecoveryKey.id]: C1 names it, so the right saved key is picked.
     val recoveryKeyId: String? = null,
@@ -2987,8 +2925,8 @@ data class BackupKeySetupUiState(
 // saved-instance state.
 data class BackupKeyConfirmUiState(
     val input: String = "",
-    // Not the key shown, or Paste found no key: the latest of them.
-    @param:StringRes val errorRes: Int? = null,
+    // Times it wasn't the key shown, since the last edit: each more shakes the field.
+    val wrongAttempts: Int = 0,
 )
 
 data class PendingPreparedBackupExport(

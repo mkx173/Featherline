@@ -2,10 +2,14 @@ package com.mkx.hrttracker.ui.components
 
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -220,5 +224,84 @@ class HrtSnackbarTest {
         assertEquals(0, data.dismissed)
         composeRule.mainClock.advanceTimeBy(1_000)
         assertEquals(1, data.dismissed)
+    }
+
+    @Test
+    fun aPageChange_dismissesTheOneInSight_notOnePostedWithIt() {
+        val host = SnackbarHostState()
+        var page by mutableStateOf("Home")
+        val posted = mutableStateListOf<String>()
+        composeRule.setContent {
+            DismissSnackbarOnPageChange(host, page)
+            SnackbarHost(host) { HrtSnackbar(it) }
+            posted.forEach { text ->
+                key(text) { LaunchedEffect(Unit) { host.showSnackbar(ErrorMessageVisuals(text)) } }
+            }
+        }
+        composeRule.mainClock.autoAdvance = false
+        posted += "On Home"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("On Home").assertExists()
+
+        page = "Plan"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("On Home").assertDoesNotExist()
+
+        // Saved, and the editor closes with it.
+        posted += "Posted leaving Plan"
+        page = "Home"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("Posted leaving Plan").assertExists()
+    }
+
+    // TalkBack on Android 8 and 9: no time runs for it, but it has been in sight all the same.
+    @Test
+    fun aPageChange_dismissesOneWithNoEnd() {
+        val host = SnackbarHostState()
+        var page by mutableStateOf("Home")
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAccessibilityManager provides withNoEnd) {
+                DismissSnackbarOnPageChange(host, page)
+                SnackbarHost(host) { HrtSnackbar(it) }
+                LaunchedEffect(Unit) { host.showSnackbar(ErrorMessageVisuals("On Home")) }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("On Home").assertExists()
+
+        page = "Plan"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("On Home").assertDoesNotExist()
+    }
+
+    // Paste tapped again and again with an empty clipboard: each tap is answered, and none queue up.
+    @Test
+    fun onAPage_aNewMessageReplacesTheOneInSight() {
+        val appHost = SnackbarHostState()
+        val posted = mutableStateListOf<String>()
+        composeRule.setContent {
+            val pageHost = rememberPageSnackbarHostState(isOpen = true)
+            SnackbarHost(pageHost) { HrtSnackbar(it) }
+            posted.forEach { text ->
+                key(text) { LaunchedEffect(Unit) { appHost.showOnOpenPage(ErrorMessageVisuals(text)) } }
+            }
+        }
+        composeRule.mainClock.autoAdvance = false
+        posted += "First"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("First").assertExists()
+
+        posted += "Second"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+
+        composeRule.onNodeWithText("First").assertDoesNotExist()
+        composeRule.onNodeWithText("Second").assertExists()
     }
 }

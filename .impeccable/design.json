@@ -177,7 +177,7 @@
       "name": "Error line",
       "kind": "custom",
       "refersTo": null,
-      "description": "Every error: a 16dp error icon and Caption text in the error color, announced politely. Takes a line that is already there, or comes last; never pushes anything.",
+      "description": "A field’s error that needs words (a range, a missing name, PIN attempts left): a 16dp error icon centred on the first line and Caption text in the error color, announced politely. A wrong key or password gets no line: its text turns red and the field shakes.",
       "html": "<p class=\"ds-error\" role=\"status\" aria-live=\"polite\"><svg width=\"16\" height=\"16\" viewBox=\"0 -960 960 960\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M480-280q17 0 28.5-11.5T520-320q0-17-11.5-28.5T480-360q-17 0-28.5 11.5T440-320q0 17 11.5 28.5T480-280Zm0-160q17 0 28.5-11.5T520-480v-160q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640v160q0 17 11.5 28.5T480-440Zm0 360q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Z\"/></svg><span>Unable to save record</span></p>",
       "css": ".ds-error{font-family:'Google Sans Flex','Google Sans',system-ui,sans-serif;display:flex;align-items:flex-start;gap:8px;margin:0;padding:0 16px;color:#BA1A1A;font-size:13px;line-height:16px}.ds-error svg{flex-shrink:0}"
     },

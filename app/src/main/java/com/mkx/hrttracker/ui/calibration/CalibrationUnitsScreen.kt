@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
@@ -533,11 +534,7 @@ private fun CalibrationCustomAnalyteDialog(
                         isError = isNameErrorVisible,
                         supportingText = if (isNameErrorVisible) {
                             {
-                                Text(
-                                    text = stringResource(
-                                        R.string.settings_calibration_custom_analyte_error_required_name
-                                    )
-                                )
+                                HrtErrorText(stringResource(R.string.settings_calibration_custom_analyte_error_required_name))
                             }
                         } else {
                             null
@@ -561,11 +558,7 @@ private fun CalibrationCustomAnalyteDialog(
                         isError = isAbbreviationErrorVisible,
                         supportingText = if (isAbbreviationErrorVisible) {
                             {
-                                Text(
-                                    text = stringResource(
-                                        R.string.settings_calibration_custom_analyte_error_required_abbreviation
-                                    )
-                                )
+                                HrtErrorText(stringResource(R.string.settings_calibration_custom_analyte_error_required_abbreviation))
                             }
                         } else {
                             null
@@ -598,11 +591,7 @@ private fun CalibrationCustomAnalyteDialog(
                             isError = isUnitErrorVisible,
                             supportingText = if (isUnitErrorVisible) {
                                 {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.settings_calibration_custom_analyte_error_required_unit
-                                        )
-                                    )
+                                    HrtErrorText(stringResource(R.string.settings_calibration_custom_analyte_error_required_unit))
                                 }
                             } else {
                                 null

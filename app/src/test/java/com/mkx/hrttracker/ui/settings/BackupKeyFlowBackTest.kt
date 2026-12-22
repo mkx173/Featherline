@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -261,6 +262,38 @@ class BackupKeyFlowBackTest {
         assertFalse(dialog.isShowing)
     }
 
+    @Composable
+    private fun Flow(setup: BackupKeySetupUiState, onBack: () -> Unit) {
+        BackupKeyFlow(
+            keySetup = setup,
+            isPasskeyInProgress = false,
+            setupDone = null,
+            newKeyActive = null,
+            passkeyVerify = null,
+            keyCreatedLabel = null,
+            onIntroContinue = {},
+            onBack = onBack,
+            onCancelSetup = {},
+            onKeepKey = {},
+            onSaved = {},
+            onConfirmInputChange = {},
+            onConfirm = {},
+            onChoose = {},
+            onNotNowRequest = {},
+            onDismissNotNow = {},
+            onNotNow = {},
+            onSetupDone = {},
+            onUsePasskey = {},
+            onLeavePasskeyVerify = {},
+            onStopPasskeyVerify = {},
+            onDismissLeavePasskeyVerify = {},
+            onKeep = {},
+            onLeaveNewKeyActive = {},
+            onConfirmLeave = {},
+            onDismissLeave = {},
+        )
+    }
+
     // In the flow, the step before slides in as the gesture is drawn: let go of, the key page stays; released, one step back.
     @Test
     fun aBackGestureInTheFlow_bringsTheStepBefore_cancelledNothingRuns_releasedItStepsBackOnce() {
@@ -268,37 +301,10 @@ class BackupKeyFlowBackTest {
         val calls = mutableListOf<String>()
         composeRule.setContent {
             HrtTrackerTheme(dynamicColor = false) {
-                BackupKeyFlow(
-                    keySetup = setup,
-                    isPasskeyInProgress = false,
-                    setupDone = null,
-                    newKeyActive = null,
-                    passkeyVerify = null,
-                    keyCreatedLabel = null,
-                    onIntroContinue = {},
-                    onBack = {
-                        calls += "back"
-                        setup = setup.copy(isIntroShown = true)
-                    },
-                    onCancelSetup = {},
-                    onKeepKey = {},
-                    onSaved = {},
-                    onConfirmInputChange = {},
-                    onConfirm = {},
-                    onChoose = {},
-                    onNotNowRequest = {},
-                    onDismissNotNow = {},
-                    onNotNow = {},
-                    onSetupDone = {},
-                    onUsePasskey = {},
-                    onLeavePasskeyVerify = {},
-                    onStopPasskeyVerify = {},
-                    onDismissLeavePasskeyVerify = {},
-                    onKeep = {},
-                    onLeaveNewKeyActive = {},
-                    onConfirmLeave = {},
-                    onDismissLeave = {},
-                )
+                Flow(setup) {
+                    calls += "back"
+                    setup = setup.copy(isIntroShown = true)
+                }
             }
         }
         val introTitle = composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title))
@@ -323,11 +329,55 @@ class BackupKeyFlowBackTest {
         assertTrue(dialog.isShowing)
     }
 
+    // The step before comes in without the message, which goes with the step it is on: drawn on both,
+    // it would fade out with one and then again on the other.
+    @Test
+    fun aBackGestureInTheFlow_takesTheSnackbarWithTheStepLeft() {
+        val appHost = SnackbarHostState()
+        var setup by mutableStateOf(BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true))
+        var postMessage by mutableStateOf(false)
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                if (postMessage) LaunchedEffect(Unit) { appHost.showOnOpenPage(DoneMessageVisuals("Nothing to paste")) }
+                Flow(setup) { setup = setup.copy(isIntroShown = true) }
+            }
+        }
+        composeRule.waitForIdle()
+        setup = setup.copy(isIntroShown = false, isKeyShown = true)
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        postMessage = true
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        val message = composeRule.onAllNodesWithText("Nothing to paste")
+        message.assertCountEquals(1)
+
+        val dialog = backGesture(0.2f, 0.5f)
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title)).assertExists()
+        message.assertCountEquals(1)
+        // Let go of: still on its step.
+        composeRule.runOnIdle { dialog.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        message.assertCountEquals(1)
+
+        backGesture(0.5f)
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+        Snapshot.sendApplyNotifications()
+        repeat(60) {
+            composeRule.mainClock.advanceTimeByFrame()
+            assertTrue(message.fetchSemanticsNodes().size <= 1)
+        }
+        message.assertCountEquals(0)
+    }
+
     // A message posted on the flow goes to the flow window's own queue: not behind the app's snackbar
-    // under it, across a step change, never onto the window underneath, and gone when the flow closes.
+    // under it, on the step it was posted with and no other, never onto the window underneath, and
+    // gone when the flow closes.
     // One still waiting its turn then is reported as not shown, for its poster to show on the page left.
     @Test
-    fun aFlowSnackbar_isNotBehindTheAppsSnackbar_staysAcrossStepChanges_andGoesWhenTheFlowCloses() {
+    fun aFlowSnackbar_isNotBehindTheAppsSnackbar_goesWithItsStep_andWhenTheFlowCloses() {
         val hadItsTurn = mutableMapOf<String, Boolean>()
         val appHost = SnackbarHostState()
         var showRecoveryKey by mutableStateOf(true)
@@ -352,8 +402,8 @@ class BackupKeyFlowBackTest {
                 }
                 if (postMessage) {
                     LaunchedEffect(Unit) {
-                        // The second waits behind the first.
-                        listOf("Unable to set up encryption", "Deleted 2 backups").forEach { text ->
+                        // Each waits behind the one before.
+                        listOf("Unable to set up encryption", "Renamed", "Deleted 2 backups").forEach { text ->
                             launch { hadItsTurn[text] = appHost.showOnOpenPage(DoneMessageVisuals(text)) }
                         }
                     }
@@ -412,6 +462,12 @@ class BackupKeyFlowBackTest {
         // Drawn only on the topmost flow window, never duplicated onto the Recovery key window underneath.
         composeRule.onAllNodesWithText("Unable to set up encryption").assertCountEquals(1)
 
+        // Another step: the one in sight goes with the step left.
+        composeRule.runOnIdle { setup = setup?.copy(isChoosing = false) }
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals("Renamed", flowHost.currentSnackbarData?.visuals?.message)
+
         // Closing the flow window ends its message: it moves to no queue below.
         composeRule.runOnIdle { setup = null }
         Snapshot.sendApplyNotifications()
@@ -420,7 +476,10 @@ class BackupKeyFlowBackTest {
         assertNull(flowHost.currentSnackbarData)
         assertNull(keyHost.currentSnackbarData)
         assertEquals("Stock is low", appHost.currentSnackbarData?.visuals?.message)
-        assertEquals(mapOf("Unable to set up encryption" to true, "Deleted 2 backups" to false), hadItsTurn)
+        assertEquals(
+            mapOf("Unable to set up encryption" to true, "Renamed" to true, "Deleted 2 backups" to false),
+            hadItsTurn,
+        )
     }
 
     // A message that reaches a key page while one of its sheets is open (a delete's result, say)

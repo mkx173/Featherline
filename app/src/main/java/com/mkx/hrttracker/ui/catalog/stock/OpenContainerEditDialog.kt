@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.MaterialTheme
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
@@ -98,7 +99,7 @@ fun OpenContainerEditDialog(
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                     isError = showError,
                     supportingText = if (showError) {
-                        { Text(stringResource(R.string.stock_current_edit_dialog_invalid)) }
+                        { HrtErrorText(stringResource(R.string.stock_current_edit_dialog_invalid)) }
                     } else null,
                     modifier = Modifier.fillMaxWidth(),
                 )
