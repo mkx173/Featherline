@@ -394,11 +394,15 @@ class BackupKeyFlowBackTest {
         composeRule.waitForIdle()
 
         // PasskeyVerify fails install and returns to Choose while posting the snackbar at the same time.
+        // From here the clock is stepped by hand: a shown snackbar's time bar asks for every frame,
+        // so waiting for idle would run out its five seconds.
+        composeRule.mainClock.autoAdvance = false
         composeRule.runOnIdle {
             verify = null
             postMessage = true
         }
-        composeRule.waitForIdle()
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
 
         // The Recovery key window's queue, then the flow's above it.
         assertEquals(2, PageSnackbarHosts.size)
@@ -410,7 +414,8 @@ class BackupKeyFlowBackTest {
 
         // Closing the flow window ends its message: it moves to no queue below.
         composeRule.runOnIdle { setup = null }
-        composeRule.waitForIdle()
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
         assertEquals(listOf(keyHost), PageSnackbarHosts.toList())
         assertNull(flowHost.currentSnackbarData)
         assertNull(keyHost.currentSnackbarData)

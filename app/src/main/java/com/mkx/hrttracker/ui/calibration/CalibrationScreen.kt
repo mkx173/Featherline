@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.calibration
 
+import com.mkx.hrttracker.ui.components.HrtSectionHeader
 import com.mkx.hrttracker.ui.components.TopAppBarActions
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -400,9 +400,7 @@ private fun CalibrationScreenContent(
                 } else {
                     monthGroups.forEachIndexed { index, monthGroup ->
                         item(key = "month-${monthGroup.yearMonth}") {
-                            CalibrationMonthHeader(
-                                monthLabel = monthGroup.monthLabel,
-                            )
+                            HrtSectionHeader(text = monthGroup.monthLabel)
                         }
 
                         itemsIndexed(
@@ -607,30 +605,6 @@ private fun calibrationHistoryTargetRangeSummary(
                 )
             )
         }
-    }
-}
-
-@Composable
-private fun CalibrationMonthHeader(
-    monthLabel: String,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 10.dp, top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = monthLabel.uppercase(),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-        )
     }
 }
 

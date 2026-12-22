@@ -1,5 +1,9 @@
 package com.mkx.hrttracker.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -16,27 +20,45 @@ import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarVisuals
+import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableLongState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameMillis
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 import java.util.IdentityHashMap
+import java.util.WeakHashMap
 
 private const val SNACKBAR_DURATION_MS = 5_000
 
@@ -119,7 +141,13 @@ suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean 
 // timer ran for it, with nothing over it. Main thread only.
 private val PageMessagesSeen = IdentityHashMap<SnackbarVisuals, Boolean>()
 
+// How long each message has been in sight, kept with the message and not the composable: each step of
+// a backup flow draws the shown one anew, and it goes on from there. Main thread only.
+private val SnackbarRanMs = WeakHashMap<SnackbarData, MutableLongState>()
+
 private val SnackbarIconSize = 20.dp
+
+private val SnackbarTimeBarHeight = 3.dp
 
 /** [isHeld]: something is over it, so its time doesn't run: the app's host, under a sheet or a dialog. */
 @Composable
@@ -128,18 +156,32 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
     val message = visuals.message
     val actionLabel = visuals.actionLabel
 
-    // The host shows each one Indefinite; this is its one timer. No countdown is drawn: a ring
-    // read as something still at work.
+    // The host shows each one Indefinite; this is its one timer. On one with an action, a bar along
+    // the bottom edge shrinks as it runs.
     // Five seconds (ten with an action), or what the system's "Time to take action" setting and
     // TalkBack ask for: longer for a snackbar with a button or the X, so its action stays reachable.
     val accessibilityManager = LocalAccessibilityManager.current
     val hasControls = actionLabel != null || visuals.withDismissAction
     val durationMs = if (actionLabel != null) SNACKBAR_WITH_ACTION_DURATION_MS else SNACKBAR_DURATION_MS
-    // Not under the app lock, which hides it, nor while held: it would end unread. It starts over
-    // once nothing is over it.
+    // Not under the app lock, which hides it, nor while held: it would end unread. Once nothing is
+    // over it, it goes on from where it stopped.
     val isPaused = LocalAppLocked.current || isHeld
-    LaunchedEffect(snackbarData, isPaused) {
+    // Whether it has been in sight. One that arrives paused, under a sheet or a dialog, stays out
+    // of sight until that closes, then gets all its time.
+    var hasShown by remember(snackbarData) { mutableStateOf(!isPaused) }
+    // One without an action ends when a sheet, dialog, page or write starts over it: under its
+    // scrim it can't be read. One with an action waits there, paused.
+    LaunchedEffect(snackbarData, isHeld) {
+        if (isHeld && hasShown && actionLabel == null) snackbarData.dismiss()
+    }
+    // The time it has run, kept across a pause, and the share left, for the bar; null for no bar:
+    // one without an action, or with no end.
+    val ranMs = remember(snackbarData) { SnackbarRanMs.getOrPut(snackbarData) { mutableLongStateOf(0L) } }
+    val timeLeft = remember(snackbarData) { mutableStateOf(if (actionLabel != null) 1f else null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(snackbarData, isPaused, lifecycle) {
         if (isPaused) return@LaunchedEffect
+        hasShown = true
         PageMessagesSeen.replace(visuals, true)
         val timeout = accessibilityManager?.calculateRecommendedTimeoutMillis(
             originalTimeoutMillis = durationMs.toLong(),
@@ -147,74 +189,125 @@ internal fun HrtSnackbar(snackbarData: SnackbarData, isHeld: Boolean = false) {
             containsText = true,
             containsControls = hasControls,
         ) ?: durationMs.toLong()
-        delay(timeout)
-        snackbarData.dismiss()
+        // TalkBack on Android 8 and 9 asks that one with controls stay until it is dismissed.
+        if (timeout == Long.MAX_VALUE) {
+            timeLeft.value = null
+            return@LaunchedEffect
+        }
+        // Counted in frame times, not an animation, which "Remove animations" would end at once.
+        // Only while the app is on screen: frames stop in the background, but the first one back
+        // is stamped with the time spent away, so each stretch on screen counts from its own first
+        // frame.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val ranBefore = ranMs.longValue
+            val start = withFrameMillis { it }
+            while (ranMs.longValue < timeout) {
+                withFrameMillis { now ->
+                    ranMs.longValue = ranBefore + now - start
+                    if (actionLabel != null) {
+                        timeLeft.value = (1f - ranMs.longValue.toFloat() / timeout).coerceAtLeast(0f)
+                    }
+                }
+            }
+            snackbarData.dismiss()
+        }
     }
 
-    // The Snackbar(snackbarData) convenience overload applies a 12dp margin; the
-    // slot overload we use does not, so add it back. The slot Snackbar keeps its
-    // own shadow elevation since nothing clips it.
-    Snackbar(
-        modifier = Modifier.padding(12.dp),
-        action = actionLabel?.let { label ->
-            {
-                TextButton(
-                    onClick = { snackbarData.performAction() },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = SnackbarDefaults.actionContentColor,
-                    ),
-                ) {
-                    Text(
-                        text = label,
-                    )
-                }
-            }
-        },
-        dismissAction = if (visuals.withDismissAction) {
-            {
-                IconButton(
-                    onClick = {
-                        (snackbarData.visuals as? StockNudgeVisuals)?.onDismissTapped?.invoke()
-                        snackbarData.dismiss()
-                    },
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(
-                            R.string.stock_snackbar_action_dismiss,
-                        ),
-                    )
-                }
-            }
-        } else {
-            null
-        },
+    // The X and a swipe: the user's own dismissal, which the stock nudge counts toward opting out.
+    val dismissByUser = {
+        (visuals as? StockNudgeVisuals)?.onDismissTapped?.invoke()
+        snackbarData.dismiss()
+    }
+    val timeBarColor = MaterialTheme.colorScheme.inversePrimary
+    val shape = SnackbarDefaults.shape
+
+    // Fades in as it comes out from under what held it, as the host fades in one that isn't held.
+    AnimatedVisibility(
+        visible = hasShown || !isPaused,
+        enter = fadeIn(tween(durationMillis = 150, easing = LinearEasing)),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        // Swiped either way, it goes; nothing shows behind it.
+        SwipeToDismissBox(
+            state = rememberSwipeToDismissBoxState(),
+            backgroundContent = {},
+            onDismiss = { dismissByUser() },
         ) {
-            // A check for done, the error icon for a failure, nothing for information. On the
-            // inverse surface the light-on-dark roles read: inversePrimary, and errorContainer
-            // standing in for an inverse error.
-            when (visuals) {
-                is DoneMessageVisuals -> Icon(
-                    imageVector = ImageVector.vectorResource(R.drawable.ic_check_circle_filled),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.inversePrimary,
-                    modifier = Modifier.size(SnackbarIconSize),
-                )
-                is ErrorMessageVisuals -> Icon(
-                    imageVector = ImageVector.vectorResource(R.drawable.ic_error),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.size(SnackbarIconSize),
-                )
-                else -> Unit
+            // The Snackbar(snackbarData) convenience overload applies a 12dp margin; the
+            // slot overload we use does not, so add it back. The slot Snackbar keeps its
+            // own shadow elevation since nothing clips it.
+            Snackbar(
+                modifier = Modifier
+                    .padding(12.dp)
+                    // The time bar, over the bottom edge and inside the corners; read only in draw, so
+                    // its every frame redraws without recomposing.
+                    .drawWithCache {
+                        val clip = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+                        val barHeight = SnackbarTimeBarHeight.toPx()
+                        onDrawWithContent {
+                            drawContent()
+                            val width = size.width * (timeLeft.value ?: return@onDrawWithContent)
+                            val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+                            clipPath(clip) {
+                                drawRect(timeBarColor, Offset(left, size.height - barHeight), Size(width, barHeight))
+                            }
+                        }
+                    },
+                action = actionLabel?.let { label ->
+                    {
+                        TextButton(
+                            onClick = { snackbarData.performAction() },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = SnackbarDefaults.actionContentColor,
+                            ),
+                        ) {
+                            Text(
+                                text = label,
+                            )
+                        }
+                    }
+                },
+                dismissAction = if (visuals.withDismissAction) {
+                    {
+                        IconButton(onClick = dismissByUser) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(
+                                    R.string.stock_snackbar_action_dismiss,
+                                ),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // A check for done, the error icon for a failure, nothing for information. On the
+                    // inverse surface the light-on-dark roles read: inversePrimary, and errorContainer
+                    // standing in for an inverse error.
+                    when (visuals) {
+                        is DoneMessageVisuals -> Icon(
+                            imageVector = ImageVector.vectorResource(R.drawable.ic_check_circle_filled),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.inversePrimary,
+                            modifier = Modifier.size(SnackbarIconSize),
+                        )
+                        is ErrorMessageVisuals -> Icon(
+                            imageVector = ImageVector.vectorResource(R.drawable.ic_error),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.size(SnackbarIconSize),
+                        )
+                        else -> Unit
+                    }
+                    Text(
+                        text = message,
+                    )
+                }
             }
-            Text(
-                text = message,
-            )
         }
     }
 }

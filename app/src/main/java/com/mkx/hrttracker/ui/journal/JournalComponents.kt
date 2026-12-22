@@ -3209,7 +3209,7 @@ private fun NoteTimelineRow(
                 }
                 // 8dp between this note's text field and the next row's date string; dropped on
                 // the last row since nothing follows it.
-                .padding(bottom = if (isLast) 0.dp else dimensionResource(R.dimen.padding_small)),
+                .padding(bottom = if (isLast) 0.dp else 14.dp),
         ) {
             NoteEditorCard(
                 text = note.text,
