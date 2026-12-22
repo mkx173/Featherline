@@ -56,6 +56,8 @@ import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -228,6 +230,8 @@ import com.mkx.hrttracker.ui.components.rememberModalWindowAllowed
 import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.segmentedRowContainerColor
 import com.mkx.hrttracker.ui.components.validateBackupPasswordInput
+import com.mkx.hrttracker.ui.components.LocalAppContentStartInset
+import com.mkx.hrttracker.ui.components.appContentColumn
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterFadeEasing
 import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterTransition
@@ -1868,6 +1872,8 @@ private fun BackupSecureWindow(
         CompositionLocalProvider(
             LocalChromeHazeState provides hazeState,
             LocalPageSnackbarScope provides snackbarScope,
+            // The window covers the side navigation: nothing to stand beside.
+            LocalAppContentStartInset provides 0.dp,
         ) {
             Box(
                 modifier = Modifier
@@ -1918,9 +1924,11 @@ private fun BackupPageFrame(
             modifier = Modifier
                 // The bars' size whether or not they show: a system sheet over the page (the
                 // password manager's on HyperOS) hides the status bar, and the page would jump.
-                .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility)
+                .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout))
                 // Its own keyboard only: under a sheet with a field (the security key's PIN) it holds still.
-                .ownImePadding(),
+                .ownImePadding()
+                // The X and the button too, as the app's pages and their top bar.
+                .appContentColumn(),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Blocked while something runs: it keeps its look and does nothing.
