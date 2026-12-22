@@ -2608,20 +2608,28 @@ class BackupSettingsViewModel @Inject constructor(
         setBackupRestoreInProgress(true)
         viewModelScope.launch {
             var isKeyFailed = false
+            val sayKeyNotKept = {
+                isKeyFailed = true
+                encryptionKey.update { it.copy(messageRes = R.string.settings_backup_restore_adopt_key_failed) }
+            }
             try {
                 // Re-check the phone has no key: canAdopt was fixed at file open, where a
                 // one-off Keystore failure reads as No key, and install would overwrite a real one.
-                if (adopt && !hasOwnKey()) {
-                    backupKeyStore.install(key.mk, key.recoveryKey, key.keyringJson)
-                    notifyKeyInstalled()
+                if (adopt) when (isOwnKey(key.mk)) {
+                    null -> {
+                        backupKeyStore.install(key.mk, key.recoveryKey, key.keyringJson)
+                        notifyKeyInstalled()
+                    }
+                    // It keeps its own, not the file's as asked.
+                    false -> sayKeyNotKept()
+                    true -> Unit
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 // The data is restored; only the key wasn't kept, and that is said. The
                 // phone reads as No key and the next backup sets up a key (Flow A).
-                isKeyFailed = true
-                encryptionKey.update { it.copy(messageRes = R.string.settings_backup_restore_adopt_key_failed) }
+                sayKeyNotKept()
             } finally {
                 key.mk.fill(0)
                 setBackupRestoreInProgress(false)
@@ -2641,16 +2649,15 @@ class BackupSettingsViewModel @Inject constructor(
         restoreKey.value = null
     }
 
-    // The Keystore failure reads as No key here too: install overwrites both
-    // halves. Any other failure throws, so nothing is overwritten and the caller
-    // says the key wasn't kept.
-    private suspend fun hasOwnKey(): Boolean = try {
-        backupKeyStore.masterKey()?.let { mk ->
-            mk.fill(0)
-            true
-        } ?: false
+    // Whether this phone's own key is [mk]; null, it has none. The Keystore failure
+    // reads as No key here too: install overwrites both halves. Any other failure
+    // throws, so nothing is overwritten and the caller says the key wasn't kept.
+    private suspend fun isOwnKey(mk: ByteArray): Boolean? = try {
+        backupKeyStore.masterKey()?.let { own ->
+            own.contentEquals(mk).also { own.fill(0) }
+        }
     } catch (_: BackupKeyUnreadableException) {
-        false
+        null
     }
 
     fun setPendingPreparedBackupExport(

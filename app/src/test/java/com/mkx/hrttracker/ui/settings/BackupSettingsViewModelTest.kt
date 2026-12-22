@@ -2846,7 +2846,26 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun restoreV4_whenTheKeystoreThrowOnlyAtOpen_doesNotReplaceThePhonesKey() = runTest {
+    fun restoreV4_whenTheKeystoreThrowOnlyAtOpen_doesNotReplaceThePhonesKeyAndSaysSo() = runTest {
+        val viewModel = useAfterTheKeystoreRecovers(ownMk = ByteArray(32) { 7 })
+
+        // The phone kept its own key, not the file's as asked: that alone, not Backup restored.
+        assertEquals(
+            R.string.settings_backup_restore_adopt_key_failed,
+            viewModel.uiState.value.encryptionKey.messageRes,
+        )
+        assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
+    }
+
+    @Test
+    fun restoreV4_whenThePhonesRecoveredKeyIsTheFiles_saysBackupRestored() = runTest {
+        val viewModel = useAfterTheKeystoreRecovers(ownMk = fileMk.copyOf())
+
+        assertNull(viewModel.uiState.value.encryptionKey.messageRes)
+        assertEquals(listOf(BackupRestoreEvent.Success), viewModel.backupRestoreEvents.replayCache)
+    }
+
+    private suspend fun TestScope.useAfterTheKeystoreRecovers(ownMk: ByteArray): BackupSettingsViewModel {
         val viewModel = createViewModel()
         advanceUntilIdle()
         stubKeyRestore()
@@ -2856,7 +2875,7 @@ class BackupSettingsViewModelTest {
         advanceUntilIdle()
         unlock(viewModel, fileRecoveryKey)
         // The Keystore recovers before Done: the phone has its own key.
-        coEvery { backupKeyStore.masterKey() } returns ByteArray(32) { 7 }
+        coEvery { backupKeyStore.masterKey() } returns ownMk
 
         viewModel.requestBackupRestore()
         advanceUntilIdle()
@@ -2865,6 +2884,7 @@ class BackupSettingsViewModelTest {
 
         coVerify(exactly = 1) { backupRestoreService.restoreBackupBytes(any(), any<ByteArray>()) }
         coVerify(exactly = 0) { backupKeyStore.install(any(), any(), any()) }
+        return viewModel
     }
 
     @Test
