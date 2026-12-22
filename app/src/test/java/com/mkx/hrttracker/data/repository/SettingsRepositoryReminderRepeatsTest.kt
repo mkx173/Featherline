@@ -14,6 +14,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -59,7 +61,8 @@ class SettingsRepositoryReminderRepeatsTest {
         repository.setReminderRepeats(ReminderRepeats(count = 0, intervalMinutes = 15))
         assertEquals(2, repository.getCurrentSettings().reminderRepeatLastCount)
 
-        scopes.forEach { it.cancel() }
+        // Waited for: a store still closing would hold the file, and fail the one opened next.
+        scopes.forEach { it.coroutineContext.job.cancelAndJoin() }
         val restarted = SettingsRepository(store(file))
         assertEquals(0, restarted.getCurrentSettings().reminderRepeats.count)
         assertEquals(2, restarted.getCurrentSettings().reminderRepeatLastCount)
