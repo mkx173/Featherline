@@ -226,6 +226,37 @@ class HrtSnackbarTest {
         assertEquals(1, data.dismissed)
     }
 
+    @Test
+    fun aPageChange_dismissesTheOneInSight_notOnePostedWithIt() {
+        val host = SnackbarHostState()
+        var page by mutableStateOf("Home")
+        val posted = mutableStateListOf<String>()
+        composeRule.setContent {
+            DismissSnackbarOnPageChange(host, page)
+            SnackbarHost(host) { HrtSnackbar(it) }
+            posted.forEach { text ->
+                key(text) { LaunchedEffect(Unit) { host.showSnackbar(ErrorMessageVisuals(text)) } }
+            }
+        }
+        composeRule.mainClock.autoAdvance = false
+        posted += "On Home"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("On Home").assertExists()
+
+        page = "Plan"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("On Home").assertDoesNotExist()
+
+        // Saved, and the editor closes with it.
+        posted += "Posted leaving Plan"
+        page = "Home"
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.onNodeWithText("Posted leaving Plan").assertExists()
+    }
+
     // Paste tapped again and again with an empty clipboard: each tap is answered, and none queue up.
     @Test
     fun onAPage_aNewMessageReplacesTheOneInSight() {

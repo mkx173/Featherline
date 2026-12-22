@@ -203,6 +203,7 @@ import com.mkx.hrttracker.ui.components.HrtSheetLine
 import com.mkx.hrttracker.ui.components.HrtSnackbar
 import com.mkx.hrttracker.ui.components.HrtStateIcon
 import com.mkx.hrttracker.ui.components.HrtStateSheet
+import com.mkx.hrttracker.ui.components.DismissSnackbarOnPageChange
 import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.ui.components.shakeOnWrong
@@ -451,6 +452,7 @@ internal fun BackupKeyFlow(
             },
         ) { modifier ->
             pageMotion.BackHandler(backTo = backStep, onBack = onClose)
+            LocalPageSnackbarScope.current?.let { DismissSnackbarOnPageChange(it.hostState, page.step) }
             BackupPageFrame(
                 onClose = onClose,
                 closeLabel = stringResource(if (isResult) R.string.settings_backup_key_done else R.string.navigate_back),
@@ -1985,7 +1987,7 @@ private fun BackupPageBody(
 
 /**
  * The window's own snackbars, over the page: the app's are under the window. A sheet shows none (a
- * Toast instead). A message stays across a flow's steps, goes as the window starts to close, and
+ * Toast instead). A message goes with its step of a flow, and as the window starts to close, and
  * never shows on a window or page below. One posted with the window closing waits for it to have
  * gone, so this never shows it.
  */

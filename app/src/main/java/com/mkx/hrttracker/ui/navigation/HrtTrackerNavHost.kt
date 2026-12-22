@@ -111,6 +111,7 @@ import com.mkx.hrttracker.ui.catalog.MedicinesScreen
 import com.mkx.hrttracker.ui.catalog.medicineManagerLaunchMode
 import com.mkx.hrttracker.ui.catalog.nudge.StockTrackingNudgeViewModel
 import com.mkx.hrttracker.ui.catalog.stock.AdjustStockSheet
+import com.mkx.hrttracker.ui.components.DismissSnackbarOnPageChange
 import com.mkx.hrttracker.ui.components.HrtSnackbar
 import com.mkx.hrttracker.ui.components.LocalAppContentBottomInset
 import com.mkx.hrttracker.ui.components.LocalAppMessages
@@ -1994,6 +1995,8 @@ fun HrtTrackerNavHost(
             // page, with no pill, at the bottom, clear of the gesture inset; in between with the
             // pill as Back brings it back (NavHostSnackbarHost).
             val snackbarRestBottom = LocalAppContentBottomInset.current
+            // A tab, or a sub page opened or left.
+            DismissSnackbarOnPageChange(snackbarHostState, page = currentBackStackEntry?.id to currentRoute)
             NavHostSnackbarHost(
                 snackbarHostState = snackbarHostState,
                 restBottom = snackbarRestBottom,
@@ -2080,8 +2083,8 @@ internal fun BoxScope.NavHostSnackbarHost(
     }
     // Each snackbar starts where the page puts it and never drops below that: it follows the pill
     // up as Back brings it, and back down only with a predictive back that is cancelled; once the
-    // pill is all the way up, that is its new floor, and a sub page opening under it leaves it
-    // there. The one leaving keeps its place as it fades.
+    // pill is all the way up, that is its new floor. The one leaving, as a page change makes it,
+    // keeps its place as it fades.
     val reached = remember { SnackbarReach() }
     val ime = WindowInsets.ime
     val shownSnackbar = snackbarHostState.currentSnackbarData

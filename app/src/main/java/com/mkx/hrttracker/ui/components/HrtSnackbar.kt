@@ -142,6 +142,17 @@ suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean 
     return hadItsTurn
 }
 
+/**
+ * Dismisses the snackbar in sight as [page] changes: it was about the page left. One posted as the
+ * page changes hasn't been in sight, so it is the new page's and stays.
+ */
+@Composable
+fun DismissSnackbarOnPageChange(hostState: SnackbarHostState, page: Any?) {
+    LaunchedEffect(page) {
+        hostState.currentSnackbarData?.takeIf { (SnackbarRanMs[it]?.longValue ?: 0L) > 0L }?.dismiss()
+    }
+}
+
 // The messages showOnOpenPage has on a page's queue, and whether each has been seen: HrtSnackbar's
 // timer ran for it, with nothing over it. Main thread only.
 private val PageMessagesSeen = IdentityHashMap<SnackbarVisuals, Boolean>()

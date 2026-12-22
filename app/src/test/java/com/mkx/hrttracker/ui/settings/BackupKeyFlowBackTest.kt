@@ -324,10 +324,11 @@ class BackupKeyFlowBackTest {
     }
 
     // A message posted on the flow goes to the flow window's own queue: not behind the app's snackbar
-    // under it, across a step change, never onto the window underneath, and gone when the flow closes.
+    // under it, on the step it was posted with and no other, never onto the window underneath, and
+    // gone when the flow closes.
     // One still waiting its turn then is reported as not shown, for its poster to show on the page left.
     @Test
-    fun aFlowSnackbar_isNotBehindTheAppsSnackbar_staysAcrossStepChanges_andGoesWhenTheFlowCloses() {
+    fun aFlowSnackbar_isNotBehindTheAppsSnackbar_goesWithItsStep_andWhenTheFlowCloses() {
         val hadItsTurn = mutableMapOf<String, Boolean>()
         val appHost = SnackbarHostState()
         var showRecoveryKey by mutableStateOf(true)
@@ -352,8 +353,8 @@ class BackupKeyFlowBackTest {
                 }
                 if (postMessage) {
                     LaunchedEffect(Unit) {
-                        // The second waits behind the first.
-                        listOf("Unable to set up encryption", "Deleted 2 backups").forEach { text ->
+                        // Each waits behind the one before.
+                        listOf("Unable to set up encryption", "Renamed", "Deleted 2 backups").forEach { text ->
                             launch { hadItsTurn[text] = appHost.showOnOpenPage(DoneMessageVisuals(text)) }
                         }
                     }
@@ -412,6 +413,12 @@ class BackupKeyFlowBackTest {
         // Drawn only on the topmost flow window, never duplicated onto the Recovery key window underneath.
         composeRule.onAllNodesWithText("Unable to set up encryption").assertCountEquals(1)
 
+        // Another step: the one in sight goes with the step left.
+        composeRule.runOnIdle { setup = setup?.copy(isChoosing = false) }
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals("Renamed", flowHost.currentSnackbarData?.visuals?.message)
+
         // Closing the flow window ends its message: it moves to no queue below.
         composeRule.runOnIdle { setup = null }
         Snapshot.sendApplyNotifications()
@@ -420,7 +427,10 @@ class BackupKeyFlowBackTest {
         assertNull(flowHost.currentSnackbarData)
         assertNull(keyHost.currentSnackbarData)
         assertEquals("Stock is low", appHost.currentSnackbarData?.visuals?.message)
-        assertEquals(mapOf("Unable to set up encryption" to true, "Deleted 2 backups" to false), hadItsTurn)
+        assertEquals(
+            mapOf("Unable to set up encryption" to true, "Renamed" to true, "Deleted 2 backups" to false),
+            hadItsTurn,
+        )
     }
 
     // A message that reaches a key page while one of its sheets is open (a delete's result, say)
