@@ -4,32 +4,32 @@ Vše, co zaznamenáte — dávky, rozvrhy i osobní poznámky — zůstává v �
 
 Režim podle vašeho života
 
-Vytvořte si osobní denní nebo týdenní rozvrh užívání léků. V časech jednotlivých dávek dostanete připomínky s rychlými akcemi, pomocí kterých můžete dávky označit jako užité, zaznamenat je později nebo uvést, že jste si něco vzali mimo plán. Váš rozvrh, vaše záznamy, vaše tempo.
+Build a personal medication schedule, daily or weekly. Get reminders at dose times, with quick actions to log or skip a dose. You can also note when you've taken something outside your plan. Your schedule, your records, your pace.
 
 Vizualizujte svůj režim
 
-Featherline ukazuje časové rozložení vašich dávek v průběhu dne a týdne — vizualizace vám pomáhají rozpoznat vzorce ve vašem režimu. Nastavte si vlastní cílová rozmezí, označujte dávky na časové ose a podle potřeby sledujte změny za posledních 24 hodin. Můžete také zaznamenávat vlastní výsledky vyšetření a Featherline podle nich může kalibrovat vizualizaci pro každý způsob podání zvlášť, aby pro vás zůstala smysluplná.
+Featherline shows you how your dose timing flows across the day and week — visualizations help you see patterns in your routine. Mark your doses on a timeline, compare with general reference ranges, and check changes over the past 24 hours when you want a closer look. You can also record personal test results, and Featherline can calibrate the visualization to them, route by route, so it stays meaningful to you.
 
 Navrženo s ohledem na soukromí
 
-- Místní šifrované úložiště — vaše data zůstávají ve výchozím nastavení ve vašem zařízení
-- Volitelný zámek aplikace pomocí biometrických údajů nebo hesla zařízení
-- Volitelné skrytí obsahu obrazovky ve snímcích obrazovky a seznamu nedávných aplikací
-- Vámi spravované zálohy chráněné heslem a šifrováním — přeneste své záznamy do nového zařízení nebo si uchovejte externí kopii
+- Local encrypted storage — your data stays on your device by default
+- Optional app lock with biometrics or device password
+- Optional screen content hiding for screenshots and recent apps
+- Encrypted backup files you control, opened with a recovery key, passkey, or security key — bring your records to a new device or keep an external copy
 
 Přehled funkcí
 
-- Vlastní denní nebo týdenní rozvrhy užívání léků
-- Chytré připomínky s hromadným zaznamenáváním
-- Vizualizace režimu
-- Kalibrace podle vlastních výsledků vyšetření s predikčním intervalem v grafu
-- Historie v měsíčním zobrazení s osobními souhrny
-- Evidence osobních záznamů pomocí předdefinovaných i vlastních polí
-- Nastavení tělesné hmotnosti pro individuálně přizpůsobenou vizualizaci
-- Widget na domovské obrazovce — podívejte se na další dávku a označte ji jako užitou přímo z domovské obrazovky
-- Widget s datem z deníku a zástupci na domovské obrazovce s průběžným počítáním dní
-- Sledování zásob léků — mějte přehled o dostupném množství, dostávejte upozornění na nízkou zásobu a díky odhadu její výdrže objednejte další léky dříve, než vám dojdou
-- Denní deník — poznamenejte si, jaký jste měli den, a sledujte významná data pomocí milníků
+- Custom medication schedules, daily or weekly
+- Repeating reminders, with logging and skipping right from the notification
+- Routine visualization
+- Calibration to your own test results, with a prediction interval on the chart
+- Month-view history with personal summaries
+- Personal record logging with built-in and custom fields
+- Set your body weight for more personalized visualization
+- Home screen widget — see your next dose and mark it taken right from your home screen
+- Journal date widget and home-screen shortcuts with running day counts
+- Medication stock tracking — keep count of what you have on hand, with low-stock reminders and a runway estimate so you can reorder before you run out
+- Daily journal — note how any day went and track meaningful dates with milestones
 
 O aplikaci Featherline
 

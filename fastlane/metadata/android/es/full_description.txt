@@ -4,32 +4,32 @@ Todo lo que registras — dosis, horarios, notas personales — se almacena dent
 
 Registra tu rutina, como realmente la vives
 
-Crea un horario de medicación personal, diaria o semanal. Recibe recordatorios a la hora de cada dosis con acciones rápidas para marcar dosis como tomadas, registrarlas más tarde o anotar cuando tomes algo fuera de tu plan. Tu horario, tus registros, tu ritmo.
+Build a personal medication schedule, daily or weekly. Get reminders at dose times, with quick actions to log or skip a dose. You can also note when you've taken something outside your plan. Your schedule, your records, your pace.
 
 Visualiza tú rutina
 
-Featherline te muestra cómo cambia tu ritmo de dosis diaria y semanalmente — las visualizaciónes te ayudan a ver patrones en tu rutina. Establece tu propios rangos objetivo , marca dosis en una línea de tiempo y chequear los cambios de las últimas 24 horas cuando quieras verlos más de cerca. También, puedes registrar resultados de análisis personales y Featherline puede calibrar la visualización según ellos, vía por vía, para que siga siendo significativa para ti.
+Featherline shows you how your dose timing flows across the day and week — visualizations help you see patterns in your routine. Mark your doses on a timeline, compare with general reference ranges, and check changes over the past 24 hours when you want a closer look. You can also record personal test results, and Featherline can calibrate the visualization to them, route by route, so it stays meaningful to you.
 
 Diseñada pensando en la privacidad
 
-- Almacenamiento local y cifrado — tus datos permanecen en tu dispositivo por defecto
-- Bloqueo opcional con biometría o la contraseña de dispositivo
-- Ocultación opcional del contenido en capturas de pantalla y apps recientes 
-- Copias de seguridad cifradas con contraseña que tú controles — lleva tus registros a un dispositivo nuevo o mantén una copia externa
+- Local encrypted storage — your data stays on your device by default
+- Optional app lock with biometrics or device password
+- Optional screen content hiding for screenshots and recent apps
+- Encrypted backup files you control, opened with a recovery key, passkey, or security key — bring your records to a new device or keep an external copy
 
 Características de un vistazo
 
-- Horarios de medicación personalizados, diarios o semanales
-- Recordatorios inteligentes con registro por lotes
-- Visualización de tu rutina
-- Calibración según tus resultados de análisis, con un intervalo de predicción en el gráfico
-- Historial con vista mensual y resúmenes personales
-- Registros personales con campos personalizados y personalizados
-- Ingresa tu peso corporal para una visualización más personalizada
-- Widget de pantalla de inicio — ve tu proxima dosis y marcala como tomada directamente desde tu pantalla de inicio
--Widget de fechas del diario y accesos directos en la pantalla de inicio con contador de días
-- Control de reservas de medicación — llava la cuenta de lo que tienes a mano, con recordatorios de bajas reservas y un estimación de duración para que puedas reponer antes de se vacia las reservas
-- Diario personal — anota cómo te fue en cualquier día y marca fechas significativas con hitos
+- Custom medication schedules, daily or weekly
+- Repeating reminders, with logging and skipping right from the notification
+- Routine visualization
+- Calibration to your own test results, with a prediction interval on the chart
+- Month-view history with personal summaries
+- Personal record logging with built-in and custom fields
+- Set your body weight for more personalized visualization
+- Home screen widget — see your next dose and mark it taken right from your home screen
+- Journal date widget and home-screen shortcuts with running day counts
+- Medication stock tracking — keep count of what you have on hand, with low-stock reminders and a runway estimate so you can reorder before you run out
+- Daily journal — note how any day went and track meaningful dates with milestones
 
 Acerca de Featherline
 
