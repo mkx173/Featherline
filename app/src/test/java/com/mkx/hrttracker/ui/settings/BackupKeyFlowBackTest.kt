@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.unit.Dp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.components.DoneMessageVisuals
 import com.mkx.hrttracker.ui.components.PageSnackbarHosts
@@ -260,6 +261,39 @@ class BackupKeyFlowBackTest {
         composeRule.waitForIdle()
         assertEquals(listOf("done"), calls)
         assertFalse(dialog.isShowing)
+    }
+
+    // Closed for good it leaves to the right, as a page popped; with another page after it, to the left.
+    @Test
+    fun aWindowClosing_leavesToTheRight_orToTheLeftWhenAnotherComesNext() {
+        var key by mutableStateOf<String?>("K7QM3XRT9F2BHW4D")
+        var hasNext by mutableStateOf(false)
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                BackupWindow(key, hasNext = hasNext) { shown ->
+                    BackupRecoveryKeyPage(recoveryKey = shown, createdLabel = null, onDone = {})
+                }
+            }
+        }
+        val done = composeRule.onNodeWithContentDescription(context.getString(R.string.settings_backup_key_done))
+        composeRule.waitForIdle()
+        val shownAt = done.getUnclippedBoundsInRoot().left
+
+        fun leftWhileClosing(next: Boolean): Dp {
+            composeRule.mainClock.autoAdvance = false
+            composeRule.runOnIdle { hasNext = next; key = null }
+            Snapshot.sendApplyNotifications()
+            composeRule.mainClock.advanceTimeBy(150L)
+            val left = done.getUnclippedBoundsInRoot().left
+            composeRule.mainClock.autoAdvance = true
+            composeRule.waitForIdle()
+            done.assertDoesNotExist()
+            return left
+        }
+        assertTrue(leftWhileClosing(next = false) > shownAt)
+        composeRule.runOnIdle { key = "K7QM3XRT9F2BHW4D" }
+        composeRule.waitForIdle()
+        assertTrue(leftWhileClosing(next = true) < shownAt)
     }
 
     @Composable

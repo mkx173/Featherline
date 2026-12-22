@@ -1749,7 +1749,12 @@ private fun <S : Any> SeekableBack<S>.BackHandler(backTo: S?, onBack: () -> Unit
 }
 
 // Set by [BackupWindow] for the [BackupSecureWindow] inside.
-private class BackupWindowMotion(val back: SeekableBack<Boolean>, val isClosing: Boolean)
+private class BackupWindowMotion(
+    val back: SeekableBack<Boolean>,
+    val isClosing: Boolean,
+    // Closing with another window opening over it: it leaves as the page before it, not as one popped.
+    val isClosingForward: Boolean,
+)
 
 private val LocalBackupWindowMotion = staticCompositionLocalOf<BackupWindowMotion?> { null }
 
@@ -1766,10 +1771,11 @@ private val LocalPageSnackbarScope = staticCompositionLocalOf<PageSnackbarScope?
  * [content] (a [BackupSecureWindow]) while [value] is set, and with the last value while the window
  * slides out after it goes null: the window opens as a subpage is pushed and closes as one pops,
  * a back gesture's included. Opened in its first composition (a recreate, a return), it is just
- * there, as a page is.
+ * there, as a page is. [hasNext] as it closes: another window opens after it, so it leaves
+ * forward, as a page does under the one pushed over it.
  */
 @Composable
-internal fun <T : Any> BackupWindow(value: T?, content: @Composable (T) -> Unit) {
+internal fun <T : Any> BackupWindow(value: T?, hasNext: Boolean = false, content: @Composable (T) -> Unit) {
     val back = rememberSeekableBack(value != null, label = "backup-window")
     val isOpen = back.follow(value != null)
     // Not state: the transition's own state recomposes this when the window has slid out.
@@ -1777,7 +1783,10 @@ internal fun <T : Any> BackupWindow(value: T?, content: @Composable (T) -> Unit)
     if (value != null) last[0] = value else if (!back.state.currentState) last[0] = null
     @Suppress("UNCHECKED_CAST")
     val shown = (value ?: last[0]) as T? ?: return
-    val motion = remember(back, isOpen) { BackupWindowMotion(back, isClosing = !isOpen) }
+    // [hasNext] as the closing starts: the next page may be left before this one has gone.
+    val motion = remember(back, isOpen) {
+        BackupWindowMotion(back, isClosing = !isOpen, isClosingForward = !isOpen && hasNext)
+    }
     if (!isOpen) {
         // Messages wait while it slides out (NavigationLockState.awaitWindowsClosed).
         val lock = LocalNavigationLock.current
@@ -1818,6 +1827,7 @@ private fun BackupSecureWindow(
     val motion = LocalBackupWindowMotion.current
     val transition = motion?.back?.transition ?: updateTransition(true, label = "backup-window")
     val isClosing = motion?.isClosing == true
+    val isClosingForward = motion?.isClosingForward == true
     val onBackWhileOpen = if (isClosing) ({}) else onBack
     if (!rememberModalWindowAllowed(onDismissRequest = onBackWhileOpen)) {
         return
@@ -1853,6 +1863,7 @@ private fun BackupSecureWindow(
         val layoutDirection = LocalLayoutDirection.current
         val background = MaterialTheme.colorScheme.surface
         // Opaque by the time the page below would have faded out, clear from when it would fade in.
+        // Closing forward it stays opaque: the next window's covers it, and the page below never shows.
         val backgroundAlpha by transition.animateFloat(
             transitionSpec = {
                 tween(
@@ -1861,7 +1872,7 @@ private fun BackupSecureWindow(
                 )
             },
             label = "backup-window-background",
-        ) { open -> if (open) 1f else 0f }
+        ) { open -> if (open || isClosingForward) 1f else 0f }
         // Its own haze source: a sheet opened as [overlay] blurs this page, not the one under the window.
         val hazeState = rememberChromeHazeState()
         val snackbarHostState = rememberPageSnackbarHostState(isOpen = !isClosing)
@@ -1884,7 +1895,7 @@ private fun BackupSecureWindow(
                 transition.AnimatedVisibility(
                     visible = { it },
                     enter = sharedAxisXEnterTransition(density, layoutDirection, forward = true),
-                    exit = sharedAxisXExitTransition(density, layoutDirection, forward = false),
+                    exit = sharedAxisXExitTransition(density, layoutDirection, forward = isClosingForward),
                 ) {
                     page(Modifier.hazeSourceArea(hazeState))
                 }

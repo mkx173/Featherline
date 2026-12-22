@@ -725,7 +725,8 @@ internal fun BackupRestorePages(
     val unlock = pendingRestoreRequest?.let { request ->
         restoreKey?.takeIf { it.needsUnlock }?.let { Triple(request, it, isBackupRestoreInProgress) }
     }
-    BackupWindow(unlock) { (request, key, isRestoring) ->
+    // Backup restored comes after it, not the page below.
+    BackupWindow(unlock, hasNext = uiState.isRestoredShown) { (request, key, isRestoring) ->
         BackupUnlockPage(
             displayName = request.displayName,
             state = key,
