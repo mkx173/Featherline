@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -149,16 +150,20 @@ suspend fun SnackbarHostState.showOnOpenPage(visuals: SnackbarVisuals): Boolean 
 @Composable
 fun DismissSnackbarOnPageChange(hostState: SnackbarHostState, page: Any?) {
     LaunchedEffect(page) {
-        hostState.currentSnackbarData?.takeIf { (SnackbarRanMs[it]?.longValue ?: 0L) > 0L }?.dismiss()
+        hostState.currentSnackbarData?.takeIf { it.hasBeenInSight }?.dismiss()
     }
 }
+
+/** Whether it has been in sight, on any page. */
+internal val SnackbarData.hasBeenInSight: Boolean
+    get() = Snapshot.withoutReadObservation { (SnackbarRanMs[this]?.longValue ?: 0L) > 0L }
 
 // The messages showOnOpenPage has on a page's queue, and whether each has been seen: HrtSnackbar's
 // timer ran for it, with nothing over it. Main thread only.
 private val PageMessagesSeen = IdentityHashMap<SnackbarVisuals, Boolean>()
 
-// How long each message has been in sight, kept with the message and not the composable: each step of
-// a backup flow draws the shown one anew, and it goes on from there. Main thread only.
+// How long each message has been in sight, kept with the message and not the composable: one posted
+// as a backup flow changes step is drawn by both, and it goes on from there. Main thread only.
 private val SnackbarRanMs = WeakHashMap<SnackbarData, MutableLongState>()
 
 private val SnackbarIconSize = 20.dp

@@ -206,6 +206,7 @@ import com.mkx.hrttracker.ui.components.HrtStateSheet
 import com.mkx.hrttracker.ui.components.DismissSnackbarOnPageChange
 import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
+import com.mkx.hrttracker.ui.components.hasBeenInSight
 import com.mkx.hrttracker.ui.components.shakeOnWrong
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
@@ -1997,7 +1998,10 @@ private fun PageSnackbarHost(modifier: Modifier = Modifier) {
     SnackbarHost(hostState = scope.hostState, modifier = modifier) { data ->
         // Held while a sheet, dialog or another full-screen page is over this window.
         val isCovered = scope.overlayLock.isLocked || PageSnackbarHosts.lastOrNull() !== scope.hostState
-        HrtSnackbar(data, isHeld = isCovered)
+        // Already in sight as this step comes in: it is the step's before, and goes with it. A back
+        // gesture draws both steps, and this one would show it again.
+        val isOfAnotherStep = remember(data) { data.hasBeenInSight }
+        if (!isOfAnotherStep) HrtSnackbar(data, isHeld = isCovered)
     }
 }
 

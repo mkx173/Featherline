@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -261,6 +262,38 @@ class BackupKeyFlowBackTest {
         assertFalse(dialog.isShowing)
     }
 
+    @Composable
+    private fun Flow(setup: BackupKeySetupUiState, onBack: () -> Unit) {
+        BackupKeyFlow(
+            keySetup = setup,
+            isPasskeyInProgress = false,
+            setupDone = null,
+            newKeyActive = null,
+            passkeyVerify = null,
+            keyCreatedLabel = null,
+            onIntroContinue = {},
+            onBack = onBack,
+            onCancelSetup = {},
+            onKeepKey = {},
+            onSaved = {},
+            onConfirmInputChange = {},
+            onConfirm = {},
+            onChoose = {},
+            onNotNowRequest = {},
+            onDismissNotNow = {},
+            onNotNow = {},
+            onSetupDone = {},
+            onUsePasskey = {},
+            onLeavePasskeyVerify = {},
+            onStopPasskeyVerify = {},
+            onDismissLeavePasskeyVerify = {},
+            onKeep = {},
+            onLeaveNewKeyActive = {},
+            onConfirmLeave = {},
+            onDismissLeave = {},
+        )
+    }
+
     // In the flow, the step before slides in as the gesture is drawn: let go of, the key page stays; released, one step back.
     @Test
     fun aBackGestureInTheFlow_bringsTheStepBefore_cancelledNothingRuns_releasedItStepsBackOnce() {
@@ -268,37 +301,10 @@ class BackupKeyFlowBackTest {
         val calls = mutableListOf<String>()
         composeRule.setContent {
             HrtTrackerTheme(dynamicColor = false) {
-                BackupKeyFlow(
-                    keySetup = setup,
-                    isPasskeyInProgress = false,
-                    setupDone = null,
-                    newKeyActive = null,
-                    passkeyVerify = null,
-                    keyCreatedLabel = null,
-                    onIntroContinue = {},
-                    onBack = {
-                        calls += "back"
-                        setup = setup.copy(isIntroShown = true)
-                    },
-                    onCancelSetup = {},
-                    onKeepKey = {},
-                    onSaved = {},
-                    onConfirmInputChange = {},
-                    onConfirm = {},
-                    onChoose = {},
-                    onNotNowRequest = {},
-                    onDismissNotNow = {},
-                    onNotNow = {},
-                    onSetupDone = {},
-                    onUsePasskey = {},
-                    onLeavePasskeyVerify = {},
-                    onStopPasskeyVerify = {},
-                    onDismissLeavePasskeyVerify = {},
-                    onKeep = {},
-                    onLeaveNewKeyActive = {},
-                    onConfirmLeave = {},
-                    onDismissLeave = {},
-                )
+                Flow(setup) {
+                    calls += "back"
+                    setup = setup.copy(isIntroShown = true)
+                }
             }
         }
         val introTitle = composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title))
@@ -321,6 +327,49 @@ class BackupKeyFlowBackTest {
         assertEquals(listOf("back"), calls)
         introTitle.assertExists()
         assertTrue(dialog.isShowing)
+    }
+
+    // The step before comes in without the message, which goes with the step it is on: drawn on both,
+    // it would fade out with one and then again on the other.
+    @Test
+    fun aBackGestureInTheFlow_takesTheSnackbarWithTheStepLeft() {
+        val appHost = SnackbarHostState()
+        var setup by mutableStateOf(BackupKeySetupUiState(recoveryKey = "K7QM3XRT9F2BHW4D", isIntroShown = true))
+        var postMessage by mutableStateOf(false)
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                if (postMessage) LaunchedEffect(Unit) { appHost.showOnOpenPage(DoneMessageVisuals("Nothing to paste")) }
+                Flow(setup) { setup = setup.copy(isIntroShown = true) }
+            }
+        }
+        composeRule.waitForIdle()
+        setup = setup.copy(isIntroShown = false, isKeyShown = true)
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        postMessage = true
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        val message = composeRule.onAllNodesWithText("Nothing to paste")
+        message.assertCountEquals(1)
+
+        val dialog = backGesture(0.2f, 0.5f)
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.onNodeWithText(context.getString(R.string.settings_backup_intro_title)).assertExists()
+        message.assertCountEquals(1)
+        // Let go of: still on its step.
+        composeRule.runOnIdle { dialog.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        message.assertCountEquals(1)
+
+        backGesture(0.5f)
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+        Snapshot.sendApplyNotifications()
+        repeat(60) {
+            composeRule.mainClock.advanceTimeByFrame()
+            assertTrue(message.fetchSemanticsNodes().size <= 1)
+        }
+        message.assertCountEquals(0)
     }
 
     // A message posted on the flow goes to the flow window's own queue: not behind the app's snackbar
