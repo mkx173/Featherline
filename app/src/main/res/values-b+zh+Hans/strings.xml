@@ -823,7 +823,7 @@
     <string name="settings_backup_password_label">密码</string>
     <string name="settings_backup_password_wrong">密码错误</string>
     <string name="settings_backup_restore_success">备份已恢复</string>
-    <string name="settings_backup_restore_unable">无法恢复，请重试</string>
+    <string name="settings_backup_restore_unable">无法恢复此备份，请重试</string>
     <string name="settings_backup_restore_newer_version">此文件由更新版本的 Featherline 创建，请先更新应用</string>
     <string name="settings_backup_restore_incompatible_file">备份文件不兼容</string>
     <string name="settings_backup_restore_confirm_title">恢复备份？</string>
@@ -841,7 +841,7 @@
     <string name="settings_backup_restore_adopt_skip">跳过</string>
     <string name="settings_backup_restore_adopt_backup_key">备份的恢复密钥</string>
     <string name="settings_backup_restore_adopt_figure_description">备份的恢复密钥可以在此设备上使用</string>
-    <string name="settings_backup_restore_damaged">此备份文件已损坏</string>
+    <string name="settings_backup_restore_damaged">备份文件已损坏</string>
     <string name="settings_backup_encryption_key">解锁方式</string>
     <string name="settings_backup_section_backups">手动备份</string>
     <string name="settings_backup_section_export_import">导出与导入</string>

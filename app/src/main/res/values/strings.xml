@@ -852,7 +852,7 @@
     <string name="settings_backup_password_label">Password</string>
     <string name="settings_backup_password_wrong">Wrong password</string>
     <string name="settings_backup_restore_success">Backup restored</string>
-    <string name="settings_backup_restore_unable">Unable to restore backup. Try again.</string>
+    <string name="settings_backup_restore_unable">Unable to restore this backup. Try again.</string>
     <string name="settings_backup_restore_newer_version">Created by a newer version of Featherline. Update the app first.</string>
     <string name="settings_backup_restore_incompatible_file">Not a compatible backup</string>
     <string name="settings_backup_restore_confirm_title">Restore backup?</string>
@@ -870,7 +870,7 @@
     <string name="settings_backup_restore_adopt_skip">Skip</string>
     <string name="settings_backup_restore_adopt_backup_key">Backup’s recovery key</string>
     <string name="settings_backup_restore_adopt_figure_description">The backup’s recovery key can be used on this device</string>
-    <string name="settings_backup_restore_damaged">This backup is corrupted</string>
+    <string name="settings_backup_restore_damaged">The backup file is corrupted</string>
     <string name="settings_backup_encryption_key">Unlocking</string>
     <string name="settings_backup_section_backups">Manual backup</string>
     <string name="settings_backup_section_export_import">Export &amp; import</string>

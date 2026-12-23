@@ -2548,7 +2548,7 @@ class BackupSettingsViewModelTest {
             }.exceptionOrNull()
             advanceUntilIdle()
 
-            // "This backup is corrupted" on the main page; no Unlock to type a key into.
+            // "The backup file is corrupted" on the main page; no Unlock to type a key into.
             assertTrue(damaged, error is DamagedBackupFileException)
             assertEquals(R.string.settings_backup_restore_damaged, BackupRestoreEvent.Failure(checkNotNull(error)).messageRes())
             assertNull(viewModel.uiState.value.pendingRestoreRequest)

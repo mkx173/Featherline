@@ -315,13 +315,16 @@ not a defence against an in-process attacker.
 ciphertext by JCA. The full header is the AAD (65 bytes in v3; 53
 bytes plus the keyring in v4), so tampering with any declared
 parameter fails the tag check. On decrypt, a tag mismatch becomes
-`BackupDecryptionException`, an `IOException`. For a v2 or v3 file a
-wrong password and tampered ciphertext are not distinguished
-externally: it is the only failure Settings reports as "Wrong password
-or corrupted backup". A v4 payload is only decrypted once MK is
+`BackupDecryptionException`, an `IOException`. For a v2 or v3 file
+Settings reports that as a wrong password, on the password field. If
+the key still turns the payload's first 8 bytes into the start of a
+gzip stream or of snapshot JSON, the password was right and the file is
+damaged further on: `DamagedBackupFileException`. Damage to the salt,
+the nonce or those first bytes still reads as a wrong password, because
+nothing in the file tells them apart. A v4 payload is only decrypted once MK is
 known to be right (`mkCheck` matched, or a slot unwrapped it), so
 there a tag failure means the file: `DamagedBackupFileException`,
-"This backup is corrupted". A recovery key that fails its slot's
+"The backup file is corrupted". A recovery key that fails its slot's
 tag is `WrongRecoveryKeyException`, "That recovery key does not open
 this backup".
 
@@ -667,7 +670,7 @@ incompatible files are rejected at the cheapest detection point.
    Argon2 parameters. The file starts with the magic (step 1 refused
    any other as an `IncompatibleBackupFileException`), so a header
    that doesn't hold together is damage: `DamagedBackupFileException`,
-   which Settings shows as "This backup is corrupted", apart from
+   which Settings shows as "The backup file is corrupted", apart from
    "wrong password". A container version above this
    app's throws `NewerBackupVersionException`, which Settings shows as
    "Created by a newer version of Featherline. Update the app first." Runs
@@ -804,11 +807,11 @@ incompatible files are rejected at the cheapest detection point.
    reposts likewise. A failed step is logged via `AppDiagnosticsLogger.warning`,
    and the others still run. The restore then returns
    `BackupRestoreOutcome.FOLLOW_UP_FAILED` instead of `RESTORED`,
-   and Settings shows "Unable to restore backup. Try again.", the same
+   and Settings shows "Unable to restore this backup. Try again.", the same
    as any failure that is neither the password's nor the file's (a file
    that isn't a backup, or fails a later validation pass, shows
    "Not a compatible backup"; one whose header doesn't
-   hold together, "This backup is corrupted"). A reschedule that didn't
+   hold together, "The backup file is corrupted"). A reschedule that didn't
    run is left to the next app launch.
 
 ## Plain JSON export
