@@ -850,10 +850,8 @@
     <string name="settings_backup_key_field_label">Recovery key</string>
     <string name="settings_backup_key_paste">Paste</string>
     <string name="settings_backup_password_label">Password</string>
-    <string name="settings_backup_password_required">Enter a password</string>
-    <string name="settings_backup_password_min_length">Use at least %1$d characters</string>
+    <string name="settings_backup_password_wrong">Wrong password</string>
     <string name="settings_backup_restore_success">Backup restored</string>
-    <string name="settings_backup_restore_failed">Wrong password or corrupted backup</string>
     <string name="settings_backup_restore_unable">Unable to restore backup. Try again.</string>
     <string name="settings_backup_restore_newer_version">Created by a newer version of Featherline. Update the app first.</string>
     <string name="settings_backup_restore_incompatible_file">Not a compatible backup</string>

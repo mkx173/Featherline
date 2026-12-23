@@ -15,6 +15,7 @@ import java.util.zip.GZIPOutputStream
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -212,12 +213,39 @@ class BackupCrypto internal constructor(
                 salt = parsedContainer.salt,
                 argon2Parameters = argon2Parameters,
             )
-            decryptParsedContainer(
-                parsedContainer = parsedContainer,
-                key = key,
-            )
+            try {
+                decryptParsedContainer(
+                    parsedContainer = parsedContainer,
+                    key = key,
+                )
+            } catch (error: BackupDecryptionException) {
+                if (opensPayloadStart(parsedContainer, key)) throw DamagedBackupFileException(error)
+                throw error
+            }
         } finally {
             parsedContainer.wipe()
+        }
+    }
+
+    /**
+     * Whether [key] turns the payload's first bytes into what every payload starts with, after
+     * its tag failed: the password was right and the file is damaged further on. GCM encrypts as
+     * CTR does, so the start opens without the rest. Damage to the salt, the nonce or the start
+     * itself still reads as a wrong password: nothing in the file tells those apart.
+     */
+    private fun opensPayloadStart(parsedContainer: ParsedBackupContainer, key: SecretKeySpec): Boolean {
+        // No build writes another length: the header is what is damaged.
+        if (parsedContainer.nonce.size != NONCE_LENGTH_BYTES) return true
+        val cipher = Cipher.getInstance(CTR_TRANSFORMATION)
+        // GCM's counter for the first payload block; 1 is the tag's.
+        val counter = ByteBuffer.allocate(AES_BLOCK_LENGTH_BYTES).put(parsedContainer.nonce).putInt(2).array()
+        cipher.init(Cipher.DECRYPT_MODE, key, IvParameterSpec(counter))
+        val length = minOf(PAYLOAD_START_LENGTH_BYTES, parsedContainer.ciphertext.size)
+        val start = cipher.doFinal(parsedContainer.ciphertext, 0, length).toString(Charsets.ISO_8859_1)
+        return when (parsedContainer.compressionType) {
+            COMPRESSION_GZIP -> start.startsWith(GZIP_START)
+            // Snapshot JSON, indented in the oldest files.
+            else -> JSON_START.matches(start)
         }
     }
 
@@ -657,6 +685,12 @@ class BackupCrypto internal constructor(
         private const val HMAC_ALGORITHM = "HmacSHA256"
         private const val PAYLOAD_KEY_LABEL = "featherline-payload-v1"
         private const val CIPHER_TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val CTR_TRANSFORMATION = "AES/CTR/NoPadding"
+        private const val AES_BLOCK_LENGTH_BYTES = 16
+        private const val PAYLOAD_START_LENGTH_BYTES = 8
+        // The magic, deflate, no flags: what GZIPOutputStream always writes.
+        private const val GZIP_START = "\u001f\u008b\u0008\u0000"
+        private val JSON_START = Regex("""\{\s*"[A-Za-z]+""")
     }
 }
 

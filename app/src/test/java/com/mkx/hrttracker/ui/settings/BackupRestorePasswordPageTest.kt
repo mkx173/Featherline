@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.settings
 
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -43,6 +45,29 @@ class BackupRestorePasswordPageTest {
 
         composeRule.onNodeWithText("Restore").performClick()
         assertEquals("correct horse", restored)
+    }
+
+    @Test
+    fun restoreIsDisabled_andDoneDoesNothing_untilThePasswordIsLongEnough() {
+        val restored = mutableListOf<String>()
+        composeRule.setContent {
+            BackupRestorePasswordPage(
+                displayName = null,
+                isInProgress = false,
+                minimumPasswordLength = 6,
+                onRestore = { restored += it },
+                onCancel = {},
+            )
+        }
+        composeRule.onNodeWithText("Restore").assertIsNotEnabled()
+
+        composeRule.onNode(hasSetTextAction()).performTextInput("12345")
+        composeRule.onNodeWithText("Restore").assertIsNotEnabled()
+        composeRule.onNode(hasSetTextAction()).performImeAction()
+        assertEquals(emptyList<String>(), restored)
+
+        composeRule.onNode(hasSetTextAction()).performTextInput("6")
+        composeRule.onNodeWithText("Restore").assertIsEnabled()
     }
 
     @Test

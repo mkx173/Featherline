@@ -985,7 +985,7 @@ class BackupSettingsViewModelTest {
     }
 
     @Test
-    fun requestBackupRestore_keepsTheFileAndSaysSoOnAWrongPassword() = runTest {
+    fun requestBackupRestore_keepsTheFileOnAWrongPassword_andTheFieldAloneSaysSo() = runTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
         val bytes = byteArrayOf(1)
@@ -999,13 +999,11 @@ class BackupSettingsViewModelTest {
         viewModel.requestBackupRestore("wrong")
         advanceUntilIdle()
 
-        // The page stays with its error and the file isn't wiped; the snackbar says it may be damaged.
+        // The page stays with its error and the file isn't wiped; no snackbar.
         assertTrue(viewModel.uiState.value.pendingRestoreRequest!!.isWrongPassword)
         assertFalse(viewModel.uiState.value.isBackupRestoreInProgress)
         assertEquals(1.toByte(), bytes[0])
-        val event = viewModel.backupRestoreEvents.replayCache.single() as BackupRestoreEvent.Failure
-        assertEquals(R.string.settings_backup_restore_failed, event.messageRes())
-        viewModel.consumeBackupRestoreEvent()
+        assertTrue(viewModel.backupRestoreEvents.replayCache.isEmpty())
 
         viewModel.onRestorePasswordEdited()
         advanceUntilIdle()
@@ -1017,6 +1015,23 @@ class BackupSettingsViewModelTest {
         assertEquals(listOf(BackupRestoreEvent.Success), viewModel.backupRestoreEvents.replayCache)
         assertNull(viewModel.uiState.value.pendingRestoreRequest)
         assertEquals(0.toByte(), bytes[0])
+    }
+
+    @Test
+    fun requestBackupRestore_damagedPasswordFile_closesThePageAndSaysSo() = runTest {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        coEvery { backupRestoreService.restoreBackupBytes(any(), "password") } throws
+                DamagedBackupFileException(RuntimeException())
+        viewModel.setPendingRestoreRequest(fileUri = mockk(), displayName = "backup.json", encryptedBytes = byteArrayOf(1))
+        advanceUntilIdle()
+
+        viewModel.requestBackupRestore("password")
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.pendingRestoreRequest)
+        val event = viewModel.backupRestoreEvents.replayCache.single() as BackupRestoreEvent.Failure
+        assertEquals(R.string.settings_backup_restore_damaged, event.messageRes())
     }
 
     @Test

@@ -821,10 +821,8 @@
     <string name="settings_backup_key_field_label">復原金鑰</string>
     <string name="settings_backup_key_paste">貼上</string>
     <string name="settings_backup_password_label">密碼</string>
-    <string name="settings_backup_password_required">請輸入密碼</string>
-    <string name="settings_backup_password_min_length">至少使用 %1$d 個字元</string>
+    <string name="settings_backup_password_wrong">密碼錯誤</string>
     <string name="settings_backup_restore_success">備份已還原</string>
-    <string name="settings_backup_restore_failed">密碼錯誤或備份檔案已損壞</string>
     <string name="settings_backup_restore_unable">無法還原，請重試</string>
     <string name="settings_backup_restore_newer_version">此檔案由較新版本的 Featherline 建立，請先更新應用程式</string>
     <string name="settings_backup_restore_incompatible_file">備份檔案不相容</string>

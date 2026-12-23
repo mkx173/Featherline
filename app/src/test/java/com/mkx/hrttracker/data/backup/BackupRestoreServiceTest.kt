@@ -580,7 +580,7 @@ class BackupRestoreServiceTest {
     fun restoreBackupBytes_aWrongPasswordSaysSo() = runTest {
         val result = runCatching { service.restoreBackupBytes(emptySnapshotBytes(), password = "wrong") }
 
-        assertEquals(R.string.settings_backup_restore_failed, messageFor(result))
+        assertEquals(R.string.settings_backup_password_wrong, messageFor(result))
     }
 
     @Test

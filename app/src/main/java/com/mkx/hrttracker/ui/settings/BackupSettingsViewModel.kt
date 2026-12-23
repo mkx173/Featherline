@@ -2079,10 +2079,10 @@ class BackupSettingsViewModel @Inject constructor(
                 restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
             } catch (error: Exception) {
                 // A password that doesn't open a v2/v3 file: nothing was written, so the file is
-                // kept for another try and the page shakes its field. The snackbar says it too:
-                // the file may be what is wrong.
+                // kept for another try and the page shakes its field, which says it alone. A
+                // damaged file closes the page, and the snackbar says so.
                 wrongPassword = keyringJson == null && error is BackupDecryptionException
-                restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
+                if (!wrongPassword) restoreEvents.tryEmit(BackupRestoreEvent.Failure(error))
             } finally {
                 if (wrongPassword) {
                     pendingRestoreRequest.update { it?.withWrongPassword(true) }
@@ -2981,7 +2981,7 @@ fun BackupRestoreEvent.messageRes(): Int = when (this) {
     BackupRestoreEvent.FollowUpFailed -> R.string.settings_backup_restore_unable
     is BackupRestoreEvent.Failure -> when (error) {
         is DamagedBackupFileException -> R.string.settings_backup_restore_damaged
-        is BackupDecryptionException -> R.string.settings_backup_restore_failed
+        is BackupDecryptionException -> R.string.settings_backup_password_wrong
         is IncompatibleBackupFileException,
         is IllegalArgumentException -> R.string.settings_backup_restore_incompatible_file
 

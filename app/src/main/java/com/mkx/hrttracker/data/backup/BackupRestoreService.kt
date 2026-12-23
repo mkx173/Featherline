@@ -84,12 +84,12 @@ class IncompatibleBackupFileException(
     cause: Throwable? = null,
 ) : IOException(message, cause)
 
-// A v4 payload failed its tag under the right key: the file itself is damaged.
+// The payload failed its tag under the right key or password: the file itself is damaged.
 class DamagedBackupFileException(
     cause: Throwable,
 ) : IOException("The backup file is damaged.", cause)
 
-/** The password is wrong, or the encrypted payload is damaged: authentication failed. */
+/** The password is wrong, or the few bytes that would say it is right are damaged ([BackupCrypto]). */
 class BackupDecryptionException(message: String, cause: Throwable) : IOException(message, cause)
 
 /** Written by a newer version of the app, with a format this one doesn't know yet. */

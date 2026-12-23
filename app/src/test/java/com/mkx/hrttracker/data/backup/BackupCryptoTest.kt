@@ -152,43 +152,37 @@ class BackupCryptoTest {
         }
     }
 
-    @Test
-    fun decrypt_rejects_wrong_password() {
-        val encryptedBytes = backupCrypto.encrypt(
+    // v3, then v2 as written (indented) and compact.
+    private fun passwordFiles(): List<ByteArray> = listOf(
+        backupCrypto.encrypt(
             plaintext = """{"snapshotVersion":1}""".toByteArray(),
             password = "secret".toCharArray(),
             secureRandom = SecureRandom(),
-        )
+        ),
+        encryptLegacyV2Uncompressed("{\n  \"snapshotVersion\": 1\n}".toByteArray(), "secret".toCharArray()),
+        encryptLegacyV2Uncompressed("""{"snapshotVersion":1}""".toByteArray(), "secret".toCharArray()),
+    )
 
-        try {
-            backupCrypto.decrypt(
-                encryptedBytes = encryptedBytes,
-                password = "wrong".toCharArray(),
-            )
-            fail("Expected decryption with the wrong password to fail.")
-        } catch (_: IOException) {
-            // Expected.
+    private fun decryptError(encryptedBytes: ByteArray, password: String): Throwable? = runCatching {
+        backupCrypto.decrypt(encryptedBytes = encryptedBytes, password = password.toCharArray())
+    }.exceptionOrNull()
+
+    @Test
+    fun decrypt_wrong_password_is_not_a_damaged_file() {
+        passwordFiles().forEach { file ->
+            repeat(200) { n -> assertTrue(decryptError(file, "wrong$n") is BackupDecryptionException) }
         }
     }
 
     @Test
-    fun decrypt_rejects_corrupted_ciphertext() {
-        val encryptedBytes = backupCrypto.encrypt(
-            plaintext = """{"snapshotVersion":1}""".toByteArray(),
-            password = "secret".toCharArray(),
-            secureRandom = SecureRandom(),
-        )
-        encryptedBytes[encryptedBytes.lastIndex] =
-            (encryptedBytes.last().toInt() xor 0x01).toByte()
-
-        try {
-            backupCrypto.decrypt(
-                encryptedBytes = encryptedBytes,
-                password = "secret".toCharArray(),
-            )
-            fail("Expected decryption of corrupted data to fail.")
-        } catch (_: IOException) {
-            // Expected.
+    fun decrypt_damaged_file_with_the_right_password_is_not_a_wrong_password() {
+        passwordFiles().forEach { file ->
+            val flipped = file.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 0x01).toByte() }
+            assertTrue(decryptError(flipped, "secret") is DamagedBackupFileException)
+            // Cut short, as by a download that stopped.
+            assertTrue(decryptError(file.copyOf(file.size - 20), "secret") is DamagedBackupFileException)
+            // Damaged, but this password isn't its own either.
+            assertTrue(decryptError(flipped, "wrong") is BackupDecryptionException)
         }
     }
 

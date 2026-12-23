@@ -689,10 +689,7 @@
     <string name="settings_import_external_tracker_json">Importovat externí data</string>
     <string name="settings_backup_export_failed">Zálohu se nepodařilo uložit</string>
     <string name="settings_backup_password_label">Heslo</string>
-    <string name="settings_backup_password_required">Zadejte heslo</string>
-    <string name="settings_backup_password_min_length">Použijte alespoň %1$d znaků</string>
     <string name="settings_backup_restore_success">Záloha byla obnovena</string>
-    <string name="settings_backup_restore_failed">Nesprávné heslo nebo poškozený soubor zálohy</string>
     <string name="settings_backup_restore_incompatible_file">Vybraný soubor není kompatibilní záloha</string>
     <string name="settings_backup_restore_confirm_title">Obnovit zálohu?</string>
     <string name="settings_backup_restore_confirm">Obnovit</string>

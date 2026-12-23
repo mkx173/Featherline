@@ -821,10 +821,8 @@
     <string name="settings_backup_key_field_label">恢复密钥</string>
     <string name="settings_backup_key_paste">粘贴</string>
     <string name="settings_backup_password_label">密码</string>
-    <string name="settings_backup_password_required">请输入密码</string>
-    <string name="settings_backup_password_min_length">至少使用 %1$d 个字符</string>
+    <string name="settings_backup_password_wrong">密码错误</string>
     <string name="settings_backup_restore_success">备份已恢复</string>
-    <string name="settings_backup_restore_failed">密码错误或备份文件已损坏</string>
     <string name="settings_backup_restore_unable">无法恢复，请重试</string>
     <string name="settings_backup_restore_newer_version">此文件由更新版本的 Featherline 创建，请先更新应用</string>
     <string name="settings_backup_restore_incompatible_file">备份文件不兼容</string>

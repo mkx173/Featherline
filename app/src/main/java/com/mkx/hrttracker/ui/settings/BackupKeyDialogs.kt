@@ -193,7 +193,6 @@ import com.mkx.hrttracker.data.backup.SECURITY_KEY_NAME_MAX_LENGTH
 import com.mkx.hrttracker.data.backup.SecurityKeyStatus
 import com.mkx.hrttracker.data.backup.keyId
 import com.mkx.hrttracker.data.importer.ImportSource
-import com.mkx.hrttracker.ui.components.BackupPasswordValidationError
 import com.mkx.hrttracker.ui.components.EscapeAsBackEffect
 import com.mkx.hrttracker.ui.components.HrtActionButton
 import com.mkx.hrttracker.ui.components.HrtConfirmSheet
@@ -229,7 +228,6 @@ import com.mkx.hrttracker.ui.components.rememberChromeHazeState
 import com.mkx.hrttracker.ui.components.rememberModalWindowAllowed
 import com.mkx.hrttracker.ui.components.rememberShownAtLeast
 import com.mkx.hrttracker.ui.components.segmentedRowContainerColor
-import com.mkx.hrttracker.ui.components.validateBackupPasswordInput
 import com.mkx.hrttracker.ui.components.LocalAppContentStartInset
 import com.mkx.hrttracker.ui.components.appContentColumn
 import com.mkx.hrttracker.ui.hideBottomSheet
@@ -1573,27 +1571,17 @@ internal fun BackupRestorePasswordPage(
     val isWorking = rememberShownAtLeast(isInProgress)
     // Not saveable: a password never goes into the saved-state bundle.
     val passwordState = remember { TextFieldState() }
-    val password = passwordState.text.toString()
     var passwordVisible by remember { mutableStateOf(false) }
-    // Restore tapped on one too short to be a password, since the last edit.
-    var tooShortAttempts by remember { mutableIntStateOf(0) }
     // Edited, typed or pasted: its error goes, and the page hears of it.
     val currentOnPasswordEdited by rememberUpdatedState(onPasswordEdited)
     LaunchedEffect(passwordState) {
-        snapshotFlow { passwordState.text.toString() }.drop(1).collect {
-            tooShortAttempts = 0
-            currentOnPasswordEdited()
-        }
+        snapshotFlow { passwordState.text.toString() }.drop(1).collect { currentOnPasswordEdited() }
     }
     val submit = {
         if (!isWorking) {
             // Read now: Done can come before the last character typed has been composed.
             val typed = passwordState.text.toString()
-            if (validateBackupPasswordInput(typed, minimumPasswordLength) == null) {
-                onRestore(typed)
-            } else {
-                tooShortAttempts++
-            }
+            if (typed.length >= minimumPasswordLength) onRestore(typed)
         }
     }
     val cancel = { if (!isWorking) onCancel() }
@@ -1606,6 +1594,8 @@ internal fun BackupRestorePasswordPage(
             HrtActionButton(
                 text = stringResource(R.string.settings_backup_restore_confirm),
                 onClick = submit,
+                // Too short to be a password: nothing to try yet.
+                enabled = passwordState.text.length >= minimumPasswordLength,
                 isInProgress = isWorking,
                 modifier = Modifier.weight(1f),
             )
@@ -1618,18 +1608,7 @@ internal fun BackupRestorePasswordPage(
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        val wrongAttempts = when {
-            isWorking -> 0
-            isWrongPassword -> 1
-            else -> tooShortAttempts
-        }
-        // For TalkBack. The restore's own, wrong password or corrupted file, is the snackbar's.
-        val errorMessage = when (validateBackupPasswordInput(password, minimumPasswordLength)) {
-            BackupPasswordValidationError.REQUIRED -> stringResource(R.string.settings_backup_password_required)
-            BackupPasswordValidationError.TOO_SHORT ->
-                stringResource(R.string.settings_backup_password_min_length, minimumPasswordLength)
-            null -> null
-        }
+        val wrongAttempts = if (isWrongPassword && !isWorking) 1 else 0
         HrtSecureTextField(
             state = passwordState,
             // Not autofillable: the password manager would open over the page on its own,
@@ -1637,7 +1616,7 @@ internal fun BackupRestorePasswordPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .releaseFocusWhile(isWorking)
-                .shakeOnWrong(wrongAttempts, errorMessage)
+                .shakeOnWrong(wrongAttempts, stringResource(R.string.settings_backup_password_wrong))
                 .semantics { contentDataType = ContentDataType.None },
             label = stringResource(R.string.settings_backup_password_label),
             visible = passwordVisible,
