@@ -43,6 +43,10 @@ sealed interface ExternalImportCandidate {
         val patchWearHours: Double? = null,
         // PATCH_ON only: the time of the source's removal row paired with this patch.
         val patchRemovedAtEpochMillis: Long? = null,
+        // INJECTION only: null/false = IM, true = SC.
+        val isSubcutaneous: Boolean? = null,
+        // ORAL TU only: null/false = fed, true = fasted.
+        val isOralFasted: Boolean? = null,
     ) : ExternalImportCandidate
 
     data class LabResult(
