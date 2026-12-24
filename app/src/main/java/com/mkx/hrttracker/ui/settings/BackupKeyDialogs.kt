@@ -1680,7 +1680,7 @@ internal fun BackupPasswordPage(
     ) {
         BackupPageTitle(stringResource(R.string.settings_backup_password_title))
         Text(
-            text = stringResource(R.string.settings_backup_password_message, minimumPasswordLength),
+            text = stringResource(R.string.settings_backup_password_message),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1714,6 +1714,10 @@ internal fun BackupPasswordPage(
             imeAction = ImeAction.Done,
             onKeyboardAction = { submit() },
             trailingIcon = { PasswordVisibilityButton(confirmVisible) { confirmVisible = !confirmVisible } },
+        )
+        BackupKeyNote(
+            painter = painterResource(R.drawable.ic_password),
+            text = stringResource(R.string.settings_backup_password_min_length, minimumPasswordLength),
         )
     }
 }

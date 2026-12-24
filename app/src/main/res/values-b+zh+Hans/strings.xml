@@ -821,8 +821,9 @@
     <string name="settings_backup_key_field_label">恢复密钥</string>
     <string name="settings_backup_key_paste">粘贴</string>
     <string name="settings_backup_password_label">密码</string>
-    <string name="settings_backup_password_title">加密备份</string>
-    <string name="settings_backup_password_message">至少使用 %1$d 个字符，如果忘记密码，备份将无法恢复</string>
+    <string name="settings_backup_password_title">设置密码</string>
+    <string name="settings_backup_password_message">如果忘记密码，备份将无法恢复</string>
+    <string name="settings_backup_password_min_length">至少使用 %1$d 个字符</string>
     <string name="settings_backup_password_confirm">继续</string>
     <string name="settings_backup_confirm_password_label">确认密码</string>
     <string name="settings_backup_password_mismatch">密码不一致</string>
