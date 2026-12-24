@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.medication
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -20,6 +21,7 @@ import com.mkx.hrttracker.model.medication.normalizeMedicationCount
 import com.mkx.hrttracker.model.medication.preparationForms
 import com.mkx.hrttracker.model.medication.requiredApplicationType
 import com.mkx.hrttracker.model.medication.supportsMedicationCountEditor
+import com.mkx.hrttracker.model.settings.HrtMode
 import java.util.UUID
 
 // ---------------------------------------------------------------------------
@@ -66,6 +68,8 @@ data class DoseInstructionDraftUiState(
     val tabletFractionDenominator: Int = 1,
     val volumeMl: String = "",
     val weightGrams: String = "",
+    val isSubcutaneous: Boolean? = null,
+    val isOralFasted: Boolean? = null,
 )
 
 data class ResolvedMedicationDraft(
@@ -108,8 +112,34 @@ internal enum class TabletFractionOption(val numerator: Int, val denominator: In
 // Categories / catalog helpers
 // ---------------------------------------------------------------------------
 
-fun editorMedicationCategories(): List<MedicationCategory> {
-    return MedicationCategory.entries.filterNot { it == MedicationCategory.TESTOSTERONE }
+val LocalHrtMode = staticCompositionLocalOf { HrtMode.FEMINIZING }
+
+fun editorMedicationCategories(
+    hrtMode: HrtMode = HrtMode.FEMINIZING,
+): List<MedicationCategory> {
+    val primary = when (hrtMode) {
+        HrtMode.FEMINIZING -> MedicationCategory.ESTRADIOL
+        HrtMode.MASCULINIZING -> MedicationCategory.TESTOSTERONE
+    }
+    return listOf(primary) + MedicationCategory.entries.filterNot { it == primary }
+}
+
+internal fun supportsInjectionRouteSelector(
+    medicineDraft: MedicinePickerUiState,
+    applicationType: MedicationApplicationType,
+): Boolean {
+    return medicineDraft.category == MedicationCategory.TESTOSTERONE &&
+        applicationType == MedicationApplicationType.INJECTION
+}
+
+internal fun supportsOralFoodStateSelector(
+    medicineDraft: MedicinePickerUiState,
+    applicationType: MedicationApplicationType,
+    preparationType: MedicinePreparationType,
+): Boolean {
+    return medicineDraft.medicationKey == MedicationKey.TESTOSTERONE_UNDECYLATE &&
+        preparationType == MedicinePreparationType.CAPSULE &&
+        applicationType == MedicationApplicationType.ORAL
 }
 
 fun MedicinePickerUiState.catalogEntries(): List<MedicationCatalogEntry> {
@@ -1297,6 +1327,8 @@ fun doseInstructionDraftFromInstruction(
     applicationType: MedicationApplicationType,
     preparationType: MedicinePreparationType,
     doseInstruction: DoseInstruction,
+    isSubcutaneous: Boolean? = null,
+    isOralFasted: Boolean? = null,
 ): DoseInstructionDraftUiState {
     return DoseInstructionDraftUiState(
         applicationType = applicationType,
@@ -1309,6 +1341,8 @@ fun doseInstructionDraftFromInstruction(
             .orEmpty(),
         weightGrams = (doseInstruction as? DoseInstruction.WeightGrams)?.valueGrams
             ?.toInputString().orEmpty(),
+        isSubcutaneous = isSubcutaneous,
+        isOralFasted = isOralFasted,
     )
 }
 

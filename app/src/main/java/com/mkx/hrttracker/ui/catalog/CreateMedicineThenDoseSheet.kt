@@ -28,6 +28,7 @@ import com.mkx.hrttracker.reminder.PostLogStockWarning
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerSets
 import com.mkx.hrttracker.ui.medication.ActualAmountRulerCard
 import com.mkx.hrttracker.ui.medication.DoseInstructionForm
+import com.mkx.hrttracker.ui.medication.InjectionRouteAndFoodStateFields
 import com.mkx.hrttracker.ui.medication.MedicationCountTextField
 import com.mkx.hrttracker.ui.components.HrtSheetScaffold
 import com.mkx.hrttracker.ui.medication.MedicationLogAppliedAtFields
@@ -198,6 +199,14 @@ fun CreateMedicineThenDoseSheet(
                 textFieldFocusRequester = doseFollowUpRequester.takeIf { extendImeChainIntoDoseForm },
             )
         }
+
+        InjectionRouteAndFoodStateFields(
+            medicineDraft = uiState.medicineDraft,
+            applicationType = applicationType,
+            activePreparationType = activePreparationType,
+            doseInstructionDraft = uiState.doseInstructionDraft,
+            onDoseInstructionDraftChange = viewModel::updateDoseInstructionDraft,
+        )
 
         if (applicationType.supportsMedicationCountEditor(activePreparationType)) {
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))

@@ -13,6 +13,7 @@ import com.mkx.hrttracker.model.medication.MedicinePreparationForm
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.supportsMedicationCountEditor
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.settings.HrtMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,16 +22,28 @@ import org.junit.Test
 
 class MedicationEditorModelsTest {
     @Test
-    fun editor_categories_hide_testosterone() {
+    fun editor_categories_order_primary_hormone_first_and_keep_all() {
         assertEquals(
             listOf(
+                MedicationCategory.ESTRADIOL,
+                MedicationCategory.TESTOSTERONE,
+                MedicationCategory.ANTIANDROGEN,
+                MedicationCategory.SERM,
+                MedicationCategory.GNRH_AGONIST,
+                MedicationCategory.CUSTOM,
+            ),
+            editorMedicationCategories(HrtMode.FEMINIZING),
+        )
+        assertEquals(
+            listOf(
+                MedicationCategory.TESTOSTERONE,
                 MedicationCategory.ESTRADIOL,
                 MedicationCategory.ANTIANDROGEN,
                 MedicationCategory.SERM,
                 MedicationCategory.GNRH_AGONIST,
                 MedicationCategory.CUSTOM,
             ),
-            editorMedicationCategories(),
+            editorMedicationCategories(HrtMode.MASCULINIZING),
         )
     }
 

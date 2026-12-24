@@ -155,6 +155,18 @@ internal fun MedicationEditorContent(
         )
     }
 
+    if (doseInstructionDraft != null) {
+        InjectionRouteAndFoodStateFields(
+            medicineDraft = medicineDraft,
+            applicationType = applicationType,
+            activePreparationType = activePreparationType,
+            doseInstructionDraft = doseInstructionDraft,
+            onDoseInstructionDraftChange = { transform ->
+                if (!isSaving) onDoseInstructionDraftChange(transform)
+            },
+        )
+    }
+
     if (applicationType.supportsMedicationCountEditor(activePreparationType)) {
         Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
         MedicationCountTextField(
@@ -361,6 +373,47 @@ internal fun DoseInstructionForm(
         }
 
         MedicinePreparationType.GEL_ACTUATION -> Unit
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun InjectionRouteAndFoodStateFields(
+    medicineDraft: MedicinePickerUiState,
+    applicationType: MedicationApplicationType,
+    activePreparationType: MedicinePreparationType,
+    doseInstructionDraft: DoseInstructionDraftUiState,
+    onDoseInstructionDraftChange: ((DoseInstructionDraftUiState) -> DoseInstructionDraftUiState) -> Unit,
+) {
+    if (supportsInjectionRouteSelector(medicineDraft, applicationType)) {
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
+        MedicationEditorSectionLabel(stringResource(R.string.field_injection_route))
+        ConnectedButtonGroup(
+            modifier = Modifier.fillMaxWidth(),
+            options = listOf(false, true),
+            selectedOption = doseInstructionDraft.isSubcutaneous == true,
+            optionLabel = { isSc ->
+                stringResource(if (isSc) R.string.injection_route_sc else R.string.injection_route_im)
+            },
+            onOptionSelected = { isSc ->
+                onDoseInstructionDraftChange { it.copy(isSubcutaneous = isSc) }
+            },
+        )
+    }
+    if (supportsOralFoodStateSelector(medicineDraft, applicationType, activePreparationType)) {
+        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
+        MedicationEditorSectionLabel(stringResource(R.string.field_oral_food_state))
+        ConnectedButtonGroup(
+            modifier = Modifier.fillMaxWidth(),
+            options = listOf(false, true),
+            selectedOption = doseInstructionDraft.isOralFasted == true,
+            optionLabel = { isFasted ->
+                stringResource(if (isFasted) R.string.oral_food_state_fasted else R.string.oral_food_state_fed)
+            },
+            onOptionSelected = { isFasted ->
+                onDoseInstructionDraftChange { it.copy(isOralFasted = isFasted) }
+            },
+        )
     }
 }
 

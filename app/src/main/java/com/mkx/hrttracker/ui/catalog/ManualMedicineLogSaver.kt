@@ -30,6 +30,8 @@ internal suspend fun saveManualMedicineLog(
     count: Int,
     doseAmountDelta: Double? = null,
     patchWearHours: Double? = null,
+    isSubcutaneous: Boolean? = null,
+    isOralFasted: Boolean? = null,
     appliedDate: LocalDate,
     appliedTime: LocalTime,
     appliedZoneId: ZoneId,
@@ -68,6 +70,10 @@ internal suspend fun saveManualMedicineLog(
             doseAmountDelta = doseAmountDelta,
             patchWearHours = patchWearHours
                 .takeIf { resolvedApplicationType == MedicationApplicationType.PATCH_ON },
+            isSubcutaneous = isSubcutaneous
+                .takeIf { resolvedApplicationType == MedicationApplicationType.INJECTION },
+            isOralFasted = isOralFasted
+                .takeIf { resolvedApplicationType == MedicationApplicationType.ORAL },
         )
         null
     } catch (exception: CancellationException) {

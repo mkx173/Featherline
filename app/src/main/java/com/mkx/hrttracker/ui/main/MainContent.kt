@@ -39,6 +39,7 @@ import com.mkx.hrttracker.model.home.HomeCardType
 import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.model.medication.onCardAt
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerKind
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerSets
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerText
@@ -104,6 +105,7 @@ fun MainContent(
     onMedicineDetailClick: (UUID) -> Unit = { },
     onDismissTimeZoneChangeNotice: () -> Unit = { },
     onE2ChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit = { },
+    onHormoneToggle: (PkHormone) -> Unit = { },
     onLowStockSectionExpandedChange: (Boolean) -> Unit = { },
     onOpenTimeline: () -> Unit = { },
     onPatchClick: (MainPatchCardItem) -> Unit = { },
@@ -190,6 +192,7 @@ fun MainContent(
                     onMedicineDetailClick = onMedicineDetailClick,
                     onLowStockSectionExpandedChange = onLowStockSectionExpandedChange,
                     onE2ChartWindowOptionSelected = onE2ChartWindowOptionSelected,
+                    onHormoneToggle = onHormoneToggle,
                     claimE2ChartIntroAnimation = claimE2ChartIntroAnimation,
                     onOpenTimeline = onOpenTimeline,
                     onPatchClick = onPatchClick,
@@ -279,6 +282,7 @@ private fun RenderHomeCard(
     onMedicineDetailClick: (UUID) -> Unit,
     onLowStockSectionExpandedChange: (Boolean) -> Unit,
     onE2ChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit,
+    onHormoneToggle: (PkHormone) -> Unit,
     claimE2ChartIntroAnimation: () -> Boolean,
     onOpenTimeline: () -> Unit,
     onPatchClick: (MainPatchCardItem) -> Unit,
@@ -303,6 +307,7 @@ private fun RenderHomeCard(
             hasEstimate = uiState.hasE2Estimate,
             hideReferenceRanges = uiState.hideReferenceRanges,
             pkCalibration = uiState.pkCalibration,
+            activeHormone = uiState.activeHormone,
             onCalibrationClick = onCalibrationClick,
         )
 
@@ -317,6 +322,9 @@ private fun RenderHomeCard(
             targetRangeHigh = uiState.e2Hero.targetMax,
             hasEstimate = uiState.hasE2Estimate,
             hideReferenceRanges = uiState.hideReferenceRanges,
+            activeHormone = uiState.activeHormone,
+            canToggleHormone = uiState.canToggleHormone,
+            onHormoneToggle = onHormoneToggle,
             onChartWindowOptionSelected = onE2ChartWindowOptionSelected,
             claimIntroAnimation = claimE2ChartIntroAnimation,
         )

@@ -25,6 +25,7 @@ import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
@@ -205,6 +206,12 @@ class SettingsViewModel @Inject constructor(
     fun setDarkModeOption(option: DarkModeOption) {
         launchSettingsMutation {
             settingsRepository.setDarkModeOption(option)
+        }
+    }
+
+    fun setHrtMode(mode: HrtMode) {
+        launchSettingsMutation {
+            settingsRepository.setHrtMode(mode)
         }
     }
 

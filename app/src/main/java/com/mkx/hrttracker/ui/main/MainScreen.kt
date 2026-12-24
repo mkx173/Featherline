@@ -63,6 +63,7 @@ import com.mkx.hrttracker.ui.components.MedicalDisclaimerKind
 import com.mkx.hrttracker.data.repository.HomeInputSource
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.startup.StartupTiming
 import com.mkx.hrttracker.ui.calibration.smallShareRoutes
 import com.mkx.hrttracker.ui.components.AppContentContainer
@@ -268,8 +269,12 @@ fun MainScreen(
                 actions = {
                     TopAppBarActions(more = {
                         HomeMoreOptionsMenu(
+                            analyteKey = when (uiState.activeHormone) {
+                                PkHormone.ESTRADIOL -> BloodAnalyteKey.E2
+                                PkHormone.TESTOSTERONE -> BloodAnalyteKey.T
+                            },
                             selectedUnit = uiState.homeE2DisplayUnit,
-                            onUnitSelected = viewModel::setHomeE2DisplayUnit,
+                            onUnitSelected = viewModel::setHomeDisplayUnit,
                             onCustomizeCards = { showCardLayoutDialog = true },
                         )
                     }) {
@@ -302,6 +307,7 @@ fun MainScreen(
                 onMedicineDetailClick = onMedicineDetailClick,
                 onDismissTimeZoneChangeNotice = viewModel::dismissTimeZoneChangeNotice,
                 onE2ChartWindowOptionSelected = viewModel::setHomeE2ChartWindowOption,
+                onHormoneToggle = viewModel::setChartHormoneOverride,
                 onLowStockSectionExpandedChange = viewModel::setLowStockSectionExpanded,
                 onOpenTimeline = onOpenTimeline,
                 onPatchClick = onPatchClick,
@@ -352,6 +358,7 @@ fun MainScreen(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun HomeMoreOptionsMenu(
+    analyteKey: BloodAnalyteKey = BloodAnalyteKey.E2,
     selectedUnit: BloodUnitKey,
     onUnitSelected: (BloodUnitKey) -> Unit,
     onCustomizeCards: () -> Unit,
@@ -437,7 +444,7 @@ internal fun HomeMoreOptionsMenu(
                         ),
                     ) {
                         CalibrationUnitMenuGroup(
-                            analyteKey = BloodAnalyteKey.E2,
+                            analyteKey = analyteKey,
                             selectedUnit = selectedUnit,
                             interactionSource = unitItemInteractions,
                             onUnitSelected = { unit ->

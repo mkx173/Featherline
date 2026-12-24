@@ -61,6 +61,7 @@ import com.mkx.hrttracker.ui.components.InsetsDispatchedAgainWhenShown
 import com.mkx.hrttracker.ui.components.LocalAppMessages
 import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.LocalHazeBlurEnabled
+import com.mkx.hrttracker.ui.medication.LocalHrtMode
 import com.mkx.hrttracker.ui.components.LocalNavigationLock
 import com.mkx.hrttracker.ui.components.LocalUnsavedChanges
 import com.mkx.hrttracker.ui.components.NavigationLockState
@@ -276,6 +277,7 @@ class MainActivity : AppCompatActivity() {
                 LocalContext provides localizedContext,
                 LocalConfiguration provides localizedContext.resources.configuration,
                 LocalAppLanguageFollowsSystem provides settingsState.appLanguageFollowsSystem,
+                LocalHrtMode provides settingsState.hrtMode,
                 // Overriding LocalContext detaches the Activity that LocalActivity
                 // resolves by walking the context chain, so provide it explicitly.
                 LocalActivity provides this@MainActivity,

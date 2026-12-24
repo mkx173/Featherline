@@ -93,6 +93,7 @@ import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.canScheduleExactAlarms
@@ -375,6 +376,7 @@ fun SettingsScreen(
         onAppLanguageOptionChange = viewModel::setAppLanguageOption,
         onFirstDayOfWeekOptionChange = viewModel::setFirstDayOfWeekOption,
         onDarkModeOptionChange = viewModel::setDarkModeOption,
+        onHrtModeChange = viewModel::setHrtMode,
         onAdaptiveColorEnabledChange = viewModel::setAdaptiveColorEnabled,
         onPureBlackEnabledChange = viewModel::setPureBlackEnabled,
         onHazeBlurEnabledChange = viewModel::setHazeBlurEnabled,
@@ -442,6 +444,7 @@ internal fun SettingsScreenContent(
     onAppLanguageOptionChange: (AppLanguageOption?) -> Unit,
     onFirstDayOfWeekOptionChange: (FirstDayOfWeekOption) -> Unit,
     onDarkModeOptionChange: (DarkModeOption) -> Unit,
+    onHrtModeChange: (HrtMode) -> Unit = { },
     onAdaptiveColorEnabledChange: (Boolean) -> Unit,
     onPureBlackEnabledChange: (Boolean) -> Unit,
     onHazeBlurEnabledChange: (Boolean) -> Unit,
@@ -462,6 +465,7 @@ internal fun SettingsScreenContent(
     val settingsState = uiState.settingsState
     val context = LocalContext.current
     var showWeightDialog by rememberSaveable { mutableStateOf(false) }
+    var isHrtModeMenuExpanded by remember { mutableStateOf(false) }
     var showExactAlarmSheet by rememberSaveable { mutableStateOf(false) }
     var showRemindersCheckSheet by rememberSaveable { mutableStateOf(false) }
     var isReminderRepeatsOpen by rememberSaveable { mutableStateOf(false) }
@@ -606,6 +610,38 @@ internal fun SettingsScreenContent(
                             trailingContent = {
                                 SettingsChevronTrailingIcon()
                             }
+                        )
+                    }
+
+                    item {
+                        PreferenceMenuListItem(
+                            title = stringResource(R.string.settings_hrt_mode),
+                            value = stringResource(
+                                when (settingsState.hrtMode) {
+                                    HrtMode.FEMINIZING -> R.string.settings_hrt_mode_feminizing
+                                    HrtMode.MASCULINIZING -> R.string.settings_hrt_mode_masculinizing
+                                }
+                            ),
+                            supportingText = stringResource(R.string.settings_hrt_mode_summary_keep_records),
+                            expanded = isHrtModeMenuExpanded,
+                            onExpandedChange = { isHrtModeMenuExpanded = it },
+                            leadingContent = {
+                                SettingsLeadingIconSlot(
+                                    painter = painterResource(R.drawable.ic_medication)
+                                )
+                            },
+                            items = HrtMode.entries.map { mode ->
+                                HrtDropdownMenuItem(
+                                    text = stringResource(
+                                        when (mode) {
+                                            HrtMode.FEMINIZING -> R.string.settings_hrt_mode_feminizing
+                                            HrtMode.MASCULINIZING -> R.string.settings_hrt_mode_masculinizing
+                                        }
+                                    ),
+                                    onClick = { onHrtModeChange(mode) },
+                                    selected = mode == settingsState.hrtMode,
+                                )
+                            },
                         )
                     }
 

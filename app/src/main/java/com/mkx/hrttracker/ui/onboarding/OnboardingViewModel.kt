@@ -15,6 +15,7 @@ import com.mkx.hrttracker.healthconnect.ReadingProblem
 import com.mkx.hrttracker.healthconnect.WeightSyncCoordinator
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.personalization.WeightUnit
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -64,6 +65,7 @@ class OnboardingViewModel @Inject constructor(
             // group editor) instead of tracking a stale local choice.
             remindersEnabled = settings.remindersEnabled,
             healthConnectWeightSyncEnabled = settings.healthConnectWeightSyncEnabled,
+            hrtMode = settings.hrtMode,
         )
     }
         .stateIn(
@@ -128,6 +130,18 @@ class OnboardingViewModel @Inject constructor(
 
     fun setWeight(value: Double, unit: WeightUnit) = updateWeight {
         userProfileRepository.setWeight(value, unit)
+    }
+
+    fun setHrtMode(mode: HrtMode) {
+        viewModelScope.launch {
+            try {
+                settingsRepository.setHrtMode(mode)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                mutationEvents.tryEmit(OnboardingMutationEvent.Failure(error))
+            }
+        }
     }
 
     /** The unit switch with sync on; the sync rewrites it from Health Connect's value. */
@@ -205,6 +219,7 @@ data class OnboardingUiState(
     val trackedMedicineCount: Int = 0,
     val remindersEnabled: Boolean = false,
     val healthConnectWeightSyncEnabled: Boolean = false,
+    val hrtMode: HrtMode = HrtMode.FEMINIZING,
     val isDebugBuild: Boolean = BuildConfig.DEBUG,
 ) {
     val shouldShowOnboarding: Boolean

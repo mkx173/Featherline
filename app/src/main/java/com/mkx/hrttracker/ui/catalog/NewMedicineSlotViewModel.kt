@@ -323,6 +323,8 @@ class NewMedicineSlotViewModel @Inject constructor(
                         doseAmountDelta = currentState.doseAmountDelta
                             ?.takeIf { currentState.allowsActualDoseDelta },
                         patchWearHours = currentState.patchWear.hours,
+                        isSubcutaneous = currentState.doseInstructionDraft.isSubcutaneous,
+                        isOralFasted = currentState.doseInstructionDraft.isOralFasted,
                         appliedDate = currentState.appliedDate,
                         appliedTime = currentState.appliedTime,
                         appliedZoneId = currentState.appliedZoneId,

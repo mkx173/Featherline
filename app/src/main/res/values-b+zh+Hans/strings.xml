@@ -1461,4 +1461,21 @@
     <plurals name="calibration_scan_unused_check">
         <item quantity="other">%1$d 项结果未使用，保存前请核对数值</item>
     </plurals>
+    <string name="main_t_title">睾酮 · 估算</string>
+    <string name="main_t_title_population">睾酮 · 人群估算</string>
+    <string name="main_hormone_e2_short">E2</string>
+    <string name="main_hormone_t_short">T</string>
+    <string name="main_hormone_toggle_cd">切换显示的激素</string>
+    <string name="field_injection_route">注射方式</string>
+    <string name="injection_route_im">肌内注射</string>
+    <string name="injection_route_sc">皮下注射</string>
+    <string name="field_oral_food_state">服药状态</string>
+    <string name="oral_food_state_fed">随餐</string>
+    <string name="oral_food_state_fasted">空腹</string>
+    <string name="settings_hrt_mode">激素治疗</string>
+    <string name="settings_hrt_mode_feminizing">女性化</string>
+    <string name="settings_hrt_mode_masculinizing">男性化</string>
+    <string name="settings_hrt_mode_summary_keep_records">更改默认显示的激素和药物顺序，所有现有记录都会保留</string>
+    <string name="onboarding_hrt_mode_title">激素治疗</string>
+    <string name="onboarding_hrt_mode_desc">选择首页默认显示的激素，之后可以在设置中更改</string>
 </resources>

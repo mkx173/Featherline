@@ -68,6 +68,8 @@ import com.mkx.hrttracker.ui.medication.changeCategory
 import com.mkx.hrttracker.ui.medication.changeForm
 import com.mkx.hrttracker.ui.medication.changeMedicationKey
 import com.mkx.hrttracker.ui.medication.changePreparationType
+import com.mkx.hrttracker.model.settings.HrtMode
+import com.mkx.hrttracker.ui.medication.LocalHrtMode
 import com.mkx.hrttracker.ui.medication.editorMedicationCategories
 import com.mkx.hrttracker.ui.medication.inferredOrSelectedPreparationType
 import com.mkx.hrttracker.ui.medication.medicationEditorFieldLabelWithUnit
@@ -174,6 +176,7 @@ internal fun CreateMedicineForm(
     // no medicine summary card to host it (CreateMedicineThenDoseSheet). Callers that
     // render the card leave this false and keep the warning in the card.
     showStrengthDoseWarning: Boolean = false,
+    hrtMode: HrtMode = LocalHrtMode.current,
 ) {
     val focusManager = LocalFocusManager.current
     // One requester per slot in CreateMedicineField; the set is fixed so the
@@ -190,7 +193,7 @@ internal fun CreateMedicineForm(
         topPadding = false
     )
     ConnectedButtonGroup(
-        options = editorMedicationCategories(),
+        options = editorMedicationCategories(hrtMode),
         selectedOption = medicineDraft.category,
         optionLabel = { category -> stringResource(category.labelRes) },
         onOptionSelected = { category ->

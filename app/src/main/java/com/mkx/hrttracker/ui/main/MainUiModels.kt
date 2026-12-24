@@ -36,6 +36,7 @@ import com.mkx.hrttracker.model.medication.scheduleFulfillmentAllowedOffset
 import com.mkx.hrttracker.model.medication.scheduleOffsetMinutes
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkTrendResult
 import com.mkx.hrttracker.ui.journal.AnchorRowUiState
 import com.mkx.hrttracker.util.MedicationDayBoundary
@@ -68,6 +69,8 @@ data class MainUiState(
     /** The instant [now] was read at, to the second: which patches are on (the Patch card). */
     val clockNow: Instant? = null,
     val homeE2DisplayUnit: BloodUnitKey = BloodUnitKey.PG_ML,
+    val activeHormone: PkHormone = PkHormone.ESTRADIOL,
+    val canToggleHormone: Boolean = false,
     val homeE2ChartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
     /** Valid generation-bound calibration payload currently shaping Home's E2 projection. */
     val pkCalibration: MainPkCalibrationUiState? = null,
@@ -306,18 +309,38 @@ internal fun buildMainE2Hero(
     now: LocalDateTime? = null,
     /** The clock's instant: which pass of a fall-back hour [now] is on. */
     clockNow: Instant? = null,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
 ): MainE2HeroUiState {
     val lastDoseCutoff = now?.let {
         mainHomeLatestDoseCutoff(now = it, zoneId = zoneId, clockNow = clockNow ?: it.atZone(zoneId).toInstant())
     }
-    val lastEstradiolEntry = findLastEstradiolEntry(
-        entries = if (lastDoseCutoff == null) {
-            entries
-        } else {
-            entries.filter { entry -> lastDoseCutoff.contains(entry.appliedAt) }
-        },
-    )
-    val concentrationUnit = trendResult?.concentrationUnit ?: PkConcentrationUnit.PG_PER_ML
+    val boundedEntries = if (lastDoseCutoff == null) {
+        entries
+    } else {
+        entries.filter { entry -> lastDoseCutoff.contains(entry.appliedAt) }
+    }
+    val lastHormoneEntry = when (hormone) {
+        PkHormone.ESTRADIOL -> findLastEstradiolEntry(entries = boundedEntries)
+        PkHormone.TESTOSTERONE -> boundedEntries
+            .filter { entry -> entry.category == MedicationCategory.TESTOSTERONE }
+            .maxWithOrNull(compareBy({ it.appliedAt }, { it.uuid.toString() }))
+    }
+    val analyteKey = when (hormone) {
+        PkHormone.ESTRADIOL -> BloodAnalyteKey.E2
+        PkHormone.TESTOSTERONE -> BloodAnalyteKey.T
+    }
+    val concentrationUnit = trendResult?.concentrationUnit ?: when (hormone) {
+        PkHormone.ESTRADIOL -> PkConcentrationUnit.PG_PER_ML
+        PkHormone.TESTOSTERONE -> PkConcentrationUnit.NG_PER_DL
+    }
+    val targetMinCanonical = when (hormone) {
+        PkHormone.ESTRADIOL -> E2_TARGET_MIN_CANONICAL
+        PkHormone.TESTOSTERONE -> T_TARGET_MIN_CANONICAL
+    }
+    val targetMaxCanonical = when (hormone) {
+        PkHormone.ESTRADIOL -> E2_TARGET_MAX_CANONICAL
+        PkHormone.TESTOSTERONE -> T_TARGET_MAX_CANONICAL
+    }
 
     return MainE2HeroUiState(
         currentValue = trendResult
@@ -327,6 +350,7 @@ internal fun buildMainE2Hero(
                     value = concentration,
                     sourceUnit = concentrationUnit,
                     displayUnit = displayUnit,
+                    hormone = hormone,
                 )
             }
             ?: 0.0,
@@ -337,22 +361,23 @@ internal fun buildMainE2Hero(
                     value = concentration,
                     sourceUnit = concentrationUnit,
                     displayUnit = displayUnit,
+                    hormone = hormone,
                 )
             }
             ?: 0.0,
         targetMin = BloodTestCatalog.fromCanonical(
-            analyteKey = BloodAnalyteKey.E2,
-            canonicalValue = E2_TARGET_MIN_CANONICAL,
+            analyteKey = analyteKey,
+            canonicalValue = targetMinCanonical,
             unit = displayUnit,
         ),
         targetMax = BloodTestCatalog.fromCanonical(
-            analyteKey = BloodAnalyteKey.E2,
-            canonicalValue = E2_TARGET_MAX_CANONICAL,
+            analyteKey = analyteKey,
+            canonicalValue = targetMaxCanonical,
             unit = displayUnit,
         ),
         unit = mainE2DisplayUnitLabel(displayUnit),
-        lastDose = lastEstradiolEntry?.toLastDoseDisplay(),
-        lastDoseAt = lastEstradiolEntry
+        lastDose = lastHormoneEntry?.toLastDoseDisplay(),
+        lastDoseAt = lastHormoneEntry
             ?.appliedAt
             ?.atZone(zoneId)
             ?.toLocalDateTime()
@@ -363,6 +388,7 @@ internal fun buildMainE2Chart(
     trendResult: PkTrendResult? = null,
     displayUnit: BloodUnitKey = BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.E2),
     chartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
 ): MainE2ChartUiState {
     val chartConcentrations = trendResult
         ?.chartConcentrations
@@ -378,6 +404,7 @@ internal fun buildMainE2Chart(
                     value = concentration,
                     sourceUnit = trendResult.concentrationUnit,
                     displayUnit = displayUnit,
+                    hormone = hormone,
                 ).toFloat()
             }
             ?: EmptyE2ChartPoints,
@@ -955,13 +982,19 @@ private fun mainE2ConcentrationInDisplayUnit(
     value: Double,
     sourceUnit: PkConcentrationUnit,
     displayUnit: BloodUnitKey,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
 ): Double {
+    val analyteKey = when (hormone) {
+        PkHormone.ESTRADIOL -> BloodAnalyteKey.E2
+        PkHormone.TESTOSTERONE -> BloodAnalyteKey.T
+    }
     val canonicalValue = mainE2ConcentrationToCanonical(
         value = value,
         sourceUnit = sourceUnit,
+        analyteKey = analyteKey,
     )
     return BloodTestCatalog.fromCanonical(
-        analyteKey = BloodAnalyteKey.E2,
+        analyteKey = analyteKey,
         canonicalValue = canonicalValue,
         unit = displayUnit,
     )
@@ -970,7 +1003,29 @@ private fun mainE2ConcentrationInDisplayUnit(
 private fun mainE2ConcentrationToCanonical(
     value: Double,
     sourceUnit: PkConcentrationUnit,
+    analyteKey: BloodAnalyteKey = BloodAnalyteKey.E2,
 ): Double {
+    if (analyteKey == BloodAnalyteKey.T) {
+        return when (sourceUnit) {
+            PkConcentrationUnit.NG_PER_DL -> value
+            PkConcentrationUnit.NMOL_PER_L -> BloodTestCatalog.toCanonical(
+                analyteKey = BloodAnalyteKey.T,
+                value = value,
+                unit = BloodUnitKey.NMOL_L,
+            )
+            PkConcentrationUnit.NG_PER_ML -> BloodTestCatalog.toCanonical(
+                analyteKey = BloodAnalyteKey.T,
+                value = value,
+                unit = BloodUnitKey.NG_ML,
+            )
+            PkConcentrationUnit.PG_PER_ML -> value / 10.0
+            PkConcentrationUnit.PMOL_PER_L -> BloodTestCatalog.toCanonical(
+                analyteKey = BloodAnalyteKey.T,
+                value = value / 1_000.0,
+                unit = BloodUnitKey.NMOL_L,
+            )
+        }
+    }
     return when (sourceUnit) {
         PkConcentrationUnit.PG_PER_ML -> value
         PkConcentrationUnit.PMOL_PER_L -> BloodTestCatalog.toCanonical(
@@ -1341,6 +1396,8 @@ private fun Double.toVicoXHour(): Double {
 
 private const val E2_TARGET_MIN_CANONICAL = 100.0
 private const val E2_TARGET_MAX_CANONICAL = 200.0
+private const val T_TARGET_MIN_CANONICAL = 300.0
+private const val T_TARGET_MAX_CANONICAL = 1000.0
 private const val E2_UNIT_PG_ML = "pg/mL"
 private const val MainAntiandrogenDueLookbackDays = 2L
 private val MainAntiandrogenDisplayGracePeriod = Duration.ofHours(1)

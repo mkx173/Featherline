@@ -132,6 +132,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkCalibrationRenderState
 import com.mkx.hrttracker.ui.calibration.PkCalibrationUiState
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
@@ -539,6 +540,7 @@ internal fun MainE2HeroCard(
     hasEstimate: Boolean = true,
     hideReferenceRanges: Boolean = false,
     pkCalibration: MainPkCalibrationUiState? = null,
+    activeHormone: PkHormone = PkHormone.ESTRADIOL,
     /** The title's population/lab icon opens the estimate sheet. */
     onCalibrationClick: () -> Unit = {},
 ) {
@@ -564,12 +566,19 @@ internal fun MainE2HeroCard(
         now = now
     )
     val hasPreviousRecord = section.lastDoseAt != null
-    // The title names the estimate's basis.
+    // The title names the active hormone and estimate basis.
     val titleText = stringResource(
-        when (pkCalibration?.adjusted) {
-            true -> R.string.main_e2_title_calibrated
-            false -> R.string.main_e2_title_population
-            null -> R.string.main_e2_title
+        when (activeHormone) {
+            PkHormone.TESTOSTERONE -> if (showSkeleton) {
+                R.string.main_t_title
+            } else {
+                R.string.main_t_title_population
+            }
+            PkHormone.ESTRADIOL -> when (pkCalibration?.adjusted) {
+                true -> R.string.main_e2_title_calibrated
+                false -> R.string.main_e2_title_population
+                null -> R.string.main_e2_title
+            }
         }
     )
     val currentValueText = formatMainE2ConcentrationValue(section.currentValue, displayUnit)
@@ -640,33 +649,35 @@ internal fun MainE2HeroCard(
                         // before the first evaluation (null) or while the value
                         // is still a skeleton: an un-evaluated hero is not
                         // "population", and it would flip a moment later.
-                        if (showSkeleton) {
-                            // Where the icon will be: 4dp, and 4dp more inside its button.
-                            Spacer(modifier = Modifier.width(8.dp))
-                            SkeletonShimmerBlock(modifier = Modifier.size(16.dp), shape = CircleShape)
-                        } else if (pkCalibration != null) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            CompositionLocalProvider(
-                                LocalMinimumInteractiveComponentSize provides Dp.Unspecified
-                            ) {
-                                IconButton(
-                                    onClick = onCalibrationClick,
-                                    modifier = Modifier.size(24.dp),
+                        if (activeHormone == PkHormone.ESTRADIOL) {
+                            if (showSkeleton) {
+                                // Where the icon will be: 4dp, and 4dp more inside its button.
+                                Spacer(modifier = Modifier.width(8.dp))
+                                SkeletonShimmerBlock(modifier = Modifier.size(16.dp), shape = CircleShape)
+                            } else if (pkCalibration != null) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                CompositionLocalProvider(
+                                    LocalMinimumInteractiveComponentSize provides Dp.Unspecified
                                 ) {
-                                    Icon(
-                                        painter = painterResource(
-                                            if (pkCalibration.adjusted) R.drawable.ic_experiment else R.drawable.ic_group
-                                        ),
-                                        contentDescription = stringResource(
-                                            if (pkCalibration.adjusted) {
-                                                R.string.calibration_pk_hero_adjusted
-                                            } else {
-                                                R.string.calibration_pk_hero_population
-                                            }
-                                        ),
-                                        tint = heroSupportingColor,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                    IconButton(
+                                        onClick = onCalibrationClick,
+                                        modifier = Modifier.size(24.dp),
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(
+                                                if (pkCalibration.adjusted) R.drawable.ic_experiment else R.drawable.ic_group
+                                            ),
+                                            contentDescription = stringResource(
+                                                if (pkCalibration.adjusted) {
+                                                    R.string.calibration_pk_hero_adjusted
+                                                } else {
+                                                    R.string.calibration_pk_hero_population
+                                                }
+                                            ),
+                                            tint = heroSupportingColor,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -833,6 +844,9 @@ internal fun MainE2ChartCard(
     modelProducer: CartesianChartModelProducer = remember { CartesianChartModelProducer() },
     hasEstimate: Boolean = true,
     hideReferenceRanges: Boolean = false,
+    activeHormone: PkHormone = PkHormone.ESTRADIOL,
+    canToggleHormone: Boolean = false,
+    onHormoneToggle: (PkHormone) -> Unit = { },
     onChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit = { },
     // Atomically claims the once-per-process intro animation (owned by
     // MainViewModel); the claiming composition plays the intro, every other
@@ -858,6 +872,9 @@ internal fun MainE2ChartCard(
                     displayUnit = displayUnit,
                     unit = unit,
                     hideReferenceRanges = hideReferenceRanges,
+                    activeHormone = activeHormone,
+                    canToggleHormone = canToggleHormone,
+                    onHormoneToggle = onHormoneToggle,
                     chartWindowOption = section.chartWindowOption,
                     onChartWindowOptionSelected = onChartWindowOptionSelected,
                 )
@@ -935,6 +952,9 @@ internal fun MainE2ChartCard(
                     displayUnit = displayUnit,
                     unit = unit,
                     hideReferenceRanges = hideReferenceRanges,
+                    activeHormone = activeHormone,
+                    canToggleHormone = canToggleHormone,
+                    onHormoneToggle = onHormoneToggle,
                     chartWindowOption = section.chartWindowOption,
                     onChartWindowOptionSelected = onChartWindowOptionSelected,
                 )
@@ -1283,6 +1303,9 @@ internal fun MainE2ChartCard(
                 displayUnit = displayUnit,
                 unit = unit,
                 hideReferenceRanges = hideReferenceRanges,
+                activeHormone = activeHormone,
+                canToggleHormone = canToggleHormone,
+                onHormoneToggle = onHormoneToggle,
                 chartWindowOption = section.chartWindowOption,
                 onChartWindowOptionSelected = onChartWindowOptionSelected,
             )
@@ -3049,6 +3072,9 @@ private fun MainE2ChartCardHeader(
     displayUnit: BloodUnitKey,
     unit: String,
     hideReferenceRanges: Boolean = false,
+    activeHormone: PkHormone = PkHormone.ESTRADIOL,
+    canToggleHormone: Boolean = false,
+    onHormoneToggle: (PkHormone) -> Unit = { },
     chartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
     onChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit = { },
 ) {
@@ -3103,6 +3129,37 @@ private fun MainE2ChartCardHeader(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
+            }
+            if (canToggleHormone) {
+                Spacer(modifier = Modifier.width(6.dp))
+                val nextHormone = when (activeHormone) {
+                    PkHormone.ESTRADIOL -> PkHormone.TESTOSTERONE
+                    PkHormone.TESTOSTERONE -> PkHormone.ESTRADIOL
+                }
+                Surface(
+                    onClick = { onHormoneToggle(nextHormone) },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.semantics {
+                        contentDescription = ""
+                    },
+                ) {
+                    val toggleCd = stringResource(R.string.main_hormone_toggle_cd)
+                    Text(
+                        text = stringResource(
+                            when (activeHormone) {
+                                PkHormone.ESTRADIOL -> R.string.main_hormone_e2_short
+                                PkHormone.TESTOSTERONE -> R.string.main_hormone_t_short
+                            }
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .semantics { contentDescription = toggleCd }
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
             }
         }
 

@@ -106,6 +106,7 @@ fun PreferenceMenuListItem(
     onExpandedChange: (Boolean) -> Unit,
     items: List<HrtDropdownMenuItem>,
     modifier: Modifier = Modifier,
+    supportingText: String? = null,
     leadingContent: (@Composable () -> Unit)? = null,
     // See HrtDropdownMenu: for a pick that redraws the page, held until the menu has gone.
     onExitFinished: () -> Unit = {},
@@ -113,6 +114,7 @@ fun PreferenceMenuListItem(
     Box(modifier = modifier) {
         PreferenceSegmentedListItem(
             title = title,
+            supportingText = supportingText,
             onClick = { onExpandedChange(true) },
             leadingContent = leadingContent,
             trailingContent = {

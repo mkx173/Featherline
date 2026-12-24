@@ -586,6 +586,10 @@ class MedicationLogEntryViewModel @Inject constructor(
                 ?.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
             patchRemovedAt = currentState.patchRemovedAtDraft,
             patchEndCleared = currentState.patchEndCleared,
+            isSubcutaneous = currentState.doseInstructionDraft.isSubcutaneous
+                ?.takeIf { applicationType == MedicationApplicationType.INJECTION },
+            isOralFasted = currentState.doseInstructionDraft.isOralFasted
+                ?.takeIf { applicationType == MedicationApplicationType.ORAL },
         )
 
         _uiState.update {
@@ -644,6 +648,8 @@ class MedicationLogEntryViewModel @Inject constructor(
                         scheduledFor = request.scheduledFor,
                         count = request.count,
                         appliedAtTimeZoneId = request.appliedAtTimeZoneId,
+                        isSubcutaneous = request.isSubcutaneous,
+                        isOralFasted = request.isOralFasted,
                     )
                 } else if (request.patchEndCleared && request.editingEntryUuids.size == 1) {
                     // "Still wearing it", saved with the date and time of application, and with a
@@ -669,6 +675,8 @@ class MedicationLogEntryViewModel @Inject constructor(
                             ?.takeIf { !request.isEditing && request.editingEntryUuids.isEmpty() },
                         patchWearHours = request.patchWearHours,
                         patchRemovedAt = request.patchRemovedAt,
+                        isSubcutaneous = request.isSubcutaneous,
+                        isOralFasted = request.isOralFasted,
                     )
                 }
             }.fold(
@@ -1216,6 +1224,8 @@ private data class PendingSaveRequest(
     val patchWearHours: Double?,
     val patchRemovedAt: Instant?,
     val patchEndCleared: Boolean = false,
+    val isSubcutaneous: Boolean? = null,
+    val isOralFasted: Boolean? = null,
 )
 
 private data class PendingDeleteRequest(
@@ -1350,6 +1360,8 @@ internal fun doseInstructionDraftForEntry(entry: MedicationLogEntry): DoseInstru
             applicationType = entry.applicationType,
         ),
         doseInstruction = entry.doseInstruction,
+        isSubcutaneous = entry.isSubcutaneous,
+        isOralFasted = entry.isOralFasted,
     )
 }
 
@@ -1422,6 +1434,16 @@ internal fun buildQuickLogUiState(
                 applicationType = applicationType,
             ),
             doseInstruction = doseInstruction,
+            isSubcutaneous = group?.medications?.firstOrNull { medication ->
+                medication.medicineUuid == medicine?.uuid &&
+                    medication.applicationType == applicationType &&
+                    medication.doseInstruction == doseInstruction
+            }?.isSubcutaneous,
+            isOralFasted = group?.medications?.firstOrNull { medication ->
+                medication.medicineUuid == medicine?.uuid &&
+                    medication.applicationType == applicationType &&
+                    medication.doseInstruction == doseInstruction
+            }?.isOralFasted,
         ),
         resolvedMedicine = medicine,
         sourceGroupUuid = groupId,

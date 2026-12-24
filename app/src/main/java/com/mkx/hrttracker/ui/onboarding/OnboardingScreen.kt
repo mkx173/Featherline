@@ -109,6 +109,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.personalization.UserProfile
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.reminder.shouldShowNotificationPermissionRecoveryToast
 import com.mkx.hrttracker.ui.catalog.CreateMedicineThenDoseSheet
@@ -117,6 +118,7 @@ import com.mkx.hrttracker.ui.catalog.MedicineManagerLaunchMode
 import com.mkx.hrttracker.ui.catalog.MedicinesScreen
 import com.mkx.hrttracker.ui.catalog.NewMedicineSlotViewModel
 import com.mkx.hrttracker.ui.components.AppContentMaxWidth
+import com.mkx.hrttracker.ui.components.ConnectedButtonGroup
 import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.rememberAccessDenials
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
@@ -505,6 +507,8 @@ fun OnboardingScreen(
 
                             3 -> UsefulInfoStep(
                                 profile = uiState.userProfile,
+                                hrtMode = uiState.hrtMode,
+                                onHrtModeChange = viewModel::setHrtMode,
                                 weightSyncOn = uiState.healthConnectWeightSyncEnabled &&
                                     healthConnectState.hasAccess,
                                 // With sync on, a Health Connect update pending included:
@@ -1429,6 +1433,8 @@ private fun AllowButton(
 @Composable
 private fun UsefulInfoStep(
     profile: UserProfile,
+    hrtMode: HrtMode = HrtMode.FEMINIZING,
+    onHrtModeChange: (HrtMode) -> Unit = {},
     weightSyncOn: Boolean,
     @StringRes weightEmptyRes: Int,
     activeGroupCount: Int,
@@ -1448,6 +1454,34 @@ private fun UsefulInfoStep(
             title = stringResource(R.string.onboarding_useful_title),
             desc = stringResource(R.string.onboarding_useful_subtitle),
         )
+
+        Text(
+            text = stringResource(R.string.onboarding_hrt_mode_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.onboarding_hrt_mode_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ConnectedButtonGroup(
+            modifier = Modifier.fillMaxWidth(),
+            options = HrtMode.entries,
+            selectedOption = hrtMode,
+            optionLabel = { mode ->
+                stringResource(
+                    when (mode) {
+                        HrtMode.FEMINIZING -> R.string.settings_hrt_mode_feminizing
+                        HrtMode.MASCULINIZING -> R.string.settings_hrt_mode_masculinizing
+                    }
+                )
+            },
+            onOptionSelected = onHrtModeChange,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
 
         InfoCard(
             iconPainter = painterResource(R.drawable.ic_monitor_weight),

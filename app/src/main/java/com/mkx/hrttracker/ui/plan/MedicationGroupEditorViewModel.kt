@@ -996,6 +996,10 @@ class MedicationGroupEditorViewModel @Inject constructor(
             ),
             patchWearHours = editingMedication.patchWear.hours
                 .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
+            isSubcutaneous = editingMedication.doseInstructionDraft.isSubcutaneous
+                .takeIf { applicationType == MedicationApplicationType.INJECTION },
+            isOralFasted = editingMedication.doseInstructionDraft.isOralFasted
+                .takeIf { applicationType == MedicationApplicationType.ORAL },
         )
 
         _uiState.update {
@@ -1030,6 +1034,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
             doseInstruction = doseInstruction,
             count = count,
             patchWearHours = patchWearHours.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
+            isSubcutaneous = isSubcutaneous.takeIf { applicationType == MedicationApplicationType.INJECTION },
+            isOralFasted = isOralFasted.takeIf { applicationType == MedicationApplicationType.ORAL },
         )
     }
 
@@ -2789,6 +2795,8 @@ data class MedicationGroupMedicationItemUiState(
     val doseInstruction: DoseInstruction = DoseInstruction.Noop,
     val count: Int = 1,
     val patchWearHours: Double? = null,
+    val isSubcutaneous: Boolean? = null,
+    val isOralFasted: Boolean? = null,
 ) {
     val medicineUuid: UUID?
         get() = resolvedMedicine?.uuid ?: medicineDraft.selectedMedicineUuid
@@ -2860,6 +2868,8 @@ internal fun MedicationGroupMedication.toItemUiState(): MedicationGroupMedicatio
                 MedicationApplicationType.PATCH_ON -> MedicinePreparationType.PILL
             },
             doseInstruction = doseInstruction,
+            isSubcutaneous = isSubcutaneous,
+            isOralFasted = isOralFasted,
         ),
         applicationType = applicationType,
         doseInstruction = doseInstruction,
@@ -2869,6 +2879,8 @@ internal fun MedicationGroupMedication.toItemUiState(): MedicationGroupMedicatio
             preparationType = medicine?.preparation?.type,
         ),
         patchWearHours = patchWearHours,
+        isSubcutaneous = isSubcutaneous,
+        isOralFasted = isOralFasted,
     )
 }
 

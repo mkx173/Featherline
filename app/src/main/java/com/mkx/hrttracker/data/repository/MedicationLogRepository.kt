@@ -336,6 +336,8 @@ class MedicationLogRepository @Inject internal constructor(
         patchWearHours: Double? = null,
         // An edit on the patch sheet: when it was taken off by hand, written with the rest.
         patchRemovedAt: Instant? = null,
+        isSubcutaneous: Boolean? = null,
+        isOralFasted: Boolean? = null,
     ) {
         requireValidPatchWearHours(applicationType, patchWearHours)
         if (uuid != null) {
@@ -359,6 +361,8 @@ class MedicationLogRepository @Inject internal constructor(
                             appliedAtTimeZoneId = appliedAtTimeZoneId,
                             scheduledForIso = scheduledFor?.toString(),
                             patchWearHours = patchWearHours,
+                            isSubcutaneous = isSubcutaneous,
+                            isOralFasted = isOralFasted,
                         )
                     }
                     // A record deleted meanwhile stays deleted, as before.
@@ -435,6 +439,8 @@ class MedicationLogRepository @Inject internal constructor(
                         appliedAtTimeZoneId = appliedAtTimeZoneId,
                         doseAmountDelta = doseAmountDelta,
                         patchWearHours = patchWearHours,
+                        isSubcutaneous = isSubcutaneous,
+                        isOralFasted = isOralFasted,
                     )
                 )
             }
@@ -452,6 +458,8 @@ class MedicationLogRepository @Inject internal constructor(
         scheduledFor: LocalDateTime? = null,
         count: Int = 1,
         appliedAtTimeZoneId: String = ZoneId.systemDefault().id,
+        isSubcutaneous: Boolean? = null,
+        isOralFasted: Boolean? = null,
     ) {
         val targetUuids = uuids.distinct()
         if (targetUuids.isEmpty()) {
@@ -466,6 +474,8 @@ class MedicationLogRepository @Inject internal constructor(
                 scheduledFor = scheduledFor,
                 count = count,
                 appliedAtTimeZoneId = appliedAtTimeZoneId,
+                isSubcutaneous = isSubcutaneous,
+                isOralFasted = isOralFasted,
             )
             return
         }
@@ -479,6 +489,8 @@ class MedicationLogRepository @Inject internal constructor(
                     appliedAtEpochMillis = appliedAt.toEpochMilli(),
                     appliedAtTimeZoneId = appliedAtTimeZoneId,
                     scheduledForIso = scheduledFor?.toString(),
+                    isSubcutaneous = isSubcutaneous,
+                    isOralFasted = isOralFasted,
                 )
                 // All or none: the throw rolls the others back.
                 if (updated < dao.getEntriesByIds(targetUuids.map(UUID::toString)).size) {
@@ -677,6 +689,8 @@ class MedicationLogRepository @Inject internal constructor(
                         count = entry.count.coerceAtLeast(1),
                         appliedAtTimeZoneId = entry.appliedAtTimeZoneId,
                         patchWearHours = entry.patchWearHours,
+                        isSubcutaneous = entry.isSubcutaneous,
+                        isOralFasted = entry.isOralFasted,
                     )
                 }
                 database.medicationLogDao().insertEntries(entities)
@@ -908,6 +922,8 @@ data class MedicationLogEntryInput(
     val appliedAtTimeZoneId: String = ZoneId.systemDefault().id,
     // Null on a plan slot's record takes the plan item's wear time.
     val patchWearHours: Double? = null,
+    val isSubcutaneous: Boolean? = null,
+    val isOralFasted: Boolean? = null,
 ) {
     init {
         require(medicineUuid != null || applicationType == MedicationApplicationType.PATCH_OFF) {
