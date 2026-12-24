@@ -704,8 +704,8 @@ In 1.6.0, `PkHormone.TESTOSTERONE` runs end-to-end in `:shared` (`PkSimulationCo
   - `TU` in castor oil (`288.42 / 456.7`): `fracFast = 0.0`, `k1Fast = k1Slow = 0.00055/h`, `k2 = 0.02/h`, `formationFraction = 0.06363636`.
 - **IM vs SC injections:** `PkDoseEvent.isSubcutaneous` multiplies `k1Fast` and `k1Slow` by `0.8` for `TC` and `TE` (`0.0044/h`) and `1.0` for `TU`; `k2`, `k3`, and `formationFraction` are unchanged.
 - **Transdermal patch:** `patchReleaseScale = 1.0` (µg/day ÷ `24_000.0` → mg/h), stopped on `PATCH_REMOVE` matching hormone and compound; fallback reservoir mg uses `patchFallbackK1 = 0.0096/h`.
-- **Oral TU (fed vs fasted):** `oralF = 0.020` (fed), multiplied by `fastedScale = 0.62` when `isFasted = true` (`0.0124`), `oralKAbs = 0.4/h`, and `oralLagH = 3.0 h` (zero contribution before the lag expires; ingestion `timeH` is unchanged).
-- **Known limitations & cut line:** T0 v0 is an uncalibrated population-average prototype with no endogenous testosterone baseline term and no per-route lab calibration. Testosterone calibration and prediction intervals are deferred to 1.6.1. Nasal and pellet testosterone formulations are not simulated.
+- **Oral TU:** `oralF = 0.020`, `oralKAbs = 0.4/h`, and `oralLagH = 3.0 h` (zero contribution before the lag expires; ingestion `timeH` is unchanged). The fed state is assumed: all three US products are labelled to be taken with food. The curve carries no food-state modifier, since the labels describe a fat-tier continuum (Kyzatrex gains 37%, 87% and 94% of AUC at 16%, 33% and 45% fat) that one flag cannot represent, and no import source records what was eaten.
+- **Known limitations & cut line:** T0 v0 is an uncalibrated population-average prototype with no endogenous testosterone baseline term and no per-route lab calibration, and no oral food-state modifier. Testosterone calibration and prediction intervals are deferred to 1.6.1. Nasal and pellet testosterone formulations are not simulated.
 
 ## Out of scope
 

@@ -59,7 +59,7 @@ class QuickLogTestosteroneFlagsTest {
     }
 
     @Test
-    fun initializeQuickLog_withCacheMiss_restoresScAndFastedFlagsAndRespectsUserEdits() = runTest {
+    fun initializeQuickLog_withCacheMiss_restoresTheScFlagAndRespectsUserEdits() = runTest {
         val groupId = UUID.fromString("00000000-0000-4000-8000-00000000f001")
         val tcPrep = MedicinePreparation.InjectionMultiUseVial(200.0, 10.0)
         val tc = Medicine(
@@ -112,7 +112,6 @@ class QuickLogTestosteroneFlagsTest {
                     applicationType = MedicationApplicationType.ORAL,
                     doseInstruction = DoseInstruction.WholeUnit,
                     count = 1,
-                    isOralFasted = true,
                 ),
             ),
             createdAt = clock.instant(),
@@ -175,26 +174,7 @@ class QuickLogTestosteroneFlagsTest {
                 doseAmountDelta = any(),
                 patchWearHours = any(),
                 isSubcutaneous = true,
-                isOralFasted = null,
             )
         }
-
-        // 2. Fasted oral TU respects explicit user edit (false) while async group load completes.
-        val deferredGroup2 = CompletableDeferred<MedicationGroup?>()
-        coEvery { groupRepo.getGroup(groupId) } coAnswers { deferredGroup2.await() }
-        vm.initializeQuickLog(
-            groupId = groupId,
-            scheduledFor = scheduledFor,
-            medicine = tu,
-            applicationType = MedicationApplicationType.ORAL,
-            doseInstruction = DoseInstruction.WholeUnit,
-            medicationCount = 1,
-            sourceGroupName = "Testosterone",
-        )
-        runCurrent()
-        vm.setOralFasted(false)
-        deferredGroup2.complete(group)
-        advanceUntilIdle()
-        assertEquals(false, vm.uiState.value.doseInstructionDraft.isOralFasted)
     }
 }

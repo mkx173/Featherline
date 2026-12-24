@@ -1448,8 +1448,7 @@ class ExternalImportParserTest {
                     {"id": "t-gel", "route": "gel", "timeH": 50, "ester": "T", "doseMG": 40.5, "extras": {}},
                     {"id": "t-on", "route": "patchApply", "timeH": 60, "ester": "T", "doseMG": 0, "extras": {"releaseRateUGPerDay": 4000, "patchWearH": 24}},
                     {"id": "t-off", "route": "patchRemove", "timeH": 84, "ester": "T", "doseMG": 0, "extras": {}},
-                    {"id": "tu-fed", "route": "oral", "timeH": 90, "ester": "TU", "doseMG": 225, "extras": {"foodState": "fed"}},
-                    {"id": "tu-fast", "route": "oral", "timeH": 102, "ester": "TU", "doseMG": 225, "extras": {"isFasted": true}},
+                    {"id": "tu-oral", "route": "oral", "timeH": 90, "ester": "TU", "doseMG": 225, "extras": {}},
                     {"id": "t-nasal", "route": "nasal", "timeH": 110, "ester": "T", "doseMG": 11, "extras": {}},
                     {"id": "t-pellet", "route": "pellet", "timeH": 120, "ester": "T", "doseMG": 75, "extras": {}}
                   ],
@@ -1461,13 +1460,12 @@ class ExternalImportParserTest {
         )
 
         val byId = result.medicationDoses.associateBy { it.provenance.externalId }
-        assertEquals(setOf("tc-im", "tc-sc", "tu-im", "t-gel", "t-on", "tu-fed", "tu-fast"), byId.keys)
+        assertEquals(setOf("tc-im", "tc-sc", "tu-im", "t-gel", "t-on", "tu-oral"), byId.keys)
         assertEquals(false, byId.getValue("tc-im").isSubcutaneous)
         assertEquals(true, byId.getValue("tc-sc").isSubcutaneous)
         assertEquals(MedicationCategory.TESTOSTERONE, byId.getValue("t-gel").category)
         assertEquals(84 * HOUR_MS, byId.getValue("t-on").patchRemovedAtEpochMillis)
-        assertEquals(false, byId.getValue("tu-fed").isOralFasted)
-        assertEquals(true, byId.getValue("tu-fast").isOralFasted)
+        assertEquals(MedicationCategory.TESTOSTERONE, byId.getValue("tu-oral").category)
         assertEquals(setOf("t-off"), result.pairedPatchRemovalExternalIds)
         assertEquals(
             listOf("t-nasal", "t-pellet"),

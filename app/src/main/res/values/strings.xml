@@ -1561,9 +1561,6 @@
     <string name="field_injection_route">Injection route</string>
     <string name="injection_route_im">IM</string>
     <string name="injection_route_sc">SC</string>
-    <string name="field_oral_food_state">Food state</string>
-    <string name="oral_food_state_fed">With food</string>
-    <string name="oral_food_state_fasted">Fasted</string>
     <string name="settings_hrt_mode">HRT mode</string>
     <string name="settings_hrt_mode_feminizing">Feminizing</string>
     <string name="settings_hrt_mode_masculinizing">Masculinizing</string>

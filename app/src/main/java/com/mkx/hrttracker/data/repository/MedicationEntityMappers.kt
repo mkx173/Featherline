@@ -95,7 +95,6 @@ internal fun MedicationGroupItemEntity.toMedicationGroupMedicationModel(
         count = count.coerceAtLeast(1),
         patchWearHours = patchWearHours,
         isSubcutaneous = isSubcutaneous,
-        isOralFasted = isOralFasted,
     )
 }
 
@@ -134,7 +133,6 @@ internal fun MedicationLogEntryEntity.toMedicationLogEntryModel(
         patchRemovedAt = patchRemovedAtEpochMillis?.let(Instant::ofEpochMilli)
             ?.takeIf { removedAt -> isValidPatchRemoval(applicationType, appliedAt, removedAt) },
         isSubcutaneous = isSubcutaneous,
-        isOralFasted = isOralFasted,
     )
 }
 

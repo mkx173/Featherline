@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 16,
-    "identityHash": "e6e119b796abcf9a76bc8228ecd4b0bc",
+    "identityHash": "05066b7dc934dc51ad05749da6640977",
     "entities": [
       {
         "tableName": "medicines",
@@ -209,7 +209,7 @@
       },
       {
         "tableName": "medication_log_entries",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`uuid` TEXT NOT NULL, `category` TEXT NOT NULL, `medicineUuid` TEXT, `applicationType` TEXT NOT NULL, `doseInstructionKind` TEXT NOT NULL, `tabletFractionNumerator` INTEGER, `tabletFractionDenominator` INTEGER, `doseVolumeMl` REAL, `doseWeightGrams` REAL, `equivalentE2Mg` REAL, `sourceGroupUuid` TEXT, `scheduleTimeUuid` TEXT, `appliedAtEpochMillis` INTEGER NOT NULL, `appliedAtTimeZoneId` TEXT NOT NULL, `scheduledForIso` TEXT, `count` INTEGER NOT NULL, `gelApplicationArea` TEXT NOT NULL, `doseAmountDelta` REAL, `patchWearHours` REAL, `importSourceApp` TEXT, `importExternalId` TEXT, `patchRemovedAtEpochMillis` INTEGER, `isSubcutaneous` INTEGER, `isOralFasted` INTEGER, PRIMARY KEY(`uuid`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`uuid` TEXT NOT NULL, `category` TEXT NOT NULL, `medicineUuid` TEXT, `applicationType` TEXT NOT NULL, `doseInstructionKind` TEXT NOT NULL, `tabletFractionNumerator` INTEGER, `tabletFractionDenominator` INTEGER, `doseVolumeMl` REAL, `doseWeightGrams` REAL, `equivalentE2Mg` REAL, `sourceGroupUuid` TEXT, `scheduleTimeUuid` TEXT, `appliedAtEpochMillis` INTEGER NOT NULL, `appliedAtTimeZoneId` TEXT NOT NULL, `scheduledForIso` TEXT, `count` INTEGER NOT NULL, `gelApplicationArea` TEXT NOT NULL, `doseAmountDelta` REAL, `patchWearHours` REAL, `importSourceApp` TEXT, `importExternalId` TEXT, `patchRemovedAtEpochMillis` INTEGER, `isSubcutaneous` INTEGER, PRIMARY KEY(`uuid`))",
         "fields": [
           {
             "fieldPath": "uuid",
@@ -332,11 +332,6 @@
           {
             "fieldPath": "isSubcutaneous",
             "columnName": "isSubcutaneous",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "isOralFasted",
-            "columnName": "isOralFasted",
             "affinity": "INTEGER"
           }
         ],
@@ -470,7 +465,7 @@
       },
       {
         "tableName": "medication_group_items",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`uuid` TEXT NOT NULL, `groupUuid` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `count` INTEGER NOT NULL, `medicineUuid` TEXT, `applicationType` TEXT NOT NULL, `doseInstructionKind` TEXT NOT NULL, `tabletFractionNumerator` INTEGER, `tabletFractionDenominator` INTEGER, `doseVolumeMl` REAL, `doseWeightGrams` REAL, `gelApplicationArea` TEXT NOT NULL, `patchWearHours` REAL, `isSubcutaneous` INTEGER, `isOralFasted` INTEGER, PRIMARY KEY(`uuid`), FOREIGN KEY(`groupUuid`) REFERENCES `medication_groups`(`uuid`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`medicineUuid`) REFERENCES `medicines`(`uuid`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`uuid` TEXT NOT NULL, `groupUuid` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `count` INTEGER NOT NULL, `medicineUuid` TEXT, `applicationType` TEXT NOT NULL, `doseInstructionKind` TEXT NOT NULL, `tabletFractionNumerator` INTEGER, `tabletFractionDenominator` INTEGER, `doseVolumeMl` REAL, `doseWeightGrams` REAL, `gelApplicationArea` TEXT NOT NULL, `patchWearHours` REAL, `isSubcutaneous` INTEGER, PRIMARY KEY(`uuid`), FOREIGN KEY(`groupUuid`) REFERENCES `medication_groups`(`uuid`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`medicineUuid`) REFERENCES `medicines`(`uuid`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
         "fields": [
           {
             "fieldPath": "uuid",
@@ -547,11 +542,6 @@
           {
             "fieldPath": "isSubcutaneous",
             "columnName": "isSubcutaneous",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "isOralFasted",
-            "columnName": "isOralFasted",
             "affinity": "INTEGER"
           }
         ],
@@ -1285,7 +1275,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e6e119b796abcf9a76bc8228ecd4b0bc')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '05066b7dc934dc51ad05749da6640977')"
     ]
   }
 }

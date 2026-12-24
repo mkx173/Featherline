@@ -145,8 +145,7 @@
           "doseVolumeMl": 0.5,
           "doseWeightGrams": null,
           "gelApplicationArea": "DEFAULT",
-          "isSubcutaneous": true,
-          "isOralFasted": null
+          "isSubcutaneous": true
         }
       ],
       "createdAtEpochMillis": 1766534400000,
@@ -174,8 +173,7 @@
       "appliedAtTimeZoneId": "UTC",
       "scheduledForIso": null,
       "count": 2,
-      "isSubcutaneous": null,
-      "isOralFasted": null
+      "isSubcutaneous": null
     },
     {
       "uuid": "88888888-8888-4888-8888-888888888888",
@@ -195,8 +193,7 @@
       "appliedAtTimeZoneId": "UTC",
       "scheduledForIso": "2026-12-24T08:00",
       "count": 1,
-      "isSubcutaneous": true,
-      "isOralFasted": null
+      "isSubcutaneous": true
     },
     {
       "uuid": "99999999-9999-4999-8999-999999999999",
@@ -215,8 +212,7 @@
       "appliedAtTimeZoneId": "UTC",
       "scheduledForIso": null,
       "count": 1,
-      "isSubcutaneous": null,
-      "isOralFasted": true
+      "isSubcutaneous": null
     }
   ],
   "customBloodAnalytes": [],

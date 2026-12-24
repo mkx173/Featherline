@@ -156,10 +156,9 @@ internal fun MedicationEditorContent(
     }
 
     if (doseInstructionDraft != null) {
-        InjectionRouteAndFoodStateFields(
+        InjectionRouteField(
             medicineDraft = medicineDraft,
             applicationType = applicationType,
-            activePreparationType = activePreparationType,
             doseInstructionDraft = doseInstructionDraft,
             onDoseInstructionDraftChange = { transform ->
                 if (!isSaving) onDoseInstructionDraftChange(transform)
@@ -376,10 +375,9 @@ internal fun DoseInstructionForm(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun InjectionRouteAndFoodStateFields(
+internal fun InjectionRouteField(
     medicineDraft: MedicinePickerUiState,
     applicationType: MedicationApplicationType,
-    activePreparationType: MedicinePreparationType,
     doseInstructionDraft: DoseInstructionDraftUiState,
     onDoseInstructionDraftChange: ((DoseInstructionDraftUiState) -> DoseInstructionDraftUiState) -> Unit,
 ) {
@@ -395,21 +393,6 @@ internal fun InjectionRouteAndFoodStateFields(
             },
             onOptionSelected = { isSc ->
                 onDoseInstructionDraftChange { it.copy(isSubcutaneous = isSc) }
-            },
-        )
-    }
-    if (supportsOralFoodStateSelector(medicineDraft, applicationType, activePreparationType)) {
-        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
-        MedicationEditorSectionLabel(stringResource(R.string.field_oral_food_state))
-        ConnectedButtonGroup(
-            modifier = Modifier.fillMaxWidth(),
-            options = listOf(false, true),
-            selectedOption = doseInstructionDraft.isOralFasted == true,
-            optionLabel = { isFasted ->
-                stringResource(if (isFasted) R.string.oral_food_state_fasted else R.string.oral_food_state_fed)
-            },
-            onOptionSelected = { isFasted ->
-                onDoseInstructionDraftChange { it.copy(isOralFasted = isFasted) }
             },
         )
     }

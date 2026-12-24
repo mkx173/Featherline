@@ -22,11 +22,9 @@ class BackupV9GoldenTest {
 
         val groupItem = validated.medicationGroupItems.single()
         assertEquals(true, groupItem.isSubcutaneous)
-        assertNull(groupItem.isOralFasted)
 
         val logsByType = validated.medicationLogs.associateBy { it.applicationType }
         assertEquals(true, logsByType.getValue("INJECTION").isSubcutaneous)
-        assertEquals(true, logsByType.getValue("ORAL").isOralFasted)
         assertNull(logsByType.getValue("GEL").isSubcutaneous)
     }
 
@@ -38,11 +36,10 @@ class BackupV9GoldenTest {
         val v8Json = v9Json
             .replace(""""snapshotVersion": 9""", """"snapshotVersion": 8""")
             .replace(Regex(""",\s*"isSubcutaneous":\s*(true|false|null)"""), "")
-            .replace(Regex(""",\s*"isOralFasted":\s*(true|false|null)"""), "")
         val decoded = requireNotNull(BackupSnapshotJsonCodec.decode(v8Json))
         assertEquals(8, decoded.snapshotVersion)
-        assertTrue(decoded.medicationGroups.flatMap { it.medications }.all { it.isSubcutaneous == null && it.isOralFasted == null })
-        assertTrue(decoded.medicationLogs.all { it.isSubcutaneous == null && it.isOralFasted == null })
+        assertTrue(decoded.medicationGroups.flatMap { it.medications }.all { it.isSubcutaneous == null })
+        assertTrue(decoded.medicationLogs.all { it.isSubcutaneous == null })
 
         val validated = decoded.toValidatedSnapshot(expectedPackageName = BACKUP_APP_PACKAGE_NAME)
         assertEquals(3, validated.medicines.size)

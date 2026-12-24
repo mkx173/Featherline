@@ -1462,9 +1462,6 @@
     <string name="field_injection_route">注射方式</string>
     <string name="injection_route_im">肌肉注射</string>
     <string name="injection_route_sc">皮下注射</string>
-    <string name="field_oral_food_state">服藥狀態</string>
-    <string name="oral_food_state_fed">隨餐</string>
-    <string name="oral_food_state_fasted">空腹</string>
     <string name="settings_hrt_mode">HRT 模式</string>
     <string name="settings_hrt_mode_feminizing">女性化</string>
     <string name="settings_hrt_mode_masculinizing">男性化</string>

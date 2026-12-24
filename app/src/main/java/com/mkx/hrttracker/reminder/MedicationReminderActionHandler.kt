@@ -302,7 +302,6 @@ internal fun buildMissingScheduledLogEntries(
                 count = missingCount,
                 appliedAtTimeZoneId = zoneId.id,
                 isSubcutaneous = templateMedication.isSubcutaneous,
-                isOralFasted = templateMedication.isOralFasted,
             )
         }
 }

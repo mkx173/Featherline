@@ -430,11 +430,6 @@ class MedicationLogEntryViewModel @Inject constructor(
                             } else {
                                 matchingMedication?.isSubcutaneous
                             },
-                            isOralFasted = if (currentState.isOralFastedEdited) {
-                                currentState.doseInstructionDraft.isOralFasted
-                            } else {
-                                matchingMedication?.isOralFasted
-                            },
                         ),
                         sourceGroupName = group.name,
                         sourceGroupColorKey = group.colorKey,
@@ -505,17 +500,6 @@ class MedicationLogEntryViewModel @Inject constructor(
                     isSubcutaneous = isSubcutaneous,
                 ),
                 isSubcutaneousEdited = true,
-            )
-        }
-    }
-
-    fun setOralFasted(isOralFasted: Boolean) {
-        _uiState.update { current ->
-            current.copy(
-                doseInstructionDraft = current.doseInstructionDraft.copy(
-                    isOralFasted = isOralFasted,
-                ),
-                isOralFastedEdited = true,
             )
         }
     }
@@ -628,8 +612,6 @@ class MedicationLogEntryViewModel @Inject constructor(
             patchEndCleared = currentState.patchEndCleared,
             isSubcutaneous = currentState.doseInstructionDraft.isSubcutaneous
                 ?.takeIf { applicationType == MedicationApplicationType.INJECTION },
-            isOralFasted = currentState.doseInstructionDraft.isOralFasted
-                ?.takeIf { applicationType == MedicationApplicationType.ORAL },
         )
 
         _uiState.update {
@@ -689,7 +671,6 @@ class MedicationLogEntryViewModel @Inject constructor(
                         count = request.count,
                         appliedAtTimeZoneId = request.appliedAtTimeZoneId,
                         isSubcutaneous = request.isSubcutaneous,
-                        isOralFasted = request.isOralFasted,
                     )
                 } else if (request.patchEndCleared && request.editingEntryUuids.size == 1) {
                     // "Still wearing it", saved with the date and time of application, and with a
@@ -716,7 +697,6 @@ class MedicationLogEntryViewModel @Inject constructor(
                         patchWearHours = request.patchWearHours,
                         patchRemovedAt = request.patchRemovedAt,
                         isSubcutaneous = request.isSubcutaneous,
-                        isOralFasted = request.isOralFasted,
                     )
                 }
             }.fold(
@@ -1019,7 +999,6 @@ data class MedicationLogEntryUiState(
     // Set once the user changes the row, so a late plan load does not overwrite it.
     val isPatchWearEdited: Boolean = false,
     val isSubcutaneousEdited: Boolean = false,
-    val isOralFastedEdited: Boolean = false,
     val sourceGroupUuid: UUID? = null,
     val scheduleTimeUuid: UUID? = null,
     val sourceGroupName: String? = null,
@@ -1267,7 +1246,6 @@ private data class PendingSaveRequest(
     val patchRemovedAt: Instant?,
     val patchEndCleared: Boolean = false,
     val isSubcutaneous: Boolean? = null,
-    val isOralFasted: Boolean? = null,
 )
 
 private data class PendingDeleteRequest(
@@ -1403,7 +1381,6 @@ internal fun doseInstructionDraftForEntry(entry: MedicationLogEntry): DoseInstru
         ),
         doseInstruction = entry.doseInstruction,
         isSubcutaneous = entry.isSubcutaneous,
-        isOralFasted = entry.isOralFasted,
     )
 }
 
@@ -1482,7 +1459,6 @@ internal fun buildQuickLogUiState(
             ),
             doseInstruction = doseInstruction,
             isSubcutaneous = matchingMedication?.isSubcutaneous,
-            isOralFasted = matchingMedication?.isOralFasted,
         ),
         resolvedMedicine = medicine,
         sourceGroupUuid = groupId,

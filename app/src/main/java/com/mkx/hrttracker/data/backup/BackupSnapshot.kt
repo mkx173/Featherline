@@ -189,9 +189,8 @@ data class BackupMedicationGroupItemSnapshot(
     val gelApplicationArea: String,
     // PATCH_ON only: hours each patch stays on. Null = until a PATCH_OFF.
     val patchWearHours: Double? = null,
-    // Added in v9: INJECTION SC flag (null/false = IM) and ORAL fasted flag (null/false = fed).
+    // Added in v9: the INJECTION SC flag (null or false = IM).
     val isSubcutaneous: Boolean? = null,
-    val isOralFasted: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -227,9 +226,8 @@ data class BackupMedicationLogSnapshot(
     // Added in v8, PATCH_ON only: when the patch was taken off by hand, no earlier than
     // appliedAtEpochMillis. Absent (a backup made before it) means it has none.
     val patchRemovedAtEpochMillis: Long? = null,
-    // Added in v9: INJECTION SC flag (null/false = IM) and ORAL fasted flag (null/false = fed).
+    // Added in v9: the INJECTION SC flag (null or false = IM).
     val isSubcutaneous: Boolean? = null,
-    val isOralFasted: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -340,7 +338,7 @@ data class BackupNoteSnapshot(
 // (1.4.2 shipped v7), so no app reads v8 without it. A backup without it restores patches that
 // end at the next PATCH_OFF record, as they did.
 //
-// The 8→9 bump adds nullable isSubcutaneous / isOralFasted modifiers on plan
+// The 8→9 bump adds the nullable isSubcutaneous modifier on plan
 // items and log entries for testosterone support.
 const val CURRENT_BACKUP_SNAPSHOT_VERSION = 9
 

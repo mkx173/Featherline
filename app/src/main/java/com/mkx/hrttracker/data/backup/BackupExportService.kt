@@ -526,7 +526,6 @@ class BackupExportService @Inject constructor(
             gelApplicationArea = "DEFAULT",
             patchWearHours = patchWearHours,
             isSubcutaneous = isSubcutaneous,
-            isOralFasted = isOralFasted,
         )
     }
 
@@ -556,7 +555,6 @@ class BackupExportService @Inject constructor(
             importExternalId = importExternalId,
             patchRemovedAtEpochMillis = patchRemovedAt?.toEpochMilli(),
             isSubcutaneous = isSubcutaneous,
-            isOralFasted = isOralFasted,
         )
     }
 

@@ -29,7 +29,6 @@ class PkTestosteroneAnchorTest {
         assertEquals(0.8, PkCatalog.subcutaneousK1Multiplier(PkCompound.TE), 0.0)
         assertEquals(1.0, PkCatalog.subcutaneousK1Multiplier(PkCompound.TU), 0.0)
         assertEquals(0.020, requireNotNull(PkCatalog.oralBioavailability(PkCompound.TU)), 0.0)
-        assertEquals(0.62, PkCatalog.oralFastedScale(PkCompound.TU), 0.0)
         assertEquals(0.4, requireNotNull(PkCatalog.oralKAbs(PkCompound.TU)), 0.0)
         assertEquals(3.0, PkCatalog.oralLagH(PkCompound.TU), 0.0)
     }
@@ -136,7 +135,6 @@ class PkTestosteroneAnchorTest {
                 compound = PkCompound.TU,
                 doseMg = 225.0 * PkCatalog.activeFactor(PkCompound.TU),
                 timeH = slot * 12.0,
-                isFasted = false,
             )
         }
         val start = 13 * 12.0
@@ -162,7 +160,6 @@ class PkTestosteroneAnchorTest {
         doseMg: Double,
         timeH: Double,
         isSubcutaneous: Boolean = false,
-        isFasted: Boolean = false,
     ) = PkDoseEvent(
         id = Uuid.random(),
         sourceGroupUuid = null,
@@ -172,6 +169,5 @@ class PkTestosteroneAnchorTest {
         doseMg = doseMg,
         compound = compound,
         isSubcutaneous = isSubcutaneous,
-        isFasted = isFasted,
     )
 }

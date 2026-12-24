@@ -697,7 +697,6 @@ class ExternalImportService @Inject constructor(
             // The removal the source pairs it with, as the patch's own removal time.
             patchRemovedAtEpochMillis = patchRemovedAtEpochMillis,
             isSubcutaneous = isSubcutaneous,
-            isOralFasted = isOralFasted,
         )
     }
 

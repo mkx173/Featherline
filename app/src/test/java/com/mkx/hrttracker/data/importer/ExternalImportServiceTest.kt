@@ -1469,7 +1469,7 @@ class ExternalImportServiceTest {
     }
 
     @Test
-    fun commitsTestosteroneInjectionsGelPatchAndOralTuWithRouteAndFoodFlags() = runTest {
+    fun commitsTestosteroneInjectionsGelPatchAndOralTuWithTheRouteFlag() = runTest {
         val preview = service.buildPreview(
             oyamaJson(
                 events = """
@@ -1477,7 +1477,7 @@ class ExternalImportServiceTest {
                     { "id": "t-gel", "timeH": 20, "route": "gel", "ester": "T", "doseMG": 40.5, "extras": {} },
                     { "id": "t-on", "timeH": 30, "route": "patchApply", "ester": "T", "doseMG": 0, "extras": { "releaseRateUGPerDay": 4000, "patchWearH": 24 } },
                     { "id": "t-off", "timeH": 54, "route": "patchRemove", "ester": "T", "doseMG": 0, "extras": {} },
-                    { "id": "tu-fast", "timeH": 60, "route": "oral", "ester": "TU", "doseMG": 225, "extras": { "isFasted": true } }
+                    { "id": "tu-oral", "timeH": 60, "route": "oral", "ester": "TU", "doseMG": 225, "extras": {} }
                 """.trimIndent(),
                 labs = "",
             ),
@@ -1488,13 +1488,12 @@ class ExternalImportServiceTest {
         assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
 
         val entries = database.medicationLogDao().getEntries().associateBy { it.importExternalId }
-        assertEquals(setOf("tc-sc", "t-gel", "t-on", "tu-fast"), entries.keys)
+        assertEquals(setOf("tc-sc", "t-gel", "t-on", "tu-oral"), entries.keys)
         assertEquals("TESTOSTERONE", entries.getValue("tc-sc").category)
         assertEquals(true, entries.getValue("tc-sc").isSubcutaneous)
         assertEquals("TESTOSTERONE", entries.getValue("t-gel").category)
         assertEquals(54 * 3_600_000L, entries.getValue("t-on").patchRemovedAtEpochMillis)
-        assertEquals("TESTOSTERONE", entries.getValue("tu-fast").category)
-        assertEquals(true, entries.getValue("tu-fast").isOralFasted)
+        assertEquals("TESTOSTERONE", entries.getValue("tu-oral").category)
     }
 
     private fun transmtfJson(

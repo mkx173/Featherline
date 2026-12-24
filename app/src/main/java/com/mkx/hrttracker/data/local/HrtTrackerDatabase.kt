@@ -282,13 +282,11 @@ internal val MIGRATION_14_15: Migration = object : Migration(14, 15) {
     }
 }
 
-// v15 -> v16: additive nullable columns for testosterone support: SC injection /
-// fasted oral modifiers on log entries and plan items.
+// v15 -> v16: an additive nullable column for testosterone support: the
+// subcutaneous injection modifier on log entries and plan items.
 internal val MIGRATION_15_16: Migration = object : Migration(15, 16) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN isSubcutaneous INTEGER")
-        db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN isOralFasted INTEGER")
         db.execSQL("ALTER TABLE medication_group_items ADD COLUMN isSubcutaneous INTEGER")
-        db.execSQL("ALTER TABLE medication_group_items ADD COLUMN isOralFasted INTEGER")
     }
 }

@@ -322,7 +322,6 @@ internal fun MedicationLogEntry.buildHormonePkDoseEvent(
             Duration.between(anchor, removedAt).toMillis() / 3_600_000.0
         },
         isSubcutaneous = isSubcutaneous == true,
-        isFasted = isOralFasted == true,
         isPlanned = isPlanned,
     )
 }

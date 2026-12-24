@@ -657,7 +657,6 @@ internal fun buildPlanBatchAddEntryPlan(
                 // Off the plan, a patch still comes off by the plan item's wear time.
                 patchWearHours = medication.patchWearHours,
                 isSubcutaneous = medication.isSubcutaneous,
-                isOralFasted = medication.isOralFasted,
             )
         }
     }

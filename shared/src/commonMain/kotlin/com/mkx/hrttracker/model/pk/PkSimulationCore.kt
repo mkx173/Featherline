@@ -69,8 +69,6 @@ data class PkDoseEvent(
     val patchRemovedAtH: Double? = null,
     // INJECTION only: subcutaneous route modifier (false = intramuscular).
     val isSubcutaneous: Boolean = false,
-    // ORAL only: food state for oral testosterone undecanoate (false = fed, true = fasted).
-    val isFasted: Boolean = false,
     // True when this event came from a synthesized future-schedule slot rather
     // than a user-logged entry. Drives the dose marker color in the UI.
     val isPlanned: Boolean = false,
@@ -801,12 +799,7 @@ internal object PkParameterResolver {
             }
 
             PkRoute.ORAL -> {
-                val baseBioavailability = PkCatalog.oralBioavailability(event.compound) ?: 0.0
-                val bioavailability = if (event.isFasted) {
-                    baseBioavailability * PkCatalog.oralFastedScale(event.compound)
-                } else {
-                    baseBioavailability
-                }
+                val bioavailability = PkCatalog.oralBioavailability(event.compound) ?: 0.0
                 PkParams(
                     fracFast = 1.0,
                     k1Fast = PkCatalog.oralKAbs(event.compound) ?: 0.0,
@@ -1248,10 +1241,6 @@ object PkCatalog {
         PkCompound.TU to 0.020,
     )
 
-    private val oralFastedScale = mapOf(
-        PkCompound.TU to 0.62,
-    )
-
     private val oralLagH = mapOf(
         PkCompound.TU to 3.0,
     )
@@ -1290,8 +1279,6 @@ object PkCatalog {
     fun oralKAbs(compound: PkCompound): Double? = oralKAbs[compound]
 
     fun oralBioavailability(compound: PkCompound): Double? = oralBioavailability[compound]
-
-    fun oralFastedScale(compound: PkCompound): Double = oralFastedScale[compound] ?: 1.0
 
     fun oralLagH(compound: PkCompound): Double = oralLagH[compound] ?: 0.0
 

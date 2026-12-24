@@ -21,14 +21,11 @@ data class MedicineSlotResult(
     val patchWearHours: Double? = null,
     // Testosterone INJECTION only: true = subcutaneous, false = intramuscular, null = unspecified.
     val isSubcutaneous: Boolean? = null,
-    // Testosterone oral TU capsule only: true = fasted, false = fed, null = unspecified.
-    val isOralFasted: Boolean? = null,
 ) {
     fun toBundle(): Bundle = Bundle().apply {
         putString(KEY_MEDICINE_UUID, medicineUuid.toString())
         patchWearHours?.let { putDouble(KEY_PATCH_WEAR_HOURS, it) }
         isSubcutaneous?.let { putBoolean(KEY_IS_SUBCUTANEOUS, it) }
-        isOralFasted?.let { putBoolean(KEY_IS_ORAL_FASTED, it) }
         putString(KEY_APPLICATION_TYPE, applicationType.name)
         putInt(KEY_COUNT, count)
         when (val instruction = doseInstruction) {
@@ -97,11 +94,6 @@ data class MedicineSlotResult(
                 } else {
                     null
                 },
-                isOralFasted = if (bundle.containsKey(KEY_IS_ORAL_FASTED)) {
-                    bundle.getBoolean(KEY_IS_ORAL_FASTED)
-                } else {
-                    null
-                },
             )
         }
 
@@ -110,7 +102,6 @@ data class MedicineSlotResult(
         private const val KEY_COUNT = "count"
         private const val KEY_PATCH_WEAR_HOURS = "patchWearHours"
         private const val KEY_IS_SUBCUTANEOUS = "isSubcutaneous"
-        private const val KEY_IS_ORAL_FASTED = "isOralFasted"
         private const val KEY_DOSE_KIND = "doseKind"
         private const val KEY_TABLET_NUMERATOR = "tabletNumerator"
         private const val KEY_TABLET_DENOMINATOR = "tabletDenominator"

@@ -747,7 +747,6 @@ internal object HomeSnapshotCodec {
             writeNullableDouble(event.plannedWearH)
             writeNullableLong(event.patchRemovedAtH?.let { hours -> anchorEpochMillis + (hours * 3_600_000.0).roundToLong() })
             writeBoolean(event.isSubcutaneous)
-            writeBoolean(event.isFasted)
             writeBoolean(event.isPlanned)
         }
     }
@@ -832,7 +831,6 @@ internal object HomeSnapshotCodec {
         writeInt(medication.count)
         writeNullableDouble(medication.patchWearHours)
         writeNullableBoolean(medication.isSubcutaneous)
-        writeNullableBoolean(medication.isOralFasted)
     }
 
     private fun DataInputStream.readMedicationGroupMedication(): MedicationGroupMedication {
@@ -844,7 +842,6 @@ internal object HomeSnapshotCodec {
             count = readInt(),
             patchWearHours = readNullableDouble(),
             isSubcutaneous = readNullableBoolean(),
-            isOralFasted = readNullableBoolean(),
         )
     }
 
@@ -936,7 +933,6 @@ internal object HomeSnapshotCodec {
         writeNullableString(entry.importExternalId)
         writeNullableLong(entry.patchRemovedAt?.toEpochMilli())
         writeNullableBoolean(entry.isSubcutaneous)
-        writeNullableBoolean(entry.isOralFasted)
     }
 
     private fun DataInputStream.readMedicationLogEntryBody(
@@ -962,7 +958,6 @@ internal object HomeSnapshotCodec {
             importExternalId = readNullableString(),
             patchRemovedAt = readNullableLong()?.let(Instant::ofEpochMilli),
             isSubcutaneous = readNullableBoolean(),
-            isOralFasted = readNullableBoolean(),
         )
     }
 
@@ -1462,7 +1457,9 @@ private fun DataInputStream.readNullableBoolean(): Boolean? = when (readByte().t
     else -> null
 }
 
-private const val SNAPSHOT_CODEC_VERSION = 38
+// v39 drops the oral food state from each record and plan item; development
+// builds wrote v38 with it.
+private const val SNAPSHOT_CODEC_VERSION = 39
 // The E2 inputs record's own version, separate from the snapshot's. A bump
 // drops the inputs part, fit included, so the next run re-solves.
 // v5 adds the metadata epoch after the generation.
@@ -1470,7 +1467,9 @@ private const val SNAPSHOT_CODEC_VERSION = 38
 // v7 appends a patch's removal time to each record.
 // v8: v7 as above; development builds wrote it with a flag that is gone.
 // v9 appends hormone identity plus testosterone PK entries and planned sources.
-private const val E2_INPUTS_CODEC_VERSION = 9
+// v10 drops the oral food state from each record, plan item and dose event;
+// development builds wrote v9 with it.
+private const val E2_INPUTS_CODEC_VERSION = 10
 // The Home E2 estimate record's own version, separate from the snapshot's.
 // v2 appends hormone identity to HomeEstimateKey.
 private const val HOME_E2_ESTIMATE_CODEC_VERSION = 2

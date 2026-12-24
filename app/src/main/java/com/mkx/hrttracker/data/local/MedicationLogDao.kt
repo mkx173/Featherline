@@ -238,8 +238,7 @@ interface MedicationLogDao {
             appliedAtTimeZoneId = :appliedAtTimeZoneId,
             scheduledForIso = :scheduledForIso,
             patchWearHours = :patchWearHours,
-            isSubcutaneous = :isSubcutaneous,
-            isOralFasted = :isOralFasted
+            isSubcutaneous = :isSubcutaneous
         WHERE uuid = :uuid
           AND (patchRemovedAtEpochMillis IS NULL OR patchRemovedAtEpochMillis >= :appliedAtEpochMillis)
         """
@@ -252,7 +251,6 @@ interface MedicationLogDao {
         scheduledForIso: String?,
         patchWearHours: Double?,
         isSubcutaneous: Boolean? = null,
-        isOralFasted: Boolean? = null,
     ): Int
 
     @Query(
@@ -261,8 +259,7 @@ interface MedicationLogDao {
             appliedAtEpochMillis = :appliedAtEpochMillis,
             appliedAtTimeZoneId = :appliedAtTimeZoneId,
             scheduledForIso = :scheduledForIso,
-            isSubcutaneous = COALESCE(:isSubcutaneous, isSubcutaneous),
-            isOralFasted = COALESCE(:isOralFasted, isOralFasted)
+            isSubcutaneous = COALESCE(:isSubcutaneous, isSubcutaneous)
         WHERE uuid IN (:uuids)
           AND (patchRemovedAtEpochMillis IS NULL OR patchRemovedAtEpochMillis >= :appliedAtEpochMillis)
         """
@@ -274,7 +271,6 @@ interface MedicationLogDao {
         appliedAtTimeZoneId: String,
         scheduledForIso: String?,
         isSubcutaneous: Boolean? = null,
-        isOralFasted: Boolean? = null,
     ): Int
 
     /**

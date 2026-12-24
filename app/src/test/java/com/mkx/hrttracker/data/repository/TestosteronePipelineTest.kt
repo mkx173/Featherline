@@ -170,7 +170,6 @@ class TestosteronePipelineTest {
             sourceGroupUuid = null,
             appliedAt = now,
             appliedAtTimeZoneId = "UTC",
-            isOralFasted = true,
         )
         val inputs = E2InputsRecord(
             generation = 1L,
@@ -186,7 +185,6 @@ class TestosteronePipelineTest {
         )
         val decodedInputs = HomeSnapshotCodec.decodeE2Inputs(HomeSnapshotCodec.encodeE2Inputs(inputs))
         assertEquals(PkHormone.TESTOSTERONE, decodedInputs.hormone)
-        assertEquals(true, decodedInputs.testosteroneEntries.single().isOralFasted)
 
         val estimateRecord = HomeE2EstimateRecord(
             key = HomeEstimateKey(

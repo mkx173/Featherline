@@ -989,7 +989,6 @@ class ExternalImportParser @Inject constructor() {
             ?: number(fields["dose"])
             ?: number(fields["amountMg"])
         val isSubcutaneous = subcutaneousFromRoute(fields)
-        val isOralFasted = parseOralFastedFlag(extras)
 
         if (!isTestosteroneCompatibleWithRoute(route, compoundKey)) {
             warnings.addWarning(
@@ -1078,7 +1077,6 @@ class ExternalImportParser @Inject constructor() {
                     doseInstruction = doseInstruction,
                     medicineIdentity = identity,
                     equivalentE2Mg = activeMg,
-                    isOralFasted = isOralFasted,
                 )
             }
 
@@ -1204,23 +1202,6 @@ class ExternalImportParser @Inject constructor() {
         return when (routeToken(fields)) {
             "sc", "subq", "subcutaneous", "subcut" -> true
             "injection", "inject", "injected" -> false
-            else -> null
-        }
-    }
-
-    private fun parseOralFastedFlag(extras: Map<String, Any?>): Boolean? {
-        val boolFlag = extras.valueByKey("isFasted")
-            ?: extras.valueByKey("fasted")
-            ?: extras.valueByKey("oralFasted")
-            ?: extras.valueByKey("isOralFasted")
-        if (boolFlag is Boolean) return boolFlag
-        val token = text(
-            extras.valueByKey("foodState")
-                ?: extras.valueByKey("mealState"),
-        ).normalizedToken()
-        return when (token) {
-            "fasted", "fasting", "emptystomach" -> true
-            "fed", "withfood", "meal" -> false
             else -> null
         }
     }

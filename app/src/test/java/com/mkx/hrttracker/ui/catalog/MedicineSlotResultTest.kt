@@ -58,27 +58,23 @@ class MedicineSlotResultTest {
     }
 
     @Test
-    fun bundleRoundTrip_preservesNullFalseAndTrueForRouteAndFoodStateFlags() {
+    fun bundleRoundTrip_preservesNullFalseAndTrueForTheRouteFlag() {
         val uuid = UUID.fromString("00000000-0000-4000-8000-00000000b001")
         for (sc in listOf(null, false, true)) {
-            for (fasted in listOf(null, false, true)) {
-                val original = MedicineSlotResult(
-                    medicineUuid = uuid,
-                    applicationType = MedicationApplicationType.INJECTION,
-                    doseInstruction = DoseInstruction.VolumeMl(0.5),
-                    count = 1,
-                    isSubcutaneous = sc,
-                    isOralFasted = fasted,
-                )
-                val decoded = requireNotNull(MedicineSlotResult.fromBundle(original.toBundle()))
-                assertEquals(sc, decoded.isSubcutaneous)
-                assertEquals(fasted, decoded.isOralFasted)
-            }
+            val original = MedicineSlotResult(
+                medicineUuid = uuid,
+                applicationType = MedicationApplicationType.INJECTION,
+                doseInstruction = DoseInstruction.VolumeMl(0.5),
+                count = 1,
+                isSubcutaneous = sc,
+            )
+            val decoded = requireNotNull(MedicineSlotResult.fromBundle(original.toBundle()))
+            assertEquals(sc, decoded.isSubcutaneous)
         }
     }
 
     @Test
-    fun addCompletedMedicationSlot_preservesSubcutaneousAndFastedFlags() = runTest {
+    fun addCompletedMedicationSlot_keepsSubcutaneousOnInjectionAndClearsItOffRoute() = runTest {
         val tcPrep = MedicinePreparation.InjectionMultiUseVial(200.0, 10.0)
         val tc = Medicine(
             uuid = UUID.fromString("00000000-0000-4000-8000-00000000b010"),
@@ -138,18 +134,16 @@ class MedicineSlotResultTest {
                 doseInstruction = DoseInstruction.VolumeMl(0.5),
                 count = 1,
                 isSubcutaneous = true,
-                isOralFasted = true, // wrong route: must be cleared
             ),
         )
         viewModel.addCompletedMedicationSlot(
-            localId = "slot-fasted",
+            localId = "slot-oral",
             slot = MedicineSlotResult(
                 medicineUuid = tu.uuid,
                 applicationType = MedicationApplicationType.ORAL,
                 doseInstruction = DoseInstruction.WholeUnit,
                 count = 1,
                 isSubcutaneous = true, // wrong route: must be cleared
-                isOralFasted = true,
             ),
         )
         advanceUntilIdle()
@@ -157,16 +151,13 @@ class MedicineSlotResultTest {
         val scItem = viewModel.uiState.value.medications.single { it.localId == "slot-sc" }
         assertTrue(scItem.isSubcutaneous == true)
         assertTrue(scItem.doseInstructionDraft.isSubcutaneous == true)
-        assertNull(scItem.isOralFasted)
 
-        val fastedItem = viewModel.uiState.value.medications.single { it.localId == "slot-fasted" }
-        assertTrue(fastedItem.isOralFasted == true)
-        assertTrue(fastedItem.doseInstructionDraft.isOralFasted == true)
-        assertNull(fastedItem.isSubcutaneous)
+        val oralItem = viewModel.uiState.value.medications.single { it.localId == "slot-oral" }
+        assertNull(oralItem.isSubcutaneous)
     }
 
     @Test
-    fun saveManualMedicineLog_forwardsSubcutaneousAndFastedFlags() = runTest {
+    fun saveManualMedicineLog_forwardsTheSubcutaneousFlagPerRoute() = runTest {
         val logRepo = mockk<MedicationLogRepository>(relaxed = true)
         val stockRepo = mockk<MedicineStockRepository>(relaxed = true) {
             coEvery { projectAllOnce(any()) } returns emptyList()
@@ -182,7 +173,6 @@ class MedicineSlotResultTest {
             doseInstruction = DoseInstruction.VolumeMl(0.5),
             count = 1,
             isSubcutaneous = true,
-            isOralFasted = true,
             appliedDate = LocalDate.of(2026, 12, 24),
             appliedTime = LocalTime.of(9, 0),
             appliedZoneId = ZoneId.of("UTC"),
@@ -204,11 +194,10 @@ class MedicineSlotResultTest {
                 doseAmountDelta = null,
                 patchWearHours = null,
                 isSubcutaneous = true,
-                isOralFasted = null,
             )
         }
 
-        val fastedOutcome = saveManualMedicineLog(
+        val oralOutcome = saveManualMedicineLog(
             medicationLogRepository = logRepo,
             medicineStockRepository = stockRepo,
             medicationReminderScheduler = mockk(relaxed = true),
@@ -217,14 +206,13 @@ class MedicineSlotResultTest {
             doseInstruction = DoseInstruction.WholeUnit,
             count = 1,
             isSubcutaneous = true,
-            isOralFasted = false,
             appliedDate = LocalDate.of(2026, 12, 24),
             appliedTime = LocalTime.of(9, 0),
             appliedZoneId = ZoneId.of("UTC"),
             appliedOffset = null,
         )
-        assertTrue(fastedOutcome.isSuccess)
-        assertFalse(fastedOutcome.saveResult != null)
+        assertTrue(oralOutcome.isSuccess)
+        assertFalse(oralOutcome.saveResult != null)
         coVerify {
             logRepo.saveEntry(
                 uuid = null,
@@ -240,7 +228,6 @@ class MedicineSlotResultTest {
                 doseAmountDelta = null,
                 patchWearHours = null,
                 isSubcutaneous = null,
-                isOralFasted = false,
             )
         }
     }

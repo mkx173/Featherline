@@ -68,7 +68,6 @@ data class DoseInstructionDraftUiState(
     val volumeMl: String = "",
     val weightGrams: String = "",
     val isSubcutaneous: Boolean? = null,
-    val isOralFasted: Boolean? = null,
 )
 
 data class ResolvedMedicationDraft(
@@ -141,16 +140,6 @@ internal fun supportsInjectionRouteSelector(
 ): Boolean {
     return medicineDraft.category == MedicationCategory.TESTOSTERONE &&
         applicationType == MedicationApplicationType.INJECTION
-}
-
-internal fun supportsOralFoodStateSelector(
-    medicineDraft: MedicinePickerUiState,
-    applicationType: MedicationApplicationType,
-    preparationType: MedicinePreparationType,
-): Boolean {
-    return medicineDraft.medicationKey == MedicationKey.TESTOSTERONE_UNDECYLATE &&
-        preparationType == MedicinePreparationType.CAPSULE &&
-        applicationType == MedicationApplicationType.ORAL
 }
 
 fun MedicinePickerUiState.catalogEntries(): List<MedicationCatalogEntry> {
@@ -1343,7 +1332,6 @@ fun doseInstructionDraftFromInstruction(
     preparationType: MedicinePreparationType,
     doseInstruction: DoseInstruction,
     isSubcutaneous: Boolean? = null,
-    isOralFasted: Boolean? = null,
 ): DoseInstructionDraftUiState {
     return DoseInstructionDraftUiState(
         applicationType = applicationType,
@@ -1357,7 +1345,6 @@ fun doseInstructionDraftFromInstruction(
         weightGrams = (doseInstruction as? DoseInstruction.WeightGrams)?.valueGrams
             ?.toInputString().orEmpty(),
         isSubcutaneous = isSubcutaneous,
-        isOralFasted = isOralFasted,
     )
 }
 

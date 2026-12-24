@@ -55,9 +55,9 @@ class PkTestosteroneGoldenTest {
     }
 
     @Test
-    fun oralTuContributesZeroBeforeLagAndScalesExactlyWhenFasted() {
+    fun oralTuContributesZeroBeforeItsLag() {
         val sampleTimes = listOf(0.0, 1.0, 2.999, 3.0, 3.5, 5.0, 8.0, 12.0, 24.0)
-        fun simulate(fasted: Boolean) = PkSimulationEngine(
+        val result = PkSimulationEngine(
             events = listOf(
                 PkDoseEvent(
                     id = Uuid.parse("00000000-0000-4000-8000-000000000101"),
@@ -67,7 +67,6 @@ class PkTestosteroneGoldenTest {
                     timeH = 0.0,
                     doseMg = 225.0 * PkCatalog.activeFactor(PkCompound.TU),
                     compound = PkCompound.TU,
-                    isFasted = fasted,
                 ),
             ),
             hormone = PkHormone.TESTOSTERONE,
@@ -77,18 +76,11 @@ class PkTestosteroneGoldenTest {
             numberOfSteps = 2,
         ).run(sampleTimeH = sampleTimes)
 
-        val fed = simulate(fasted = false)
-        val fasted = simulate(fasted = true)
-
         for (t in listOf(0.0, 1.0, 2.999, 3.0)) {
-            assertEquals(0.0, requireNotNull(fed.concentrationAt(t)), 0.0, "fed at $t h")
-            assertEquals(0.0, requireNotNull(fasted.concentrationAt(t)), 0.0, "fasted at $t h")
+            assertEquals(0.0, requireNotNull(result.concentrationAt(t)), 0.0, "level at $t h")
         }
         for (t in listOf(3.5, 5.0, 8.0, 12.0, 24.0)) {
-            val fedValue = requireNotNull(fed.concentrationAt(t))
-            val fastedValue = requireNotNull(fasted.concentrationAt(t))
-            assertTrue(fedValue > 0.0, "expected positive fed level at $t h")
-            assertEquals(0.62, fastedValue / fedValue, 1e-12, "fasted/fed ratio at $t h")
+            assertTrue(requireNotNull(result.concentrationAt(t)) > 0.0, "expected a positive level at $t h")
         }
     }
 
@@ -176,7 +168,6 @@ private class TGoldenScenario(
     private val plannedWearH: Double? = null,
     private val patchRemovedAtH: Double? = null,
     private val isSubcutaneous: Boolean = false,
-    private val isFasted: Boolean = false,
 ) {
     fun events(): List<PkDoseEvent> = doseTimesH.mapIndexed { index, timeH ->
         PkDoseEvent(
@@ -191,7 +182,6 @@ private class TGoldenScenario(
             plannedWearH = plannedWearH,
             patchRemovedAtH = patchRemovedAtH,
             isSubcutaneous = isSubcutaneous,
-            isFasted = isFasted,
         )
     }
 }
@@ -277,19 +267,10 @@ private val TGoldenScenarios: List<TGoldenScenario> = listOf(
         plannedWearH = 24.0,
     ),
     TGoldenScenario(
-        id = "oral-tu-fed",
+        id = "oral-tu",
         route = PkRoute.ORAL,
         compound = PkCompound.TU,
         doseMg = 225.0 * PkCatalog.activeFactor(PkCompound.TU),
         doseTimesH = listOf(0.0, 12.0, 24.0, 36.0),
-        isFasted = false,
-    ),
-    TGoldenScenario(
-        id = "oral-tu-fasted",
-        route = PkRoute.ORAL,
-        compound = PkCompound.TU,
-        doseMg = 225.0 * PkCatalog.activeFactor(PkCompound.TU),
-        doseTimesH = listOf(0.0, 12.0, 24.0, 36.0),
-        isFasted = true,
     ),
 )

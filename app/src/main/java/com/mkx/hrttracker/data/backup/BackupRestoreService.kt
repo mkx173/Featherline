@@ -900,7 +900,6 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                     "medication group item $itemUuid",
                 ),
                 isSubcutaneous = medication.isSubcutaneous,
-                isOralFasted = medication.isOralFasted,
             )
         }
     }
@@ -1022,7 +1021,6 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                 ) { "Medication log ${log.uuid} has an invalid patch removal time." }
             },
             isSubcutaneous = log.isSubcutaneous,
-            isOralFasted = log.isOralFasted,
         )
     }
 

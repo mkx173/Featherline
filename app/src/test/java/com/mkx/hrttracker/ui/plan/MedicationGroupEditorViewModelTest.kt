@@ -67,23 +67,18 @@ class MedicationGroupEditorViewModelTest {
     }
 
     @Test
-    fun toEditedDraft_detectsChangesOnlyInSubcutaneousOrFastedFlags() {
+    fun toEditedDraft_detectsChangesInTheSubcutaneousFlag() {
         val baseItem = MedicationGroupMedicationItemUiState(
             applicationType = MedicationApplicationType.INJECTION,
             doseInstruction = com.mkx.hrttracker.model.medication.DoseInstruction.VolumeMl(0.5),
             count = 1,
             isSubcutaneous = false,
-            isOralFasted = null,
         )
         val baseState = MedicationGroupEditorUiState(medications = listOf(baseItem))
         val scChangedState = MedicationGroupEditorUiState(
             medications = listOf(baseItem.copy(isSubcutaneous = true)),
         )
-        val fastedChangedState = MedicationGroupEditorUiState(
-            medications = listOf(baseItem.copy(isOralFasted = true)),
-        )
 
         org.junit.Assert.assertNotEquals(baseState.toEditedDraft(), scChangedState.toEditedDraft())
-        org.junit.Assert.assertNotEquals(baseState.toEditedDraft(), fastedChangedState.toEditedDraft())
     }
 }

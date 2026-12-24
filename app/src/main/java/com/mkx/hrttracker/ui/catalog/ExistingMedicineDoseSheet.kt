@@ -46,7 +46,6 @@ import com.mkx.hrttracker.ui.medication.selectedMedicineValidationErrorRes
 import com.mkx.hrttracker.ui.medication.stepMedicationCount
 import com.mkx.hrttracker.ui.medication.stockMutationPreviewDoseMagnitude
 import com.mkx.hrttracker.ui.medication.supportsInjectionRouteSelector
-import com.mkx.hrttracker.ui.medication.supportsOralFoodStateSelector
 import com.mkx.hrttracker.ui.medication.toDoseInstruction
 import com.mkx.hrttracker.ui.medication.validationErrorRes
 import com.mkx.hrttracker.ui.medication.withCountText
@@ -242,10 +241,6 @@ fun ExistingMedicineDoseSheet(
                 .takeIf {
                     supportsInjectionRouteSelector(medicineDraft, applicationType)
                 }
-            val resolvedIsOralFasted = doseInstructionDraft.isOralFasted
-                .takeIf {
-                    supportsOralFoodStateSelector(medicineDraft, applicationType, preparationType)
-                }
             val slotResult = MedicineSlotResult(
                 medicineUuid = medicine.uuid,
                 applicationType = applicationType,
@@ -254,7 +249,6 @@ fun ExistingMedicineDoseSheet(
                 patchWearHours = patchWear.hours
                     .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
                 isSubcutaneous = resolvedIsSubcutaneous,
-                isOralFasted = resolvedIsOralFasted,
             )
             when (mode) {
                 MedicineSlotDraftMode.GROUP_SLOT -> onConfirm(slotResult)
@@ -270,7 +264,6 @@ fun ExistingMedicineDoseSheet(
                         doseAmountDelta = doseAmountDelta.takeIf { allowsActualDoseDelta },
                         patchWearHours = patchWear.hours,
                         isSubcutaneous = resolvedIsSubcutaneous,
-                        isOralFasted = resolvedIsOralFasted,
                     )
                 }
             }

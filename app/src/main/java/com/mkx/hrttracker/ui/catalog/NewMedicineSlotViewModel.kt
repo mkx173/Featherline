@@ -25,7 +25,6 @@ import com.mkx.hrttracker.ui.medication.parsePositiveDouble
 import com.mkx.hrttracker.ui.medication.resolvedApplicationTypeForDose
 import com.mkx.hrttracker.ui.medication.resolvedMedicationCountForSave
 import com.mkx.hrttracker.ui.medication.supportsInjectionRouteSelector
-import com.mkx.hrttracker.ui.medication.supportsOralFoodStateSelector
 import com.mkx.hrttracker.ui.medication.toDoseInstruction
 import com.mkx.hrttracker.ui.medication.toDoseInstructionDraft
 import com.mkx.hrttracker.ui.medication.validatedWith
@@ -267,14 +266,6 @@ class NewMedicineSlotViewModel @Inject constructor(
                                             applicationType,
                                         )
                                     },
-                                isOralFasted = currentState.doseInstructionDraft.isOralFasted
-                                    .takeIf {
-                                        supportsOralFoodStateSelector(
-                                            currentState.medicineDraft,
-                                            applicationType,
-                                            preparationType,
-                                        )
-                                    },
                             ),
                         )
                     }
@@ -342,7 +333,6 @@ class NewMedicineSlotViewModel @Inject constructor(
                             ?.takeIf { currentState.allowsActualDoseDelta },
                         patchWearHours = currentState.patchWear.hours,
                         isSubcutaneous = currentState.doseInstructionDraft.isSubcutaneous,
-                        isOralFasted = currentState.doseInstructionDraft.isOralFasted,
                         appliedDate = currentState.appliedDate,
                         appliedTime = currentState.appliedTime,
                         appliedZoneId = currentState.appliedZoneId,

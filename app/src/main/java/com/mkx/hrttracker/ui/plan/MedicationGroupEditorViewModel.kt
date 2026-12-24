@@ -831,8 +831,6 @@ class MedicationGroupEditorViewModel @Inject constructor(
             )
             val resolvedIsSubcutaneous = slot.isSubcutaneous
                 .takeIf { slot.applicationType == MedicationApplicationType.INJECTION }
-            val resolvedIsOralFasted = slot.isOralFasted
-                .takeIf { slot.applicationType == MedicationApplicationType.ORAL }
             val newItem = MedicationGroupMedicationItemUiState(
                 localId = localId,
                 persistedMedicationId = null,
@@ -847,7 +845,6 @@ class MedicationGroupEditorViewModel @Inject constructor(
                         preparationType = medicine.preparation.type,
                         doseInstruction = slot.doseInstruction,
                         isSubcutaneous = resolvedIsSubcutaneous,
-                        isOralFasted = resolvedIsOralFasted,
                     ),
                 applicationType = slot.applicationType,
                 doseInstruction = slot.doseInstruction,
@@ -859,7 +856,6 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 patchWearHours = slot.patchWearHours
                     .takeIf { slot.applicationType == MedicationApplicationType.PATCH_ON },
                 isSubcutaneous = resolvedIsSubcutaneous,
-                isOralFasted = resolvedIsOralFasted,
             )
             val upsertResult = upsertMedication(
                 medications = state.medications,
@@ -1006,8 +1002,6 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
             isSubcutaneous = editingMedication.doseInstructionDraft.isSubcutaneous
                 .takeIf { applicationType == MedicationApplicationType.INJECTION },
-            isOralFasted = editingMedication.doseInstructionDraft.isOralFasted
-                .takeIf { applicationType == MedicationApplicationType.ORAL },
         )
 
         _uiState.update {
@@ -1043,7 +1037,6 @@ class MedicationGroupEditorViewModel @Inject constructor(
             count = count,
             patchWearHours = patchWearHours.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
             isSubcutaneous = isSubcutaneous.takeIf { applicationType == MedicationApplicationType.INJECTION },
-            isOralFasted = isOralFasted.takeIf { applicationType == MedicationApplicationType.ORAL },
         )
     }
 
@@ -2276,7 +2269,6 @@ internal data class MedicationGroupEditedSlot(
     val count: Int,
     val patchWearHours: Double?,
     val isSubcutaneous: Boolean? = null,
-    val isOralFasted: Boolean? = null,
 )
 
 // What the saved plan would be, not how the form got there: the weekday flag stays set after a
@@ -2314,7 +2306,6 @@ internal fun MedicationGroupEditorUiState.toEditedDraft(
                 count = slot.count,
                 patchWearHours = slot.patchWearHours,
                 isSubcutaneous = slot.isSubcutaneous,
-                isOralFasted = slot.isOralFasted,
             )
         },
         includePastScheduledSlots = includePastScheduledSlots,
@@ -2808,7 +2799,6 @@ data class MedicationGroupMedicationItemUiState(
     val count: Int = 1,
     val patchWearHours: Double? = null,
     val isSubcutaneous: Boolean? = null,
-    val isOralFasted: Boolean? = null,
 ) {
     val medicineUuid: UUID?
         get() = resolvedMedicine?.uuid ?: medicineDraft.selectedMedicineUuid
@@ -2886,7 +2876,6 @@ internal fun MedicationGroupMedication.toItemUiState(): MedicationGroupMedicatio
             },
             doseInstruction = doseInstruction,
             isSubcutaneous = isSubcutaneous,
-            isOralFasted = isOralFasted,
         ),
         applicationType = applicationType,
         doseInstruction = doseInstruction,
@@ -2897,7 +2886,6 @@ internal fun MedicationGroupMedication.toItemUiState(): MedicationGroupMedicatio
         ),
         patchWearHours = patchWearHours,
         isSubcutaneous = isSubcutaneous,
-        isOralFasted = isOralFasted,
     )
 }
 

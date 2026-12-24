@@ -106,7 +106,6 @@ class MedicineSlotDraftViewModel @Inject constructor(
         doseAmountDelta: Double? = null,
         patchWearHours: Double? = null,
         isSubcutaneous: Boolean? = null,
-        isOralFasted: Boolean? = null,
     ) {
         val currentState = _uiState.value
         if (currentState.isSaving || currentState.isSaved) {
@@ -132,7 +131,6 @@ class MedicineSlotDraftViewModel @Inject constructor(
                     doseAmountDelta = doseAmountDelta,
                     patchWearHours = patchWearHours,
                     isSubcutaneous = isSubcutaneous,
-                    isOralFasted = isOralFasted,
                     appliedDate = currentState.appliedDate,
                     appliedTime = currentState.appliedTime,
                     appliedZoneId = currentState.appliedZoneId,

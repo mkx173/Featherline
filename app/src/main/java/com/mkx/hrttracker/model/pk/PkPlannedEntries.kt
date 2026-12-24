@@ -160,7 +160,6 @@ private fun MedicationGroup.virtualEntriesForOccurrence(
             patchWearHours = templateMedication.patchWearHours,
             scheduleTimeUuid = occurrence.scheduleTimeUuid,
             isSubcutaneous = templateMedication.isSubcutaneous,
-            isOralFasted = templateMedication.isOralFasted,
         )
     }
 }
