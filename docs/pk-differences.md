@@ -693,12 +693,25 @@ The PK engine swap gates one deferred refactor, listed in
   overlapping molecular-weight constants collapse into one source of
   truth.
 
+## Testosterone T0 v0 model (1.6.0)
+
+In 1.6.0, `PkHormone.TESTOSTERONE` runs end-to-end in `:shared` (`PkSimulationCore.kt`) using the T0 v0 prototype parameter set:
+
+- **Core parameters (ng/dL output):** `vdPerKg = 1.3`, `kClear = 0.55`, `kClearInjection = 0.035`, `depotK1Correction = 1.0`, `patchFallbackK1 = 0.0096`, `gelK1 = 0.04`, `gelFMax = 0.14`, `endogenousNgDl = 0.0`.
+- **Injectable esters (`activeMolecularWeight / molecularWeight`):**
+  - `TC` (`288.42 / 412.61`): `fracFast = 0.0`, `k1Fast = k1Slow = 0.0055/h`, `k2 = 0.2/h`, `formationFraction = 0.06363636`.
+  - `TE` (`288.42 / 400.59`): `fracFast = 0.0`, `k1Fast = k1Slow = 0.0055/h`, `k2 = 0.2/h`, `formationFraction = 0.06363636`.
+  - `TU` in castor oil (`288.42 / 456.7`): `fracFast = 0.0`, `k1Fast = k1Slow = 0.00055/h`, `k2 = 0.02/h`, `formationFraction = 0.06363636`.
+- **IM vs SC injections:** `PkDoseEvent.isSubcutaneous` multiplies `k1Fast` and `k1Slow` by `0.8` for `TC` and `TE` (`0.0044/h`) and `1.0` for `TU`; `k2`, `k3`, and `formationFraction` are unchanged.
+- **Transdermal patch:** `patchReleaseScale = 1.0` (µg/day ÷ `24_000.0` → mg/h), stopped on `PATCH_REMOVE` matching hormone and compound; fallback reservoir mg uses `patchFallbackK1 = 0.0096/h`.
+- **Oral TU (fed vs fasted):** `oralF = 0.020` (fed), multiplied by `fastedScale = 0.62` when `isFasted = true` (`0.0124`), `oralKAbs = 0.4/h`, and `oralLagH = 3.0 h` (zero contribution before the lag expires; ingestion `timeH` is unchanged).
+- **Known limitations & cut line:** T0 v0 is an uncalibrated population-average prototype with no endogenous testosterone baseline term and no per-route lab calibration. Testosterone calibration and prediction intervals are deferred to 1.6.1. Nasal and pellet testosterone formulations are not simulated.
+
 ## Out of scope
 
 - **The PK math itself.** Compartment equations live in the upstream
   README and its `pk_research/` workspace; the estradiol constants'
   derivations and sources are in the section above.
-- **Testosterone as a user-facing simulation.** `PkHormone.TESTOSTERONE`
-  exists in the catalog with full parameters, but no user-logged
-  category currently produces testosterone PK events, so testosterone
-  trends are not rendered.
+- **Testosterone calibration (deferred to 1.6.1).** `E2Derivation` returns
+  population curves only for `PkHormone.TESTOSTERONE` (`bandKnots = emptyList()`,
+  `calibration = null`).

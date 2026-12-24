@@ -16,13 +16,13 @@ It is not subject to medical-device quality controls, clinical validation, or po
 
 ## How to read the pharmacokinetic projection
 
-The estradiol curve Featherline shows is a **model estimate**, not a measurement.
+The estradiol and testosterone curves Featherline shows are **model estimates**, not measurements.
 
 The model uses population-average parameters: absorption rates, distribution volumes, elimination half-lives, and metabolic constants drawn from published studies. Your body's actual absorption, distribution, metabolism, and clearance may differ substantially from those averages — sometimes by a factor of two or more in either direction.
 
 Known limitations of the model:
 
-- **Estradiol-only projection.** The simulated curve covers estradiol only. The app *records* blood tests for testosterone, progesterone, prolactin, FSH, LH, and user-defined custom analytes — and tracks the medications that affect them — but it does not simulate or project levels for anything other than estradiol. Use the projection as an E2 reference; read every other analyte from your actual lab results.
+- **Estradiol and testosterone projections only (testosterone uncalibrated).** The simulated curves cover estradiol and testosterone. The app *records* blood tests for progesterone, prolactin, FSH, LH, and user-defined custom analytes, but it does not simulate or project levels for anything other than estradiol and testosterone. Testosterone currently uses population-average parameters only (v0 prototype); per-route lab calibration applies to estradiol only. Read every analyte from your actual lab results.
 - **Three-compartment approximation.** Real human pharmacokinetics involves many more compartments and pathways. The three-compartment model is a tractable simplification, not a faithful biological simulation.
 - **Calibration is a scale, not a personal model.** Since 1.4.0 Featherline can scale the estradiol curve to your own E2 results (see [Estimate calibration](#estimate-calibration) below). It only changes how high each route's contribution sits. Absorption timing, peak time, and curve shape stay at the population values.
 
@@ -39,7 +39,7 @@ Blood tests, drawn at the appropriate time relative to your dosing and interpret
 
 When you log estradiol (E2) blood test results, Featherline fits one multiplier per route (injection, patch, gel, oral, sublingual) so the curve sits closer to your measured values. A route none of your results meaningfully reflects stays at the population estimate, and the estimate is only called calibrated where a fitted route shapes it. Read the calibrated curve with these limits in mind:
 
-- **E2 only.** Only estradiol results are used. Other analytes are never fed into the model.
+- **E2 only.** Only estradiol results are used to calibrate the estradiol curve. Testosterone and other analytes are not yet fed into calibration.
 - **Level, not shape.** Each route's contribution is scaled up or down. Timing and shape are not personalized, so a curve that matches your trough can still be wrong about your peak.
 - **No endogenous estradiol term.** The model assumes every picogram it predicts comes from your logged doses. If your body still makes a meaningful amount of estradiol, or a result was entered in the wrong unit, the fitted scale absorbs that error.
 - **Warnings are not blocks.** A route with a warning (a large correction, a poor fit, too few results, or results that point two ways) is still applied to the curve and the widget. Read the warnings on the Calibration screen before trusting a calibrated route.
