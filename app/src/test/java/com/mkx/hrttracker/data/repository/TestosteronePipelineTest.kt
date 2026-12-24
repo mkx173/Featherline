@@ -219,4 +219,71 @@ class TestosteronePipelineTest {
         assertEquals(PkHormone.TESTOSTERONE, decodedEstimate.key.hormone)
         assertEquals(PkHormone.TESTOSTERONE, decodedEstimate.estimate.hormone)
     }
+
+    @Test
+    fun testosteroneCurrentEstimateMatchesAcrossSevenAndThirtyDayWindowsIncluding190DayTuDose() {
+        val zoneId = ZoneId.of("UTC")
+        val now = LocalDateTime.of(2026, 12, 24, 12, 0)
+        val prep = MedicinePreparation.InjectionSingleUseVial(1000.0)
+        val tu = Medicine(
+            uuid = UUID.fromString("00000000-0000-4000-8000-000000000501"),
+            selection = MedicineSelection.Catalog(MedicationKey.TESTOSTERONE_UNDECYLATE),
+            category = MedicationCategory.TESTOSTERONE,
+            preparation = prep,
+            displayName = null,
+            identityKey = MedicineIdentityKey.catalog(MedicationKey.TESTOSTERONE_UNDECYLATE, prep),
+            createdAt = now.minusDays(250).atZone(zoneId).toInstant(),
+            updatedAt = now.minusDays(250).atZone(zoneId).toInstant(),
+            archivedAt = null,
+            stock = MedicineStock(),
+        )
+        fun tuInjection(id: String, daysAgo: Long) = MedicationLogEntry(
+            uuid = UUID.fromString(id),
+            medicine = tu,
+            category = MedicationCategory.TESTOSTERONE,
+            applicationType = MedicationApplicationType.INJECTION,
+            doseInstruction = DoseInstruction.WholeUnit,
+            equivalentE2Mg = 1000.0 * 0.6315305452156778,
+            sourceGroupUuid = null,
+            appliedAt = now.minusDays(daysAgo).atZone(zoneId).toInstant(),
+            appliedAtTimeZoneId = zoneId.id,
+            isSubcutaneous = false,
+        )
+        val allThree = listOf(
+            tuInjection("00000000-0000-4000-8000-000000000502", 22),
+            tuInjection("00000000-0000-4000-8000-000000000503", 106),
+            tuInjection("00000000-0000-4000-8000-000000000504", 190),
+        )
+        val withoutOldest = allThree.take(2)
+
+        val sevenDayInputs = E2Inputs(
+            estradiolEntries = emptyList(),
+            plannedSources = emptyList(),
+            weightKg = 70.0,
+            option = HomeE2ChartWindowOption.SEVEN_DAYS,
+            fit = null,
+            hormone = PkHormone.TESTOSTERONE,
+            testosteroneEntries = allThree,
+        )
+        val thirtyDayInputs = sevenDayInputs.copy(option = HomeE2ChartWindowOption.THIRTY_DAYS)
+        val twoDoseInputs = sevenDayInputs.copy(testosteroneEntries = withoutOldest)
+
+        val sevenDay = E2Derivation.deriveHomeEstimate(sevenDayInputs, now, zoneId, {})
+        val thirtyDay = E2Derivation.deriveHomeEstimate(thirtyDayInputs, now, zoneId, {})
+        val twoDose = E2Derivation.deriveHomeEstimate(twoDoseInputs, now, zoneId, {})
+
+        val sevenCurrent = requireNotNull(sevenDay.projection.toMainHormoneTrend(now, zoneId)).currentConcentration
+        val thirtyCurrent = requireNotNull(thirtyDay.projection.toMainHormoneTrend(now, zoneId)).currentConcentration
+        val twoCurrent = requireNotNull(twoDose.projection.toMainHormoneTrend(now, zoneId)).currentConcentration
+
+        assertEquals(sevenCurrent, thirtyCurrent, 0.01)
+        assertTrue(
+            "190-day-old TU injection must contribute (3-dose=$sevenCurrent vs 2-dose=$twoCurrent)",
+            sevenCurrent > twoCurrent,
+        )
+        assertEquals(
+            now.toLocalDate().minusDays(540L).atStartOfDay(zoneId).toInstant(),
+            E2Derivation.loggedEntriesStart(now, zoneId, PkHormone.TESTOSTERONE),
+        )
+    }
 }

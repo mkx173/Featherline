@@ -529,6 +529,42 @@ class WidgetSnapshotBuilderTest {
         assertTrue(row.isFromArchivedGroup)
     }
 
+    @Test
+    fun buildWidgetSnapshotRecord_labelsProjectionWithInputHormoneNotMismatchedSettings() {
+        val now = LocalDateTime.of(2026, 5, 1, 12, 0)
+        val e2Projection = com.mkx.hrttracker.model.pk.PkProjectionResult(
+            windowStartEpochMillis = now.minusDays(7).atZone(zoneId).toInstant().toEpochMilli(),
+            windowEndEpochMillis = now.plusDays(1).atZone(zoneId).toInstant().toEpochMilli(),
+            concentrationUnit = com.mkx.hrttracker.model.pk.PkConcentrationUnit.PG_PER_ML,
+            timeH = listOf(0.0, 24.0),
+            concentrations = listOf(120.0, 125.0),
+            doseMarkers = emptyList(),
+        )
+        val snapshot = buildWidgetSnapshotRecord(
+            context = realContext,
+            homeSnapshot = homeSnapshotRecord(now = now),
+            widgetEstimate = e2Projection,
+            settings = SettingsState(
+                hrtMode = com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING,
+                homeE2DisplayUnit = com.mkx.hrttracker.model.bloodtest.BloodUnitKey.PMOL_L,
+                homeTDisplayUnit = com.mkx.hrttracker.model.bloodtest.BloodUnitKey.NG_DL,
+            ),
+            now = now,
+            zoneId = zoneId,
+            hormone = com.mkx.hrttracker.model.pk.PkHormone.ESTRADIOL,
+        )
+
+        assertEquals(com.mkx.hrttracker.model.pk.PkHormone.ESTRADIOL.name, snapshot.hormone)
+        assertEquals(
+            com.mkx.hrttracker.model.pk.PkHormone.ESTRADIOL.name,
+            snapshot.pkProjection?.hormone,
+        )
+        assertEquals(
+            com.mkx.hrttracker.model.bloodtest.BloodUnitKey.PMOL_L.storageValue,
+            snapshot.e2DisplayUnit,
+        )
+    }
+
     private fun stubMedicationStrings() {
         every { context.getString(R.string.medication_name_bicalutamide) } returns "Bicalutamide"
         every { context.getString(R.string.medication_application_oral) } returns "Oral"

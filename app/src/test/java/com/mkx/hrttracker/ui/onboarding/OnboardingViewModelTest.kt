@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.onboarding
 
+import com.mkx.hrttracker.data.repository.HomeRepository
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
@@ -50,6 +51,7 @@ import java.util.UUID
 @OptIn(ExperimentalCoroutinesApi::class)
 class OnboardingViewModelTest {
     private val settingsRepository: SettingsRepository = mockk()
+    private val homeRepository: HomeRepository = mockk(relaxed = true)
     private val userProfileRepository: UserProfileRepository = mockk()
     private val medicationGroupRepository: MedicationGroupRepository = mockk()
     private val medicineRepository: MedicineRepository = mockk()
@@ -246,9 +248,23 @@ class OnboardingViewModelTest {
         assertFalse(state.shouldShowOnboarding)
     }
 
+    @Test
+    fun setHrtMode_delegatesToHomeRepository() = runTest {
+        val viewModel = createViewModel()
+        viewModel.setHrtMode(com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING)
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            homeRepository.setHrtMode(com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING)
+        }
+        coVerify(exactly = 0) {
+            settingsRepository.setHrtMode(any())
+        }
+    }
+
     private fun createViewModel(): OnboardingViewModel {
         return OnboardingViewModel(
             settingsRepository = settingsRepository,
+            homeRepository = homeRepository,
             userProfileRepository = userProfileRepository,
             medicationReminderScheduler = medicationReminderScheduler,
             medicationGroupRepository = medicationGroupRepository,

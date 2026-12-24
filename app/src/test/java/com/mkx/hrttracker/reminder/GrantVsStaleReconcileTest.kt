@@ -142,6 +142,7 @@ class GrantVsStaleReconcileTest {
         }
         return SettingsViewModel(
             settingsRepository = repository,
+            homeRepository = mockk(relaxed = true),
             userProfileRepository = userProfileRepository,
             bloodTestRepository = bloodTestRepository,
             appLockSecurityManager = appLock,

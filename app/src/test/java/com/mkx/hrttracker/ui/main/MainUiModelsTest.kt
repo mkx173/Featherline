@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.main
 
+import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
+import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -18,6 +20,7 @@ import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkDoseMarker
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkTrendResult
 import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
 import com.mkx.hrttracker.util.MedicationDayBoundary
@@ -2926,5 +2929,51 @@ class MainUiModelsTest {
             appliedAt = testInstant(appliedAt),
             count = count
         )
+    }
+
+    @Test
+    fun buildMainE2Chart_convertsTestosteroneDoseMarkersToAllTestosteroneDisplayUnits() {
+        val trend = PkTrendResult(
+            currentConcentration = 500.0,
+            previousDayConcentration = 480.0,
+            dailyConcentrations = listOf(450.0, 480.0, 500.0),
+            concentrationUnit = PkConcentrationUnit.NG_PER_DL,
+            chartConcentrations = listOf(450.0, 500.0),
+            chartTimeH = listOf(0.0, 24.0),
+            chartSampleIntervalHours = 24,
+            doseMarkers = listOf(
+                PkDoseMarker(timeH = 12.0, concentration = 500.0, isPlanned = false),
+            ),
+            chartWindowHours = 168,
+            predictionStartTimeH = 24.0,
+        )
+
+        val ngDl = buildMainE2Chart(
+            trendResult = trend,
+            displayUnit = BloodUnitKey.NG_DL,
+            hormone = PkHormone.TESTOSTERONE,
+        )
+        val nmolL = buildMainE2Chart(
+            trendResult = trend,
+            displayUnit = BloodUnitKey.NMOL_L,
+            hormone = PkHormone.TESTOSTERONE,
+        )
+        val ngMl = buildMainE2Chart(
+            trendResult = trend,
+            displayUnit = BloodUnitKey.NG_ML,
+            hormone = PkHormone.TESTOSTERONE,
+        )
+
+        assertEquals(500.0f, ngDl.doseMarkers.single().concentration, 0.01f)
+        assertEquals(500.0f, ngDl.points.last(), 0.01f)
+        val expectedNmolL = BloodTestCatalog.fromCanonical(
+            BloodAnalyteKey.T,
+            500.0,
+            BloodUnitKey.NMOL_L,
+        ).toFloat()
+        assertEquals(expectedNmolL, nmolL.doseMarkers.single().concentration, 0.01f)
+        assertEquals(expectedNmolL, nmolL.points.last(), 0.01f)
+        assertEquals(5.0f, ngMl.doseMarkers.single().concentration, 0.001f)
+        assertEquals(5.0f, ngMl.points.last(), 0.001f)
     }
 }

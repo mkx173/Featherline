@@ -716,6 +716,7 @@ private fun MediumWidgetContent(snapshot: WidgetSnapshotRecord?) {
         val hormone = PkHormone.entries.firstOrNull { it.name == record.hormone }
             ?: PkHormone.ESTRADIOL
         val e2Trend = record.pkProjection
+            ?.takeIf { it.hormone == hormone.name }
             ?.toPkProjectionResult(now, zoneId)
             ?.toMainEstradiolTrend(now, zoneId)
         val e2DisplayUnit =
@@ -1080,6 +1081,7 @@ private fun LargeWidgetContent(snapshot: WidgetSnapshotRecord?) {
         val hormone = PkHormone.entries.firstOrNull { it.name == record.hormone }
             ?: PkHormone.ESTRADIOL
         val e2Trend = record.pkProjection
+            ?.takeIf { it.hormone == hormone.name }
             ?.toPkProjectionResult(now, zoneId)
             ?.toMainEstradiolTrend(now, zoneId)
         val e2DisplayUnit =

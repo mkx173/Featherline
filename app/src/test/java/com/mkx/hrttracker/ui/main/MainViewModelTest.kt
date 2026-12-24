@@ -2022,6 +2022,7 @@ class MainViewModelTest {
         activeGroups: List<MedicationGroup> = emptyList(),
         settings: SettingsState = SettingsState(),
         latestEstradiolEntry: MedicationLogEntry? = null,
+        latestTestosteroneEntry: MedicationLogEntry? = null,
         scheduleEntries: List<MedicationLogEntry> = emptyList(),
         stockWarnings: List<MedicineStockProjection> = emptyList(),
         homeAnchor: TrackedDate? = null,
@@ -2033,6 +2034,7 @@ class MainViewModelTest {
             antiandrogenHistoryEntries = emptyList(),
             settings = settings,
             latestEstradiolEntry = latestEstradiolEntry,
+            latestTestosteroneEntry = latestTestosteroneEntry,
             stockWarnings = stockWarnings,
             homeAnchor = homeAnchor,
             source = source,
@@ -2153,6 +2155,73 @@ class MainViewModelTest {
             intervalDays = null,
             maxPerAdministration = 1.0,
             state = state,
+        )
+    }
+
+    @Test
+    fun olderManualTestosteroneInjection_enablesToggleAndAppearsInHeroLastDose() = runTest {
+        val now = LocalDateTime.of(2026, 4, 30, 12, 0)
+        val zoneId = ZoneId.systemDefault()
+        val e2Entry = MedicationLogEntry(
+            uuid = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+            medicine = testMedicine(key = MedicationKey.ESTRADIOL),
+            category = MedicationCategory.ESTRADIOL,
+            applicationType = MedicationApplicationType.ORAL,
+            doseInstruction = DoseInstruction.TabletFraction(1, 1),
+            equivalentE2Mg = 2.0,
+            sourceGroupUuid = null,
+            appliedAt = now.minusDays(5).atZone(zoneId).toInstant(),
+            appliedAtTimeZoneId = zoneId.id,
+        )
+        val tPrep = com.mkx.hrttracker.model.medication.MedicinePreparation.InjectionMultiUseVial(200.0, 10.0)
+        val tEntry = MedicationLogEntry(
+            uuid = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+            medicine = com.mkx.hrttracker.model.medication.Medicine(
+                uuid = UUID.fromString("cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+                selection = com.mkx.hrttracker.model.medication.MedicineSelection.Catalog(
+                    MedicationKey.TESTOSTERONE_CYPIONATE,
+                ),
+                category = MedicationCategory.TESTOSTERONE,
+                preparation = tPrep,
+                displayName = null,
+                identityKey = com.mkx.hrttracker.model.medication.MedicineIdentityKey.catalog(
+                    MedicationKey.TESTOSTERONE_CYPIONATE,
+                    tPrep,
+                ),
+                createdAt = now.minusDays(14).atZone(zoneId).toInstant(),
+                updatedAt = now.minusDays(14).atZone(zoneId).toInstant(),
+                archivedAt = null,
+                stock = MedicineStock(),
+            ),
+            category = MedicationCategory.TESTOSTERONE,
+            applicationType = MedicationApplicationType.INJECTION,
+            doseInstruction = DoseInstruction.VolumeMl(0.5),
+            equivalentE2Mg = 70.0,
+            sourceGroupUuid = null,
+            appliedAt = now.minusDays(14).atZone(zoneId).toInstant(),
+            appliedAtTimeZoneId = zoneId.id,
+            isSubcutaneous = true,
+        )
+        every { settingsRepository.settingsState } returns MutableStateFlow(
+            SettingsState(hrtMode = com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING)
+        )
+        every { homeRepository.observeHomeInputs(any(), any(), any()) } returns flowOf(
+            homeInputs(
+                now = now,
+                settings = SettingsState(hrtMode = com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING),
+                latestEstradiolEntry = e2Entry,
+                latestTestosteroneEntry = tEntry,
+            )
+        )
+        val viewModel = viewModel(now = now)
+        startUiStateCollection(viewModel)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.canToggleHormone)
+        assertEquals(
+            tEntry.appliedAt.atZone(zoneId).toLocalDateTime(),
+            state.e2Hero.lastDoseAt,
         )
     }
 }

@@ -50,6 +50,8 @@ internal fun buildWidgetSnapshotRecord(
     ),
     /** The clock's instant: which pass of a fall-back hour [now] is on. */
     clockNow: Instant = now.atZone(zoneId).toInstant(),
+    /** The hormone [widgetEstimate] was derived from; defaults to [settings]'s primary hormone. */
+    hormone: PkHormone = settings.hrtMode.primaryHormone,
 ): WidgetSnapshotRecord {
     val activeGroups = homeSnapshot.activeGroups
     val allGroups = activeGroups + homeSnapshot.archivedGroups
@@ -151,7 +153,6 @@ internal fun buildWidgetSnapshotRecord(
     val comingUpRows = (comingUpScheduledRows + comingUpManualRows)
         .sortedBy { row -> row.scheduledAt }
 
-    val hormone = settings.hrtMode.primaryHormone
     return WidgetSnapshotRecord(
         schemaVersion = WIDGET_SNAPSHOT_SCHEMA_VERSION,
         zoneId = zoneId.id,

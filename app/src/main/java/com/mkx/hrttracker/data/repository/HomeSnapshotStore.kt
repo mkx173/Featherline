@@ -226,6 +226,8 @@ data class HomeSnapshotRecord(
     val homeAnchor: TrackedDate? = null,
     /** The latest estradiol dose at build time, for Home's hero; null when none is logged. */
     val latestEstradiolEntry: MedicationLogEntry? = null,
+    /** The latest testosterone dose at build time, for Home's hero; null when none is logged. */
+    val latestTestosteroneEntry: MedicationLogEntry? = null,
     /** The patches that may be on the Patch card from build time on; their status is read at the time shown. */
     val patches: List<PatchFacts> = emptyList(),
 )
@@ -368,6 +370,7 @@ internal object HomeSnapshotCodec {
             }
             stream.writeTrackedDate(record.homeAnchor)
             stream.writeMedicationLogEntry(record.latestEstradiolEntry)
+            stream.writeMedicationLogEntry(record.latestTestosteroneEntry)
             stream.writeList(record.patches) { patch ->
                 writeMedicationLogEntry(patch.record)
                 writeMedicationLogEntry(patch.laterRemoval)
@@ -398,6 +401,7 @@ internal object HomeSnapshotCodec {
                 stockFulfillmentEntries = stream.readList { checkNotNull(readMedicationLogEntry()) },
                 homeAnchor = stream.readTrackedDate(),
                 latestEstradiolEntry = stream.readMedicationLogEntry(),
+                latestTestosteroneEntry = stream.readMedicationLogEntry(),
                 patches = stream.readList {
                     PatchFacts(record = checkNotNull(readMedicationLogEntry()), laterRemoval = readMedicationLogEntry())
                 },
@@ -1466,7 +1470,7 @@ private fun DataInputStream.readNullableBoolean(): Boolean? = when (readByte().t
     else -> null
 }
 
-private const val SNAPSHOT_CODEC_VERSION = 37
+private const val SNAPSHOT_CODEC_VERSION = 38
 // The E2 inputs record's own version, separate from the snapshot's. A bump
 // drops the inputs part, fit included, so the next run re-solves.
 // v5 adds the metadata epoch after the generation.

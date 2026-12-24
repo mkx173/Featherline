@@ -7,6 +7,7 @@ import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
 import com.mkx.hrttracker.data.repository.HomeE2Estimate
 import com.mkx.hrttracker.data.repository.HomePkCalibrationRecord
+import com.mkx.hrttracker.data.repository.HomeRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.UserProfileRepository
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityReconciler
@@ -62,6 +63,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
     private val settingsRepository: SettingsRepository = mockk()
+    private val homeRepository: HomeRepository = mockk(relaxed = true)
     private val userProfileRepository: UserProfileRepository = mockk()
     private val bloodTestRepository: BloodTestRepository = mockk()
     private val latestHomeEstimate = MutableStateFlow<HomeE2Estimate?>(null)
@@ -547,9 +549,23 @@ class SettingsViewModelTest {
         )
     }
 
+    @Test
+    fun setHrtMode_delegatesToHomeRepository() = runTest {
+        val viewModel = createViewModel()
+        viewModel.setHrtMode(com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING)
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            homeRepository.setHrtMode(com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING)
+        }
+        coVerify(exactly = 0) {
+            settingsRepository.setHrtMode(any())
+        }
+    }
+
     private fun createViewModel(): SettingsViewModel {
         return SettingsViewModel(
             settingsRepository = settingsRepository,
+            homeRepository = homeRepository,
             userProfileRepository = userProfileRepository,
             bloodTestRepository = bloodTestRepository,
             appLockSecurityManager = appLockSecurityManager,

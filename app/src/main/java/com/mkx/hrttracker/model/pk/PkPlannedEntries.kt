@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.model.pk
 
 import com.mkx.hrttracker.model.medication.DoseInstructionCalculator
+import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
@@ -57,7 +58,7 @@ internal fun buildHormonePkSimulationEntries(
     // (sourceGroupUuid + scheduleTimeUuid + scheduledFor all present); manual
     // entries don't fulfill scheduled slots.
     val loggedCount: Map<SlotMedKey, Int> = realEntries.asSequence()
-        .filter { it.category == category }
+        .filter { it.category == category || it.applicationType == MedicationApplicationType.PATCH_OFF }
         .mapNotNull { entry ->
             val groupUuid = entry.sourceGroupUuid ?: return@mapNotNull null
             val scheduleTimeUuid = entry.scheduleTimeUuid ?: return@mapNotNull null
@@ -117,7 +118,7 @@ private fun MedicationGroup.virtualEntriesForOccurrence(
     // instances with identical signatures (rare but possible) merge into a
     // single virtual entry whose count == their summed planned count.
     val plannedBySignature = medications
-        .filter { it.category == category }
+        .filter { it.category == category || it.applicationType == MedicationApplicationType.PATCH_OFF }
         .groupBy(MedicationSignature::fromGroupMedication)
 
     return plannedBySignature.mapNotNull { (signature, contributingMeds) ->

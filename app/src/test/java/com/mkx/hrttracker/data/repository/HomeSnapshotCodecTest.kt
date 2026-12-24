@@ -281,11 +281,39 @@ class HomeSnapshotCodecTest {
                 )
             ),
             latestEstradiolEntry = latestEntry,
+            latestTestosteroneEntry = MedicationLogEntry(
+                uuid = UUID.fromString("55555555-5555-5555-5555-555555555555"),
+                medicine = Medicine(
+                    uuid = UUID.fromString("66666666-6666-6666-6666-666666666666"),
+                    selection = MedicineSelection.Catalog(MedicationKey.TESTOSTERONE_CYPIONATE),
+                    category = MedicationCategory.TESTOSTERONE,
+                    preparation = MedicinePreparation.InjectionMultiUseVial(200.0, 10.0),
+                    displayName = null,
+                    identityKey = MedicineIdentityKey.catalog(
+                        MedicationKey.TESTOSTERONE_CYPIONATE,
+                        MedicinePreparation.InjectionMultiUseVial(200.0, 10.0),
+                    ),
+                    createdAt = Instant.parse("2026-04-01T08:00:00Z"),
+                    updatedAt = Instant.parse("2026-04-01T08:00:00Z"),
+                    archivedAt = null,
+                    stock = MedicineStock(),
+                ),
+                category = MedicationCategory.TESTOSTERONE,
+                applicationType = MedicationApplicationType.INJECTION,
+                doseInstruction = DoseInstruction.VolumeMl(0.5),
+                equivalentE2Mg = 70.0,
+                sourceGroupUuid = null,
+                appliedAt = Instant.parse("2026-04-01T08:00:00Z"),
+                appliedAtTimeZoneId = "UTC",
+                isSubcutaneous = true,
+            ),
         )
 
         val decoded = HomeSnapshotCodec.decode(HomeSnapshotCodec.encode(record))
 
         assertEquals(record, decoded)
+        assertEquals(record.latestTestosteroneEntry?.uuid, decoded.latestTestosteroneEntry?.uuid)
+        assertEquals(true, decoded.latestTestosteroneEntry?.isSubcutaneous)
         // Identity-level assertion: the round-trip preserves the medicine
         // reference and the dose instruction's structured form (a stale
         // codec that dropped these would still hit the data-class equals

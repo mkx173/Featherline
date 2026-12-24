@@ -2,12 +2,18 @@ package com.mkx.hrttracker.model.pk
 
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
+import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
+import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
+import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
+import com.mkx.hrttracker.model.medication.MedicineIdentityKey
 import com.mkx.hrttracker.model.medication.MedicinePreparation
+import com.mkx.hrttracker.model.medication.MedicineSelection
+import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.testInstant
 import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
@@ -611,6 +617,101 @@ class PkPlannedEntriesTest {
             uuid = UUID.fromString("5a5a5a5a-0000-0000-0000-000000000000"),
             key = MedicationKey.SPIRONOLACTONE,
             preparation = MedicinePreparation.Pill(strengthMgPerTablet = 100.0),
+        )
+    }
+
+    @Test
+    fun testosteroneSimulationEntries_includesGlobalPatchOffSlotAndTerminatesTestosteronePatch() {
+        val zoneId = ZoneId.of("UTC")
+        val now = LocalDateTime.of(2026, 5, 1, 8, 0)
+        val horizon = now.plusDays(4)
+        val tPatchPrep = MedicinePreparation.Patch(
+            MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(5000.0),
+        )
+        val tPatch = Medicine(
+            uuid = UUID.fromString("77777777-0000-0000-0000-000000000001"),
+            selection = MedicineSelection.Catalog(MedicationKey.TESTOSTERONE_PATCH),
+            category = MedicationCategory.TESTOSTERONE,
+            preparation = tPatchPrep,
+            displayName = null,
+            identityKey = MedicineIdentityKey.catalog(MedicationKey.TESTOSTERONE_PATCH, tPatchPrep),
+            createdAt = now.minusDays(1).atZone(zoneId).toInstant(),
+            updatedAt = now.minusDays(1).atZone(zoneId).toInstant(),
+            archivedAt = null,
+            stock = MedicineStock(),
+        )
+        val patchOnEntry = MedicationLogEntry(
+            uuid = UUID.fromString("77777777-0000-0000-0000-000000000002"),
+            medicine = tPatch,
+            category = MedicationCategory.TESTOSTERONE,
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = DoseInstruction.WholeUnit,
+            equivalentE2Mg = null,
+            sourceGroupUuid = null,
+            appliedAt = now.minusHours(12).atZone(zoneId).toInstant(),
+            appliedAtTimeZoneId = zoneId.id,
+        )
+        val removalGroup = MedicationGroup(
+            uuid = UUID.fromString("77777777-0000-0000-0000-000000000003"),
+            name = "Remove patch",
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2026, 5, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(12, 0)),
+            ),
+            medications = listOf(
+                MedicationGroupMedication(
+                    uuid = UUID.fromString("77777777-0000-0000-0000-000000000004"),
+                    medicine = null,
+                    applicationType = MedicationApplicationType.PATCH_OFF,
+                    doseInstruction = DoseInstruction.Noop,
+                    count = 1,
+                ),
+            ),
+            createdAt = Instant.parse("2026-04-01T00:00:00Z"),
+            updatedAt = Instant.parse("2026-04-01T00:00:00Z"),
+        )
+
+        val entriesWithRemoval = buildHormonePkSimulationEntries(
+            hormone = PkHormone.TESTOSTERONE,
+            realEntries = listOf(patchOnEntry),
+            activeGroups = listOf(removalGroup),
+            now = now,
+            horizon = horizon,
+            zoneId = zoneId,
+        )
+
+        assertTrue(
+            "Expected planned PATCH_OFF entry in testosterone simulation",
+            entriesWithRemoval.planned.any { it.applicationType == MedicationApplicationType.PATCH_OFF },
+        )
+
+        val withRemoval = PkMedicationSimulation.simulateMainHormoneProjection(
+            hormone = PkHormone.TESTOSTERONE,
+            entries = entriesWithRemoval.real,
+            plannedEntries = entriesWithRemoval.planned,
+            bodyWeightKg = 70.0,
+            windowDate = now.toLocalDate(),
+            zoneId = zoneId,
+            option = HomeE2ChartWindowOption.SEVEN_DAYS,
+        )
+        val withoutRemoval = PkMedicationSimulation.simulateMainHormoneProjection(
+            hormone = PkHormone.TESTOSTERONE,
+            entries = listOf(patchOnEntry),
+            plannedEntries = emptyList(),
+            bodyWeightKg = 70.0,
+            windowDate = now.toLocalDate(),
+            zoneId = zoneId,
+            option = HomeE2ChartWindowOption.SEVEN_DAYS,
+        )
+
+        val tailWithRemoval = withRemoval.concentrations.last()
+        val tailWithoutRemoval = withoutRemoval.concentrations.last()
+        assertTrue(
+            "Planned PATCH_OFF ($tailWithRemoval) should lower tail testosterone below unremoved patch ($tailWithoutRemoval)",
+            tailWithRemoval < tailWithoutRemoval * 0.5,
         )
     }
 }

@@ -174,6 +174,7 @@ class HomeWidgetSnapshotModelReplayTest {
             coEvery { getScheduleEntries(any(), any(), any(), any()) } returns emptyList()
             coEvery { getLatestAntiandrogenEntriesOnOrBefore(any()) } returns emptyList()
             coEvery { getLatestEstradiolEntryOnOrBefore(any()) } returns null
+            coEvery { getLatestTestosteroneEntryOnOrBefore(any()) } returns null
             coEvery { getPatchEntries() } returns emptyList()
             coEvery { getEstradiolPkEntries(any(), any()) } returns emptyList()
             coEvery { getTestosteronePkEntries(any(), any()) } returns emptyList()
@@ -277,7 +278,7 @@ class HomeWidgetSnapshotModelReplayTest {
         }
         // The builder stub tags the record with the hero of the Home data it was built from.
         mockkStatic("com.mkx.hrttracker.widget.WidgetSnapshotBuilderKt")
-        every { buildWidgetSnapshotRecord(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+        every { buildWidgetSnapshotRecord(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
             val homeData = secondArg<HomeSnapshotRecord>()
             widgetRecord(tag = homeData.homeAnchor?.name ?: "none", builtAt = arg(4), source = homeData.generatedAtEpochMillis)
         }

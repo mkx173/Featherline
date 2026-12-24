@@ -425,6 +425,7 @@ internal fun buildMainE2Chart(
                         value = marker.concentration,
                         sourceUnit = trendResult.concentrationUnit,
                         displayUnit = displayUnit,
+                        hormone = hormone,
                     ).toFloat(),
                     isPlanned = marker.isPlanned,
                 )

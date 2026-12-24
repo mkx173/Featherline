@@ -186,7 +186,7 @@ object E2Derivation {
         hormone: PkHormone,
         onBandFailure: (Throwable) -> Unit,
     ): HomeE2Estimate {
-        val logged = loggedSince(inputs, chartStart(now, zoneId, inputs.option), hormone)
+        val logged = loggedSince(inputs, chartStart(now, zoneId, inputs.option), hormone, now, zoneId)
         val planned = plannedEntries(inputs, now, zoneId, hormone)
         val projection = PkMedicationSimulation.simulateMainHormoneProjection(
             hormone = hormone,
@@ -287,7 +287,7 @@ object E2Derivation {
         hormone: PkHormone,
     ): PkProjectionResult = PkMedicationSimulation.simulateMainHormoneProjection(
         hormone = hormone,
-        entries = loggedSince(inputs, chartStart(now, zoneId, HomeE2ChartWindowOption.SEVEN_DAYS), hormone),
+        entries = loggedSince(inputs, chartStart(now, zoneId, HomeE2ChartWindowOption.SEVEN_DAYS), hormone, now, zoneId),
         bodyWeightKg = inputs.weightKg,
         windowDate = now.toLocalDate(),
         zoneId = zoneId,
@@ -347,7 +347,7 @@ object E2Derivation {
             engine = PK_ENGINE_VERSION,
             fitKey = if (hormone == PkHormone.ESTRADIOL) inputs.fit?.let(::fitKey) else null,
             weightKg = PkMedicationSimulation.resolvedBodyWeightKg(inputs.weightKg),
-            logged = loggedDigest(inputs, chartStart(now, zoneId, inputs.option), hormone),
+            logged = loggedDigest(inputs, chartStart(now, zoneId, inputs.option), hormone, now, zoneId),
             planned = doseEventsDigest(plannedEntries(inputs, now, zoneId, hormone), isPlanned = true, hormone = hormone),
             option = inputs.option,
             windowDate = now.toLocalDate(),
@@ -377,7 +377,7 @@ object E2Derivation {
             engine = PK_ENGINE_VERSION,
             fitKey = if (hormone == PkHormone.ESTRADIOL) inputs.fit?.let(::fitKey) else null,
             weightKg = PkMedicationSimulation.resolvedBodyWeightKg(inputs.weightKg),
-            logged = loggedDigest(inputs, chartStart(now, zoneId, HomeE2ChartWindowOption.SEVEN_DAYS), hormone),
+            logged = loggedDigest(inputs, chartStart(now, zoneId, HomeE2ChartWindowOption.SEVEN_DAYS), hormone, now, zoneId),
             windowDate = now.toLocalDate(),
             zoneId = zoneId.id,
             hormone = hormone,
@@ -402,7 +402,14 @@ object E2Derivation {
      * widest window. Entries read from here serve every option and the page.
      */
     fun loggedEntriesStart(now: LocalDateTime, zoneId: ZoneId): Instant =
-        calibrationDomainStart(now, zoneId).minus(PK_CALIBRATION_DOSE_LOOKBACK)
+        loggedEntriesStart(now, zoneId, PkHormone.ESTRADIOL)
+
+    fun loggedEntriesStart(now: LocalDateTime, zoneId: ZoneId, hormone: PkHormone): Instant =
+        when (hormone) {
+            PkHormone.ESTRADIOL -> calibrationDomainStart(now, zoneId).minus(PK_CALIBRATION_DOSE_LOOKBACK)
+            PkHormone.TESTOSTERONE -> now.toLocalDate().atStartOfDay(zoneId).toInstant()
+                .minus(TESTOSTERONE_PK_DOSE_LOOKBACK)
+        }
 
     /**
      * The slots after [now], through the option's projection horizon, that
@@ -490,9 +497,15 @@ object E2Derivation {
         inputs: E2Inputs,
         windowStart: Instant,
         hormone: PkHormone = PkHormone.ESTRADIOL,
+        now: LocalDateTime? = null,
+        zoneId: ZoneId? = null,
     ): Digest {
         if (hormone != PkHormone.ESTRADIOL) {
-            return doseEventsDigest(loggedSince(inputs, windowStart, hormone), isPlanned = false, hormone = hormone)
+            return doseEventsDigest(
+                loggedSince(inputs, windowStart, hormone, now, zoneId),
+                isPlanned = false,
+                hormone = hormone,
+            )
         }
         val entries = inputs.estradiolEntries
         return loggedDigests.memo({ (list, start) -> list === entries && start == windowStart }) {
@@ -534,16 +547,25 @@ object E2Derivation {
 
     /**
      * The logged doses a curve whose window starts at [windowStart] reads:
-     * from [PK_CALIBRATION_DOSE_LOOKBACK] before it, which covers steady state
-     * for every route. A derivation and its key both read through this, so
-     * older entries change neither, however far back the inputs reach.
+     * from [PK_CALIBRATION_DOSE_LOOKBACK] before it for estradiol, or from
+     * [TESTOSTERONE_PK_DOSE_LOOKBACK] before today's start of day for
+     * testosterone (independent of the chart window option so 7-day and 30-day
+     * views produce identical current estimates). A derivation and its key both
+     * read through this, so older entries change neither, however far back the
+     * inputs reach.
      */
     private fun loggedSince(
         inputs: E2Inputs,
         windowStart: Instant,
         hormone: PkHormone = PkHormone.ESTRADIOL,
+        now: LocalDateTime? = null,
+        zoneId: ZoneId? = null,
     ): List<MedicationLogEntry> {
-        val lookbackStart = windowStart.minus(PK_CALIBRATION_DOSE_LOOKBACK)
+        val lookbackStart = if (hormone == PkHormone.TESTOSTERONE && now != null && zoneId != null) {
+            loggedEntriesStart(now, zoneId, PkHormone.TESTOSTERONE)
+        } else {
+            windowStart.minus(PK_CALIBRATION_DOSE_LOOKBACK)
+        }
         val entries = when (hormone) {
             PkHormone.ESTRADIOL -> inputs.estradiolEntries
             PkHormone.TESTOSTERONE -> inputs.testosteroneEntries
@@ -603,6 +625,9 @@ internal data class HomePkChartWindow(
 }
 
 private const val MEMO_SLOTS = 4
+
+// Covers >10 half-lives of castor-oil IM testosterone undecanoate (<0.08% residual).
+val TESTOSTERONE_PK_DOSE_LOOKBACK: Duration = Duration.ofDays(540L)
 
 private const val BAND_SAMPLING_INTERVAL_MILLIS = 6L * 60L * 60L * 1_000L
 

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.BuildConfig
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.data.repository.HomeRepository
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
@@ -34,6 +35,7 @@ import javax.inject.Inject
 @HiltViewModel
 class OnboardingViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
+    private val homeRepository: HomeRepository,
     private val userProfileRepository: UserProfileRepository,
     private val medicationReminderScheduler: MedicationReminderScheduler,
     medicationGroupRepository: MedicationGroupRepository,
@@ -135,7 +137,7 @@ class OnboardingViewModel @Inject constructor(
     fun setHrtMode(mode: HrtMode) {
         viewModelScope.launch {
             try {
-                settingsRepository.setHrtMode(mode)
+                homeRepository.setHrtMode(mode)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

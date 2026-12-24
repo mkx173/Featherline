@@ -13,6 +13,7 @@ import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import com.mkx.hrttracker.data.backup.ScheduledBackupStore
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
+import com.mkx.hrttracker.data.repository.HomeRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.UserProfileRepository
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityReconciler
@@ -58,6 +59,7 @@ import kotlinx.coroutines.withContext
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
+    private val homeRepository: HomeRepository,
     private val userProfileRepository: UserProfileRepository,
     private val bloodTestRepository: BloodTestRepository,
     private val appLockSecurityManager: AppLockSecurityManager,
@@ -211,7 +213,7 @@ class SettingsViewModel @Inject constructor(
 
     fun setHrtMode(mode: HrtMode) {
         launchSettingsMutation {
-            settingsRepository.setHrtMode(mode)
+            homeRepository.setHrtMode(mode)
         }
     }
 

@@ -191,6 +191,7 @@ class HomeSnapshotRepositoryTest {
                 .filter { dose -> dose.appliedAtEpochMillis <= firstArg<Long>() }
                 .maxByOrNull { dose -> dose.appliedAtEpochMillis }
         }
+        coEvery { homeDao.getLatestTestosteroneEntryOnOrBefore(any()) } returns null
         coEvery { medicineDao.getAllActiveTrackedEntities() } answers { room.medicines }
         coEvery { medicineDao.getByUuids(any()) } answers { room.medicines }
         coEvery { medicationLogDao.getScheduledEntriesInWindow(any(), any()) } returns emptyList()

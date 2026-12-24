@@ -456,7 +456,8 @@ class MainViewModel @Inject constructor(
             homeEntries.any { it.category == MedicationCategory.ESTRADIOL } ||
             allGroups.any { group -> group.medications.any { it.category == MedicationCategory.ESTRADIOL } }
         val hasTestosteroneData =
-            homeEntries.any { it.category == MedicationCategory.TESTOSTERONE } ||
+            inputs.latestTestosteroneEntry != null ||
+                homeEntries.any { it.category == MedicationCategory.TESTOSTERONE } ||
                 allGroups.any { group -> group.medications.any { it.category == MedicationCategory.TESTOSTERONE } }
         val canToggleHormone = (hasEstradiolData && hasTestosteroneData) || hormoneOverride.value != null
         val visibleEntries = visibleMedicationEntries(
@@ -522,7 +523,10 @@ class MainViewModel @Inject constructor(
                 // (which carries today's logged doses) alongside it, mirroring
                 // the antiandrogen card; buildMainE2Hero filters to the active
                 // hormone's entries at or before the live `now` and picks the latest.
-                entries = homeEntries + listOfNotNull(inputs.latestEstradiolEntry),
+                entries = homeEntries + listOfNotNull(
+                    inputs.latestEstradiolEntry,
+                    inputs.latestTestosteroneEntry,
+                ),
                 trendResult = trendResult,
                 displayUnit = displayUnit,
                 zoneId = zoneId,
