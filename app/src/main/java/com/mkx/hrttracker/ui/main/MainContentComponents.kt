@@ -164,6 +164,7 @@ import com.mkx.hrttracker.util.LocalDateFormatter
 import com.mkx.hrttracker.util.dateLabelFormatter
 import com.mkx.hrttracker.util.formatMainConcentrationValueForRangeBadge
 import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
+import com.mkx.hrttracker.util.formatTargetConcentrationValue
 import com.mkx.hrttracker.util.labelRes
 import com.mkx.hrttracker.util.localizedShortTimeFormatter
 import com.mkx.hrttracker.util.medicationDayTimeText
@@ -217,6 +218,7 @@ import java.time.temporal.ChronoUnit
 import java.time.ZoneId
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -1128,7 +1130,11 @@ internal fun MainE2ChartCard(
         chartDateFormatter,
         chartTimeFormatter,
         unit,
+        displayUnit,
         activeHormone,
+        targetRangeLow,
+        targetRangeHigh,
+        hideReferenceRanges,
     ) {
         val xHours = interactiveMarkerXHoursValue
         val concentration = interactionMarkerConcentration
@@ -1160,13 +1166,15 @@ internal fun MainE2ChartCard(
             }
             val date = chartDateFormatter(dateTime.toLocalDate())
             val time = dateTime.format(chartTimeFormatter)
-            "$date $time\n${
-                formatMainE2ConcentrationValue(
-                    concentration.toDouble(),
-                    displayUnit,
-                    activeHormone,
-                )
-            } $unit"
+            val valueText = formatMainE2ChartTooltipValue(
+                concentration = concentration,
+                displayUnit = displayUnit,
+                activeHormone = activeHormone,
+                targetRangeLow = targetRangeLow,
+                targetRangeHigh = targetRangeHigh,
+                hideReferenceRanges = hideReferenceRanges,
+            )
+            "$date $time\n$valueText $unit"
         } else {
             null
         }
@@ -2960,6 +2968,46 @@ internal class MainE2ChartCoordinateMapper {
 
 private const val MainE2ChartPredictedAlpha = 0.5f
 
+private const val MainE2ChartFloatBoundaryRelEpsilon = 1e-6
+
+/**
+ * Formats a chart tooltip concentration with the same boundary-aware precision as the
+ * Home hero value so points near the displayed reference target (for example, `301 ng/dL`
+ * = `10.44 nmol/L` beside a `10.41` lower target) match Home and never contradict the
+ * visible target band.
+ */
+internal fun formatMainE2ChartTooltipValue(
+    concentration: Float,
+    displayUnit: BloodUnitKey,
+    activeHormone: PkHormone,
+    targetRangeLow: Double?,
+    targetRangeHigh: Double?,
+    hideReferenceRanges: Boolean,
+): String {
+    val value = concentration.toDouble()
+    if (hideReferenceRanges || (targetRangeLow == null && targetRangeHigh == null)) {
+        return formatMainE2ConcentrationValue(value, displayUnit, activeHormone)
+    }
+    val isUpperBoundOnly = targetRangeLow == null && targetRangeHigh != null
+    val lowEps = targetRangeLow?.let { maxOf(1.0, abs(it)) * MainE2ChartFloatBoundaryRelEpsilon } ?: 0.0
+    val highEps = targetRangeHigh?.let { maxOf(1.0, abs(it)) * MainE2ChartFloatBoundaryRelEpsilon } ?: 0.0
+    val rangeStatus = when {
+        isUpperBoundOnly -> if (value >= targetRangeHigh - highEps) HormoneRangeStatus.ABOVE else HormoneRangeStatus.IN_RANGE
+        targetRangeHigh != null && value > targetRangeHigh + highEps -> HormoneRangeStatus.ABOVE
+        targetRangeLow != null && value < targetRangeLow - lowEps -> HormoneRangeStatus.BELOW
+        else -> HormoneRangeStatus.IN_RANGE
+    }
+    return formatMainConcentrationValueForRangeBadge(
+        value = value,
+        displayUnit = displayUnit,
+        hormone = activeHormone,
+        targetMin = targetRangeLow,
+        targetMax = targetRangeHigh,
+        rangeStatus = rangeStatus,
+        isUpperBoundOnly = isUpperBoundOnly,
+    )
+}
+
 private fun mainE2ChartConcentrationAtX(
     xHours: Double,
     pointXHours: List<Double>,
@@ -3180,14 +3228,14 @@ private fun MainE2ChartCardHeader(
             val targetLabel = if (targetRangeLow != null) {
                 stringResource(
                     R.string.main_e2_chart_target,
-                    formatMainE2ConcentrationValue(targetRangeLow, displayUnit, activeHormone),
-                    formatMainE2ConcentrationValue(targetRangeHigh, displayUnit, activeHormone),
+                    formatTargetConcentrationValue(targetRangeLow, displayUnit, activeHormone),
+                    formatTargetConcentrationValue(targetRangeHigh, displayUnit, activeHormone),
                     unit,
                 )
             } else {
                 stringResource(
                     R.string.settings_calibration_target_upper_value,
-                    formatMainE2ConcentrationValue(targetRangeHigh, displayUnit, activeHormone),
+                    formatTargetConcentrationValue(targetRangeHigh, displayUnit, activeHormone),
                     unit,
                 )
             }

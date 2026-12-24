@@ -116,12 +116,11 @@ import com.mkx.hrttracker.util.calibrationMonthHeaderFormatter
 import com.mkx.hrttracker.util.calibrationPanelDateTimeFormatters
 import com.mkx.hrttracker.util.calibrationUnitLabel
 import com.mkx.hrttracker.util.displayZoneOf
-import com.mkx.hrttracker.util.formatCalibrationConvertedValue
 import com.mkx.hrttracker.util.formatCalibrationConvertedValueForRangeBadge
 import com.mkx.hrttracker.util.formatCalibrationNumericValue
 import com.mkx.hrttracker.util.formatCalibrationPanelDateTimeLabels
 import com.mkx.hrttracker.util.formatCalibrationUnitLabel
-import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
+import com.mkx.hrttracker.util.formatTargetConcentrationValue
 import com.mkx.hrttracker.util.isCrossZone
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberUses24HourTimeFormat
@@ -1242,23 +1241,12 @@ internal fun formatCalibrationBuiltinResultSummary(
     val valueText = if (storedUnit == preferredUnit) {
         formatCalibrationNumericValue(displayValue)
     } else {
-        val hormone = if (analyteKey == BloodAnalyteKey.T) PkHormone.TESTOSTERONE else PkHormone.ESTRADIOL
-        val targetMin = (target as? HormoneCanonicalTarget.Range)?.let {
-            BloodTestCatalog.fromCanonical(analyteKey, it.low, preferredUnit)
-        }
-        val targetMax = when (target) {
-            is HormoneCanonicalTarget.Range -> BloodTestCatalog.fromCanonical(analyteKey, target.high, preferredUnit)
-            is HormoneCanonicalTarget.UpperBound -> BloodTestCatalog.fromCanonical(analyteKey, target.high, preferredUnit)
-            null -> null
-        }
-        formatCalibrationConvertedValueForRangeBadge(
-            value = displayValue,
+        formatCalibrationConvertedValueForTarget(
+            analyteKey = analyteKey,
+            displayValue = displayValue,
             preferredUnit = preferredUnit,
-            hormone = hormone,
-            targetMin = targetMin,
-            targetMax = targetMax,
-            rangeStatus = rangeStatus?.toHormoneRangeStatus(),
-            isUpperBoundOnly = target is HormoneCanonicalTarget.UpperBound,
+            target = target,
+            rangeStatus = rangeStatus,
         )
     }
     return CalibrationPanelResultSummary.Builtin(
@@ -1266,6 +1254,33 @@ internal fun formatCalibrationBuiltinResultSummary(
         value = valueText,
         unit = calibrationUnitLabel(preferredUnit),
         rangeStatus = rangeStatus,
+    )
+}
+
+private fun formatCalibrationConvertedValueForTarget(
+    analyteKey: BloodAnalyteKey,
+    displayValue: Double,
+    preferredUnit: BloodUnitKey,
+    target: HormoneCanonicalTarget?,
+    rangeStatus: CalibrationRangeStatus?,
+): String {
+    val hormone = if (analyteKey == BloodAnalyteKey.T) PkHormone.TESTOSTERONE else PkHormone.ESTRADIOL
+    val targetMin = (target as? HormoneCanonicalTarget.Range)?.let {
+        BloodTestCatalog.fromCanonical(analyteKey, it.low, preferredUnit)
+    }
+    val targetMax = when (target) {
+        is HormoneCanonicalTarget.Range -> BloodTestCatalog.fromCanonical(analyteKey, target.high, preferredUnit)
+        is HormoneCanonicalTarget.UpperBound -> BloodTestCatalog.fromCanonical(analyteKey, target.high, preferredUnit)
+        null -> null
+    }
+    return formatCalibrationConvertedValueForRangeBadge(
+        value = displayValue,
+        preferredUnit = preferredUnit,
+        hormone = hormone,
+        targetMin = targetMin,
+        targetMax = targetMax,
+        rangeStatus = rangeStatus?.toHormoneRangeStatus(),
+        isUpperBoundOnly = target is HormoneCanonicalTarget.UpperBound,
     )
 }
 
@@ -1303,6 +1318,7 @@ internal fun calibrationValueInPreferredUnitLabel(
     valueText: String,
     unit: BloodUnitKey,
     preferredUnit: BloodUnitKey,
+    hrtMode: HrtMode = HrtMode.FEMINIZING,
 ): String? {
     if (unit == preferredUnit) {
         return null
@@ -1319,7 +1335,20 @@ internal fun calibrationValueInPreferredUnitLabel(
         canonicalValue = canonicalValue,
         unit = preferredUnit,
     )
-    return "${formatCalibrationConvertedValue(preferredValue)} ${calibrationUnitLabel(preferredUnit)}"
+    val target = canonicalTarget(analyteKey, hrtMode)
+    val rangeStatus = calibrationRangeStatusForCanonical(
+        analyteKey = analyteKey,
+        canonicalValue = canonicalValue,
+        hrtMode = hrtMode,
+    )
+    val formatted = formatCalibrationConvertedValueForTarget(
+        analyteKey = analyteKey,
+        displayValue = preferredValue,
+        preferredUnit = preferredUnit,
+        target = target,
+        rangeStatus = rangeStatus,
+    )
+    return "$formatted ${calibrationUnitLabel(preferredUnit)}"
 }
 
 
@@ -1396,12 +1425,12 @@ internal fun calibrationRangeStatus(
     )
 }
 
-/** One end of a hormone's target, printed as Home prints it. */
+/** One end of a hormone's target, printed as Home prints it, preserving exact converted precision. */
 internal fun formatCalibrationTargetValue(
     analyteKey: BloodAnalyteKey,
     canonicalValue: Double,
     unit: BloodUnitKey,
-): String = formatMainE2ConcentrationValue(
+): String = formatTargetConcentrationValue(
     value = BloodTestCatalog.fromCanonical(analyteKey, canonicalValue, unit),
     displayUnit = unit,
     // Only estradiol and testosterone have a target.

@@ -356,12 +356,13 @@ internal fun CalibrationAnalyteCard(
             val allowedUnits = remember(analyteKey) {
                 calibrationAllowedUnitsFor(analyteKey)
             }
-            val defaultUnitValueLabel = remember(valueText, analyteKey, unit, defaultUnit) {
+            val defaultUnitValueLabel = remember(valueText, analyteKey, unit, defaultUnit, hrtMode) {
                 calibrationValueInPreferredUnitLabel(
                     analyteKey = analyteKey,
                     valueText = valueText,
                     unit = unit,
                     preferredUnit = defaultUnit,
+                    hrtMode = hrtMode,
                 )
             }
             val showRangeStatusChip = !hideReferenceRanges && rangeStatus != null
