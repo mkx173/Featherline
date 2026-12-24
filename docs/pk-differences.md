@@ -35,7 +35,7 @@ should read the upstream README and its `pk_research/` workspace.
   upstream catalog for the routes it supports.
 - **Population-average parameter values.** Clearance constants
   (`kClear`, `kClearInjection`), volume-of-distribution (`vdPerKg =
-  2.0` for both hormones), and the
+  2.0` for estradiol; `1.3` for the testosterone T0 v0 prototype below), and the
   per-compound `k1Fast` / `k1Slow` / `k2` / formation fractions are
   taken from upstream's anchored parameters, except the formation
   fractions, which share one value described below, and the cypionate
@@ -48,16 +48,14 @@ should read the upstream README and its `pk_research/` workspace.
 
 ## What Featherline changes
 
-- **Single-hormone simulation runtime.** Upstream's catalog and
-  simulator drive both estradiol and testosterone end-to-end.
-  Featherline keeps the testosterone constants in
-  [`PkCatalog`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L1067)
-  for parity but wires only the estradiol path through
-  [`buildEstradiolPkDoseEvent`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L200),
-  [`buildEstradiolPkDoseEvents`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L178), and
-  [`simulateMainEstradiolTrend`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L57);
-  the testosterone surface stays dormant until the planned PK engine
-  swap lands.
+- **Dual-hormone simulation runtime (`HrtMode`).** Both
+  `PkHormone.ESTRADIOL` and `PkHormone.TESTOSTERONE` run end-to-end in
+  [`PkSimulationCore.kt`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt)
+  and [`PkSimulation.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt).
+  Home and the widget follow `SettingsState.hrtMode` (`FEMINIZING` →
+  estradiol, `MASCULINIZING` → testosterone); route-scale lab
+  calibration applies to estradiol only in 1.6.0 (see
+  [Testosterone T0 v0 model (1.6.0)](#testosterone-t0-v0-model-160)).
 - **Planned-dose projection.** Upstream simulates the doses you give
   it. Featherline synthesizes virtual future-dose events for
   unfulfilled scheduled slots via

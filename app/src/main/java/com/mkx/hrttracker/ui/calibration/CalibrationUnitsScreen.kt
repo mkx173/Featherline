@@ -240,7 +240,7 @@ private fun CalibrationUnitsScreenContent(
                         title = stringResource(R.string.settings_calibration_builtin_analytes),
                         topPadding = false,
                     ) {
-                        calibrationAnalytes.forEach { analyteKey ->
+                        calibrationAnalytesFor(uiState.settingsState.hrtMode).forEach { analyteKey ->
                             item {
                                 CalibrationUnitPreferenceItem(
                                     analyteKey = analyteKey,

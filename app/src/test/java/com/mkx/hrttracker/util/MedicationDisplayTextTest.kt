@@ -445,6 +445,50 @@ class MedicationDisplayTextTest {
         )
     }
 
+    @Test
+    fun doseInstructionTextFormatsTestosteronePatchInMgPerDayAndEstradiolPatchInMcgPerDay() {
+        val testosteronePatch = testMedicine(
+            key = MedicationKey.TESTOSTERONE_PATCH,
+            preparation = MedicinePreparation.Patch(
+                MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(4000.0),
+            ),
+        )
+        val estradiolPatch = testMedicine(
+            key = MedicationKey.ESTRADIOL_PATCH,
+            preparation = MedicinePreparation.Patch(
+                MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0),
+            ),
+        )
+
+        assertEquals(
+            "4 mg/day",
+            doseInstructionText(
+                context = realContext,
+                medicine = testosteronePatch,
+                doseInstruction = DoseInstruction.WholeUnit,
+                count = 1,
+            ),
+        )
+        assertEquals(
+            "2 patches · 8 mg/day",
+            doseInstructionText(
+                context = realContext,
+                medicine = testosteronePatch,
+                doseInstruction = DoseInstruction.WholeUnit,
+                count = 2,
+            ),
+        )
+        assertEquals(
+            "100 μg/day",
+            doseInstructionText(
+                context = realContext,
+                medicine = estradiolPatch,
+                doseInstruction = DoseInstruction.WholeUnit,
+                count = 1,
+            ),
+        )
+    }
+
     private fun localizedContext(locale: Locale): Context {
         val configuration = Configuration(realContext.resources.configuration).apply {
             setLocale(locale)

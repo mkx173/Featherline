@@ -97,7 +97,11 @@ class CalibrationEditorViewModelTest {
         every {
             medicationLogRepository.getObservedLatestEstradiolEntryOnOrBefore(any())
         } returns ObservedEstradiolEntryLookup.NotLoaded
+        every {
+            medicationLogRepository.getObservedLatestTestosteroneEntryOnOrBefore(any())
+        } returns ObservedEstradiolEntryLookup.NotLoaded
         coEvery { medicationLogRepository.getLatestEstradiolEntryOnOrBefore(any()) } returns null
+        coEvery { medicationLogRepository.getLatestTestosteroneEntryOnOrBefore(any()) } returns null
         coEvery { repository.getActiveCustomAnalytes() } returns emptyList()
         every { repository.getCachedPanel(any()) } returns null
         every { repository.getCachedActiveCustomAnalytes() } returns null
@@ -1666,5 +1670,29 @@ class CalibrationEditorViewModelTest {
         readiness.complete(true)
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.scanSheet)
+    }
+
+    @Test
+    fun masculinizingMode_hidesE2ReviewFlagAndTracksTestosteroneElapsedDose() = runTest {
+        settingsStateFlow.value = SettingsState(hrtMode = HrtMode.MASCULINIZING)
+        val panel = testBloodTestPanel(
+            uuid = UUID.randomUUID(),
+            collectedAt = Instant.EPOCH,
+            timeSinceLastTestosteroneDoseMillis = 10_800_000L,
+        )
+        val e2ResultId = panel.results.first {
+            (it.analyte as? BloodTestResultAnalyte.Builtin)?.key == BloodAnalyteKey.E2
+        }.uuid
+        every { repository.getCachedPanel(panel.uuid) } returns panel
+        calibrationEstimates.value = estimate(
+            E2CalibrationMetadata(e2ResultId, E2CalibrationDisposition.REVIEWED, Instant.EPOCH),
+        )
+
+        val editor = editorFor(panel)
+        advanceUntilIdle()
+
+        assertNull(editor.uiState.value.pkReviewFlag)
+        assertEquals(10_800_000L, editor.uiState.value.timeSinceLastTestosteroneDoseMillis)
+        editor.viewModelScope.cancel()
     }
 }

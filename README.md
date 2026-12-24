@@ -36,7 +36,7 @@ Featherline logs doses across injection, patch, gel, oral, and sublingual routes
 - Configurable reminder schedules with repeat reminders, Skip, and exact-alarm handling
 - Group medications and apply schedules to grouped doses, with a per-plan Night owl mode that counts doses before 04:00 toward the previous evening
 - Optional medicine stock tracking with low-stock warnings and schedule-aware "days remaining" estimates
-- Estradiol and testosterone pharmacokinetic projections from your dose history (with IM/SC injection route and fed/fasted oral TU support)
+- Estradiol and testosterone pharmacokinetic projections from your dose history (with IM/SC injection route support)
 - Estimate calibration: scale the estradiol projection per route to your own E2 results, with per-route confidence, a review list for results that disagree, and a prediction interval on the Home chart (testosterone calibration is not yet included)
 - Blood test catalog with automatic unit conversion (pg/mL ↔ pmol/L, ng/dL ↔ nmol/L)
 - In the Google Play version, blood test report scanning with an on-device model (Gemini Nano, on supported phones)

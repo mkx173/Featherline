@@ -61,6 +61,9 @@ fun ExternalImportReviewSheet(
 @Composable
 private fun ExternalImportReviewSheetContent(preview: ExternalImportPreview) {
     val skippedWarnings = preview.warnings.skippedRows()
+    val hasIgnoredGelSites = preview.warnings.any { warning ->
+        warning.reason == ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED
+    }
 
     HrtSection(title = null, topPadding = false) {
         item {
@@ -88,6 +91,16 @@ private fun ExternalImportReviewSheetContent(preview: ExternalImportPreview) {
                     existingCount = preview.labRowsUnchanged,
                 ),
             )
+        }
+        if (hasIgnoredGelSites) {
+            item {
+                PreferenceSegmentedListItem(
+                    title = stringResource(R.string.external_import_gel_sites_ignored),
+                    leadingContent = {
+                        SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_info_filled), iconSize = 22.dp)
+                    },
+                )
+            }
         }
         if (skippedWarnings.isNotEmpty()) {
             item {

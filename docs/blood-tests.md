@@ -39,12 +39,14 @@ enum, adding one row to the analyte's `factorsToCanonical` map, and
 adding a display-label case in `formatCalibrationUnitLabel` so the
 unit picker can render it. Adding a new **analyte** is larger: beyond
 the catalog `definitions` map and the `BloodAnalyteKey` enum,
-`CalibrationEditorViewModel` declares the ordered analyte list,
-`CalibrationScreen` maps each analyte to its display-name string
-resource (and to a `CalibrationCanonicalTarget` if a reference range
-applies — today only `E2` and `T` declare one), and default-unit
-persistence/resolution runs through `SettingsRepository` and
-`SettingsState.calibrationDefaultUnitFor`. The report scan lists the
+`CalibrationEditorViewModel` declares the mode-ordered analyte list
+(`calibrationAnalytesFor(hrtMode)`, leading with `E2` in feminizing mode
+and `T` in masculinizing mode), `CalibrationScreen` maps each analyte to
+its display-name string resource, `HormoneTargets` defines the
+mode-aware `HormoneCanonicalTarget` reference ranges (`E2` and `T`), and
+default-unit persistence/resolution runs through `SettingsRepository`,
+`SettingsState.calibrationDefaultUnitFor`, and
+`SettingsState.homeDisplayUnitFor`. The report scan lists the
 analytes and the unit parts its model may answer with in
 `MlKitBloodReportScanner`, so a new one is added there too. Each touch is
 mechanical; include the calibration UI surfaces as a second seat.
@@ -165,8 +167,11 @@ deleted by the importer cleanup helper.
 
 Built-in E2 results (stored in canonical pg/mL) feed the route-scale lab
 adjustment described in
-[pk-differences.md](pk-differences.md#route-scale-estimate-calibration).
-No other analyte, and no custom analyte, is read by the fit.
+[pk-differences.md](pk-differences.md#route-scale-estimate-calibration)
+when `SettingsState.hrtMode` is `FEMINIZING`. In `MASCULINIZING` mode,
+the E2 calibration intro, status section, and review prompts are hidden
+until testosterone calibration lands in 1.6.1. No other analyte, and no
+custom analyte, is read by the fit.
 
 - **Collection time matters.** The fit compares each value with the
   modeled drug-attributable E2 at `collectedAtEpochMillis`, so the

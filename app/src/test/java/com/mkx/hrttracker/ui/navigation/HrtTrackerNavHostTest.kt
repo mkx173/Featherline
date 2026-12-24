@@ -447,6 +447,8 @@ class HrtTrackerNavHostTest {
                 sourceGroupColorKey = MedicationGroupColorKey.PLUM,
                 sourceGroupPreviousScheduledFor = LocalDateTime.of(2026, 5, 10, 21, 0),
                 sourceGroupNextScheduledFor = LocalDateTime.of(2026, 5, 12, 21, 0),
+                patchWearHours = 84.0,
+                isSubcutaneous = true,
             ),
         )
 
@@ -475,6 +477,7 @@ class HrtTrackerNavHostTest {
             appliedAtTimeZoneId = "Asia/Tokyo",
             scheduledFor = scheduledFor,
             count = 2,
+            isSubcutaneous = true,
         )
         val request = MedicationLogEntrySheetRequest(
             entryIds = listOf(entryId.toString()),

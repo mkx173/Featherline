@@ -78,6 +78,7 @@ fun MedicationLogEntryScreen(
                 doseInstruction = quickLogRequest.doseInstruction,
                 medicationCount = quickLogRequest.medicationCount,
                 patchWearHours = quickLogRequest.patchWearHours,
+                isSubcutaneous = quickLogRequest.isSubcutaneous,
                 sourceGroupName = quickLogRequest.sourceGroupName,
                 sourceGroupColorKey = quickLogRequest.sourceGroupColorKey,
                 sourceGroupIsArchived = quickLogRequest.sourceGroupIsArchived,

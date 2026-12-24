@@ -2,6 +2,12 @@ package com.mkx.hrttracker.model.bloodtest
 
 import com.mkx.hrttracker.model.settings.HrtMode
 
+enum class HormoneRangeStatus {
+    BELOW,
+    IN_RANGE,
+    ABOVE,
+}
+
 /**
  * Reference target for a built-in hormone analyte, expressed in the analyte's
  * canonical unit (pg/mL for E2, ng/dL for T).
@@ -9,6 +15,24 @@ import com.mkx.hrttracker.model.settings.HrtMode
 sealed interface HormoneCanonicalTarget {
     data class Range(val low: Double, val high: Double) : HormoneCanonicalTarget
     data class UpperBound(val high: Double) : HormoneCanonicalTarget
+}
+
+/**
+ * Classifies [canonicalValue] against this canonical target, independent of
+ * display unit. [HormoneCanonicalTarget.Range] is inclusive (`[low, high]`);
+ * [HormoneCanonicalTarget.UpperBound] is strictly less than (`< high`).
+ */
+fun HormoneCanonicalTarget.classify(canonicalValue: Double): HormoneRangeStatus = when (this) {
+    is HormoneCanonicalTarget.Range -> when {
+        canonicalValue < low -> HormoneRangeStatus.BELOW
+        canonicalValue > high -> HormoneRangeStatus.ABOVE
+        else -> HormoneRangeStatus.IN_RANGE
+    }
+
+    is HormoneCanonicalTarget.UpperBound -> when {
+        canonicalValue >= high -> HormoneRangeStatus.ABOVE
+        else -> HormoneRangeStatus.IN_RANGE
+    }
 }
 
 /**

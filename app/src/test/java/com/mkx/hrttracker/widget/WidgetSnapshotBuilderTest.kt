@@ -4,6 +4,7 @@ import android.content.Context
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.repository.HOME_SNAPSHOT_SCHEMA_VERSION
 import com.mkx.hrttracker.data.repository.HomeSnapshotRecord
+import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroup
@@ -18,6 +19,7 @@ import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkDoseMarker
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkProjectionResult
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.SettingsState
@@ -619,6 +621,48 @@ class WidgetSnapshotBuilderTest {
             archivedGroups = archivedGroups,
             scheduleEntries = emptyList(),
             antiandrogenHistoryEntries = emptyList(),
+        )
+    }
+
+    @Test
+    fun previewWidgetHormoneText_formatsActiveHormoneAndUnit() {
+        val base = WidgetSnapshotRecord(
+            schemaVersion = WIDGET_SNAPSHOT_SCHEMA_VERSION,
+            zoneId = "UTC",
+            anchorDateEpochDay = 20_000L,
+            fourAmAnchorDateEpochDay = 20_000L,
+            builtAt = LocalDateTime.of(2026, 6, 15, 9, 0),
+            doneCount = 1,
+            totalCount = 2,
+            manualCount = 0,
+            hasActiveGroups = true,
+            hideMedicationDetails = false,
+            adaptiveColorEnabled = false,
+            e2DisplayUnit = BloodUnitKey.PG_ML.storageValue,
+            hormone = PkHormone.ESTRADIOL.name,
+            appLanguageTag = "en",
+            doseRows = emptyList(),
+            pkProjection = null,
+        )
+
+        assertEquals("E2 ~120 pg/mL", previewWidgetHormoneText(base))
+        assertEquals(
+            "T ~550 ng/dL",
+            previewWidgetHormoneText(
+                base.copy(
+                    hormone = PkHormone.TESTOSTERONE.name,
+                    e2DisplayUnit = BloodUnitKey.NG_DL.storageValue,
+                ),
+            ),
+        )
+        assertEquals(
+            "T ~19.1 nmol/L",
+            previewWidgetHormoneText(
+                base.copy(
+                    hormone = PkHormone.TESTOSTERONE.name,
+                    e2DisplayUnit = BloodUnitKey.NMOL_L.storageValue,
+                ),
+            ),
         )
     }
 }

@@ -47,6 +47,35 @@ class MedicationLogSummariesTest {
     }
 
     @Test
+    fun findLastEstradiolEntry_ignores_patch_removal_records() {
+        val patchOn = testMedicationLogEntry(
+            medicine = testMedicine(
+                key = MedicationKey.ESTRADIOL_PATCH,
+                preparation = MedicinePreparation.Patch(
+                    MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0),
+                ),
+            ),
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = DoseInstruction.WholeUnit,
+            sourceGroupUuid = null,
+            appliedAt = baseInstant.minusSeconds(3_600),
+        )
+        val patchOff = patchOn.copy(
+            uuid = java.util.UUID.randomUUID(),
+            medicine = null,
+            applicationType = MedicationApplicationType.PATCH_OFF,
+            doseInstruction = DoseInstruction.Noop,
+            appliedAt = baseInstant,
+        )
+
+        assertEquals(
+            patchOn,
+            findLastEstradiolEntry(entries = listOf(patchOn, patchOff)),
+        )
+        assertNull(findLastEstradiolEntry(entries = listOf(patchOff)))
+    }
+
+    @Test
     fun findLastEstradiolEntry_includes_entry_exactly_at_onOrBefore() {
         val exact = estradiolEntry(appliedAt = baseInstant)
 

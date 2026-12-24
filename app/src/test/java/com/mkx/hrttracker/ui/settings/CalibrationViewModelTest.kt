@@ -40,6 +40,8 @@ import com.mkx.hrttracker.ui.calibration.CalibrationUiState
 import com.mkx.hrttracker.ui.calibration.CalibrationViewModel
 import com.mkx.hrttracker.ui.calibration.PkCalibrationLabRowFlag
 import com.mkx.hrttracker.ui.calibration.PkCalibrationScreenState
+import com.mkx.hrttracker.ui.calibration.CalibrationPanelElapsedDose
+import com.mkx.hrttracker.ui.calibration.calibrationPanelElapsedDose
 import com.mkx.hrttracker.ui.calibration.calibrationRangeStatus
 import com.mkx.hrttracker.ui.calibration.calibrationValueInPreferredUnitLabel
 import com.mkx.hrttracker.ui.calibration.formatCalibrationPanelValueSummary
@@ -931,6 +933,43 @@ class CalibrationViewModelTest {
         assertEquals("1", labels.dayLabel)
         assertEquals("06:30", labels.timeLabel)
     }
+
+    @Test
+    fun calibrationPanelElapsedDose_followsHrtModeAndAnalyte() {
+        val panel = testBloodTestPanel(
+            timeSinceLastEstradiolDoseMillis = 3_600_000L,
+            timeSinceLastTestosteroneDoseMillis = 7_200_000L,
+            results = listOf(
+                BloodTestResult(
+                    uuid = UUID.fromString("b39b8e68-3c42-4c90-bf70-6c8bc486bd98"),
+                    createdAt = Instant.ofEpochMilli(1_700_000_000_000L),
+                    displayOrder = 0,
+                    analyte = BloodTestResultAnalyte.Builtin(BloodAnalyteKey.E2),
+                    value = 95.0,
+                    unitSnapshot = "pg_ml",
+                    canonicalValue = 95.0,
+                ),
+                BloodTestResult(
+                    uuid = UUID.fromString("b39b8e68-3c42-4c90-bf70-6c8bc486bd99"),
+                    createdAt = Instant.ofEpochMilli(1_700_000_000_000L),
+                    displayOrder = 1,
+                    analyte = BloodTestResultAnalyte.Builtin(BloodAnalyteKey.T),
+                    value = 550.0,
+                    unitSnapshot = "ng_dl",
+                    canonicalValue = 550.0,
+                ),
+            ),
+        )
+
+        assertEquals(
+            CalibrationPanelElapsedDose(BloodAnalyteKey.E2, 3_600_000L),
+            calibrationPanelElapsedDose(panel, HrtMode.FEMINIZING),
+        )
+        assertEquals(
+            CalibrationPanelElapsedDose(BloodAnalyteKey.T, 7_200_000L),
+            calibrationPanelElapsedDose(panel, HrtMode.MASCULINIZING),
+        )
+    }
 }
 
 internal fun testBloodTestPanel(
@@ -939,6 +978,7 @@ internal fun testBloodTestPanel(
     collectedAtTimeZoneId: String = "Asia/Tokyo",
     notes: String? = null,
     timeSinceLastEstradiolDoseMillis: Long? = null,
+    timeSinceLastTestosteroneDoseMillis: Long? = null,
     results: List<BloodTestResult> = listOf(
         BloodTestResult(
             uuid = UUID.fromString("b39b8e68-3c42-4c90-bf70-6c8bc486bd98"),
@@ -957,7 +997,7 @@ internal fun testBloodTestPanel(
         collectedAtTimeZoneId = collectedAtTimeZoneId,
         notes = notes,
         timeSinceLastEstradiolDoseMillis = timeSinceLastEstradiolDoseMillis,
-        timeSinceLastTestosteroneDoseMillis = null,
+        timeSinceLastTestosteroneDoseMillis = timeSinceLastTestosteroneDoseMillis,
         results = results,
         createdAt = Instant.ofEpochMilli(1_700_000_000_000L),
         updatedAt = Instant.ofEpochMilli(1_700_000_000_000L)

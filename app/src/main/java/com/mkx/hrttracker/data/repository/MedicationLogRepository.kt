@@ -135,7 +135,8 @@ class MedicationLogRepository @Inject internal constructor(
         entriesFlow
             .map { entries ->
                 entries?.filter { entry ->
-                    entry.category == MedicationCategory.ESTRADIOL
+                    entry.category == MedicationCategory.ESTRADIOL &&
+                        entry.applicationType != MedicationApplicationType.PATCH_OFF
                 }
             }
             .stateIn(
@@ -218,6 +219,21 @@ class MedicationLogRepository @Inject internal constructor(
             entry = entries.firstOrNull { entry ->
                 !entry.appliedAt.isAfter(onOrBefore)
             }
+        )
+    }
+
+    fun getObservedLatestTestosteroneEntryOnOrBefore(
+        onOrBefore: Instant,
+    ): ObservedEstradiolEntryLookup {
+        val entries = entriesFlow.value ?: return ObservedEstradiolEntryLookup.NotLoaded
+        return ObservedEstradiolEntryLookup.Loaded(
+            entry = entries
+                .filter { entry ->
+                    entry.category == MedicationCategory.TESTOSTERONE &&
+                        entry.applicationType != MedicationApplicationType.PATCH_OFF &&
+                        !entry.appliedAt.isAfter(onOrBefore)
+                }
+                .maxWithOrNull(compareBy({ it.appliedAt }, { it.uuid.toString() }))
         )
     }
 

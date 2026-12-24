@@ -93,6 +93,7 @@ interface MedicationLogDao {
         """
         SELECT * FROM medication_log_entries
         WHERE category = :category
+          AND applicationType != 'PATCH_OFF'
           AND appliedAtEpochMillis <= :onOrBeforeEpochMillis
         ORDER BY appliedAtEpochMillis DESC
         LIMIT 1

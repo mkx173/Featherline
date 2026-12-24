@@ -225,10 +225,15 @@ class ExternalImportParser @Inject constructor() {
                         }
                 }
             }
+            val flatModeAnalyte = when (text(content["mode"]).normalizedToken()) {
+                "transmasc" -> BloodAnalyteKey.T
+                "transfem" -> BloodAnalyteKey.E2
+                else -> null
+            }
             return content["labResults"].asList()
                 .orEmpty()
                 .mapIndexed { index, rawRow ->
-                    LabRow(row = rawRow.asMap(), rowIndex = index, sourceAnalyte = BloodAnalyteKey.E2)
+                    LabRow(row = rawRow.asMap(), rowIndex = index, sourceAnalyte = flatModeAnalyte)
                 }
         }
 
@@ -804,12 +809,21 @@ class ExternalImportParser @Inject constructor() {
                 equivalentE2Mg = equivalentE2Mg,
             )
 
-            ExternalRoute.GEL -> gelCandidate(
-                sourceApp = sourceApp,
-                externalId = externalId,
-                timeH = timeH,
-                appliedEstradiolMg = doseMg,
-            )
+            ExternalRoute.GEL -> {
+                warnIfGelSitePresent(
+                    fields = fields,
+                    extras = extras,
+                    externalId = externalId,
+                    rowIndex = row.rowIndex,
+                    warnings = warnings,
+                )
+                gelCandidate(
+                    sourceApp = sourceApp,
+                    externalId = externalId,
+                    timeH = timeH,
+                    appliedEstradiolMg = doseMg,
+                )
+            }
 
             ExternalRoute.PATCH_APPLY -> patchApplyCandidate(
                 sourceApp = sourceApp,
@@ -1114,6 +1128,13 @@ class ExternalImportParser @Inject constructor() {
             }
 
             ExternalRoute.GEL -> {
+                warnIfGelSitePresent(
+                    fields = fields,
+                    extras = extras,
+                    externalId = externalId,
+                    rowIndex = row.rowIndex,
+                    warnings = warnings,
+                )
                 val doseInstruction = DoseInstruction.WholeUnit
                 val preparation = MedicinePreparation.ImportedGel(doseMg)
                 val identity = ImportedMedicineIdentity(
@@ -1388,6 +1409,19 @@ class ExternalImportParser @Inject constructor() {
                     else -> null
                 }
 
+                null -> when (unit) {
+                    BloodUnitKey.PG_ML,
+                    BloodUnitKey.PMOL_L,
+                    -> BloodAnalyteKey.E2
+
+                    BloodUnitKey.NG_DL,
+                    BloodUnitKey.NG_ML,
+                    BloodUnitKey.NMOL_L,
+                    -> BloodAnalyteKey.T
+
+                    else -> null
+                }
+
                 else -> null
             }
         }
@@ -1441,6 +1475,32 @@ class ExternalImportParser @Inject constructor() {
             text(row["compound"]) ?: text(row["ester"]) ?: text(row["medicationKey"])
         } else {
             text(row["ester"]) ?: text(row["compound"]) ?: text(row["medicationKey"])
+        }
+    }
+
+    private fun warnIfGelSitePresent(
+        fields: Map<String, Any?>,
+        extras: Map<String, Any?>,
+        externalId: String,
+        rowIndex: Int,
+        warnings: MutableList<ExternalImportWarning>,
+    ) {
+        val siteValue = text(extras.valueByKey("gelSite"))
+            ?: text(extras.valueByKey("site"))
+            ?: text(extras.valueByKey("applicationSite"))
+            ?: text(extras.valueByKey("gelApplicationSite"))
+            ?: text(fields.valueByKey("gelSite"))
+            ?: text(fields.valueByKey("site"))
+            ?: text(fields.valueByKey("applicationSite"))
+            ?: text(fields.valueByKey("gelApplicationSite"))
+        if (siteValue != null) {
+            warnings.addWarning(
+                reason = ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED,
+                externalId = externalId,
+                rowIndex = rowIndex,
+                messageKey = ExternalImportWarningMessageKey.GEL_APPLICATION_SITE_IGNORED,
+                message = "Gel application site was not imported.",
+            )
         }
     }
 

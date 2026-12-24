@@ -355,9 +355,10 @@ class CalibrationEditorViewModel @Inject constructor(
                     state.drafts.firstOrNull { it.analyteKey == BloodAnalyteKey.E2 }?.resultUuid
                 }.distinctUntilChanged(),
                 e2EstimateRepository.observeCalibration(appTimeSource.currentMinute),
-            ) { resultId, state ->
+                settingsRepository.settingsState.map { it.hrtMode }.distinctUntilChanged(),
+            ) { resultId, state, hrtMode ->
                 val estimate = state.value
-                if (resultId == null || estimate == null) null
+                if (hrtMode != HrtMode.FEMINIZING || resultId == null || estimate == null) null
                 else pkCalibrationLabFlag(pkCalibrationScreenState(estimate), resultId)
             }.collect { flag ->
                 _uiState.update { it.copy(pkReviewFlag = flag) }
@@ -413,15 +414,33 @@ class CalibrationEditorViewModel @Inject constructor(
                 collectedDate = collectedDate,
                 collectedTime = collectedTime,
                 collectedOffset = now.offset,
-                timeSinceLastEstradiolDoseMillis = when (
-                    val lookup = medicationLogRepository.getObservedLatestEstradiolEntryOnOrBefore(
-                        collectedAt
-                    )
-                ) {
-                    is ObservedEstradiolEntryLookup.Loaded ->
-                        timeSinceEntryMillis(target = collectedAt, entry = lookup.entry)
+                timeSinceLastEstradiolDoseMillis = if (latestSettingsState.hrtMode == HrtMode.FEMINIZING) {
+                    when (
+                        val lookup = medicationLogRepository.getObservedLatestEstradiolEntryOnOrBefore(
+                            collectedAt
+                        )
+                    ) {
+                        is ObservedEstradiolEntryLookup.Loaded ->
+                            timeSinceEntryMillis(target = collectedAt, entry = lookup.entry)
 
-                    ObservedEstradiolEntryLookup.NotLoaded -> null
+                        ObservedEstradiolEntryLookup.NotLoaded -> null
+                    }
+                } else {
+                    null
+                },
+                timeSinceLastTestosteroneDoseMillis = if (latestSettingsState.hrtMode == HrtMode.MASCULINIZING) {
+                    when (
+                        val lookup = medicationLogRepository.getObservedLatestTestosteroneEntryOnOrBefore(
+                            collectedAt
+                        )
+                    ) {
+                        is ObservedEstradiolEntryLookup.Loaded ->
+                            timeSinceEntryMillis(target = collectedAt, entry = lookup.entry)
+
+                        ObservedEstradiolEntryLookup.NotLoaded -> null
+                    }
+                } else {
+                    null
                 },
                 customAnalytes = cachedCustomAnalytes.orEmpty(),
                 drafts = defaultCalibrationDrafts(latestSettingsState),
@@ -740,6 +759,7 @@ class CalibrationEditorViewModel @Inject constructor(
     private fun observeCalibrationDefaultUnits() {
         viewModelScope.launch {
             settingsRepository.settingsState.collect { settingsState ->
+                val modeChanged = latestSettingsState.hrtMode != settingsState.hrtMode
                 latestSettingsState = settingsState
                 _uiState.update { state ->
                     val draftsWithUpdatedDefaults = state.drafts.map { draft ->
@@ -788,6 +808,9 @@ class CalibrationEditorViewModel @Inject constructor(
                         )
                     }
                 }
+                if (modeChanged && !_uiState.value.isEditing && !_uiState.value.isLoading) {
+                    refreshTimeSinceLastEstradiolDose()
+                }
             }
         }
     }
@@ -823,34 +846,70 @@ class CalibrationEditorViewModel @Inject constructor(
     private fun refreshTimeSinceLastEstradiolDose() {
         val targetState = uiState.value
         val targetCollectedAt = targetState.toCollectedAtInstant()
-        when (
-            val lookup =
-                medicationLogRepository.getObservedLatestEstradiolEntryOnOrBefore(targetCollectedAt)
-        ) {
-            is ObservedEstradiolEntryLookup.Loaded -> {
-                updateTimeSinceLastEstradiolDose(
-                    targetCollectedAt = targetCollectedAt,
-                    elapsedMillis = timeSinceEntryMillis(
+        when (latestSettingsState.hrtMode) {
+            HrtMode.FEMINIZING -> {
+                when (
+                    val lookup =
+                        medicationLogRepository.getObservedLatestEstradiolEntryOnOrBefore(targetCollectedAt)
+                ) {
+                    is ObservedEstradiolEntryLookup.Loaded -> {
+                        updateTimeSinceLastEstradiolDose(
+                            targetCollectedAt = targetCollectedAt,
+                            elapsedMillis = timeSinceEntryMillis(
+                                target = targetCollectedAt,
+                                entry = lookup.entry,
+                            ),
+                        )
+                        return
+                    }
+
+                    ObservedEstradiolEntryLookup.NotLoaded -> Unit
+                }
+
+                viewModelScope.launch {
+                    val elapsedMillis = timeSinceEntryMillis(
                         target = targetCollectedAt,
-                        entry = lookup.entry,
-                    ),
-                )
-                return
+                        entry = medicationLogRepository
+                            .getLatestEstradiolEntryOnOrBefore(targetCollectedAt),
+                    )
+                    updateTimeSinceLastEstradiolDose(
+                        targetCollectedAt = targetCollectedAt,
+                        elapsedMillis = elapsedMillis,
+                    )
+                }
             }
 
-            ObservedEstradiolEntryLookup.NotLoaded -> Unit
-        }
+            HrtMode.MASCULINIZING -> {
+                when (
+                    val lookup =
+                        medicationLogRepository.getObservedLatestTestosteroneEntryOnOrBefore(targetCollectedAt)
+                ) {
+                    is ObservedEstradiolEntryLookup.Loaded -> {
+                        updateTimeSinceLastTestosteroneDose(
+                            targetCollectedAt = targetCollectedAt,
+                            elapsedMillis = timeSinceEntryMillis(
+                                target = targetCollectedAt,
+                                entry = lookup.entry,
+                            ),
+                        )
+                        return
+                    }
 
-        viewModelScope.launch {
-            val elapsedMillis = timeSinceEntryMillis(
-                target = targetCollectedAt,
-                entry = medicationLogRepository
-                    .getLatestEstradiolEntryOnOrBefore(targetCollectedAt),
-            )
-            updateTimeSinceLastEstradiolDose(
-                targetCollectedAt = targetCollectedAt,
-                elapsedMillis = elapsedMillis,
-            )
+                    ObservedEstradiolEntryLookup.NotLoaded -> Unit
+                }
+
+                viewModelScope.launch {
+                    val elapsedMillis = timeSinceEntryMillis(
+                        target = targetCollectedAt,
+                        entry = medicationLogRepository
+                            .getLatestTestosteroneEntryOnOrBefore(targetCollectedAt),
+                    )
+                    updateTimeSinceLastTestosteroneDose(
+                        targetCollectedAt = targetCollectedAt,
+                        elapsedMillis = elapsedMillis,
+                    )
+                }
+            }
         }
     }
 
@@ -863,6 +922,19 @@ class CalibrationEditorViewModel @Inject constructor(
                 state
             } else {
                 state.copy(timeSinceLastEstradiolDoseMillis = elapsedMillis)
+            }
+        }
+    }
+
+    private fun updateTimeSinceLastTestosteroneDose(
+        targetCollectedAt: Instant,
+        elapsedMillis: Long?,
+    ) {
+        _uiState.update { state ->
+            if (state.toCollectedAtInstant() != targetCollectedAt) {
+                state
+            } else {
+                state.copy(timeSinceLastTestosteroneDoseMillis = elapsedMillis)
             }
         }
     }
@@ -931,6 +1003,7 @@ class CalibrationEditorViewModel @Inject constructor(
             collectedZoneId = panelZone,
             collectedOffset = collectedAtZoned.offset,
             timeSinceLastEstradiolDoseMillis = timeSinceLastEstradiolDoseMillis,
+            timeSinceLastTestosteroneDoseMillis = timeSinceLastTestosteroneDoseMillis,
             notes = notes.orEmpty(),
             drafts = drafts,
             hideReferenceRanges = latestSettingsState.hideReferenceRanges,
@@ -971,6 +1044,7 @@ data class CalibrationEditorUiState(
     val collectedTimeMark: ScanMark? = null,
     val savedCrossZoneZoneText: String? = null,
     val timeSinceLastEstradiolDoseMillis: Long? = null,
+    val timeSinceLastTestosteroneDoseMillis: Long? = null,
     val notes: String = "",
     val customAnalytes: List<CustomBloodAnalyte> = emptyList(),
     val invalidDraftKeys: Set<String> = emptySet(),

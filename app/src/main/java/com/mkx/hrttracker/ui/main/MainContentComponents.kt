@@ -123,6 +123,9 @@ import androidx.constraintlayout.compose.Dimension
 import com.mkx.hrttracker.BuildConfig
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import com.mkx.hrttracker.model.bloodtest.HormoneCanonicalTarget
+import com.mkx.hrttracker.model.bloodtest.HormoneRangeStatus
+import com.mkx.hrttracker.model.bloodtest.classify
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
@@ -159,6 +162,7 @@ import com.mkx.hrttracker.util.MedicationDayTimeLabel
 import com.mkx.hrttracker.util.isPastMidnight
 import com.mkx.hrttracker.util.LocalDateFormatter
 import com.mkx.hrttracker.util.dateLabelFormatter
+import com.mkx.hrttracker.util.formatMainConcentrationValueForRangeBadge
 import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
 import com.mkx.hrttracker.util.labelRes
 import com.mkx.hrttracker.util.localizedShortTimeFormatter
@@ -583,7 +587,6 @@ internal fun MainE2HeroCard(
             }
         }
     )
-    val currentValueText = formatMainE2ConcentrationValue(section.currentValue, displayUnit, activeHormone)
     val unitText = section.unit
     // When the trend isn't ready, we pin the pill to "in range" so the slot
     // stays visually continuous instead of popping below→above as the value
@@ -591,17 +594,37 @@ internal fun MainE2HeroCard(
     val targetMin = section.targetMin
     val targetMax = section.targetMax
     val hasTarget = targetMax != null
-    val rangeStatusIconDrawableRes = when {
-        showSkeleton -> R.drawable.ic_adjust_heavy
-        targetMax != null && section.currentValue > targetMax -> R.drawable.ic_expand_circle_up_heavy
-        targetMin != null && section.currentValue < targetMin -> R.drawable.ic_expand_circle_down_heavy
-        else -> R.drawable.ic_adjust_heavy
+    val isUpperBoundOnly = section.canonicalTarget is HormoneCanonicalTarget.UpperBound ||
+        (targetMin == null && targetMax != null)
+    val rangeStatus = if (showSkeleton) {
+        HormoneRangeStatus.IN_RANGE
+    } else {
+        mainHeroRangeStatus(
+            currentValue = section.currentValue,
+            targetMin = targetMin,
+            targetMax = targetMax,
+            canonicalCurrentValue = section.canonicalCurrentValue,
+            canonicalTarget = section.canonicalTarget,
+        )
     }
-    val rangeStatusLabelRes = when {
-        showSkeleton -> R.string.settings_calibration_range_status_in_range
-        targetMax != null && section.currentValue > targetMax -> R.string.settings_calibration_range_status_above
-        targetMin != null && section.currentValue < targetMin -> R.string.settings_calibration_range_status_below
-        else -> R.string.settings_calibration_range_status_in_range
+    val currentValueText = formatMainConcentrationValueForRangeBadge(
+        value = section.currentValue,
+        displayUnit = displayUnit,
+        hormone = activeHormone,
+        targetMin = targetMin.takeUnless { hideReferenceRanges || showSkeleton },
+        targetMax = targetMax.takeUnless { hideReferenceRanges || showSkeleton },
+        rangeStatus = rangeStatus.takeUnless { hideReferenceRanges || showSkeleton },
+        isUpperBoundOnly = isUpperBoundOnly,
+    )
+    val rangeStatusIconDrawableRes = when (rangeStatus) {
+        HormoneRangeStatus.ABOVE -> R.drawable.ic_expand_circle_up_heavy
+        HormoneRangeStatus.BELOW -> R.drawable.ic_expand_circle_down_heavy
+        HormoneRangeStatus.IN_RANGE -> R.drawable.ic_adjust_heavy
+    }
+    val rangeStatusLabelRes = when (rangeStatus) {
+        HormoneRangeStatus.ABOVE -> R.string.settings_calibration_range_status_above
+        HormoneRangeStatus.BELOW -> R.string.settings_calibration_range_status_below
+        HormoneRangeStatus.IN_RANGE -> R.string.settings_calibration_range_status_in_range
     }
     val rangeStatusLabel = stringResource(rangeStatusLabelRes)
     val colorScheme = MaterialTheme.colorScheme
@@ -806,6 +829,30 @@ internal fun MainE2HeroCard(
                 .graphicsLayer { scaleX = -1f },
             tint = heroSupportingColor
         )
+    }
+}
+
+/**
+ * Classifies the hero badge canonically so changing display units never flips the badge.
+ * Falls back to display-unit comparison only when a preview/test constructs
+ * [MainE2HeroUiState] without canonical fields.
+ */
+internal fun mainHeroRangeStatus(
+    currentValue: Double,
+    targetMin: Double?,
+    targetMax: Double?,
+    canonicalCurrentValue: Double? = null,
+    canonicalTarget: HormoneCanonicalTarget? = null,
+): HormoneRangeStatus {
+    if (canonicalCurrentValue != null && canonicalTarget != null) {
+        return canonicalTarget.classify(canonicalCurrentValue)
+    }
+    val isUpperBoundOnly = targetMin == null && targetMax != null
+    return when {
+        isUpperBoundOnly -> if (currentValue >= targetMax!!) HormoneRangeStatus.ABOVE else HormoneRangeStatus.IN_RANGE
+        targetMax != null && currentValue > targetMax -> HormoneRangeStatus.ABOVE
+        targetMin != null && currentValue < targetMin -> HormoneRangeStatus.BELOW
+        else -> HormoneRangeStatus.IN_RANGE
     }
 }
 
@@ -3938,6 +3985,7 @@ private fun MainTodayDoseRow(
                         fulfilledCount = row.loggedCount
                     ),
                     patchWearHours = row.medication.patchWearHours,
+                    isSubcutaneous = row.medication.isSubcutaneous,
                     sourceGroupName = row.groupName,
                     sourceGroupColorKey = row.groupColorKey,
                     sourceGroupIsArchived = row.isFromArchivedGroup,

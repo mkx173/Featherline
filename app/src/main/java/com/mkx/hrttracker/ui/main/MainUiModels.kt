@@ -8,6 +8,7 @@ import com.mkx.hrttracker.model.bloodtest.HormoneCanonicalTarget
 import com.mkx.hrttracker.model.bloodtest.canonicalTarget
 import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.home.HomeCardLayout
+import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
@@ -163,6 +164,9 @@ data class MainE2HeroUiState(
     val unit: String = E2_UNIT_PG_ML,
     val lastDose: LastDoseDisplay? = null,
     val lastDoseAt: LocalDateTime? = null,
+    // Canonical concentration & target for display-unit-invariant range classification.
+    val canonicalCurrentValue: Double? = null,
+    val canonicalTarget: HormoneCanonicalTarget? = null,
 )
 
 data class MainE2ChartUiState(
@@ -281,6 +285,8 @@ data class MainQuickLogDoseRequest(
     val medicationCount: Int,
     // The plan item's wear time, which the record copies.
     val patchWearHours: Double?,
+    // The plan item's SC/IM injection route, carried so a Save before the plan loads keeps SC.
+    val isSubcutaneous: Boolean? = null,
     val sourceGroupName: String,
     val sourceGroupColorKey: MedicationGroupColorKey?,
     val sourceGroupIsArchived: Boolean,
@@ -329,7 +335,10 @@ internal fun buildMainE2Hero(
     val lastHormoneEntry = when (hormone) {
         PkHormone.ESTRADIOL -> findLastEstradiolEntry(entries = boundedEntries)
         PkHormone.TESTOSTERONE -> boundedEntries
-            .filter { entry -> entry.category == MedicationCategory.TESTOSTERONE }
+            .filter { entry ->
+                entry.category == MedicationCategory.TESTOSTERONE &&
+                    entry.applicationType != MedicationApplicationType.PATCH_OFF
+            }
             .maxWithOrNull(compareBy({ it.appliedAt }, { it.uuid.toString() }))
     }
     val analyteKey = when (hormone) {
@@ -368,15 +377,22 @@ internal fun buildMainE2Hero(
         null -> null
     }
 
+    val canonicalCurrentValue = trendResult
+        ?.currentConcentration
+        ?.let { concentration ->
+            mainE2ConcentrationToCanonical(
+                value = concentration,
+                sourceUnit = concentrationUnit,
+                analyteKey = analyteKey,
+            )
+        }
     return MainE2HeroUiState(
-        currentValue = trendResult
-            ?.currentConcentration
-            ?.let { concentration ->
-                mainE2ConcentrationInDisplayUnit(
-                    value = concentration,
-                    sourceUnit = concentrationUnit,
-                    displayUnit = displayUnit,
-                    hormone = hormone,
+        currentValue = canonicalCurrentValue
+            ?.let { canonical ->
+                BloodTestCatalog.fromCanonical(
+                    analyteKey = analyteKey,
+                    canonicalValue = canonical,
+                    unit = displayUnit,
                 )
             }
             ?: 0.0,
@@ -398,7 +414,9 @@ internal fun buildMainE2Hero(
         lastDoseAt = lastHormoneEntry
             ?.appliedAt
             ?.atZone(zoneId)
-            ?.toLocalDateTime()
+            ?.toLocalDateTime(),
+        canonicalCurrentValue = canonicalCurrentValue,
+        canonicalTarget = target,
     )
 }
 

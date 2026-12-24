@@ -223,6 +223,9 @@ class ExternalImportService @Inject constructor(
             database = database,
             sourceApp = sourceApp,
             labResults = parseResult.labResults,
+            medicationRowsChanged = medicationPlan.created > 0 ||
+                medicationPlan.updated > 0 ||
+                medicationPlan.entryUuidsToDelete.isNotEmpty(),
             nowEpochMillis = nowEpochMillis,
         )
 
@@ -335,6 +338,7 @@ class ExternalImportService @Inject constructor(
         database: HrtTrackerDatabase,
         sourceApp: String,
         labResults: List<ExternalImportCandidate.LabResult>,
+        medicationRowsChanged: Boolean,
         nowEpochMillis: Long,
     ): LabCommitResult {
         val bloodTestDao = database.bloodTestDao()
@@ -344,26 +348,21 @@ class ExternalImportService @Inject constructor(
             labResults = labResults,
             nowEpochMillis = nowEpochMillis,
         )
+        val upsertedPanelUuids = mutableSetOf<String>()
         // Upsert (not REPLACE) existing panels: an INSERT OR REPLACE on a panel
         // cascade-deletes its results (blood_test_results ON DELETE CASCADE),
         // which would silently drop any user-owned result the user added to an
         // imported panel for a different analyte. upsertPanel updates in place
         // and leaves child results untouched.
         plan.panelsToUpsert.forEach { panel ->
-            val lastTestosterone = database.medicationLogDao().getLatestEntryByCategoryOnOrBefore(
-                category = MedicationCategory.TESTOSTERONE.name,
-                onOrBeforeEpochMillis = panel.collectedAtInstantEpochMillis,
+            val resolvedDelta = resolveTimeSinceLastTestosteroneDoseMillis(
+                database = database,
+                collectedAtEpochMillis = panel.collectedAtInstantEpochMillis,
             )
-            val resolvedDelta = lastTestosterone?.let { entry ->
-                (panel.collectedAtInstantEpochMillis - entry.appliedAtEpochMillis).coerceAtLeast(0L)
-            }
             bloodTestDao.upsertPanel(
-                if (resolvedDelta != null && panel.timeSinceLastTestosteroneDoseMillis == null) {
-                    panel.copy(timeSinceLastTestosteroneDoseMillis = resolvedDelta)
-                } else {
-                    panel
-                },
+                panel.copy(timeSinceLastTestosteroneDoseMillis = resolvedDelta),
             )
+            upsertedPanelUuids += panel.uuid
         }
         if (plan.resultsToUpsert.isNotEmpty()) {
             // A row moved across panels keeps its UUID so the same DB row relocates
@@ -372,6 +371,26 @@ class ExternalImportService @Inject constructor(
             bloodTestDao.upsertResultsInPlace(plan.resultsToUpsert)
         }
         bloodTestDao.deleteEmptyImportedPanels()
+        // Re-importing doses with corrected timestamps can shift the latest T dose
+        // before an already-imported panel whose lab rows did not themselves change.
+        if (medicationRowsChanged) {
+            bloodTestDao.getImportedPanels(sourceApp).forEach { panelWithResults ->
+                val panel = panelWithResults.panel
+                if (panel.uuid in upsertedPanelUuids) return@forEach
+                val resolvedDelta = resolveTimeSinceLastTestosteroneDoseMillis(
+                    database = database,
+                    collectedAtEpochMillis = panel.collectedAtInstantEpochMillis,
+                )
+                if (panel.timeSinceLastTestosteroneDoseMillis != resolvedDelta) {
+                    bloodTestDao.upsertPanel(
+                        panel.copy(
+                            timeSinceLastTestosteroneDoseMillis = resolvedDelta,
+                            updatedAtEpochMillis = nowEpochMillis,
+                        ),
+                    )
+                }
+            }
+        }
 
         return LabCommitResult(
             created = plan.created,
@@ -379,6 +398,19 @@ class ExternalImportService @Inject constructor(
             unchanged = plan.unchanged,
             warnings = plan.warnings,
         )
+    }
+
+    private suspend fun resolveTimeSinceLastTestosteroneDoseMillis(
+        database: HrtTrackerDatabase,
+        collectedAtEpochMillis: Long,
+    ): Long? {
+        val lastTestosterone = database.medicationLogDao().getLatestEntryByCategoryOnOrBefore(
+            category = MedicationCategory.TESTOSTERONE.name,
+            onOrBeforeEpochMillis = collectedAtEpochMillis,
+        )
+        return lastTestosterone?.let { entry ->
+            (collectedAtEpochMillis - entry.appliedAtEpochMillis).coerceAtLeast(0L)
+        }
     }
 
     /**

@@ -56,7 +56,8 @@ class ExternalImportParserTest {
         assertEquals("2026-06-01T00:00:00Z", result.exportedAt)
         assertEquals(1, result.medicationDoses.size)
         assertEquals(1, result.labResults.size)
-        assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
+        assertEquals(listOf(ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED), result.warningReasons())
+        assertEquals(emptyList<ExternalImportWarning>(), result.warnings.skippedRows())
 
         val dose = result.medicationDoses.single()
         assertEquals("gel-a", dose.provenance.externalId)
@@ -570,7 +571,14 @@ class ExternalImportParserTest {
             result.medicationDoses[1].medicineIdentity!!.identityKey,
         )
         assertIs<MedicinePreparation.ImportedGel>(result.medicationDoses[0].medicineIdentity!!.preparation)
-        assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
+        assertEquals(
+            listOf(
+                ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED,
+                ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED,
+            ),
+            result.warningReasons(),
+        )
+        assertEquals(emptyList<ExternalImportWarning>(), result.warnings.skippedRows())
     }
 
     @Test
@@ -1471,6 +1479,54 @@ class ExternalImportParserTest {
             listOf("t-nasal", "t-pellet"),
             result.warnings.map { it.externalId },
         )
+    }
+
+    @Test
+    fun flatOyamaTransmascExportImportsTLabsAndFlagsGelApplicationSite() {
+        val withMode = parser.parse(
+            """
+            {
+              "mode": "transmasc",
+              "events": [
+                {"id": "t-gel", "route": "gel", "timeH": 10, "ester": "T", "doseMG": 40.5, "extras": {"gelSite": 1}}
+              ],
+              "labResults": [
+                {"id": "t-lab-ngdl", "timeH": 20, "unit": "ng/dl", "concValue": 550},
+                {"id": "t-lab-nmol", "timeH": 30, "unit": "nmol/l", "concValue": 19.1}
+              ]
+            }
+            """.trimIndent(),
+            ImportSource.OYAMA,
+        )
+
+        assertEquals(ExternalTrackerSourceApp.OYAMA, withMode.sourceApp)
+        assertEquals(1, withMode.medicationDoses.size)
+        assertEquals(listOf(BloodAnalyteKey.T, BloodAnalyteKey.T), withMode.labResults.map { it.analyteKey })
+        assertEquals(listOf(BloodUnitKey.NG_DL, BloodUnitKey.NMOL_L), withMode.labResults.map { it.unitKey })
+        assertEquals(listOf(ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED), withMode.warningReasons())
+        assertEquals(emptyList<ExternalImportWarning>(), withMode.warnings.skippedRows())
+
+        val withoutMode = parser.parse(
+            """
+            {
+              "doseTemplates": [],
+              "events": [
+                {"id": "tc-1", "route": "injection", "timeH": 10, "ester": "TC", "doseMG": 100, "extras": {}}
+              ],
+              "labResults": [
+                {"id": "t-lab", "timeH": 20, "unit": "ng/dl", "concValue": 600},
+                {"id": "e2-lab", "timeH": 20, "unit": "pg/ml", "concValue": 30}
+              ]
+            }
+            """.trimIndent(),
+            ImportSource.OYAMA,
+        )
+
+        assertEquals(
+            listOf(BloodAnalyteKey.T to BloodUnitKey.NG_DL, BloodAnalyteKey.E2 to BloodUnitKey.PG_ML),
+            withoutMode.labResults.map { it.analyteKey to it.unitKey },
+        )
+        assertEquals(emptyList<ExternalImportWarningReason>(), withoutMode.warningReasons())
     }
 
     @Test

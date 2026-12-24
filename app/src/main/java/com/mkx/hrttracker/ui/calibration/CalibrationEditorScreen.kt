@@ -502,6 +502,9 @@ private fun CalibrationEditorScreenContent(
                         // Counted from a date and time not chosen yet, it would mislead.
                         timeSinceLastEstradiolDoseMillis = uiState.timeSinceLastEstradiolDoseMillis
                             .takeUnless { collectedAtMissing },
+                        timeSinceLastTestosteroneDoseMillis = uiState.timeSinceLastTestosteroneDoseMillis
+                            .takeUnless { collectedAtMissing },
+                        hrtMode = uiState.hrtMode,
                         crossZoneLabel = crossZoneLabel,
                     )
 

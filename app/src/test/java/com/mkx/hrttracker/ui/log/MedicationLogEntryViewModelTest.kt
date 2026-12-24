@@ -9,6 +9,7 @@ import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
+import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
@@ -3331,6 +3332,223 @@ class MedicationLogEntryViewModelTest {
             )
         }
         assertTrue(viewModel.uiState.value.isSaved)
+    }
+
+    @Test
+    fun quickLog_scInjectionSavedBeforeGroupLoads_keepsSubcutaneousFlag() = runTest(dispatcher) {
+        val groupId = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000010")
+        val tcMedicine = testMedicine(
+            uuid = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000010"),
+            key = MedicationKey.TESTOSTERONE_CYPIONATE,
+            preparation = MedicinePreparation.InjectionMultiUseVial(
+                concentrationMgPerMl = 200.0,
+                vialVolumeMl = 10.0,
+            ),
+        )
+        val scPlanMedication = MedicationGroupMedication(
+            uuid = UUID.fromString("cccccccc-0000-0000-0000-000000000010"),
+            medicine = tcMedicine,
+            applicationType = MedicationApplicationType.INJECTION,
+            doseInstruction = DoseInstruction.VolumeMl(0.5),
+            count = 1,
+            isSubcutaneous = true,
+        )
+        val groupGate = CompletableDeferred<MedicationGroup?>()
+        every { medicationGroupRepository.getCachedGroup(groupId) } returns null
+        coEvery { medicationGroupRepository.getGroup(groupId) } coAnswers { groupGate.await() }
+        coEvery {
+            medicationLogRepository.saveEntry(
+                uuid = any(),
+                medicineUuid = any(),
+                applicationType = any(),
+                doseInstruction = any(),
+                sourceGroupUuid = any(),
+                scheduleTimeUuid = any(),
+                appliedAt = any(),
+                scheduledFor = any(),
+                count = any(),
+                appliedAtTimeZoneId = any(),
+                doseAmountDelta = any(),
+                patchWearHours = any(),
+                patchRemovedAt = any(),
+                isSubcutaneous = any(),
+            )
+        } returns Unit
+
+        val fixedClock = java.time.Clock.fixed(
+            testInstant(LocalDateTime.of(2026, 4, 22, 21, 0)),
+            ZoneId.systemDefault(),
+        )
+        // Case 1: Opened without snapshot or explicit isSubcutaneous (isLoading = true);
+        // saving before getGroup finishes must pick up isSubcutaneous = true once the plan loads.
+        val deferredViewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = fixedClock,
+        )
+        deferredViewModel.initializeQuickLog(
+            groupId = groupId,
+            scheduledFor = LocalDateTime.of(2026, 4, 22, 21, 0),
+            medicine = tcMedicine,
+            applicationType = MedicationApplicationType.INJECTION,
+            doseInstruction = DoseInstruction.VolumeMl(0.5),
+            medicationCount = 1,
+        )
+        assertTrue(deferredViewModel.uiState.value.isLoading)
+        deferredViewModel.saveEntry()
+        groupGate.complete(
+            testMedicationGroup(
+                groupId = groupId,
+                name = "Weekly T",
+                colorKey = MedicationGroupColorKey.SKY,
+            ).copy(medications = listOf(scPlanMedication)),
+        )
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            medicationLogRepository.saveEntry(
+                uuid = null,
+                medicineUuid = tcMedicine.uuid,
+                applicationType = MedicationApplicationType.INJECTION,
+                doseInstruction = DoseInstruction.VolumeMl(0.5),
+                sourceGroupUuid = groupId,
+                scheduleTimeUuid = null,
+                appliedAt = any(),
+                scheduledFor = LocalDateTime.of(2026, 4, 22, 21, 0),
+                count = 1,
+                appliedAtTimeZoneId = any(),
+                doseAmountDelta = any(),
+                patchWearHours = null,
+                patchRemovedAt = null,
+                isSubcutaneous = true,
+            )
+        }
+
+        // Case 2: Opened with snapshot (Home quick-log, isLoading = false) carrying isSubcutaneous = true;
+        // saving immediately before getGroup returns must write isSubcutaneous = true.
+        val snapshotGate = CompletableDeferred<MedicationGroup?>()
+        coEvery { medicationGroupRepository.getGroup(groupId) } coAnswers { snapshotGate.await() }
+        val snapshotViewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            clock = fixedClock,
+        )
+        snapshotViewModel.initializeQuickLog(
+            groupId = groupId,
+            scheduledFor = LocalDateTime.of(2026, 4, 22, 21, 0),
+            medicine = tcMedicine,
+            applicationType = MedicationApplicationType.INJECTION,
+            doseInstruction = DoseInstruction.VolumeMl(0.5),
+            medicationCount = 1,
+            isSubcutaneous = true,
+            sourceGroupName = "Weekly T",
+            sourceGroupColorKey = MedicationGroupColorKey.SKY,
+        )
+        assertEquals(true, snapshotViewModel.uiState.value.doseInstructionDraft.isSubcutaneous)
+        snapshotViewModel.saveEntry()
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) {
+            medicationLogRepository.saveEntry(
+                uuid = null,
+                medicineUuid = tcMedicine.uuid,
+                applicationType = MedicationApplicationType.INJECTION,
+                doseInstruction = DoseInstruction.VolumeMl(0.5),
+                sourceGroupUuid = groupId,
+                scheduleTimeUuid = null,
+                appliedAt = any(),
+                scheduledFor = LocalDateTime.of(2026, 4, 22, 21, 0),
+                count = 1,
+                appliedAtTimeZoneId = any(),
+                doseAmountDelta = any(),
+                patchWearHours = null,
+                patchRemovedAt = null,
+                isSubcutaneous = true,
+            )
+        }
+        snapshotGate.complete(null)
+    }
+
+    @Test
+    fun editExistingScInjection_savedBeforeRoomLoads_preservesSubcutaneousFlag() = runTest(dispatcher) {
+        val entryId = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000099")
+        val tcMedicine = testMedicine(
+            uuid = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000099"),
+            key = MedicationKey.TESTOSTERONE_CYPIONATE,
+            preparation = MedicinePreparation.InjectionMultiUseVial(
+                concentrationMgPerMl = 200.0,
+                vialVolumeMl = 10.0,
+            ),
+        )
+        val persistedScEntry = testMedicationLogEntry(
+            uuid = entryId,
+            medicine = tcMedicine,
+            applicationType = MedicationApplicationType.INJECTION,
+            doseInstruction = DoseInstruction.VolumeMl(0.5),
+            sourceGroupUuid = null,
+            appliedAt = testInstant(LocalDateTime.of(2026, 4, 22, 21, 0)),
+        ).copy(isSubcutaneous = true)
+        // Simulate a stale/restored snapshot lacking isSubcutaneous while Room load is still in flight.
+        val staleSnapshotEntry = persistedScEntry.copy(isSubcutaneous = null)
+        val entriesGate = CompletableDeferred<List<com.mkx.hrttracker.model.medication.MedicationLogEntry>>()
+        coEvery { medicationLogRepository.getEntries(listOf(entryId)) } coAnswers { entriesGate.await() }
+        coEvery {
+            medicationLogRepository.saveEntry(
+                uuid = any(),
+                medicineUuid = any(),
+                applicationType = any(),
+                doseInstruction = any(),
+                sourceGroupUuid = any(),
+                scheduleTimeUuid = any(),
+                appliedAt = any(),
+                scheduledFor = any(),
+                count = any(),
+                appliedAtTimeZoneId = any(),
+                doseAmountDelta = any(),
+                patchWearHours = any(),
+                patchRemovedAt = any(),
+                isSubcutaneous = any(),
+            )
+        } returns Unit
+
+        val viewModel = MedicationLogEntryViewModel(
+            medicationLogRepository = medicationLogRepository,
+            medicationGroupRepository = medicationGroupRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+        )
+        viewModel.initialize(
+            entryIds = listOf(entryId.toString()),
+            editSnapshot = MedicationLogEntryEditSnapshot(entries = listOf(staleSnapshotEntry)),
+        )
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        viewModel.saveEntry()
+        entriesGate.complete(listOf(persistedScEntry))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            medicationLogRepository.saveEntry(
+                uuid = entryId,
+                medicineUuid = tcMedicine.uuid,
+                applicationType = MedicationApplicationType.INJECTION,
+                doseInstruction = DoseInstruction.VolumeMl(0.5),
+                sourceGroupUuid = null,
+                scheduleTimeUuid = null,
+                appliedAt = any(),
+                scheduledFor = null,
+                count = 1,
+                appliedAtTimeZoneId = any(),
+                doseAmountDelta = any(),
+                patchWearHours = null,
+                patchRemovedAt = null,
+                isSubcutaneous = true,
+            )
+        }
     }
 }
 

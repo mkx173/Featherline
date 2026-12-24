@@ -554,7 +554,7 @@
     <string name="medicine_archive_failure">Unable to archive medication</string>
     <string name="medicine_stock_update_failure">Unable to update stock</string>
     <string name="medicine_patch_off_name">Remove patch</string>
-    <string name="medicine_patch_off_detail_summary">Adding this record removes any currently applied estradiol patch.</string>
+    <string name="medicine_patch_off_detail_summary">Adding this record removes any currently applied patch.</string>
     <string name="medicine_save_failure">Unable to save medication</string>
     <string name="medicine_open_container_exceeds_size">The current vial or container holds more than the new size. Edit its remaining amount first.</string>
     <string name="medicine_already_exists">Medication already exists</string>
@@ -633,6 +633,7 @@
     <string name="dose_instruction_summary_concentration_mg_per_ml">%1$s mg/mL</string>
     <string name="dose_instruction_summary_concentration_percent">%1$s%%</string>
     <string name="dose_instruction_summary_patch_release_rate">%1$s μg/day</string>
+    <string name="dose_instruction_summary_patch_release_rate_mg_day">%1$s mg/day</string>
     <string name="default_group_name_format">Group %1$d</string>
     <string name="dark_mode_follow_system">Follow system</string>
     <string name="dark_mode_always_off">Always off</string>
@@ -736,6 +737,7 @@
     <string name="settings_calibration_edit_result">Edit test result</string>
     <string name="settings_calibration_empty_state">No test results yet.</string>
     <string name="settings_calibration_last_e2_elapsed">%1$s after last E2 dose</string>
+    <string name="settings_calibration_last_t_elapsed">%1$s after last T dose</string>
     <string name="settings_calibration_date_label">Date</string>
     <string name="settings_calibration_time_label">Time</string>
     <string name="settings_calibration_unit_label">Unit</string>
@@ -1055,6 +1057,7 @@
     <string name="external_import_source_external">External source</string>
     <string name="external_import_success">Data imported</string>
     <string name="external_tracker_record_indicator">Imported external record</string>
+    <string name="external_import_gel_sites_ignored">Gel application sites are not imported</string>
     <string name="external_import_skipped_rows_title">Skipped records</string>
     <string name="external_import_skipped_rows_copy">Copy skipped records</string>
     <string name="external_import_skipped_rows_copied">Skipped records copied</string>

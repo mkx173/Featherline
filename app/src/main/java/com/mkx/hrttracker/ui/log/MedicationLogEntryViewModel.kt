@@ -338,6 +338,7 @@ class MedicationLogEntryViewModel @Inject constructor(
         doseInstruction: DoseInstruction,
         medicationCount: Int,
         patchWearHours: Double? = null,
+        isSubcutaneous: Boolean? = null,
         sourceGroupName: String? = null,
         sourceGroupColorKey: MedicationGroupColorKey? = null,
         sourceGroupIsArchived: Boolean = false,
@@ -371,6 +372,7 @@ class MedicationLogEntryViewModel @Inject constructor(
             doseInstruction = doseInstruction,
             medicationCount = medicationCount,
             patchWearHours = patchWearHours,
+            isSubcutaneous = isSubcutaneous,
             sourceGroupName = sourceGroupName,
             sourceGroupColorKey = sourceGroupColorKey,
             sourceGroupIsArchived = sourceGroupIsArchived,
@@ -387,8 +389,32 @@ class MedicationLogEntryViewModel @Inject constructor(
             val drained = pendingSave
             if (drained != null) {
                 pendingSave = null
+                val matchingMedication = group?.matchingMedicationFor(
+                    medicineUuid = medicine?.uuid,
+                    applicationType = applicationType,
+                    doseInstruction = doseInstruction,
+                )
+                val state = _uiState.value
+                val resolvedDrained = if (matchingMedication != null) {
+                    drained.copy(
+                        patchWearHours = if (state.isPatchWearEdited) {
+                            drained.patchWearHours
+                        } else {
+                            matchingMedication.patchWearHours
+                                ?.takeIf { drained.applicationType == MedicationApplicationType.PATCH_ON }
+                        },
+                        isSubcutaneous = if (state.isSubcutaneousEdited) {
+                            drained.isSubcutaneous
+                        } else {
+                            matchingMedication.isSubcutaneous
+                                ?.takeIf { drained.applicationType == MedicationApplicationType.INJECTION }
+                        },
+                    )
+                } else {
+                    drained
+                }
                 _uiState.update { it.copy(isLoading = false) }
-                performSave(drained)
+                performSave(resolvedDrained)
                 return@launch
             }
             if (group == null) {
@@ -897,8 +923,18 @@ class MedicationLogEntryViewModel @Inject constructor(
                     }
                     return@launch
                 }
+                val representativeEntry = entries.first()
+                val state = _uiState.value
+                val resolvedDrainedSave = drainedSave.copy(
+                    isSubcutaneous = if (state.isSubcutaneousEdited) {
+                        drainedSave.isSubcutaneous
+                    } else {
+                        representativeEntry.isSubcutaneous
+                            ?.takeIf { drainedSave.applicationType == MedicationApplicationType.INJECTION }
+                    },
+                )
                 _uiState.update { it.copy(isLoading = false) }
-                performSave(drainedSave)
+                performSave(resolvedDrainedSave)
                 return@launch
             }
             val drainedPatchWrite = pendingPatchWrite
@@ -941,6 +977,14 @@ class MedicationLogEntryViewModel @Inject constructor(
                 ?: MedicationLogEntryUiState()
             if (shownState.isPatchWearEdited) {
                 loadedState = loadedState.copy(patchWear = shownState.patchWear, isPatchWearEdited = true)
+            }
+            if (shownState.isSubcutaneousEdited) {
+                loadedState = loadedState.copy(
+                    doseInstructionDraft = loadedState.doseInstructionDraft.copy(
+                        isSubcutaneous = shownState.doseInstructionDraft.isSubcutaneous,
+                    ),
+                    isSubcutaneousEdited = true,
+                )
             }
             if (seededState != null) {
                 if (shownState.appliedDate != seededState.appliedDate) {
@@ -1215,6 +1259,8 @@ data class MedicationLogEntryQuickLogRequest(
     val sourceGroupNextScheduledFor: LocalDateTime? = null,
     // The plan item's wear time as the caller showed it: a Save can come before the plan loads.
     val patchWearHours: Double? = null,
+    // The plan item's SC/IM flag as the caller showed it: a Save can come before the plan loads.
+    val isSubcutaneous: Boolean? = null,
 )
 
 data class MedicationLogEntryEditSnapshot(
@@ -1429,6 +1475,7 @@ internal fun buildQuickLogUiState(
     doseInstruction: DoseInstruction,
     medicationCount: Int,
     patchWearHours: Double? = null,
+    isSubcutaneous: Boolean? = null,
     sourceGroupName: String? = null,
     sourceGroupColorKey: MedicationGroupColorKey? = null,
     sourceGroupIsArchived: Boolean = false,
@@ -1448,6 +1495,11 @@ internal fun buildQuickLogUiState(
     } else {
         patchWearHours
     }
+    val planIsSubcutaneous = if (group != null) {
+        matchingMedication?.isSubcutaneous
+    } else {
+        isSubcutaneous
+    }
     return MedicationLogEntryUiState(
         patchWear = PatchWearDraft.of(planWearHours),
         medicineDraft = medicineDraftForQuickLog(medicine, applicationType),
@@ -1458,7 +1510,7 @@ internal fun buildQuickLogUiState(
                 applicationType = applicationType,
             ),
             doseInstruction = doseInstruction,
-            isSubcutaneous = matchingMedication?.isSubcutaneous,
+            isSubcutaneous = planIsSubcutaneous,
         ),
         resolvedMedicine = medicine,
         sourceGroupUuid = groupId,

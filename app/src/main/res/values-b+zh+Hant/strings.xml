@@ -528,7 +528,7 @@
     <string name="medicine_archive_failure">無法歸檔此藥物</string>
     <string name="medicine_stock_update_failure">無法更新庫存</string>
     <string name="medicine_patch_off_name">移除貼片</string>
-    <string name="medicine_patch_off_detail_summary">記錄此條目會取下所有雌二醇貼片</string>
+    <string name="medicine_patch_off_detail_summary">記錄此條目會取下所有貼片</string>
     <string name="medicine_save_failure">無法儲存此藥物</string>
     <string name="medicine_open_container_exceeds_size">目前藥瓶或容器的剩餘量超過新的容量，請先編輯剩餘量</string>
     <string name="medicine_already_exists">藥物已存在</string>
@@ -607,6 +607,7 @@
     <string name="dose_instruction_summary_concentration_mg_per_ml">%1$s mg/mL</string>
     <string name="dose_instruction_summary_concentration_percent">%1$s%%</string>
     <string name="dose_instruction_summary_patch_release_rate">%1$s μg/天</string>
+    <string name="dose_instruction_summary_patch_release_rate_mg_day">%1$s mg/天</string>
     <string name="default_group_name_format">群組 %1$d</string>
     <string name="dark_mode_follow_system">跟隨系統</string>
     <string name="dark_mode_always_off">始終關閉</string>
@@ -710,6 +711,7 @@
     <string name="settings_calibration_edit_result">編輯檢查結果</string>
     <string name="settings_calibration_empty_state">暫無檢查結果</string>
     <string name="settings_calibration_last_e2_elapsed">距上次雌二醇用藥 %1$s</string>
+    <string name="settings_calibration_last_t_elapsed">距上次睾酮用藥 %1$s</string>
     <string name="settings_calibration_date_label">日期</string>
     <string name="settings_calibration_time_label">時間</string>
     <string name="settings_calibration_unit_label">單位</string>
@@ -1018,6 +1020,7 @@
     <string name="external_import_source_external">外部來源</string>
     <string name="external_import_success">已匯入資料</string>
     <string name="external_tracker_record_indicator">已匯入的外部資料</string>
+    <string name="external_import_gel_sites_ignored">未匯入凝膠塗抹部位</string>
     <string name="external_import_skipped_rows_title">已跳過的記錄</string>
     <string name="external_import_skipped_rows_copy">複製已跳過的記錄</string>
     <string name="external_import_skipped_rows_copied">已複製跳過的記錄</string>

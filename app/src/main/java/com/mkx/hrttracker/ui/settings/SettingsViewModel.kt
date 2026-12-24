@@ -126,7 +126,11 @@ class SettingsViewModel @Inject constructor(
             pendingPrompt = prompt,
             securityErrorMessageRes = errorRes,
             isWeightMutationInProgress = weightInProgress,
-            calibrationAdjusted = calibrationAdjusted,
+            calibrationAdjusted = if (settingsState.hrtMode == com.mkx.hrttracker.model.settings.HrtMode.FEMINIZING) {
+                calibrationAdjusted
+            } else {
+                null
+            },
         )
     }.stateIn(
         scope = viewModelScope,
@@ -135,10 +139,16 @@ class SettingsViewModel @Inject constructor(
         // the calibration row has its support text on the first frame; the
         // combine above waits on a Room read before its first value.
         // The settings too, so the language row doesn't show the language name before Follow system.
-        initialValue = SettingsUiState(
-            settingsState = settingsRepository.settingsState.value,
-            calibrationAdjusted = e2EstimateRepository.latestHome.value?.calibration?.adjusted,
-        ),
+        initialValue = settingsRepository.settingsState.value.let { initialSettings ->
+            SettingsUiState(
+                settingsState = initialSettings,
+                calibrationAdjusted = if (initialSettings.hrtMode == com.mkx.hrttracker.model.settings.HrtMode.FEMINIZING) {
+                    e2EstimateRepository.latestHome.value?.calibration?.adjusted
+                } else {
+                    null
+                },
+            )
+        },
     )
 
     init {

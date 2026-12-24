@@ -84,7 +84,9 @@ import com.mkx.hrttracker.model.bloodtest.BloodTestResult
 import com.mkx.hrttracker.model.bloodtest.BloodTestResultAnalyte
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.bloodtest.HormoneCanonicalTarget
+import com.mkx.hrttracker.model.bloodtest.HormoneRangeStatus
 import com.mkx.hrttracker.model.bloodtest.canonicalTarget
+import com.mkx.hrttracker.model.bloodtest.classify
 import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
@@ -115,6 +117,7 @@ import com.mkx.hrttracker.util.calibrationPanelDateTimeFormatters
 import com.mkx.hrttracker.util.calibrationUnitLabel
 import com.mkx.hrttracker.util.displayZoneOf
 import com.mkx.hrttracker.util.formatCalibrationConvertedValue
+import com.mkx.hrttracker.util.formatCalibrationConvertedValueForRangeBadge
 import com.mkx.hrttracker.util.formatCalibrationNumericValue
 import com.mkx.hrttracker.util.formatCalibrationPanelDateTimeLabels
 import com.mkx.hrttracker.util.formatCalibrationUnitLabel
@@ -221,13 +224,19 @@ private fun CalibrationScreenContent(
             pkSheet = PK_SHEET_REVIEW
         }
     }
-    // First open: show the intro once. The flag is persisted (and backed up)
-    // when the sheet is dismissed, so a mid-sheet exit shows it again.
-    LaunchedEffect(pkIntroSeen) {
-        if (pkIntroSeen == false && pkSheet == null) pkSheet = PK_SHEET_EDU
+    val effectivePkCalibrationState = pkCalibrationState.takeIf {
+        uiState.hrtMode == HrtMode.FEMINIZING
     }
-    val pkLabFlags = remember(pkCalibrationState, uiState.panels) {
-        pkCalibrationState?.let { state ->
+    // First open in feminizing mode: show the E2 calibration intro once. The flag is
+    // persisted (and backed up) when the sheet is dismissed, so a mid-sheet exit shows
+    // it again. Skipped in masculinizing mode while T calibration is not yet available.
+    LaunchedEffect(pkIntroSeen, uiState.hrtMode) {
+        if (uiState.hrtMode == HrtMode.FEMINIZING && pkIntroSeen == false && pkSheet == null) {
+            pkSheet = PK_SHEET_EDU
+        }
+    }
+    val pkLabFlags = remember(effectivePkCalibrationState, uiState.panels) {
+        effectivePkCalibrationState?.let { state ->
             pkCalibrationLabRowFlags(state, uiState.panels)
         }.orEmpty()
     }
@@ -375,11 +384,11 @@ private fun CalibrationScreenContent(
                     }
                 }
 
-                if (pkCalibrationState != null) {
+                if (effectivePkCalibrationState != null) {
                     item {
                         Column {
                             PkCalibrationSection(
-                                uiState = pkCalibrationState.ui,
+                                uiState = effectivePkCalibrationState.ui,
                                 reviewCount = pkReviewPanels.size,
                                 onRetry = onPkRetry,
                                 onOpenRoutes = { pkSheet = PK_SHEET_ROUTES },
@@ -450,7 +459,7 @@ private fun CalibrationScreenContent(
     }
 
     when (pkSheet) {
-        PK_SHEET_ROUTES -> pkCalibrationState?.let { state ->
+        PK_SHEET_ROUTES -> effectivePkCalibrationState?.let { state ->
             PkCalibrationRoutesSheet(
                 uiState = state.ui,
                 onDismissRequest = { pkSheet = null },
@@ -579,35 +588,20 @@ private fun CalibrationTargetRangeRow(summary: String) {
 private fun calibrationHistoryTargetRangeSummary(
     settingsState: SettingsState,
 ): String {
-    val estradiolTarget = calibrationHistoryTargetValueLabel(
-        analyteKey = BloodAnalyteKey.E2,
-        unit = defaultCalibrationUnitFor(BloodAnalyteKey.E2, settingsState),
-        hrtMode = settingsState.hrtMode,
-    )
-    val testosteroneTarget = calibrationHistoryTargetValueLabel(
-        analyteKey = BloodAnalyteKey.T,
-        unit = defaultCalibrationUnitFor(BloodAnalyteKey.T, settingsState),
-        hrtMode = settingsState.hrtMode,
-    )
-
     return buildString {
-        estradiolTarget?.let { target ->
-            append(
-                stringResource(
-                    R.string.settings_calibration_target_range_line,
-                    stringResource(R.string.medication_category_estradiol),
-                    target,
-                )
-            )
-        }
-        testosteroneTarget?.let { target ->
+        defaultCalibrationAnalytesFor(settingsState.hrtMode).forEach { analyteKey ->
+            val target = calibrationHistoryTargetValueLabel(
+                analyteKey = analyteKey,
+                unit = defaultCalibrationUnitFor(analyteKey, settingsState),
+                hrtMode = settingsState.hrtMode,
+            ) ?: return@forEach
             if (isNotEmpty()) {
                 appendLine()
             }
             append(
                 stringResource(
                     R.string.settings_calibration_target_range_line,
-                    stringResource(R.string.medication_category_testosterone),
+                    stringResource(calibrationAnalyteFullNameRes(analyteKey)),
                     target,
                 )
             )
@@ -734,6 +728,7 @@ internal fun CalibrationPanelRow(
                 },
                 panel = panel,
                 valueSummary = valueSummary,
+                hrtMode = settingsState.hrtMode,
                 hideReferenceRanges = settingsState.hideReferenceRanges,
                 isCrossZone = isPanelCrossZone,
             )
@@ -821,6 +816,7 @@ private fun CalibrationPanelResultSummaryColumn(
     modifier: Modifier = Modifier,
     panel: BloodTestPanel,
     valueSummary: CalibrationPanelValueSummary,
+    hrtMode: HrtMode,
     hideReferenceRanges: Boolean,
     isCrossZone: Boolean = false,
 ) {
@@ -834,16 +830,35 @@ private fun CalibrationPanelResultSummaryColumn(
                 hideReferenceRanges = hideReferenceRanges,
             )
         }
-        val hasEstradiolResult = panel.results.any { result ->
-            (result.analyte as? BloodTestResultAnalyte.Builtin)?.key == BloodAnalyteKey.E2
-        }
         CalibrationPanelMetadataRow(
-            timeSinceLastEstradiolDoseMillis = panel.timeSinceLastEstradiolDoseMillis
-                ?.takeIf { hasEstradiolResult },
+            elapsedDose = calibrationPanelElapsedDose(panel, hrtMode),
             remainingResultCount = valueSummary.remainingResultCount,
             hasNotes = !panel.notes.isNullOrBlank(),
             isCrossZone = isCrossZone,
         )
+    }
+}
+
+internal data class CalibrationPanelElapsedDose(
+    val analyteKey: BloodAnalyteKey,
+    val elapsedMillis: Long,
+)
+
+internal fun calibrationPanelElapsedDose(
+    panel: BloodTestPanel,
+    hrtMode: HrtMode,
+): CalibrationPanelElapsedDose? {
+    val presentBuiltins = panel.results.mapNotNullTo(mutableSetOf()) { result ->
+        (result.analyte as? BloodTestResultAnalyte.Builtin)?.key
+    }
+    return when (hrtMode) {
+        HrtMode.FEMINIZING -> panel.timeSinceLastEstradiolDoseMillis
+            ?.takeIf { BloodAnalyteKey.E2 in presentBuiltins }
+            ?.let { CalibrationPanelElapsedDose(BloodAnalyteKey.E2, it) }
+
+        HrtMode.MASCULINIZING -> panel.timeSinceLastTestosteroneDoseMillis
+            ?.takeIf { BloodAnalyteKey.T in presentBuiltins }
+            ?.let { CalibrationPanelElapsedDose(BloodAnalyteKey.T, it) }
     }
 }
 
@@ -1034,12 +1049,12 @@ private fun calibrationResultSummaryRangeStatusSuffix(
 
 @Composable
 private fun CalibrationPanelMetadataRow(
-    timeSinceLastEstradiolDoseMillis: Long?,
+    elapsedDose: CalibrationPanelElapsedDose?,
     remainingResultCount: Int,
     hasNotes: Boolean,
     isCrossZone: Boolean = false,
 ) {
-    if (timeSinceLastEstradiolDoseMillis == null &&
+    if (elapsedDose == null &&
         remainingResultCount <= 0 &&
         !hasNotes &&
         !isCrossZone
@@ -1051,9 +1066,10 @@ private fun CalibrationPanelMetadataRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        timeSinceLastEstradiolDoseMillis?.let { elapsedMillis ->
+        elapsedDose?.let { dose ->
+            val prefix = calibrationAnalyteLabel(dose.analyteKey)
             val elapsedLabel =
-                "E2 +${calibrationElapsedDurationLabel(elapsedMillis).replace(" ", "")}"
+                "$prefix +${calibrationElapsedDurationLabel(dose.elapsedMillis).replace(" ", "")}"
 
             HrtPill(
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -1217,20 +1233,46 @@ internal fun formatCalibrationBuiltinResultSummary(
             unit = preferredUnit,
         )
     }
+    val target = canonicalTarget(analyteKey, hrtMode)
+    val rangeStatus = calibrationRangeStatusForCanonical(
+        analyteKey = analyteKey,
+        canonicalValue = result.canonicalValue,
+        hrtMode = hrtMode,
+    )
+    val valueText = if (storedUnit == preferredUnit) {
+        formatCalibrationNumericValue(displayValue)
+    } else {
+        val hormone = if (analyteKey == BloodAnalyteKey.T) PkHormone.TESTOSTERONE else PkHormone.ESTRADIOL
+        val targetMin = (target as? HormoneCanonicalTarget.Range)?.let {
+            BloodTestCatalog.fromCanonical(analyteKey, it.low, preferredUnit)
+        }
+        val targetMax = when (target) {
+            is HormoneCanonicalTarget.Range -> BloodTestCatalog.fromCanonical(analyteKey, target.high, preferredUnit)
+            is HormoneCanonicalTarget.UpperBound -> BloodTestCatalog.fromCanonical(analyteKey, target.high, preferredUnit)
+            null -> null
+        }
+        formatCalibrationConvertedValueForRangeBadge(
+            value = displayValue,
+            preferredUnit = preferredUnit,
+            hormone = hormone,
+            targetMin = targetMin,
+            targetMax = targetMax,
+            rangeStatus = rangeStatus?.toHormoneRangeStatus(),
+            isUpperBoundOnly = target is HormoneCanonicalTarget.UpperBound,
+        )
+    }
     return CalibrationPanelResultSummary.Builtin(
         analyteKey = analyteKey,
-        value = if (storedUnit == preferredUnit) {
-            formatCalibrationNumericValue(displayValue)
-        } else {
-            formatCalibrationConvertedValue(displayValue)
-        },
+        value = valueText,
         unit = calibrationUnitLabel(preferredUnit),
-        rangeStatus = calibrationRangeStatusForCanonical(
-            analyteKey = analyteKey,
-            canonicalValue = result.canonicalValue,
-            hrtMode = hrtMode,
-        ),
+        rangeStatus = rangeStatus,
     )
+}
+
+private fun CalibrationRangeStatus.toHormoneRangeStatus(): HormoneRangeStatus = when (this) {
+    CalibrationRangeStatus.BELOW -> HormoneRangeStatus.BELOW
+    CalibrationRangeStatus.IN_RANGE -> HormoneRangeStatus.IN_RANGE
+    CalibrationRangeStatus.ABOVE -> HormoneRangeStatus.ABOVE
 }
 
 internal fun calibrationRangeStatusForCanonical(
@@ -1239,17 +1281,10 @@ internal fun calibrationRangeStatusForCanonical(
     hrtMode: HrtMode = HrtMode.FEMINIZING,
 ): CalibrationRangeStatus? {
     val target = canonicalTarget(analyteKey, hrtMode) ?: return null
-    return when (target) {
-        is HormoneCanonicalTarget.Range -> when {
-            canonicalValue < target.low -> CalibrationRangeStatus.BELOW
-            canonicalValue > target.high -> CalibrationRangeStatus.ABOVE
-            else -> CalibrationRangeStatus.IN_RANGE
-        }
-
-        is HormoneCanonicalTarget.UpperBound -> when {
-            canonicalValue > target.high -> CalibrationRangeStatus.ABOVE
-            else -> CalibrationRangeStatus.IN_RANGE
-        }
+    return when (target.classify(canonicalValue)) {
+        HormoneRangeStatus.BELOW -> CalibrationRangeStatus.BELOW
+        HormoneRangeStatus.IN_RANGE -> CalibrationRangeStatus.IN_RANGE
+        HormoneRangeStatus.ABOVE -> CalibrationRangeStatus.ABOVE
     }
 }
 
@@ -1348,25 +1383,17 @@ internal fun calibrationRangeStatus(
     unit: BloodUnitKey,
     hrtMode: HrtMode = HrtMode.FEMINIZING,
 ): CalibrationRangeStatus? {
-    val target = canonicalTarget(analyteKey, hrtMode) ?: return null
     val parsed = parseCalibrationNumericInput(valueText) ?: return null
     val canonical = BloodTestCatalog.toCanonical(
         analyteKey = analyteKey,
         value = parsed,
         unit = unit,
     )
-    return when (target) {
-        is HormoneCanonicalTarget.Range -> when {
-            canonical < target.low -> CalibrationRangeStatus.BELOW
-            canonical > target.high -> CalibrationRangeStatus.ABOVE
-            else -> CalibrationRangeStatus.IN_RANGE
-        }
-
-        is HormoneCanonicalTarget.UpperBound -> when {
-            canonical > target.high -> CalibrationRangeStatus.ABOVE
-            else -> CalibrationRangeStatus.IN_RANGE
-        }
-    }
+    return calibrationRangeStatusForCanonical(
+        analyteKey = analyteKey,
+        canonicalValue = canonical,
+        hrtMode = hrtMode,
+    )
 }
 
 /** One end of a hormone's target, printed as Home prints it. */

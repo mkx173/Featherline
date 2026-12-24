@@ -247,10 +247,7 @@ fun doseInstructionText(
 
     val active = DoseInstructionCalculator.perUnitReleaseRateMcgPerDay(medicine, doseInstruction)
         ?.let { rate ->
-            context.getString(
-                R.string.dose_instruction_summary_patch_release_rate,
-                rate.formatDose(locale),
-            )
+            patchReleaseRateDoseText(context, medicine, rate, locale)
         }
         ?: activeAmount
 
@@ -292,10 +289,7 @@ private fun aggregateDoseInstructionText(
     )
     val active = DoseInstructionCalculator.perUnitReleaseRateMcgPerDay(medicine, doseInstruction)
         ?.let { rate ->
-            context.getString(
-                R.string.dose_instruction_summary_patch_release_rate,
-                (rate * count).formatDose(locale),
-            )
+            patchReleaseRateDoseText(context, medicine, rate * count, locale)
         }
         ?: aggregateActiveAmountText(
             context = context,
@@ -308,6 +302,23 @@ private fun aggregateDoseInstructionText(
 
     val parts = listOfNotNull(portion, active)
     return parts.takeIf { it.isNotEmpty() }?.joinToString(separator = " · ")
+}
+
+private fun patchReleaseRateDoseText(
+    context: Context,
+    medicine: Medicine,
+    rateMcgPerDay: Double,
+    locale: Locale,
+): String = if (medicine.category == MedicationCategory.TESTOSTERONE) {
+    context.getString(
+        R.string.dose_instruction_summary_patch_release_rate_mg_day,
+        (rateMcgPerDay / 1000.0).formatDose(locale),
+    )
+} else {
+    context.getString(
+        R.string.dose_instruction_summary_patch_release_rate,
+        rateMcgPerDay.formatDose(locale),
+    )
 }
 
 private fun aggregateConcentrationDoseInstructionText(
