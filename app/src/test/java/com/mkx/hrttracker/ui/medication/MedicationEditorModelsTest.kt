@@ -1133,15 +1133,15 @@ class MedicationEditorModelsTest {
         assertEquals(PatchSpecKind.RELEASE_RATE, patchDraft.patchSpecKind)
         val presets = patchDraft.activeDoseAssistPresets()
         assertTrue(presets.none { it is MedicationDoseAssistPreset.PatchTotalMg })
-        val fourMgPreset = presets
+        val patchPreset = presets
             .filterIsInstance<MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay>()
-            .single { it.valueMcgPerDay == "4000" }
-        val applied = patchDraft.applyDoseAssistPreset(fourMgPreset)
-        assertEquals("4", applied.patchReleaseRateMcgPerDay)
+            .single { it.valueMcgPerDay == "2500" }
+        val applied = patchDraft.applyDoseAssistPreset(patchPreset)
+        assertEquals("2.5", applied.patchReleaseRateMcgPerDay)
         val preparation = applied.toMedicinePreparation()
         assertEquals(
             MedicinePreparation.Patch(
-                MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(4000.0),
+                MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(2500.0),
             ),
             preparation,
         )
@@ -1154,7 +1154,7 @@ class MedicationEditorModelsTest {
                 category = MedicationCategory.TESTOSTERONE,
                 preparation = preparation,
                 displayName = null,
-                identityKey = "testosterone_patch_4000",
+                identityKey = "testosterone_patch_2500",
                 createdAt = java.time.Instant.EPOCH,
                 updatedAt = java.time.Instant.EPOCH,
                 archivedAt = null,
@@ -1162,7 +1162,7 @@ class MedicationEditorModelsTest {
             ),
             applicationType = MedicationApplicationType.PATCH_ON,
         )
-        assertEquals("4", reloaded.patchReleaseRateMcgPerDay)
+        assertEquals("2.5", reloaded.patchReleaseRateMcgPerDay)
 
         // Estradiol patch continues to use mcg/day.
         val e2Patch = defaultMedicineDraft(

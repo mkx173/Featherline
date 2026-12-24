@@ -316,6 +316,9 @@ object MedicationCatalog {
         )
     }
 
+    // Ampule presets are single-use packs, whatever the container is made of.
+    // Vial presets are multi-use, plus the 4 mL undecanoate pack, which is
+    // also sold as a vial.
     private val testosteroneCatalog = listOf(
         MedicationApplicationCatalog(
             category = MedicationCategory.TESTOSTERONE,
@@ -323,26 +326,26 @@ object MedicationCatalog {
             entries = listOf(
                 MedicationCatalogEntry(
                     medicationKey = MedicationKey.TESTOSTERONE_CYPIONATE,
-                    doseAssistPresets = singleUseVialMgDoseAssistPresets("100", "200", "250") +
+                    doseAssistPresets = singleUseVialMgDoseAssistPresets("200") +
                         multiUseVialDoseAssistPresets(
-                            concentrationsMgPerMl = listOf("100", "200"),
-                            volumesMl = listOf("1", "5", "10"),
+                            concentrationsMgPerMl = listOf("100", "200", "250", "300"),
+                            volumesMl = listOf("10"),
                         ),
                 ),
                 MedicationCatalogEntry(
                     medicationKey = MedicationKey.TESTOSTERONE_ENANTHATE,
                     doseAssistPresets = singleUseVialMgDoseAssistPresets("50", "75", "100", "125", "250") +
                         multiUseVialDoseAssistPresets(
-                            concentrationsMgPerMl = listOf("200", "250"),
+                            concentrationsMgPerMl = listOf("200", "250", "300"),
                             volumesMl = listOf("5", "10"),
                         ),
                 ),
                 MedicationCatalogEntry(
                     medicationKey = MedicationKey.TESTOSTERONE_UNDECYLATE,
-                    doseAssistPresets = singleUseVialMgDoseAssistPresets("250", "750", "1000") +
+                    doseAssistPresets = singleUseVialMgDoseAssistPresets("250", "500", "750", "1000") +
                         multiUseVialDoseAssistPresets(
-                            concentrationsMgPerMl = listOf("125", "250"),
-                            volumesMl = listOf("2", "3", "4"),
+                            concentrationsMgPerMl = listOf("250"),
+                            volumesMl = listOf("4", "10"),
                         ),
                 ),
             ),
@@ -604,10 +607,7 @@ object MedicationCatalog {
     private fun testosteronePatchDoseAssistPresets(): Map<MedicinePreparationType, List<MedicationDoseAssistPreset>> {
         return mapOf(
             MedicinePreparationType.PATCH to listOf(
-                MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay("2000"),
                 MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay("2500"),
-                MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay("4000"),
-                MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay("5000"),
             ),
         )
     }

@@ -48,7 +48,7 @@ class TestosteroneCatalogAndDoseTest {
             injections.keys,
         )
         assertEquals(
-            listOf("100", "200", "250"),
+            listOf("200"),
             injections.getValue(MedicationKey.TESTOSTERONE_CYPIONATE)
                 .doseAssistPresets[MedicinePreparationType.INJECTION_SINGLE_USE_VIAL]
                 .orEmpty()
@@ -56,7 +56,7 @@ class TestosteroneCatalogAndDoseTest {
                 .map { it.valueMg },
         )
         assertEquals(
-            listOf("1", "5", "10"),
+            listOf("10"),
             injections.getValue(MedicationKey.TESTOSTERONE_CYPIONATE)
                 .doseAssistPresets[MedicinePreparationType.INJECTION_MULTI_USE_VIAL]
                 .orEmpty()
@@ -72,7 +72,7 @@ class TestosteroneCatalogAndDoseTest {
                 .map { it.valueMg },
         )
         assertEquals(
-            listOf("250", "750", "1000"),
+            listOf("250", "500", "750", "1000"),
             injections.getValue(MedicationKey.TESTOSTERONE_UNDECYLATE)
                 .doseAssistPresets[MedicinePreparationType.INJECTION_SINGLE_USE_VIAL]
                 .orEmpty()
@@ -80,12 +80,45 @@ class TestosteroneCatalogAndDoseTest {
                 .map { it.valueMg },
         )
         assertEquals(
-            listOf("125", "250"),
+            listOf("250"),
             injections.getValue(MedicationKey.TESTOSTERONE_UNDECYLATE)
                 .doseAssistPresets[MedicinePreparationType.INJECTION_MULTI_USE_VIAL]
                 .orEmpty()
                 .filterIsInstance<MedicationDoseAssistPreset.MultiUseVialConcentrationMgPerMl>()
                 .map { it.mgPerMl },
+        )
+
+        assertEquals(
+            listOf("100", "200", "250", "300"),
+            injections.getValue(MedicationKey.TESTOSTERONE_CYPIONATE)
+                .doseAssistPresets[MedicinePreparationType.INJECTION_MULTI_USE_VIAL]
+                .orEmpty()
+                .filterIsInstance<MedicationDoseAssistPreset.MultiUseVialConcentrationMgPerMl>()
+                .map { it.mgPerMl },
+        )
+        assertEquals(
+            listOf("200", "250", "300"),
+            injections.getValue(MedicationKey.TESTOSTERONE_ENANTHATE)
+                .doseAssistPresets[MedicinePreparationType.INJECTION_MULTI_USE_VIAL]
+                .orEmpty()
+                .filterIsInstance<MedicationDoseAssistPreset.MultiUseVialConcentrationMgPerMl>()
+                .map { it.mgPerMl },
+        )
+        assertEquals(
+            listOf("5", "10"),
+            injections.getValue(MedicationKey.TESTOSTERONE_ENANTHATE)
+                .doseAssistPresets[MedicinePreparationType.INJECTION_MULTI_USE_VIAL]
+                .orEmpty()
+                .filterIsInstance<MedicationDoseAssistPreset.MultiUseVialVolumeMl>()
+                .map { it.volumeMl },
+        )
+        assertEquals(
+            listOf("4", "10"),
+            injections.getValue(MedicationKey.TESTOSTERONE_UNDECYLATE)
+                .doseAssistPresets[MedicinePreparationType.INJECTION_MULTI_USE_VIAL]
+                .orEmpty()
+                .filterIsInstance<MedicationDoseAssistPreset.MultiUseVialVolumeMl>()
+                .map { it.volumeMl },
         )
 
         val gel = MedicationCatalog.entriesForForm(
@@ -127,7 +160,7 @@ class TestosteroneCatalogAndDoseTest {
         val patchPresets = patch.doseAssistPresets[MedicinePreparationType.PATCH].orEmpty()
         assertTrue(patchPresets.none { it is MedicationDoseAssistPreset.PatchTotalMg })
         assertEquals(
-            listOf("2000", "2500", "4000", "5000"),
+            listOf("2500"),
             patchPresets
                 .filterIsInstance<MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay>()
                 .map { it.valueMcgPerDay },
