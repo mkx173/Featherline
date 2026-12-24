@@ -1650,6 +1650,7 @@ internal fun BackupPasswordPage(
     val passwordState = remember { TextFieldState() }
     val confirmState = remember { TextFieldState() }
     var passwordVisible by remember { mutableStateOf(false) }
+    var confirmVisible by remember { mutableStateOf(false) }
     var isMismatch by remember { mutableStateOf(false) }
     LaunchedEffect(passwordState, confirmState) {
         snapshotFlow { passwordState.text.toString() to confirmState.text.toString() }.drop(1).collect { isMismatch = false }
@@ -1702,17 +1703,17 @@ internal fun BackupPasswordPage(
             state = confirmState,
             modifier = fieldModifier.focusRequester(confirmFocus),
             label = stringResource(R.string.settings_backup_confirm_password_label),
-            // One eye shows both.
-            visible = passwordVisible,
+            visible = confirmVisible,
             readOnly = isWorking,
             isError = isMismatch,
             supportingText = if (isMismatch) {
-                { Text(stringResource(R.string.settings_backup_password_mismatch)) }
+                { HrtErrorText(stringResource(R.string.settings_backup_password_mismatch)) }
             } else {
                 null
             },
             imeAction = ImeAction.Done,
             onKeyboardAction = { submit() },
+            trailingIcon = { PasswordVisibilityButton(confirmVisible) { confirmVisible = !confirmVisible } },
         )
     }
 }
