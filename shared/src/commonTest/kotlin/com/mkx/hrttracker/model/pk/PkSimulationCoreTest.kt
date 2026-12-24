@@ -89,7 +89,8 @@ class PkSimulationCoreTest {
                 numberOfSteps = 2,
             ).run(sampleTimeH = sampleTimeH)
 
-        // 2 mg/day steady state at 70 kg: 57 / 27 pg/mL peak / trough, spread 2.1x.
+        // 2 mg/day steady state at 70 kg: 57 / 27 pg/mL peak / trough, spread 2.1x. Cattani 2023
+        // measured 62 / 35 on 2 mg valerate in trans women, including endogenous E2.
         val oral = simulate(PkRoute.ORAL, 2.0, days = 10, listOf(9 * 24.0 + 5.0, 10 * 24.0))
         val oralPeak = requireNotNull(oral.concentrationAt(9 * 24.0 + 5.0))
         val oralTrough = requireNotNull(oral.concentrationAt(10 * 24.0))
@@ -97,21 +98,24 @@ class PkSimulationCoreTest {
         assertTrue(oralTrough in 22.0..32.0)
         assertTrue(oralPeak / oralTrough in 1.9..2.4)
 
-        // 1 mg sublingual at 1 h: 120 above baseline in Doll 2022, 441 in Price 1997.
+        // 1 mg sublingual at 1 h: 120 above baseline in Doll 2022, 441 in Price 1997. Both fall
+        // to ~0.15x of that by 4 h.
         val sublingual = simulate(PkRoute.SUBLINGUAL, 1.0, days = 1, listOf(1.0, 4.0))
         val oneHour = requireNotNull(sublingual.concentrationAt(1.0))
         assertTrue(oneHour in 150.0..350.0)
         assertTrue(requireNotNull(sublingual.concentrationAt(4.0)) / oneHour in 0.1..0.25)
 
-        // Estrana tape 0.72 mg (total-content entry).
+        // Estrana tape 0.72 mg (total-content entry): ~52-60 pg/mL in ~55 kg women, ~41 at 70 kg.
         val estrana = simulate(PkRoute.PATCH_APPLY, 0.72, days = 1, listOf(0.0, 24.0))
         assertTrue(requireNotNull(estrana.concentrationAt(24.0)) in 35.0..55.0)
 
-        // Gel 1.5 mg/day steady state.
+        // Gel 1.5 mg/day: Oestrogel UK SmPC day-12 average 76.8 pg/mL and the Melbourne trans
+        // cohort median 77.6, both including endogenous E2; the model averages 65 at 70 kg.
         val gel = simulate(PkRoute.GEL, 1.5, days = 14, listOf(0.0, 13 * 24.0 + 12.0))
         assertTrue(requireNotNull(gel.concentrationAt(13 * 24.0 + 12.0)) in 55.0..80.0)
 
-        // Recycling share keeps sublingual tail at or above oral curve.
+        // The swallowed limb's recycling share keeps a sublingual dose at or above the same-dose
+        // oral curve once the mouth-absorbed part is gone (Doll 2022, Price 1997, Fiet 1982).
         val oralSingle = simulate(PkRoute.ORAL, 1.0, days = 1, listOf(8.0, 24.0))
         val sublingualTail = simulate(PkRoute.SUBLINGUAL, 1.0, days = 1, listOf(8.0, 24.0))
         for (t in listOf(8.0, 24.0)) {
@@ -132,6 +136,8 @@ class PkSimulationCoreTest {
 
     @Test
     fun estradiolCypionateInOil_peaksAroundDayFour() {
+        // Oriowo 1980 (arachis oil): 5 mg peaks on day 3.9 (2.4-6.2); Aly's oil fit gives 155 pg/mL
+        // at day 4.3. 5 mg of cypionate is 3.43 mg of estradiol.
         val result = PkSimulationEngine(
             events = listOf(
                 PkDoseEvent(
@@ -212,6 +218,7 @@ class PkSimulationCoreTest {
 
     @Test
     fun patchSimulation_pairsAcrossGroupsForRemoveAll() {
+        // A "remove all" record must end a patch applied under another plan group.
         val groupA = Uuid.random()
         val groupB = Uuid.random()
         val releaseRate = 50.0
@@ -275,11 +282,17 @@ class PkSimulationCoreTest {
         )
 
         assertEquals(sameGroup, crossGroup)
+        // Sanity: the patch must actually have been removed — concentration at
+        // t=150 should be strictly lower than at t=84 (decay phase).
         assertTrue(crossGroup[2] < crossGroup[1])
     }
 
     @Test
     fun patchSimulation_removeAtSameInstantAsApplyPairsWithPreviousApply() {
+        // Logging "remove old patch" and "apply new patch" at the same instant
+        // (common when swapping patches) must pair the remove with the previous
+        // apply, not the new one — the new patch should still be on at the end
+        // of the run.
         val groupA = Uuid.random()
         val releaseRate = 50.0
 
@@ -370,17 +383,25 @@ class PkSimulationCoreTest {
             numberOfSteps = 401,
         ).run(sampleTimeH = listOf(0.0, 168.0, 200.0))
 
+        // Equivalent decomposition: a removed first patch + a still-on second patch.
+        // The sum of the two single-event runs must match the combined run, which
+        // is only true if the REMOVE bound the FIRST apply (not the second one).
         for (timeH in listOf(0.0, 168.0, 200.0)) {
             val expected = (firstPatchOnly.concentrationAt(timeH) ?: 0.0) +
                 (secondPatchOnly.concentrationAt(timeH) ?: 0.0)
             val actual = swapResult.concentrationAt(timeH) ?: 0.0
             assertEquals(expected, actual, 1e-9, "at t=$timeH")
         }
+        // Sanity: at t=200 the second (still-on) patch must dominate.
         assertTrue((secondPatchOnly.concentrationAt(200.0) ?: 0.0) > 0.0)
     }
 
     @Test
     fun patchSimulation_unmatchedApplyKeepsReleasingIndefinitely() {
+        // Without an explicit PATCH_REMOVE, a patch wears forever. The engine
+        // does not infer a removal from a later PATCH_APPLY — users who don't
+        // log removals must accept that their PK projection shows an indefinitely
+        // worn patch.
         val groupA = Uuid.random()
         val releaseRate = 50.0
 
@@ -414,6 +435,10 @@ class PkSimulationCoreTest {
             numberOfSteps = 401,
         ).run(sampleTimeH = listOf(0.0, 200.0, 400.0))
 
+        // The first patch should still be saturating at zero-order rate (no
+        // implicit removal at t=168). A test for that: concentration at t=400
+        // must exceed any pure-decay scenario where the patch was actually
+        // removed.
         val firstStaysOn = unmatchedResult.concentrationAt(400.0) ?: 0.0
         val removedAt168 = PkSimulationEngine(
             events = listOf(

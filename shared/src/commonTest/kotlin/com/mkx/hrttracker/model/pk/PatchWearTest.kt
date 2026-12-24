@@ -82,6 +82,7 @@ class PatchWearTest {
         val without = estimateAt(120.0, patch)
         val with = estimateAt(120.0, patch, remove(168.0, isPlanned = true))
         assertEquals(without, with, 0.0)
+        // A removal recorded ahead for hour 104 and one scheduled for 96: neither reaches back to 90.
         val recorded = remove(104.0)
         assertEquals(estimateAt(90.0, patch, recorded), estimateAt(90.0, patch, recorded, remove(96.0, isPlanned = true)), 0.0)
     }
@@ -91,6 +92,7 @@ class PatchWearTest {
         fun removed(timeH: Double, plannedWearH: Double?, removedAtH: Double) =
             apply(timeH, plannedWearH).copy(patchRemovedAtH = removedAtH)
         assertEquals(30.0, wear(removed(10.0, 84.0, removedAtH = 40.0)), 0.0)
+        // Worn past its wear time, until it was taken off.
         assertEquals(100.0, wear(removed(10.0, 84.0, removedAtH = 110.0)), 0.0)
         assertEquals(20.0, wear(removed(10.0, 84.0, removedAtH = 110.0), remove(30.0)), 0.0)
         assertEquals(30.0, wear(removed(10.0, null, removedAtH = 40.0), remove(50.0)), 0.0)
