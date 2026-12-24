@@ -119,11 +119,6 @@ fun medicinePreparationSummary(medicine: Medicine, context: Context): String {
             preparation.containerWeightGrams.formatDose(locale),
         )
 
-        is MedicinePreparation.GelActuation -> context.getString(
-            R.string.medication_preparation_summary_gel_actuation,
-            preparation.mgPerActuation.formatDose(locale),
-        )
-
         is MedicinePreparation.ImportedInjection -> context.getString(
             R.string.medication_preparation_summary_imported_injection,
             preparation.administeredMg.formatDose(locale),
@@ -140,10 +135,19 @@ fun medicinePreparationSummary(medicine: Medicine, context: Context): String {
                 spec.valueMg.formatDose(locale),
             )
 
-            is MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay -> context.getString(
-                R.string.medication_preparation_summary_patch_release_rate,
-                spec.valueMcgPerDay.formatDose(locale),
-            )
+            is MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay -> if (
+                medicine.category == MedicationCategory.TESTOSTERONE
+            ) {
+                context.getString(
+                    R.string.medication_preparation_summary_patch_release_rate_mg_day,
+                    (spec.valueMcgPerDay / 1000.0).formatDose(locale),
+                )
+            } else {
+                context.getString(
+                    R.string.medication_preparation_summary_patch_release_rate,
+                    spec.valueMcgPerDay.formatDose(locale),
+                )
+            }
         }
 
         // PatchOff has no preparation to summarize; show the route label ("Patch")

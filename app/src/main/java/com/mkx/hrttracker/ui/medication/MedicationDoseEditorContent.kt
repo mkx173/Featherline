@@ -371,8 +371,6 @@ internal fun DoseInstructionForm(
                 },
             )
         }
-
-        MedicinePreparationType.GEL_ACTUATION -> Unit
     }
 }
 
@@ -453,7 +451,6 @@ internal fun preparationTypeLabelRes(preparationType: MedicinePreparationType): 
 
         MedicinePreparationType.GEL_SACHET -> R.string.preparation_type_gel_sachet
         MedicinePreparationType.GEL_CONTAINER -> R.string.preparation_type_gel_container
-        MedicinePreparationType.GEL_ACTUATION -> R.string.preparation_type_gel_actuation
         MedicinePreparationType.IMPORTED_INJECTION ->
             R.string.preparation_type_injection_single_use_vial
 
@@ -497,6 +494,7 @@ private fun medicationSummaryTrailingContent(
 internal fun DoseAssistPresetRow(
     presets: List<MedicationDoseAssistPreset>,
     onPresetClick: (MedicationDoseAssistPreset) -> Unit,
+    isTestosterone: Boolean = false,
 ) {
     if (presets.isEmpty()) {
         return
@@ -513,7 +511,7 @@ internal fun DoseAssistPresetRow(
             LocalMinimumInteractiveComponentSize provides Dp.Unspecified,
         ) {
             presets.forEach { preset ->
-                val label = doseAssistPresetLabel(preset)
+                val label = doseAssistPresetLabel(preset, isTestosterone = isTestosterone)
                 AssistChip(
                     onClick = { onPresetClick(preset) },
                     label = {
@@ -528,7 +526,10 @@ internal fun DoseAssistPresetRow(
 }
 
 @Composable
-private fun doseAssistPresetLabel(preset: MedicationDoseAssistPreset): String {
+private fun doseAssistPresetLabel(
+    preset: MedicationDoseAssistPreset,
+    isTestosterone: Boolean = false,
+): String {
     return when (preset) {
         is MedicationDoseAssistPreset.MgAsMedicine -> stringResource(
             R.string.medication_editor_dose_assist_mg,
@@ -550,11 +551,6 @@ private fun doseAssistPresetLabel(preset: MedicationDoseAssistPreset): String {
             preset.weightGrams,
         )
 
-        is MedicationDoseAssistPreset.GelMgPerActuation -> stringResource(
-            R.string.medication_editor_dose_assist_mg,
-            preset.valueMg,
-        )
-
         is MedicationDoseAssistPreset.MultiUseVialConcentrationMgPerMl -> stringResource(
             R.string.medication_editor_dose_assist_mg_per_ml,
             preset.mgPerMl,
@@ -570,10 +566,19 @@ private fun doseAssistPresetLabel(preset: MedicationDoseAssistPreset): String {
             preset.valueMg,
         )
 
-        is MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay -> stringResource(
-            R.string.medication_editor_dose_assist_mcg_day,
-            preset.valueMcgPerDay,
-        )
+        is MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay -> if (isTestosterone) {
+            val mgValue = (parsePositiveDouble(preset.valueMcgPerDay)?.div(1000.0))
+                ?.toBigDecimal()
+                ?.stripTrailingZeros()
+                ?.toPlainString()
+                ?: preset.valueMcgPerDay
+            "$mgValue ${stringResource(R.string.unit_mg_day)}"
+        } else {
+            stringResource(
+                R.string.medication_editor_dose_assist_mcg_day,
+                preset.valueMcgPerDay,
+            )
+        }
     }
 }
 

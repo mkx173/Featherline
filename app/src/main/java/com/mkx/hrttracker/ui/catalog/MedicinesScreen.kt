@@ -780,7 +780,6 @@ private fun inferApplicationTypeForMedicine(
 
         is MedicinePreparation.GelSachet,
         is MedicinePreparation.GelContainer,
-        is MedicinePreparation.GelActuation,
         is MedicinePreparation.ImportedGel ->
             MedicationApplicationType.GEL
 

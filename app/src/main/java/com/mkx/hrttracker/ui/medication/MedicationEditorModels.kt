@@ -48,7 +48,6 @@ data class MedicinePickerUiState(
     val gelConcentrationPercent: String = "",
     val sachetWeightGrams: String = "",
     val containerWeightGrams: String = "",
-    val gelMgPerActuation: String = "",
     val patchSpecKind: PatchSpecKind = PatchSpecKind.TOTAL_MG,
     val patchTotalMg: String = "",
     val patchReleaseRateMcgPerDay: String = "",
@@ -114,15 +113,27 @@ internal enum class TabletFractionOption(val numerator: Int, val denominator: In
 
 val LocalHrtMode = staticCompositionLocalOf { HrtMode.FEMINIZING }
 
+fun visibleMedicationCategories(
+    hrtMode: HrtMode,
+): List<MedicationCategory> = when (hrtMode) {
+    HrtMode.FEMINIZING -> listOf(
+        MedicationCategory.ESTRADIOL,
+        MedicationCategory.ANTIANDROGEN,
+        MedicationCategory.SERM,
+        MedicationCategory.GNRH_AGONIST,
+        MedicationCategory.CUSTOM,
+    )
+
+    HrtMode.MASCULINIZING -> listOf(
+        MedicationCategory.TESTOSTERONE,
+        MedicationCategory.GNRH_AGONIST,
+        MedicationCategory.CUSTOM,
+    )
+}
+
 fun editorMedicationCategories(
     hrtMode: HrtMode = HrtMode.FEMINIZING,
-): List<MedicationCategory> {
-    val primary = when (hrtMode) {
-        HrtMode.FEMINIZING -> MedicationCategory.ESTRADIOL
-        HrtMode.MASCULINIZING -> MedicationCategory.TESTOSTERONE
-    }
-    return listOf(primary) + MedicationCategory.entries.filterNot { it == primary }
-}
+): List<MedicationCategory> = visibleMedicationCategories(hrtMode)
 
 internal fun supportsInjectionRouteSelector(
     medicineDraft: MedicinePickerUiState,
@@ -193,7 +204,7 @@ fun MedicinePickerUiState.activeDoseAssistPresets(): List<MedicationDoseAssistPr
     val preparationType = inferredOrSelectedPreparationType() ?: return emptyList()
     val presets = selectedCatalogEntry().doseAssistPresets[preparationType].orEmpty()
     return when (preparationType) {
-        MedicinePreparationType.PATCH -> when (patchSpecKind) {
+        MedicinePreparationType.PATCH -> when (effectivePatchSpecKind(category, patchSpecKind)) {
             PatchSpecKind.TOTAL_MG ->
                 presets.filterIsInstance<MedicationDoseAssistPreset.PatchTotalMg>()
 
@@ -203,6 +214,15 @@ fun MedicinePickerUiState.activeDoseAssistPresets(): List<MedicationDoseAssistPr
 
         else -> presets
     }
+}
+
+internal fun effectivePatchSpecKind(
+    category: MedicationCategory,
+    patchSpecKind: PatchSpecKind,
+): PatchSpecKind = if (category == MedicationCategory.TESTOSTERONE) {
+    PatchSpecKind.RELEASE_RATE
+} else {
+    patchSpecKind
 }
 
 fun activeDoseAssistPresets(
@@ -227,7 +247,6 @@ fun activeDoseAssistPresets(
         MedicinePreparationType.INJECTION_SINGLE_USE_VIAL,
         MedicinePreparationType.INJECTION_MULTI_USE_VIAL,
         MedicinePreparationType.GEL_SACHET,
-        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.PATCH,
         MedicinePreparationType.PATCH_OFF,
         MedicinePreparationType.IMPORTED_INJECTION,
@@ -266,6 +285,11 @@ fun defaultMedicineDraft(
         },
         preparationType = ambiguousPreparationTypes(resolvedForm, category).singleOrNull()
             ?: resolvedForm.defaultPreparationType(),
+        patchSpecKind = if (category == MedicationCategory.TESTOSTERONE) {
+            PatchSpecKind.RELEASE_RATE
+        } else {
+            PatchSpecKind.TOTAL_MG
+        },
     )
 }
 
@@ -344,7 +368,6 @@ fun applicationTypesCompatibleWithPreparation(
 
         MedicinePreparationType.GEL_SACHET,
         MedicinePreparationType.GEL_CONTAINER,
-        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.IMPORTED_GEL -> listOf(
             MedicationApplicationType.GEL,
         )
@@ -374,20 +397,12 @@ internal fun ambiguousPreparationTypes(
             MedicinePreparationType.INJECTION_MULTI_USE_VIAL,
         )
 
-        MedicinePreparationForm.GEL -> if (category == MedicationCategory.TESTOSTERONE) {
-            listOf(
-                MedicinePreparationType.GEL_ACTUATION,
-                MedicinePreparationType.GEL_CONTAINER,
-                MedicinePreparationType.GEL_SACHET,
-            )
-        } else {
-            listOf(
-                // Container before sachet: a refillable bottle is the more common
-                // dispenser; sachet is the single-dose alternative.
-                MedicinePreparationType.GEL_CONTAINER,
-                MedicinePreparationType.GEL_SACHET,
-            )
-        }
+        MedicinePreparationForm.GEL -> listOf(
+            // Container before sachet: a refillable bottle is the more common
+            // dispenser; sachet is the single-dose alternative.
+            MedicinePreparationType.GEL_CONTAINER,
+            MedicinePreparationType.GEL_SACHET,
+        )
 
         MedicinePreparationForm.TABLET,
         MedicinePreparationForm.CAPSULE,
@@ -479,9 +494,6 @@ fun MedicinePickerUiState.applyDoseAssistPreset(
         is MedicationDoseAssistPreset.GelContainerSizeGrams ->
             copy(containerWeightGrams = preset.weightGrams)
 
-        is MedicationDoseAssistPreset.GelMgPerActuation ->
-            copy(gelMgPerActuation = preset.valueMg)
-
         is MedicationDoseAssistPreset.MultiUseVialConcentrationMgPerMl ->
             copy(concentrationMgPerMl = preset.mgPerMl)
 
@@ -495,7 +507,12 @@ fun MedicinePickerUiState.applyDoseAssistPreset(
 
         is MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay -> copy(
             patchSpecKind = PatchSpecKind.RELEASE_RATE,
-            patchReleaseRateMcgPerDay = preset.valueMcgPerDay,
+            patchReleaseRateMcgPerDay = if (category == MedicationCategory.TESTOSTERONE) {
+                (parsePositiveDouble(preset.valueMcgPerDay)?.div(1000.0))?.toInputString()
+                    ?: preset.valueMcgPerDay
+            } else {
+                preset.valueMcgPerDay
+            },
         )
     }
 }
@@ -514,7 +531,6 @@ fun DoseInstructionDraftUiState.applyDoseAssistPreset(
         is MedicationDoseAssistPreset.MgAsMedicine,
         is MedicationDoseAssistPreset.GelPercent,
         is MedicationDoseAssistPreset.GelContainerSizeGrams,
-        is MedicationDoseAssistPreset.GelMgPerActuation,
         is MedicationDoseAssistPreset.MultiUseVialConcentrationMgPerMl,
         is MedicationDoseAssistPreset.MultiUseVialVolumeMl,
         is MedicationDoseAssistPreset.PatchTotalMg,
@@ -768,7 +784,6 @@ private fun MedicinePreparation.stockMutationPerAdministration(
             is MedicinePreparation.Capsule,
             is MedicinePreparation.InjectionSingleUseVial,
             is MedicinePreparation.GelSachet,
-            is MedicinePreparation.GelActuation,
             is MedicinePreparation.Patch -> 1.0
 
             else -> null
@@ -821,7 +836,6 @@ fun MedicinePreparationType.hasRawMassDoseField(patchSpecKind: PatchSpecKind): B
         MedicinePreparationType.INJECTION_MULTI_USE_VIAL,
         MedicinePreparationType.GEL_SACHET,
         MedicinePreparationType.GEL_CONTAINER,
-        MedicinePreparationType.GEL_ACTUATION,
             // The singleton has no numeric fields, raw-mass or otherwise.
         MedicinePreparationType.PATCH_OFF,
         MedicinePreparationType.IMPORTED_INJECTION,
@@ -859,7 +873,6 @@ internal fun requiresEditableDoseInstructionForm(
         MedicinePreparationType.CAPSULE,
         MedicinePreparationType.INJECTION_SINGLE_USE_VIAL,
         MedicinePreparationType.GEL_SACHET,
-        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.PATCH,
             // PATCH_OFF emits a Noop dose with no editable form.
         MedicinePreparationType.PATCH_OFF,
@@ -883,7 +896,6 @@ internal fun doseInstructionHasTextField(
         MedicinePreparationType.CAPSULE,
         MedicinePreparationType.INJECTION_SINGLE_USE_VIAL,
         MedicinePreparationType.GEL_SACHET,
-        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.PATCH,
         MedicinePreparationType.PATCH_OFF,
         MedicinePreparationType.IMPORTED_INJECTION,
@@ -999,12 +1011,8 @@ internal fun MedicinePickerUiState.toMedicinePreparation(
             containerWeightGrams = checkNotNull(parsePositiveDouble(containerWeightGrams)),
         )
 
-        MedicinePreparationType.GEL_ACTUATION -> MedicinePreparation.GelActuation(
-            mgPerActuation = checkNotNull(parsePositiveDouble(gelMgPerActuation)),
-        )
-
         MedicinePreparationType.PATCH -> MedicinePreparation.Patch(
-            specification = when (patchSpecKind) {
+            specification = when (effectivePatchSpecKind(category, patchSpecKind)) {
                 PatchSpecKind.TOTAL_MG -> MedicinePreparation.PatchSpecification.TotalMg(
                     valueMg = displayDoseUnit.toMg(
                         checkNotNull(parsePositiveDouble(patchTotalMg)),
@@ -1015,7 +1023,9 @@ internal fun MedicinePickerUiState.toMedicinePreparation(
                     MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(
                         valueMcgPerDay = checkNotNull(
                             parsePositiveDouble(patchReleaseRateMcgPerDay),
-                        ),
+                        ).let { raw ->
+                            if (category == MedicationCategory.TESTOSTERONE) raw * 1000.0 else raw
+                        },
                     )
             },
         )
@@ -1055,7 +1065,6 @@ fun DoseInstructionDraftUiState.toDoseInstruction(): DoseInstruction {
         MedicinePreparationType.INJECTION_SINGLE_USE_VIAL,
         MedicinePreparationType.CAPSULE,
         MedicinePreparationType.GEL_SACHET,
-        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.PATCH,
         MedicinePreparationType.IMPORTED_INJECTION,
         MedicinePreparationType.IMPORTED_GEL -> DoseInstruction.WholeUnit
@@ -1155,11 +1164,7 @@ fun MedicinePickerUiState.validationErrorRes(): Int? {
             else -> null
         }
 
-        MedicinePreparationType.GEL_ACTUATION ->
-            R.string.validation_gel_mg_per_actuation_required
-                .takeIf { parsePositiveDouble(gelMgPerActuation) == null }
-
-        MedicinePreparationType.PATCH -> when (patchSpecKind) {
+        MedicinePreparationType.PATCH -> when (effectivePatchSpecKind(category, patchSpecKind)) {
             PatchSpecKind.TOTAL_MG ->
                 R.string.validation_patch_total_required
                     .takeIf { parsePositiveDouble(patchTotalMg) == null }
@@ -1254,7 +1259,6 @@ fun compatibleApplicationTypeForMedicine(
 
         MedicinePreparationType.GEL_SACHET,
         MedicinePreparationType.GEL_CONTAINER,
-        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.IMPORTED_GEL -> MedicationApplicationType.GEL
 
         MedicinePreparationType.PATCH -> MedicationApplicationType.PATCH_ON
@@ -1307,10 +1311,6 @@ private fun MedicinePickerUiState.withPreparationFields(
             containerWeightGrams = preparation.containerWeightGrams.toInputString(),
         )
 
-        is MedicinePreparation.GelActuation -> copy(
-            gelMgPerActuation = preparation.mgPerActuation.toInputString(),
-        )
-
         is MedicinePreparation.Patch -> when (val spec = preparation.specification) {
             is MedicinePreparation.PatchSpecification.TotalMg ->
                 copy(
@@ -1321,7 +1321,13 @@ private fun MedicinePickerUiState.withPreparationFields(
             is MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay ->
                 copy(
                     patchSpecKind = PatchSpecKind.RELEASE_RATE,
-                    patchReleaseRateMcgPerDay = spec.valueMcgPerDay.toInputString(),
+                    patchReleaseRateMcgPerDay = (
+                        if (category == MedicationCategory.TESTOSTERONE) {
+                            spec.valueMcgPerDay / 1000.0
+                        } else {
+                            spec.valueMcgPerDay
+                        }
+                    ).toInputString(),
                 )
         }
 
@@ -1368,7 +1374,6 @@ fun DoseInstructionDraftUiState.validationErrorRes(): Int? {
         MedicinePreparationType.INJECTION_SINGLE_USE_VIAL,
         MedicinePreparationType.CAPSULE,
         MedicinePreparationType.GEL_SACHET,
-        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.PATCH,
         MedicinePreparationType.IMPORTED_INJECTION,
         MedicinePreparationType.IMPORTED_GEL -> null

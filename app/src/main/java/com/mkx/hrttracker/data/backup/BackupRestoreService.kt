@@ -1550,7 +1550,6 @@ private fun BackupMedicineSnapshot.toValidatedEntity(): MedicineEntity {
         containerWeightGrams = containerWeightGrams,
         patchTotalMg = patchTotalMg,
         patchReleaseRateMcgPerDay = patchReleaseRateMcgPerDay,
-        gelMgPerActuation = gelMgPerActuation,
     )
 
     // Without the name: what a backup made before a named medication's name was part of its key
@@ -1663,7 +1662,6 @@ private fun BackupMedicineSnapshot.toValidatedEntity(): MedicineEntity {
         containerWeightGrams = containerWeightGrams,
         patchTotalMg = patchTotalMg,
         patchReleaseRateMcgPerDay = patchReleaseRateMcgPerDay,
-        gelMgPerActuation = gelMgPerActuation,
         displayName = displayName?.takeUnless(String::isBlank),
         identityKey = if (importedFromExternalTracker) identityKey else expectedIdentityKey,
         createdAtEpochMillis = createdAtEpochMillis,
@@ -1792,7 +1790,6 @@ private fun MedicinePreparationType.toValidatedPreparation(
     containerWeightGrams: Double?,
     patchTotalMg: Double?,
     patchReleaseRateMcgPerDay: Double?,
-    gelMgPerActuation: Double?,
 ): MedicinePreparation {
     fun requireFieldsOnly(vararg requiredNames: String) {
         val required = requiredNames.toSet()
@@ -1806,7 +1803,6 @@ private fun MedicinePreparationType.toValidatedPreparation(
             "containerWeightGrams" to containerWeightGrams,
             "patchTotalMg" to patchTotalMg,
             "patchReleaseRateMcgPerDay" to patchReleaseRateMcgPerDay,
-            "gelMgPerActuation" to gelMgPerActuation,
         )
         fields.forEach { (name, value) ->
             if (name in required) {
@@ -1862,13 +1858,6 @@ private fun MedicinePreparationType.toValidatedPreparation(
             )
         }
 
-        MedicinePreparationType.GEL_ACTUATION -> {
-            requireFieldsOnly("gelMgPerActuation")
-            MedicinePreparation.GelActuation(
-                mgPerActuation = checkNotNull(gelMgPerActuation),
-            )
-        }
-
         MedicinePreparationType.IMPORTED_INJECTION -> {
             requireFieldsOnly("strengthMgPerVial")
             val ester = checkNotNull(MedicationKey.fromStorageValue(medicationKey)) {
@@ -1911,8 +1900,7 @@ private fun MedicinePreparationType.toValidatedPreparation(
             require(
                 concentrationPercent == null &&
                     sachetWeightGrams == null &&
-                    containerWeightGrams == null &&
-                    gelMgPerActuation == null,
+                    containerWeightGrams == null,
             ) {
                 "Medicine $medicineUuid PATCH has unexpected gel fields."
             }

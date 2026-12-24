@@ -10,7 +10,6 @@ enum class MedicinePreparationType {
     INJECTION_MULTI_USE_VIAL,
     GEL_SACHET,
     GEL_CONTAINER,
-    GEL_ACTUATION,
     IMPORTED_INJECTION,
     IMPORTED_GEL,
     PATCH,
@@ -128,16 +127,6 @@ sealed interface MedicinePreparation {
         }
 
         override val type: MedicinePreparationType = MedicinePreparationType.GEL_CONTAINER
-    }
-
-    data class GelActuation(
-        val mgPerActuation: Double,
-    ) : MedicinePreparation {
-        init {
-            require(mgPerActuation.isFinitePositive())
-        }
-
-        override val type: MedicinePreparationType = MedicinePreparationType.GEL_ACTUATION
     }
 
     data class ImportedInjection(

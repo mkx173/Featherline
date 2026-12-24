@@ -137,7 +137,6 @@ internal fun Medicine.toEntity(): MedicineEntity {
         containerWeightGrams = storageFields.containerWeightGrams,
         patchTotalMg = storageFields.patchTotalMg,
         patchReleaseRateMcgPerDay = storageFields.patchReleaseRateMcgPerDay,
-        gelMgPerActuation = storageFields.gelMgPerActuation,
         displayName = displayName,
         identityKey = identityKey,
         createdAtEpochMillis = createdAt.toEpochMilli(),
@@ -189,11 +188,6 @@ internal fun MedicinePreparation.toStorageFields(): MedicinePreparationStorageFi
             containerWeightGrams = containerWeightGrams,
         )
 
-        is MedicinePreparation.GelActuation -> MedicinePreparationStorageFields(
-            preparationType = type.name,
-            gelMgPerActuation = mgPerActuation,
-        )
-
         is MedicinePreparation.ImportedInjection -> MedicinePreparationStorageFields(
             preparationType = type.name,
             strengthMgPerVial = administeredMg,
@@ -238,7 +232,6 @@ internal data class MedicinePreparationStorageFields(
     val containerWeightGrams: Double? = null,
     val patchTotalMg: Double? = null,
     val patchReleaseRateMcgPerDay: Double? = null,
-    val gelMgPerActuation: Double? = null,
 )
 
 private fun MedicineEntity.toMedicineSelection(): MedicineSelection {
@@ -354,13 +347,6 @@ private fun MedicineEntity.toMedicinePreparation(): MedicinePreparation {
             )
         }
 
-        MedicinePreparationType.GEL_ACTUATION -> {
-            requireOnlyPreparationFields("gelMgPerActuation")
-            MedicinePreparation.GelActuation(
-                mgPerActuation = checkNotNull(gelMgPerActuation),
-            )
-        }
-
         MedicinePreparationType.IMPORTED_INJECTION -> {
             requireOnlyPreparationFields("strengthMgPerVial")
             val ester = checkNotNull(MedicationKey.fromStorageValue(medicationKey)) {
@@ -444,6 +430,5 @@ private fun MedicineEntity.preparationFieldValues(): List<Pair<String, Double?>>
         "containerWeightGrams" to containerWeightGrams,
         "patchTotalMg" to patchTotalMg,
         "patchReleaseRateMcgPerDay" to patchReleaseRateMcgPerDay,
-        "gelMgPerActuation" to gelMgPerActuation,
     )
 }

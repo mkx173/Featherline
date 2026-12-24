@@ -149,7 +149,7 @@ class BackupExportServiceTest {
 
     @Test
     fun backupExport_versionTripwire_testosteroneSupportBumpedSnapshotVersion() {
-        // The 8→9 bump is intentional for GEL_ACTUATION and SC/fasted modifiers.
+        // The 8→9 bump is intentional for SC/fasted modifiers.
         // Keep this tripwire aligned with BackupSnapshot.kt's compatibility notes.
         assertEquals(9, CURRENT_BACKUP_SNAPSHOT_VERSION)
     }

@@ -108,10 +108,6 @@ sealed interface MedicationDoseAssistPreset {
         val weightGrams: String,
     ) : MedicationDoseAssistPreset
 
-    data class GelMgPerActuation(
-        val valueMg: String,
-    ) : MedicationDoseAssistPreset
-
     data class MultiUseVialConcentrationMgPerMl(
         val mgPerMl: String,
     ) : MedicationDoseAssistPreset
@@ -327,25 +323,26 @@ object MedicationCatalog {
             entries = listOf(
                 MedicationCatalogEntry(
                     medicationKey = MedicationKey.TESTOSTERONE_CYPIONATE,
-                    doseAssistPresets = multiUseVialDoseAssistPresets(
-                        concentrationsMgPerMl = listOf("100", "200"),
-                        volumesMl = listOf("1", "10"),
-                    ),
+                    doseAssistPresets = singleUseVialMgDoseAssistPresets("100", "200", "250") +
+                        multiUseVialDoseAssistPresets(
+                            concentrationsMgPerMl = listOf("100", "200"),
+                            volumesMl = listOf("1", "5", "10"),
+                        ),
                 ),
                 MedicationCatalogEntry(
                     medicationKey = MedicationKey.TESTOSTERONE_ENANTHATE,
-                    doseAssistPresets = singleUseVialMgDoseAssistPresets("250") +
+                    doseAssistPresets = singleUseVialMgDoseAssistPresets("50", "75", "100", "125", "250") +
                         multiUseVialDoseAssistPresets(
                             concentrationsMgPerMl = listOf("200", "250"),
-                            volumesMl = listOf("1", "5"),
+                            volumesMl = listOf("5", "10"),
                         ),
                 ),
                 MedicationCatalogEntry(
                     medicationKey = MedicationKey.TESTOSTERONE_UNDECYLATE,
-                    doseAssistPresets = singleUseVialMgDoseAssistPresets("750", "1000") +
+                    doseAssistPresets = singleUseVialMgDoseAssistPresets("250", "750", "1000") +
                         multiUseVialDoseAssistPresets(
-                            concentrationsMgPerMl = listOf("250"),
-                            volumesMl = listOf("3", "4"),
+                            concentrationsMgPerMl = listOf("125", "250"),
+                            volumesMl = listOf("2", "3", "4"),
                         ),
                 ),
             ),
@@ -387,7 +384,7 @@ object MedicationCatalog {
         MedicationCatalogEntry(
             medicationKey = MedicationKey.TESTOSTERONE_UNDECYLATE,
             doseAssistPresets = capsuleMgDoseAssistPresets(
-                "40", "112.5", "158", "198", "225", "237",
+                "40", "50", "100", "112.5", "150", "158", "198", "200", "237",
             ),
         ),
     )
@@ -439,12 +436,19 @@ object MedicationCatalog {
     }
 
     fun preparationFormsFor(category: MedicationCategory): List<MedicinePreparationForm> {
+        if (category == MedicationCategory.TESTOSTERONE) {
+            return listOf(
+                MedicinePreparationForm.CAPSULE,
+                MedicinePreparationForm.INJECTION,
+                MedicinePreparationForm.GEL,
+                MedicinePreparationForm.PATCH,
+            )
+        }
         val forms = applicationTypesFor(category)
             .flatMap { applicationType -> applicationType.preparationForms() }
         val capsuleForms = if (
             category == MedicationCategory.CUSTOM ||
-            category == MedicationCategory.ANTIANDROGEN ||
-            category == MedicationCategory.TESTOSTERONE
+            category == MedicationCategory.ANTIANDROGEN
         ) {
             listOf(MedicinePreparationForm.CAPSULE)
         } else {
@@ -585,13 +589,15 @@ object MedicationCatalog {
             MedicationDoseAssistPreset.GelPercent("1.62"),
             MedicationDoseAssistPreset.GelPercent("2"),
         )
-        val actuationPresets = listOf("10", "12.5", "20.25", "23", "30").map {
-            MedicationDoseAssistPreset.GelMgPerActuation(it)
+        val sachetWeightPresets = listOf("1.25", "2.5", "5").map {
+            MedicationDoseAssistPreset.GelWeightGrams(it)
+        }
+        val containerSizePresets = listOf("60", "75", "85.5", "88").map {
+            MedicationDoseAssistPreset.GelContainerSizeGrams(it)
         }
         return mapOf(
-            MedicinePreparationType.GEL_ACTUATION to actuationPresets,
-            MedicinePreparationType.GEL_SACHET to percentPresets,
-            MedicinePreparationType.GEL_CONTAINER to percentPresets,
+            MedicinePreparationType.GEL_SACHET to percentPresets + sachetWeightPresets,
+            MedicinePreparationType.GEL_CONTAINER to percentPresets + containerSizePresets,
         )
     }
 

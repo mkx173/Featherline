@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 16,
-    "identityHash": "745a12a03caf9344dfbacc05e2767cbd",
+    "identityHash": "e6e119b796abcf9a76bc8228ecd4b0bc",
     "entities": [
       {
         "tableName": "medicines",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`uuid` TEXT NOT NULL, `selectionKind` TEXT NOT NULL, `medicationKey` TEXT, `customMedicationName` TEXT, `customMedicationNameNormalized` TEXT, `category` TEXT NOT NULL, `preparationType` TEXT NOT NULL, `strengthMgPerTablet` REAL, `strengthMgPerVial` REAL, `concentrationMgPerMl` REAL, `vialVolumeMl` REAL, `concentrationPercent` REAL, `sachetWeightGrams` REAL, `containerWeightGrams` REAL, `patchTotalMg` REAL, `patchReleaseRateMcgPerDay` REAL, `displayName` TEXT, `identityKey` TEXT NOT NULL, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, `archivedAtEpochMillis` INTEGER, `displayDoseUnit` TEXT NOT NULL DEFAULT 'MG', `trackingEnabled` INTEGER NOT NULL DEFAULT 0, `stockUnitsRemaining` REAL, `stockUnitsLastTotal` REAL, `openContainerAmount` REAL, `warnAtDaysRemaining` INTEGER NOT NULL DEFAULT 14, `stockGeneration` INTEGER NOT NULL DEFAULT 0, `importedFromExternalTracker` INTEGER NOT NULL DEFAULT 0, `gelMgPerActuation` REAL, PRIMARY KEY(`uuid`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`uuid` TEXT NOT NULL, `selectionKind` TEXT NOT NULL, `medicationKey` TEXT, `customMedicationName` TEXT, `customMedicationNameNormalized` TEXT, `category` TEXT NOT NULL, `preparationType` TEXT NOT NULL, `strengthMgPerTablet` REAL, `strengthMgPerVial` REAL, `concentrationMgPerMl` REAL, `vialVolumeMl` REAL, `concentrationPercent` REAL, `sachetWeightGrams` REAL, `containerWeightGrams` REAL, `patchTotalMg` REAL, `patchReleaseRateMcgPerDay` REAL, `displayName` TEXT, `identityKey` TEXT NOT NULL, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, `archivedAtEpochMillis` INTEGER, `displayDoseUnit` TEXT NOT NULL DEFAULT 'MG', `trackingEnabled` INTEGER NOT NULL DEFAULT 0, `stockUnitsRemaining` REAL, `stockUnitsLastTotal` REAL, `openContainerAmount` REAL, `warnAtDaysRemaining` INTEGER NOT NULL DEFAULT 14, `stockGeneration` INTEGER NOT NULL DEFAULT 0, `importedFromExternalTracker` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`uuid`))",
         "fields": [
           {
             "fieldPath": "uuid",
@@ -169,11 +169,6 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
-          },
-          {
-            "fieldPath": "gelMgPerActuation",
-            "columnName": "gelMgPerActuation",
-            "affinity": "REAL"
           }
         ],
         "primaryKey": {
@@ -1290,7 +1285,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '745a12a03caf9344dfbacc05e2767cbd')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e6e119b796abcf9a76bc8228ecd4b0bc')"
     ]
   }
 }

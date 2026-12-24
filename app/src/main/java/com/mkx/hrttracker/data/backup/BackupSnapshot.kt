@@ -133,8 +133,6 @@ data class BackupMedicineSnapshot(
     val displayDoseUnit: String? = null,
     val importedFromExternalTracker: Boolean = false,
     val stock: BackupMedicineStockSnapshot? = null,
-    // Added in v9: mg per actuation for GEL_ACTUATION preparations.
-    val gelMgPerActuation: Double? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -342,11 +340,8 @@ data class BackupNoteSnapshot(
 // (1.4.2 shipped v7), so no app reads v8 without it. A backup without it restores patches that
 // end at the next PATCH_OFF record, as they did.
 //
-// The 8→9 bump adds the GEL_ACTUATION preparationType enum value (and its
-// nullable gelMgPerActuation field) plus nullable isSubcutaneous / isOralFasted
-// modifiers on plan items and log entries. Older apps coerce unknown
-// preparationType strings to PILL on restore, which would misclassify metered
-// gel pumps — non-additive, hence the bump.
+// The 8→9 bump adds nullable isSubcutaneous / isOralFasted modifiers on plan
+// items and log entries for testosterone support.
 const val CURRENT_BACKUP_SNAPSHOT_VERSION = 9
 
 // The app language follows the phone's. Builds before it fall back to the phone's language

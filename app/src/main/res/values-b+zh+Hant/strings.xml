@@ -66,6 +66,8 @@
     <string name="home_card_name_low_stock">庫存不足</string>
     <string name="home_card_name_e2_hero">雌二醇濃度</string>
     <string name="home_card_name_e2_chart">雌二醇趨勢</string>
+    <string name="home_card_name_t_hero">睪酮濃度</string>
+    <string name="home_card_name_t_chart">睪酮趨勢</string>
     <string name="home_card_name_antiandrogen">抗雄激素</string>
     <string name="home_card_name_timeline">時間線</string>
     <string name="home_card_show">顯示%1$s</string>
@@ -387,6 +389,7 @@
     <string name="unit_percent">%</string>
     <string name="unit_grams">g</string>
     <string name="unit_mcg_day">μg/天</string>
+    <string name="unit_mg_day">mg/天</string>
     <string name="field_medication_group_name">群組名稱</string>
     <string name="group_color_picker_action">更改群組顏色</string>
     <string name="group_color_picker_title">選擇顏色</string>
@@ -539,9 +542,6 @@
     <string name="preparation_type_injection_multi_use_vial">西林瓶</string>
     <string name="preparation_type_gel_sachet">小袋</string>
     <string name="preparation_type_gel_container">容器</string>
-    <string name="preparation_type_gel_actuation">按壓</string>
-    <string name="field_gel_mg_per_actuation">每次按壓劑量</string>
-    <string name="validation_gel_mg_per_actuation_required">請輸入有效的每次按壓劑量</string>
     <string name="preparation_type_patch">貼片</string>
     <string name="medicine_picker_select_medicine">選擇藥物</string>
     <string name="validation_name_required">請輸入藥物名稱</string>
@@ -594,12 +594,12 @@
     <string name="medication_preparation_summary_multi_use_vial">注射 · 西林瓶 · %1$s mg/mL · %2$s mL</string>
     <string name="medication_preparation_summary_gel_sachet">凝膠 · 小袋 · %1$s%% · %2$s g</string>
     <string name="medication_preparation_summary_gel_container">凝膠 · 容器 · %1$s%% · %2$s g</string>
-    <string name="medication_preparation_summary_gel_actuation">凝膠 · 每次按壓 %1$s mg</string>
     <string name="medication_preparation_summary_imported_gel">凝膠 · %1$s mg</string>
     <string name="medication_preparation_summary_imported_injection">注射 · %1$s mg</string>
     <string name="medication_preparation_summary_patch_total">貼片 · %1$s mg</string>
     <string name="medication_preparation_summary_patch_total_with_unit">貼片 · %1$s %2$s</string>
     <string name="medication_preparation_summary_patch_release_rate">貼片 · %1$s μg/天</string>
+    <string name="medication_preparation_summary_patch_release_rate_mg_day">貼片 · %1$s mg/天</string>
     <string name="dose_instruction_summary_tablet_fraction">%1$s 片</string>
     <string name="dose_instruction_summary_volume_ml">%1$s mL</string>
     <string name="dose_instruction_summary_weight_grams">%1$s g</string>
@@ -1263,7 +1263,6 @@
     <string name="stock_unit_capsules">粒</string>
     <string name="stock_unit_patches">片</string>
     <string name="stock_unit_sachets">袋</string>
-    <string name="stock_unit_actuations">次</string>
     <string name="stock_unit_vials">瓶</string>
     <string name="stock_unit_injections">針</string>
     <string name="stock_unit_containers">容器</string>
@@ -1280,9 +1279,6 @@
     </plurals>
     <plurals name="stock_count_sachets">
         <item quantity="other">袋</item>
-    </plurals>
-    <plurals name="stock_count_actuations">
-        <item quantity="other">次</item>
     </plurals>
     <plurals name="stock_count_vials">
         <item quantity="other">瓶</item>

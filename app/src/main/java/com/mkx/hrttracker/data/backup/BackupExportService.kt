@@ -455,7 +455,6 @@ class BackupExportService @Inject constructor(
             containerWeightGrams = storageFields.containerWeightGrams,
             patchTotalMg = storageFields.patchTotalMg,
             patchReleaseRateMcgPerDay = storageFields.patchReleaseRateMcgPerDay,
-            gelMgPerActuation = storageFields.gelMgPerActuation,
             displayName = displayName,
             identityKey = identityKey,
             createdAtEpochMillis = createdAt.toEpochMilli(),
@@ -606,11 +605,6 @@ class BackupExportService @Inject constructor(
                 containerWeightGrams = containerWeightGrams,
             )
 
-            is MedicinePreparation.GelActuation -> BackupMedicineStorageFields(
-                preparationType = type.name,
-                gelMgPerActuation = mgPerActuation,
-            )
-
             is MedicinePreparation.ImportedInjection -> BackupMedicineStorageFields(
                 preparationType = type.name,
                 strengthMgPerVial = administeredMg,
@@ -752,5 +746,4 @@ private data class BackupMedicineStorageFields(
     val containerWeightGrams: Double? = null,
     val patchTotalMg: Double? = null,
     val patchReleaseRateMcgPerDay: Double? = null,
-    val gelMgPerActuation: Double? = null,
 )

@@ -508,7 +508,6 @@ class MedicineRepository @Inject internal constructor(
                         containerWeightGrams = storageFields.containerWeightGrams,
                         patchTotalMg = storageFields.patchTotalMg,
                         patchReleaseRateMcgPerDay = storageFields.patchReleaseRateMcgPerDay,
-                        gelMgPerActuation = storageFields.gelMgPerActuation,
                         displayDoseUnit = resolvedDisplayDoseUnit,
                         identityKey = identityKey,
                         updatedAtEpochMillis = nowEpochMillis,

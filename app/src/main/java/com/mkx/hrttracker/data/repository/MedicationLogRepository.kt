@@ -868,7 +868,6 @@ internal fun resolveRequestedDoseForStock(
             is MedicinePreparation.Capsule,
             is MedicinePreparation.InjectionSingleUseVial,
             is MedicinePreparation.GelSachet,
-            is MedicinePreparation.GelActuation,
             is MedicinePreparation.Patch -> 1.0
 
             else -> return null

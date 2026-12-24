@@ -22,11 +22,10 @@ import org.junit.Test
 
 class MedicationEditorModelsTest {
     @Test
-    fun editor_categories_order_primary_hormone_first_and_keep_all() {
+    fun editor_categories_hide_opposite_mode_categories() {
         assertEquals(
             listOf(
                 MedicationCategory.ESTRADIOL,
-                MedicationCategory.TESTOSTERONE,
                 MedicationCategory.ANTIANDROGEN,
                 MedicationCategory.SERM,
                 MedicationCategory.GNRH_AGONIST,
@@ -37,9 +36,6 @@ class MedicationEditorModelsTest {
         assertEquals(
             listOf(
                 MedicationCategory.TESTOSTERONE,
-                MedicationCategory.ESTRADIOL,
-                MedicationCategory.ANTIANDROGEN,
-                MedicationCategory.SERM,
                 MedicationCategory.GNRH_AGONIST,
                 MedicationCategory.CUSTOM,
             ),
@@ -1113,19 +1109,12 @@ class MedicationEditorModelsTest {
     }
 
     @Test
-    fun testosteroneGelDraft_exposesGelActuationAndConvertsToPreparationAndStockAmount() {
-        val options = ambiguousPreparationTypes(
-            MedicinePreparationForm.GEL,
-            MedicationCategory.TESTOSTERONE,
-        )
-        assertEquals(
-            listOf(
-                MedicinePreparationType.GEL_ACTUATION,
-                MedicinePreparationType.GEL_CONTAINER,
-                MedicinePreparationType.GEL_SACHET,
-            ),
-            options,
-        )
+    fun testosteroneDraft_defaultsToCapsuleAndHidesPatchTotalAndSupportsMgDayRoundTrip() {
+        val defaultT = defaultMedicineDraft(category = MedicationCategory.TESTOSTERONE)
+        assertEquals(MedicinePreparationForm.CAPSULE, defaultT.form)
+        assertEquals(MedicationKey.TESTOSTERONE_UNDECYLATE, defaultT.medicationKey)
+        assertEquals(MedicationApplicationType.ORAL, defaultT.catalogFilterApplicationType)
+
         assertEquals(
             listOf(
                 MedicinePreparationType.GEL_CONTAINER,
@@ -1133,62 +1122,84 @@ class MedicationEditorModelsTest {
             ),
             ambiguousPreparationTypes(
                 MedicinePreparationForm.GEL,
-                MedicationCategory.ESTRADIOL,
+                MedicationCategory.TESTOSTERONE,
             ),
         )
 
-        val draft = defaultMedicineDraft(
+        val patchDraft = defaultMedicineDraft(
             category = MedicationCategory.TESTOSTERONE,
-            form = MedicinePreparationForm.GEL,
-        ).changePreparationType(MedicinePreparationType.GEL_ACTUATION)
-        assertEquals(MedicinePreparationType.GEL_ACTUATION, draft.inferredOrSelectedPreparationType())
-
-        val preset = draft.activeDoseAssistPresets()
-            .filterIsInstance<MedicationDoseAssistPreset.GelMgPerActuation>()
-            .first()
-        val withPreset = draft.applyDoseAssistPreset(preset)
-        val preparation = withPreset.toMedicinePreparation()
+            form = MedicinePreparationForm.PATCH,
+        )
+        assertEquals(PatchSpecKind.RELEASE_RATE, patchDraft.patchSpecKind)
+        val presets = patchDraft.activeDoseAssistPresets()
+        assertTrue(presets.none { it is MedicationDoseAssistPreset.PatchTotalMg })
+        val fourMgPreset = presets
+            .filterIsInstance<MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay>()
+            .single { it.valueMcgPerDay == "4000" }
+        val applied = patchDraft.applyDoseAssistPreset(fourMgPreset)
+        assertEquals("4", applied.patchReleaseRateMcgPerDay)
+        val preparation = applied.toMedicinePreparation()
         assertEquals(
-            MedicinePreparation.GelActuation(mgPerActuation = parsePositiveDouble(preset.valueMg)!!),
+            MedicinePreparation.Patch(
+                MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(4000.0),
+            ),
             preparation,
         )
-        val medicine = com.mkx.hrttracker.model.medication.Medicine(
-            uuid = java.util.UUID.fromString("00000000-0000-4000-8000-00000000d001"),
-            selection = com.mkx.hrttracker.model.medication.MedicineSelection.Catalog(
-                MedicationKey.TESTOSTERONE_GEL,
-            ),
-            category = MedicationCategory.TESTOSTERONE,
-            preparation = preparation,
-            displayName = null,
-            identityKey = com.mkx.hrttracker.model.medication.MedicineIdentityKey.catalog(
-                MedicationKey.TESTOSTERONE_GEL,
-                preparation,
-            ),
-            createdAt = java.time.Instant.EPOCH,
-            updatedAt = java.time.Instant.EPOCH,
-            archivedAt = null,
-            stock = com.mkx.hrttracker.model.medication.MedicineStock(),
-        )
-        assertEquals(
-            2.0,
-            stockMutationPreviewDoseMagnitude(
-                medicine = medicine,
-                doseInstructionDraft = DoseInstructionDraftUiState(
-                    applicationType = MedicationApplicationType.GEL,
-                    preparationType = MedicinePreparationType.GEL_ACTUATION,
+        val reloaded = medicineDraftFromMedicine(
+            medicine = com.mkx.hrttracker.model.medication.Medicine(
+                uuid = java.util.UUID.fromString("00000000-0000-0000-0000-000000000099"),
+                selection = com.mkx.hrttracker.model.medication.MedicineSelection.Catalog(
+                    MedicationKey.TESTOSTERONE_PATCH,
                 ),
-                countText = "2",
-            )!!,
-            0.0001,
+                category = MedicationCategory.TESTOSTERONE,
+                preparation = preparation,
+                displayName = null,
+                identityKey = "testosterone_patch_4000",
+                createdAt = java.time.Instant.EPOCH,
+                updatedAt = java.time.Instant.EPOCH,
+                archivedAt = null,
+                stock = com.mkx.hrttracker.model.medication.MedicineStock(),
+            ),
+            applicationType = MedicationApplicationType.PATCH_ON,
+        )
+        assertEquals("4", reloaded.patchReleaseRateMcgPerDay)
+
+        // Estradiol patch continues to use mcg/day.
+        val e2Patch = defaultMedicineDraft(
+            category = MedicationCategory.ESTRADIOL,
+            form = MedicinePreparationForm.PATCH,
+        ).copy(patchSpecKind = PatchSpecKind.RELEASE_RATE)
+        val e2Applied = e2Patch.applyDoseAssistPreset(
+            MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay("100"),
+        )
+        assertEquals("100", e2Applied.patchReleaseRateMcgPerDay)
+        assertEquals(
+            MedicinePreparation.Patch(
+                MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0),
+            ),
+            e2Applied.toMedicinePreparation(),
+        )
+    }
+
+    @Test
+    fun visibleMedicationCategories_hidesOppositeModeCategories() {
+        assertEquals(
+            listOf(
+                MedicationCategory.TESTOSTERONE,
+                MedicationCategory.GNRH_AGONIST,
+                MedicationCategory.CUSTOM,
+            ),
+            visibleMedicationCategories(com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING),
         )
         assertEquals(
-            3.0,
-            com.mkx.hrttracker.data.repository.resolveRequestedDoseForStock(
-                preparation = preparation,
-                doseInstruction = DoseInstruction.WholeUnit,
-                count = 3,
-            )!!,
-            0.0001,
+            listOf(
+                MedicationCategory.ESTRADIOL,
+                MedicationCategory.ANTIANDROGEN,
+                MedicationCategory.SERM,
+                MedicationCategory.GNRH_AGONIST,
+                MedicationCategory.CUSTOM,
+            ),
+            visibleMedicationCategories(com.mkx.hrttracker.model.settings.HrtMode.FEMINIZING),
         )
     }
 }

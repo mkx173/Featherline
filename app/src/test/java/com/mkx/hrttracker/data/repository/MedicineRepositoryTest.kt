@@ -549,7 +549,6 @@ class MedicineRepositoryTest {
                 any(),
                 any(),
                 any(),
-                any(),
             )
         }
     }
@@ -624,7 +623,7 @@ class MedicineRepositoryTest {
         coVerify(exactly = 0) {
             dao.updatePreparationFields(
                 any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(),
             )
         }
         coVerify(exactly = 0) {
@@ -656,7 +655,7 @@ class MedicineRepositoryTest {
         coVerify(exactly = 0) {
             dao.updatePreparationFields(
                 any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(),
             )
         }
     }
@@ -680,7 +679,7 @@ class MedicineRepositoryTest {
         coVerify(exactly = 1) {
             dao.updatePreparationFields(
                 any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), MedicineDisplayDoseUnit.MCG.name, any(), any(),
+                any(), any(), any(), any(), MedicineDisplayDoseUnit.MCG.name, any(), any(),
             )
         }
     }
@@ -705,7 +704,7 @@ class MedicineRepositoryTest {
         coVerify(exactly = 1) {
             dao.updatePreparationFields(
                 uuid.toString(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(),
             )
         }
     }

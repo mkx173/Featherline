@@ -28,8 +28,11 @@ class MedicationGroupEditorViewModelTest {
     }
 
     @Test
-    fun gelActuationItem_toEditorUiStatePreservesCountAboveOne() {
-        val prep = com.mkx.hrttracker.model.medication.MedicinePreparation.GelActuation(12.5)
+    fun gelSachetItem_toEditorUiStatePreservesCountAboveOne() {
+        val prep = com.mkx.hrttracker.model.medication.MedicinePreparation.GelSachet(
+            concentrationPercent = 1.0,
+            sachetWeightGrams = 2.5,
+        )
         val medicine = com.mkx.hrttracker.model.medication.Medicine(
             uuid = java.util.UUID.fromString("00000000-0000-4000-8000-00000000e101"),
             selection = com.mkx.hrttracker.model.medication.MedicineSelection.Catalog(
@@ -51,7 +54,7 @@ class MedicationGroupEditorViewModelTest {
             resolvedMedicine = medicine,
             doseInstructionDraft = DoseInstructionDraftUiState(
                 applicationType = MedicationApplicationType.GEL,
-                preparationType = MedicinePreparationType.GEL_ACTUATION,
+                preparationType = MedicinePreparationType.GEL_SACHET,
             ),
             applicationType = MedicationApplicationType.GEL,
             doseInstruction = com.mkx.hrttracker.model.medication.DoseInstruction.WholeUnit,

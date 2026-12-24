@@ -146,7 +146,6 @@ interface MedicineDao {
             containerWeightGrams = :containerWeightGrams,
             patchTotalMg = :patchTotalMg,
             patchReleaseRateMcgPerDay = :patchReleaseRateMcgPerDay,
-            gelMgPerActuation = :gelMgPerActuation,
             displayDoseUnit = :displayDoseUnit,
             identityKey = :identityKey,
             updatedAtEpochMillis = :updatedAtEpochMillis
@@ -165,7 +164,6 @@ interface MedicineDao {
         containerWeightGrams: Double?,
         patchTotalMg: Double?,
         patchReleaseRateMcgPerDay: Double?,
-        gelMgPerActuation: Double?,
         displayDoseUnit: String,
         identityKey: String,
         updatedAtEpochMillis: Long,

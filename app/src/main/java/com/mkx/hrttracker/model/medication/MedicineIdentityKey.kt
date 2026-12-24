@@ -123,7 +123,6 @@ object MedicineIdentityKey {
         is MedicinePreparation.InjectionMultiUseVial,
         is MedicinePreparation.GelSachet,
         is MedicinePreparation.GelContainer,
-        is MedicinePreparation.GelActuation,
         is MedicinePreparation.PatchOff,
         ->
             error("Preparation ${preparation::class.simpleName} is not an importable form.")
@@ -156,10 +155,6 @@ object MedicineIdentityKey {
             is MedicinePreparation.GelContainer -> {
                 appendField("concentrationPercent", preparation.concentrationPercent)
                 appendField("containerWeightGrams", preparation.containerWeightGrams)
-            }
-
-            is MedicinePreparation.GelActuation -> {
-                appendField("mgPerActuation", preparation.mgPerActuation)
             }
 
             is MedicinePreparation.ImportedInjection -> {

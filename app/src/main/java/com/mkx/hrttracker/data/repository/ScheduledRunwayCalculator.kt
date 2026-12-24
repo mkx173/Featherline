@@ -293,7 +293,6 @@ internal fun resolvePerAdministrationMagnitude(
             is MedicinePreparation.Capsule,
             is MedicinePreparation.InjectionSingleUseVial,
             is MedicinePreparation.GelSachet,
-            is MedicinePreparation.GelActuation,
             is MedicinePreparation.Patch -> 1.0
 
             else -> null

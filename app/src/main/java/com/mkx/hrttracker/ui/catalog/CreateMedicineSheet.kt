@@ -188,12 +188,19 @@ internal fun CreateMedicineForm(
     }
     val editableFields = editableFields(medicineDraft)
 
+    val visibleCategories = editorMedicationCategories(hrtMode)
+    LaunchedEffect(hrtMode, medicineDraft.category) {
+        if (medicineDraft.category !in visibleCategories && !readOnly) {
+            onMedicineDraftChange { it.changeCategory(visibleCategories.first()) }
+        }
+    }
+
     MedicationEditorSectionLabel(
         stringResource(R.string.field_medication_category),
         topPadding = false
     )
     ConnectedButtonGroup(
-        options = editorMedicationCategories(hrtMode),
+        options = visibleCategories,
         selectedOption = medicineDraft.category,
         optionLabel = { category -> stringResource(category.labelRes) },
         onOptionSelected = { category ->
@@ -660,54 +667,30 @@ private fun NewMedicinePreparationForm(
             )
         }
 
-        MedicinePreparationType.GEL_ACTUATION -> {
-            MedicationNumericField(
-                value = medicineDraft.gelMgPerActuation,
-                label = medicationEditorFieldLabelWithUnit(
-                    R.string.field_gel_mg_per_actuation,
-                    R.string.unit_mg,
-                ),
-                suffix = stringResource(R.string.unit_mg),
-                leadingIconRes = R.drawable.ic_medication,
-                readOnly = readOnly,
-                isError = errorMessageRes == R.string.validation_gel_mg_per_actuation_required,
-                errorMessageRes = R.string.validation_gel_mg_per_actuation_required
-                    .takeIf { errorMessageRes == it },
-                onValueChange = { value ->
-                    onMedicineDraftChange { it.copy(gelMgPerActuation = value) }
-                },
-                focusRequester = focusRequesters.getValue(CreateMedicineField.GEL_MG_PER_ACTUATION),
-                imeAction = imeActionForField(CreateMedicineField.GEL_MG_PER_ACTUATION),
-                onImeNext = onImeNextFor(CreateMedicineField.GEL_MG_PER_ACTUATION),
-            )
-            DoseAssistPresetRow(
-                presets = doseAssistPresets
-                    .filterIsInstance<MedicationDoseAssistPreset.GelMgPerActuation>(),
-                onPresetClick = { preset ->
-                    onMedicineDraftChange { it.applyDoseAssistPreset(preset) }
-                },
-            )
-        }
-
         MedicinePreparationType.PATCH -> {
-            MedicationEditorSectionLabel(stringResource(R.string.field_patch_spec_kind))
-            ConnectedButtonGroup(
-                options = PatchSpecKind.entries,
-                selectedOption = medicineDraft.patchSpecKind,
-                optionLabel = { kind ->
-                    stringResource(
-                        when (kind) {
-                            PatchSpecKind.TOTAL_MG -> R.string.field_patch_spec_total_mg
-                            PatchSpecKind.RELEASE_RATE -> R.string.field_patch_spec_release_rate
-                        },
-                    )
-                },
-                onOptionSelected = { kind ->
-                    onMedicineDraftChange { it.copy(patchSpecKind = kind) }
-                },
-            )
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
-            when (medicineDraft.patchSpecKind) {
+            val isTestosteronePatch = medicineDraft.category == MedicationCategory.TESTOSTERONE
+            val resolvedPatchSpecKind =
+                if (isTestosteronePatch) PatchSpecKind.RELEASE_RATE else medicineDraft.patchSpecKind
+            if (!isTestosteronePatch) {
+                MedicationEditorSectionLabel(stringResource(R.string.field_patch_spec_kind))
+                ConnectedButtonGroup(
+                    options = PatchSpecKind.entries,
+                    selectedOption = resolvedPatchSpecKind,
+                    optionLabel = { kind ->
+                        stringResource(
+                            when (kind) {
+                                PatchSpecKind.TOTAL_MG -> R.string.field_patch_spec_total_mg
+                                PatchSpecKind.RELEASE_RATE -> R.string.field_patch_spec_release_rate
+                            },
+                        )
+                    },
+                    onOptionSelected = { kind ->
+                        onMedicineDraftChange { it.copy(patchSpecKind = kind) }
+                    },
+                )
+                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
+            }
+            when (resolvedPatchSpecKind) {
                 PatchSpecKind.TOTAL_MG -> {
                     MedicationNumericField(
                         value = medicineDraft.patchTotalMg,
@@ -742,13 +725,18 @@ private fun NewMedicinePreparationForm(
                 }
 
                 PatchSpecKind.RELEASE_RATE -> {
+                    val rateUnitRes = if (isTestosteronePatch) {
+                        R.string.unit_mg_day
+                    } else {
+                        R.string.unit_mcg_day
+                    }
                     MedicationNumericField(
                         value = medicineDraft.patchReleaseRateMcgPerDay,
                         label = medicationEditorFieldLabelWithUnit(
                             R.string.field_patch_release_rate,
-                            R.string.unit_mcg_day,
+                            rateUnitRes,
                         ),
-                        suffix = stringResource(R.string.unit_mcg_day),
+                        suffix = stringResource(rateUnitRes),
                         leadingIconRes = R.drawable.ic_speed,
                         readOnly = readOnly,
                         isError = errorMessageRes == R.string.validation_patch_release_rate_required,
@@ -767,6 +755,7 @@ private fun NewMedicinePreparationForm(
                         onPresetClick = { preset ->
                             onMedicineDraftChange { it.applyDoseAssistPreset(preset) }
                         },
+                        isTestosterone = isTestosteronePatch,
                     )
                 }
             }
@@ -881,7 +870,6 @@ internal enum class CreateMedicineField {
     GEL_PERCENT,
     SACHET_WEIGHT,
     CONTAINER_WEIGHT,
-    GEL_MG_PER_ACTUATION,
     PATCH_TOTAL_MG,
     PATCH_RELEASE_RATE,
 }
@@ -917,10 +905,13 @@ internal fun editableFields(draft: MedicinePickerUiState): List<CreateMedicineFi
             fields += CreateMedicineField.CONTAINER_WEIGHT
         }
 
-        MedicinePreparationType.GEL_ACTUATION ->
-            fields += CreateMedicineField.GEL_MG_PER_ACTUATION
-
-        MedicinePreparationType.PATCH -> when (draft.patchSpecKind) {
+        MedicinePreparationType.PATCH -> when (
+            if (draft.category == MedicationCategory.TESTOSTERONE) {
+                PatchSpecKind.RELEASE_RATE
+            } else {
+                draft.patchSpecKind
+            }
+        ) {
             PatchSpecKind.TOTAL_MG -> fields += CreateMedicineField.PATCH_TOTAL_MG
             PatchSpecKind.RELEASE_RATE -> fields += CreateMedicineField.PATCH_RELEASE_RATE
         }
@@ -956,10 +947,13 @@ internal fun createMedicineRequiredFields(draft: MedicinePickerUiState): List<Cr
             CreateMedicineField.CONTAINER_WEIGHT,
         )
 
-        MedicinePreparationType.GEL_ACTUATION ->
-            listOf(CreateMedicineField.GEL_MG_PER_ACTUATION)
-
-        MedicinePreparationType.PATCH -> when (draft.patchSpecKind) {
+        MedicinePreparationType.PATCH -> when (
+            if (draft.category == MedicationCategory.TESTOSTERONE) {
+                PatchSpecKind.RELEASE_RATE
+            } else {
+                draft.patchSpecKind
+            }
+        ) {
             PatchSpecKind.TOTAL_MG -> listOf(CreateMedicineField.PATCH_TOTAL_MG)
             PatchSpecKind.RELEASE_RATE -> listOf(CreateMedicineField.PATCH_RELEASE_RATE)
         }

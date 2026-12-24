@@ -15,7 +15,6 @@ class Migration15To16Test {
 
         MIGRATION_15_16.migrate(db)
 
-        verify(exactly = 1) { db.execSQL("ALTER TABLE medicines ADD COLUMN gelMgPerActuation REAL") }
         verify(exactly = 1) { db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN isSubcutaneous INTEGER") }
         verify(exactly = 1) { db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN isOralFasted INTEGER") }
         verify(exactly = 1) { db.execSQL("ALTER TABLE medication_group_items ADD COLUMN isSubcutaneous INTEGER") }

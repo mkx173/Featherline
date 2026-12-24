@@ -879,14 +879,17 @@ private fun MedicineEditSheet(
     // override their identity name. Either way the user-facing name is the
     // editable display-name field.
     val showsDisplayName = medicineDetailExposesEditableName(medicine.selection)
-    val initialDraft = remember(medicine.uuid, medicine.preparation, medicine.displayDoseUnit) {
+    val initialDraft = remember(medicine.uuid, medicine.preparation, medicine.displayDoseUnit, medicine.category) {
         medicine.preparation.toPreparationDraft(
             displayDoseUnit = if (isCustom) medicine.displayDoseUnit
             else MedicineDisplayDoseUnit.MG,
+            category = medicine.category,
         )
     }
     val draft = preparationDraft ?: initialDraft
-    val candidate = remember(draft) { draft.toPreparationOrNull() }
+    val candidate = remember(draft, medicine.category) {
+        draft.toPreparationOrNull(category = medicine.category)
+    }
     // When the medicine is locked we can still rename the catalog display
     // name, so the sheet remains useful; the preparation half is replaced
     // by a locked notice and updatePreparation is skipped on Save.
@@ -1206,47 +1209,35 @@ private fun PreparationEditorFields(
                 )
             }
 
-            MedicinePreparationType.GEL_ACTUATION -> {
-                NumericInputField(
-                    value = draft.gelMgPerActuation,
-                    label = fieldLabelWithUnit(
-                        R.string.field_gel_mg_per_actuation,
-                        R.string.unit_mg,
-                    ),
-                    suffix = stringResource(R.string.unit_mg),
-                    leadingIconRes = R.drawable.ic_medication,
-                    enabled = enabled,
-                    onValueChange = { onDraftChange(draft.copy(gelMgPerActuation = it)) },
-                    focusRequester = focusRequesters.getValue(CreateMedicineField.GEL_MG_PER_ACTUATION),
-                    imeAction = imeActionFor(editFields, CreateMedicineField.GEL_MG_PER_ACTUATION),
-                    onImeNext = onImeNextFor(CreateMedicineField.GEL_MG_PER_ACTUATION),
-                )
-            }
-
             MedicinePreparationType.PATCH -> {
-                Text(
-                    text = stringResource(R.string.field_patch_spec_kind),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                ConnectedButtonGroup(
-                    options = PatchSpecKind.entries,
-                    selectedOption = draft.patchSpecKind,
-                    optionLabel = { kind ->
-                        stringResource(
-                            when (kind) {
-                                PatchSpecKind.TOTAL_MG -> R.string.field_patch_spec_total_mg
-                                PatchSpecKind.RELEASE_RATE ->
-                                    R.string.field_patch_spec_release_rate
-                            },
-                        )
-                    },
-                    onOptionSelected = { kind ->
-                        onDraftChange(draft.copy(patchSpecKind = kind))
-                    },
-                    enabled = enabled,
-                )
-                when (draft.patchSpecKind) {
+                val isTestosteronePatch = draft.category == MedicationCategory.TESTOSTERONE
+                val resolvedPatchSpecKind =
+                    if (isTestosteronePatch) PatchSpecKind.RELEASE_RATE else draft.patchSpecKind
+                if (!isTestosteronePatch) {
+                    Text(
+                        text = stringResource(R.string.field_patch_spec_kind),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ConnectedButtonGroup(
+                        options = PatchSpecKind.entries,
+                        selectedOption = resolvedPatchSpecKind,
+                        optionLabel = { kind ->
+                            stringResource(
+                                when (kind) {
+                                    PatchSpecKind.TOTAL_MG -> R.string.field_patch_spec_total_mg
+                                    PatchSpecKind.RELEASE_RATE ->
+                                        R.string.field_patch_spec_release_rate
+                                },
+                            )
+                        },
+                        onOptionSelected = { kind ->
+                            onDraftChange(draft.copy(patchSpecKind = kind))
+                        },
+                        enabled = enabled,
+                    )
+                }
+                when (resolvedPatchSpecKind) {
                     PatchSpecKind.TOTAL_MG -> {
                         Column {
                             NumericInputField(
@@ -1279,25 +1270,32 @@ private fun PreparationEditorFields(
                         }
                     }
 
-                    PatchSpecKind.RELEASE_RATE -> NumericInputField(
-                        value = draft.patchReleaseRateMcgPerDay,
-                        label = fieldLabelWithUnit(
-                            R.string.field_patch_release_rate,
+                    PatchSpecKind.RELEASE_RATE -> {
+                        val rateUnitRes = if (isTestosteronePatch) {
+                            R.string.unit_mg_day
+                        } else {
                             R.string.unit_mcg_day
-                        ),
-                        suffix = stringResource(R.string.unit_mcg_day),
-                        leadingIconRes = R.drawable.ic_speed,
-                        enabled = enabled,
-                        onValueChange = {
-                            onDraftChange(draft.copy(patchReleaseRateMcgPerDay = it))
-                        },
-                        focusRequester = focusRequesters.getValue(CreateMedicineField.PATCH_RELEASE_RATE),
-                        imeAction = imeActionFor(
-                            editFields,
-                            CreateMedicineField.PATCH_RELEASE_RATE
-                        ),
-                        onImeNext = onImeNextFor(CreateMedicineField.PATCH_RELEASE_RATE),
-                    )
+                        }
+                        NumericInputField(
+                            value = draft.patchReleaseRateMcgPerDay,
+                            label = fieldLabelWithUnit(
+                                R.string.field_patch_release_rate,
+                                rateUnitRes,
+                            ),
+                            suffix = stringResource(rateUnitRes),
+                            leadingIconRes = R.drawable.ic_speed,
+                            enabled = enabled,
+                            onValueChange = {
+                                onDraftChange(draft.copy(patchReleaseRateMcgPerDay = it))
+                            },
+                            focusRequester = focusRequesters.getValue(CreateMedicineField.PATCH_RELEASE_RATE),
+                            imeAction = imeActionFor(
+                                editFields,
+                                CreateMedicineField.PATCH_RELEASE_RATE
+                            ),
+                            onImeNext = onImeNextFor(CreateMedicineField.PATCH_RELEASE_RATE),
+                        )
+                    }
                 }
             }
 
@@ -1339,10 +1337,13 @@ private fun preparationEditFields(
         CreateMedicineField.CONTAINER_WEIGHT,
     )
 
-    MedicinePreparationType.GEL_ACTUATION ->
-        listOf(CreateMedicineField.GEL_MG_PER_ACTUATION)
-
-    MedicinePreparationType.PATCH -> when (draft.patchSpecKind) {
+    MedicinePreparationType.PATCH -> when (
+        if (draft.category == MedicationCategory.TESTOSTERONE) {
+            PatchSpecKind.RELEASE_RATE
+        } else {
+            draft.patchSpecKind
+        }
+    ) {
         PatchSpecKind.TOTAL_MG -> listOf(CreateMedicineField.PATCH_TOTAL_MG)
         PatchSpecKind.RELEASE_RATE -> listOf(CreateMedicineField.PATCH_RELEASE_RATE)
     }
@@ -1461,7 +1462,6 @@ private fun inferApplicationType(medicine: Medicine): MedicationApplicationType 
 
         is MedicinePreparation.GelSachet,
         is MedicinePreparation.GelContainer,
-        is MedicinePreparation.GelActuation,
         is MedicinePreparation.ImportedGel -> MedicationApplicationType.GEL
 
         is MedicinePreparation.Patch -> MedicationApplicationType.PATCH_ON
@@ -1473,10 +1473,12 @@ private fun inferApplicationType(medicine: Medicine): MedicationApplicationType 
 internal fun MedicinePreparation.toPreparationDraft(
     displayDoseUnit: MedicineDisplayDoseUnit =
         MedicineDisplayDoseUnit.MG,
+    category: MedicationCategory = MedicationCategory.ESTRADIOL,
 ): MedicinePreparationDraftUiState {
     val base = MedicinePreparationDraftUiState(
         preparationType = type,
         displayDoseUnit = displayDoseUnit,
+        category = category,
     )
     return when (this) {
         is MedicinePreparation.Pill -> base.copy(
@@ -1506,10 +1508,6 @@ internal fun MedicinePreparation.toPreparationDraft(
             containerWeightGrams = containerWeightGrams.toEditableString(),
         )
 
-        is MedicinePreparation.GelActuation -> base.copy(
-            gelMgPerActuation = mgPerActuation.toEditableString(),
-        )
-
         is MedicinePreparation.Patch -> when (val spec = specification) {
             is MedicinePreparation.PatchSpecification.TotalMg ->
                 base.copy(
@@ -1520,7 +1518,13 @@ internal fun MedicinePreparation.toPreparationDraft(
             is MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay ->
                 base.copy(
                     patchSpecKind = PatchSpecKind.RELEASE_RATE,
-                    patchReleaseRateMcgPerDay = spec.valueMcgPerDay.toEditableString(),
+                    patchReleaseRateMcgPerDay = (
+                        if (category == MedicationCategory.TESTOSTERONE) {
+                            spec.valueMcgPerDay / 1000.0
+                        } else {
+                            spec.valueMcgPerDay
+                        }
+                    ).toEditableString(),
                 )
         }
 
@@ -1531,7 +1535,9 @@ internal fun MedicinePreparation.toPreparationDraft(
     }
 }
 
-private fun MedicinePreparationDraftUiState.toPreparationOrNull(): MedicinePreparation? {
+private fun MedicinePreparationDraftUiState.toPreparationOrNull(
+    category: MedicationCategory = this.category,
+): MedicinePreparation? {
     // Raw-mass values are typed in displayDoseUnit; the model stores mg.
     val toMg: (Double) -> Double = { displayDoseUnit.toMg(it) }
     return runCatching {
@@ -1565,19 +1571,28 @@ private fun MedicinePreparationDraftUiState.toPreparationOrNull(): MedicinePrepa
                 containerWeightGrams = containerWeightGrams.toPositiveDoubleOrThrow(),
             )
 
-            MedicinePreparationType.GEL_ACTUATION -> MedicinePreparation.GelActuation(
-                mgPerActuation = gelMgPerActuation.toPositiveDoubleOrThrow(),
-            )
-
             MedicinePreparationType.PATCH -> MedicinePreparation.Patch(
-                specification = when (patchSpecKind) {
+                specification = when (
+                    if (category == MedicationCategory.TESTOSTERONE) {
+                        PatchSpecKind.RELEASE_RATE
+                    } else {
+                        patchSpecKind
+                    }
+                ) {
                     PatchSpecKind.TOTAL_MG -> MedicinePreparation.PatchSpecification.TotalMg(
                         valueMg = toMg(patchTotalMg.toPositiveDoubleOrThrow()),
                     )
 
                     PatchSpecKind.RELEASE_RATE ->
                         MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(
-                            valueMcgPerDay = patchReleaseRateMcgPerDay.toPositiveDoubleOrThrow(),
+                            valueMcgPerDay = patchReleaseRateMcgPerDay.toPositiveDoubleOrThrow()
+                                .let { raw ->
+                                    if (category == MedicationCategory.TESTOSTERONE) {
+                                        raw * 1000.0
+                                    } else {
+                                        raw
+                                    }
+                                },
                         )
                 },
             )

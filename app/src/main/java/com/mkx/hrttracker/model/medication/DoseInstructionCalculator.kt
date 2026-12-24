@@ -94,14 +94,6 @@ object DoseInstructionCalculator {
                 preparation.concentrationPercent * 10.0 * weight.valueGrams
             }
 
-            is MedicinePreparation.GelActuation -> {
-                if (doseInstruction == DoseInstruction.WholeUnit) {
-                    preparation.mgPerActuation
-                } else {
-                    null
-                }
-            }
-
             is MedicinePreparation.ImportedInjection -> {
                 if (doseInstruction == DoseInstruction.WholeUnit) {
                     preparation.administeredMg
