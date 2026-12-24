@@ -70,6 +70,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.ViewCompat
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.layout
@@ -108,6 +110,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -773,6 +776,17 @@ private fun Modifier.stableStatusBarPadding(statusBarTop: Int): Modifier = layou
     }
 }
 
+/**
+ * Works around Material3 1.5.0: when a row in a sheet ends a sideways fling, the sheet claims the
+ * speed the row used up a second time, and the row's overscroll stretches wherever it stopped.
+ * The sheet answers with the consumed speed plus what this claims before it, so minus a half
+ * here brings the sum to zero. SheetSidewaysFlingTest fails once Material3 no longer does this.
+ */
+private val sidewaysFlingFix = object : NestedScrollConnection {
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        Velocity(x = -consumed.x / 2, y = 0f)
+}
+
 @Composable
 private fun HazeBottomSheetSurface(
     sheetState: SheetState,
@@ -794,6 +808,8 @@ private fun HazeBottomSheetSurface(
     ) {
         Column(
             modifier = modifier
+                // Locked, Material3 leaves out the connection this makes up for.
+                .then(if (dismissLocked) Modifier else Modifier.nestedScroll(sidewaysFlingFix))
                 .fillMaxWidth()
                 .windowInsetsPadding(
                     contentWindowInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
