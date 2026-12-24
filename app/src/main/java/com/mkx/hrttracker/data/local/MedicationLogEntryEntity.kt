@@ -38,6 +38,9 @@ data class MedicationLogEntryEntity(
     val importSourceApp: String? = null,
     val importExternalId: String? = null,
     val patchRemovedAtEpochMillis: Long? = null,
+    // Added in v16 (MIGRATION_15_16): null/false = IM or fed, true = SC or fasted.
+    val isSubcutaneous: Boolean? = null,
+    val isOralFasted: Boolean? = null,
 )
 
 data class ScheduledEntryEntity(

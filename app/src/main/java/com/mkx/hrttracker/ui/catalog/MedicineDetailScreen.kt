@@ -1206,6 +1206,23 @@ private fun PreparationEditorFields(
                 )
             }
 
+            MedicinePreparationType.GEL_ACTUATION -> {
+                NumericInputField(
+                    value = draft.gelMgPerActuation,
+                    label = fieldLabelWithUnit(
+                        R.string.field_gel_mg_per_actuation,
+                        R.string.unit_mg,
+                    ),
+                    suffix = stringResource(R.string.unit_mg),
+                    leadingIconRes = R.drawable.ic_medication,
+                    enabled = enabled,
+                    onValueChange = { onDraftChange(draft.copy(gelMgPerActuation = it)) },
+                    focusRequester = focusRequesters.getValue(CreateMedicineField.GEL_MG_PER_ACTUATION),
+                    imeAction = imeActionFor(editFields, CreateMedicineField.GEL_MG_PER_ACTUATION),
+                    onImeNext = onImeNextFor(CreateMedicineField.GEL_MG_PER_ACTUATION),
+                )
+            }
+
             MedicinePreparationType.PATCH -> {
                 Text(
                     text = stringResource(R.string.field_patch_spec_kind),
@@ -1321,6 +1338,9 @@ private fun preparationEditFields(
         CreateMedicineField.GEL_PERCENT,
         CreateMedicineField.CONTAINER_WEIGHT,
     )
+
+    MedicinePreparationType.GEL_ACTUATION ->
+        listOf(CreateMedicineField.GEL_MG_PER_ACTUATION)
 
     MedicinePreparationType.PATCH -> when (draft.patchSpecKind) {
         PatchSpecKind.TOTAL_MG -> listOf(CreateMedicineField.PATCH_TOTAL_MG)
@@ -1441,6 +1461,7 @@ private fun inferApplicationType(medicine: Medicine): MedicationApplicationType 
 
         is MedicinePreparation.GelSachet,
         is MedicinePreparation.GelContainer,
+        is MedicinePreparation.GelActuation,
         is MedicinePreparation.ImportedGel -> MedicationApplicationType.GEL
 
         is MedicinePreparation.Patch -> MedicationApplicationType.PATCH_ON
@@ -1483,6 +1504,10 @@ internal fun MedicinePreparation.toPreparationDraft(
         is MedicinePreparation.GelContainer -> base.copy(
             gelConcentrationPercent = concentrationPercent.toEditableString(),
             containerWeightGrams = containerWeightGrams.toEditableString(),
+        )
+
+        is MedicinePreparation.GelActuation -> base.copy(
+            gelMgPerActuation = mgPerActuation.toEditableString(),
         )
 
         is MedicinePreparation.Patch -> when (val spec = specification) {
@@ -1538,6 +1563,10 @@ private fun MedicinePreparationDraftUiState.toPreparationOrNull(): MedicinePrepa
             MedicinePreparationType.GEL_CONTAINER -> MedicinePreparation.GelContainer(
                 concentrationPercent = gelConcentrationPercent.toPositiveDoubleOrThrow(),
                 containerWeightGrams = containerWeightGrams.toPositiveDoubleOrThrow(),
+            )
+
+            MedicinePreparationType.GEL_ACTUATION -> MedicinePreparation.GelActuation(
+                mgPerActuation = gelMgPerActuation.toPositiveDoubleOrThrow(),
             )
 
             MedicinePreparationType.PATCH -> MedicinePreparation.Patch(

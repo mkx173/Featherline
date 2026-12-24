@@ -58,4 +58,7 @@ data class MedicineEntity(
 
     @ColumnInfo(defaultValue = "0")
     val importedFromExternalTracker: Boolean = false,
+
+    // Added in v16 (MIGRATION_15_16): mg per actuation for GEL_ACTUATION.
+    val gelMgPerActuation: Double? = null,
 )

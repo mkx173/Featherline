@@ -26,6 +26,10 @@ data class MedicationLogEntry(
     // PATCH_ON only: when the patch was taken off by hand. It ends then, in place of its wear
     // time, or at the next PATCH_OFF when that comes sooner (see patchEnd).
     val patchRemovedAt: Instant? = null,
+    // INJECTION only: null/false = intramuscular, true = subcutaneous.
+    val isSubcutaneous: Boolean? = null,
+    // ORAL only: null/false = fed or not applicable, true = fasted.
+    val isOralFasted: Boolean? = null,
 ) {
     init {
         require(count > 0) { "Medication log count must be at least 1." }

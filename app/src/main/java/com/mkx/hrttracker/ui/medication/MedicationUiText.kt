@@ -85,6 +85,11 @@ fun medicinePreparationSummary(medicine: Medicine): String {
             preparation.containerWeightGrams.formatDose(appLocale),
         )
 
+        is MedicinePreparation.GelActuation -> stringResource(
+            R.string.medication_preparation_summary_gel_actuation,
+            preparation.mgPerActuation.formatDose(appLocale),
+        )
+
         is MedicinePreparation.ImportedInjection -> stringResource(
             R.string.medication_preparation_summary_imported_injection,
             preparation.administeredMg.formatDose(appLocale),

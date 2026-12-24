@@ -539,6 +539,9 @@
     <string name="preparation_type_injection_multi_use_vial">西林瓶</string>
     <string name="preparation_type_gel_sachet">小袋</string>
     <string name="preparation_type_gel_container">容器</string>
+    <string name="preparation_type_gel_actuation">按壓</string>
+    <string name="field_gel_mg_per_actuation">每次按壓劑量</string>
+    <string name="validation_gel_mg_per_actuation_required">請輸入有效的每次按壓劑量</string>
     <string name="preparation_type_patch">貼片</string>
     <string name="medicine_picker_select_medicine">選擇藥物</string>
     <string name="validation_name_required">請輸入藥物名稱</string>
@@ -591,6 +594,7 @@
     <string name="medication_preparation_summary_multi_use_vial">注射 · 西林瓶 · %1$s mg/mL · %2$s mL</string>
     <string name="medication_preparation_summary_gel_sachet">凝膠 · 小袋 · %1$s%% · %2$s g</string>
     <string name="medication_preparation_summary_gel_container">凝膠 · 容器 · %1$s%% · %2$s g</string>
+    <string name="medication_preparation_summary_gel_actuation">凝膠 · 每次按壓 %1$s mg</string>
     <string name="medication_preparation_summary_imported_gel">凝膠 · %1$s mg</string>
     <string name="medication_preparation_summary_imported_injection">注射 · %1$s mg</string>
     <string name="medication_preparation_summary_patch_total">貼片 · %1$s mg</string>
@@ -632,6 +636,11 @@
     <string name="medication_name_estradiol_undecylate">十一酸雌二醇</string>
     <string name="medication_name_estradiol_gel">雌二醇</string>
     <string name="medication_name_estradiol_patch">雌二醇</string>
+    <string name="medication_name_testosterone_cypionate">環戊丙酸睪酮</string>
+    <string name="medication_name_testosterone_enanthate">庚酸睪酮</string>
+    <string name="medication_name_testosterone_undecylate">十一酸睪酮</string>
+    <string name="medication_name_testosterone_gel">睪酮</string>
+    <string name="medication_name_testosterone_patch">睪酮</string>
     <string name="medication_name_spironolactone">螺內酯</string>
     <string name="medication_name_cyproterone_acetate">醋酸環丙孕酮</string>
     <string name="medication_name_bicalutamide">比卡魯胺</string>
@@ -1254,6 +1263,7 @@
     <string name="stock_unit_capsules">粒</string>
     <string name="stock_unit_patches">片</string>
     <string name="stock_unit_sachets">袋</string>
+    <string name="stock_unit_actuations">次</string>
     <string name="stock_unit_vials">瓶</string>
     <string name="stock_unit_injections">針</string>
     <string name="stock_unit_containers">容器</string>
@@ -1270,6 +1280,9 @@
     </plurals>
     <plurals name="stock_count_sachets">
         <item quantity="other">袋</item>
+    </plurals>
+    <plurals name="stock_count_actuations">
+        <item quantity="other">次</item>
     </plurals>
     <plurals name="stock_count_vials">
         <item quantity="other">瓶</item>

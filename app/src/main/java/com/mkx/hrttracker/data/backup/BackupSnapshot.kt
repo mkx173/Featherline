@@ -131,6 +131,8 @@ data class BackupMedicineSnapshot(
     val displayDoseUnit: String? = null,
     val importedFromExternalTracker: Boolean = false,
     val stock: BackupMedicineStockSnapshot? = null,
+    // Added in v9: mg per actuation for GEL_ACTUATION preparations.
+    val gelMgPerActuation: Double? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -187,6 +189,9 @@ data class BackupMedicationGroupItemSnapshot(
     val gelApplicationArea: String,
     // PATCH_ON only: hours each patch stays on. Null = until a PATCH_OFF.
     val patchWearHours: Double? = null,
+    // Added in v9: INJECTION SC flag (null/false = IM) and ORAL fasted flag (null/false = fed).
+    val isSubcutaneous: Boolean? = null,
+    val isOralFasted: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -222,6 +227,9 @@ data class BackupMedicationLogSnapshot(
     // Added in v8, PATCH_ON only: when the patch was taken off by hand, no earlier than
     // appliedAtEpochMillis. Absent (a backup made before it) means it has none.
     val patchRemovedAtEpochMillis: Long? = null,
+    // Added in v9: INJECTION SC flag (null/false = IM) and ORAL fasted flag (null/false = fed).
+    val isSubcutaneous: Boolean? = null,
+    val isOralFasted: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -332,7 +340,12 @@ data class BackupNoteSnapshot(
 // (1.4.2 shipped v7), so no app reads v8 without it. A backup without it restores patches that
 // end at the next PATCH_OFF record, as they did.
 //
-const val CURRENT_BACKUP_SNAPSHOT_VERSION = 8
+// The 8→9 bump adds the GEL_ACTUATION preparationType enum value (and its
+// nullable gelMgPerActuation field) plus nullable isSubcutaneous / isOralFasted
+// modifiers on plan items and log entries. Older apps coerce unknown
+// preparationType strings to PILL on restore, which would misclassify metered
+// gel pumps — non-additive, hence the bump.
+const val CURRENT_BACKUP_SNAPSHOT_VERSION = 9
 
 // The app language follows the phone's. Builds before it fall back to the phone's language
 // mapped to a supported one, as for any language name they don't know.

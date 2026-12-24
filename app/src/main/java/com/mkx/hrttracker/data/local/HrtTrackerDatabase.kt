@@ -22,7 +22,7 @@ import com.mkx.hrttracker.model.medication.MedicineIdentityKey
         TrackedDateEntity::class,
         NoteEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 abstract class HrtTrackerDatabase : RoomDatabase() {
@@ -279,5 +279,17 @@ internal val MIGRATION_13_14: Migration = object : Migration(13, 14) {
 internal val MIGRATION_14_15: Migration = object : Migration(14, 15) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN patchRemovedAtEpochMillis INTEGER")
+    }
+}
+
+// v15 -> v16: additive nullable columns for testosterone support: mg per actuation on
+// GEL_ACTUATION medicines, and SC injection / fasted oral modifiers on log entries and plan items.
+internal val MIGRATION_15_16: Migration = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE medicines ADD COLUMN gelMgPerActuation REAL")
+        db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN isSubcutaneous INTEGER")
+        db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN isOralFasted INTEGER")
+        db.execSQL("ALTER TABLE medication_group_items ADD COLUMN isSubcutaneous INTEGER")
+        db.execSQL("ALTER TABLE medication_group_items ADD COLUMN isOralFasted INTEGER")
     }
 }

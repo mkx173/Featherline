@@ -2544,6 +2544,11 @@ private fun savePreparation(preparation: MedicinePreparation): ArrayList<Any?> {
             preparation.containerWeightGrams,
         )
 
+        is MedicinePreparation.GelActuation -> arrayListOf(
+            preparation.type.name,
+            preparation.mgPerActuation,
+        )
+
         is MedicinePreparation.ImportedInjection -> arrayListOf(
             preparation.type.name,
             preparation.administeredMg,
@@ -2594,6 +2599,10 @@ private fun restorePreparation(saved: Any): MedicinePreparation {
         MedicinePreparationType.GEL_CONTAINER -> MedicinePreparation.GelContainer(
             concentrationPercent = list[1] as Double,
             containerWeightGrams = list[2] as Double,
+        )
+
+        MedicinePreparationType.GEL_ACTUATION -> MedicinePreparation.GelActuation(
+            mgPerActuation = list[1] as Double,
         )
 
         MedicinePreparationType.IMPORTED_INJECTION -> MedicinePreparation.ImportedInjection(

@@ -119,6 +119,11 @@ fun medicinePreparationSummary(medicine: Medicine, context: Context): String {
             preparation.containerWeightGrams.formatDose(locale),
         )
 
+        is MedicinePreparation.GelActuation -> context.getString(
+            R.string.medication_preparation_summary_gel_actuation,
+            preparation.mgPerActuation.formatDose(locale),
+        )
+
         is MedicinePreparation.ImportedInjection -> context.getString(
             R.string.medication_preparation_summary_imported_injection,
             preparation.administeredMg.formatDose(locale),

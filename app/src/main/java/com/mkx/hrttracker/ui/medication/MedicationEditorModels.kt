@@ -46,6 +46,7 @@ data class MedicinePickerUiState(
     val gelConcentrationPercent: String = "",
     val sachetWeightGrams: String = "",
     val containerWeightGrams: String = "",
+    val gelMgPerActuation: String = "",
     val patchSpecKind: PatchSpecKind = PatchSpecKind.TOTAL_MG,
     val patchTotalMg: String = "",
     val patchReleaseRateMcgPerDay: String = "",
@@ -196,6 +197,7 @@ fun activeDoseAssistPresets(
         MedicinePreparationType.INJECTION_SINGLE_USE_VIAL,
         MedicinePreparationType.INJECTION_MULTI_USE_VIAL,
         MedicinePreparationType.GEL_SACHET,
+        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.PATCH,
         MedicinePreparationType.PATCH_OFF,
         MedicinePreparationType.IMPORTED_INJECTION,
@@ -312,6 +314,7 @@ fun applicationTypesCompatibleWithPreparation(
 
         MedicinePreparationType.GEL_SACHET,
         MedicinePreparationType.GEL_CONTAINER,
+        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.IMPORTED_GEL -> listOf(
             MedicationApplicationType.GEL,
         )
@@ -438,6 +441,9 @@ fun MedicinePickerUiState.applyDoseAssistPreset(
         is MedicationDoseAssistPreset.GelContainerSizeGrams ->
             copy(containerWeightGrams = preset.weightGrams)
 
+        is MedicationDoseAssistPreset.GelMgPerActuation ->
+            copy(gelMgPerActuation = preset.valueMg)
+
         is MedicationDoseAssistPreset.MultiUseVialConcentrationMgPerMl ->
             copy(concentrationMgPerMl = preset.mgPerMl)
 
@@ -470,6 +476,7 @@ fun DoseInstructionDraftUiState.applyDoseAssistPreset(
         is MedicationDoseAssistPreset.MgAsMedicine,
         is MedicationDoseAssistPreset.GelPercent,
         is MedicationDoseAssistPreset.GelContainerSizeGrams,
+        is MedicationDoseAssistPreset.GelMgPerActuation,
         is MedicationDoseAssistPreset.MultiUseVialConcentrationMgPerMl,
         is MedicationDoseAssistPreset.MultiUseVialVolumeMl,
         is MedicationDoseAssistPreset.PatchTotalMg,
@@ -775,6 +782,7 @@ fun MedicinePreparationType.hasRawMassDoseField(patchSpecKind: PatchSpecKind): B
         MedicinePreparationType.INJECTION_MULTI_USE_VIAL,
         MedicinePreparationType.GEL_SACHET,
         MedicinePreparationType.GEL_CONTAINER,
+        MedicinePreparationType.GEL_ACTUATION,
             // The singleton has no numeric fields, raw-mass or otherwise.
         MedicinePreparationType.PATCH_OFF,
         MedicinePreparationType.IMPORTED_INJECTION,
@@ -812,6 +820,7 @@ internal fun requiresEditableDoseInstructionForm(
         MedicinePreparationType.CAPSULE,
         MedicinePreparationType.INJECTION_SINGLE_USE_VIAL,
         MedicinePreparationType.GEL_SACHET,
+        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.PATCH,
             // PATCH_OFF emits a Noop dose with no editable form.
         MedicinePreparationType.PATCH_OFF,
@@ -835,6 +844,7 @@ internal fun doseInstructionHasTextField(
         MedicinePreparationType.CAPSULE,
         MedicinePreparationType.INJECTION_SINGLE_USE_VIAL,
         MedicinePreparationType.GEL_SACHET,
+        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.PATCH,
         MedicinePreparationType.PATCH_OFF,
         MedicinePreparationType.IMPORTED_INJECTION,
@@ -950,6 +960,10 @@ internal fun MedicinePickerUiState.toMedicinePreparation(
             containerWeightGrams = checkNotNull(parsePositiveDouble(containerWeightGrams)),
         )
 
+        MedicinePreparationType.GEL_ACTUATION -> MedicinePreparation.GelActuation(
+            mgPerActuation = checkNotNull(parsePositiveDouble(gelMgPerActuation)),
+        )
+
         MedicinePreparationType.PATCH -> MedicinePreparation.Patch(
             specification = when (patchSpecKind) {
                 PatchSpecKind.TOTAL_MG -> MedicinePreparation.PatchSpecification.TotalMg(
@@ -1002,6 +1016,7 @@ fun DoseInstructionDraftUiState.toDoseInstruction(): DoseInstruction {
         MedicinePreparationType.INJECTION_SINGLE_USE_VIAL,
         MedicinePreparationType.CAPSULE,
         MedicinePreparationType.GEL_SACHET,
+        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.PATCH,
         MedicinePreparationType.IMPORTED_INJECTION,
         MedicinePreparationType.IMPORTED_GEL -> DoseInstruction.WholeUnit
@@ -1101,6 +1116,10 @@ fun MedicinePickerUiState.validationErrorRes(): Int? {
             else -> null
         }
 
+        MedicinePreparationType.GEL_ACTUATION ->
+            R.string.validation_gel_mg_per_actuation_required
+                .takeIf { parsePositiveDouble(gelMgPerActuation) == null }
+
         MedicinePreparationType.PATCH -> when (patchSpecKind) {
             PatchSpecKind.TOTAL_MG ->
                 R.string.validation_patch_total_required
@@ -1196,6 +1215,7 @@ fun compatibleApplicationTypeForMedicine(
 
         MedicinePreparationType.GEL_SACHET,
         MedicinePreparationType.GEL_CONTAINER,
+        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.IMPORTED_GEL -> MedicationApplicationType.GEL
 
         MedicinePreparationType.PATCH -> MedicationApplicationType.PATCH_ON
@@ -1246,6 +1266,10 @@ private fun MedicinePickerUiState.withPreparationFields(
         is MedicinePreparation.GelContainer -> copy(
             gelConcentrationPercent = preparation.concentrationPercent.toInputString(),
             containerWeightGrams = preparation.containerWeightGrams.toInputString(),
+        )
+
+        is MedicinePreparation.GelActuation -> copy(
+            gelMgPerActuation = preparation.mgPerActuation.toInputString(),
         )
 
         is MedicinePreparation.Patch -> when (val spec = preparation.specification) {
@@ -1301,6 +1325,7 @@ fun DoseInstructionDraftUiState.validationErrorRes(): Int? {
         MedicinePreparationType.INJECTION_SINGLE_USE_VIAL,
         MedicinePreparationType.CAPSULE,
         MedicinePreparationType.GEL_SACHET,
+        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.PATCH,
         MedicinePreparationType.IMPORTED_INJECTION,
         MedicinePreparationType.IMPORTED_GEL -> null

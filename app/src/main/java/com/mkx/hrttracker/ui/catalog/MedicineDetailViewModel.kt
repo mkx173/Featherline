@@ -675,6 +675,7 @@ data class MedicinePreparationDraftUiState(
     val gelConcentrationPercent: String = "",
     val sachetWeightGrams: String = "",
     val containerWeightGrams: String = "",
+    val gelMgPerActuation: String = "",
     val patchSpecKind: PatchSpecKind = PatchSpecKind.TOTAL_MG,
     val patchTotalMg: String = "",
     val patchReleaseRateMcgPerDay: String = "",

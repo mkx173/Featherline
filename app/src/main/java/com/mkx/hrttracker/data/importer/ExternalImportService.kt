@@ -13,6 +13,7 @@ import com.mkx.hrttracker.data.repository.toEntity
 import com.mkx.hrttracker.data.repository.toStorageFields
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
+import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGelApplicationArea
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit
@@ -348,7 +349,22 @@ class ExternalImportService @Inject constructor(
         // which would silently drop any user-owned result the user added to an
         // imported panel for a different analyte. upsertPanel updates in place
         // and leaves child results untouched.
-        plan.panelsToUpsert.forEach { panel -> bloodTestDao.upsertPanel(panel) }
+        plan.panelsToUpsert.forEach { panel ->
+            val lastTestosterone = database.medicationLogDao().getLatestEntryByCategoryOnOrBefore(
+                category = MedicationCategory.TESTOSTERONE.name,
+                onOrBeforeEpochMillis = panel.collectedAtInstantEpochMillis,
+            )
+            val resolvedDelta = lastTestosterone?.let { entry ->
+                (panel.collectedAtInstantEpochMillis - entry.appliedAtEpochMillis).coerceAtLeast(0L)
+            }
+            bloodTestDao.upsertPanel(
+                if (resolvedDelta != null && panel.timeSinceLastTestosteroneDoseMillis == null) {
+                    panel.copy(timeSinceLastTestosteroneDoseMillis = resolvedDelta)
+                } else {
+                    panel
+                },
+            )
+        }
         if (plan.resultsToUpsert.isNotEmpty()) {
             // A row moved across panels keeps its UUID so the same DB row relocates
             // instead of duplicating. The DAO parks conflicting unique keys and

@@ -109,7 +109,10 @@ internal fun Medicine.toEntity(): MedicineEntity {
         // what reconstructs the MedicineSelection.PatchOff variant on read.
         medicationKey = when {
             preparation is MedicinePreparation.ImportedInjection -> preparation.ester.name
-            preparation is MedicinePreparation.ImportedGel -> MedicationKey.ESTRADIOL.name
+            preparation is MedicinePreparation.ImportedGel -> when (category) {
+                MedicationCategory.TESTOSTERONE -> MedicationKey.TESTOSTERONE_GEL.name
+                else -> MedicationKey.ESTRADIOL.name
+            }
             selection is MedicineSelection.Catalog -> selection.medicationKey.name
             else -> null
         },
@@ -134,6 +137,7 @@ internal fun Medicine.toEntity(): MedicineEntity {
         containerWeightGrams = storageFields.containerWeightGrams,
         patchTotalMg = storageFields.patchTotalMg,
         patchReleaseRateMcgPerDay = storageFields.patchReleaseRateMcgPerDay,
+        gelMgPerActuation = storageFields.gelMgPerActuation,
         displayName = displayName,
         identityKey = identityKey,
         createdAtEpochMillis = createdAt.toEpochMilli(),
@@ -185,6 +189,11 @@ internal fun MedicinePreparation.toStorageFields(): MedicinePreparationStorageFi
             containerWeightGrams = containerWeightGrams,
         )
 
+        is MedicinePreparation.GelActuation -> MedicinePreparationStorageFields(
+            preparationType = type.name,
+            gelMgPerActuation = mgPerActuation,
+        )
+
         is MedicinePreparation.ImportedInjection -> MedicinePreparationStorageFields(
             preparationType = type.name,
             strengthMgPerVial = administeredMg,
@@ -229,6 +238,7 @@ internal data class MedicinePreparationStorageFields(
     val containerWeightGrams: Double? = null,
     val patchTotalMg: Double? = null,
     val patchReleaseRateMcgPerDay: Double? = null,
+    val gelMgPerActuation: Double? = null,
 )
 
 private fun MedicineEntity.toMedicineSelection(): MedicineSelection {
@@ -344,6 +354,13 @@ private fun MedicineEntity.toMedicinePreparation(): MedicinePreparation {
             )
         }
 
+        MedicinePreparationType.GEL_ACTUATION -> {
+            requireOnlyPreparationFields("gelMgPerActuation")
+            MedicinePreparation.GelActuation(
+                mgPerActuation = checkNotNull(gelMgPerActuation),
+            )
+        }
+
         MedicinePreparationType.IMPORTED_INJECTION -> {
             requireOnlyPreparationFields("strengthMgPerVial")
             val ester = checkNotNull(MedicationKey.fromStorageValue(medicationKey)) {
@@ -357,8 +374,11 @@ private fun MedicineEntity.toMedicinePreparation(): MedicinePreparation {
 
         MedicinePreparationType.IMPORTED_GEL -> {
             requireOnlyPreparationFields("strengthMgPerVial")
-            require(medicationKey == MedicationKey.ESTRADIOL.name) {
-                "Imported gel medicine $uuid must carry ESTRADIOL medicationKey."
+            require(
+                medicationKey == MedicationKey.ESTRADIOL.name ||
+                    medicationKey == MedicationKey.TESTOSTERONE_GEL.name,
+            ) {
+                "Imported gel medicine $uuid must carry ESTRADIOL or TESTOSTERONE_GEL medicationKey."
             }
             MedicinePreparation.ImportedGel(
                 appliedEstradiolMg = checkNotNull(strengthMgPerVial),
@@ -424,5 +444,6 @@ private fun MedicineEntity.preparationFieldValues(): List<Pair<String, Double?>>
         "containerWeightGrams" to containerWeightGrams,
         "patchTotalMg" to patchTotalMg,
         "patchReleaseRateMcgPerDay" to patchReleaseRateMcgPerDay,
+        "gelMgPerActuation" to gelMgPerActuation,
     )
 }

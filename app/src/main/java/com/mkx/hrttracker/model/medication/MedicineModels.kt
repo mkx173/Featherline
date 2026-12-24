@@ -10,6 +10,7 @@ enum class MedicinePreparationType {
     INJECTION_MULTI_USE_VIAL,
     GEL_SACHET,
     GEL_CONTAINER,
+    GEL_ACTUATION,
     IMPORTED_INJECTION,
     IMPORTED_GEL,
     PATCH,
@@ -34,6 +35,9 @@ val IMPORTED_INJECTION_ESTER_KEYS = setOf(
     MedicationKey.ESTRADIOL_CYPIONATE,
     MedicationKey.ESTRADIOL_ENANTHATE,
     MedicationKey.ESTRADIOL_UNDECYLATE,
+    MedicationKey.TESTOSTERONE_CYPIONATE,
+    MedicationKey.TESTOSTERONE_ENANTHATE,
+    MedicationKey.TESTOSTERONE_UNDECYLATE,
 )
 
 sealed interface MedicineSelection {
@@ -124,6 +128,16 @@ sealed interface MedicinePreparation {
         }
 
         override val type: MedicinePreparationType = MedicinePreparationType.GEL_CONTAINER
+    }
+
+    data class GelActuation(
+        val mgPerActuation: Double,
+    ) : MedicinePreparation {
+        init {
+            require(mgPerActuation.isFinitePositive())
+        }
+
+        override val type: MedicinePreparationType = MedicinePreparationType.GEL_ACTUATION
     }
 
     data class ImportedInjection(
@@ -258,8 +272,11 @@ data class Medicine(
             require(preparation is MedicinePreparation.PatchOff) {
                 "PATCH_OFF selection requires PatchOff preparation."
             }
-            require(category == MedicationCategory.ESTRADIOL) {
-                "PATCH_OFF selection requires ESTRADIOL category."
+            require(
+                category == MedicationCategory.ESTRADIOL ||
+                    category == MedicationCategory.TESTOSTERONE,
+            ) {
+                "PATCH_OFF selection requires ESTRADIOL or TESTOSTERONE category."
             }
         }
         if (preparation is MedicinePreparation.PatchOff) {

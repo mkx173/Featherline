@@ -18,16 +18,16 @@ class PlanDayEndingBackupTest {
         )!!
         val validated = decoded.toValidatedSnapshot(expectedPackageName = PACKAGE)
 
-        assertEquals(8, decoded.snapshotVersion)
+        assertEquals(9, decoded.snapshotVersion)
         assertTrue(validated.medicationGroups.single().dayEndsAtFourAm)
     }
 
     @Test
     fun v7BackupWithoutDayEnding_restoresPlanAtMidnight() {
-        val v8Json = BackupSnapshotJsonCodec.encode(snapshot(dayEndsAtFourAm = true))
-        val v7Json = v8Json
+        val v9Json = BackupSnapshotJsonCodec.encode(snapshot(dayEndsAtFourAm = true))
+        val v7Json = v9Json
             .replace(""","dayEndsAtFourAm":true""", "")
-            .replace(""""snapshotVersion":8""", """"snapshotVersion":7""")
+            .replace(""""snapshotVersion":9""", """"snapshotVersion":7""")
         assertFalse(v7Json.contains("dayEndsAtFourAm"))
         assertTrue(v7Json.contains(""""snapshotVersion":7"""))
 

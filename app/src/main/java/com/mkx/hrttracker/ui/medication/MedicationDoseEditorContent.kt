@@ -359,6 +359,8 @@ internal fun DoseInstructionForm(
                 },
             )
         }
+
+        MedicinePreparationType.GEL_ACTUATION -> Unit
     }
 }
 
@@ -398,6 +400,7 @@ internal fun preparationTypeLabelRes(preparationType: MedicinePreparationType): 
 
         MedicinePreparationType.GEL_SACHET -> R.string.preparation_type_gel_sachet
         MedicinePreparationType.GEL_CONTAINER -> R.string.preparation_type_gel_container
+        MedicinePreparationType.GEL_ACTUATION -> R.string.preparation_type_gel_actuation
         MedicinePreparationType.IMPORTED_INJECTION ->
             R.string.preparation_type_injection_single_use_vial
 
@@ -492,6 +495,11 @@ private fun doseAssistPresetLabel(preset: MedicationDoseAssistPreset): String {
         is MedicationDoseAssistPreset.GelContainerSizeGrams -> stringResource(
             R.string.medication_editor_dose_assist_grams,
             preset.weightGrams,
+        )
+
+        is MedicationDoseAssistPreset.GelMgPerActuation -> stringResource(
+            R.string.medication_editor_dose_assist_mg,
+            preset.valueMg,
         )
 
         is MedicationDoseAssistPreset.MultiUseVialConcentrationMgPerMl -> stringResource(

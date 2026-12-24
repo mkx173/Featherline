@@ -1109,6 +1109,10 @@ internal object HomeSnapshotCodec {
                 writeDouble(preparation.containerWeightGrams)
             }
 
+            is MedicinePreparation.GelActuation -> {
+                writeDouble(preparation.mgPerActuation)
+            }
+
             is MedicinePreparation.ImportedInjection -> {
                 writeDouble(preparation.administeredMg)
                 writeString(preparation.ester.name)
@@ -1161,6 +1165,10 @@ internal object HomeSnapshotCodec {
             MedicinePreparationType.GEL_CONTAINER -> MedicinePreparation.GelContainer(
                 concentrationPercent = readDouble(),
                 containerWeightGrams = readDouble(),
+            )
+
+            MedicinePreparationType.GEL_ACTUATION -> MedicinePreparation.GelActuation(
+                mgPerActuation = readDouble(),
             )
 
             MedicinePreparationType.IMPORTED_INJECTION -> MedicinePreparation.ImportedInjection(

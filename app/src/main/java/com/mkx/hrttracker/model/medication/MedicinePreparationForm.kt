@@ -19,6 +19,7 @@ fun MedicinePreparationType.form(): MedicinePreparationForm {
 
         MedicinePreparationType.GEL_SACHET,
         MedicinePreparationType.GEL_CONTAINER,
+        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.IMPORTED_GEL,
             -> MedicinePreparationForm.GEL
 
@@ -39,6 +40,7 @@ fun MedicinePreparationType.requiredApplicationType(): MedicationApplicationType
 
         MedicinePreparationType.GEL_SACHET,
         MedicinePreparationType.GEL_CONTAINER,
+        MedicinePreparationType.GEL_ACTUATION,
         MedicinePreparationType.IMPORTED_GEL,
             -> MedicationApplicationType.GEL
 
@@ -63,6 +65,7 @@ fun MedicationApplicationType.isCompatibleWith(preparation: MedicinePreparationT
 
         MedicationApplicationType.GEL -> preparation == MedicinePreparationType.GEL_SACHET ||
                 preparation == MedicinePreparationType.GEL_CONTAINER ||
+                preparation == MedicinePreparationType.GEL_ACTUATION ||
                 preparation == MedicinePreparationType.IMPORTED_GEL
 
         MedicationApplicationType.PATCH_ON -> preparation == MedicinePreparationType.PATCH
@@ -77,6 +80,7 @@ fun DoseInstruction.isCompatibleWith(preparation: MedicinePreparationType?): Boo
         DoseInstruction.WholeUnit -> preparation == MedicinePreparationType.CAPSULE ||
                 preparation == MedicinePreparationType.INJECTION_SINGLE_USE_VIAL ||
                 preparation == MedicinePreparationType.GEL_SACHET ||
+                preparation == MedicinePreparationType.GEL_ACTUATION ||
                 preparation == MedicinePreparationType.PATCH ||
                 preparation == MedicinePreparationType.IMPORTED_INJECTION ||
                 preparation == MedicinePreparationType.IMPORTED_GEL
@@ -104,6 +108,7 @@ fun MedicationApplicationType.supportsMedicationCountEditor(
         MedicinePreparationType.INJECTION_SINGLE_USE_VIAL -> return false
         MedicinePreparationType.INJECTION_MULTI_USE_VIAL -> return false
         MedicinePreparationType.GEL_SACHET -> return true
+        MedicinePreparationType.GEL_ACTUATION -> return true
         else -> Unit
     }
     return when (this) {

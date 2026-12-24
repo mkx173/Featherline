@@ -18,6 +18,7 @@ internal fun stockUnitNounPluralRes(
     is MedicinePreparation.Capsule -> R.plurals.stock_count_capsules
     is MedicinePreparation.Patch -> R.plurals.stock_count_patches
     is MedicinePreparation.GelSachet -> R.plurals.stock_count_sachets
+    is MedicinePreparation.GelActuation -> R.plurals.stock_count_actuations
     is MedicinePreparation.InjectionSingleUseVial -> if (category == MedicationCategory.GNRH_AGONIST) {
         R.plurals.stock_count_injections
     } else {
@@ -36,6 +37,7 @@ internal fun stockUnitNounPluralForUnitRes(@StringRes unitRes: Int): Int? = when
     R.string.stock_unit_capsules -> R.plurals.stock_count_capsules
     R.string.stock_unit_patches -> R.plurals.stock_count_patches
     R.string.stock_unit_sachets -> R.plurals.stock_count_sachets
+    R.string.stock_unit_actuations -> R.plurals.stock_count_actuations
     R.string.stock_unit_vials -> R.plurals.stock_count_vials
     R.string.stock_unit_containers -> R.plurals.stock_count_containers
     R.string.stock_unit_injections -> R.plurals.stock_count_injections
@@ -74,6 +76,7 @@ internal fun stockInventoryUnitRes(
     is MedicinePreparation.Capsule -> R.string.stock_unit_capsules
     is MedicinePreparation.Patch -> R.string.stock_unit_patches
     is MedicinePreparation.GelSachet -> R.string.stock_unit_sachets
+    is MedicinePreparation.GelActuation -> R.string.stock_unit_actuations
     is MedicinePreparation.InjectionSingleUseVial -> if (category == MedicationCategory.GNRH_AGONIST) {
         R.string.stock_unit_injections
     } else {
@@ -95,6 +98,7 @@ internal fun stockRateUnitRes(
     is MedicinePreparation.Capsule -> R.string.stock_unit_capsules
     is MedicinePreparation.Patch -> R.string.stock_unit_patches
     is MedicinePreparation.GelSachet -> R.string.stock_unit_sachets
+    is MedicinePreparation.GelActuation -> R.string.stock_unit_actuations
     is MedicinePreparation.InjectionSingleUseVial -> if (category == MedicationCategory.GNRH_AGONIST) {
         R.string.stock_unit_injections
     } else {

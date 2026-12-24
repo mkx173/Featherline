@@ -240,6 +240,18 @@ class MedicationLogRepository @Inject internal constructor(
         return entity.toMedicationLogEntryModel(medicinesByUuid)
     }
 
+    suspend fun getLatestTestosteroneEntryOnOrBefore(onOrBefore: Instant): MedicationLogEntry? {
+        val database = databaseHolder.get()
+        val entity = database.medicationLogDao()
+            .getLatestEntryByCategoryOnOrBefore(
+                category = MedicationCategory.TESTOSTERONE.name,
+                onOrBeforeEpochMillis = onOrBefore.toEpochMilli(),
+            )
+            ?: return null
+        val medicinesByUuid = database.resolveMedicinesForEntries(listOf(entity))
+        return entity.toMedicationLogEntryModel(medicinesByUuid)
+    }
+
     suspend fun getEntries(uuids: Collection<UUID>): List<MedicationLogEntry> {
         if (uuids.isEmpty()) {
             return emptyList()
@@ -765,6 +777,8 @@ class MedicationLogRepository @Inject internal constructor(
         appliedAtTimeZoneId: String,
         doseAmountDelta: Double? = null,
         patchWearHours: Double? = null,
+        isSubcutaneous: Boolean? = null,
+        isOralFasted: Boolean? = null,
     ): MedicationLogEntryEntity {
         validateMedicationCompatibility(
             fieldPrefix = "medication log",
@@ -801,6 +815,8 @@ class MedicationLogRepository @Inject internal constructor(
             gelApplicationArea = MedicationGelApplicationArea.DEFAULT.name,
             doseAmountDelta = doseAmountDelta,
             patchWearHours = patchWearHours,
+            isSubcutaneous = isSubcutaneous,
+            isOralFasted = isOralFasted,
         )
     }
 }

@@ -604,6 +604,9 @@
     <string name="preparation_type_injection_multi_use_vial">Vial</string>
     <string name="preparation_type_gel_sachet">Sachet</string>
     <string name="preparation_type_gel_container">Container</string>
+    <string name="preparation_type_gel_actuation">Actuation</string>
+    <string name="field_gel_mg_per_actuation">Dose per actuation</string>
+    <string name="validation_gel_mg_per_actuation_required">Enter a valid dose per actuation</string>
     <string name="preparation_type_patch">Patch</string>
     <string name="medicine_picker_select_medicine">Select medication</string>
     <string name="medication_preparation_summary_pill">Tablet · %1$s mg</string>
@@ -617,6 +620,7 @@
     <string name="medication_preparation_summary_multi_use_vial">Injection · Vial · %1$s mg/mL · %2$s mL</string>
     <string name="medication_preparation_summary_gel_sachet">Gel · Sachet · %1$s%% · %2$s g</string>
     <string name="medication_preparation_summary_gel_container">Gel · Container · %1$s%% · %2$s g</string>
+    <string name="medication_preparation_summary_gel_actuation">Gel · %1$s mg per actuation</string>
     <string name="medication_preparation_summary_imported_gel">Gel · %1$s mg</string>
     <string name="medication_preparation_summary_imported_injection">Injection · %1$s mg</string>
     <string name="medication_preparation_summary_patch_total">Patch · %1$s mg</string>
@@ -658,6 +662,11 @@
     <string name="medication_name_estradiol_undecylate">Estradiol undecylate</string>
     <string name="medication_name_estradiol_gel">Estradiol</string>
     <string name="medication_name_estradiol_patch">Estradiol</string>
+    <string name="medication_name_testosterone_cypionate">Testosterone cypionate</string>
+    <string name="medication_name_testosterone_enanthate">Testosterone enanthate</string>
+    <string name="medication_name_testosterone_undecylate">Testosterone undecanoate</string>
+    <string name="medication_name_testosterone_gel">Testosterone</string>
+    <string name="medication_name_testosterone_patch">Testosterone</string>
     <string name="medication_name_spironolactone">Spironolactone</string>
     <string name="medication_name_cyproterone_acetate">Cyproterone acetate</string>
     <string name="medication_name_bicalutamide">Bicalutamide</string>
@@ -1327,6 +1336,7 @@
     <string name="stock_unit_capsules">capsules</string>
     <string name="stock_unit_patches">patches</string>
     <string name="stock_unit_sachets">sachets</string>
+    <string name="stock_unit_actuations">actuations</string>
     <string name="stock_unit_vials">vials</string>
     <string name="stock_unit_injections">injections</string>
     <string name="stock_unit_containers">containers</string>
@@ -1348,6 +1358,10 @@
     <plurals name="stock_count_sachets">
         <item quantity="one">sachet</item>
         <item quantity="other">sachets</item>
+    </plurals>
+    <plurals name="stock_count_actuations">
+        <item quantity="one">actuation</item>
+        <item quantity="other">actuations</item>
     </plurals>
     <plurals name="stock_count_vials">
         <item quantity="one">vial</item>

@@ -657,6 +657,35 @@ private fun NewMedicinePreparationForm(
             )
         }
 
+        MedicinePreparationType.GEL_ACTUATION -> {
+            MedicationNumericField(
+                value = medicineDraft.gelMgPerActuation,
+                label = medicationEditorFieldLabelWithUnit(
+                    R.string.field_gel_mg_per_actuation,
+                    R.string.unit_mg,
+                ),
+                suffix = stringResource(R.string.unit_mg),
+                leadingIconRes = R.drawable.ic_medication,
+                readOnly = readOnly,
+                isError = errorMessageRes == R.string.validation_gel_mg_per_actuation_required,
+                errorMessageRes = R.string.validation_gel_mg_per_actuation_required
+                    .takeIf { errorMessageRes == it },
+                onValueChange = { value ->
+                    onMedicineDraftChange { it.copy(gelMgPerActuation = value) }
+                },
+                focusRequester = focusRequesters.getValue(CreateMedicineField.GEL_MG_PER_ACTUATION),
+                imeAction = imeActionForField(CreateMedicineField.GEL_MG_PER_ACTUATION),
+                onImeNext = onImeNextFor(CreateMedicineField.GEL_MG_PER_ACTUATION),
+            )
+            DoseAssistPresetRow(
+                presets = doseAssistPresets
+                    .filterIsInstance<MedicationDoseAssistPreset.GelMgPerActuation>(),
+                onPresetClick = { preset ->
+                    onMedicineDraftChange { it.applyDoseAssistPreset(preset) }
+                },
+            )
+        }
+
         MedicinePreparationType.PATCH -> {
             MedicationEditorSectionLabel(stringResource(R.string.field_patch_spec_kind))
             ConnectedButtonGroup(
@@ -849,6 +878,7 @@ internal enum class CreateMedicineField {
     GEL_PERCENT,
     SACHET_WEIGHT,
     CONTAINER_WEIGHT,
+    GEL_MG_PER_ACTUATION,
     PATCH_TOTAL_MG,
     PATCH_RELEASE_RATE,
 }
@@ -883,6 +913,9 @@ internal fun editableFields(draft: MedicinePickerUiState): List<CreateMedicineFi
             fields += CreateMedicineField.GEL_PERCENT
             fields += CreateMedicineField.CONTAINER_WEIGHT
         }
+
+        MedicinePreparationType.GEL_ACTUATION ->
+            fields += CreateMedicineField.GEL_MG_PER_ACTUATION
 
         MedicinePreparationType.PATCH -> when (draft.patchSpecKind) {
             PatchSpecKind.TOTAL_MG -> fields += CreateMedicineField.PATCH_TOTAL_MG
@@ -919,6 +952,9 @@ internal fun createMedicineRequiredFields(draft: MedicinePickerUiState): List<Cr
             CreateMedicineField.GEL_PERCENT,
             CreateMedicineField.CONTAINER_WEIGHT,
         )
+
+        MedicinePreparationType.GEL_ACTUATION ->
+            listOf(CreateMedicineField.GEL_MG_PER_ACTUATION)
 
         MedicinePreparationType.PATCH -> when (draft.patchSpecKind) {
             PatchSpecKind.TOTAL_MG -> listOf(CreateMedicineField.PATCH_TOTAL_MG)

@@ -56,4 +56,9 @@ val MedicationKey.labelRes: Int
         MedicationKey.ESTRADIOL_UNDECYLATE -> R.string.medication_name_estradiol_undecylate
         MedicationKey.ESTRADIOL_GEL -> R.string.medication_name_estradiol_gel
         MedicationKey.ESTRADIOL_PATCH -> R.string.medication_name_estradiol_patch
+        MedicationKey.TESTOSTERONE_CYPIONATE -> R.string.medication_name_testosterone_cypionate
+        MedicationKey.TESTOSTERONE_ENANTHATE -> R.string.medication_name_testosterone_enanthate
+        MedicationKey.TESTOSTERONE_UNDECYLATE -> R.string.medication_name_testosterone_undecylate
+        MedicationKey.TESTOSTERONE_GEL -> R.string.medication_name_testosterone_gel
+        MedicationKey.TESTOSTERONE_PATCH -> R.string.medication_name_testosterone_patch
     }
