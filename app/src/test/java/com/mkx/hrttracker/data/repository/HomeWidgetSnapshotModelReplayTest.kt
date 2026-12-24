@@ -13,6 +13,7 @@ import com.mkx.hrttracker.data.local.PkCalibrationDao
 import com.mkx.hrttracker.data.local.TrackedDateEntity
 import com.mkx.hrttracker.data.local.UserProfileDao
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.util.FakeAppTimeSource
 import com.mkx.hrttracker.util.MedicationDayBoundary
@@ -155,6 +156,7 @@ class HomeWidgetSnapshotModelReplayTest {
     }
     private val settingsRepository: SettingsRepository = mockk {
         every { homeE2ChartWindowOptionFlow } returns MutableStateFlow(HomeE2ChartWindowOption.SEVEN_DAYS)
+        every { hrtModeFlow } returns MutableStateFlow(HrtMode.FEMINIZING)
         every { settingsState } returns MutableStateFlow(SettingsState())
         coEvery { getCurrentSettings() } returns SettingsState()
     }
@@ -174,6 +176,7 @@ class HomeWidgetSnapshotModelReplayTest {
             coEvery { getLatestEstradiolEntryOnOrBefore(any()) } returns null
             coEvery { getPatchEntries() } returns emptyList()
             coEvery { getEstradiolPkEntries(any(), any()) } returns emptyList()
+            coEvery { getTestosteronePkEntries(any(), any()) } returns emptyList()
         }
         every { database.homeDao() } returns homeDao
         every { database.medicineDao() } returns mockk<MedicineDao> {

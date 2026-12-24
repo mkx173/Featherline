@@ -156,7 +156,14 @@ class E2EstimateRepository @Inject constructor(
      */
     fun observeHome(
         now: Flow<LocalDateTime>,
-        hormoneOverride: Flow<PkHormone?> = kotlinx.coroutines.flow.flowOf(null),
+    ): Flow<E2State<HomeE2Estimate>> = observeHome(
+        now = now,
+        hormoneOverride = kotlinx.coroutines.flow.flowOf(null),
+    )
+
+    fun observeHome(
+        now: Flow<LocalDateTime>,
+        hormoneOverride: Flow<PkHormone?>,
     ): Flow<E2State<HomeE2Estimate>> = observe(
         now = now,
         hormoneOverride = hormoneOverride,

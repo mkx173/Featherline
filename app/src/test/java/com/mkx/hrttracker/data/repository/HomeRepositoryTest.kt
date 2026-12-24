@@ -29,6 +29,7 @@ import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.util.FakeAppTimeSource
@@ -145,6 +146,7 @@ class HomeRepositoryTest {
         every {
             settingsRepository.homeE2ChartWindowOptionFlow
         } returns MutableStateFlow(settings.homeE2ChartWindowOption)
+        every { settingsRepository.hrtModeFlow } returns MutableStateFlow(settings.hrtMode)
 
         val inputs = HomeRepository(
             databaseHolder = databaseHolder,
@@ -213,6 +215,7 @@ class HomeRepositoryTest {
         every {
             settingsRepository.homeE2ChartWindowOptionFlow
         } returns MutableStateFlow(settings.homeE2ChartWindowOption)
+        every { settingsRepository.hrtModeFlow } returns MutableStateFlow(settings.hrtMode)
 
         HomeRepository(
             databaseHolder = databaseHolder,
@@ -412,6 +415,7 @@ class HomeRepositoryTest {
         every {
             settingsRepository.homeE2ChartWindowOptionFlow
         } returns MutableStateFlow(settings.homeE2ChartWindowOption)
+        every { settingsRepository.hrtModeFlow } returns MutableStateFlow(settings.hrtMode)
         val dispatcher = StandardTestDispatcher(testScheduler)
         val snapshotRepository = HomeSnapshotRepository(
             databaseHolder = databaseHolder,
@@ -1046,6 +1050,7 @@ class HomeRepositoryTest {
         every {
             settingsRepository.homeE2ChartWindowOptionFlow
         } returns MutableStateFlow(settings.homeE2ChartWindowOption)
+        every { settingsRepository.hrtModeFlow } returns MutableStateFlow(settings.hrtMode)
         every { homeSnapshotRepository.currentCache } returnsMany listOf(
             snapshotRecords,
             roomSnapshotRecords,

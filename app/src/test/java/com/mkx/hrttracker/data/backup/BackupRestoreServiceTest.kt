@@ -164,6 +164,8 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(), any(),
                 any(),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
         } just Runs
         coEvery { medicationReminderScheduler.markReconcilePending() } returns reconcileMark
@@ -774,6 +776,8 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(), any(),
                 any(),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
             // Past the settings, which hold the master switch the pass reads.
             reconcileMark.committed()
@@ -791,6 +795,8 @@ class BackupRestoreServiceTest {
                     any(), any(), any(), any(), any(),
                     any(), any(), any(),
                     any(),
+                    homeTDisplayUnit = any(),
+                    hrtMode = any(),
                 )
             } throws IOException("datastore write failed")
 
@@ -841,6 +847,8 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(), any(),
                 any(),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
         } throws CancellationException("datastore scope")
 
@@ -1186,6 +1194,8 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(), any(),
                 any(),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
         }
     }
@@ -2005,6 +2015,8 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(), any(),
                 any(),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
         }
         coVerify(exactly = 1) { reminderCapabilityReconciler.reconcile(any(), any(), any()) }
@@ -2032,6 +2044,8 @@ class BackupRestoreServiceTest {
                 firstDayOfWeekOption = any(),
                 stockNudgeEnabled = any(),
                 stockNudgeUserEnabled = any(),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
         } just Runs
 
@@ -2071,6 +2085,8 @@ class BackupRestoreServiceTest {
                 firstDayOfWeekOption = any(),
                 stockNudgeEnabled = any(),
                 stockNudgeUserEnabled = any(),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
         } just Runs
 
@@ -2110,6 +2126,8 @@ class BackupRestoreServiceTest {
                 firstDayOfWeekOption = any(),
                 stockNudgeEnabled = any(),
                 stockNudgeUserEnabled = any(),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
         } just Runs
         // Backups written before the haze blur setting existed have no
@@ -2151,6 +2169,8 @@ class BackupRestoreServiceTest {
                 firstDayOfWeekOption = any(),
                 stockNudgeEnabled = capture(capturedValues),
                 stockNudgeUserEnabled = any(),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
         } just Runs
         val json = BackupSnapshotJsonCodec.encode(emptySnapshot())
@@ -2189,6 +2209,8 @@ class BackupRestoreServiceTest {
                 firstDayOfWeekOption = any(),
                 stockNudgeEnabled = capture(capturedValues),
                 stockNudgeUserEnabled = any(),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
         } just Runs
 
@@ -2267,6 +2289,8 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(),
                 capture(layoutSlot),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
         }
         assertEquals(HomeCardType.TIMELINE, layoutSlot.captured.order.first())
@@ -2300,6 +2324,8 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(),
                 capture(layoutSlot),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
         }
         assertEquals(HomeCardLayout(), layoutSlot.captured)
@@ -2329,6 +2355,8 @@ class BackupRestoreServiceTest {
                 any(), any(), any(), any(), any(),
                 any(), any(),
                 capture(layoutSlot),
+                homeTDisplayUnit = any(),
+                hrtMode = any(),
             )
         }
         assertEquals(

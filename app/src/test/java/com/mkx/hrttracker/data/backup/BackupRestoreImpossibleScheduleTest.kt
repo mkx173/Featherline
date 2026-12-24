@@ -23,6 +23,7 @@ import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicineIdentityKey
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.ReminderCapabilityReconciler
@@ -113,6 +114,7 @@ class BackupRestoreImpossibleScheduleTest {
         coEvery { settingsRepository.getCurrentSettings() } returns SettingsState(remindersEnabled = true)
         every { settingsRepository.settingsState } returns MutableStateFlow(SettingsState())
         every { settingsRepository.homeE2ChartWindowOptionFlow } returns flowOf(HomeE2ChartWindowOption.SEVEN_DAYS)
+        every { settingsRepository.hrtModeFlow } returns flowOf(HrtMode.FEMINIZING)
         every { notificationManager.activeDoseReminders() } returns emptyMap()
 
         scheduleStore = ReminderScheduleStore(
