@@ -549,10 +549,12 @@ internal fun MainE2HeroCard(
         changeSinceYesterday = section.changeSinceYesterday,
         unit = section.unit,
         displayUnit = displayUnit,
+        hormone = activeHormone,
     )
     val isTrendDeltaDisplayZero = isMainE2TrendDeltaDisplayZero(
         changeSinceYesterday = section.changeSinceYesterday,
         displayUnit = displayUnit,
+        hormone = activeHormone,
     )
     val effectiveIsTrendDeltaDisplayZero = showSkeleton || isTrendDeltaDisplayZero
     val trendIconPainterRes = when {
@@ -581,7 +583,7 @@ internal fun MainE2HeroCard(
             }
         }
     )
-    val currentValueText = formatMainE2ConcentrationValue(section.currentValue, displayUnit)
+    val currentValueText = formatMainE2ConcentrationValue(section.currentValue, displayUnit, activeHormone)
     val unitText = section.unit
     // When the trend isn't ready, we pin the pill to "in range" so the slot
     // stays visually continuous instead of popping below→above as the value
@@ -847,6 +849,7 @@ internal fun MainE2ChartCard(
     modelProducer: CartesianChartModelProducer = remember { CartesianChartModelProducer() },
     hasEstimate: Boolean = true,
     hideReferenceRanges: Boolean = false,
+    activeHormone: PkHormone = PkHormone.ESTRADIOL,
     onChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit = { },
     // Atomically claims the once-per-process intro animation (owned by
     // MainViewModel); the claiming composition plays the intro, every other
@@ -870,6 +873,7 @@ internal fun MainE2ChartCard(
                     targetRangeLow = targetRangeLow,
                     targetRangeHigh = targetRangeHigh,
                     displayUnit = displayUnit,
+                    activeHormone = activeHormone,
                     unit = unit,
                     hideReferenceRanges = hideReferenceRanges,
                     chartWindowOption = section.chartWindowOption,
@@ -947,6 +951,7 @@ internal fun MainE2ChartCard(
                     targetRangeLow = targetRangeLow,
                     targetRangeHigh = targetRangeHigh,
                     displayUnit = displayUnit,
+                    activeHormone = activeHormone,
                     unit = unit,
                     hideReferenceRanges = hideReferenceRanges,
                     chartWindowOption = section.chartWindowOption,
@@ -1076,6 +1081,7 @@ internal fun MainE2ChartCard(
         chartDateFormatter,
         chartTimeFormatter,
         unit,
+        activeHormone,
     ) {
         val xHours = interactiveMarkerXHoursValue
         val concentration = interactionMarkerConcentration
@@ -1110,7 +1116,8 @@ internal fun MainE2ChartCard(
             "$date $time\n${
                 formatMainE2ConcentrationValue(
                     concentration.toDouble(),
-                    displayUnit
+                    displayUnit,
+                    activeHormone,
                 )
             } $unit"
         } else {
@@ -1295,6 +1302,7 @@ internal fun MainE2ChartCard(
                 targetRangeLow = targetRangeLow,
                 targetRangeHigh = targetRangeHigh,
                 displayUnit = displayUnit,
+                activeHormone = activeHormone,
                 unit = unit,
                 hideReferenceRanges = hideReferenceRanges,
                 chartWindowOption = section.chartWindowOption,
@@ -1549,7 +1557,7 @@ internal fun MainE2ChartCard(
                                     ),
                                     startAxis = VerticalAxis.rememberStart(
                                         valueFormatter = CartesianValueFormatter { _, value, _ ->
-                                            formatMainE2ConcentrationValue(value, displayUnit)
+                                            formatMainE2ConcentrationValue(value, displayUnit, activeHormone)
                                         },
                                         line = null,
                                         tick = null,
@@ -3061,6 +3069,7 @@ private fun MainE2ChartCardHeader(
     targetRangeLow: Double?,
     targetRangeHigh: Double?,
     displayUnit: BloodUnitKey,
+    activeHormone: PkHormone,
     unit: String,
     hideReferenceRanges: Boolean = false,
     chartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
@@ -3124,14 +3133,14 @@ private fun MainE2ChartCardHeader(
             val targetLabel = if (targetRangeLow != null) {
                 stringResource(
                     R.string.main_e2_chart_target,
-                    formatMainE2ConcentrationValue(targetRangeLow, displayUnit),
-                    formatMainE2ConcentrationValue(targetRangeHigh, displayUnit),
+                    formatMainE2ConcentrationValue(targetRangeLow, displayUnit, activeHormone),
+                    formatMainE2ConcentrationValue(targetRangeHigh, displayUnit, activeHormone),
                     unit,
                 )
             } else {
                 stringResource(
                     R.string.settings_calibration_target_upper_value,
-                    formatMainE2ConcentrationValue(targetRangeHigh, displayUnit),
+                    formatMainE2ConcentrationValue(targetRangeHigh, displayUnit, activeHormone),
                     unit,
                 )
             }
@@ -4594,8 +4603,9 @@ private fun mainTrendDeltaLabel(
     changeSinceYesterday: Double,
     unit: String,
     displayUnit: BloodUnitKey,
+    hormone: PkHormone,
 ): String {
-    return listOf(formatMainE2TrendDeltaValue(changeSinceYesterday, displayUnit), unit)
+    return listOf(formatMainE2TrendDeltaValue(changeSinceYesterday, displayUnit, hormone), unit)
         .filter(String::isNotBlank)
         .joinToString(separator = " ")
 }

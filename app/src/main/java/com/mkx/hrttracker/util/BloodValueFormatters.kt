@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.util
 
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import com.mkx.hrttracker.model.pk.PkHormone
 import java.util.Locale
 import kotlin.math.round
 import kotlin.math.roundToLong
@@ -40,20 +41,24 @@ fun formatCalibrationConvertedValue(value: Double): String {
     return formatCalibrationNumericValue(roundedValue)
 }
 
+/**
+ * An estimated level as Home and the widget print it, their targets and changes included: whole
+ * numbers where levels run to hundreds, else one decimal, always shown. ng/dL is both: estradiol's
+ * target is 10.0–20.0 in it, testosterone's 300–1000.
+ */
 fun formatMainE2ConcentrationValue(
     value: Double,
     displayUnit: BloodUnitKey,
+    hormone: PkHormone,
 ): String {
-    return when (displayUnit) {
-        BloodUnitKey.PG_ML,
-        BloodUnitKey.PMOL_L,
-            -> value.roundToLong().toString()
-
-        BloodUnitKey.NG_DL -> {
-            val roundedValue = (value * 10.0).roundToLong() / 10.0
-            String.format(Locale.US, "%.1f", roundedValue)
-        }
-
-        else -> formatCalibrationConvertedValue(value)
+    val isWhole = when (displayUnit) {
+        BloodUnitKey.PG_ML, BloodUnitKey.PMOL_L -> true
+        BloodUnitKey.NG_DL -> hormone == PkHormone.TESTOSTERONE
+        else -> false
+    }
+    return if (isWhole) {
+        value.roundToLong().toString()
+    } else {
+        String.format(Locale.US, "%.1f", (value * 10.0).roundToLong() / 10.0)
     }
 }

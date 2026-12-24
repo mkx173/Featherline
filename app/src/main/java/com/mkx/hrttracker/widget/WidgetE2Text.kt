@@ -81,7 +81,7 @@ internal fun formatWidgetHormoneText(
     val resolvedDisplayUnit = displayUnit.takeIf { BloodTestCatalog.isUnitAllowed(analyte, it) }
         ?: BloodTestCatalog.canonicalUnitFor(analyte)
     val displayValue = BloodTestCatalog.fromCanonical(analyte, canonical, resolvedDisplayUnit)
-    val formatted = formatMainE2ConcentrationValue(displayValue, resolvedDisplayUnit)
+    val formatted = formatMainE2ConcentrationValue(displayValue, resolvedDisplayUnit, hormone)
     return "$prefix ~$formatted ${calibrationUnitLabel(resolvedDisplayUnit)}"
 }
 

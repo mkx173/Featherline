@@ -673,10 +673,14 @@ internal fun CalibrationPanelRow(
     val isPanelCrossZone = remember(panel.collectedAt, panel.collectedAtTimeZoneId, deviceZone) {
         isCrossZone(panel.collectedAt, panel.collectedAtTimeZoneId, deviceZone)
     }
-    val valueSummary = remember(panel.results, settingsState.calibrationDefaultUnits) {
+    val valueSummary = remember(
+        panel.results,
+        settingsState.calibrationDefaultUnits,
+        settingsState.hrtMode,
+    ) {
         formatCalibrationPanelValueSummary(panel, settingsState)
     }
-    val testosteroneResultSummary = valueSummary.testosteroneResultSummary
+    val secondaryResultSummary = valueSummary.secondaryResultSummary
 
     EditorSegmentedListItem(
         index = index,
@@ -712,7 +716,7 @@ internal fun CalibrationPanelRow(
                     top.linkTo(parent.top, margin = 4.dp)
                     bottom.linkTo(
                         parent.bottom,
-                        margin = if (testosteroneResultSummary == null) 4.dp else 6.dp
+                        margin = if (secondaryResultSummary == null) 4.dp else 6.dp
                     )
                     height = Dimension.fillToConstraints
                 }
@@ -749,7 +753,7 @@ internal fun CalibrationPanelRow(
                 )
             }
 
-            testosteroneResultSummary?.let { resultSummary ->
+            secondaryResultSummary?.let { resultSummary ->
                 CalibrationPanelResultAdditionalSummaryRow(
                     resultSummary = resultSummary,
                     hideReferenceRanges = settingsState.hideReferenceRanges,
@@ -1121,7 +1125,7 @@ internal sealed interface CalibrationPanelResultSummary {
 
 internal data class CalibrationPanelValueSummary(
     val mainResultSummary: CalibrationPanelResultSummary?,
-    val testosteroneResultSummary: CalibrationPanelResultSummary?,
+    val secondaryResultSummary: CalibrationPanelResultSummary?,
     val remainingResultCount: Int,
 )
 
@@ -1130,16 +1134,14 @@ internal fun formatCalibrationPanelValueSummary(
     settingsState: SettingsState = SettingsState(),
 ): CalibrationPanelValueSummary {
     val orderedResults = panel.results.sortedBy(BloodTestResult::displayOrder)
-    val e2Result = orderedResults.firstOrNull { result ->
-        val analyte = result.analyte as? BloodTestResultAnalyte.Builtin
-        analyte?.key == BloodAnalyteKey.E2
+    // Estradiol and testosterone, the mode's own hormone first.
+    val hormoneResults = defaultCalibrationAnalytesFor(settingsState.hrtMode).mapNotNull { analyteKey ->
+        orderedResults.firstOrNull { result ->
+            (result.analyte as? BloodTestResultAnalyte.Builtin)?.key == analyteKey
+        }
     }
-    val testosteroneResult = orderedResults.firstOrNull { result ->
-        val analyte = result.analyte as? BloodTestResultAnalyte.Builtin
-        analyte?.key == BloodAnalyteKey.T
-    }
-    val mainResult = e2Result ?: testosteroneResult ?: orderedResults.firstOrNull()
-    val additionalResult = if (e2Result != null) testosteroneResult else null
+    val mainResult = hormoneResults.firstOrNull() ?: orderedResults.firstOrNull()
+    val additionalResult = hormoneResults.getOrNull(1)
 
     val displayedResultUuids = listOfNotNull(
         mainResult?.uuid,
@@ -1150,7 +1152,7 @@ internal fun formatCalibrationPanelValueSummary(
         mainResultSummary = mainResult?.let { result ->
             formatCalibrationResultSummary(result, settingsState)
         },
-        testosteroneResultSummary = additionalResult?.let { result ->
+        secondaryResultSummary = additionalResult?.let { result ->
             formatCalibrationResultSummary(result, settingsState)
         },
         remainingResultCount = orderedResults.count { result -> result.uuid !in displayedResultUuids },

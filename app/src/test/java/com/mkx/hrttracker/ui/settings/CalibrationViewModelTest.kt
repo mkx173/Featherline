@@ -15,6 +15,7 @@ import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.buildPkCalibrationInput
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
+import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodTestPanel
 import com.mkx.hrttracker.model.bloodtest.BloodTestResult
 import com.mkx.hrttracker.model.bloodtest.BloodTestResultAnalyte
@@ -30,6 +31,7 @@ import com.mkx.hrttracker.model.pk.PkCalibrationEngine
 import com.mkx.hrttracker.model.pk.PkCalibrationGlobalState
 import com.mkx.hrttracker.model.pk.PkCalibrationLab
 import com.mkx.hrttracker.model.pk.PkCalibrationResult
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.ui.calibration.CalibrationDeleteAllEntriesResult
 import com.mkx.hrttracker.ui.calibration.CalibrationPanelResultSummary
@@ -669,9 +671,35 @@ class CalibrationViewModelTest {
                 unit = "ng/dL",
                 rangeStatus = CalibrationRangeStatus.IN_RANGE,
             ),
-            summary.testosteroneResultSummary,
+            summary.secondaryResultSummary,
         )
         assertEquals(1, summary.remainingResultCount)
+    }
+
+    @Test
+    fun formatCalibrationPanelValueSummary_leadsWithTheModesHormone_whenBothArePresent() {
+        fun result(displayOrder: Int, analyteKey: BloodAnalyteKey, value: Double) = BloodTestResult(
+            uuid = UUID(0L, displayOrder.toLong()),
+            createdAt = Instant.EPOCH,
+            displayOrder = displayOrder,
+            analyte = BloodTestResultAnalyte.Builtin(analyteKey),
+            value = value,
+            unitSnapshot = BloodTestCatalog.canonicalUnitFor(analyteKey).storageValue,
+            canonicalValue = value,
+        )
+        val e2 = result(displayOrder = 0, BloodAnalyteKey.E2, 30.0)
+        val t = result(displayOrder = 1, BloodAnalyteKey.T, 500.0)
+        fun shown(mode: HrtMode, vararg results: BloodTestResult) = formatCalibrationPanelValueSummary(
+            panel = testBloodTestPanel(results = results.toList()),
+            settingsState = SettingsState(hrtMode = mode),
+        ).let { summary ->
+            listOf(summary.mainResultSummary, summary.secondaryResultSummary)
+                .map { (it as? CalibrationPanelResultSummary.Builtin)?.analyteKey }
+        }
+
+        assertEquals(listOf(BloodAnalyteKey.T, BloodAnalyteKey.E2), shown(HrtMode.MASCULINIZING, e2, t))
+        assertEquals(listOf(BloodAnalyteKey.E2, BloodAnalyteKey.T), shown(HrtMode.FEMINIZING, e2, t))
+        assertEquals(listOf(BloodAnalyteKey.E2, null), shown(HrtMode.MASCULINIZING, e2))
     }
 
     @Test
@@ -725,7 +753,7 @@ class CalibrationViewModelTest {
                 unit = "nmol/L",
                 rangeStatus = CalibrationRangeStatus.IN_RANGE,
             ),
-            summary.testosteroneResultSummary,
+            summary.secondaryResultSummary,
         )
     }
 
@@ -820,7 +848,7 @@ class CalibrationViewModelTest {
             ),
             summary.mainResultSummary,
         )
-        assertEquals(null, summary.testosteroneResultSummary)
+        assertEquals(null, summary.secondaryResultSummary)
         assertEquals(1, summary.remainingResultCount)
     }
 

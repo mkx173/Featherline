@@ -204,25 +204,39 @@ class MainUiModelsTest {
     }
 
     @Test
-    fun formatMainE2ConcentrationValue_rounds_by_display_unit() {
-        assertEquals("160", formatMainE2ConcentrationValue(160.4, BloodUnitKey.PG_ML))
-        assertEquals("589", formatMainE2ConcentrationValue(588.8, BloodUnitKey.PMOL_L))
-        assertEquals("16.0", formatMainE2ConcentrationValue(16.04, BloodUnitKey.NG_DL))
-        assertEquals("16.1", formatMainE2ConcentrationValue(16.06, BloodUnitKey.NG_DL))
+    fun formatMainE2ConcentrationValue_rounds_by_unit_and_hormone() {
+        fun e2(value: Double, unit: BloodUnitKey) =
+            formatMainE2ConcentrationValue(value, unit, PkHormone.ESTRADIOL)
+
+        fun t(value: Double, unit: BloodUnitKey) =
+            formatMainE2ConcentrationValue(value, unit, PkHormone.TESTOSTERONE)
+
+        assertEquals("160", e2(160.4, BloodUnitKey.PG_ML))
+        assertEquals("589", e2(588.8, BloodUnitKey.PMOL_L))
+        assertEquals("16.0", e2(16.04, BloodUnitKey.NG_DL))
+        assertEquals("16.1", e2(16.06, BloodUnitKey.NG_DL))
+        assertEquals("300", t(300.0, BloodUnitKey.NG_DL))
+        assertEquals("543", t(542.6, BloodUnitKey.NG_DL))
+        assertEquals("3.0", t(3.0, BloodUnitKey.NG_ML))
+        assertEquals("10.0", t(10.0, BloodUnitKey.NG_ML))
+        assertEquals("17.3", t(17.34, BloodUnitKey.NMOL_L))
     }
 
     @Test
     fun isMainE2TrendDeltaDisplayZero_uses_rounded_display_value() {
-        assertEquals(true, isMainE2TrendDeltaDisplayZero(0.0, BloodUnitKey.PG_ML))
-        assertEquals(true, isMainE2TrendDeltaDisplayZero(-0.4, BloodUnitKey.PG_ML))
-        assertEquals(true, isMainE2TrendDeltaDisplayZero(-0.04, BloodUnitKey.NG_DL))
-        assertEquals(false, isMainE2TrendDeltaDisplayZero(-0.06, BloodUnitKey.NG_DL))
+        val e2 = PkHormone.ESTRADIOL
+        assertEquals(true, isMainE2TrendDeltaDisplayZero(0.0, BloodUnitKey.PG_ML, e2))
+        assertEquals(true, isMainE2TrendDeltaDisplayZero(-0.4, BloodUnitKey.PG_ML, e2))
+        assertEquals(true, isMainE2TrendDeltaDisplayZero(-0.04, BloodUnitKey.NG_DL, e2))
+        assertEquals(false, isMainE2TrendDeltaDisplayZero(-0.06, BloodUnitKey.NG_DL, e2))
+        assertEquals(true, isMainE2TrendDeltaDisplayZero(-0.4, BloodUnitKey.NG_DL, PkHormone.TESTOSTERONE))
     }
 
     @Test
     fun formatMainE2TrendDeltaValue_formats_signed_non_zero_delta() {
-        assertEquals("-0.1", formatMainE2TrendDeltaValue(-0.06, BloodUnitKey.NG_DL))
-        assertEquals("+1", formatMainE2TrendDeltaValue(0.6, BloodUnitKey.PG_ML))
+        assertEquals("-0.1", formatMainE2TrendDeltaValue(-0.06, BloodUnitKey.NG_DL, PkHormone.ESTRADIOL))
+        assertEquals("+1", formatMainE2TrendDeltaValue(0.6, BloodUnitKey.PG_ML, PkHormone.ESTRADIOL))
+        assertEquals("-12", formatMainE2TrendDeltaValue(-12.4, BloodUnitKey.NG_DL, PkHormone.TESTOSTERONE))
     }
 
     @Test

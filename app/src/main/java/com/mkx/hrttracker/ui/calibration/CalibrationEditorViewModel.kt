@@ -33,6 +33,7 @@ import com.mkx.hrttracker.model.bloodtest.scan.BloodReportScanOutcome
 import com.mkx.hrttracker.model.medication.timeSinceEntryMillis
 import com.mkx.hrttracker.model.pk.E2CalibrationDisposition
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.model.settings.calibrationDefaultUnitFor
 import com.mkx.hrttracker.util.AppTimeSource
@@ -80,10 +81,15 @@ internal val calibrationAnalytes = listOf(
     BloodAnalyteKey.LH,
 )
 
-internal val defaultCalibrationAnalytes = listOf(
-    BloodAnalyteKey.E2,
-    BloodAnalyteKey.T,
-)
+/** Estradiol and testosterone, the mode's own hormone first: a new entry's rows. */
+internal fun defaultCalibrationAnalytesFor(hrtMode: HrtMode): List<BloodAnalyteKey> = when (hrtMode) {
+    HrtMode.FEMINIZING -> listOf(BloodAnalyteKey.E2, BloodAnalyteKey.T)
+    HrtMode.MASCULINIZING -> listOf(BloodAnalyteKey.T, BloodAnalyteKey.E2)
+}
+
+/** [calibrationAnalytes] in the order the editor lists them in this mode. */
+internal fun calibrationAnalytesFor(hrtMode: HrtMode): List<BloodAnalyteKey> =
+    (defaultCalibrationAnalytesFor(hrtMode) + calibrationAnalytes).distinct()
 
 @HiltViewModel
 class CalibrationEditorViewModel @Inject constructor(
@@ -766,6 +772,16 @@ class CalibrationEditorViewModel @Inject constructor(
                                 } else {
                                     draft
                                 }
+                            }.let { drafts ->
+                                // The settings can load after the form opened.
+                                if (state.hrtMode == settingsState.hrtMode) {
+                                    drafts
+                                } else {
+                                    val order = calibrationAnalytesFor(settingsState.hrtMode)
+                                    drafts.sortedBy { draft ->
+                                        draft.analyteKey?.let(order::indexOf) ?: order.size
+                                    }
+                                }
                             },
                             hideReferenceRanges = settingsState.hideReferenceRanges,
                             hrtMode = settingsState.hrtMode,
@@ -960,8 +976,7 @@ data class CalibrationEditorUiState(
     val invalidDraftKeys: Set<String> = emptySet(),
     val drafts: List<CalibrationResultDraftUiState> = defaultCalibrationDrafts(),
     val hideReferenceRanges: Boolean = false,
-    val hrtMode: com.mkx.hrttracker.model.settings.HrtMode =
-        com.mkx.hrttracker.model.settings.HrtMode.FEMINIZING,
+    val hrtMode: HrtMode = HrtMode.FEMINIZING,
     /** Lab-adjustment review state of the saved E2 result; null when it needs no note. */
     val pkReviewFlag: PkCalibrationLabRowFlag? = null,
     val isUpdatingPkReview: Boolean = false,
@@ -1032,7 +1047,7 @@ internal fun CalibrationEditorUiState.withScannedResults(
     }
     val added = (scanned.keys + missing)
         .filter { key -> kept.none { draft -> draft.analyteKey == key } }
-        .sortedBy(calibrationAnalytes::indexOf)
+        .sortedBy(calibrationAnalytesFor(settingsState.hrtMode)::indexOf)
         .map { key ->
             val result = scanned[key]
             val defaultUnit = defaultCalibrationUnitFor(key, settingsState)
@@ -1094,7 +1109,7 @@ data class CalibrationResultDraftUiState(
 internal fun defaultCalibrationDrafts(
     settingsState: SettingsState = SettingsState(),
 ): List<CalibrationResultDraftUiState> {
-    return defaultCalibrationAnalytes.map { analyteKey ->
+    return defaultCalibrationAnalytesFor(settingsState.hrtMode).map { analyteKey ->
         val defaultUnit = defaultCalibrationUnitFor(analyteKey, settingsState)
         CalibrationResultDraftUiState(
             analyteKey = analyteKey,
@@ -1134,7 +1149,7 @@ internal fun calibrationAnalyteOptions(
     state: CalibrationEditorUiState,
 ): List<BloodAnalyteKey> {
     val presentAnalytes = state.drafts.mapNotNull(CalibrationResultDraftUiState::analyteKey).toSet()
-    return calibrationAnalytes.filterNot(presentAnalytes::contains)
+    return calibrationAnalytesFor(state.hrtMode).filterNot(presentAnalytes::contains)
 }
 
 internal sealed interface CalibrationAddAnalyteOption {
@@ -1160,7 +1175,7 @@ internal fun calibrationAddAnalyteOptions(
         state.drafts.mapNotNull(CalibrationResultDraftUiState::analyteKey).toSet()
     val presentCustomAnalytes =
         state.drafts.mapNotNull(CalibrationResultDraftUiState::customAnalyteUuid).toSet()
-    val builtinOptions = calibrationAnalytes
+    val builtinOptions = calibrationAnalytesFor(state.hrtMode)
         .filterNot(presentBuiltinAnalytes::contains)
         .map(CalibrationAddAnalyteOption::Builtin)
     val customOptions = state.customAnalytes

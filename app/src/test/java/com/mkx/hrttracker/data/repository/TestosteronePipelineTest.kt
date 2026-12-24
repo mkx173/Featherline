@@ -139,9 +139,9 @@ class TestosteronePipelineTest {
         assertEquals(PkHormone.TESTOSTERONE.name, decoded.pkProjection?.hormone)
 
         val ngDlText = formatWidgetHormoneText(500.0, PkConcentrationUnit.NG_PER_DL, BloodUnitKey.NG_DL, PkHormone.TESTOSTERONE)
-        assertTrue("Expected T prefix and ng/dL, got $ngDlText", ngDlText.startsWith("T ~") && ngDlText.contains("ng/dL"))
+        assertEquals("T ~500 ng/dL", ngDlText)
         val nmolText = formatWidgetHormoneText(500.0, PkConcentrationUnit.NG_PER_DL, BloodUnitKey.NMOL_L, PkHormone.TESTOSTERONE)
-        assertTrue("Expected T prefix and nmol/L, got $nmolText", nmolText.startsWith("T ~") && nmolText.contains("nmol/L"))
+        assertEquals("T ~17.4 nmol/L", nmolText)
     }
 
     @Test

@@ -323,6 +323,7 @@ private fun RenderHomeCard(
             targetRangeHigh = uiState.e2Hero.targetMax,
             hasEstimate = uiState.hasE2Estimate,
             hideReferenceRanges = uiState.hideReferenceRanges,
+            activeHormone = uiState.activeHormone,
             onChartWindowOptionSelected = onE2ChartWindowOptionSelected,
             claimIntroAnimation = claimE2ChartIntroAnimation,
         )

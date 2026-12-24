@@ -973,9 +973,10 @@ internal fun buildMainDoseSections(
 internal fun formatMainE2TrendDeltaValue(
     changeSinceYesterday: Double,
     displayUnit: BloodUnitKey,
+    hormone: PkHormone,
 ): String {
-    val absoluteValueLabel = formatMainE2ConcentrationValue(abs(changeSinceYesterday), displayUnit)
-    val sign = if (isMainE2TrendDeltaDisplayZero(changeSinceYesterday, displayUnit) ||
+    val absoluteValueLabel = formatMainE2ConcentrationValue(abs(changeSinceYesterday), displayUnit, hormone)
+    val sign = if (isMainE2TrendDeltaDisplayZero(changeSinceYesterday, displayUnit, hormone) ||
         changeSinceYesterday >= 0.0
     ) {
         "+"
@@ -988,9 +989,10 @@ internal fun formatMainE2TrendDeltaValue(
 internal fun isMainE2TrendDeltaDisplayZero(
     changeSinceYesterday: Double,
     displayUnit: BloodUnitKey,
+    hormone: PkHormone,
 ): Boolean {
-    return formatMainE2ConcentrationValue(abs(changeSinceYesterday), displayUnit) ==
-            formatMainE2ConcentrationValue(0.0, displayUnit)
+    return formatMainE2ConcentrationValue(abs(changeSinceYesterday), displayUnit, hormone) ==
+            formatMainE2ConcentrationValue(0.0, displayUnit, hormone)
 }
 
 private fun mainE2DisplayUnitLabel(displayUnit: BloodUnitKey): String {

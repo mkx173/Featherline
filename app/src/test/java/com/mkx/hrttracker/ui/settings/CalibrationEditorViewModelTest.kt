@@ -28,6 +28,7 @@ import com.mkx.hrttracker.model.pk.E2CalibrationDisposition
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
 import com.mkx.hrttracker.model.pk.PkCalibrationEngine
 import com.mkx.hrttracker.model.pk.PkCalibrationInput
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.ui.calibration.CalibrationAddAnalyteOption
 import com.mkx.hrttracker.ui.calibration.CalibrationDeleteEntryResult
@@ -1414,6 +1415,34 @@ class CalibrationEditorViewModelTest {
         assertEquals(BloodUnitKey.NMOL_L, viewModel.uiState.value.drafts[1].unit)
         assertEquals(BloodUnitKey.NMOL_L, viewModel.uiState.value.drafts[1].defaultUnit)
         assertNull(viewModel.uiState.value.drafts[1].originalUnit)
+    }
+
+    @Test
+    fun newEntry_startsWithTheModesHormone_alsoWhenTheModeArrivesLater() = runTest {
+        fun editor() = CalibrationEditorViewModel(
+            repository,
+            medicationLogRepository,
+            settingsRepository,
+            SavedStateHandle(),
+            pkStorageRepository = pkStorageRepository,
+            e2EstimateRepository = e2EstimateRepository,
+            appTimeSource = appTimeSource,
+        )
+        fun CalibrationEditorViewModel.rows() = uiState.value.drafts.map { it.analyteKey }
+
+        settingsStateFlow.value = SettingsState(hrtMode = HrtMode.FEMINIZING)
+        val untouched = editor()
+        val typedIn = editor()
+        advanceUntilIdle()
+        assertEquals(listOf(BloodAnalyteKey.E2, BloodAnalyteKey.T), untouched.rows())
+        typedIn.updateAnalyteValue(BloodAnalyteKey.E2, "95")
+
+        settingsStateFlow.value = SettingsState(hrtMode = HrtMode.MASCULINIZING)
+        advanceUntilIdle()
+
+        assertEquals(listOf(BloodAnalyteKey.T, BloodAnalyteKey.E2), untouched.rows())
+        assertEquals(listOf(BloodAnalyteKey.E2, BloodAnalyteKey.T), typedIn.rows())
+        assertEquals(listOf(BloodAnalyteKey.T, BloodAnalyteKey.E2), editor().rows())
     }
 
     @Test
