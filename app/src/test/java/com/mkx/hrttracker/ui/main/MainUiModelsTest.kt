@@ -92,8 +92,8 @@ class MainUiModelsTest {
 
         assertEquals(160.4, hero.currentValue, 1e-9)
         assertEquals(9.3, hero.changeSinceYesterday, 1e-9)
-        assertEquals(100.0, hero.targetMin, 1e-9)
-        assertEquals(200.0, hero.targetMax, 1e-9)
+        assertEquals(100.0, hero.targetMin!!, 1e-9)
+        assertEquals(200.0, hero.targetMax!!, 1e-9)
         assertEquals("pg/mL", hero.unit)
         assertEquals(latestEstradiolDoseTime, hero.lastDoseAt)
         assertEquals(latestEstradiolMedicine, hero.lastDose?.medicine)

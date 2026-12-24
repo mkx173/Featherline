@@ -586,16 +586,19 @@ internal fun MainE2HeroCard(
     // When the trend isn't ready, we pin the pill to "in range" so the slot
     // stays visually continuous instead of popping below→above as the value
     // arrives.
+    val targetMin = section.targetMin
+    val targetMax = section.targetMax
+    val hasTarget = targetMax != null
     val rangeStatusIconDrawableRes = when {
         showSkeleton -> R.drawable.ic_adjust_heavy
-        section.currentValue > section.targetMax -> R.drawable.ic_expand_circle_up_heavy
-        section.currentValue < section.targetMin -> R.drawable.ic_expand_circle_down_heavy
+        targetMax != null && section.currentValue > targetMax -> R.drawable.ic_expand_circle_up_heavy
+        targetMin != null && section.currentValue < targetMin -> R.drawable.ic_expand_circle_down_heavy
         else -> R.drawable.ic_adjust_heavy
     }
     val rangeStatusLabelRes = when {
         showSkeleton -> R.string.settings_calibration_range_status_in_range
-        section.currentValue > section.targetMax -> R.string.settings_calibration_range_status_above
-        section.currentValue < section.targetMin -> R.string.settings_calibration_range_status_below
+        targetMax != null && section.currentValue > targetMax -> R.string.settings_calibration_range_status_above
+        targetMin != null && section.currentValue < targetMin -> R.string.settings_calibration_range_status_below
         else -> R.string.settings_calibration_range_status_in_range
     }
     val rangeStatusLabel = stringResource(rangeStatusLabelRes)
@@ -717,7 +720,7 @@ internal fun MainE2HeroCard(
                             style = MaterialTheme.typography.titleMedium,
                             color = heroSupportingColor
                         )
-                        if (!hideReferenceRanges) {
+                        if (!hideReferenceRanges && hasTarget) {
                             SkeletonOverlay(
                                 active = showSkeleton,
                                 shape = CircleShape,
@@ -835,8 +838,8 @@ internal fun MainE2ChartCard(
     appLocale: Locale,
     unit: String,
     displayUnit: BloodUnitKey,
-    targetRangeLow: Double,
-    targetRangeHigh: Double,
+    targetRangeLow: Double?,
+    targetRangeHigh: Double?,
     modifier: Modifier = Modifier,
     // Drives the chart only while the once-per-process intro animation runs;
     // afterwards the chart renders a synchronously built model, so navigation
@@ -3067,8 +3070,8 @@ private class VerticalLineDecoration(
 
 @Composable
 private fun MainE2ChartCardHeader(
-    targetRangeLow: Double,
-    targetRangeHigh: Double,
+    targetRangeLow: Double?,
+    targetRangeHigh: Double?,
     displayUnit: BloodUnitKey,
     unit: String,
     hideReferenceRanges: Boolean = false,
@@ -3163,14 +3166,23 @@ private fun MainE2ChartCardHeader(
             }
         }
 
-        if (!hideReferenceRanges) {
-            HrtPill(
-                label = stringResource(
+        if (!hideReferenceRanges && targetRangeHigh != null) {
+            val targetLabel = if (targetRangeLow != null) {
+                stringResource(
                     R.string.main_e2_chart_target,
                     formatMainE2ConcentrationValue(targetRangeLow, displayUnit),
                     formatMainE2ConcentrationValue(targetRangeHigh, displayUnit),
-                    unit
-                ),
+                    unit,
+                )
+            } else {
+                stringResource(
+                    R.string.settings_calibration_target_upper_value,
+                    formatMainE2ConcentrationValue(targetRangeHigh, displayUnit),
+                    unit,
+                )
+            }
+            HrtPill(
+                label = targetLabel,
                 containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 size = HrtPillSize.XSmall,

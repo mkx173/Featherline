@@ -179,6 +179,7 @@ interface HomeDao {
         """
         SELECT * FROM medication_log_entries
         WHERE category = 'ESTRADIOL'
+          AND applicationType != 'PATCH_OFF'
           AND appliedAtEpochMillis <= :onOrBeforeEpochMillis
         ORDER BY appliedAtEpochMillis DESC
         LIMIT 1
@@ -192,6 +193,7 @@ interface HomeDao {
         """
         SELECT * FROM medication_log_entries
         WHERE category = 'ESTRADIOL'
+          AND applicationType != 'PATCH_OFF'
           AND appliedAtEpochMillis <= :onOrBeforeEpochMillis
         ORDER BY appliedAtEpochMillis DESC
         LIMIT 1
@@ -205,6 +207,7 @@ interface HomeDao {
         """
         SELECT * FROM medication_log_entries
         WHERE category = 'TESTOSTERONE'
+          AND applicationType != 'PATCH_OFF'
           AND appliedAtEpochMillis <= :onOrBeforeEpochMillis
         ORDER BY appliedAtEpochMillis DESC
         LIMIT 1
@@ -218,6 +221,7 @@ interface HomeDao {
         """
         SELECT * FROM medication_log_entries
         WHERE category = 'TESTOSTERONE'
+          AND applicationType != 'PATCH_OFF'
           AND appliedAtEpochMillis <= :onOrBeforeEpochMillis
         ORDER BY appliedAtEpochMillis DESC
         LIMIT 1

@@ -4,6 +4,9 @@ import com.mkx.hrttracker.data.repository.HomeInputSource
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import com.mkx.hrttracker.model.bloodtest.HormoneCanonicalTarget
+import com.mkx.hrttracker.model.bloodtest.canonicalTarget
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.home.HomeCardLayout
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
@@ -155,8 +158,8 @@ data class LastDoseDisplay(
 data class MainE2HeroUiState(
     val currentValue: Double = 0.0,
     val changeSinceYesterday: Double = 0.0,
-    val targetMin: Double = E2_TARGET_MIN_CANONICAL,
-    val targetMax: Double = E2_TARGET_MAX_CANONICAL,
+    val targetMin: Double? = E2_TARGET_MIN_CANONICAL,
+    val targetMax: Double? = E2_TARGET_MAX_CANONICAL,
     val unit: String = E2_UNIT_PG_ML,
     val lastDose: LastDoseDisplay? = null,
     val lastDoseAt: LocalDateTime? = null,
@@ -310,6 +313,10 @@ internal fun buildMainE2Hero(
     /** The clock's instant: which pass of a fall-back hour [now] is on. */
     clockNow: Instant? = null,
     hormone: PkHormone = PkHormone.ESTRADIOL,
+    hrtMode: HrtMode = when (hormone) {
+        PkHormone.ESTRADIOL -> HrtMode.FEMINIZING
+        PkHormone.TESTOSTERONE -> HrtMode.MASCULINIZING
+    },
 ): MainE2HeroUiState {
     val lastDoseCutoff = now?.let {
         mainHomeLatestDoseCutoff(now = it, zoneId = zoneId, clockNow = clockNow ?: it.atZone(zoneId).toInstant())
@@ -333,13 +340,32 @@ internal fun buildMainE2Hero(
         PkHormone.ESTRADIOL -> PkConcentrationUnit.PG_PER_ML
         PkHormone.TESTOSTERONE -> PkConcentrationUnit.NG_PER_DL
     }
-    val targetMinCanonical = when (hormone) {
-        PkHormone.ESTRADIOL -> E2_TARGET_MIN_CANONICAL
-        PkHormone.TESTOSTERONE -> T_TARGET_MIN_CANONICAL
+    val target = canonicalTarget(analyteKey = analyteKey, hrtMode = hrtMode)
+    val targetMin = when (target) {
+        is HormoneCanonicalTarget.Range -> BloodTestCatalog.fromCanonical(
+            analyteKey = analyteKey,
+            canonicalValue = target.low,
+            unit = displayUnit,
+        )
+
+        is HormoneCanonicalTarget.UpperBound,
+        null,
+        -> null
     }
-    val targetMaxCanonical = when (hormone) {
-        PkHormone.ESTRADIOL -> E2_TARGET_MAX_CANONICAL
-        PkHormone.TESTOSTERONE -> T_TARGET_MAX_CANONICAL
+    val targetMax = when (target) {
+        is HormoneCanonicalTarget.Range -> BloodTestCatalog.fromCanonical(
+            analyteKey = analyteKey,
+            canonicalValue = target.high,
+            unit = displayUnit,
+        )
+
+        is HormoneCanonicalTarget.UpperBound -> BloodTestCatalog.fromCanonical(
+            analyteKey = analyteKey,
+            canonicalValue = target.high,
+            unit = displayUnit,
+        )
+
+        null -> null
     }
 
     return MainE2HeroUiState(
@@ -365,16 +391,8 @@ internal fun buildMainE2Hero(
                 )
             }
             ?: 0.0,
-        targetMin = BloodTestCatalog.fromCanonical(
-            analyteKey = analyteKey,
-            canonicalValue = targetMinCanonical,
-            unit = displayUnit,
-        ),
-        targetMax = BloodTestCatalog.fromCanonical(
-            analyteKey = analyteKey,
-            canonicalValue = targetMaxCanonical,
-            unit = displayUnit,
-        ),
+        targetMin = targetMin,
+        targetMax = targetMax,
         unit = mainE2DisplayUnitLabel(displayUnit),
         lastDose = lastHormoneEntry?.toLastDoseDisplay(),
         lastDoseAt = lastHormoneEntry
@@ -1397,8 +1415,6 @@ private fun Double.toVicoXHour(): Double {
 
 private const val E2_TARGET_MIN_CANONICAL = 100.0
 private const val E2_TARGET_MAX_CANONICAL = 200.0
-private const val T_TARGET_MIN_CANONICAL = 300.0
-private const val T_TARGET_MAX_CANONICAL = 1000.0
 private const val E2_UNIT_PG_ML = "pg/mL"
 private const val MainAntiandrogenDueLookbackDays = 2L
 private val MainAntiandrogenDisplayGracePeriod = Duration.ofHours(1)

@@ -119,6 +119,12 @@ class HomeDaoPatchOffTest {
         assertEquals(2, pkEntities.size)
         assertTrue(pkEntities.any { it.applicationType == MedicationApplicationType.PATCH_OFF.name })
 
+        // Global PATCH_OFF must NOT surface as a latest estradiol dose for Home hero/toggle.
+        val latestEstradiol = database.homeDao().getLatestEstradiolEntryOnOrBefore(
+            onOrBeforeEpochMillis = Long.MAX_VALUE,
+        )
+        org.junit.Assert.assertNull(latestEstradiol)
+
         val medicinesByUuid = mapOf(tPatch.uuid.toString() to tPatch)
         val models = pkEntities.map { it.toMedicationLogEntryModel(medicinesByUuid) }
         val withoutRemoval = E2Derivation.deriveHomeEstimate(

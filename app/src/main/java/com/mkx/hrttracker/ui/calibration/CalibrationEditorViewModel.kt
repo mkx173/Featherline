@@ -420,6 +420,7 @@ class CalibrationEditorViewModel @Inject constructor(
                 customAnalytes = cachedCustomAnalytes.orEmpty(),
                 drafts = defaultCalibrationDrafts(latestSettingsState),
                 hideReferenceRanges = latestSettingsState.hideReferenceRanges,
+                hrtMode = latestSettingsState.hrtMode,
             )
         }
         return restoredDraftSnapshot?.applyTo(baseState, latestSettingsState) ?: baseState
@@ -755,6 +756,7 @@ class CalibrationEditorViewModel @Inject constructor(
                         state.copy(
                             drafts = draftsWithUpdatedDefaults,
                             hideReferenceRanges = settingsState.hideReferenceRanges,
+                            hrtMode = settingsState.hrtMode,
                         )
                     } else {
                         state.copy(
@@ -766,6 +768,7 @@ class CalibrationEditorViewModel @Inject constructor(
                                 }
                             },
                             hideReferenceRanges = settingsState.hideReferenceRanges,
+                            hrtMode = settingsState.hrtMode,
                         )
                     }
                 }
@@ -915,6 +918,7 @@ class CalibrationEditorViewModel @Inject constructor(
             notes = notes.orEmpty(),
             drafts = drafts,
             hideReferenceRanges = latestSettingsState.hideReferenceRanges,
+            hrtMode = latestSettingsState.hrtMode,
         )
     }
 
@@ -956,6 +960,8 @@ data class CalibrationEditorUiState(
     val invalidDraftKeys: Set<String> = emptySet(),
     val drafts: List<CalibrationResultDraftUiState> = defaultCalibrationDrafts(),
     val hideReferenceRanges: Boolean = false,
+    val hrtMode: com.mkx.hrttracker.model.settings.HrtMode =
+        com.mkx.hrttracker.model.settings.HrtMode.FEMINIZING,
     /** Lab-adjustment review state of the saved E2 result; null when it needs no note. */
     val pkReviewFlag: PkCalibrationLabRowFlag? = null,
     val isUpdatingPkReview: Boolean = false,

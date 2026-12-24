@@ -105,6 +105,8 @@ class HomeWidgetManager @Inject constructor(
                         settings.hideMedicationDetails,
                         settings.adaptiveColorEnabled,
                         settings.homeE2DisplayUnit,
+                        settings.homeTDisplayUnit,
+                        settings.hrtMode,
                         settings.appLanguageOption,
                         settings.showArchivedGroupRecords,
                     )

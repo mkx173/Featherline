@@ -22,6 +22,7 @@ import com.mkx.hrttracker.model.bloodtest.AllowedAnalyteUnit
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.home.HomeCardType
+import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
@@ -452,13 +453,34 @@ class MainViewModel @Inject constructor(
             .distinctBy { entry -> entry.uuid }
             .sortedByDescending { entry -> entry.appliedAt }
         val allGroups = inputs.activeGroups + inputs.archivedGroups
-        val hasEstradiolData = inputs.latestEstradiolEntry != null ||
-            homeEntries.any { it.category == MedicationCategory.ESTRADIOL } ||
-            allGroups.any { group -> group.medications.any { it.category == MedicationCategory.ESTRADIOL } }
+        val hasEstradiolData =
+            inputs.latestEstradiolEntry?.takeIf {
+                it.applicationType != MedicationApplicationType.PATCH_OFF
+            } != null ||
+                homeEntries.any {
+                    it.category == MedicationCategory.ESTRADIOL &&
+                        it.applicationType != MedicationApplicationType.PATCH_OFF
+                } ||
+                allGroups.any { group ->
+                    group.medications.any {
+                        it.category == MedicationCategory.ESTRADIOL &&
+                            it.applicationType != MedicationApplicationType.PATCH_OFF
+                    }
+                }
         val hasTestosteroneData =
-            inputs.latestTestosteroneEntry != null ||
-                homeEntries.any { it.category == MedicationCategory.TESTOSTERONE } ||
-                allGroups.any { group -> group.medications.any { it.category == MedicationCategory.TESTOSTERONE } }
+            inputs.latestTestosteroneEntry?.takeIf {
+                it.applicationType != MedicationApplicationType.PATCH_OFF
+            } != null ||
+                homeEntries.any {
+                    it.category == MedicationCategory.TESTOSTERONE &&
+                        it.applicationType != MedicationApplicationType.PATCH_OFF
+                } ||
+                allGroups.any { group ->
+                    group.medications.any {
+                        it.category == MedicationCategory.TESTOSTERONE &&
+                            it.applicationType != MedicationApplicationType.PATCH_OFF
+                    }
+                }
         val canToggleHormone = (hasEstradiolData && hasTestosteroneData) || hormoneOverride.value != null
         val visibleEntries = visibleMedicationEntries(
             homeEntries,
@@ -533,6 +555,7 @@ class MainViewModel @Inject constructor(
                 now = now,
                 clockNow = clockNow,
                 hormone = activeHormone,
+                hrtMode = homeSettings.hrtMode,
             ),
             e2Chart = buildMainE2Chart(
                 trendResult = trendResult,

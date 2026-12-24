@@ -60,6 +60,7 @@ import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroup
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroupLayout
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
@@ -213,6 +214,7 @@ internal fun CalibrationAnalyteCard(
     index: Int? = null,
     count: Int? = null,
     hideReferenceRanges: Boolean = false,
+    hrtMode: HrtMode = HrtMode.FEMINIZING,
 ) {
     CalibrationEditorCard(
         index = index,
@@ -222,6 +224,7 @@ internal fun CalibrationAnalyteCard(
             analyteKey = analyteKey,
             valueText = valueText,
             unit = unit,
+            hrtMode = hrtMode,
         )
 
         val analyteName = stringResource(calibrationAnalyteFullNameRes(analyteKey))
@@ -254,7 +257,7 @@ internal fun CalibrationAnalyteCard(
                         val target = if (hideReferenceRanges) {
                             null
                         } else {
-                            calibrationTargetLabel(analyteKey, unit)
+                            calibrationTargetLabel(analyteKey, unit, hrtMode)
                         }
                         Text(
                             text = if (target != null) "$abbreviation · $target" else abbreviation,

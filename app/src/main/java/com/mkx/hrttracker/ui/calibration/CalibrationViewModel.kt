@@ -210,7 +210,10 @@ data class CalibrationUiState(
     val isUpdating: Boolean = false,
     val isDeletingAllEntries: Boolean = false,
     val deleteAllEntriesResult: CalibrationDeleteAllEntriesResult? = null,
-)
+) {
+    val hrtMode: com.mkx.hrttracker.model.settings.HrtMode
+        get() = settingsState.hrtMode
+}
 
 enum class CalibrationDeleteAllEntriesResult {
     SUCCESS,

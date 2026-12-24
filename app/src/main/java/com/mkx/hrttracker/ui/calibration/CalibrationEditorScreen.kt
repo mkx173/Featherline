@@ -546,6 +546,7 @@ private fun CalibrationEditorScreenContent(
                                         },
                                         onRemoveClick = { onRemoveBuiltinAnalyteClick(analyteKey) },
                                         hideReferenceRanges = uiState.hideReferenceRanges,
+                                        hrtMode = uiState.hrtMode,
                                     )
                                 } ?: CalibrationCustomAnalyteCard(
                                     focusRequester = analyteFocusRequesters.getValue(draft.draftKey),
