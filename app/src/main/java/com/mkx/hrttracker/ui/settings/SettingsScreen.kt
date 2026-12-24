@@ -1084,7 +1084,7 @@ internal fun SettingsScreenContent(
                     item {
                         // While automatic backup is on: when the last one was, or why none comes.
                         val backupStatus = autoBackupStatus(scheduledBackup.lastSuccessAt, scheduledBackup.onSince, scheduledBackup.error, now)
-                            .takeIf { scheduledBackup.isOn }
+                            .takeIf { BuildConfig.NEW_BACKUP && scheduledBackup.isOn }
                         SettingsSegmentedListItem(
                             title = stringResource(R.string.settings_backup_restore),
                             // No line while automatic backup is off.

@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mkx.hrttracker.BuildConfig
 import com.mkx.hrttracker.data.backup.ScheduledBackupScheduler
 import com.mkx.hrttracker.data.backup.ScheduledBackupStore
 import com.mkx.hrttracker.data.backup.showsBackupCheck
@@ -62,7 +63,7 @@ fun rememberHomeCheck(): HomeCheckState {
         remindersOn = settings.remindersEnabled && capability.hasNotificationAccess,
         health = health,
         backupCheckShows = showsBackupCheck(
-            isOn = backup.isOn,
+            isOn = BuildConfig.NEW_BACKUP && backup.isOn,
             dailyWorkRanAt = backup.dailyWorkRanAt,
             onSince = backup.onSince,
             dailyWorkLate = backup.dailyWorkLate,

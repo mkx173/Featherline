@@ -176,12 +176,33 @@ class BackupExportService @Inject constructor(
         mk: ByteArray,
         keyringJson: String,
         exportedAt: Instant = Instant.now(),
+    ): PreparedBackupExport = prepareExport(buildBackupFileName(exportedAt)) {
+        encryptBackupSnapshot(buildSnapshot(exportedAt), mk, keyringJson, backupCrypto, keyringCrypto)
+    }
+
+    /** Encrypts with [password] (container v3): the backup while the new one is off ([NewBackupFlag]). */
+    suspend fun prepareBackupExport(
+        password: String,
+        exportedAt: Instant = Instant.now(),
+    ): PreparedBackupExport = prepareExport(buildBackupFileName(exportedAt, extension = LEGACY_BACKUP_FILE_EXTENSION)) {
+        val json = buildBackupSnapshotJson(exportedAt).toByteArray(Charsets.UTF_8)
+        val passwordChars = password.toCharArray()
+        try {
+            backupCrypto.encrypt(plaintext = json, password = passwordChars)
+        } finally {
+            json.fill(0)
+            passwordChars.fill(' ')
+        }
+    }
+
+    private suspend fun prepareExport(
+        displayName: String,
+        encrypt: suspend () -> ByteArray,
     ): PreparedBackupExport {
         var createdFile: File? = null
         try {
             return withContext(Dispatchers.IO) {
-                val displayName = buildBackupFileName(exportedAt)
-                val payload = encryptBackupSnapshot(buildSnapshot(exportedAt), mk, keyringJson, backupCrypto, keyringCrypto)
+                val payload = encrypt()
                 val tempFile = synchronized(preparedThisProcess) {
                     File.createTempFile(
                         PREPARED_BACKUP_FILE_PREFIX,
@@ -671,12 +692,13 @@ class BackupExportService @Inject constructor(
         internal fun buildBackupFileName(
             exportedAt: Instant,
             zoneId: ZoneId = ZoneId.systemDefault(),
+            extension: String = BACKUP_FILE_EXTENSION,
         ): String {
             val timestamp = backupFileNameTimestampFormatter().format(exportedAt.atZone(zoneId))
-            return "featherline-backup-$timestamp$BACKUP_FILE_EXTENSION"
+            return "featherline-backup-$timestamp$extension"
         }
 
-        // What new files are named with. Restore checks neither name nor type (the
+        // What new files are named with; the legacy one, a password backup's. Restore checks neither name nor type (the
         // picker offers */* and the magic decides), so v1.4.2's ".hrtbackup"
         // files open as they always did.
         internal const val BACKUP_FILE_EXTENSION = ".flbackup"

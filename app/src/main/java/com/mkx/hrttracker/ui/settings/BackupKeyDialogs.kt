@@ -113,7 +113,9 @@ import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -187,6 +189,7 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.backup.AuthenticatorNames
 import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
+import com.mkx.hrttracker.data.backup.NewBackupFlag
 import com.mkx.hrttracker.data.backup.PasskeySlots
 import com.mkx.hrttracker.data.backup.RecoveryKey
 import com.mkx.hrttracker.data.backup.SECURITY_KEY_NAME_MAX_LENGTH
@@ -1625,16 +1628,103 @@ internal fun BackupRestorePasswordPage(
             isError = wrongAttempts > 0,
             imeAction = ImeAction.Done,
             onKeyboardAction = { submit() },
-            trailingIcon = {
-                IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                    Icon(
-                        imageVector = if (passwordVisible) ImageVector.vectorResource(R.drawable.ic_visibility_off) else ImageVector.vectorResource(R.drawable.ic_visibility),
-                        contentDescription = stringResource(
-                            if (passwordVisible) R.string.settings_backup_password_hide else R.string.settings_backup_password_show
-                        ),
-                    )
-                }
+            trailingIcon = { PasswordVisibilityButton(passwordVisible) { passwordVisible = !passwordVisible } },
+        )
+    }
+}
+
+/**
+ * Back up to file while the new backup is off ([NewBackupFlag]): the password the file opens
+ * with, typed twice. Continue waits for enough characters; two that differ say so under the
+ * second, since red alone wouldn't tell which to change. Nothing closes while it encrypts.
+ */
+@Composable
+internal fun BackupPasswordPage(
+    isInProgress: Boolean,
+    minimumPasswordLength: Int,
+    onContinue: (String) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val isWorking = rememberShownAtLeast(isInProgress)
+    // Not saveable: a password never goes into the saved-state bundle.
+    val passwordState = remember { TextFieldState() }
+    val confirmState = remember { TextFieldState() }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var isMismatch by remember { mutableStateOf(false) }
+    LaunchedEffect(passwordState, confirmState) {
+        snapshotFlow { passwordState.text.toString() to confirmState.text.toString() }.drop(1).collect { isMismatch = false }
+    }
+    val confirmFocus = remember { FocusRequester() }
+    val submit = {
+        val typed = passwordState.text.toString()
+        if (!isWorking && typed.length >= minimumPasswordLength) {
+            if (typed == confirmState.text.toString()) onContinue(typed) else isMismatch = true
+        }
+    }
+    val cancel = { if (!isWorking) onCancel() }
+    BackupFullScreenPage(
+        onBack = cancel,
+        closeLabel = stringResource(R.string.cancel),
+        closeEnabled = !isWorking,
+        isSecure = false,
+        bottomBar = {
+            HrtActionButton(
+                text = stringResource(R.string.settings_backup_password_confirm),
+                onClick = submit,
+                enabled = passwordState.text.length >= minimumPasswordLength && confirmState.text.isNotEmpty(),
+                isInProgress = isWorking,
+                modifier = Modifier.weight(1f),
+            )
+        },
+    ) {
+        BackupPageTitle(stringResource(R.string.settings_backup_password_title))
+        Text(
+            text = stringResource(R.string.settings_backup_password_message, minimumPasswordLength),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // Not autofillable, as the restore's password: the password manager would open over the page.
+        val fieldModifier = Modifier
+            .fillMaxWidth()
+            .releaseFocusWhile(isWorking)
+            .semantics { contentDataType = ContentDataType.None }
+        HrtSecureTextField(
+            state = passwordState,
+            modifier = fieldModifier,
+            label = stringResource(R.string.settings_backup_password_label),
+            visible = passwordVisible,
+            readOnly = isWorking,
+            imeAction = ImeAction.Next,
+            onKeyboardAction = { confirmFocus.requestFocus() },
+            trailingIcon = { PasswordVisibilityButton(passwordVisible) { passwordVisible = !passwordVisible } },
+        )
+        HrtSecureTextField(
+            state = confirmState,
+            modifier = fieldModifier.focusRequester(confirmFocus),
+            label = stringResource(R.string.settings_backup_confirm_password_label),
+            // One eye shows both.
+            visible = passwordVisible,
+            readOnly = isWorking,
+            isError = isMismatch,
+            supportingText = if (isMismatch) {
+                { Text(stringResource(R.string.settings_backup_password_mismatch)) }
+            } else {
+                null
             },
+            imeAction = ImeAction.Done,
+            onKeyboardAction = { submit() },
+        )
+    }
+}
+
+@Composable
+private fun PasswordVisibilityButton(visible: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(
+            imageVector = ImageVector.vectorResource(if (visible) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
+            contentDescription = stringResource(
+                if (visible) R.string.settings_backup_password_hide else R.string.settings_backup_password_show
+            ),
         )
     }
 }
@@ -3570,6 +3660,14 @@ private fun BackupUnlockPageWrongKeyPreview() {
     BackupUnlockPagePreviewContent(
         BackupRestoreKeyUiState(isUnlocked = false, canAdopt = false, input = PREVIEW_RECOVERY_KEY, wrongAttempts = 1)
     )
+}
+
+@Preview(name = "Back up to file · password", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun BackupPasswordPagePreview() {
+    HrtTrackerTheme(dynamicColor = false) {
+        BackupPasswordPage(isInProgress = false, minimumPasswordLength = 6, onContinue = {}, onCancel = {})
+    }
 }
 
 @Preview(name = "Older backup · password", showBackground = true, widthDp = 390, heightDp = 844)

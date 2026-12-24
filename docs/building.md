@@ -4,9 +4,9 @@ How to build Featherline from source. The app lives in the `:app` Gradle module 
 
 ## Prerequisites
 
-- JDK 17. The build compiles for it ([`JavaVersion.VERSION_17`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L135-L138) and [`JvmTarget.JVM_17`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L220-L224)) but sets no `jvmToolchain`, so Gradle compiles with the JDK it runs on; a newer JDK works. ([`settings.gradle.kts`](https://github.com/mkx173/Featherline/blob/main/settings.gradle.kts) applies the `foojay-resolver-convention` plugin, which only provisions a JDK for a toolchain request.)
+- JDK 17. The build compiles for it ([`JavaVersion.VERSION_17`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L141-L144) and [`JvmTarget.JVM_17`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L229-L233)) but sets no `jvmToolchain`, so Gradle compiles with the JDK it runs on; a newer JDK works. ([`settings.gradle.kts`](https://github.com/mkx173/Featherline/blob/main/settings.gradle.kts) applies the `foojay-resolver-convention` plugin, which only provisions a JDK for a toolchain request.)
 - A recent Android Studio (Panda 4 or newer). The Gradle wrapper pins everything else — the IDE just needs to recognize AGP 9.2.1.
-- Android SDK with `compileSdk` 37.2 (`release(37) { minorApiLevel = 2 }`; Compose UI 1.13 needs 37.1 or later) and `targetSdk = 37` available (`minSdk = 26`). Read from [`app/build.gradle.kts`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L39-L66).
+- Android SDK with `compileSdk` 37.2 (`release(37) { minorApiLevel = 2 }`; Compose UI 1.13 needs 37.1 or later) and `targetSdk = 37` available (`minSdk = 26`). Read from [`app/build.gradle.kts`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L43-L70).
 - Exact library and plugin versions live in [`gradle/libs.versions.toml`](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml). Use this as the source of truth — never hand-edit version strings in `build.gradle.kts`.
 
 ## Development environment with devenv
@@ -64,7 +64,7 @@ This produces a signed APK at `app/build/outputs/apk/play/debug/`. The debug bui
 
 ## Flavors and build types
 
-Flavor dimension `distribution` ([`app/build.gradle.kts:44`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L44)):
+Flavor dimension `distribution` ([`app/build.gradle.kts:48`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L48)):
 
 - `play` — App Bundle target. No ABI filter; all ABIs bundled. Used for Play Store submission.
 - `arm64` — APK target. ABI filter `arm64-v8a` only. Used for the GitHub Releases sideload APK.
@@ -72,7 +72,9 @@ Flavor dimension `distribution` ([`app/build.gradle.kts:44`](https://github.com/
 
 Only `play` carries what needs Google Play services: the blood test report scan (ML Kit and Gemini Nano, in `app/src/play/`) and the passkey bridge for Android 9–13 (`credentials-play-services-auth`).
 
-Build types ([`app/build.gradle.kts:102-133`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L102-L133)):
+The new backup (recovery key, passkeys, security keys, automatic backup) is off by default; add `-PnewBackup=true` to any Gradle command to build or test with it.
+
+Build types ([`app/build.gradle.kts:108-139`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L108-L139)):
 
 - `debug` — `applicationIdSuffix = ".debug"`, `versionNameSuffix = "-<short-sha>"`; uses AGP's debug signing config and the debug-only app name `Featherline Debug`.
 - `release` — `isMinifyEnabled = true`, `isShrinkResources = true`, ProGuard rules applied.
@@ -89,7 +91,7 @@ Useful Gradle tasks:
 
 Manual backup export/restore uses a stable backup app identity (`com.mkx.hrttracker`), not the installed package ID. Backups therefore remain portable between release and debug builds even though their app sandboxes are separate.
 
-The output filename is set in the [`androidComponents`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L199-L218) block: `featherline-<abi>-<versionName>-<versionCode>.apk` (the root project is named `Featherline` in [`settings.gradle.kts:25`](https://github.com/mkx173/Featherline/blob/main/settings.gradle.kts#L25)). `<abi>` is `arm64-v8a` for the `arm64` flavor, `x86_64` for the `x64` flavor, and `all-abis` for `play`.
+The output filename is set in the [`androidComponents`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L205-L227) block: `featherline-<abi>-<versionName>-<versionCode>.apk` (the root project is named `Featherline` in [`settings.gradle.kts:25`](https://github.com/mkx173/Featherline/blob/main/settings.gradle.kts#L25)). `<abi>` is `arm64-v8a` for the `arm64` flavor, `x86_64` for the `x64` flavor, and `all-abis` for `play`.
 
 ## Signing setup
 

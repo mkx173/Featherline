@@ -15,7 +15,7 @@ Featherline shows you how your dose timing flows across the day and week — vis
 - Local encrypted storage — your data stays on your device by default
 - Optional app lock with biometrics or device password
 - Optional screen content hiding for screenshots and recent apps
-- Encrypted backup files you control, opened with a recovery key, passkey, or security key — bring your records to a new device or keep an external copy
+- Encrypted, password-protected backup files you control — bring your records to a new device or keep an external copy
 
 主な機能
 

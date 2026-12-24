@@ -34,6 +34,7 @@ import com.mkx.hrttracker.data.backup.KeyringCrypto
 import com.mkx.hrttracker.data.backup.KeyringSlot
 import com.mkx.hrttracker.data.backup.NewerBackupVersionException
 import com.mkx.hrttracker.data.backup.KeyringJson
+import com.mkx.hrttracker.data.backup.NewBackupFlag
 import com.mkx.hrttracker.data.backup.PasskeyCancelledException
 import com.mkx.hrttracker.data.backup.PasskeyPrfUnsupportedException
 import com.mkx.hrttracker.data.backup.PasskeyNotFoundException
@@ -1079,6 +1080,61 @@ class BackupSettingsViewModelTest {
             emptyList<BackupExportEvent>(),
             viewModel.backupExportEvents.replayCache,
         )
+    }
+
+    @Test
+    fun newBackupOff_backupToFileAsksForAPassword_thenForTheFile() = runTest {
+        val viewModel = createViewModel(isNewBackupOn = false)
+        advanceUntilIdle()
+        coEvery { backupExportService.prepareBackupExport("password", any()) } returns preparedBackupExport
+
+        viewModel.onBackupToFileClick()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isBackupPasswordShown)
+        assertNull(viewModel.uiState.value.keySetup)
+
+        viewModel.confirmBackupPassword("password")
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isBackupPasswordShown)
+        assertEquals(preparedBackupExport.tempFilePath, viewModel.uiState.value.pendingPreparedBackupExport?.tempFilePath)
+        assertEquals(
+            listOf(BackupExportEvent.ChooseBackupFile(preparedBackupExport.displayName)),
+            viewModel.backupExportEvents.replayCache,
+        )
+    }
+
+    @Test
+    fun newBackupOff_aPasswordBackupThatFailsClosesThePageAndSaysSo() = runTest {
+        val viewModel = createViewModel(isNewBackupOn = false)
+        advanceUntilIdle()
+        coEvery { backupExportService.prepareBackupExport("password", any()) } throws IOException("disk full")
+
+        viewModel.onBackupToFileClick()
+        viewModel.confirmBackupPassword("password")
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isBackupPasswordShown)
+        assertNull(viewModel.uiState.value.pendingPreparedBackupExport)
+        assertEquals(listOf(BackupExportEvent.Failure), viewModel.backupExportEvents.replayCache)
+    }
+
+    @Test
+    fun newBackupOff_aKeyBackupReadsAsANewerVersions() = runTest {
+        val viewModel = createViewModel(isNewBackupOn = false)
+        advanceUntilIdle()
+        val uri: Uri = mockk()
+        val bytes = byteArrayOf(1, 2, 3)
+        coEvery { backupRestoreService.documentDisplayName(uri) } returns "new.flbackup"
+        coEvery { backupRestoreService.loadEncryptedBackupBytes(uri) } returns bytes
+        coEvery { backupRestoreService.validateBackupBytes(bytes) } just Runs
+        coEvery { backupRestoreService.peekRestoreKeyring(bytes) } returns "{}"
+
+        viewModel.openRestoreFile(uri)
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.pendingRestoreRequest)
+        val event = viewModel.backupRestoreEvents.replayCache.single()
+        assertEquals(R.string.settings_backup_restore_newer_version, event.messageRes())
     }
 
     @Test
@@ -4611,6 +4667,7 @@ class BackupSettingsViewModelTest {
 
     private fun createViewModel(
         autoBackupRepository: AutoBackupRepository = autoBackupRepository(),
+        isNewBackupOn: Boolean = true,
     ): BackupSettingsViewModel {
         return BackupSettingsViewModel(
             applicationContext = applicationContext,
@@ -4629,6 +4686,7 @@ class BackupSettingsViewModelTest {
             scheduledBackupScheduler = scheduledBackupScheduler,
             scheduledBackupStore = scheduledBackupStore,
             backupFolders = backupFolders,
+            newBackupFlag = NewBackupFlag(isNewBackupOn),
             appTimeSource = FakeAppTimeSource(LocalDateTime.of(2026, 12, 2, 12, 0)),
             appMessages = appMessages,
             appScope = appScope,
