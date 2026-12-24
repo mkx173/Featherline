@@ -42,6 +42,14 @@ class PkSimulationCoreGoldenTest {
             for (row in expected) {
                 val actual = result.concentrationAt(row.timeH)
                     ?: fail("${scenario.id}: no sample at ${row.timeH} h")
+                assertTrue(
+                    row.concentration.isFinite(),
+                    "${scenario.id} at ${row.timeH} h: non-finite expected ${row.concentration}",
+                )
+                assertTrue(
+                    actual.isFinite(),
+                    "${scenario.id} at ${row.timeH} h: non-finite actual $actual",
+                )
                 val tolerance = abs(row.concentration) * 1e-9 + 1e-12
                 if (abs(actual - row.concentration) > tolerance) {
                     fail("${scenario.id} at ${row.timeH} h: expected ${row.concentration}, was $actual")

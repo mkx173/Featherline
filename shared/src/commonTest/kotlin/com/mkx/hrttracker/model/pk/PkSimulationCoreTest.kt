@@ -481,4 +481,60 @@ class PkSimulationCoreTest {
 
         assertTrue(firstStaysOn > removedAt168)
     }
+
+    @Test
+    fun planner_excludesUnrelatedHormoneDoseMarkers() {
+        val testosteroneEvent = PkDoseEvent(
+            id = Uuid.random(),
+            sourceGroupUuid = null,
+            hormone = PkHormone.TESTOSTERONE,
+            route = PkRoute.INJECTION,
+            timeH = 12.0,
+            doseMg = 70.0,
+            compound = PkCompound.TC,
+        )
+        val estradiolEvent = PkDoseEvent(
+            id = Uuid.random(),
+            sourceGroupUuid = null,
+            hormone = PkHormone.ESTRADIOL,
+            route = PkRoute.INJECTION,
+            timeH = 24.0,
+            doseMg = 4.0,
+            compound = PkCompound.EV,
+        )
+
+        val trend = PkSimulationPlanner.simulateMainTrend(
+            events = listOf(testosteroneEvent),
+            hormone = PkHormone.ESTRADIOL,
+            bodyWeightKg = 70.0,
+            predictionStartTimeH = 72.0,
+        )
+        assertTrue(trend.doseMarkers.isEmpty())
+
+        val projection = PkSimulationPlanner.simulateMainProjection(
+            events = listOf(testosteroneEvent),
+            hormone = PkHormone.ESTRADIOL,
+            bodyWeightKg = 70.0,
+            windowStartEpochMillis = 0L,
+            windowEndEpochMillis = 7L * 24L * 3_600_000L,
+        )
+        assertTrue(projection.doseMarkers.isEmpty())
+
+        val tTrend = PkSimulationPlanner.simulateMainTrend(
+            events = listOf(estradiolEvent),
+            hormone = PkHormone.TESTOSTERONE,
+            bodyWeightKg = 70.0,
+            predictionStartTimeH = 72.0,
+        )
+        assertTrue(tTrend.doseMarkers.isEmpty())
+
+        val tProjection = PkSimulationPlanner.simulateMainProjection(
+            events = listOf(estradiolEvent),
+            hormone = PkHormone.TESTOSTERONE,
+            bodyWeightKg = 70.0,
+            windowStartEpochMillis = 0L,
+            windowEndEpochMillis = 7L * 24L * 3_600_000L,
+        )
+        assertTrue(tProjection.doseMarkers.isEmpty())
+    }
 }

@@ -308,10 +308,11 @@ object PkSimulationPlanner {
         option: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
         personalParams: PkPersonalParams = PkPersonalParams.population(),
     ): PkTrendResult {
+        val hormoneEvents = events.filter { event -> event.hormone == hormone }
         val windowEndHours = option.chartWindowHours.toDouble()
         val chartVisibleEndHours = pkChartVisibleEndHours(windowEndHours)
         val chartSampleTimeH = mainChartSampleTimeH(
-            events = events,
+            events = hormoneEvents,
             predictionStartTimeH = predictionStartTimeH,
             windowEndHours = windowEndHours,
             chartVisibleEndHours = chartVisibleEndHours,
@@ -319,7 +320,7 @@ object PkSimulationPlanner {
         )
 
         val result = PkSimulationEngine(
-            events = events,
+            events = hormoneEvents,
             hormone = hormone,
             bodyWeightKg = resolvedBodyWeightKg(bodyWeightKg),
             startTimeH = 0.0,
@@ -335,7 +336,7 @@ object PkSimulationPlanner {
             .zip(result.concentrations)
             .filter { (timeH, _) -> timeH in 0.0..chartVisibleEndHours }
         val doseMarkers = buildDoseMarkers(
-            events = events,
+            events = hormoneEvents,
             windowEndHours = chartVisibleEndHours,
             concentrationAt = result::concentrationAt,
         )
@@ -363,14 +364,15 @@ object PkSimulationPlanner {
         option: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
         personalParams: PkPersonalParams = PkPersonalParams.population(),
     ): PkProjectionResult {
+        val hormoneEvents = events.filter { event -> event.hormone == hormone }
         val windowHours = (windowEndEpochMillis - windowStartEpochMillis) / 3_600_000.0
         val sampleTimeH = mainProjectionSampleTimeH(
-            events = events,
+            events = hormoneEvents,
             windowEndHours = windowHours,
             option = option,
         )
         val result = PkSimulationEngine(
-            events = events,
+            events = hormoneEvents,
             hormone = hormone,
             bodyWeightKg = resolvedBodyWeightKg(bodyWeightKg),
             startTimeH = 0.0,
@@ -379,7 +381,7 @@ object PkSimulationPlanner {
             personalParams = personalParams,
         ).run(sampleTimeH = sampleTimeH)
         val doseMarkers = buildDoseMarkers(
-            events = events,
+            events = hormoneEvents,
             windowEndHours = windowHours,
             concentrationAt = result::concentrationAt,
         )

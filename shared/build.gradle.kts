@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.testing.AbstractTestTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -29,9 +31,15 @@ abstract class GenerateTestFixturesConfigTask : DefaultTask() {
     }
 }
 
+val fixturesDir = layout.projectDirectory.dir("src/commonTest/fixtures")
+
 val generateTestFixturesConfig = tasks.register<GenerateTestFixturesConfigTask>("generateTestFixturesConfig") {
-    fixturesDirPath.set(layout.projectDirectory.dir("src/commonTest/fixtures").asFile.absolutePath)
+    fixturesDirPath.set(fixturesDir.asFile.absolutePath)
     outputDir.set(layout.buildDirectory.dir("generated/testFixtures/commonTest"))
+}
+
+tasks.withType<AbstractTestTask>().configureEach {
+    inputs.dir(fixturesDir).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 kotlin {
