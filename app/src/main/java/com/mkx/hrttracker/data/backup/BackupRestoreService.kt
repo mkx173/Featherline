@@ -1705,11 +1705,15 @@ private fun validateImportedMedicineInvariants(
             require(selectionKind == MedicationSelectionKind.CUSTOM) {
                 "Imported injection medicine $medicineUuid must use CUSTOM selectionKind."
             }
-            require(category == MedicationCategory.ESTRADIOL) {
-                "Imported injection medicine $medicineUuid must be in the ESTRADIOL category."
+            require(
+                category == MedicationCategory.ESTRADIOL ||
+                    category == MedicationCategory.TESTOSTERONE,
+            ) {
+                "Imported injection medicine $medicineUuid must be in the ESTRADIOL or TESTOSTERONE category."
             }
-            require(key in IMPORTED_INJECTION_ESTER_KEYS) {
-                "Imported injection medicine $medicineUuid has unsupported ester medicationKey $medicationKey."
+            require(key in IMPORTED_INJECTION_ESTER_KEYS && key?.category == category) {
+                "Imported injection medicine $medicineUuid has unsupported ester medicationKey " +
+                    "$medicationKey for category $category."
             }
         }
 
@@ -1717,11 +1721,13 @@ private fun validateImportedMedicineInvariants(
             require(selectionKind == MedicationSelectionKind.CUSTOM) {
                 "Imported gel medicine $medicineUuid must use CUSTOM selectionKind."
             }
-            require(category == MedicationCategory.ESTRADIOL) {
-                "Imported gel medicine $medicineUuid must be in the ESTRADIOL category."
-            }
-            require(key == MedicationKey.ESTRADIOL) {
-                "Imported gel medicine $medicineUuid must carry ESTRADIOL medicationKey."
+            val isSupportedEstradiolGel =
+                category == MedicationCategory.ESTRADIOL && key == MedicationKey.ESTRADIOL
+            val isSupportedTestosteroneGel =
+                category == MedicationCategory.TESTOSTERONE && key == MedicationKey.TESTOSTERONE_GEL
+            require(isSupportedEstradiolGel || isSupportedTestosteroneGel) {
+                "Imported gel medicine $medicineUuid has unsupported category/key combination " +
+                    "$category/$medicationKey."
             }
         }
 
@@ -1741,15 +1747,30 @@ private fun validateImportedMedicineInvariants(
             }
         }
 
+        MedicinePreparationType.CAPSULE -> {
+            require(selectionKind == MedicationSelectionKind.CATALOG) {
+                "Imported capsule medicine $medicineUuid must use CATALOG selectionKind."
+            }
+            val isSupportedTestosteroneCapsule =
+                category == MedicationCategory.TESTOSTERONE &&
+                    key == MedicationKey.TESTOSTERONE_UNDECYLATE
+            require(isSupportedTestosteroneCapsule) {
+                "Imported capsule medicine $medicineUuid has unsupported category/key combination " +
+                    "$category/$medicationKey."
+            }
+        }
+
         MedicinePreparationType.PATCH -> {
             require(selectionKind == MedicationSelectionKind.CATALOG) {
                 "Imported patch medicine $medicineUuid must use CATALOG selectionKind."
             }
-            require(category == MedicationCategory.ESTRADIOL) {
-                "Imported patch medicine $medicineUuid must be in the ESTRADIOL category."
-            }
-            require(key == MedicationKey.ESTRADIOL_PATCH) {
-                "Imported patch medicine $medicineUuid must carry ESTRADIOL_PATCH medicationKey."
+            val isSupportedEstradiolPatch =
+                category == MedicationCategory.ESTRADIOL && key == MedicationKey.ESTRADIOL_PATCH
+            val isSupportedTestosteronePatch =
+                category == MedicationCategory.TESTOSTERONE && key == MedicationKey.TESTOSTERONE_PATCH
+            require(isSupportedEstradiolPatch || isSupportedTestosteronePatch) {
+                "Imported patch medicine $medicineUuid has unsupported category/key combination " +
+                    "$category/$medicationKey."
             }
         }
 
