@@ -239,6 +239,7 @@ configurations.matching { it.name in setOf("kspPlayDebug", "kspPlayRelease", "ks
 }
 
 dependencies {
+    implementation(project(":shared"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

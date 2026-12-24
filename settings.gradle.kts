@@ -24,4 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Featherline"
 include(":app")
+include(":shared")
 include(":benchmark")
