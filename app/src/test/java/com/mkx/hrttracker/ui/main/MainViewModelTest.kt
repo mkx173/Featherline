@@ -2159,7 +2159,7 @@ class MainViewModelTest {
     }
 
     @Test
-    fun olderManualTestosteroneInjection_enablesToggleAndAppearsInHeroLastDose() = runTest {
+    fun olderManualTestosteroneInjection_appearsInHeroLastDoseInMasculinizingMode() = runTest {
         val now = LocalDateTime.of(2026, 4, 30, 12, 0)
         val zoneId = ZoneId.systemDefault()
         val e2Entry = MedicationLogEntry(
@@ -2218,7 +2218,7 @@ class MainViewModelTest {
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
-        assertTrue(state.canToggleHormone)
+        assertEquals(com.mkx.hrttracker.model.pk.PkHormone.TESTOSTERONE, state.activeHormone)
         assertEquals(
             tEntry.appliedAt.atZone(zoneId).toLocalDateTime(),
             state.e2Hero.lastDoseAt,
@@ -2226,7 +2226,7 @@ class MainViewModelTest {
     }
 
     @Test
-    fun testosteronePatchUserWithGlobalPatchOff_doesNotEnableEstradiolToggle() = runTest {
+    fun testosteronePatchUserWithGlobalPatchOff_showsThePatchAsHeroLastDose() = runTest {
         val now = LocalDateTime.of(2026, 4, 30, 12, 0)
         val zoneId = ZoneId.systemDefault()
         val tPatchPrep = com.mkx.hrttracker.model.medication.MedicinePreparation.Patch(
@@ -2287,6 +2287,11 @@ class MainViewModelTest {
         startUiStateCollection(viewModel)
         advanceUntilIdle()
 
-        assertFalse(viewModel.uiState.value.canToggleHormone)
+        val state = viewModel.uiState.value
+        assertEquals(com.mkx.hrttracker.model.pk.PkHormone.TESTOSTERONE, state.activeHormone)
+        assertEquals(
+            tPatchOn.appliedAt.atZone(zoneId).toLocalDateTime(),
+            state.e2Hero.lastDoseAt,
+        )
     }
 }

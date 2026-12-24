@@ -307,7 +307,6 @@ fun MainScreen(
                 onMedicineDetailClick = onMedicineDetailClick,
                 onDismissTimeZoneChangeNotice = viewModel::dismissTimeZoneChangeNotice,
                 onE2ChartWindowOptionSelected = viewModel::setHomeE2ChartWindowOption,
-                onHormoneToggle = viewModel::setChartHormoneOverride,
                 onLowStockSectionExpandedChange = viewModel::setLowStockSectionExpanded,
                 onOpenTimeline = onOpenTimeline,
                 onPatchClick = onPatchClick,

@@ -22,7 +22,6 @@ import com.mkx.hrttracker.model.bloodtest.AllowedAnalyteUnit
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.home.HomeCardType
-import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
@@ -62,7 +61,6 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
@@ -108,7 +106,6 @@ class MainViewModel @Inject constructor(
     // Home's own visibility: the activity collects uiState too, so its
     // subscriber count does not say whether Home is on screen.
     private val screenVisible = MutableStateFlow(false)
-    private val hormoneOverride = MutableStateFlow<PkHormone?>(null)
 
     private val _uiState = MutableStateFlow(
         MainUiState(
@@ -219,27 +216,20 @@ class MainViewModel @Inject constructor(
     private fun observeHomeEstimate(): Flow<Held<E2State<HomeE2Estimate>>> = foreground
         .flatMapLatest { inForeground ->
             if (!inForeground) return@flatMapLatest emptyFlow()
-            hormoneOverride.flatMapLatest { override ->
-                val estimates = if (override == null) {
-                    e2EstimateRepository.observeHome(gatedMinute)
-                } else {
-                    e2EstimateRepository.observeHome(gatedMinute, flowOf(override))
-                }
-                estimates
-                    .withIndex()
-                    .onEach { (index, state) ->
-                        // The restarted observation's first state is in before
-                        // the first frame; a state rebuilt on Default may not be.
-                        // An estimate whose key moved while away leaves the screen
-                        // now, not a frame later, and one already derived replaces
-                        // it in the same pass.
-                        if (index == 0 && state.value != shownE2Estimate) {
-                            hideE2Estimate()
-                            inlineE2Estimate = state.value
-                        }
+            e2EstimateRepository.observeHome(gatedMinute)
+                .withIndex()
+                .onEach { (index, state) ->
+                    // The restarted observation's first state is in before
+                    // the first frame; a state rebuilt on Default may not be.
+                    // An estimate whose key moved while away leaves the screen
+                    // now, not a frame later, and one already derived replaces
+                    // it in the same pass.
+                    if (index == 0 && state.value != shownE2Estimate) {
+                        hideE2Estimate()
+                        inlineE2Estimate = state.value
                     }
-                    .map { (_, state) -> state }
-            }
+                }
+                .map { (_, state) -> state }
         }
         .holdWhileUpdating(screenVisible) { state -> state.pending == E2Pending.USER }
         .onEach { held -> shownE2Estimate = held.value.value }
@@ -404,10 +394,6 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun setChartHormoneOverride(hormone: PkHormone?) {
-        hormoneOverride.value = hormone
-    }
-
     fun setHomeE2ChartWindowOption(option: HomeE2ChartWindowOption) {
         viewModelScope.launch {
             homeRepository.setHomeE2ChartWindowOption(option)
@@ -447,41 +433,12 @@ class MainViewModel @Inject constructor(
         // The E2 cards show the window their estimate covers; the skeleton
         // shows the selected one.
         val chartWindowOption = estimate?.option ?: inputs.settings.homeE2ChartWindowOption
-        val activeHormone = estimate?.hormone ?: hormoneOverride.value ?: homeSettings.hrtMode.primaryHormone
+        val activeHormone = estimate?.hormone ?: homeSettings.hrtMode.primaryHormone
         val displayUnit = homeSettings.homeDisplayUnitFor(activeHormone)
         val homeEntries = (inputs.scheduleEntries + inputs.antiandrogenHistoryEntries)
             .distinctBy { entry -> entry.uuid }
             .sortedByDescending { entry -> entry.appliedAt }
         val allGroups = inputs.activeGroups + inputs.archivedGroups
-        val hasEstradiolData =
-            inputs.latestEstradiolEntry?.takeIf {
-                it.applicationType != MedicationApplicationType.PATCH_OFF
-            } != null ||
-                homeEntries.any {
-                    it.category == MedicationCategory.ESTRADIOL &&
-                        it.applicationType != MedicationApplicationType.PATCH_OFF
-                } ||
-                allGroups.any { group ->
-                    group.medications.any {
-                        it.category == MedicationCategory.ESTRADIOL &&
-                            it.applicationType != MedicationApplicationType.PATCH_OFF
-                    }
-                }
-        val hasTestosteroneData =
-            inputs.latestTestosteroneEntry?.takeIf {
-                it.applicationType != MedicationApplicationType.PATCH_OFF
-            } != null ||
-                homeEntries.any {
-                    it.category == MedicationCategory.TESTOSTERONE &&
-                        it.applicationType != MedicationApplicationType.PATCH_OFF
-                } ||
-                allGroups.any { group ->
-                    group.medications.any {
-                        it.category == MedicationCategory.TESTOSTERONE &&
-                            it.applicationType != MedicationApplicationType.PATCH_OFF
-                    }
-                }
-        val canToggleHormone = (hasEstradiolData && hasTestosteroneData) || hormoneOverride.value != null
         val visibleEntries = visibleMedicationEntries(
             homeEntries,
             allGroups,
@@ -520,7 +477,6 @@ class MainViewModel @Inject constructor(
             homeE2DisplayUnit = displayUnit,
             hrtMode = homeSettings.hrtMode,
             activeHormone = activeHormone,
-            canToggleHormone = canToggleHormone,
             homeE2ChartWindowOption = chartWindowOption,
             // Hero, notes and band come with the curve, from one estimate (E2 only per A4).
             pkCalibration = if (activeHormone == PkHormone.ESTRADIOL) {

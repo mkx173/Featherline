@@ -171,21 +171,8 @@ object E2Derivation {
         now: LocalDateTime,
         zoneId: ZoneId,
         onBandFailure: (Throwable) -> Unit,
-    ): HomeE2Estimate = deriveHomeEstimate(
-        inputs = inputs,
-        now = now,
-        zoneId = zoneId,
-        hormone = inputs.hormone,
-        onBandFailure = onBandFailure,
-    )
-
-    fun deriveHomeEstimate(
-        inputs: E2Inputs,
-        now: LocalDateTime,
-        zoneId: ZoneId,
-        hormone: PkHormone,
-        onBandFailure: (Throwable) -> Unit,
     ): HomeE2Estimate {
+        val hormone = inputs.hormone
         val logged = loggedSince(inputs, chartStart(now, zoneId, inputs.option), hormone, now, zoneId)
         val planned = plannedEntries(inputs, now, zoneId, hormone)
         val projection = PkMedicationSimulation.simulateMainHormoneProjection(
@@ -273,26 +260,14 @@ object E2Derivation {
         inputs: E2Inputs,
         now: LocalDateTime,
         zoneId: ZoneId,
-    ): PkProjectionResult = deriveWidgetEstimate(
-        inputs = inputs,
-        now = now,
-        zoneId = zoneId,
-        hormone = inputs.hormone,
-    )
-
-    fun deriveWidgetEstimate(
-        inputs: E2Inputs,
-        now: LocalDateTime,
-        zoneId: ZoneId,
-        hormone: PkHormone,
     ): PkProjectionResult = PkMedicationSimulation.simulateMainHormoneProjection(
-        hormone = hormone,
-        entries = loggedSince(inputs, chartStart(now, zoneId, HomeE2ChartWindowOption.SEVEN_DAYS), hormone, now, zoneId),
+        hormone = inputs.hormone,
+        entries = loggedSince(inputs, chartStart(now, zoneId, HomeE2ChartWindowOption.SEVEN_DAYS), inputs.hormone, now, zoneId),
         bodyWeightKg = inputs.weightKg,
         windowDate = now.toLocalDate(),
         zoneId = zoneId,
         option = HomeE2ChartWindowOption.SEVEN_DAYS,
-        personalParams = if (hormone == PkHormone.ESTRADIOL) {
+        personalParams = if (inputs.hormone == PkHormone.ESTRADIOL) {
             displayParams(inputs.fit)
         } else {
             PkPersonalParams.population()
@@ -330,19 +305,8 @@ object E2Derivation {
         inputs: E2Inputs,
         now: LocalDateTime,
         zoneId: ZoneId,
-    ): HomeEstimateKey = homeEstimateKey(
-        inputs = inputs,
-        now = now,
-        zoneId = zoneId,
-        hormone = inputs.hormone,
-    )
-
-    fun homeEstimateKey(
-        inputs: E2Inputs,
-        now: LocalDateTime,
-        zoneId: ZoneId,
-        hormone: PkHormone,
     ): HomeEstimateKey {
+        val hormone = inputs.hormone
         return HomeEstimateKey(
             engine = PK_ENGINE_VERSION,
             fitKey = if (hormone == PkHormone.ESTRADIOL) inputs.fit?.let(::fitKey) else null,
@@ -360,19 +324,8 @@ object E2Derivation {
         inputs: E2Inputs,
         now: LocalDateTime,
         zoneId: ZoneId,
-    ): WidgetEstimateKey = widgetEstimateKey(
-        inputs = inputs,
-        now = now,
-        zoneId = zoneId,
-        hormone = inputs.hormone,
-    )
-
-    fun widgetEstimateKey(
-        inputs: E2Inputs,
-        now: LocalDateTime,
-        zoneId: ZoneId,
-        hormone: PkHormone,
     ): WidgetEstimateKey {
+        val hormone = inputs.hormone
         return WidgetEstimateKey(
             engine = PK_ENGINE_VERSION,
             fitKey = if (hormone == PkHormone.ESTRADIOL) inputs.fit?.let(::fitKey) else null,

@@ -847,9 +847,6 @@ internal fun MainE2ChartCard(
     modelProducer: CartesianChartModelProducer = remember { CartesianChartModelProducer() },
     hasEstimate: Boolean = true,
     hideReferenceRanges: Boolean = false,
-    activeHormone: PkHormone = PkHormone.ESTRADIOL,
-    canToggleHormone: Boolean = false,
-    onHormoneToggle: (PkHormone) -> Unit = { },
     onChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit = { },
     // Atomically claims the once-per-process intro animation (owned by
     // MainViewModel); the claiming composition plays the intro, every other
@@ -875,9 +872,6 @@ internal fun MainE2ChartCard(
                     displayUnit = displayUnit,
                     unit = unit,
                     hideReferenceRanges = hideReferenceRanges,
-                    activeHormone = activeHormone,
-                    canToggleHormone = canToggleHormone,
-                    onHormoneToggle = onHormoneToggle,
                     chartWindowOption = section.chartWindowOption,
                     onChartWindowOptionSelected = onChartWindowOptionSelected,
                 )
@@ -955,9 +949,6 @@ internal fun MainE2ChartCard(
                     displayUnit = displayUnit,
                     unit = unit,
                     hideReferenceRanges = hideReferenceRanges,
-                    activeHormone = activeHormone,
-                    canToggleHormone = canToggleHormone,
-                    onHormoneToggle = onHormoneToggle,
                     chartWindowOption = section.chartWindowOption,
                     onChartWindowOptionSelected = onChartWindowOptionSelected,
                 )
@@ -1306,9 +1297,6 @@ internal fun MainE2ChartCard(
                 displayUnit = displayUnit,
                 unit = unit,
                 hideReferenceRanges = hideReferenceRanges,
-                activeHormone = activeHormone,
-                canToggleHormone = canToggleHormone,
-                onHormoneToggle = onHormoneToggle,
                 chartWindowOption = section.chartWindowOption,
                 onChartWindowOptionSelected = onChartWindowOptionSelected,
             )
@@ -3075,9 +3063,6 @@ private fun MainE2ChartCardHeader(
     displayUnit: BloodUnitKey,
     unit: String,
     hideReferenceRanges: Boolean = false,
-    activeHormone: PkHormone = PkHormone.ESTRADIOL,
-    canToggleHormone: Boolean = false,
-    onHormoneToggle: (PkHormone) -> Unit = { },
     chartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
     onChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit = { },
 ) {
@@ -3132,37 +3117,6 @@ private fun MainE2ChartCardHeader(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
-            }
-            if (canToggleHormone) {
-                Spacer(modifier = Modifier.width(6.dp))
-                val nextHormone = when (activeHormone) {
-                    PkHormone.ESTRADIOL -> PkHormone.TESTOSTERONE
-                    PkHormone.TESTOSTERONE -> PkHormone.ESTRADIOL
-                }
-                Surface(
-                    onClick = { onHormoneToggle(nextHormone) },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.semantics {
-                        contentDescription = ""
-                    },
-                ) {
-                    val toggleCd = stringResource(R.string.main_hormone_toggle_cd)
-                    Text(
-                        text = stringResource(
-                            when (activeHormone) {
-                                PkHormone.ESTRADIOL -> R.string.main_hormone_e2_short
-                                PkHormone.TESTOSTERONE -> R.string.main_hormone_t_short
-                            }
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .semantics { contentDescription = toggleCd }
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
             }
         }
 

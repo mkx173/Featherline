@@ -6,7 +6,6 @@ import com.mkx.hrttracker.model.pk.E2CalibrationDisposition
 import com.mkx.hrttracker.model.pk.PkCalibrationLabIgnoreReason
 import com.mkx.hrttracker.model.pk.PkCalibrationRenderResult
 import com.mkx.hrttracker.model.pk.PkCalibrationResult
-import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkProjectionResult
 import com.mkx.hrttracker.model.pk.resultIdsWith
 import com.mkx.hrttracker.startup.StartupTiming
@@ -154,29 +153,10 @@ class E2EstimateRepository @Inject constructor(
      * a run too, so the fit takes the lab in while the app is open, or as
      * the observation restarts on a return or a cold start.
      */
-    fun observeHome(
-        now: Flow<LocalDateTime>,
-    ): Flow<E2State<HomeE2Estimate>> = observeHome(
+    fun observeHome(now: Flow<LocalDateTime>): Flow<E2State<HomeE2Estimate>> = observe(
         now = now,
-        hormoneOverride = kotlinx.coroutines.flow.flowOf(null),
-    )
-
-    fun observeHome(
-        now: Flow<LocalDateTime>,
-        hormoneOverride: Flow<PkHormone?>,
-    ): Flow<E2State<HomeE2Estimate>> = observe(
-        now = now,
-        hormoneOverride = hormoneOverride,
-        keyOf = { inputs, minute, zoneId, override ->
-            if (override == null || override == inputs.hormone) {
-                E2Derivation.homeEstimateKey(inputs, minute, zoneId)
-            } else {
-                E2Derivation.homeEstimateKey(inputs, minute, zoneId, override)
-            }
-        },
-        derivationOf = { key, inputs, minute, zoneId ->
-            homeDerivation(key, inputs.e2Inputs(), minute, zoneId, key.hormone)
-        },
+        keyOf = E2Derivation::homeEstimateKey,
+        derivationOf = { key, inputs, minute, zoneId -> homeDerivation(key, inputs.e2Inputs(), minute, zoneId) },
         onAdmitted = { estimate -> latestHomeState.value = estimate },
     )
 
@@ -191,10 +171,7 @@ class E2EstimateRepository @Inject constructor(
      */
     fun observeCalibration(now: Flow<LocalDateTime>): Flow<E2State<CalibrationEstimate>> = observe(
         now = now,
-        hormoneOverride = kotlinx.coroutines.flow.flowOf(PkHormone.ESTRADIOL),
-        keyOf = { inputs, minute, zoneId, _ ->
-            E2Derivation.calibrationRenderKey(inputs, minute, zoneId)
-        },
+        keyOf = E2Derivation::calibrationRenderKey,
         derivationOf = { key, inputs, minute, zoneId ->
             calibrationMemo.derivation(key) { deriveCalibration(key, inputs, minute, zoneId) }
         },
@@ -203,8 +180,7 @@ class E2EstimateRepository @Inject constructor(
     /** One kind of estimate, observed as [observeHome] describes. */
     private fun <K, T : Any> observe(
         now: Flow<LocalDateTime>,
-        hormoneOverride: Flow<PkHormone?>,
-        keyOf: (E2Inputs, LocalDateTime, ZoneId, PkHormone?) -> K,
+        keyOf: (E2Inputs, LocalDateTime, ZoneId) -> K,
         derivationOf: (K, E2InputsRecord, LocalDateTime, ZoneId) -> Deferred<Derivation<T>>,
         onAdmitted: (T) -> Unit = {},
     ): Flow<E2State<T>> = flow {
@@ -226,13 +202,11 @@ class E2EstimateRepository @Inject constructor(
                 homeSnapshotRepository.cache.filterNotNull(),
                 homeSnapshotRepository.generation,
                 minutes,
-                hormoneOverride.distinctUntilChanged(),
-            ) { cache, generation, minute, override ->
+            ) { cache, generation, minute ->
                 val behind = cache.generation != generation
-                Pair(Observed(cache.e2Inputs?.takeIf { !behind }, behind, generation, minute), override)
+                Observed(cache.e2Inputs?.takeIf { !behind }, behind, generation, minute)
             }
-                .transformLatest { (observed, override) ->
-                    val (current, behind, generation, minute) = observed
+                .transformLatest { (current, behind, generation, minute) ->
                     val zoneId = ZoneId.systemDefault()
                     if (current == null) {
                         // Behind a mutation, or missing: nothing to derive
@@ -268,7 +242,7 @@ class E2EstimateRepository @Inject constructor(
                     if (current.hasDueLab(clock.millis())) {
                         homeSnapshotRepository.requestRebuildIfIdle()
                     }
-                    val key = keyOf(current.e2Inputs(), minute, zoneId, override)
+                    val key = keyOf(current.e2Inputs(), minute, zoneId)
                     if (key == shownKey) {
                         // A change the estimate doesn't read: settled, the hold released.
                         shownGeneration = current.generation
@@ -333,31 +307,14 @@ class E2EstimateRepository @Inject constructor(
      * memo, and never stored, since the widget record keeps what the widget
      * shows. Null when the derivation threw.
      */
-    suspend fun widgetEstimate(
-        record: E2InputsRecord,
-        now: LocalDateTime,
-    ): PkProjectionResult? = widgetEstimate(record = record, now = now, hormone = record.hormone)
-
-    suspend fun widgetEstimate(
-        record: E2InputsRecord,
-        now: LocalDateTime,
-        hormone: PkHormone,
-    ): PkProjectionResult? {
+    suspend fun widgetEstimate(record: E2InputsRecord, now: LocalDateTime): PkProjectionResult? {
         val inputs = record.e2Inputs()
         val zoneId = ZoneId.systemDefault()
-        val key = if (hormone == inputs.hormone) {
-            E2Derivation.widgetEstimateKey(inputs, now, zoneId)
-        } else {
-            E2Derivation.widgetEstimateKey(inputs, now, zoneId, hormone)
-        }
+        val key = E2Derivation.widgetEstimateKey(inputs, now, zoneId)
         return widgetMemo.derivation(key) {
             Derivation(
                 try {
-                    if (hormone == inputs.hormone) {
-                        E2Derivation.deriveWidgetEstimate(inputs, now, zoneId)
-                    } else {
-                        E2Derivation.deriveWidgetEstimate(inputs, now, zoneId, hormone)
-                    }
+                    E2Derivation.deriveWidgetEstimate(inputs, now, zoneId)
                 } catch (exception: Exception) {
                     diagnosticsLogger.warning(TAG, "widget_e2_estimate_failed", exception)
                     null
@@ -377,9 +334,8 @@ class E2EstimateRepository @Inject constructor(
         inputs: E2Inputs,
         now: LocalDateTime,
         zoneId: ZoneId,
-        hormone: PkHormone = key.hormone,
     ): Deferred<Derivation<HomeE2Estimate>> = homeMemo.derivation(key) {
-        deriveHome(key, inputs, now, zoneId, hormone).also { derived ->
+        deriveHome(key, inputs, now, zoneId).also { derived ->
             // Written behind, outside this derivation, so no one waiting for
             // the estimate waits for the disk.
             if (derived.storable) {
@@ -401,19 +357,13 @@ class E2EstimateRepository @Inject constructor(
         inputs: E2Inputs,
         now: LocalDateTime,
         zoneId: ZoneId,
-        hormone: PkHormone = key.hormone,
     ): Derivation<HomeE2Estimate> {
         val startNanos = System.nanoTime()
         var bandFailed = false
         val estimate = try {
-            val onBandFailure: (Throwable) -> Unit = { throwable ->
+            E2Derivation.deriveHomeEstimate(inputs, now, zoneId) { throwable ->
                 bandFailed = true
                 diagnosticsLogger.warning(TAG, "home_e2_estimate_band_failed", throwable)
-            }
-            if (hormone == inputs.hormone) {
-                E2Derivation.deriveHomeEstimate(inputs, now, zoneId, onBandFailure)
-            } else {
-                E2Derivation.deriveHomeEstimate(inputs, now, zoneId, hormone, onBandFailure)
             }
         } catch (exception: Exception) {
             diagnosticsLogger.warning(TAG, "home_e2_estimate_failed", exception)
