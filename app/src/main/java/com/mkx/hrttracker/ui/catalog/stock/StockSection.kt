@@ -654,6 +654,7 @@ private fun poolIconRes(preparation: MedicinePreparation): Int = when (preparati
     is MedicinePreparation.Capsule,
     is MedicinePreparation.Patch,
     is MedicinePreparation.GelSachet,
+    is MedicinePreparation.GelActuation,
     is MedicinePreparation.InjectionSingleUseVial -> R.drawable.ic_inventory_2
     // Container preparations and PatchOff route through dedicated row paths
     // upstream; this fallback only fires if a new preparation type is added

@@ -374,12 +374,20 @@ internal fun ambiguousPreparationTypes(
             MedicinePreparationType.INJECTION_MULTI_USE_VIAL,
         )
 
-        MedicinePreparationForm.GEL -> listOf(
-            // Container before sachet: a refillable bottle is the more common
-            // dispenser; sachet is the single-dose alternative.
-            MedicinePreparationType.GEL_CONTAINER,
-            MedicinePreparationType.GEL_SACHET,
-        )
+        MedicinePreparationForm.GEL -> if (category == MedicationCategory.TESTOSTERONE) {
+            listOf(
+                MedicinePreparationType.GEL_ACTUATION,
+                MedicinePreparationType.GEL_CONTAINER,
+                MedicinePreparationType.GEL_SACHET,
+            )
+        } else {
+            listOf(
+                // Container before sachet: a refillable bottle is the more common
+                // dispenser; sachet is the single-dose alternative.
+                MedicinePreparationType.GEL_CONTAINER,
+                MedicinePreparationType.GEL_SACHET,
+            )
+        }
 
         MedicinePreparationForm.TABLET,
         MedicinePreparationForm.CAPSULE,
@@ -760,6 +768,7 @@ private fun MedicinePreparation.stockMutationPerAdministration(
             is MedicinePreparation.Capsule,
             is MedicinePreparation.InjectionSingleUseVial,
             is MedicinePreparation.GelSachet,
+            is MedicinePreparation.GelActuation,
             is MedicinePreparation.Patch -> 1.0
 
             else -> null

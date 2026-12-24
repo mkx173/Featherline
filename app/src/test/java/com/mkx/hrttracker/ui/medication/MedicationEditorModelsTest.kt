@@ -1111,4 +1111,84 @@ class MedicationEditorModelsTest {
             draft.activeDoseAssistPresets(),
         )
     }
+
+    @Test
+    fun testosteroneGelDraft_exposesGelActuationAndConvertsToPreparationAndStockAmount() {
+        val options = ambiguousPreparationTypes(
+            MedicinePreparationForm.GEL,
+            MedicationCategory.TESTOSTERONE,
+        )
+        assertEquals(
+            listOf(
+                MedicinePreparationType.GEL_ACTUATION,
+                MedicinePreparationType.GEL_CONTAINER,
+                MedicinePreparationType.GEL_SACHET,
+            ),
+            options,
+        )
+        assertEquals(
+            listOf(
+                MedicinePreparationType.GEL_CONTAINER,
+                MedicinePreparationType.GEL_SACHET,
+            ),
+            ambiguousPreparationTypes(
+                MedicinePreparationForm.GEL,
+                MedicationCategory.ESTRADIOL,
+            ),
+        )
+
+        val draft = defaultMedicineDraft(
+            category = MedicationCategory.TESTOSTERONE,
+            form = MedicinePreparationForm.GEL,
+        ).changePreparationType(MedicinePreparationType.GEL_ACTUATION)
+        assertEquals(MedicinePreparationType.GEL_ACTUATION, draft.inferredOrSelectedPreparationType())
+
+        val preset = draft.activeDoseAssistPresets()
+            .filterIsInstance<MedicationDoseAssistPreset.GelMgPerActuation>()
+            .first()
+        val withPreset = draft.applyDoseAssistPreset(preset)
+        val preparation = withPreset.toMedicinePreparation()
+        assertEquals(
+            MedicinePreparation.GelActuation(mgPerActuation = parsePositiveDouble(preset.valueMg)!!),
+            preparation,
+        )
+        val medicine = com.mkx.hrttracker.model.medication.Medicine(
+            uuid = java.util.UUID.fromString("00000000-0000-4000-8000-00000000d001"),
+            selection = com.mkx.hrttracker.model.medication.MedicineSelection.Catalog(
+                MedicationKey.TESTOSTERONE_GEL,
+            ),
+            category = MedicationCategory.TESTOSTERONE,
+            preparation = preparation,
+            displayName = null,
+            identityKey = com.mkx.hrttracker.model.medication.MedicineIdentityKey.catalog(
+                MedicationKey.TESTOSTERONE_GEL,
+                preparation,
+            ),
+            createdAt = java.time.Instant.EPOCH,
+            updatedAt = java.time.Instant.EPOCH,
+            archivedAt = null,
+            stock = com.mkx.hrttracker.model.medication.MedicineStock(),
+        )
+        assertEquals(
+            2.0,
+            stockMutationPreviewDoseMagnitude(
+                medicine = medicine,
+                doseInstructionDraft = DoseInstructionDraftUiState(
+                    applicationType = MedicationApplicationType.GEL,
+                    preparationType = MedicinePreparationType.GEL_ACTUATION,
+                ),
+                countText = "2",
+            )!!,
+            0.0001,
+        )
+        assertEquals(
+            3.0,
+            com.mkx.hrttracker.data.repository.resolveRequestedDoseForStock(
+                preparation = preparation,
+                doseInstruction = DoseInstruction.WholeUnit,
+                count = 3,
+            )!!,
+            0.0001,
+        )
+    }
 }

@@ -829,6 +829,10 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 medicine = medicine,
                 applicationType = slot.applicationType,
             )
+            val resolvedIsSubcutaneous = slot.isSubcutaneous
+                .takeIf { slot.applicationType == MedicationApplicationType.INJECTION }
+            val resolvedIsOralFasted = slot.isOralFasted
+                .takeIf { slot.applicationType == MedicationApplicationType.ORAL }
             val newItem = MedicationGroupMedicationItemUiState(
                 localId = localId,
                 persistedMedicationId = null,
@@ -842,6 +846,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
                         applicationType = slot.applicationType,
                         preparationType = medicine.preparation.type,
                         doseInstruction = slot.doseInstruction,
+                        isSubcutaneous = resolvedIsSubcutaneous,
+                        isOralFasted = resolvedIsOralFasted,
                     ),
                 applicationType = slot.applicationType,
                 doseInstruction = slot.doseInstruction,
@@ -852,6 +858,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 ),
                 patchWearHours = slot.patchWearHours
                     .takeIf { slot.applicationType == MedicationApplicationType.PATCH_ON },
+                isSubcutaneous = resolvedIsSubcutaneous,
+                isOralFasted = resolvedIsOralFasted,
             )
             val upsertResult = upsertMedication(
                 medications = state.medications,

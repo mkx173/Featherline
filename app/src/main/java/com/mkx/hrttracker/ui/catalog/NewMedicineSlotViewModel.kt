@@ -24,6 +24,8 @@ import com.mkx.hrttracker.ui.medication.inferredOrSelectedPreparationType
 import com.mkx.hrttracker.ui.medication.parsePositiveDouble
 import com.mkx.hrttracker.ui.medication.resolvedApplicationTypeForDose
 import com.mkx.hrttracker.ui.medication.resolvedMedicationCountForSave
+import com.mkx.hrttracker.ui.medication.supportsInjectionRouteSelector
+import com.mkx.hrttracker.ui.medication.supportsOralFoodStateSelector
 import com.mkx.hrttracker.ui.medication.toDoseInstruction
 import com.mkx.hrttracker.ui.medication.toDoseInstructionDraft
 import com.mkx.hrttracker.ui.medication.validatedWith
@@ -241,6 +243,7 @@ class NewMedicineSlotViewModel @Inject constructor(
             try {
                 saveMedicineThen(currentState, operationGeneration) { medicine, createdNew ->
                     val applicationType = resolvedApplicationType(currentState)
+                    val preparationType = resolvedPreparationType(currentState)
                     updateIfCurrent(operationGeneration) {
                         it.copy(
                             isSaving = false,
@@ -253,10 +256,25 @@ class NewMedicineSlotViewModel @Inject constructor(
                                 count = resolvedMedicationCountForSave(
                                     applicationType = applicationType,
                                     countText = currentState.countText,
-                                    preparationType = resolvedPreparationType(currentState),
+                                    preparationType = preparationType,
                                 ),
                                 patchWearHours = currentState.patchWear.hours
                                     .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
+                                isSubcutaneous = currentState.doseInstructionDraft.isSubcutaneous
+                                    .takeIf {
+                                        supportsInjectionRouteSelector(
+                                            currentState.medicineDraft,
+                                            applicationType,
+                                        )
+                                    },
+                                isOralFasted = currentState.doseInstructionDraft.isOralFasted
+                                    .takeIf {
+                                        supportsOralFoodStateSelector(
+                                            currentState.medicineDraft,
+                                            applicationType,
+                                            preparationType,
+                                        )
+                                    },
                             ),
                         )
                     }
