@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.util.UUID
+import kotlin.uuid.toKotlinUuid
 
 class PkCalibrationEvidenceTest {
     @Test
@@ -183,7 +184,7 @@ class PkCalibrationEvidenceTest {
     )
 
     private fun oralDose(id: UUID, timeH: Double) = PkDoseEvent(
-        id = id,
+        id = id.toKotlinUuid(),
         sourceGroupUuid = null,
         hormone = PkHormone.ESTRADIOL,
         route = PkRoute.ORAL,

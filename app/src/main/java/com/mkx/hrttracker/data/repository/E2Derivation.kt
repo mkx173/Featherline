@@ -21,6 +21,8 @@ import com.mkx.hrttracker.model.pk.buildEstradiolPkDoseEvent
 import com.mkx.hrttracker.model.pk.buildEstradiolPkDoseEvents
 import com.mkx.hrttracker.model.pk.buildEstradiolPkSimulationEntries
 import com.mkx.hrttracker.model.pk.projectionFutureDays
+import com.mkx.hrttracker.model.pk.windowEnd
+import com.mkx.hrttracker.model.pk.windowStart
 import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant

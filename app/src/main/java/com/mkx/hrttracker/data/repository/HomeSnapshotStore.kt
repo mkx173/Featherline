@@ -16,6 +16,8 @@ import com.mkx.hrttracker.model.pk.PkDoseEvent
 import com.mkx.hrttracker.model.pk.PkDoseMarker
 import com.mkx.hrttracker.model.pk.PkPredictiveBandKnot
 import com.mkx.hrttracker.model.pk.PkProjectionResult
+import com.mkx.hrttracker.model.pk.windowEnd
+import com.mkx.hrttracker.model.pk.windowStart
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationDisplayState
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationResult
 import android.content.Context
@@ -579,8 +581,8 @@ internal object HomeSnapshotCodec {
 
     private fun DataInputStream.readPkProjection(): PkProjectionResult {
         return PkProjectionResult(
-            windowStart = Instant.ofEpochMilli(readLong()),
-            windowEnd = Instant.ofEpochMilli(readLong()),
+            windowStartEpochMillis = readLong(),
+            windowEndEpochMillis = readLong(),
             concentrationUnit = PkConcentrationUnit.valueOf(readString()),
             timeH = readList { readDouble() },
             concentrations = readList { readDouble() },

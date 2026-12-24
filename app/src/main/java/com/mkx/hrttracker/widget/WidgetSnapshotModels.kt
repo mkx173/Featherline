@@ -57,8 +57,8 @@ data class WidgetPkProjectionRecord(
         if (nowEpochMillis >= pkProjectionExpiresAtEpochMillis) return null
         return runCatching {
             PkProjectionResult(
-                windowStart = Instant.ofEpochMilli(windowStartEpochMillis),
-                windowEnd = Instant.ofEpochMilli(windowEndEpochMillis),
+                windowStartEpochMillis = windowStartEpochMillis,
+                windowEndEpochMillis = windowEndEpochMillis,
                 concentrationUnit = PkConcentrationUnit.valueOf(concentrationUnit),
                 timeH = timeH,
                 concentrations = concentrations,

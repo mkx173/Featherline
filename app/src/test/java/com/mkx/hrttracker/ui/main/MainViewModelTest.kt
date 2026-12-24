@@ -2078,8 +2078,8 @@ class MainViewModelTest {
             put(currentTimeH, currentConcentration)
         }.toSortedMap()
         return PkProjectionResult(
-            windowStart = windowStart,
-            windowEnd = windowEnd,
+            windowStartEpochMillis = windowStart.toEpochMilli(),
+            windowEndEpochMillis = windowEnd.toEpochMilli(),
             concentrationUnit = concentrationUnit,
             timeH = points.keys.toList(),
             concentrations = points.values.toList(),
@@ -2101,8 +2101,8 @@ class MainViewModelTest {
         )
         val windowHours = PkMedicationSimulation.mainChartWindowHours.toDouble()
         return PkProjectionResult(
-            windowStart = windowStart,
-            windowEnd = windowEnd,
+            windowStartEpochMillis = windowStart.toEpochMilli(),
+            windowEndEpochMillis = windowEnd.toEpochMilli(),
             concentrationUnit = PkConcentrationUnit.PG_PER_ML,
             timeH = listOf(0.0, windowHours),
             concentrations = listOf(0.0, windowHours),

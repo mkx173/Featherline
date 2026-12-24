@@ -568,8 +568,8 @@ class SettingsViewModelTest {
     private fun homeEstimate(adjusted: Boolean) = HomeE2Estimate(
         option = HomeE2ChartWindowOption.SEVEN_DAYS,
         projection = PkProjectionResult(
-            windowStart = java.time.Instant.EPOCH,
-            windowEnd = java.time.Instant.EPOCH,
+            windowStartEpochMillis = 0L,
+            windowEndEpochMillis = 0L,
             concentrationUnit = PkConcentrationUnit.PG_PER_ML,
             timeH = emptyList(),
             concentrations = emptyList(),

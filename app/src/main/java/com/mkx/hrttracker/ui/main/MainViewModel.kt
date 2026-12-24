@@ -30,6 +30,7 @@ import com.mkx.hrttracker.model.medication.shownFrom
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkCalibrationRoute
+import com.mkx.hrttracker.model.pk.toMainEstradiolTrend
 import com.mkx.hrttracker.ui.journal.toAnchorRowUiState
 import com.mkx.hrttracker.util.AppTimeSnapshot
 import com.mkx.hrttracker.util.AppTimeSource

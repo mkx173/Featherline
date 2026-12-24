@@ -265,8 +265,8 @@ class WidgetSnapshotBuilderTest {
     fun carriesTheWidgetEstimate_stampedWithTheBuildTime_andExpiringAtItsWindowEnd() {
         val now = LocalDateTime.of(2026, 5, 6, 10, 15)
         val estimate = PkProjectionResult(
-            windowStart = Instant.ofEpochMilli(500L),
-            windowEnd = Instant.ofEpochMilli(2_000L),
+            windowStartEpochMillis = 500L,
+            windowEndEpochMillis = 2_000L,
             concentrationUnit = PkConcentrationUnit.PG_PER_ML,
             timeH = listOf(0.0, 1.0),
             concentrations = listOf(100.0, 90.0),

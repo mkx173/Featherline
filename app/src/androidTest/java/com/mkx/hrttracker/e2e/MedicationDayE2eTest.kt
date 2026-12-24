@@ -58,6 +58,7 @@ import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.RunwayProjection
+import com.mkx.hrttracker.model.pk.windowStart
 import com.mkx.hrttracker.model.medication.nextOccurrencesFrom
 import com.mkx.hrttracker.widget.WidgetDoseChip
 import com.mkx.hrttracker.model.medication.MedicinePreparation

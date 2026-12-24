@@ -657,8 +657,8 @@ class HomeSnapshotCodecTest {
             estimate = HomeE2Estimate(
                 option = HomeE2ChartWindowOption.THIRTY_DAYS,
                 projection = PkProjectionResult(
-                    windowStart = Instant.ofEpochMilli(1_000L),
-                    windowEnd = Instant.ofEpochMilli(2_000L),
+                    windowStartEpochMillis = 1_000L,
+                    windowEndEpochMillis = 2_000L,
                     concentrationUnit = PkConcentrationUnit.PG_PER_ML,
                     timeH = listOf(0.0, 0.1, 0.2),
                     concentrations = listOf(10.0, 12.5, 11.0),
