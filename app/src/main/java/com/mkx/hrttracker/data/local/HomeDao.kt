@@ -164,6 +164,20 @@ interface HomeDao {
     @Query(
         """
         SELECT * FROM medication_log_entries
+        WHERE category = 'TESTOSTERONE'
+          AND appliedAtEpochMillis >= :startEpochMillis
+          AND appliedAtEpochMillis <= :endEpochMillis
+        ORDER BY appliedAtEpochMillis DESC
+        """
+    )
+    suspend fun getTestosteronePkEntries(
+        startEpochMillis: Long,
+        endEpochMillis: Long,
+    ): List<MedicationLogEntryEntity>
+
+    @Query(
+        """
+        SELECT * FROM medication_log_entries
         WHERE category = 'ESTRADIOL'
           AND appliedAtEpochMillis <= :onOrBeforeEpochMillis
         ORDER BY appliedAtEpochMillis DESC

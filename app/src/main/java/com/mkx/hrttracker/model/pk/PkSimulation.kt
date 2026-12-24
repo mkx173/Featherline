@@ -26,6 +26,12 @@ fun PkProjectionResult.toMainEstradiolTrend(
     now: LocalDateTime,
     zoneId: ZoneId = ZoneId.systemDefault(),
     option: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
+): PkTrendResult? = toMainHormoneTrend(now = now, zoneId = zoneId, option = option)
+
+fun PkProjectionResult.toMainHormoneTrend(
+    now: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    option: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
 ): PkTrendResult? {
     val chartWindowStart = now
         .toLocalDate()
@@ -33,7 +39,7 @@ fun PkProjectionResult.toMainEstradiolTrend(
         .minusDays(option.pastDays)
         .atZone(zoneId)
         .toInstant()
-    return toMainEstradiolTrend(
+    return toMainHormoneTrend(
         chartWindowStartEpochMillis = chartWindowStart.toEpochMilli(),
         nowEpochMillis = now.atZone(zoneId).toInstant().toEpochMilli(),
         option = option,
@@ -62,6 +68,26 @@ object PkMedicationSimulation {
         plannedEntries: List<MedicationLogEntry> = emptyList(),
         option: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
         personalParams: PkPersonalParams = PkPersonalParams.population(),
+    ): PkTrendResult? = simulateMainHormoneTrend(
+        hormone = PkHormone.ESTRADIOL,
+        entries = entries,
+        bodyWeightKg = bodyWeightKg,
+        now = now,
+        zoneId = zoneId,
+        plannedEntries = plannedEntries,
+        option = option,
+        personalParams = personalParams,
+    )
+
+    fun simulateMainHormoneTrend(
+        hormone: PkHormone,
+        entries: List<MedicationLogEntry>,
+        bodyWeightKg: Double?,
+        now: LocalDateTime,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        plannedEntries: List<MedicationLogEntry> = emptyList(),
+        option: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
+        personalParams: PkPersonalParams = PkPersonalParams.population(),
     ): PkTrendResult? {
         val nowInstant = now.atZone(zoneId).toInstant()
         val startInstant = now
@@ -72,14 +98,15 @@ object PkMedicationSimulation {
             .toInstant()
         val predictionStartTimeH = Duration.between(startInstant, nowInstant)
             .toMillis() / 3_600_000.0
-        val events = buildEstradiolPkDoseEvents(
+        val events = buildHormonePkDoseEvents(
+            hormone = hormone,
             anchor = startInstant,
             realEntries = entries,
             plannedEntries = plannedEntries,
         )
         return PkSimulationPlanner.simulateMainTrend(
             events = events,
-            hormone = PkHormone.ESTRADIOL,
+            hormone = hormone,
             bodyWeightKg = bodyWeightKg,
             predictionStartTimeH = predictionStartTimeH,
             option = option,
@@ -103,6 +130,28 @@ object PkMedicationSimulation {
         option: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
         futureDays: Long = option.projectionFutureDays(),
         personalParams: PkPersonalParams = PkPersonalParams.population(),
+    ): PkProjectionResult = simulateMainHormoneProjection(
+        hormone = PkHormone.ESTRADIOL,
+        entries = entries,
+        bodyWeightKg = bodyWeightKg,
+        windowDate = windowDate,
+        zoneId = zoneId,
+        plannedEntries = plannedEntries,
+        option = option,
+        futureDays = futureDays,
+        personalParams = personalParams,
+    )
+
+    fun simulateMainHormoneProjection(
+        hormone: PkHormone,
+        entries: List<MedicationLogEntry>,
+        bodyWeightKg: Double?,
+        windowDate: LocalDate,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        plannedEntries: List<MedicationLogEntry> = emptyList(),
+        option: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
+        futureDays: Long = option.projectionFutureDays(),
+        personalParams: PkPersonalParams = PkPersonalParams.population(),
     ): PkProjectionResult {
         val windowStart = windowDate
             .atStartOfDay()
@@ -114,14 +163,15 @@ object PkMedicationSimulation {
             .atStartOfDay()
             .atZone(zoneId)
             .toInstant()
-        val events = buildEstradiolPkDoseEvents(
+        val events = buildHormonePkDoseEvents(
+            hormone = hormone,
             anchor = windowStart,
             realEntries = entries,
             plannedEntries = plannedEntries,
         )
         return PkSimulationPlanner.simulateMainProjection(
             events = events,
-            hormone = PkHormone.ESTRADIOL,
+            hormone = hormone,
             bodyWeightKg = bodyWeightKg,
             windowStartEpochMillis = windowStart.toEpochMilli(),
             windowEndEpochMillis = windowEnd.toEpochMilli(),
@@ -179,17 +229,31 @@ internal fun buildEstradiolPkDoseEvents(
     anchor: Instant,
     realEntries: List<MedicationLogEntry>,
     plannedEntries: List<MedicationLogEntry>,
+): List<PkDoseEvent> = buildHormonePkDoseEvents(
+    hormone = PkHormone.ESTRADIOL,
+    anchor = anchor,
+    realEntries = realEntries,
+    plannedEntries = plannedEntries,
+)
+
+internal fun buildHormonePkDoseEvents(
+    hormone: PkHormone,
+    anchor: Instant,
+    realEntries: List<MedicationLogEntry>,
+    plannedEntries: List<MedicationLogEntry>,
 ): List<PkDoseEvent> {
     val realEvents = realEntries.asSequence()
         .mapNotNull { entry ->
-            entry.buildEstradiolPkDoseEvent(
+            entry.buildHormonePkDoseEvent(
+                hormone = hormone,
                 anchor = anchor,
                 isPlanned = false,
             )
         }
     val plannedEvents = plannedEntries.asSequence()
         .mapNotNull { entry ->
-            entry.buildEstradiolPkDoseEvent(
+            entry.buildHormonePkDoseEvent(
+                hormone = hormone,
                 anchor = anchor,
                 isPlanned = true,
             )
@@ -200,18 +264,42 @@ internal fun buildEstradiolPkDoseEvents(
 internal fun MedicationLogEntry.buildEstradiolPkDoseEvent(
     anchor: Instant,
     isPlanned: Boolean = false,
+): PkDoseEvent? = buildHormonePkDoseEvent(
+    hormone = PkHormone.ESTRADIOL,
+    anchor = anchor,
+    isPlanned = isPlanned,
+)
+
+internal fun MedicationLogEntry.buildHormonePkDoseEvent(
+    hormone: PkHormone,
+    anchor: Instant,
+    isPlanned: Boolean = false,
 ): PkDoseEvent? {
-    if (category != MedicationCategory.ESTRADIOL) {
+    val route = applicationType.toPkRoute()
+    // PATCH_OFF is global across E2 and T (records are historically stored with
+    // ESTRADIOL category). Map it to the requested hormone's base compound so
+    // patch removals end matching patches for both hormones.
+    if (route == PkRoute.PATCH_REMOVE) {
+        val baseCompound = when (hormone) {
+            PkHormone.ESTRADIOL -> PkCompound.E2
+            PkHormone.TESTOSTERONE -> PkCompound.T
+        }
+        return PkDoseEvent(
+            id = uuid.toKotlinUuid(),
+            sourceGroupUuid = sourceGroupUuid?.toKotlinUuid(),
+            hormone = hormone,
+            route = route,
+            timeH = Duration.between(anchor, appliedAt).toMillis() / 3_600_000.0,
+            doseMg = 0.0,
+            compound = baseCompound,
+            isPlanned = isPlanned,
+        )
+    }
+
+    if (category != hormone.medicationCategory()) {
         return null
     }
-    val route = applicationType.toPkRoute()
-    // PATCH_OFF now carries the singleton PatchOff medicine, but its selection
-    // is PatchOff (not Catalog), so toEstradiolPkCompound returns null. The
-    // simulator only needs *some* compound for the PATCH_REMOVE route and the
-    // only patch today is estradiol, so we fall back to E2. Legacy log rows
-    // with medicine == null follow the same path.
-    val compound = medicine?.toEstradiolPkCompound()
-        ?: if (route == PkRoute.PATCH_REMOVE) PkCompound.E2 else return null
+    val compound = medicine?.toPkCompound(hormone) ?: return null
     val amounts = pkDoseAmounts(
         medicine = medicine,
         doseInstruction = doseInstruction,
@@ -222,7 +310,7 @@ internal fun MedicationLogEntry.buildEstradiolPkDoseEvent(
     return PkDoseEvent(
         id = uuid.toKotlinUuid(),
         sourceGroupUuid = sourceGroupUuid?.toKotlinUuid(),
-        hormone = PkHormone.ESTRADIOL,
+        hormone = hormone,
         route = route,
         timeH = Duration.between(anchor, appliedAt).toMillis() / 3_600_000.0,
         doseMg = amounts.doseMg,
@@ -233,8 +321,15 @@ internal fun MedicationLogEntry.buildEstradiolPkDoseEvent(
         patchRemovedAtH = patchRemovedAt?.let { removedAt ->
             Duration.between(anchor, removedAt).toMillis() / 3_600_000.0
         },
+        isSubcutaneous = isSubcutaneous == true,
+        isFasted = isOralFasted == true,
         isPlanned = isPlanned,
     )
+}
+
+internal fun PkHormone.medicationCategory(): MedicationCategory = when (this) {
+    PkHormone.ESTRADIOL -> MedicationCategory.ESTRADIOL
+    PkHormone.TESTOSTERONE -> MedicationCategory.TESTOSTERONE
 }
 
 private fun MedicationApplicationType.toPkRoute(): PkRoute {
@@ -248,13 +343,32 @@ private fun MedicationApplicationType.toPkRoute(): PkRoute {
     }
 }
 
-private fun Medicine.toEstradiolPkCompound(): PkCompound? {
+private fun Medicine.toPkCompound(hormone: PkHormone): PkCompound? {
     return when (val currentPreparation = preparation) {
-        is MedicinePreparation.ImportedInjection -> currentPreparation.ester.toEstradiolPkCompound()
-        is MedicinePreparation.ImportedGel -> PkCompound.E2
+        is MedicinePreparation.ImportedInjection -> currentPreparation.ester.toPkCompound(hormone)
+        is MedicinePreparation.ImportedGel -> when (hormone) {
+            PkHormone.ESTRADIOL -> PkCompound.E2
+            PkHormone.TESTOSTERONE -> PkCompound.T
+        }
         else -> (selection as? MedicineSelection.Catalog)
             ?.medicationKey
-            ?.toEstradiolPkCompound()
+            ?.toPkCompound(hormone)
+    }
+}
+
+private fun MedicationKey.toPkCompound(hormone: PkHormone): PkCompound? = when (hormone) {
+    PkHormone.ESTRADIOL -> toEstradiolPkCompound()
+    PkHormone.TESTOSTERONE -> toTestosteronePkCompound()
+}
+
+private fun MedicationKey.toTestosteronePkCompound(): PkCompound? {
+    return when (this) {
+        MedicationKey.TESTOSTERONE_CYPIONATE -> PkCompound.TC
+        MedicationKey.TESTOSTERONE_ENANTHATE -> PkCompound.TE
+        MedicationKey.TESTOSTERONE_UNDECYLATE -> PkCompound.TU
+        MedicationKey.TESTOSTERONE_GEL -> PkCompound.T
+        MedicationKey.TESTOSTERONE_PATCH -> PkCompound.T
+        else -> null
     }
 }
 

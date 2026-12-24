@@ -4,6 +4,7 @@ import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.util.calibrationUnitLabel
 import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
 
@@ -11,31 +12,77 @@ internal fun formatWidgetE2Text(
     currentConcentration: Double,
     concentrationUnit: PkConcentrationUnit,
     displayUnit: BloodUnitKey,
+): String = formatWidgetHormoneText(
+    currentConcentration = currentConcentration,
+    concentrationUnit = concentrationUnit,
+    displayUnit = displayUnit,
+    hormone = PkHormone.ESTRADIOL,
+)
+
+internal fun formatWidgetHormoneText(
+    currentConcentration: Double,
+    concentrationUnit: PkConcentrationUnit,
+    displayUnit: BloodUnitKey,
+    hormone: PkHormone,
 ): String {
-    val canonical = when (concentrationUnit) {
-        PkConcentrationUnit.PG_PER_ML -> currentConcentration
-        PkConcentrationUnit.PMOL_PER_L -> BloodTestCatalog.toCanonical(
-            BloodAnalyteKey.E2,
-            currentConcentration,
-            BloodUnitKey.PMOL_L,
-        )
-
-        PkConcentrationUnit.NG_PER_DL -> BloodTestCatalog.toCanonical(
-            BloodAnalyteKey.E2,
-            currentConcentration,
-            BloodUnitKey.NG_DL,
-        )
-
-        PkConcentrationUnit.NG_PER_ML -> currentConcentration * 1_000.0
-        PkConcentrationUnit.NMOL_PER_L -> BloodTestCatalog.toCanonical(
-            BloodAnalyteKey.E2,
-            currentConcentration * 1_000.0,
-            BloodUnitKey.PMOL_L,
-        )
+    val analyte = when (hormone) {
+        PkHormone.ESTRADIOL -> BloodAnalyteKey.E2
+        PkHormone.TESTOSTERONE -> BloodAnalyteKey.T
     }
-    val displayValue = BloodTestCatalog.fromCanonical(BloodAnalyteKey.E2, canonical, displayUnit)
-    val formatted = formatMainE2ConcentrationValue(displayValue, displayUnit)
-    return "E2 ~$formatted ${calibrationUnitLabel(displayUnit)}"
+    val prefix = when (hormone) {
+        PkHormone.ESTRADIOL -> "E2"
+        PkHormone.TESTOSTERONE -> "T"
+    }
+    val canonical = when (hormone) {
+        PkHormone.ESTRADIOL -> when (concentrationUnit) {
+            PkConcentrationUnit.PG_PER_ML -> currentConcentration
+            PkConcentrationUnit.PMOL_PER_L -> BloodTestCatalog.toCanonical(
+                BloodAnalyteKey.E2,
+                currentConcentration,
+                BloodUnitKey.PMOL_L,
+            )
+
+            PkConcentrationUnit.NG_PER_DL -> BloodTestCatalog.toCanonical(
+                BloodAnalyteKey.E2,
+                currentConcentration,
+                BloodUnitKey.NG_DL,
+            )
+
+            PkConcentrationUnit.NG_PER_ML -> currentConcentration * 1_000.0
+            PkConcentrationUnit.NMOL_PER_L -> BloodTestCatalog.toCanonical(
+                BloodAnalyteKey.E2,
+                currentConcentration * 1_000.0,
+                BloodUnitKey.PMOL_L,
+            )
+        }
+
+        PkHormone.TESTOSTERONE -> when (concentrationUnit) {
+            PkConcentrationUnit.NG_PER_DL -> currentConcentration
+            PkConcentrationUnit.NG_PER_ML -> BloodTestCatalog.toCanonical(
+                BloodAnalyteKey.T,
+                currentConcentration,
+                BloodUnitKey.NG_ML,
+            )
+
+            PkConcentrationUnit.NMOL_PER_L -> BloodTestCatalog.toCanonical(
+                BloodAnalyteKey.T,
+                currentConcentration,
+                BloodUnitKey.NMOL_L,
+            )
+
+            PkConcentrationUnit.PG_PER_ML -> currentConcentration / 10.0
+            PkConcentrationUnit.PMOL_PER_L -> BloodTestCatalog.toCanonical(
+                BloodAnalyteKey.T,
+                currentConcentration / 1_000.0,
+                BloodUnitKey.NMOL_L,
+            )
+        }
+    }
+    val resolvedDisplayUnit = displayUnit.takeIf { BloodTestCatalog.isUnitAllowed(analyte, it) }
+        ?: BloodTestCatalog.canonicalUnitFor(analyte)
+    val displayValue = BloodTestCatalog.fromCanonical(analyte, canonical, resolvedDisplayUnit)
+    val formatted = formatMainE2ConcentrationValue(displayValue, resolvedDisplayUnit)
+    return "$prefix ~$formatted ${calibrationUnitLabel(resolvedDisplayUnit)}"
 }
 
 // The widest realistic E2 label for a unit — a 4-digit value. Rendered invisibly behind the
@@ -46,4 +93,12 @@ internal fun formatWidgetE2Text(
 // Keep the "E2 ~<n> <unit>" shape in sync with formatWidgetE2Text above.
 internal fun widgetE2PlaceholderText(displayUnit: BloodUnitKey): String =
     "E2 ~8888 ${calibrationUnitLabel(displayUnit)}"
+
+internal fun widgetHormonePlaceholderText(
+    displayUnit: BloodUnitKey,
+    hormone: PkHormone,
+): String = when (hormone) {
+    PkHormone.ESTRADIOL -> widgetE2PlaceholderText(displayUnit)
+    PkHormone.TESTOSTERONE -> "T ~8888 ${calibrationUnitLabel(displayUnit)}"
+}
 

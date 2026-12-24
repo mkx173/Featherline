@@ -52,6 +52,7 @@ import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.ReminderCapabilityReconciler
@@ -437,6 +438,8 @@ class BackupRestoreService @Inject constructor(
                         appLanguageOption = validatedSnapshot.settings.appLanguageOption,
                         calibrationDefaultUnits = validatedSnapshot.settings.calibrationDefaultUnits,
                         homeE2DisplayUnit = validatedSnapshot.settings.homeE2DisplayUnit,
+                        homeTDisplayUnit = validatedSnapshot.settings.homeTDisplayUnit,
+                        hrtMode = validatedSnapshot.settings.hrtMode,
                         homeE2ChartWindowOption = validatedSnapshot.settings.homeE2ChartWindowOption,
                         lastSeenTimeZoneId = validatedSnapshot.settings.lastSeenTimeZoneId,
                         hideMedicationDetails = validatedSnapshot.settings.hideMedicationDetails,
@@ -1255,6 +1258,11 @@ private fun BackupSettingsSnapshot.toValidatedSettings(): ValidatedBackupSetting
         "Unsupported home E2 display unit key $homeE2DisplayUnit."
     }
     val homeE2Choice = AllowedAnalyteUnit.of(BloodAnalyteKey.E2, homeE2DisplayUnitKey)
+    val homeTDisplayUnitKey = BloodUnitKey.fromStorageValue(homeTDisplayUnit)
+        ?.takeIf { unit -> BloodTestCatalog.isUnitAllowed(BloodAnalyteKey.T, unit) }
+        ?: BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.T)
+    val homeTChoice = AllowedAnalyteUnit.of(BloodAnalyteKey.T, homeTDisplayUnitKey)
+    val resolvedHrtMode = HrtMode.fromStorageValue(hrtMode)
     val homeE2ChartWindowOption = requireEnumName<HomeE2ChartWindowOption>(
         homeE2ChartWindow,
         "home E2 chart window",
@@ -1296,6 +1304,8 @@ private fun BackupSettingsSnapshot.toValidatedSettings(): ValidatedBackupSetting
         appLanguageOption = appLanguageOption,
         calibrationDefaultUnits = calibrationDefaultUnits,
         homeE2DisplayUnit = homeE2Choice,
+        homeTDisplayUnit = homeTChoice,
+        hrtMode = resolvedHrtMode,
         homeE2ChartWindowOption = homeE2ChartWindowOption,
         lastSeenTimeZoneId = lastSeenTimeZoneId,
         hideMedicationDetails = hideMedicationDetails,
@@ -1971,6 +1981,11 @@ internal data class ValidatedBackupSettings(
     val appLanguageOption: AppLanguageOption?,
     val calibrationDefaultUnits: Set<AllowedAnalyteUnit>,
     val homeE2DisplayUnit: AllowedAnalyteUnit,
+    val homeTDisplayUnit: AllowedAnalyteUnit = AllowedAnalyteUnit.of(
+        BloodAnalyteKey.T,
+        BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.T),
+    ),
+    val hrtMode: HrtMode = HrtMode.FEMINIZING,
     val homeE2ChartWindowOption: HomeE2ChartWindowOption,
     val lastSeenTimeZoneId: String?,
     val hideMedicationDetails: Boolean,

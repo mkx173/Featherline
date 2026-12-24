@@ -59,6 +59,7 @@ import com.mkx.hrttracker.model.medication.MedicationDayTimeRange
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.toMainEstradiolTrend
 import com.mkx.hrttracker.ui.theme.DefaultSeedColor
 import com.mkx.hrttracker.ui.theme.systemColorSchemes
@@ -712,17 +713,24 @@ private fun MediumWidgetContent(snapshot: WidgetSnapshotRecord?) {
         val record = checkNotNull(snapshot)
         val now = LocalDateTime.now()
         val zoneId = ZoneId.systemDefault()
+        val hormone = PkHormone.entries.firstOrNull { it.name == record.hormone }
+            ?: PkHormone.ESTRADIOL
         val e2Trend = record.pkProjection
             ?.toPkProjectionResult(now, zoneId)
             ?.toMainEstradiolTrend(now, zoneId)
         val e2DisplayUnit =
-            BloodUnitKey.fromStorageValue(record.e2DisplayUnit) ?: BloodUnitKey.PG_ML
+            BloodUnitKey.fromStorageValue(record.e2DisplayUnit)
+                ?: when (hormone) {
+                    PkHormone.ESTRADIOL -> BloodUnitKey.PG_ML
+                    PkHormone.TESTOSTERONE -> BloodUnitKey.NG_DL
+                }
         val e2Text = LocalPreviewE2Text.current
             ?: e2Trend?.let {
-                formatWidgetE2Text(
+                formatWidgetHormoneText(
                     it.currentConcentration,
                     it.concentrationUnit,
-                    e2DisplayUnit
+                    e2DisplayUnit,
+                    hormone,
                 )
             }
         val doneCount = record.doneCount
@@ -1069,17 +1077,24 @@ private fun LargeWidgetContent(snapshot: WidgetSnapshotRecord?) {
         val record = checkNotNull(snapshot)
         val now = LocalDateTime.now()
         val zoneId = ZoneId.systemDefault()
+        val hormone = PkHormone.entries.firstOrNull { it.name == record.hormone }
+            ?: PkHormone.ESTRADIOL
         val e2Trend = record.pkProjection
             ?.toPkProjectionResult(now, zoneId)
             ?.toMainEstradiolTrend(now, zoneId)
         val e2DisplayUnit =
-            BloodUnitKey.fromStorageValue(record.e2DisplayUnit) ?: BloodUnitKey.PG_ML
+            BloodUnitKey.fromStorageValue(record.e2DisplayUnit)
+                ?: when (hormone) {
+                    PkHormone.ESTRADIOL -> BloodUnitKey.PG_ML
+                    PkHormone.TESTOSTERONE -> BloodUnitKey.NG_DL
+                }
         val e2Text = LocalPreviewE2Text.current
             ?: e2Trend?.let {
-                formatWidgetE2Text(
+                formatWidgetHormoneText(
                     it.currentConcentration,
                     it.concentrationUnit,
-                    e2DisplayUnit
+                    e2DisplayUnit,
+                    hormone,
                 )
             }
         val doneCount = record.doneCount

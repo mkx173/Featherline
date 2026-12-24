@@ -357,6 +357,8 @@ class BackupExportService @Inject constructor(
                         settings.appLanguageOption.name
                     },
                     homeE2DisplayUnit = settings.homeE2DisplayUnit.storageValue,
+                    homeTDisplayUnit = settings.homeTDisplayUnit.storageValue,
+                    hrtMode = settings.hrtMode.name,
                     homeE2ChartWindow = settings.homeE2ChartWindowOption.name,
                     calibrationDefaultUnits = settings.calibrationDefaultUnits.entries
                         .associate { (analyteKey, unitKey) ->

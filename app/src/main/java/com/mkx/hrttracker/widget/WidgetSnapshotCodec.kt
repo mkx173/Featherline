@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.widget
 
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
+import com.mkx.hrttracker.model.pk.PkHormone
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -30,6 +31,7 @@ internal object WidgetSnapshotCodec {
             stream.writePkProjection(record.pkProjection)
             stream.writeBoolean(record.sourceGeneratedAtEpochMillis != null)
             record.sourceGeneratedAtEpochMillis?.let(stream::writeLong)
+            stream.writeString(record.hormone)
         }
         return out.toByteArray()
     }
@@ -37,9 +39,13 @@ internal object WidgetSnapshotCodec {
     fun decode(bytes: ByteArray): WidgetSnapshotRecord {
         return DataInputStream(ByteArrayInputStream(bytes)).use { stream ->
             val version = stream.readInt()
-            // v19 is v20 without the source stamp: still read, so an updated app keeps
-            // drawing it, with an unknown stamp the worker rewrites at its next run.
-            require(version == WIDGET_SNAPSHOT_CODEC_VERSION || version == WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE) {
+            // v19 is v20 without the source stamp; v20 is v21 without hormone.
+            // Keep reading both so an updated app continues drawing its widget until rewritten.
+            require(
+                version == WIDGET_SNAPSHOT_CODEC_VERSION ||
+                    version == WIDGET_SNAPSHOT_CODEC_VERSION_NO_HORMONE ||
+                    version == WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE,
+            ) {
                 "Unsupported widget snapshot codec version: $version."
             }
             WidgetSnapshotRecord(
@@ -57,11 +63,16 @@ internal object WidgetSnapshotCodec {
                 e2DisplayUnit = stream.readString(),
                 appLanguageTag = stream.readString(),
                 doseRows = stream.readList { readDoseRow() },
-                pkProjection = stream.readPkProjection(),
+                pkProjection = stream.readPkProjection(includeHormone = version >= WIDGET_SNAPSHOT_CODEC_VERSION),
                 sourceGeneratedAtEpochMillis = if (version != WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE && stream.readBoolean()) {
                     stream.readLong()
                 } else {
                     null
+                },
+                hormone = if (version >= WIDGET_SNAPSHOT_CODEC_VERSION) {
+                    stream.readString()
+                } else {
+                    PkHormone.ESTRADIOL.name
                 },
             )
         }
@@ -122,9 +133,10 @@ internal object WidgetSnapshotCodec {
             writeDouble(marker.concentration)
             writeBoolean(marker.isPlanned)
         }
+        writeString(record.hormone)
     }
 
-    private fun DataInputStream.readPkProjection(): WidgetPkProjectionRecord? {
+    private fun DataInputStream.readPkProjection(includeHormone: Boolean): WidgetPkProjectionRecord? {
         if (!readBoolean()) return null
         return WidgetPkProjectionRecord(
             generatedAtEpochMillis = readLong(),
@@ -141,6 +153,7 @@ internal object WidgetSnapshotCodec {
                     isPlanned = readBoolean(),
                 )
             },
+            hormone = if (includeHormone) readString() else PkHormone.ESTRADIOL.name,
         )
     }
 
@@ -198,7 +211,8 @@ internal object WidgetSnapshotCodec {
     }
 }
 
-// v20 appends the Home data stamp the rows were built from.
-private const val WIDGET_SNAPSHOT_CODEC_VERSION = 20
+// v21 appends hormone identity on the snapshot and PK projection.
+private const val WIDGET_SNAPSHOT_CODEC_VERSION = 21
+private const val WIDGET_SNAPSHOT_CODEC_VERSION_NO_HORMONE = 20
 private const val WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE = 19
 private const val BYTE_MASK = 0xff

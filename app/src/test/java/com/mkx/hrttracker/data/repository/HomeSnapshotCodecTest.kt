@@ -688,7 +688,9 @@ class HomeSnapshotCodecTest {
             assertEquals(estimate, HomeSnapshotCodec.decodeHomeEstimate(HomeSnapshotCodec.encodeHomeEstimate(estimate)))
         }
         // Another codec version is not read as this one.
-        val otherVersion = HomeSnapshotCodec.encodeHomeEstimate(record).also { bytes -> bytes[3] = 2 }
+        val otherVersion = HomeSnapshotCodec.encodeHomeEstimate(record).also { bytes ->
+            bytes[3] = (bytes[3] + 1).toByte()
+        }
         assertThrows(IllegalArgumentException::class.java) { HomeSnapshotCodec.decodeHomeEstimate(otherVersion) }
     }
 

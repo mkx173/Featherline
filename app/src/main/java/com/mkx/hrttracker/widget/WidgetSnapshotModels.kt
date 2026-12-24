@@ -3,6 +3,7 @@ package com.mkx.hrttracker.widget
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkDoseMarker
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkProjectionResult
 import java.time.Instant
 import java.time.LocalDateTime
@@ -48,6 +49,7 @@ data class WidgetPkProjectionRecord(
     val timeH: List<Double>,
     val concentrations: List<Double>,
     val doseMarkers: List<WidgetPkDoseMarkerRecord>,
+    val hormone: String = PkHormone.ESTRADIOL.name,
 ) {
     fun toPkProjectionResult(
         now: LocalDateTime,
@@ -111,4 +113,5 @@ data class WidgetSnapshotRecord(
      * unknown (a record from before the field), which never matches.
      */
     val sourceGeneratedAtEpochMillis: Long? = null,
+    val hormone: String = PkHormone.ESTRADIOL.name,
 )

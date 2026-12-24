@@ -30,7 +30,24 @@ internal fun buildEstradiolPkSimulationEntries(
     now: LocalDateTime,
     horizon: LocalDateTime,
     zoneId: ZoneId = ZoneId.systemDefault(),
+): EstradiolPkSimulationEntries = buildHormonePkSimulationEntries(
+    hormone = PkHormone.ESTRADIOL,
+    realEntries = realEntries,
+    activeGroups = activeGroups,
+    now = now,
+    horizon = horizon,
+    zoneId = zoneId,
+)
+
+internal fun buildHormonePkSimulationEntries(
+    hormone: PkHormone,
+    realEntries: List<MedicationLogEntry>,
+    activeGroups: List<MedicationGroup>,
+    now: LocalDateTime,
+    horizon: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault(),
 ): EstradiolPkSimulationEntries {
+    val category = hormone.medicationCategory()
     if (!horizon.isAfter(now)) {
         return EstradiolPkSimulationEntries(real = realEntries, planned = emptyList())
     }
@@ -40,7 +57,7 @@ internal fun buildEstradiolPkSimulationEntries(
     // (sourceGroupUuid + scheduleTimeUuid + scheduledFor all present); manual
     // entries don't fulfill scheduled slots.
     val loggedCount: Map<SlotMedKey, Int> = realEntries.asSequence()
-        .filter { it.category == MedicationCategory.ESTRADIOL }
+        .filter { it.category == category }
         .mapNotNull { entry ->
             val groupUuid = entry.sourceGroupUuid ?: return@mapNotNull null
             val scheduleTimeUuid = entry.scheduleTimeUuid ?: return@mapNotNull null
@@ -68,7 +85,7 @@ internal fun buildEstradiolPkSimulationEntries(
                 // after the final time they want projected into the window.
                 .filter { occurrence -> occurrence.scheduledFor.isBefore(horizon) }
                 .flatMap { occurrence ->
-                    group.virtualEntriesForOccurrence(occurrence, loggedCount, zoneId)
+                    group.virtualEntriesForOccurrence(category, occurrence, loggedCount, zoneId)
                         .asSequence()
                 }
         }
@@ -90,6 +107,7 @@ private data class SlotMedKey(
 )
 
 private fun MedicationGroup.virtualEntriesForOccurrence(
+    category: MedicationCategory,
     occurrence: MedicationGroupSlotOccurrence,
     loggedCount: Map<SlotMedKey, Int>,
     zoneId: ZoneId,
@@ -99,7 +117,7 @@ private fun MedicationGroup.virtualEntriesForOccurrence(
     // instances with identical signatures (rare but possible) merge into a
     // single virtual entry whose count == their summed planned count.
     val plannedBySignature = medications
-        .filter { it.category == MedicationCategory.ESTRADIOL }
+        .filter { it.category == category }
         .groupBy(MedicationSignature::fromGroupMedication)
 
     return plannedBySignature.mapNotNull { (signature, contributingMeds) ->
@@ -140,6 +158,8 @@ private fun MedicationGroup.virtualEntriesForOccurrence(
             count = remaining,
             patchWearHours = templateMedication.patchWearHours,
             scheduleTimeUuid = occurrence.scheduleTimeUuid,
+            isSubcutaneous = templateMedication.isSubcutaneous,
+            isOralFasted = templateMedication.isOralFasted,
         )
     }
 }

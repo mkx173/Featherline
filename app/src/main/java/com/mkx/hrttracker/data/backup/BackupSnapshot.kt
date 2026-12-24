@@ -58,6 +58,8 @@ data class BackupSettingsSnapshot(
     // An AppLanguageOption name, or FOLLOW_SYSTEM_APP_LANGUAGE.
     val appLanguageOption: String,
     val homeE2DisplayUnit: String = "pg_ml",
+    val homeTDisplayUnit: String = "ng_dl",
+    val hrtMode: String = "FEMINIZING",
     val homeE2ChartWindow: String = "SEVEN_DAYS",
     val calibrationDefaultUnits: Map<String, String>,
     val lastSeenTimeZoneId: String? = null,

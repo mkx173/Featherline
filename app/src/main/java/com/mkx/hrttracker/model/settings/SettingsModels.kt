@@ -4,9 +4,21 @@ import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.pk.PkHormone
 import java.time.DayOfWeek
 import java.time.temporal.WeekFields
 import java.util.Locale
+
+enum class HrtMode(val primaryHormone: PkHormone) {
+    FEMINIZING(PkHormone.ESTRADIOL),
+    MASCULINIZING(PkHormone.TESTOSTERONE);
+
+    companion object {
+        fun fromStorageValue(value: String?): HrtMode {
+            return entries.firstOrNull { it.name == value } ?: FEMINIZING
+        }
+    }
+}
 
 enum class DarkModeOption {
     FOLLOW_SYSTEM,
@@ -107,6 +119,8 @@ data class SettingsState(
     val firstDayOfWeekOption: FirstDayOfWeekOption = FirstDayOfWeekOption.FOLLOW_SYSTEM,
     val calibrationDefaultUnits: Map<BloodAnalyteKey, BloodUnitKey> = emptyMap(),
     val homeE2DisplayUnit: BloodUnitKey = BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.E2),
+    val homeTDisplayUnit: BloodUnitKey = BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.T),
+    val hrtMode: HrtMode = HrtMode.FEMINIZING,
     val homeE2ChartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
     val remindersEnabled: Boolean = true,
     val reminderRepeats: ReminderRepeats = ReminderRepeats(),
@@ -145,6 +159,11 @@ fun SettingsState.calibrationDefaultUnitFor(analyteKey: BloodAnalyteKey): BloodU
     return calibrationDefaultUnits[analyteKey]
         ?.takeIf { unit -> BloodTestCatalog.isUnitAllowed(analyteKey, unit) }
         ?: BloodTestCatalog.canonicalUnitFor(analyteKey)
+}
+
+fun SettingsState.homeDisplayUnitFor(hormone: PkHormone): BloodUnitKey = when (hormone) {
+    PkHormone.ESTRADIOL -> homeE2DisplayUnit
+    PkHormone.TESTOSTERONE -> homeTDisplayUnit
 }
 
 /**

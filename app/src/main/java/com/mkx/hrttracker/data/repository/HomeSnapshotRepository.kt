@@ -398,6 +398,7 @@ class HomeSnapshotRepository @Inject constructor(
         diagnosticsLogger.info(TAG, "home_snapshot_run_start generation=$generation now=$now")
         // The persisted option, never settingsState's placeholder.
         val option = settingsRepository.homeE2ChartWindowOptionFlow.first()
+        val hrtMode = settingsRepository.hrtModeFlow.first()
         val snapshotWindow = HomeSnapshotWindow.forNow(now = now, zoneId = zoneId)
 
         val inputs = withContext(Dispatchers.IO) {
@@ -469,6 +470,10 @@ class HomeSnapshotRepository @Inject constructor(
                 ),
                 endEpochMillis = Long.MAX_VALUE,
             )
+            val testosteroneEntities = homeDao.getTestosteronePkEntries(
+                startEpochMillis = pkEntriesStartEpochMillis,
+                endEpochMillis = Long.MAX_VALUE,
+            )
             fun estradiolEntitiesFrom(startEpochMillis: Long) =
                 estradiolEntities.takeWhile { entry -> entry.appliedAtEpochMillis >= startEpochMillis }
             val pkEntries = estradiolEntitiesFrom(pkEntriesStartEpochMillis)
@@ -489,6 +494,7 @@ class HomeSnapshotRepository @Inject constructor(
             )
             val entryMedicinesByUuid = database.resolveMedicinesForEntries(
                 scheduleEntryEntities + antiandrogenHistoryEntities + estradiolEntities +
+                        testosteroneEntities +
                         listOfNotNull(latestEstradiolEntryEntity) + stockFulfillmentEntities +
                         listOfNotNull(latestCalibrationEntryEntity) + patchEntities
             )
@@ -505,6 +511,9 @@ class HomeSnapshotRepository @Inject constructor(
                 entry.toMedicationLogEntryModel(entryMedicinesByUuid)
             }
             val estradiolEntries = estradiolEntities.map { entry ->
+                entry.toMedicationLogEntryModel(entryMedicinesByUuid)
+            }
+            val testosteroneEntries = testosteroneEntities.map { entry ->
                 entry.toMedicationLogEntryModel(entryMedicinesByUuid)
             }
             val latestEstradiolEntry = latestEstradiolEntryEntity?.toMedicationLogEntryModel(
@@ -527,6 +536,7 @@ class HomeSnapshotRepository @Inject constructor(
                 scheduleEntries = scheduleEntries,
                 antiandrogenHistoryEntries = antiandrogenHistoryEntries,
                 pkEntries = estradiolEntries.take(pkEntries.size),
+                testosteronePkEntries = testosteroneEntries,
                 latestEstradiolEntry = latestEstradiolEntry,
                 profile = database.userProfileDao()
                     .getProfile()
@@ -636,6 +646,11 @@ class HomeSnapshotRepository @Inject constructor(
             labs = inputs.calibrationLabs,
             labMetadata = inputs.calibrationMetadata,
             fit = fit,
+            hormone = hrtMode.primaryHormone,
+            testosteroneEntries = inputs.testosteronePkEntries,
+            testosteronePlannedSources = inputs.activeGroups.filter { group ->
+                group.medications.any { medication -> medication.category == MedicationCategory.TESTOSTERONE }
+            },
         )
 
         // The check and the publish share the gate's lock, so no mutation can
@@ -693,6 +708,7 @@ class HomeSnapshotRepository @Inject constructor(
         val scheduleEntries: List<MedicationLogEntry>,
         val antiandrogenHistoryEntries: List<MedicationLogEntry>,
         val pkEntries: List<MedicationLogEntry>,
+        val testosteronePkEntries: List<MedicationLogEntry> = emptyList(),
         val latestEstradiolEntry: MedicationLogEntry?,
         val profile: UserProfile,
         val stockMedicines: List<Medicine>,
