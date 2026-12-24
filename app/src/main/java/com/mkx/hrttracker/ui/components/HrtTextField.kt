@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.mkx.hrttracker.R
 
 /**
@@ -98,7 +101,7 @@ fun HrtTextField(
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
             suffix = suffixSlot(suffix),
-            supportingText = supportingText,
+            supportingText = supportingSlot(supportingText),
             isError = isError,
             visualTransformation = visualTransformation,
             keyboardOptions = keyboardOptions,
@@ -137,7 +140,7 @@ fun HrtTextField(
             textStyle = MaterialTheme.typography.bodyLarge,
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
-            supportingText = supportingText,
+            supportingText = supportingSlot(supportingText),
             isError = isError,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
@@ -173,7 +176,7 @@ fun HrtTextField(
             readOnly = readOnly,
             textStyle = textStyle,
             placeholder = placeholderSlot(placeholder, textStyle),
-            supportingText = supportingText,
+            supportingText = supportingSlot(supportingText),
             isError = isError,
             inputTransformation = inputTransformation,
             outputTransformation = outputTransformation,
@@ -212,7 +215,7 @@ fun HrtSecureTextField(
             modifier = fieldModifier.focusProperties { canFocus = !readOnly },
             textStyle = MaterialTheme.typography.bodyLarge,
             trailingIcon = trailingIcon,
-            supportingText = supportingText,
+            supportingText = supportingSlot(supportingText),
             isError = isError,
             // SecureTextField has no readOnly: blocked, it drops what is typed and keeps its look.
             inputTransformation = if (readOnly) InputTransformation { revertAllChanges() } else null,
@@ -243,6 +246,19 @@ private fun placeholderSlot(placeholder: String?, textStyle: TextStyle): @Compos
 // Drop this with placeholderSlot.
 private fun suffixSlot(suffix: String?): @Composable () -> Unit = {
     if (suffix != null) Text(text = suffix)
+}
+
+// M3 insets the supporting line by a fixed 16dp: this starts it 12dp earlier, at the label's 4dp.
+private fun supportingSlot(content: @Composable (() -> Unit)?): @Composable (() -> Unit)? = content?.let {
+    {
+        Box(
+            Modifier.layout { measurable, constraints ->
+                val shift = 12.dp.roundToPx()
+                val placeable = measurable.measure(constraints.offset(horizontal = shift))
+                layout(placeable.width - shift, placeable.height) { placeable.placeRelative(-shift, 0) }
+            },
+        ) { it() }
+    }
 }
 
 @Composable
