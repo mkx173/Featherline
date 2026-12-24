@@ -821,6 +821,12 @@
     <string name="settings_backup_key_field_label">復原密鑰</string>
     <string name="settings_backup_key_paste">貼上</string>
     <string name="settings_backup_password_label">密碼</string>
+    <string name="settings_backup_password_title">設定密碼</string>
+    <string name="settings_backup_password_message">如果唔記得密碼，備份就冇辦法還原</string>
+    <string name="settings_backup_password_min_length">最少要有 %1$d 個字元</string>
+    <string name="settings_backup_password_confirm">繼續</string>
+    <string name="settings_backup_confirm_password_label">確認密碼</string>
+    <string name="settings_backup_password_mismatch">密碼不一致</string>
     <string name="settings_backup_password_wrong">密碼唔啱</string>
     <string name="settings_backup_restore_success">備份已還原</string>
     <string name="settings_backup_restore_unable">未能還原呢個備份，請再試一次</string>

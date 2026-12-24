@@ -40,7 +40,7 @@ Featherline logs doses across injection, patch, gel, oral, and sublingual routes
 - Estimate calibration: scale the estradiol projection per route to your own E2 results, with per-route confidence, a review list for results that disagree, and a prediction interval on the Home chart
 - Blood test catalog with automatic unit conversion (pg/mL ↔ pmol/L, ng/dL ↔ nmol/L)
 - In the Google Play version, blood test report scanning with an on-device model (Gemini Nano, on supported phones)
-- Encrypted, compressed backups, by hand or daily to a folder, opened with a recovery key, passkey, or security key, with restore validation
+- Encrypted, compressed backups protected by a password, with restore validation
 - Export as JSON (unencrypted, behind the screen lock) and import from Featherline JSON, hrt.transmtf.com, hrt.mahiro.uk or HRT Recorder
 - Body weight sync from Health Connect (read-only)
 - App lock with biometric unlock

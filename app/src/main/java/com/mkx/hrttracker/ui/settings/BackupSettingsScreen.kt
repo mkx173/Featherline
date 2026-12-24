@@ -211,6 +211,7 @@ fun BackupSettingsScreen(
     val keySetup = uiState.keySetup
     val encryptionKey = uiState.encryptionKey
     val isBackupFlowPending = uiState.pendingPreparedBackupExport != null || keySetup != null ||
+            uiState.isBackupPasswordShown ||
             encryptionKey.setupDone != null || encryptionKey.newKeyActive != null ||
             encryptionKey.passkeyVerify?.isSetup == true
     val isBackupActionBlocked = isBackupExportInProgress || isBackupRestoreInProgress ||
@@ -450,7 +451,8 @@ fun BackupSettingsScreen(
         isBlocked = isBackupActionBlocked,
         autoBackup = autoBackupRows(autoBackup, backUpNowStatus, isBatteryOptimizationExempt, timeSnapshot.instant()),
         // A key read that failed isn't waited for: Restore from file needs no key on this device.
-        isLoading = (backupKeyState == null && !backupKeyReadFailed) || !autoBackup.isLoaded,
+        isLoading = viewModel.isNewBackupOn && ((backupKeyState == null && !backupKeyReadFailed) || !autoBackup.isLoaded),
+        isNewBackupOn = viewModel.isNewBackupOn,
         onAutoBackupChange = { on ->
             if (isBackupActionBlocked) return@BackupSettingsScreenContent
             if (on) {
@@ -632,6 +634,16 @@ fun BackupSettingsScreen(
             }
         },
     )
+
+    // Closes as it was, still encrypting.
+    BackupWindow(isBackupExportInProgress.takeIf { uiState.isBackupPasswordShown }) { isInProgress ->
+        BackupPasswordPage(
+            isInProgress = isInProgress,
+            minimumPasswordLength = MINIMUM_BACKUP_PASSWORD_LENGTH,
+            onContinue = viewModel::confirmBackupPassword,
+            onCancel = viewModel::dismissBackupPassword,
+        )
+    }
 
     BackupRestorePages(
         viewModel = viewModel,
@@ -827,6 +839,8 @@ internal fun BackupSettingsScreenContent(
     onBackgroundActivityClick: () -> Unit = {},
     // Dismiss, Open App info, or "Don’t remind me again" ([forever]) on the backup failure sheet.
     onDismissChecks: (forever: Boolean) -> Unit = {},
+    // Off: no setup, automatic backup or key rows, and Back up to file needs no key.
+    isNewBackupOn: Boolean = true,
 ) {
     val scrollState = rememberScrollState()
     val scrollBehavior = pinnedTopAppBarScrollBehavior(
@@ -880,7 +894,7 @@ internal fun BackupSettingsScreenContent(
             ) {
                 PageTitle(text = pageTitleText, state = pageTitle)
                 // No key: setting one up comes first, and Back up waits for it.
-                val hasNoKey = keyRows == BackupKeyRows.NO_KEY
+                val hasNoKey = isNewBackupOn && keyRows == BackupKeyRows.NO_KEY
                 if (hasNoKey) {
                     BackupActionCard(
                         icon = ImageVector.vectorResource(R.drawable.ic_encrypted),
@@ -891,18 +905,20 @@ internal fun BackupSettingsScreenContent(
                         onClick = onSetUpClick,
                     )
                 }
-                AutoBackupSection(
-                    rows = autoBackup,
-                    hasNoKey = hasNoKey,
-                    isBlocked = isBlocked,
-                    onAutoBackupChange = onAutoBackupChange,
-                    onBackUpNowClick = onBackUpNowClick,
-                    onBackupsClick = onBackupsClick,
-                    onBackgroundActivityClick = onBackgroundActivityClick,
-                    onDismissChecks = onDismissChecks,
-                )
+                if (isNewBackupOn) {
+                    AutoBackupSection(
+                        rows = autoBackup,
+                        hasNoKey = hasNoKey,
+                        isBlocked = isBlocked,
+                        onAutoBackupChange = onAutoBackupChange,
+                        onBackUpNowClick = onBackUpNowClick,
+                        onBackupsClick = onBackupsClick,
+                        onBackgroundActivityClick = onBackgroundActivityClick,
+                        onDismissChecks = onDismissChecks,
+                    )
 
-                Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                    Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
+                }
 
                 HrtSection(title = stringResource(R.string.settings_backup_section_backups)) {
                     item {
@@ -926,7 +942,7 @@ internal fun BackupSettingsScreenContent(
                 }
 
                 // Before the first backup there is no key, and no group for it; nor when its read failed.
-                if (keyRows == BackupKeyRows.KEY) {
+                if (isNewBackupOn && keyRows == BackupKeyRows.KEY) {
                     Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_medium)))
 
                     HrtSection(title = stringResource(R.string.settings_backup_encryption_key)) {

@@ -35,6 +35,10 @@ fun signingValue(name: String): String? {
 
 val isFdroidBuild = providers.gradleProperty("fdroid").isPresent
 
+// The new backup (recovery key, passkeys, security keys, automatic backup) is held until cloud
+// backup: off, the app backs up to a file under a password. -PnewBackup=true builds with it.
+val isNewBackupOn = providers.gradleProperty("newBackup").orNull.toBoolean()
+
 android {
     namespace = "com.mkx.hrttracker"
     // 37.1 or later for Compose UI 1.13.
@@ -72,6 +76,8 @@ android {
             "THIRD_PARTY_NOTICES_URL",
             "\"https://github.com/mkx173/Featherline/blob/$gitFullCommitHash/docs/third-party-notices.md\""
         )
+
+        buildConfigField("boolean", "NEW_BACKUP", isNewBackupOn.toString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -198,6 +204,9 @@ tasks.withType<Test>().configureEach {
 
 androidComponents {
     onVariants(selector().all()) { variant ->
+        if (!isNewBackupOn) {
+            variant.sources.manifests.addStaticManifestFile("src/newBackupOff/AndroidManifest.xml")
+        }
         variant.outputs.forEach { output ->
             val flavor = variant.productFlavors
                 .find { it.first == "distribution" }

@@ -210,6 +210,8 @@ backup key: `BackupKeyStore`, `Keyring` (`KeyringCrypto`), `RecoveryKey`,
 `ScheduledBackupWorker` and `ScheduledBackupScheduler` (WorkManager),
 `ScheduledBackupStore`, the `BackupStorage` interface with its
 `FolderBackupStorage`, and `AutoBackupRepository` for the backup pages.
+The backup key and automatic backup are off in 1.5.0 (`NewBackupFlag`), where a
+backup is a file under a password.
 Detailed in [backup-format.md](backup-format.md).
 
 [`data/importer`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/importer)

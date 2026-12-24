@@ -1063,6 +1063,26 @@ class BackupExportServiceTest {
     }
 
     @Test
+    fun prepareBackupExport_withAPassword_writes_container_v3_that_it_opens() = runTest {
+        stubEmptyData()
+
+        val prepared = service.prepareBackupExport(password = "correct horse", exportedAt = Instant.parse("2026-04-26T03:04:05Z"))
+        val encryptedBytes = File(prepared.tempFilePath).readBytes()
+
+        assertTrue(prepared.displayName.endsWith(BackupExportService.LEGACY_BACKUP_FILE_EXTENSION))
+        assertEquals(
+            BackupCrypto.CURRENT_BACKUP_CONTAINER_VERSION,
+            backupCrypto.peekContainerVersion(encryptedBytes),
+        )
+        val json = backupCrypto.decryptSnapshotJson(encryptedBytes, "correct horse".toCharArray())
+        assertNotNull(BackupSnapshotJsonCodec.decode(json))
+        assertTrue(
+            runCatching { backupCrypto.decryptSnapshotJson(encryptedBytes, "wrong horse".toCharArray()) }
+                .exceptionOrNull() is BackupDecryptionException,
+        )
+    }
+
+    @Test
     fun prepareBackupExport_refuses_a_keyring_of_another_key_and_writes_nothing() = runTest {
         stubEmptyData()
         val keyringCrypto = KeyringCrypto(backupCrypto)

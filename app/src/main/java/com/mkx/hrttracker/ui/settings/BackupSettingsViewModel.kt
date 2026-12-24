@@ -52,6 +52,7 @@ import com.mkx.hrttracker.data.backup.SecurityKeyStatus
 import com.mkx.hrttracker.data.backup.SecurityKeyUnavailableException
 import com.mkx.hrttracker.data.backup.SecurityKeyUnsupportedException
 import com.mkx.hrttracker.data.backup.SecurityKeyWrongPinException
+import com.mkx.hrttracker.data.backup.NewBackupFlag
 import com.mkx.hrttracker.data.backup.NewerBackupVersionException
 import com.mkx.hrttracker.data.backup.StoredBackup
 import com.mkx.hrttracker.data.backup.ValidatedBackupSnapshot
@@ -131,6 +132,7 @@ class BackupSettingsViewModel @Inject constructor(
     private val scheduledBackupScheduler: ScheduledBackupScheduler,
     private val scheduledBackupStore: ScheduledBackupStore,
     private val backupFolders: BackupFolders,
+    private val newBackupFlag: NewBackupFlag,
     appTimeSource: AppTimeSource,
     // Delete's result, said on whatever page is open when it ends.
     private val appMessages: AppMessages,
@@ -144,6 +146,10 @@ class BackupSettingsViewModel @Inject constructor(
     private val pendingRestoreRequest = MutableStateFlow<PendingBackupRestoreRequest?>(null)
     private val pendingExternalImportPreview = MutableStateFlow<ExternalImportPreview?>(null)
     private val isBackupExportInProgress = MutableStateFlow(false)
+
+    /** Whether the page has the new backup's rows; off, Back up to file asks for a password. */
+    val isNewBackupOn: Boolean = newBackupFlag.isOn
+    private val isBackupPasswordShown = MutableStateFlow(false)
 
     // The read or write of a picked folder or file now running, which Cancel on its sheet
     // gives up: the page shows that sheet once it has run for a second.
@@ -250,6 +256,7 @@ class BackupSettingsViewModel @Inject constructor(
         jsonExport,
         pendingFeatherlineImport,
         slowIo,
+        isBackupPasswordShown,
     ) { values ->
         BackupSettingsUiState(
             pendingPreparedBackupExport = values[0] as PendingPreparedBackupExport?,
@@ -266,6 +273,7 @@ class BackupSettingsViewModel @Inject constructor(
             jsonExport = values[11] as JsonExportStep?,
             pendingFeatherlineImport = values[12] as PendingFeatherlineImport?,
             slowIo = values[13] as BackupSlowIo?,
+            isBackupPasswordShown = values[14] as Boolean,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -568,6 +576,10 @@ class BackupSettingsViewModel @Inject constructor(
      * Keystore has lost for good starts the setup instead.
      */
     fun onBackupToFileClick() {
+        if (!newBackupFlag.isOn) {
+            isBackupPasswordShown.value = true
+            return
+        }
         if (keySetup.value != null) return
         launchBackupExport {
             var mk: ByteArray? = null
@@ -595,6 +607,20 @@ class BackupSettingsViewModel @Inject constructor(
             if (isKeyLost) startKeySetup(isReplace = false)
             null
         }
+    }
+
+    /** The password page's Continue: the backup under [password], then the save dialog. */
+    fun confirmBackupPassword(password: String) = launchBackupExport {
+        try {
+            backupExportService.prepareBackupExport(password).also(::holdPreparedBackup)
+        } finally {
+            isBackupPasswordShown.value = false
+        }
+    }
+
+    /** The password page's Cancel or Back; not while it encrypts. */
+    fun dismissBackupPassword() {
+        if (!isBackupExportInProgress.value) isBackupPasswordShown.value = false
     }
 
     /**
@@ -1898,12 +1924,14 @@ class BackupSettingsViewModel @Inject constructor(
             mk = mk,
             keyringJson = keyringJson,
         )
-        setPendingPreparedBackupExport(
-            displayName = preparedBackupExport.displayName,
-            tempFilePath = preparedBackupExport.tempFilePath,
-        )
+        holdPreparedBackup(preparedBackupExport)
         return preparedBackupExport
     }
+
+    private fun holdPreparedBackup(preparedBackupExport: PreparedBackupExport) = setPendingPreparedBackupExport(
+        displayName = preparedBackupExport.displayName,
+        tempFilePath = preparedBackupExport.tempFilePath,
+    )
 
     /**
      * Runs [prepare] in viewModelScope, so a recreation neither cancels it nor loses
@@ -2340,6 +2368,9 @@ class BackupSettingsViewModel @Inject constructor(
         encryptedBytes: ByteArray,
     ) {
         val keyringJson = backupRestoreService.peekRestoreKeyring(encryptedBytes)
+        if (keyringJson != null && !newBackupFlag.isOn) {
+            throw NewerBackupVersionException("The new backup is off in this build.")
+        }
         var mk: ByteArray? = null
         var restoreKeyState: BackupRestoreKeyUiState? = null
         if (keyringJson != null) {
@@ -2761,6 +2792,8 @@ data class BackupSettingsUiState(
     val pendingFeatherlineImport: PendingFeatherlineImport? = null,
     // A picked folder or file being read or written: its sheet, once slow, has Cancel.
     val slowIo: BackupSlowIo? = null,
+    // Back up to file asks for a password: the new backup is off.
+    val isBackupPasswordShown: Boolean = false,
 )
 
 /** A Featherline JSON file, checked as a restore checks a backup, for its confirm. */

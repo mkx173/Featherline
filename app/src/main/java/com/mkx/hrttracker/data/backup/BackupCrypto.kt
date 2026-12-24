@@ -164,6 +164,8 @@ class BackupCrypto internal constructor(
         secureRandom: SecureRandom = SecureRandom(),
         argon2Parameters: BackupArgon2Parameters = DEFAULT_ARGON2_PARAMETERS,
     ): ByteArray {
+        // As [encryptWithKey]: a file the restore would refuse is never made.
+        requireSupportedUncompressedLength(plaintext.size.toLong())
         val salt = ByteArray(SALT_LENGTH_BYTES)
         val nonce = ByteArray(NONCE_LENGTH_BYTES)
         secureRandom.nextBytes(salt)

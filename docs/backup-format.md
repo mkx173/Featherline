@@ -4,6 +4,11 @@ How Featherline exports user data to a single encrypted file and how
 that file is read back. The whole subsystem lives in
 [`data/backup/`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/backup).
 
+> **Held in 1.5.0.** Release builds leave `newBackup` off (`app/build.gradle.kts`), so they write
+> only the v3 password envelope (`.hrtbackup`) and refuse a v4 file as a newer version's. Everything
+> here about v4, keyrings, recovery keys, passkeys, security keys and automatic backup describes
+> builds with `-PnewBackup=true`. v4 has not been released and may still change.
+
 ## Two version numbers
 
 - **Envelope format version** —

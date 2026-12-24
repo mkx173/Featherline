@@ -391,6 +391,17 @@ class BackupCryptoTest {
     }
 
     @Test
+    fun encrypt_refuses_a_payload_no_restore_would_open() {
+        val tooLarge = ByteArray((MAX_BACKUP_JSON_BYTES + 1).toInt())
+
+        val password = runCatching { backupCrypto.encrypt(plaintext = tooLarge, password = charArrayOf('p')) }
+        val key = runCatching { backupCrypto.encryptWithKey(tooLarge, key = ByteArray(32), keyringJson = null) }
+
+        assertTrue(password.exceptionOrNull() is IOException)
+        assertTrue(key.exceptionOrNull() is IOException)
+    }
+
+    @Test
     fun encrypt_with_key_rejects_oversize_keyring() {
         try {
             backupCrypto.encryptWithKey(

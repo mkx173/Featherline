@@ -12,6 +12,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.mkx.hrttracker.BuildConfig
 import com.mkx.hrttracker.reminder.ReminderCapabilityReconciler
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import dagger.hilt.EntryPoint
@@ -64,6 +65,8 @@ class ScheduledBackupWorker(
             }
             rearmReminders(reconcile = { entryPoint.reminderCapabilityReconciler().reconcile("daily_work", forceReschedule = true) })
         }
+        // The new backup is off in this build: the daily run is the reminders' only.
+        if (!BuildConfig.NEW_BACKUP) return Result.success()
         val outcome = try {
             runScheduledBackup(
                 store = entryPoint.scheduledBackupStore(),
@@ -143,7 +146,7 @@ class ScheduledBackupScheduler @Inject constructor(
         // Not recordDailyWorkRun: only the worker's runs say whether a run was late.
         store.pullTimesBackAtAppStart()
         val state = store.current()
-        if (isCatchUpDue(state.isOn, state.lastSuccessAt, now)) queueNow(ExistingWorkPolicy.KEEP)
+        if (BuildConfig.NEW_BACKUP && isCatchUpDue(state.isOn, state.lastSuccessAt, now)) queueNow(ExistingWorkPolicy.KEEP)
     }
 
     /** A first key, set up or kept from a restore, after a key error: back up now. */
