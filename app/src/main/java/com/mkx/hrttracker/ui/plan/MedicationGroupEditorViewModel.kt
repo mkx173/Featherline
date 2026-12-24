@@ -2275,6 +2275,8 @@ internal data class MedicationGroupEditedSlot(
     val doseInstruction: DoseInstruction,
     val count: Int,
     val patchWearHours: Double?,
+    val isSubcutaneous: Boolean? = null,
+    val isOralFasted: Boolean? = null,
 )
 
 // What the saved plan would be, not how the form got there: the weekday flag stays set after a
@@ -2311,6 +2313,8 @@ internal fun MedicationGroupEditorUiState.toEditedDraft(
                 doseInstruction = slot.doseInstruction,
                 count = slot.count,
                 patchWearHours = slot.patchWearHours,
+                isSubcutaneous = slot.isSubcutaneous,
+                isOralFasted = slot.isOralFasted,
             )
         },
         includePastScheduledSlots = includePastScheduledSlots,
@@ -2816,7 +2820,12 @@ data class MedicationGroupMedicationItemUiState(
             resolvedMedicine = resolvedMedicine,
             medicineDraft = medicineDraft,
             doseInstructionDraft = doseInstructionDraft,
-            countText = normalizeMedicationCount(applicationType, count).toString(),
+            countText = normalizeMedicationCount(
+                applicationType = applicationType,
+                count = count,
+                preparationType = resolvedMedicine?.preparation?.type
+                    ?: doseInstructionDraft.preparationType,
+            ).toString(),
             patchWear = PatchWearDraft.of(patchWearHours),
         )
     }

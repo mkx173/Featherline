@@ -41,6 +41,7 @@ import com.mkx.hrttracker.ui.medication.MedicinePickerUiState
 import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import com.mkx.hrttracker.ui.medication.doseAmountDeltaForActual
 import com.mkx.hrttracker.model.medication.PatchWearDraft
+import com.mkx.hrttracker.model.medication.matchingMedicationFor
 import com.mkx.hrttracker.model.medication.patchWearHoursFor
 import com.mkx.hrttracker.ui.medication.doseInstructionDraftFromInstruction
 import com.mkx.hrttracker.ui.medication.effectiveActualDoseAmount
@@ -411,13 +412,30 @@ class MedicationLogEntryViewModel @Inject constructor(
                 if (currentState.sourceGroupUuid == groupId &&
                     currentState.scheduledFor == scheduledFor
                 ) {
-                    val planWearHours = group.patchWearHoursFor(medicine?.uuid, applicationType, doseInstruction)
+                    val matchingMedication = group.matchingMedicationFor(
+                        medicineUuid = medicine?.uuid,
+                        applicationType = applicationType,
+                        doseInstruction = doseInstruction,
+                    )
+                    val planWearHours = matchingMedication?.patchWearHours
                     currentState.copy(
                         patchWear = if (currentState.isPatchWearEdited) {
                             currentState.patchWear
                         } else {
                             PatchWearDraft.of(planWearHours)
                         },
+                        doseInstructionDraft = currentState.doseInstructionDraft.copy(
+                            isSubcutaneous = if (currentState.isSubcutaneousEdited) {
+                                currentState.doseInstructionDraft.isSubcutaneous
+                            } else {
+                                matchingMedication?.isSubcutaneous
+                            },
+                            isOralFasted = if (currentState.isOralFastedEdited) {
+                                currentState.doseInstructionDraft.isOralFasted
+                            } else {
+                                matchingMedication?.isOralFasted
+                            },
+                        ),
                         sourceGroupName = group.name,
                         sourceGroupColorKey = group.colorKey,
                         sourceGroupIsArchived = group.isArchived(),
@@ -478,6 +496,28 @@ class MedicationLogEntryViewModel @Inject constructor(
 
     fun setPatchWear(patchWear: PatchWearDraft) {
         _uiState.update { it.copy(patchWear = patchWear, isPatchWearEdited = true) }
+    }
+
+    fun setSubcutaneous(isSubcutaneous: Boolean) {
+        _uiState.update { current ->
+            current.copy(
+                doseInstructionDraft = current.doseInstructionDraft.copy(
+                    isSubcutaneous = isSubcutaneous,
+                ),
+                isSubcutaneousEdited = true,
+            )
+        }
+    }
+
+    fun setOralFasted(isOralFasted: Boolean) {
+        _uiState.update { current ->
+            current.copy(
+                doseInstructionDraft = current.doseInstructionDraft.copy(
+                    isOralFasted = isOralFasted,
+                ),
+                isOralFastedEdited = true,
+            )
+        }
     }
 
     fun setDoseAmountDelta(delta: Double?) {
@@ -978,6 +1018,8 @@ data class MedicationLogEntryUiState(
     val patchWear: PatchWearDraft = PatchWearDraft(),
     // Set once the user changes the row, so a late plan load does not overwrite it.
     val isPatchWearEdited: Boolean = false,
+    val isSubcutaneousEdited: Boolean = false,
+    val isOralFastedEdited: Boolean = false,
     val sourceGroupUuid: UUID? = null,
     val scheduleTimeUuid: UUID? = null,
     val sourceGroupName: String? = null,
@@ -1418,9 +1460,14 @@ internal fun buildQuickLogUiState(
     appliedAt: ZonedDateTime,
     isLoading: Boolean = false,
 ): MedicationLogEntryUiState {
+    val matchingMedication = group?.matchingMedicationFor(
+        medicineUuid = medicine?.uuid,
+        applicationType = applicationType,
+        doseInstruction = doseInstruction,
+    )
     // The caller's copy stands in until the plan is here.
     val planWearHours = if (group != null) {
-        group.patchWearHoursFor(medicine?.uuid, applicationType, doseInstruction)
+        matchingMedication?.patchWearHours
     } else {
         patchWearHours
     }
@@ -1434,16 +1481,8 @@ internal fun buildQuickLogUiState(
                 applicationType = applicationType,
             ),
             doseInstruction = doseInstruction,
-            isSubcutaneous = group?.medications?.firstOrNull { medication ->
-                medication.medicineUuid == medicine?.uuid &&
-                    medication.applicationType == applicationType &&
-                    medication.doseInstruction == doseInstruction
-            }?.isSubcutaneous,
-            isOralFasted = group?.medications?.firstOrNull { medication ->
-                medication.medicineUuid == medicine?.uuid &&
-                    medication.applicationType == applicationType &&
-                    medication.doseInstruction == doseInstruction
-            }?.isOralFasted,
+            isSubcutaneous = matchingMedication?.isSubcutaneous,
+            isOralFasted = matchingMedication?.isOralFasted,
         ),
         resolvedMedicine = medicine,
         sourceGroupUuid = groupId,

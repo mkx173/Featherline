@@ -26,4 +26,61 @@ class MedicationGroupEditorViewModelTest {
             medication.resolvedApplicationType(),
         )
     }
+
+    @Test
+    fun gelActuationItem_toEditorUiStatePreservesCountAboveOne() {
+        val prep = com.mkx.hrttracker.model.medication.MedicinePreparation.GelActuation(12.5)
+        val medicine = com.mkx.hrttracker.model.medication.Medicine(
+            uuid = java.util.UUID.fromString("00000000-0000-4000-8000-00000000e101"),
+            selection = com.mkx.hrttracker.model.medication.MedicineSelection.Catalog(
+                com.mkx.hrttracker.model.medication.MedicationKey.TESTOSTERONE_GEL,
+            ),
+            category = com.mkx.hrttracker.model.medication.MedicationCategory.TESTOSTERONE,
+            preparation = prep,
+            displayName = null,
+            identityKey = com.mkx.hrttracker.model.medication.MedicineIdentityKey.catalog(
+                com.mkx.hrttracker.model.medication.MedicationKey.TESTOSTERONE_GEL,
+                prep,
+            ),
+            createdAt = java.time.Instant.EPOCH,
+            updatedAt = java.time.Instant.EPOCH,
+            archivedAt = null,
+            stock = com.mkx.hrttracker.model.medication.MedicineStock(),
+        )
+        val item = MedicationGroupMedicationItemUiState(
+            resolvedMedicine = medicine,
+            doseInstructionDraft = DoseInstructionDraftUiState(
+                applicationType = MedicationApplicationType.GEL,
+                preparationType = MedicinePreparationType.GEL_ACTUATION,
+            ),
+            applicationType = MedicationApplicationType.GEL,
+            doseInstruction = com.mkx.hrttracker.model.medication.DoseInstruction.WholeUnit,
+            count = 3,
+        )
+
+        val editor = item.toEditorUiState()
+        assertEquals("3", editor.countText)
+        assertEquals(3, editor.count)
+    }
+
+    @Test
+    fun toEditedDraft_detectsChangesOnlyInSubcutaneousOrFastedFlags() {
+        val baseItem = MedicationGroupMedicationItemUiState(
+            applicationType = MedicationApplicationType.INJECTION,
+            doseInstruction = com.mkx.hrttracker.model.medication.DoseInstruction.VolumeMl(0.5),
+            count = 1,
+            isSubcutaneous = false,
+            isOralFasted = null,
+        )
+        val baseState = MedicationGroupEditorUiState(medications = listOf(baseItem))
+        val scChangedState = MedicationGroupEditorUiState(
+            medications = listOf(baseItem.copy(isSubcutaneous = true)),
+        )
+        val fastedChangedState = MedicationGroupEditorUiState(
+            medications = listOf(baseItem.copy(isOralFasted = true)),
+        )
+
+        org.junit.Assert.assertNotEquals(baseState.toEditedDraft(), scChangedState.toEditedDraft())
+        org.junit.Assert.assertNotEquals(baseState.toEditedDraft(), fastedChangedState.toEditedDraft())
+    }
 }

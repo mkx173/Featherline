@@ -5,17 +5,23 @@ package com.mkx.hrttracker.model.medication
 const val PATCH_WEAR_MAX_HOURS: Int = 240
 const val PATCH_WEAR_DEFAULT_HOURS: Double = 84.0
 
+/** The item of [group] matching this dose's signature, if any. */
+fun MedicationGroup.matchingMedicationFor(
+    medicineUuid: java.util.UUID?,
+    applicationType: MedicationApplicationType,
+    doseInstruction: DoseInstruction,
+): MedicationGroupMedication? {
+    val signature = MedicationSignature.fromValues(medicineUuid, applicationType, doseInstruction)
+    return medications
+        .firstOrNull { medication -> MedicationSignature.fromGroupMedication(medication) == signature }
+}
+
 /** The wear time of [group]'s item that a record of this dose is logged for, if any. */
 fun MedicationGroup.patchWearHoursFor(
     medicineUuid: java.util.UUID?,
     applicationType: MedicationApplicationType,
     doseInstruction: DoseInstruction,
-): Double? {
-    val signature = MedicationSignature.fromValues(medicineUuid, applicationType, doseInstruction)
-    return medications
-        .firstOrNull { medication -> MedicationSignature.fromGroupMedication(medication) == signature }
-        ?.patchWearHours
-}
+): Double? = matchingMedicationFor(medicineUuid, applicationType, doseInstruction)?.patchWearHours
 
 /**
  * A patch's wear time as a sheet holds it: the switch, and the time picked, kept while the switch
