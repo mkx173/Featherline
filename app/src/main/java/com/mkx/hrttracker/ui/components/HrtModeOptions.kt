@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.dimensionResource
@@ -49,41 +47,25 @@ internal fun HrtModeOptions(
     ) {
         HrtMode.entries.forEachIndexed { index, mode ->
             val isSelected = mode == selected
-            val scheme = MaterialTheme.colorScheme
-            // Contrast levels turn secondaryContainer dark on a light page, so all on it is its own.
-            val contentColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface
-            val supportingColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
-            EditorSegmentedListItem(
+            PreferenceSegmentedListItem(
+                title = stringResource(mode.labelRes),
+                titleColor = MaterialTheme.colorScheme.onSurface,
+                supportingText = stringResource(mode.hormoneRes),
                 index = index,
                 count = HrtMode.entries.size,
                 onClick = { onSelect(mode) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics {
-                        role = Role.RadioButton
-                        this.selected = isSelected
-                    },
+                modifier = Modifier.semantics {
+                    role = Role.RadioButton
+                    this.selected = isSelected
+                },
                 containerColor = if (isSelected) {
-                    scheme.secondaryContainer
+                    MaterialTheme.colorScheme.secondaryContainer
                 } else {
                     segmentedRowContainerColor()
                 },
-                supportingContent = { Text(text = stringResource(mode.hormoneRes), color = supportingColor) },
                 // The row takes the tap and says it is selected.
-                trailingContent = {
-                    RadioButton(
-                        selected = isSelected,
-                        onClick = null,
-                        colors = RadioButtonDefaults.colors(selectedColor = contentColor),
-                    )
-                },
-            ) {
-                Text(
-                    text = stringResource(mode.labelRes),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = contentColor,
-                )
-            }
+                trailingContent = { RadioButton(selected = isSelected, onClick = null) },
+            )
         }
     }
 }
