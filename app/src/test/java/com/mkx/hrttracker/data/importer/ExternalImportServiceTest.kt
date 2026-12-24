@@ -1473,7 +1473,7 @@ class ExternalImportServiceTest {
         val preview = service.buildPreview(
             oyamaJson(
                 events = """
-                    { "id": "tc-sc", "timeH": 10, "route": "injection", "ester": "TC", "doseMG": 60, "extras": { "isSubcutaneous": true } },
+                    { "id": "tc-sc", "timeH": 10, "route": "sc", "ester": "TC", "doseMG": 60, "extras": {} },
                     { "id": "t-gel", "timeH": 20, "route": "gel", "ester": "T", "doseMG": 40.5, "extras": {} },
                     { "id": "t-on", "timeH": 30, "route": "patchApply", "ester": "T", "doseMG": 0, "extras": { "releaseRateUGPerDay": 4000, "patchWearH": 24 } },
                     { "id": "t-off", "timeH": 54, "route": "patchRemove", "ester": "T", "doseMG": 0, "extras": {} },

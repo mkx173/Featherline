@@ -988,7 +988,7 @@ class ExternalImportParser @Inject constructor() {
             ?: number(fields["doseMg"])
             ?: number(fields["dose"])
             ?: number(fields["amountMg"])
-        val isSubcutaneous = parseSubcutaneousFlag(extras)
+        val isSubcutaneous = subcutaneousFromRoute(fields)
         val isOralFasted = parseOralFastedFlag(extras)
 
         if (!isTestosteroneCompatibleWithRoute(route, compoundKey)) {
@@ -1194,19 +1194,16 @@ class ExternalImportParser @Inject constructor() {
         )
     }
 
-    private fun parseSubcutaneousFlag(extras: Map<String, Any?>): Boolean? {
-        val boolFlag = extras.valueByKey("isSubcutaneous")
-            ?: extras.valueByKey("subcutaneous")
-            ?: extras.valueByKey("subq")
-        if (boolFlag is Boolean) return boolFlag
-        val token = text(
-            extras.valueByKey("injectionRoute")
-                ?: extras.valueByKey("routeDetail")
-                ?: extras.valueByKey("injectionSiteType"),
-        ).normalizedToken()
-        return when (token) {
+    /**
+     * Whether an imported injection was subcutaneous, from the route alone.
+     * Oyama exports SC as its own `sc` route (`src/domain/transmasc/t-sc.ts`),
+     * and its `extras` is a closed map of numeric keys with no route detail,
+     * so `injection` means intramuscular.
+     */
+    private fun subcutaneousFromRoute(fields: Map<String, Any?>): Boolean? {
+        return when (routeToken(fields)) {
             "sc", "subq", "subcutaneous", "subcut" -> true
-            "im", "intramuscular" -> false
+            "injection", "inject", "injected" -> false
             else -> null
         }
     }
@@ -1466,6 +1463,10 @@ class ExternalImportParser @Inject constructor() {
         }
     }
 
+    private fun routeToken(fields: Map<String, Any?>): String? =
+        (text(fields["route"]) ?: text(fields["type"]) ?: text(fields["applicationType"]))
+            .normalizedToken()
+
     private fun routeFrom(value: String?): ExternalRoute? {
         return when (value.normalizedToken()) {
             "oral" -> ExternalRoute.ORAL
@@ -1473,6 +1474,15 @@ class ExternalImportParser @Inject constructor() {
             "injection",
             "inject",
             "injected",
+            -> ExternalRoute.INJECTION
+
+            // Oyama's own route for a subcutaneous injection. Estradiol has no
+            // SC model here, so an E2 row maps to the IM path either way; a
+            // testosterone row carries the flag from subcutaneousFromRoute.
+            "sc",
+            "subq",
+            "subcutaneous",
+            "subcut",
             -> ExternalRoute.INJECTION
 
             "gel" -> ExternalRoute.GEL

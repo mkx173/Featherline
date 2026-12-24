@@ -292,6 +292,8 @@ class ExternalImportParserTest {
         val oyamaE2 = """{ "id": "o-ev", "route": "injection", "timeH": 491000, "doseMG": 5, "ester": "EV", "extras": { "concentrationMGmL": 10 }, "updatedAt": 1765500000000 }"""
         val oyamaLab = """{ "id": "o-e2", "timeH": 491100, "concValue": 180, "unit": "pg/ml", "assay": "lcms", "updatedAt": 1765500000000 }"""
         val oyamaT = """{ "id": "o-t", "route": "injection", "timeH": 491000, "doseMG": 100, "ester": "TC", "extras": {} }"""
+        // Oyama's subcutaneous route, its own Route member rather than an extras key.
+        val oyamaTSc = """{ "id": "o-t-sc", "route": "sc", "timeH": 491200, "doseMG": 50, "ester": "TE", "extras": {} }"""
         val deletions = """{ "events": {}, "labResults": {}, "doseTemplates": {} }"""
         // Active mode transmasc: the flat v1 mirror holds the T dose, and modes.transfem is what imports.
         val oyamaRecords = """
@@ -300,9 +302,9 @@ class ExternalImportParserTest {
               "mode": "transmasc", "weight": 60, "weightUpdatedAt": 1765500000000, "birthYear": 1999,
               "modes": {
                 "transfem": { "events": [$oyamaE2], "labResults": [$oyamaLab], "doseTemplates": [], "deletions": $deletions },
-                "transmasc": { "events": [$oyamaT], "labResults": [], "doseTemplates": [], "deletions": $deletions }
+                "transmasc": { "events": [$oyamaT, $oyamaTSc], "labResults": [], "doseTemplates": [], "deletions": $deletions }
               },
-              "events": [$oyamaT], "labResults": [], "doseTemplates": [], "pkParams": null
+              "events": [$oyamaT, $oyamaTSc], "labResults": [], "doseTemplates": [], "pkParams": null
             }
         """.trimIndent()
         val oyamaComplete = """
@@ -339,7 +341,7 @@ class ExternalImportParserTest {
 
         val externalPicks = listOf(ImportSource.TRANSMTF, ImportSource.OYAMA, ImportSource.HRT_RECORDER)
         for ((json, pick, expectedDoses) in listOf(
-            Triple(oyamaRecords, ImportSource.OYAMA, 2),
+            Triple(oyamaRecords, ImportSource.OYAMA, 3),
             Triple(oyamaComplete, ImportSource.OYAMA, 1),
             Triple(transmtfFile, ImportSource.TRANSMTF, 1),
             Triple(transmtfCopy, ImportSource.TRANSMTF, 1),
@@ -1440,9 +1442,8 @@ class ExternalImportParserTest {
               "modes": {
                 "transmasc": {
                   "events": [
-                    {"id": "tc-im", "route": "injection", "timeH": 10, "ester": "TC", "doseMG": 100, "extras": {"injectionRoute": "im"}},
-                    {"id": "tc-sc", "route": "injection", "timeH": 20, "ester": "TC", "doseMG": 50, "extras": {"isSubcutaneous": true}},
-                    {"id": "te-im", "route": "injection", "timeH": 30, "ester": "TE", "doseMG": 75, "extras": {}},
+                    {"id": "tc-im", "route": "injection", "timeH": 10, "ester": "TC", "doseMG": 100, "extras": {}},
+                    {"id": "tc-sc", "route": "sc", "timeH": 20, "ester": "TC", "doseMG": 50, "extras": {}},
                     {"id": "tu-im", "route": "injection", "timeH": 40, "ester": "TU", "doseMG": 1000, "extras": {}},
                     {"id": "t-gel", "route": "gel", "timeH": 50, "ester": "T", "doseMG": 40.5, "extras": {}},
                     {"id": "t-on", "route": "patchApply", "timeH": 60, "ester": "T", "doseMG": 0, "extras": {"releaseRateUGPerDay": 4000, "patchWearH": 24}},
@@ -1460,10 +1461,9 @@ class ExternalImportParserTest {
         )
 
         val byId = result.medicationDoses.associateBy { it.provenance.externalId }
-        assertEquals(setOf("tc-im", "tc-sc", "te-im", "tu-im", "t-gel", "t-on", "tu-fed", "tu-fast"), byId.keys)
+        assertEquals(setOf("tc-im", "tc-sc", "tu-im", "t-gel", "t-on", "tu-fed", "tu-fast"), byId.keys)
         assertEquals(false, byId.getValue("tc-im").isSubcutaneous)
         assertEquals(true, byId.getValue("tc-sc").isSubcutaneous)
-        assertEquals(null, byId.getValue("te-im").isSubcutaneous)
         assertEquals(MedicationCategory.TESTOSTERONE, byId.getValue("t-gel").category)
         assertEquals(84 * HOUR_MS, byId.getValue("t-on").patchRemovedAtEpochMillis)
         assertEquals(false, byId.getValue("tu-fed").isOralFasted)
