@@ -601,8 +601,7 @@ internal fun SettingsScreenContent(
                             onClick = { showHrtModeSheet = true },
                             leadingContent = {
                                 SettingsLeadingIconSlot(
-                                    painter = painterResource(R.drawable.ic_transgender),
-                                    iconSize = 22.dp
+                                    painter = painterResource(R.drawable.ic_flag)
                                 )
                             },
                             trailingContent = {

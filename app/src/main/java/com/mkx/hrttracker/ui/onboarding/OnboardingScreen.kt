@@ -1459,7 +1459,7 @@ private fun HrtModeStep(
             .verticalScroll(rememberScrollState()),
     ) {
         StepHeader(
-            iconPainter = painterResource(R.drawable.ic_transgender),
+            iconPainter = painterResource(R.drawable.ic_flag),
             title = stringResource(R.string.onboarding_hrt_mode_title),
             desc = stringResource(R.string.onboarding_hrt_mode_desc),
         )
