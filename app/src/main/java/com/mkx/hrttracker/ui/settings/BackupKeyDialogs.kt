@@ -1635,8 +1635,8 @@ internal fun BackupRestorePasswordPage(
 
 /**
  * Back up to file while the new backup is off ([NewBackupFlag]): the password the file opens
- * with, typed twice. Continue waits for enough characters; two that differ say so under the
- * second, since red alone wouldn't tell which to change. Nothing closes while it encrypts.
+ * with, typed twice. Continue waits for enough characters; if the two differ, the second turns
+ * red and shakes. Nothing closes while it encrypts.
  */
 @Composable
 internal fun BackupPasswordPage(
@@ -1651,15 +1651,16 @@ internal fun BackupPasswordPage(
     val confirmState = remember { TextFieldState() }
     var passwordVisible by remember { mutableStateOf(false) }
     var confirmVisible by remember { mutableStateOf(false) }
-    var isMismatch by remember { mutableStateOf(false) }
+    // Times the two differed, since the last edit: each more shakes the second.
+    var wrongAttempts by remember { mutableIntStateOf(0) }
     LaunchedEffect(passwordState, confirmState) {
-        snapshotFlow { passwordState.text.toString() to confirmState.text.toString() }.drop(1).collect { isMismatch = false }
+        snapshotFlow { passwordState.text.toString() to confirmState.text.toString() }.drop(1).collect { wrongAttempts = 0 }
     }
     val confirmFocus = remember { FocusRequester() }
     val submit = {
         val typed = passwordState.text.toString()
         if (!isWorking && typed.length >= minimumPasswordLength) {
-            if (typed == confirmState.text.toString()) onContinue(typed) else isMismatch = true
+            if (typed == confirmState.text.toString()) onContinue(typed) else wrongAttempts++
         }
     }
     val cancel = { if (!isWorking) onCancel() }
@@ -1701,16 +1702,13 @@ internal fun BackupPasswordPage(
         )
         HrtSecureTextField(
             state = confirmState,
-            modifier = fieldModifier.focusRequester(confirmFocus),
+            modifier = fieldModifier
+                .focusRequester(confirmFocus)
+                .shakeOnWrong(wrongAttempts, stringResource(R.string.settings_backup_password_mismatch)),
             label = stringResource(R.string.settings_backup_confirm_password_label),
             visible = confirmVisible,
             readOnly = isWorking,
-            isError = isMismatch,
-            supportingText = if (isMismatch) {
-                { HrtErrorText(stringResource(R.string.settings_backup_password_mismatch)) }
-            } else {
-                null
-            },
+            isError = wrongAttempts > 0,
             imeAction = ImeAction.Done,
             onKeyboardAction = { submit() },
             trailingIcon = { PasswordVisibilityButton(confirmVisible) { confirmVisible = !confirmVisible } },
