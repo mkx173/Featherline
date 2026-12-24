@@ -43,6 +43,7 @@ import com.mkx.hrttracker.ui.calibration.PkCalibrationScreenState
 import com.mkx.hrttracker.ui.calibration.calibrationRangeStatus
 import com.mkx.hrttracker.ui.calibration.calibrationValueInPreferredUnitLabel
 import com.mkx.hrttracker.ui.calibration.formatCalibrationPanelValueSummary
+import com.mkx.hrttracker.ui.calibration.formatCalibrationTargetValue
 import com.mkx.hrttracker.ui.calibration.groupCalibrationPanelsByMonth
 import com.mkx.hrttracker.ui.calibration.parseCalibrationNumericInput
 import com.mkx.hrttracker.ui.calibration.pkCalibrationLabFlag
@@ -786,6 +787,19 @@ class CalibrationViewModelTest {
                 preferredUnit = BloodUnitKey.PMOL_L,
             ),
         )
+    }
+
+    @Test
+    fun formatCalibrationTargetValue_roundsAsHomeDoes() {
+        fun range(analyteKey: BloodAnalyteKey, low: Double, high: Double, unit: BloodUnitKey) =
+            formatCalibrationTargetValue(analyteKey, low, unit) to
+                    formatCalibrationTargetValue(analyteKey, high, unit)
+
+        assertEquals("300" to "1000", range(BloodAnalyteKey.T, 300.0, 1000.0, BloodUnitKey.NG_DL))
+        assertEquals("3.0" to "10.0", range(BloodAnalyteKey.T, 300.0, 1000.0, BloodUnitKey.NG_ML))
+        assertEquals("10.4" to "34.7", range(BloodAnalyteKey.T, 300.0, 1000.0, BloodUnitKey.NMOL_L))
+        assertEquals("100" to "200", range(BloodAnalyteKey.E2, 100.0, 200.0, BloodUnitKey.PG_ML))
+        assertEquals("10.0" to "20.0", range(BloodAnalyteKey.E2, 100.0, 200.0, BloodUnitKey.NG_DL))
     }
 
     @Test

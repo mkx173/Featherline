@@ -85,6 +85,7 @@ import com.mkx.hrttracker.model.bloodtest.BloodTestResultAnalyte
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.bloodtest.HormoneCanonicalTarget
 import com.mkx.hrttracker.model.bloodtest.canonicalTarget
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.ui.components.AppContentContainer
@@ -117,6 +118,7 @@ import com.mkx.hrttracker.util.formatCalibrationConvertedValue
 import com.mkx.hrttracker.util.formatCalibrationNumericValue
 import com.mkx.hrttracker.util.formatCalibrationPanelDateTimeLabels
 import com.mkx.hrttracker.util.formatCalibrationUnitLabel
+import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
 import com.mkx.hrttracker.util.isCrossZone
 import com.mkx.hrttracker.util.rememberAppLocale
 import com.mkx.hrttracker.util.rememberUses24HourTimeFormat
@@ -1297,32 +1299,14 @@ internal fun calibrationTargetLabel(
     return when (target) {
         is HormoneCanonicalTarget.Range -> stringResource(
             R.string.settings_calibration_target_range,
-            formatCalibrationTargetValue(
-                BloodTestCatalog.fromCanonical(
-                    analyteKey,
-                    target.low,
-                    unit
-                )
-            ),
-            formatCalibrationTargetValue(
-                BloodTestCatalog.fromCanonical(
-                    analyteKey,
-                    target.high,
-                    unit
-                )
-            ),
+            formatCalibrationTargetValue(analyteKey, target.low, unit),
+            formatCalibrationTargetValue(analyteKey, target.high, unit),
             unitLabel,
         )
 
         is HormoneCanonicalTarget.UpperBound -> stringResource(
             R.string.settings_calibration_target_upper,
-            formatCalibrationTargetValue(
-                BloodTestCatalog.fromCanonical(
-                    analyteKey,
-                    target.high,
-                    unit
-                )
-            ),
+            formatCalibrationTargetValue(analyteKey, target.high, unit),
             unitLabel,
         )
     }
@@ -1339,32 +1323,14 @@ private fun calibrationHistoryTargetValueLabel(
     return when (target) {
         is HormoneCanonicalTarget.Range -> stringResource(
             R.string.settings_calibration_target_range_value,
-            formatCalibrationTargetValue(
-                BloodTestCatalog.fromCanonical(
-                    analyteKey,
-                    target.low,
-                    unit
-                )
-            ),
-            formatCalibrationTargetValue(
-                BloodTestCatalog.fromCanonical(
-                    analyteKey,
-                    target.high,
-                    unit
-                )
-            ),
+            formatCalibrationTargetValue(analyteKey, target.low, unit),
+            formatCalibrationTargetValue(analyteKey, target.high, unit),
             unitLabel,
         )
 
         is HormoneCanonicalTarget.UpperBound -> stringResource(
             R.string.settings_calibration_target_upper_value,
-            formatCalibrationTargetValue(
-                BloodTestCatalog.fromCanonical(
-                    analyteKey,
-                    target.high,
-                    unit
-                )
-            ),
+            formatCalibrationTargetValue(analyteKey, target.high, unit),
             unitLabel,
         )
     }
@@ -1403,18 +1369,17 @@ internal fun calibrationRangeStatus(
     }
 }
 
-private fun formatCalibrationTargetValue(value: Double): String {
-    val rounded = if (value >= 10.0) {
-        Math.round(value).toDouble()
-    } else {
-        Math.round(value * 10.0) / 10.0
-    }
-    return if (rounded == rounded.toLong().toDouble()) {
-        rounded.toLong().toString()
-    } else {
-        String.format(Locale.ROOT, "%.1f", rounded)
-    }
-}
+/** One end of a hormone's target, printed as Home prints it. */
+internal fun formatCalibrationTargetValue(
+    analyteKey: BloodAnalyteKey,
+    canonicalValue: Double,
+    unit: BloodUnitKey,
+): String = formatMainE2ConcentrationValue(
+    value = BloodTestCatalog.fromCanonical(analyteKey, canonicalValue, unit),
+    displayUnit = unit,
+    // Only estradiol and testosterone have a target.
+    hormone = if (analyteKey == BloodAnalyteKey.T) PkHormone.TESTOSTERONE else PkHormone.ESTRADIOL,
+)
 
 @Composable
 internal fun calibrationElapsedDurationLabel(durationMillis: Long): String {
