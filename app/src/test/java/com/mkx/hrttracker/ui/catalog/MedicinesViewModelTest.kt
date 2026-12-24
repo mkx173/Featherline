@@ -1,5 +1,8 @@
 package com.mkx.hrttracker.ui.catalog
 
+import com.mkx.hrttracker.data.repository.SettingsRepository
+import com.mkx.hrttracker.model.settings.HrtMode
+import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.MedicineStockRepository
@@ -49,6 +52,7 @@ class MedicinesViewModelTest {
     private val medicineRepository: MedicineRepository = mockk()
     private val medicationGroupRepository: MedicationGroupRepository = mockk()
     private val stockRepository: MedicineStockRepository = mockk()
+    private val settingsRepository: SettingsRepository = mockk(relaxed = true)
     private val dispatcher = StandardTestDispatcher()
 
     @Before
@@ -58,6 +62,8 @@ class MedicinesViewModelTest {
         every { stockRepository.getCachedProjections() } returns null
         every { medicineRepository.getCachedActiveMedicines() } returns null
         every { medicationGroupRepository.getCachedGroups() } returns null
+        every { settingsRepository.hrtModeFlow } returns flowOf(HrtMode.FEMINIZING)
+        every { settingsRepository.settingsState } returns MutableStateFlow(SettingsState())
     }
 
     @After
@@ -83,7 +89,12 @@ class MedicinesViewModelTest {
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
 
         val viewModel =
-            MedicinesViewModel(medicineRepository, medicationGroupRepository, stockRepository)
+            MedicinesViewModel(
+                medicineRepository,
+                medicationGroupRepository,
+                stockRepository,
+                settingsRepository,
+            )
         val collectJob = startUiStateCollection(viewModel)
         advanceUntilIdle()
 
@@ -132,7 +143,12 @@ class MedicinesViewModelTest {
         )
 
         val viewModel =
-            MedicinesViewModel(medicineRepository, medicationGroupRepository, stockRepository)
+            MedicinesViewModel(
+                medicineRepository,
+                medicationGroupRepository,
+                stockRepository,
+                settingsRepository,
+            )
         val collectJob = startUiStateCollection(viewModel)
         advanceUntilIdle()
 
@@ -186,7 +202,12 @@ class MedicinesViewModelTest {
         every { medicationGroupRepository.observeGroups() } returns flowOf(listOf(archivedGroup))
 
         val viewModel =
-            MedicinesViewModel(medicineRepository, medicationGroupRepository, stockRepository)
+            MedicinesViewModel(
+                medicineRepository,
+                medicationGroupRepository,
+                stockRepository,
+                settingsRepository,
+            )
         val collectJob = startUiStateCollection(viewModel)
         advanceUntilIdle()
 
@@ -219,7 +240,12 @@ class MedicinesViewModelTest {
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
 
         val viewModel =
-            MedicinesViewModel(medicineRepository, medicationGroupRepository, stockRepository)
+            MedicinesViewModel(
+                medicineRepository,
+                medicationGroupRepository,
+                stockRepository,
+                settingsRepository,
+            )
         val collectJob = startUiStateCollection(viewModel)
         advanceUntilIdle()
 
@@ -255,7 +281,12 @@ class MedicinesViewModelTest {
         }
 
         val viewModel =
-            MedicinesViewModel(medicineRepository, medicationGroupRepository, stockRepository)
+            MedicinesViewModel(
+                medicineRepository,
+                medicationGroupRepository,
+                stockRepository,
+                settingsRepository,
+            )
         val collectJob = startUiStateCollection(viewModel)
         advanceUntilIdle()
 
@@ -289,7 +320,12 @@ class MedicinesViewModelTest {
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
 
         val viewModel =
-            MedicinesViewModel(medicineRepository, medicationGroupRepository, stockRepository)
+            MedicinesViewModel(
+                medicineRepository,
+                medicationGroupRepository,
+                stockRepository,
+                settingsRepository,
+            )
         val collectJob = startUiStateCollection(viewModel)
         advanceUntilIdle()
 
@@ -325,7 +361,12 @@ class MedicinesViewModelTest {
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
 
         val viewModel =
-            MedicinesViewModel(medicineRepository, medicationGroupRepository, stockRepository)
+            MedicinesViewModel(
+                medicineRepository,
+                medicationGroupRepository,
+                stockRepository,
+                settingsRepository,
+            )
         val collectJob = startUiStateCollection(viewModel)
         advanceUntilIdle()
 
@@ -363,7 +404,12 @@ class MedicinesViewModelTest {
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
 
         val viewModel =
-            MedicinesViewModel(medicineRepository, medicationGroupRepository, stockRepository)
+            MedicinesViewModel(
+                medicineRepository,
+                medicationGroupRepository,
+                stockRepository,
+                settingsRepository,
+            )
         val collectJob = startUiStateCollection(viewModel)
         advanceUntilIdle()
 
@@ -386,7 +432,12 @@ class MedicinesViewModelTest {
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
 
         val viewModel =
-            MedicinesViewModel(medicineRepository, medicationGroupRepository, stockRepository)
+            MedicinesViewModel(
+                medicineRepository,
+                medicationGroupRepository,
+                stockRepository,
+                settingsRepository,
+            )
         assertTrue(viewModel.uiState.value.isLoading)
 
         val collectJob = startUiStateCollection(viewModel)
@@ -402,7 +453,12 @@ class MedicinesViewModelTest {
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
 
         val viewModel =
-            MedicinesViewModel(medicineRepository, medicationGroupRepository, stockRepository)
+            MedicinesViewModel(
+                medicineRepository,
+                medicationGroupRepository,
+                stockRepository,
+                settingsRepository,
+            )
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.isLoading)
@@ -435,7 +491,12 @@ class MedicinesViewModelTest {
         )
 
         val viewModel =
-            MedicinesViewModel(medicineRepository, medicationGroupRepository, stockRepository)
+            MedicinesViewModel(
+                medicineRepository,
+                medicationGroupRepository,
+                stockRepository,
+                settingsRepository,
+            )
         val collectJob = startUiStateCollection(viewModel)
         advanceUntilIdle()
 

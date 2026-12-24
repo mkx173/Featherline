@@ -72,6 +72,7 @@ data class MainUiState(
     /** The instant [now] was read at, to the second: which patches are on (the Patch card). */
     val clockNow: Instant? = null,
     val homeE2DisplayUnit: BloodUnitKey = BloodUnitKey.PG_ML,
+    val hrtMode: HrtMode = HrtMode.FEMINIZING,
     val activeHormone: PkHormone = PkHormone.ESTRADIOL,
     val canToggleHormone: Boolean = false,
     val homeE2ChartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,

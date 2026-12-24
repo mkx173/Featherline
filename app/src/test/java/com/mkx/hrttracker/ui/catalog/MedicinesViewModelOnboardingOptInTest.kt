@@ -3,15 +3,19 @@ package com.mkx.hrttracker.ui.catalog
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.MedicineStockRepository
+import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.StockReceived
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.RunwayProjection
+import com.mkx.hrttracker.model.settings.HrtMode
+import com.mkx.hrttracker.model.settings.SettingsState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -31,6 +35,7 @@ class MedicinesViewModelOnboardingOptInTest {
     private val medicineRepository: MedicineRepository = mockk(relaxed = true)
     private val medicationGroupRepository: MedicationGroupRepository = mockk(relaxed = true)
     private val stockRepository: MedicineStockRepository = mockk(relaxed = true)
+    private val settingsRepository: SettingsRepository = mockk(relaxed = true)
     private val dispatcher = StandardTestDispatcher()
 
     @Before
@@ -42,6 +47,8 @@ class MedicinesViewModelOnboardingOptInTest {
         every { medicineRepository.getCachedActiveMedicines() } returns null
         every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
         every { medicationGroupRepository.getCachedGroups() } returns null
+        every { settingsRepository.hrtModeFlow } returns flowOf(HrtMode.FEMINIZING)
+        every { settingsRepository.settingsState } returns MutableStateFlow(SettingsState())
     }
 
     @After
@@ -56,6 +63,7 @@ class MedicinesViewModelOnboardingOptInTest {
             medicineRepository = medicineRepository,
             medicationGroupRepository = medicationGroupRepository,
             stockRepository = stockRepository,
+            settingsRepository = settingsRepository,
         )
 
         viewModel.enableTrackingFromReceived(
@@ -83,6 +91,7 @@ class MedicinesViewModelOnboardingOptInTest {
             medicineRepository = medicineRepository,
             medicationGroupRepository = medicationGroupRepository,
             stockRepository = stockRepository,
+            settingsRepository = settingsRepository,
         )
 
         viewModel.enableTrackingFromReceived(
@@ -105,6 +114,7 @@ class MedicinesViewModelOnboardingOptInTest {
             medicineRepository = medicineRepository,
             medicationGroupRepository = medicationGroupRepository,
             stockRepository = stockRepository,
+            settingsRepository = settingsRepository,
         )
 
         viewModel.enableTrackingFromReceived(
@@ -137,6 +147,7 @@ class MedicinesViewModelOnboardingOptInTest {
             medicineRepository = medicineRepository,
             medicationGroupRepository = medicationGroupRepository,
             stockRepository = stockRepository,
+            settingsRepository = settingsRepository,
         )
 
         assertEquals(projection, viewModel.previewRunwayFor(uuid, stock))

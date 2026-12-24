@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.MedicineStockRepository
+import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.StockReceived
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
@@ -14,6 +15,8 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.medication.isArchived
+import com.mkx.hrttracker.model.settings.HrtMode
+import com.mkx.hrttracker.ui.medication.visibleMedicationCategories
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -46,17 +49,20 @@ class MedicinesViewModel @Inject constructor(
     private val medicineRepository: MedicineRepository,
     medicationGroupRepository: MedicationGroupRepository,
     private val stockRepository: MedicineStockRepository,
+    settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     val uiState: StateFlow<MedicinesUiState> = combine(
         medicineRepository.observeAllActive(),
         medicationGroupRepository.observeGroups().map { it.orEmpty() },
         stockRepository.observeProjections(),
-    ) { activeMedicines, groups, stockProjections ->
+        settingsRepository.hrtModeFlow,
+    ) { activeMedicines, groups, stockProjections, hrtMode ->
         buildUiState(
             activeMedicines = activeMedicines,
             groups = groups,
             stockProjections = stockProjections,
+            hrtMode = hrtMode,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -69,6 +75,7 @@ class MedicinesViewModel @Inject constructor(
             activeMedicines = medicineRepository.getCachedActiveMedicines(),
             groups = medicationGroupRepository.getCachedGroups(),
             stockProjections = stockRepository.getCachedProjections(),
+            hrtMode = settingsRepository.settingsState.value.hrtMode,
         ),
     )
 
@@ -84,12 +91,14 @@ class MedicinesViewModel @Inject constructor(
         activeMedicines: List<Medicine>,
         groups: List<MedicationGroup>,
         stockProjections: List<MedicineStockProjection>,
+        hrtMode: HrtMode,
     ): MedicinesUiState {
         return MedicinesUiState(
             activeSections = buildSections(
                 activeMedicines = activeMedicines,
                 referencingGroupIds = activeGroupIdsByMedicine(groups),
                 stockProjections = stockProjections.associateBy { it.medicine.uuid },
+                hrtMode = hrtMode,
             ),
             isLoading = false,
         )
@@ -99,6 +108,7 @@ class MedicinesViewModel @Inject constructor(
         activeMedicines: List<Medicine>?,
         groups: List<MedicationGroup>?,
         stockProjections: List<MedicineStockProjection>?,
+        hrtMode: HrtMode,
     ): MedicinesUiState {
         if (activeMedicines == null || groups == null || stockProjections == null) {
             return MedicinesUiState()
@@ -107,6 +117,7 @@ class MedicinesViewModel @Inject constructor(
             activeMedicines = activeMedicines,
             groups = groups,
             stockProjections = stockProjections,
+            hrtMode = hrtMode,
         )
     }
 
@@ -114,12 +125,23 @@ class MedicinesViewModel @Inject constructor(
         activeMedicines: List<Medicine>,
         referencingGroupIds: Map<UUID, Set<UUID>>,
         stockProjections: Map<UUID, MedicineStockProjection>,
+        hrtMode: HrtMode,
     ): List<MedicineCategorySection> {
-        val visibleMedicines = activeMedicines.visibleInMedicineManager()
+        val visibleMedicines = activeMedicines.visibleInMedicineManager(hrtMode)
         if (visibleMedicines.isEmpty()) {
             return emptyList()
         }
-        val byCategory = visibleMedicines.groupBy { it.category }
+        val patchSectionCategory = when (hrtMode) {
+            HrtMode.FEMINIZING -> MedicationCategory.ESTRADIOL
+            HrtMode.MASCULINIZING -> MedicationCategory.TESTOSTERONE
+        }
+        val byCategory = visibleMedicines.groupBy { medicine ->
+            if (medicine.preparation is MedicinePreparation.PatchOff) {
+                patchSectionCategory
+            } else {
+                medicine.category
+            }
+        }
         // Iterate enum order so the section order is deterministic and
         // doesn't drift with insertion order from the database. Within each
         // section, sort by creation time (oldest first) so the user sees their
@@ -213,12 +235,16 @@ class MedicinesViewModel @Inject constructor(
         stockOptInResultFlow.value = null
     }
 
-    private fun List<Medicine>.visibleInMedicineManager(): List<Medicine> {
-        val hasActivePatchMedicine = any { it.preparation is MedicinePreparation.Patch }
+    private fun List<Medicine>.visibleInMedicineManager(hrtMode: HrtMode): List<Medicine> {
+        val allowedCategories = visibleMedicationCategories(hrtMode).toSet()
+        val modeFiltered = filter {
+            it.preparation is MedicinePreparation.PatchOff || it.category in allowedCategories
+        }
+        val hasActivePatchMedicine = modeFiltered.any { it.preparation is MedicinePreparation.Patch }
         return if (hasActivePatchMedicine) {
-            this
+            modeFiltered
         } else {
-            filterNot { it.preparation is MedicinePreparation.PatchOff }
+            modeFiltered.filterNot { it.preparation is MedicinePreparation.PatchOff }
         }
     }
 

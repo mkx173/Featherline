@@ -518,6 +518,7 @@ class MainViewModel @Inject constructor(
             now = now,
             clockNow = clockNow,
             homeE2DisplayUnit = displayUnit,
+            hrtMode = homeSettings.hrtMode,
             activeHormone = activeHormone,
             canToggleHormone = canToggleHormone,
             homeE2ChartWindowOption = chartWindowOption,

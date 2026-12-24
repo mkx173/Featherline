@@ -330,6 +330,7 @@ fun MainScreen(
     if (showCardLayoutDialog) {
         HomeCardLayoutDialog(
             layout = uiState.homeCardLayout,
+            hrtMode = uiState.hrtMode,
             onConfirm = { order, hidden ->
                 viewModel.setHomeCardLayout(order, hidden)
                 showCardLayoutDialog = false
