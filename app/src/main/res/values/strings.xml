@@ -1564,10 +1564,10 @@
     <string name="field_oral_food_state">Food state</string>
     <string name="oral_food_state_fed">With food</string>
     <string name="oral_food_state_fasted">Fasted</string>
-    <string name="settings_hrt_mode">Hormone therapy</string>
+    <string name="settings_hrt_mode">HRT mode</string>
     <string name="settings_hrt_mode_feminizing">Feminizing</string>
     <string name="settings_hrt_mode_masculinizing">Masculinizing</string>
-    <string name="settings_hrt_mode_summary_keep_records">Changes the default hormone and medication order. Existing records are kept.</string>
-    <string name="onboarding_hrt_mode_title">Hormone therapy</string>
-    <string name="onboarding_hrt_mode_desc">Choose the default hormone shown on Home. You can change this later in Settings.</string>
+    <string name="settings_hrt_mode_desc">Changes the hormone on Home and hides the other mode’s medications. Existing records are kept.</string>
+    <string name="onboarding_hrt_mode_title">Choose your HRT mode</string>
+    <string name="onboarding_hrt_mode_desc">This sets the hormone shown on Home and the medications you can add. You can change it later in Settings.</string>
 </resources>

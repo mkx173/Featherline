@@ -1465,10 +1465,10 @@
     <string name="field_oral_food_state">服药状态</string>
     <string name="oral_food_state_fed">随餐</string>
     <string name="oral_food_state_fasted">空腹</string>
-    <string name="settings_hrt_mode">激素治疗</string>
+    <string name="settings_hrt_mode">HRT 模式</string>
     <string name="settings_hrt_mode_feminizing">女性化</string>
     <string name="settings_hrt_mode_masculinizing">男性化</string>
-    <string name="settings_hrt_mode_summary_keep_records">更改默认显示的激素和药物顺序，所有现有记录都会保留</string>
-    <string name="onboarding_hrt_mode_title">激素治疗</string>
-    <string name="onboarding_hrt_mode_desc">选择首页默认显示的激素，之后可以在设置中更改</string>
+    <string name="settings_hrt_mode_desc">更改主页显示的激素，并隐藏另一种模式的药物，所有现有记录都会保留</string>
+    <string name="onboarding_hrt_mode_title">选择 HRT 模式</string>
+    <string name="onboarding_hrt_mode_desc">主页显示的激素和可添加的药物会随之变化，之后可以在设置中更改</string>
 </resources>

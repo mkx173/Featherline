@@ -63,11 +63,10 @@ class OnboardingViewModel @Inject constructor(
             activeGroupCount = groups.orEmpty().count { it.archivedAt == null },
             trackedMedicineCount = medicines.orEmpty().count { it.stock.trackingEnabled },
             // Persisted reminder master state, so onboarding reflects changes made
-            // elsewhere during the flow (e.g. enabling reminders in the step-3
+            // elsewhere during the flow (e.g. enabling reminders in the step-4
             // group editor) instead of tracking a stale local choice.
             remindersEnabled = settings.remindersEnabled,
             healthConnectWeightSyncEnabled = settings.healthConnectWeightSyncEnabled,
-            hrtMode = settings.hrtMode,
         )
     }
         .stateIn(
@@ -134,16 +133,18 @@ class OnboardingViewModel @Inject constructor(
         userProfileRepository.setWeight(value, unit)
     }
 
-    fun setHrtMode(mode: HrtMode) {
-        viewModelScope.launch {
-            try {
-                homeRepository.setHrtMode(mode)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                mutationEvents.tryEmit(OnboardingMutationEvent.Failure(error))
-            }
+    /** Returns once the app shows [mode], so the next step's plan editor opens in it. */
+    suspend fun setHrtModeDuringOnboarding(mode: HrtMode): Boolean {
+        try {
+            homeRepository.setHrtMode(mode)
+            settingsRepository.settingsState.first { it.hrtMode == mode }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            mutationEvents.tryEmit(OnboardingMutationEvent.Failure(error))
+            return false
         }
+        return true
     }
 
     /** The unit switch with sync on; the sync rewrites it from Health Connect's value. */
@@ -221,7 +222,6 @@ data class OnboardingUiState(
     val trackedMedicineCount: Int = 0,
     val remindersEnabled: Boolean = false,
     val healthConnectWeightSyncEnabled: Boolean = false,
-    val hrtMode: HrtMode = HrtMode.FEMINIZING,
     val isDebugBuild: Boolean = BuildConfig.DEBUG,
 ) {
     val shouldShowOnboarding: Boolean

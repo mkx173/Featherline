@@ -14,6 +14,7 @@ import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.personalization.WeightUnit
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import io.mockk.Runs
@@ -40,6 +41,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -249,16 +251,35 @@ class OnboardingViewModelTest {
     }
 
     @Test
-    fun setHrtMode_delegatesToHomeRepository() = runTest {
+    fun setHrtModeDuringOnboarding_writesThroughHome_andWaitsForTheSharedState() = runTest {
         val viewModel = createViewModel()
-        viewModel.setHrtMode(com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING)
+        var result: Boolean? = null
+
+        launch { result = viewModel.setHrtModeDuringOnboarding(HrtMode.MASCULINIZING) }
         advanceUntilIdle()
-        coVerify(exactly = 1) {
-            homeRepository.setHrtMode(com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING)
-        }
-        coVerify(exactly = 0) {
-            settingsRepository.setHrtMode(any())
-        }
+
+        coVerify(exactly = 1) { homeRepository.setHrtMode(HrtMode.MASCULINIZING) }
+        coVerify(exactly = 0) { settingsRepository.setHrtMode(any()) }
+        assertNull(result)
+
+        settingsState.value = settingsState.value.copy(hrtMode = HrtMode.MASCULINIZING)
+        advanceUntilIdle()
+
+        assertEquals(true, result)
+    }
+
+    @Test
+    fun setHrtModeDuringOnboardingFailureEmitsMutationEventAndReturnsFalse() = runTest {
+        val viewModel = createViewModel()
+        val failure = IllegalStateException("settings write failed")
+        coEvery { homeRepository.setHrtMode(any()) } throws failure
+        val event = backgroundScope.async { viewModel.onboardingMutationEvents.first() }
+
+        val result = viewModel.setHrtModeDuringOnboarding(HrtMode.MASCULINIZING)
+        advanceUntilIdle()
+
+        assertFalse(result)
+        assertSame(failure, (event.await() as OnboardingMutationEvent.Failure).error)
     }
 
     private fun createViewModel(): OnboardingViewModel {
