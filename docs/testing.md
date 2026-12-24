@@ -10,6 +10,18 @@ Three test source roots:
 - [`app/src/androidTest/`](https://github.com/mkx173/Featherline/tree/main/app/src/androidTest) — instrumented tests that need an Android runtime (device or emulator). Smaller Android-runtime coverage lives here; UI tests use `androidx.compose.ui.test.junit4`. Most behaviour stays unit-testable, so this directory grows slowly.
 - [`app/src/testPlay/`](https://github.com/mkx173/Featherline/tree/main/app/src/testPlay) — JVM unit tests for code only the `play` flavor has (the report scan); they run with `testPlayDebugUnitTest`.
 
+The `:shared` module adds a fourth root,
+[`shared/src/commonTest/`](https://github.com/mkx173/Featherline/tree/main/shared/src/commonTest),
+written against `kotlin.test` rather than JUnit. Every test there runs
+twice, on the host JVM and on the iOS simulator, so a difference between
+the two platforms fails the build. Data files in
+`shared/src/commonTest/fixtures/` are read by `readTestFixture`, which
+the `generateTestFixturesConfig` Gradle task points at the directory
+(Kotlin/Native has no resources API). `PkSimulationCoreGoldenTest` pins
+the estradiol curve to `fixtures/pk/estradiol-golden.csv`: a change in
+the PK math or catalog fails it on both platforms. Regenerate that file
+only with a deliberate model change, never to make the test pass.
+
 ## How to run
 
 ```bash
@@ -22,6 +34,9 @@ Three test source roots:
 
 # Instrumented tests (needs a connected device or emulator)
 ./gradlew connectedPlayDebugAndroidTest
+
+# Shared module, on the host JVM and the iOS simulator (needs Xcode)
+./gradlew :shared:testAndroidHostTest :shared:iosSimulatorArm64Test
 ```
 
 Add `--info` for verbose Gradle logs; the `--tests` flag accepts wildcards.
@@ -108,7 +123,7 @@ Test class naming follows `<ClassUnderTest>Test` — for example, `BloodTestCata
 
 ## Tests in CI
 
-[`.github/workflows/android-release.yml`](https://github.com/mkx173/Featherline/blob/main/.github/workflows/android-release.yml) does **not** run tests. It builds and uploads the release sideload APK only. Test gating is by maintainer review and local execution — contributors are expected to run `./gradlew testPlayDebugUnitTest` before opening a PR, and the maintainer re-runs the full unit-test suite locally before tagging a release. There is no `pull_request` workflow today; if test gating becomes a recurring problem, adding one is a small, well-scoped follow-up.
+[`.github/workflows/android-release.yml`](https://github.com/mkx173/Featherline/blob/main/.github/workflows/android-release.yml) does **not** run tests. It builds and uploads the release sideload APK only. Test gating is by maintainer review and local execution — contributors are expected to run `./gradlew testPlayDebugUnitTest` before opening a PR, and the maintainer re-runs the full unit-test suite locally before tagging a release. The one workflow that does run tests is [`shared-kmp.yml`](https://github.com/mkx173/Featherline/blob/main/.github/workflows/shared-kmp.yml), which runs `:shared`'s tests on a macOS runner for every pull request; the `:app` suites are not gated in CI. If test gating for `:app` becomes a recurring problem, adding it is a small, well-scoped follow-up.
 
 ## See also
 

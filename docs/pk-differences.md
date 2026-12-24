@@ -14,7 +14,7 @@ catalog (`PKSharedCatalog.json`), and Swift implementations
 (`PKparameter.swift`, `PKcore.swift`, `SimulationEngine`) targeting iOS
 and watchOS. The math, the route catalog, and the population-average
 parameters in
-[`PkCatalog`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L1273)
+[`PkCatalog`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L1067)
 trace back to that reference. Anyone wanting the math itself —
 compartment equations, parameter provenance, literature anchors —
 should read the upstream README and its `pk_research/` workspace.
@@ -26,9 +26,9 @@ should read the upstream README and its `pk_research/` workspace.
   gel, and fallback patches; constant-rate input for labelled patches;
   dual-pathway (fast mucosal + slow swallowed-oral) for sublingual.
   Implemented in
-  [`ThreeCompartmentModel`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L890)
+  [`ThreeCompartmentModel`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L828)
   and consumed by
-  [`PkSimulationEngine`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L617).
+  [`PkSimulationEngine`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L555).
 - **Route catalog and compound metadata.** `PkRoute`, `PkCompound`,
   and `PkCatalog`'s `compounds` / `twoPartDepot` / `formationFraction`
   / `hydrolysisK2` / `oralKAbs` / `oralBioavailability` mirror the
@@ -51,11 +51,11 @@ should read the upstream README and its `pk_research/` workspace.
 - **Single-hormone simulation runtime.** Upstream's catalog and
   simulator drive both estradiol and testosterone end-to-end.
   Featherline keeps the testosterone constants in
-  [`PkCatalog`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L1273)
+  [`PkCatalog`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L1067)
   for parity but wires only the estradiol path through
-  [`buildEstradiolPkDoseEvent`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L1157),
-  [`buildEstradiolPkDoseEvents`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L1135), and
-  [`simulateMainEstradiolTrend`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L327);
+  [`buildEstradiolPkDoseEvent`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L200),
+  [`buildEstradiolPkDoseEvents`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L178), and
+  [`simulateMainEstradiolTrend`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L57);
   the testosterone surface stays dormant until the planned PK engine
   swap lands.
 - **Planned-dose projection.** Upstream simulates the doses you give
@@ -82,9 +82,9 @@ should read the upstream README and its `pk_research/` workspace.
   underplot their local peaks. Both options also pin the prediction
   instant, the previous-day instant, and every logged-event instant.
   The trend
-  ([`mainChartSampleTimeH`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L493))
+  ([`mainChartSampleTimeH`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L431))
   and projection
-  ([`mainProjectionSampleTimeH`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L538))
+  ([`mainProjectionSampleTimeH`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L476))
   paths share the strategy but differ in which "exact" instants they
   pin.
 - **Option-aware chart-window rounding contract.**
@@ -124,7 +124,7 @@ should read the upstream README and its `pk_research/` workspace.
   `DoseInstruction` into mg-as-E2 using the calculator's own
   per-compound molecular-weight constants and persists it on the log
   row as `equivalentE2Mg`. Inside the simulator,
-  [`pkDoseAmounts`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L1093)
+  [`pkDoseAmounts`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L136)
   prefers the snapshotted value for non-patch routes (falling back to
   `DoseInstructionCalculator.perUnitEquivalentE2Mg` for planned
   entries or legacy rows that have no snapshot) and reads the patch
@@ -175,12 +175,12 @@ should read the upstream README and its `pk_research/` workspace.
   configure the sublingual θ — the fraction of a sublingual dose
   absorbed through the buccal mucosa (fast pathway) versus swallowed
   and absorbed orally (slow pathway). Featherline's
-  [`PkDoseEvent`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L69)
+  [`PkDoseEvent`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L55)
   carries an optional `sublingualTheta: Double?` field for parity, but
   nothing in the UI ever sets it. The
-  [`PkParameterResolver.SUBLINGUAL`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L857)
+  [`PkParameterResolver.SUBLINGUAL`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L795)
   branch always falls back to the catalog default
-  [`PkCatalog.standardSublingualTheta = 0.08`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L1279).
+  [`PkCatalog.standardSublingualTheta = 0.08`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L1073).
   Real per-person variation in mucosal-vs-swallowed fraction can be
   substantial; Featherline does not currently expose it for tuning.
 - **Oral estradiol is refit to blood levels.** Upstream's
@@ -319,7 +319,7 @@ part carries `(1 − θ) × F + sublingualRecyclingShare`. Every
 bioavailability in the catalog is therefore `F / CL` at 0.82 L/h/kg;
 anyone changing `kClear` or `vdPerKg` must rescale all of them. Weights
 in brackets below are the cohort means where the paper gives one, else
-the assumption used. `PkSimulationTest` holds runnable anchors for the
+the assumption used. `PkSimulationCoreTest` holds runnable anchors for the
 oral steady state, the sublingual tail, Estrana, gel and cypionate.
 
 **Clearance and volume (`kClear 0.41`, `vdPerKg 2.0`).** Kuhnz, Blode

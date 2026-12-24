@@ -26,7 +26,9 @@ graph TD
 The rules:
 
 - `model` is pure Kotlin, no Android dependencies. Domain types and
-  pure functions only.
+  pure functions only. The part of it that compiles for iOS as well
+  lives in the `:shared` module (see below), under the same package
+  names.
 - `data` wraps Room, DataStore, and the encrypted backup codec; it
   depends on `model` types.
 - `ui` is Compose; it depends on both `model` and `data` through
@@ -34,6 +36,26 @@ The rules:
 - `reminder` (AlarmManager), `startup` (Hilt-eager preloader), and
   `widget` (Glance home-screen widget) are sibling top-level packages
   that bypass `ui` and read directly from `data`.
+
+## The `:shared` module
+
+`:shared` is a Kotlin Multiplatform module that builds for Android,
+`iosArm64` and `iosSimulatorArm64`, and that `:app` depends on. It holds
+the PK simulation core
+([`PkSimulationCore.kt`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt):
+`PkDoseEvent`, `PkSimulationEngine`, `PkSimulationPlanner`,
+`ThreeCompartmentModel`, `PkCatalog`), the calibration route identity
+(`PkCalibrationRoute.kt`), the patch end rule (`PatchEnd.kt`), and
+SHA-256 and HMAC-SHA256 behind `expect`/`actual`. Its packages continue
+`com.mkx.hrttracker.*`, so a type that moves there keeps its import.
+
+Rules for what may live in it: no `android.*`, `androidx.*` or `java.*`,
+no Hilt, no flavors. Its API takes epoch milliseconds rather than
+`java.time` types, and `:app` converts at the call site (the
+`PkProjectionResult.windowStart` and `windowEnd` extensions in
+`PkSimulation.kt`). Platform services arrive as interfaces the app
+implements. `commonTest` runs on the host JVM and on the iOS simulator,
+so anything there must pass on both.
 
 ## Top-level packages
 
@@ -248,11 +270,12 @@ Gemini Nano); elsewhere the editor shows no scan button.
   `TotalMg` or `ReleaseRateMcgPerDay`, and the `PatchOff` sentinel),
   and the sealed `DoseInstruction` hierarchy (`TabletFraction`,
   `WholeUnit`, `VolumeMl`, `WeightGrams`, `Noop`) that describes how
-  much of a preparation a slot delivers. `PatchStatus.kt` holds the one
-  rule for how a patch ends (`patchEnd`, shared by the estimate and the
-  UI) and `PatchFacts`, a patch's status (wearing, removed automatically
-  or by hand) at a time, which the Patch card, the patch sheet, the
-  Plan's patch records, History and the removal reminder read. Stock domain types live here
+  much of a preparation a slot delivers. `PatchEnd.kt`, in `:shared`,
+  holds the one rule for how a patch ends (`patchEnd`, shared by the
+  estimate and the UI); `PatchStatus.kt` holds `PatchFacts`, a patch's
+  status (wearing, removed automatically or by hand) at a time, which
+  the Patch card, the patch sheet, the Plan's patch records, History and
+  the removal reminder read. Stock domain types live here
   too: `MedicineStock` (the per-medicine stock state),
   `MedicineStockState` (HEALTHY / USER_LOW / IMMINENT / OUT / UNTRACKED
   / NO_RUNWAY), and `MedicineStockProjection` (the derived UI payload —

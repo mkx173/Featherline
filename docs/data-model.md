@@ -264,9 +264,9 @@ ruler at log time); it is folded into stock deduction and `equivalentE2Mg`
 at insert, and null means the dose was taken as planned. The nullable
 `patchWearHours` is a PATCH_ON record's planned wear time in hours: a patch
 with no removal time of its own counts as removed that long after it went on
-(see `patchEnd` in `PatchStatus.kt`, which `resolvePatchWearH` in
-`PkSimulation.kt` and the screens share). A record logged for a plan slot
-copies the plan item's own `patchWearHours`; null keeps the patch on until it
+(see `patchEnd` in `PatchEnd.kt`, which `resolvePatchWearH` in
+`PkSimulationCore.kt` and the screens share; both live in `:shared`).
+A record logged for a plan slot copies the plan item's own `patchWearHours`; null keeps the patch on until it
 is removed. A removal time saved by hand clears it.
 The nullable PATCH_ON-only `patchRemovedAtEpochMillis` is when the patch was
 taken off by hand, never before `appliedAtEpochMillis`; the importer writes it
