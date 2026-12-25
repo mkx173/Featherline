@@ -1,5 +1,5 @@
 # Golden testosterone levels in ng/dL, pinned from T0 v0 parameters so JVM and iOS agree.
-# Generated independently from the analytical equations in docs/pk-differences.md / v1.6.0 plan §3.2.
+# Generated independently from the analytical equations and the T0 v0 values in docs/pk-differences.md.
 # Columns: scenario,timeH,concentration.
 injection-tc-im,0.5,0.6458673553883267
 injection-tc-im,2.3,11.88388146449596

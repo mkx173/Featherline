@@ -33,13 +33,16 @@ should read the upstream README and its `pk_research/` workspace.
   and `PkCatalog`'s `compounds` / `twoPartDepot` / `formationFraction`
   / `hydrolysisK2` / `oralKAbs` / `oralBioavailability` mirror the
   upstream catalog for the routes it supports.
-- **Population-average parameter values.** Clearance constants
-  (`kClear`, `kClearInjection`), volume-of-distribution (`vdPerKg =
-  2.0` for estradiol; `1.3` for the testosterone T0 v0 prototype below), and the
-  per-compound `k1Fast` / `k1Slow` / `k2` / formation fractions are
+- **Population-average parameter values, for estradiol.** Clearance
+  constants (`kClear`, `kClearInjection`), volume-of-distribution
+  (`vdPerKg = 2.0`), and the per-compound `k1Fast` / `k1Slow` / `k2` /
+  formation fractions are
   taken from upstream's anchored parameters, except the formation
   fractions, which share one value described below, and the cypionate
-  depot rates. There are two more exceptions.
+  depot rates. Testosterone's set is not upstream's: it is
+  Featherline's own, listed under
+  [Testosterone T0 v0 model (1.6.0)](#testosterone-t0-v0-model-160).
+  There are two more exceptions.
   **Estradiol undecylate (EU)** takes its depot parameters from
   [`Transmtf-HRT-Tracker`](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker)
   (the "im-depot-v1" model), because the LaoZhong upstream has no EU
@@ -703,6 +706,12 @@ In 1.6.0, `PkHormone.TESTOSTERONE` runs end-to-end in `:shared` (`PkSimulationCo
 - **IM vs SC injections:** `PkDoseEvent.isSubcutaneous` multiplies `k1Fast` and `k1Slow` by `0.8` for `TC` and `TE` (`0.0044/h`) and `1.0` for `TU`; `k2`, `k3`, and `formationFraction` are unchanged.
 - **Transdermal patch:** `patchReleaseScale = 1.0` (µg/day ÷ `24_000.0` → mg/h), stopped on `PATCH_REMOVE` matching hormone and compound; fallback reservoir mg uses `patchFallbackK1 = 0.0096/h`.
 - **Oral TU:** `oralF = 0.020`, `oralKAbs = 0.4/h`, and `oralLagH = 3.0 h` (zero contribution before the lag expires; ingestion `timeH` is unchanged). The fed state is assumed: all three US products are labelled to be taken with food. The curve carries no food-state modifier, since the labels describe a fat-tier continuum (Kyzatrex gains 37%, 87% and 94% of AUC at 16%, 33% and 45% fat) that one flag cannot represent, and no import source records what was eaten.
+- **Against the other models:** the set is Featherline's own, taken from neither the LaoZhong catalog (`vdPerKG = 2.0`, `kClear = 0.6`, a two-part depot per ester) nor [Oyama's HRT Tracker](https://github.com/SmirnovaOyama/Oyama-s-HRT-Tracker) (`vdPerKG = 1.0`, `kClear = 0.5`, one formation fraction of `0.043`). It has Oyama's `kClearInjection = 0.035`, short-ester `k2 = 0.2` and oral `kAbs = 0.4`. Run at 70 kg on 2026-12-25 against Oyama's at `ae525e8` and LaoZhong at `6136f48`:
+  - Weekly cypionate or enanthate averages 14% above Oyama's. The week is flatter, peak over trough 1.6 against 2.5 (cypionate) and 3.8 (enanthate), because v0 has one depot and gives both esters the same rates.
+  - Injectable undecanoate is within 14% of Oyama's. LaoZhong's peaks are about three times higher.
+  - Daily gel agrees with both within 5%.
+  - Oral TU agrees with LaoZhong within 6%. Oyama's reads 3.6 times higher.
+  - A 4 mg/day patch reads 333 ng/dL, against 476 and 696: v0 takes the labelled delivery as it is, and LaoZhong scales it 3.5 times.
 - **Known limitations & cut line:** T0 v0 is an uncalibrated population-average prototype with no endogenous testosterone baseline term and no per-route lab calibration, and no oral food-state modifier. Testosterone calibration and prediction intervals are deferred to 1.6.1. Nasal and pellet testosterone formulations are not simulated.
 
 ## Out of scope
