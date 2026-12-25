@@ -1211,8 +1211,9 @@ private fun PreparationEditorFields(
 
             MedicinePreparationType.PATCH -> {
                 val isTestosteronePatch = draft.category == MedicationCategory.TESTOSTERONE
-                val resolvedPatchSpecKind =
-                    if (isTestosteronePatch) PatchSpecKind.RELEASE_RATE else draft.patchSpecKind
+                // No picker for testosterone: its patches go by release rate, and one imported
+                // with only a total keeps the kind it was loaded with.
+                val resolvedPatchSpecKind = draft.patchSpecKind
                 if (!isTestosteronePatch) {
                     Text(
                         text = stringResource(R.string.field_patch_spec_kind),
@@ -1337,13 +1338,7 @@ private fun preparationEditFields(
         CreateMedicineField.CONTAINER_WEIGHT,
     )
 
-    MedicinePreparationType.PATCH -> when (
-        if (draft.category == MedicationCategory.TESTOSTERONE) {
-            PatchSpecKind.RELEASE_RATE
-        } else {
-            draft.patchSpecKind
-        }
-    ) {
+    MedicinePreparationType.PATCH -> when (draft.patchSpecKind) {
         PatchSpecKind.TOTAL_MG -> listOf(CreateMedicineField.PATCH_TOTAL_MG)
         PatchSpecKind.RELEASE_RATE -> listOf(CreateMedicineField.PATCH_RELEASE_RATE)
     }
@@ -1535,7 +1530,7 @@ internal fun MedicinePreparation.toPreparationDraft(
     }
 }
 
-private fun MedicinePreparationDraftUiState.toPreparationOrNull(
+internal fun MedicinePreparationDraftUiState.toPreparationOrNull(
     category: MedicationCategory = this.category,
 ): MedicinePreparation? {
     // Raw-mass values are typed in displayDoseUnit; the model stores mg.
@@ -1572,13 +1567,7 @@ private fun MedicinePreparationDraftUiState.toPreparationOrNull(
             )
 
             MedicinePreparationType.PATCH -> MedicinePreparation.Patch(
-                specification = when (
-                    if (category == MedicationCategory.TESTOSTERONE) {
-                        PatchSpecKind.RELEASE_RATE
-                    } else {
-                        patchSpecKind
-                    }
-                ) {
+                specification = when (patchSpecKind) {
                     PatchSpecKind.TOTAL_MG -> MedicinePreparation.PatchSpecification.TotalMg(
                         valueMg = toMg(patchTotalMg.toPositiveDoubleOrThrow()),
                     )
