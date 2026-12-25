@@ -135,6 +135,25 @@ class MedicationDisplayTextTest {
     }
 
     @Test
+    fun medicineDisplayName_importedTestosteroneGelIsNotNamedEstradiol() {
+        val medicine = testCustomMedicine(
+            medicationName = "External tracker",
+            category = MedicationCategory.TESTOSTERONE,
+            displayName = "External tracker",
+        ).copy(
+            preparation = MedicinePreparation.ImportedGel(appliedEstradiolMg = 40.5),
+            identityKey = "E|oyama|GEL|TESTOSTERONE_GEL|mg:40.5",
+            importedFromExternalTracker = true,
+        )
+
+        assertEquals("Testosterone", medicineDisplayName(medicine, realContext))
+        assertEquals(
+            "睾酮",
+            medicineDisplayName(medicine, localizedContext(Locale.SIMPLIFIED_CHINESE)),
+        )
+    }
+
+    @Test
     fun medicineDisplayName_importedCatalogMedicineUsesLocalizedNameInsteadOfStoredEnglishName() {
         val medicine = testMedicine(
             key = MedicationKey.CYPROTERONE_ACETATE,

@@ -35,7 +35,11 @@ fun importedExternalMedicineDisplayKey(medicine: Medicine): MedicationKey? {
     }
     return when (val preparation = medicine.preparation) {
         is MedicinePreparation.ImportedInjection -> preparation.ester
-        is MedicinePreparation.ImportedGel -> MedicationKey.ESTRADIOL
+        is MedicinePreparation.ImportedGel -> if (medicine.category == MedicationCategory.TESTOSTERONE) {
+            MedicationKey.TESTOSTERONE_GEL
+        } else {
+            MedicationKey.ESTRADIOL
+        }
         else -> (medicine.selection as? MedicineSelection.Catalog)?.medicationKey
     }
 }
