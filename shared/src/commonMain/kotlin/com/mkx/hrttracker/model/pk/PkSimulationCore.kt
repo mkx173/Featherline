@@ -197,20 +197,28 @@ data class PkProjectionResult(
         val chartVisibleEndH = chartWindowStartH + pkChartVisibleEndHours(
             option.chartWindowHours.toDouble()
         )
-        val predictionStartTimeH = hoursBetween(chartWindowStartEpochMillis, nowEpochMillis)
-            .toProjectionChartXHour()
-        val currentTimeH = chartWindowStartH + predictionStartTimeH
+        // Preserve exact simulation times for interpolation so lookups right at or
+        // just before a lagged onset never round past the onset; restrict x-grid
+        // rounding to chart display coordinates.
+        val exactPredictionStartTimeH = hoursBetween(chartWindowStartEpochMillis, nowEpochMillis)
+        val predictionStartTimeH = exactPredictionStartTimeH.toProjectionChartXHour()
+        val currentTimeH = chartWindowStartH + exactPredictionStartTimeH
         val previousDayTimeH = currentTimeH - PkSimulationPlanner.hoursPerDay
 
-        val chartTimeH = (
+        val exactChartTimeH = (
             timeH.filter { time -> time in chartWindowStartH..chartVisibleEndH } +
                 listOf(chartWindowStartH, chartVisibleEndH, currentTimeH, previousDayTimeH)
             )
             .filter { time -> time.isFinite() && time in chartWindowStartH..chartVisibleEndH }
-            .map { time -> time.toProjectionChartXHour() }
             .distinct()
             .sorted()
-        val chartConcentrations = chartTimeH.map { time -> concentrationAt(time) ?: 0.0 }
+        val chartPointsByX = linkedMapOf<Double, Double>()
+        for (exactTime in exactChartTimeH) {
+            val displayX = (exactTime - chartWindowStartH).toProjectionChartXHour()
+            chartPointsByX[displayX] = concentrationAt(exactTime) ?: 0.0
+        }
+        val chartTimeH = chartPointsByX.keys.toList()
+        val chartConcentrations = chartPointsByX.values.toList()
         val dailyConcentrations = (0..option.chartWindowDays.toInt()).map { index ->
             concentrationAt(chartWindowStartH + index * PkSimulationPlanner.hoursPerDay) ?: 0.0
         }
@@ -222,7 +230,7 @@ data class PkProjectionResult(
             concentrationUnit = concentrationUnit,
             chartConcentrations = chartConcentrations,
             chartSampleIntervalHours = PkSimulationPlanner.mainChartSampleIntervalHours,
-            chartTimeH = chartTimeH.map { time -> (time - chartWindowStartH).toProjectionChartXHour() },
+            chartTimeH = chartTimeH,
             doseMarkers = doseMarkers
                 .filter { marker -> marker.timeH in chartWindowStartH..chartVisibleEndH }
                 .map { marker ->
@@ -345,9 +353,13 @@ object PkSimulationPlanner {
         val dailyConcentrations = (0..option.chartWindowDays.toInt()).map { index ->
             result.concentrationAt(index * HoursPerDay) ?: 0.0
         }
-        val chartSamples = result.timeH
-            .zip(result.concentrations)
-            .filter { (timeH, _) -> timeH in 0.0..chartVisibleEndHours }
+        val chartPointsByX = linkedMapOf<Double, Double>()
+        for (index in result.timeH.indices) {
+            val timeH = result.timeH[index]
+            if (timeH in 0.0..chartVisibleEndHours) {
+                chartPointsByX[timeH.toChartXHour()] = result.concentrations[index]
+            }
+        }
         val doseMarkers = buildDoseMarkers(
             events = hormoneEvents,
             windowEndHours = chartVisibleEndHours,
@@ -359,9 +371,9 @@ object PkSimulationPlanner {
                 ?: 0.0,
             dailyConcentrations = dailyConcentrations,
             concentrationUnit = result.metadata.concentrationUnit,
-            chartConcentrations = chartSamples.map { (_, concentration) -> concentration },
+            chartConcentrations = chartPointsByX.values.toList(),
             chartSampleIntervalHours = MainChartSampleIntervalHours,
-            chartTimeH = chartSamples.map { (timeH, _) -> timeH },
+            chartTimeH = chartPointsByX.keys.toList(),
             doseMarkers = doseMarkers,
             chartWindowHours = option.chartWindowHours.toInt(),
             predictionStartTimeH = predictionStartTimeH.toChartXHour(),
@@ -462,25 +474,32 @@ object PkSimulationPlanner {
             .map { event -> event.timeH.toChartXHour() }
             .filter { timeH -> timeH.isFinite() && timeH in windowStart..windowEndHours }
             .toList()
+        val onsetSampleTimeH = absorptionOnsetSampleTimeH(
+            events = events,
+            windowStart = windowStart,
+            windowEndHours = windowEndHours,
+        )
         val offsetSampleTimeH = postDoseOffsetSampleTimeH(
             events = events,
             windowStart = windowStart,
             windowEndHours = windowEndHours,
             option = option,
         )
-        val exactSampleTimeH = (
-            listOf(predictionStartTimeH.toChartXHour()) +
+        val gridSampleTimeH = (
+            denseSampleTimeH +
                 listOf(chartVisibleEndHours.toChartXHour()) +
-                listOf(previousDayTimeH.toChartXHour()).filter { timeH ->
-                    timeH.isFinite() && timeH in windowStart..windowEndHours
-                } +
                 loggedEventTimeH +
                 offsetSampleTimeH
             )
             .filter { timeH -> timeH.isFinite() && timeH in windowStart..windowEndHours }
-
-        return (denseSampleTimeH + exactSampleTimeH)
             .map { timeH -> timeH.toChartXHour() }
+        val exactSampleTimeH = (
+            listOf(predictionStartTimeH, previousDayTimeH) +
+                onsetSampleTimeH
+            )
+            .filter { timeH -> timeH.isFinite() && timeH in windowStart..windowEndHours }
+
+        return (gridSampleTimeH + exactSampleTimeH)
             .distinct()
             .sorted()
     }
@@ -503,6 +522,11 @@ object PkSimulationPlanner {
             .map { event -> event.timeH.toChartXHour() }
             .filter { timeH -> timeH.isFinite() && timeH in 0.0..windowEndHours }
             .toList()
+        val onsetSampleTimeH = absorptionOnsetSampleTimeH(
+            events = events,
+            windowStart = 0.0,
+            windowEndHours = windowEndHours,
+        )
         val offsetSampleTimeH = postDoseOffsetSampleTimeH(
             events = events,
             windowStart = 0.0,
@@ -510,10 +534,31 @@ object PkSimulationPlanner {
             option = option,
         )
 
-        return (denseSampleTimeH + loggedEventTimeH + offsetSampleTimeH)
+        val gridSampleTimeH = (denseSampleTimeH + loggedEventTimeH + offsetSampleTimeH)
             .map { timeH -> timeH.toChartXHour() }
+
+        return (gridSampleTimeH + onsetSampleTimeH)
             .distinct()
             .sorted()
+    }
+
+    // Lagged oral compounds (e.g. oral TU, 3 h lag) remain at zero until
+    // event.timeH + lagH and then rise steeply. Sampling the exact unrounded
+    // onset keeps linear interpolation strictly zero through the lag window.
+    private fun absorptionOnsetSampleTimeH(
+        events: List<PkDoseEvent>,
+        windowStart: Double,
+        windowEndHours: Double,
+    ): List<Double> {
+        return events
+            .asSequence()
+            .filter(PkDoseEvent::isDoseMarkerCandidate)
+            .mapNotNull { event ->
+                val lagH = event.absorptionLagH()
+                if (lagH <= 0.0) null else event.timeH + lagH
+            }
+            .filter { timeH -> timeH.isFinite() && timeH in windowStart..windowEndHours }
+            .toList()
     }
 
     private fun postDoseOffsetSampleTimeH(
@@ -527,8 +572,9 @@ object PkSimulationPlanner {
             .asSequence()
             .filter(PkDoseEvent::isDoseMarkerCandidate)
             .flatMap { event ->
+                val onsetH = event.timeH + event.absorptionLagH()
                 MainChartPostDoseSampleOffsetsHours.asSequence().map { offset ->
-                    (event.timeH + offset).toChartXHour()
+                    (onsetH + offset).toChartXHour()
                 }
             }
             .filter { timeH -> timeH.isFinite() && timeH in windowStart..windowEndHours }
@@ -1060,6 +1106,9 @@ fun resolvePatchWearH(apply: PkDoseEvent, allEvents: List<PkDoseEvent>): Double 
 private fun PkDoseEvent.isDoseMarkerCandidate(): Boolean {
     return route != PkRoute.PATCH_REMOVE && (doseMg > 0.0 || releaseRateMcgPerDay != null)
 }
+
+private fun PkDoseEvent.absorptionLagH(): Double =
+    if (route == PkRoute.ORAL) PkCatalog.oralLagH(compound) else 0.0
 
 data class HormoneCoreParams(
     val vdPerKg: Double,

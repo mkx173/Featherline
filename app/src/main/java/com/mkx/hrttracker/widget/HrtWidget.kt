@@ -726,10 +726,11 @@ private fun MediumWidgetContent(snapshot: WidgetSnapshotRecord?) {
         val e2Text = LocalPreviewE2Text.current
             ?: e2Trend?.let {
                 formatWidgetHormoneText(
-                    it.currentConcentration,
-                    it.concentrationUnit,
-                    e2DisplayUnit,
-                    hormone,
+                    currentConcentration = it.currentConcentration,
+                    concentrationUnit = it.concentrationUnit,
+                    displayUnit = e2DisplayUnit,
+                    hormone = hormone,
+                    hideReferenceRanges = record.hideReferenceRanges,
                 )
             }
         val doneCount = record.doneCount
@@ -1091,10 +1092,11 @@ private fun LargeWidgetContent(snapshot: WidgetSnapshotRecord?) {
         val e2Text = LocalPreviewE2Text.current
             ?: e2Trend?.let {
                 formatWidgetHormoneText(
-                    it.currentConcentration,
-                    it.concentrationUnit,
-                    e2DisplayUnit,
-                    hormone,
+                    currentConcentration = it.currentConcentration,
+                    concentrationUnit = it.concentrationUnit,
+                    displayUnit = e2DisplayUnit,
+                    hormone = hormone,
+                    hideReferenceRanges = record.hideReferenceRanges,
                 )
             }
         val doneCount = record.doneCount
@@ -1329,6 +1331,7 @@ internal fun previewWidgetHormoneText(record: WidgetSnapshotRecord): String {
             concentrationUnit = PkConcentrationUnit.PG_PER_ML,
             displayUnit = BloodUnitKey.fromStorageValue(record.e2DisplayUnit) ?: BloodUnitKey.PG_ML,
             hormone = PkHormone.ESTRADIOL,
+            hideReferenceRanges = record.hideReferenceRanges,
         )
 
         PkHormone.TESTOSTERONE -> formatWidgetHormoneText(
@@ -1336,6 +1339,7 @@ internal fun previewWidgetHormoneText(record: WidgetSnapshotRecord): String {
             concentrationUnit = PkConcentrationUnit.NG_PER_DL,
             displayUnit = BloodUnitKey.fromStorageValue(record.e2DisplayUnit) ?: BloodUnitKey.NG_DL,
             hormone = PkHormone.TESTOSTERONE,
+            hideReferenceRanges = record.hideReferenceRanges,
         )
     }
 }
@@ -1417,6 +1421,7 @@ private suspend fun settingsPreviewSnapshot(context: Context): WidgetSnapshotRec
     val hormone = settings.hrtMode.primaryHormone
     return previewSnapshot(context.withLanguageTag(languageTag), hormone = hormone).copy(
         hideMedicationDetails = settings.hideMedicationDetails,
+        hideReferenceRanges = settings.hideReferenceRanges,
         adaptiveColorEnabled = settings.adaptiveColorEnabled,
         e2DisplayUnit = settings.homeDisplayUnitFor(hormone).storageValue,
         hormone = hormone.name,

@@ -1,7 +1,11 @@
 package com.mkx.hrttracker.util
 
+import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
+import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import com.mkx.hrttracker.model.bloodtest.HormoneCanonicalTarget
 import com.mkx.hrttracker.model.bloodtest.HormoneRangeStatus
+import com.mkx.hrttracker.model.bloodtest.classify
 import com.mkx.hrttracker.model.pk.PkHormone
 import java.util.Locale
 import kotlin.math.abs
@@ -257,6 +261,57 @@ fun formatMainConcentrationValueForRangeBadge(
         isUpperBoundOnly = isUpperBoundOnly,
     )
     return formatFixedDecimals(adjusted, RANGE_BADGE_MAX_DECIMALS)
+}
+
+/**
+ * Formats a canonical concentration in [displayUnit] using the same boundary-aware
+ * precision as Home when [canonicalTarget] is active, or base precision when null.
+ */
+fun formatMainConcentrationValueForTarget(
+    canonicalValue: Double,
+    displayUnit: BloodUnitKey,
+    hormone: PkHormone,
+    canonicalTarget: HormoneCanonicalTarget?,
+): String {
+    val analyteKey = when (hormone) {
+        PkHormone.ESTRADIOL -> BloodAnalyteKey.E2
+        PkHormone.TESTOSTERONE -> BloodAnalyteKey.T
+    }
+    val displayValue = BloodTestCatalog.fromCanonical(analyteKey, canonicalValue, displayUnit)
+    if (canonicalTarget == null) {
+        return formatMainE2ConcentrationValue(displayValue, displayUnit, hormone)
+    }
+    val targetMin = when (canonicalTarget) {
+        is HormoneCanonicalTarget.Range -> BloodTestCatalog.fromCanonical(
+            analyteKey = analyteKey,
+            canonicalValue = canonicalTarget.low,
+            unit = displayUnit,
+        )
+
+        is HormoneCanonicalTarget.UpperBound -> null
+    }
+    val targetMax = when (canonicalTarget) {
+        is HormoneCanonicalTarget.Range -> BloodTestCatalog.fromCanonical(
+            analyteKey = analyteKey,
+            canonicalValue = canonicalTarget.high,
+            unit = displayUnit,
+        )
+
+        is HormoneCanonicalTarget.UpperBound -> BloodTestCatalog.fromCanonical(
+            analyteKey = analyteKey,
+            canonicalValue = canonicalTarget.high,
+            unit = displayUnit,
+        )
+    }
+    return formatMainConcentrationValueForRangeBadge(
+        value = displayValue,
+        displayUnit = displayUnit,
+        hormone = hormone,
+        targetMin = targetMin,
+        targetMax = targetMax,
+        rangeStatus = canonicalTarget.classify(canonicalValue),
+        isUpperBoundOnly = canonicalTarget is HormoneCanonicalTarget.UpperBound,
+    )
 }
 
 /**

@@ -636,8 +636,13 @@ class MedicationLogEntryViewModel @Inject constructor(
                 ?.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
             patchRemovedAt = currentState.patchRemovedAtDraft,
             patchEndCleared = currentState.patchEndCleared,
+            // For bulk edits where the user did not touch the IM/SC control, send
+            // null so MedicationLogDao's COALESCE preserves each record's own route.
             isSubcutaneous = currentState.doseInstructionDraft.isSubcutaneous
-                ?.takeIf { applicationType == MedicationApplicationType.INJECTION },
+                ?.takeIf {
+                    applicationType == MedicationApplicationType.INJECTION &&
+                        (currentState.editingEntryIds.size <= 1 || currentState.isSubcutaneousEdited)
+                },
         )
 
         _uiState.update {
@@ -925,11 +930,12 @@ class MedicationLogEntryViewModel @Inject constructor(
                 }
                 val representativeEntry = entries.first()
                 val state = _uiState.value
+                val isBulkEdit = drainedSave.editingEntryUuids.size > 1
                 val resolvedDrainedSave = drainedSave.copy(
-                    isSubcutaneous = if (state.isSubcutaneousEdited) {
-                        drainedSave.isSubcutaneous
-                    } else {
-                        representativeEntry.isSubcutaneous
+                    isSubcutaneous = when {
+                        state.isSubcutaneousEdited -> drainedSave.isSubcutaneous
+                        isBulkEdit -> null
+                        else -> representativeEntry.isSubcutaneous
                             ?.takeIf { drainedSave.applicationType == MedicationApplicationType.INJECTION }
                     },
                 )

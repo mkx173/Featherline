@@ -83,5 +83,9 @@ class HomeWidgetManagerSettingsTest {
         settingsFlow.value = settingsFlow.value.copy(hrtMode = HrtMode.FEMINIZING)
         testScheduler.runCurrent()
         coVerify(exactly = 2) { widgetSnapshotRepository.refreshWidgetSnapshot() }
+
+        settingsFlow.value = settingsFlow.value.copy(hideReferenceRanges = true)
+        testScheduler.runCurrent()
+        coVerify(exactly = 3) { widgetSnapshotRepository.refreshWidgetSnapshot() }
     }
 }

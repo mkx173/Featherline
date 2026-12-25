@@ -3550,6 +3550,185 @@ class MedicationLogEntryViewModelTest {
             )
         }
     }
+
+    @Test
+    fun bulkEditMixedImAndScInjections_untouchedRoutePassesNullToPreservePerRecordRoutes() =
+        runTest(dispatcher) {
+            val scEntryId = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000101")
+            val imEntryId = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000102")
+            val tcMedicine = testMedicine(
+                uuid = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000101"),
+                key = MedicationKey.TESTOSTERONE_CYPIONATE,
+                preparation = MedicinePreparation.InjectionMultiUseVial(
+                    concentrationMgPerMl = 200.0,
+                    vialVolumeMl = 10.0,
+                ),
+            )
+            val appliedAt = testInstant(LocalDateTime.of(2026, 4, 22, 21, 0))
+            val scEntry = testMedicationLogEntry(
+                uuid = scEntryId,
+                medicine = tcMedicine,
+                applicationType = MedicationApplicationType.INJECTION,
+                doseInstruction = DoseInstruction.VolumeMl(0.5),
+                sourceGroupUuid = null,
+                appliedAt = appliedAt,
+            ).copy(isSubcutaneous = true)
+            val imEntry = scEntry.copy(uuid = imEntryId, isSubcutaneous = false)
+            coEvery {
+                medicationLogRepository.getEntries(listOf(scEntryId, imEntryId))
+            } returns listOf(scEntry, imEntry)
+            coEvery {
+                medicationLogRepository.saveEntries(
+                    uuids = any(),
+                    medicineUuid = any(),
+                    applicationType = any(),
+                    doseInstruction = any(),
+                    sourceGroupUuid = any(),
+                    scheduleTimeUuid = any(),
+                    appliedAt = any(),
+                    scheduledFor = any(),
+                    count = any(),
+                    appliedAtTimeZoneId = any(),
+                    isSubcutaneous = any(),
+                )
+            } returns Unit
+
+            // Case 1: User edits only the time -> isSubcutaneous must be null so SQL COALESCE keeps each record's route.
+            val untouchedViewModel = MedicationLogEntryViewModel(
+                medicationLogRepository = medicationLogRepository,
+                medicationGroupRepository = medicationGroupRepository,
+                medicineStockRepository = medicineStockRepository,
+                medicationReminderScheduler = medicationReminderScheduler,
+            )
+            untouchedViewModel.initialize(entryIds = listOf(scEntryId.toString(), imEntryId.toString()))
+            advanceUntilIdle()
+            untouchedViewModel.updateAppliedTime(LocalTime.of(21, 15))
+            untouchedViewModel.saveEntry()
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) {
+                medicationLogRepository.saveEntries(
+                    uuids = listOf(scEntryId, imEntryId),
+                    medicineUuid = tcMedicine.uuid,
+                    applicationType = MedicationApplicationType.INJECTION,
+                    doseInstruction = DoseInstruction.VolumeMl(0.5),
+                    sourceGroupUuid = null,
+                    scheduleTimeUuid = null,
+                    appliedAt = any(),
+                    scheduledFor = null,
+                    count = 1,
+                    appliedAtTimeZoneId = any(),
+                    isSubcutaneous = null,
+                )
+            }
+
+            // Case 2: User explicitly picks IM -> applies false to all edited records.
+            val explicitViewModel = MedicationLogEntryViewModel(
+                medicationLogRepository = medicationLogRepository,
+                medicationGroupRepository = medicationGroupRepository,
+                medicineStockRepository = medicineStockRepository,
+                medicationReminderScheduler = medicationReminderScheduler,
+            )
+            explicitViewModel.initialize(entryIds = listOf(scEntryId.toString(), imEntryId.toString()))
+            advanceUntilIdle()
+            explicitViewModel.setSubcutaneous(false)
+            explicitViewModel.saveEntry()
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) {
+                medicationLogRepository.saveEntries(
+                    uuids = listOf(scEntryId, imEntryId),
+                    medicineUuid = tcMedicine.uuid,
+                    applicationType = MedicationApplicationType.INJECTION,
+                    doseInstruction = DoseInstruction.VolumeMl(0.5),
+                    sourceGroupUuid = null,
+                    scheduleTimeUuid = null,
+                    appliedAt = any(),
+                    scheduledFor = null,
+                    count = 1,
+                    appliedAtTimeZoneId = any(),
+                    isSubcutaneous = false,
+                )
+            }
+        }
+
+    @Test
+    fun bulkEditMixedImAndScInjections_deferredSaveBeforeRoomLoadsPreservesPerRecordRoutes() =
+        runTest(dispatcher) {
+            val scEntryId = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000103")
+            val imEntryId = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000104")
+            val tcMedicine = testMedicine(
+                uuid = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000103"),
+                key = MedicationKey.TESTOSTERONE_CYPIONATE,
+                preparation = MedicinePreparation.InjectionMultiUseVial(
+                    concentrationMgPerMl = 200.0,
+                    vialVolumeMl = 10.0,
+                ),
+            )
+            val appliedAt = testInstant(LocalDateTime.of(2026, 4, 22, 21, 0))
+            val scEntry = testMedicationLogEntry(
+                uuid = scEntryId,
+                medicine = tcMedicine,
+                applicationType = MedicationApplicationType.INJECTION,
+                doseInstruction = DoseInstruction.VolumeMl(0.5),
+                sourceGroupUuid = null,
+                appliedAt = appliedAt,
+            ).copy(isSubcutaneous = true)
+            val imEntry = scEntry.copy(uuid = imEntryId, isSubcutaneous = false)
+            val entriesGate =
+                CompletableDeferred<List<com.mkx.hrttracker.model.medication.MedicationLogEntry>>()
+            coEvery {
+                medicationLogRepository.getEntries(listOf(scEntryId, imEntryId))
+            } coAnswers { entriesGate.await() }
+            coEvery {
+                medicationLogRepository.saveEntries(
+                    uuids = any(),
+                    medicineUuid = any(),
+                    applicationType = any(),
+                    doseInstruction = any(),
+                    sourceGroupUuid = any(),
+                    scheduleTimeUuid = any(),
+                    appliedAt = any(),
+                    scheduledFor = any(),
+                    count = any(),
+                    appliedAtTimeZoneId = any(),
+                    isSubcutaneous = any(),
+                )
+            } returns Unit
+
+            val viewModel = MedicationLogEntryViewModel(
+                medicationLogRepository = medicationLogRepository,
+                medicationGroupRepository = medicationGroupRepository,
+                medicineStockRepository = medicineStockRepository,
+                medicationReminderScheduler = medicationReminderScheduler,
+            )
+            viewModel.initialize(
+                entryIds = listOf(scEntryId.toString(), imEntryId.toString()),
+                editSnapshot = MedicationLogEntryEditSnapshot(entries = listOf(scEntry, imEntry)),
+            )
+            assertTrue(viewModel.uiState.value.isLoading)
+
+            viewModel.updateAppliedTime(LocalTime.of(21, 30))
+            viewModel.saveEntry()
+            entriesGate.complete(listOf(scEntry, imEntry))
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) {
+                medicationLogRepository.saveEntries(
+                    uuids = listOf(scEntryId, imEntryId),
+                    medicineUuid = tcMedicine.uuid,
+                    applicationType = MedicationApplicationType.INJECTION,
+                    doseInstruction = DoseInstruction.VolumeMl(0.5),
+                    sourceGroupUuid = null,
+                    scheduleTimeUuid = null,
+                    appliedAt = any(),
+                    scheduledFor = null,
+                    count = 1,
+                    appliedAtTimeZoneId = any(),
+                    isSubcutaneous = null,
+                )
+            }
+        }
 }
 
 private fun testMedicationGroup(

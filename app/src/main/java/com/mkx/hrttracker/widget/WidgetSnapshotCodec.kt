@@ -32,6 +32,7 @@ internal object WidgetSnapshotCodec {
             stream.writeBoolean(record.sourceGeneratedAtEpochMillis != null)
             record.sourceGeneratedAtEpochMillis?.let(stream::writeLong)
             stream.writeString(record.hormone)
+            stream.writeBoolean(record.hideReferenceRanges)
         }
         return out.toByteArray()
     }
@@ -39,10 +40,12 @@ internal object WidgetSnapshotCodec {
     fun decode(bytes: ByteArray): WidgetSnapshotRecord {
         return DataInputStream(ByteArrayInputStream(bytes)).use { stream ->
             val version = stream.readInt()
-            // v19 is v20 without the source stamp; v20 is v21 without hormone.
-            // Keep reading both so an updated app continues drawing its widget until rewritten.
+            // v19 is v20 without the source stamp; v20 is v21 without hormone;
+            // v21 is v22 without hideReferenceRanges.
+            // Keep reading older versions so an updated app continues drawing its widget until rewritten.
             require(
                 version == WIDGET_SNAPSHOT_CODEC_VERSION ||
+                    version == WIDGET_SNAPSHOT_CODEC_VERSION_NO_HIDE_REFERENCE_RANGES ||
                     version == WIDGET_SNAPSHOT_CODEC_VERSION_NO_HORMONE ||
                     version == WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE,
             ) {
@@ -63,16 +66,23 @@ internal object WidgetSnapshotCodec {
                 e2DisplayUnit = stream.readString(),
                 appLanguageTag = stream.readString(),
                 doseRows = stream.readList { readDoseRow() },
-                pkProjection = stream.readPkProjection(includeHormone = version >= WIDGET_SNAPSHOT_CODEC_VERSION),
+                pkProjection = stream.readPkProjection(
+                    includeHormone = version >= WIDGET_SNAPSHOT_CODEC_VERSION_NO_HIDE_REFERENCE_RANGES,
+                ),
                 sourceGeneratedAtEpochMillis = if (version != WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE && stream.readBoolean()) {
                     stream.readLong()
                 } else {
                     null
                 },
-                hormone = if (version >= WIDGET_SNAPSHOT_CODEC_VERSION) {
+                hormone = if (version >= WIDGET_SNAPSHOT_CODEC_VERSION_NO_HIDE_REFERENCE_RANGES) {
                     stream.readString()
                 } else {
                     PkHormone.ESTRADIOL.name
+                },
+                hideReferenceRanges = if (version >= WIDGET_SNAPSHOT_CODEC_VERSION) {
+                    stream.readBoolean()
+                } else {
+                    false
                 },
             )
         }
@@ -211,8 +221,10 @@ internal object WidgetSnapshotCodec {
     }
 }
 
+// v22 appends hideReferenceRanges on the snapshot.
 // v21 appends hormone identity on the snapshot and PK projection.
-private const val WIDGET_SNAPSHOT_CODEC_VERSION = 21
+private const val WIDGET_SNAPSHOT_CODEC_VERSION = 22
+private const val WIDGET_SNAPSHOT_CODEC_VERSION_NO_HIDE_REFERENCE_RANGES = 21
 private const val WIDGET_SNAPSHOT_CODEC_VERSION_NO_HORMONE = 20
 private const val WIDGET_SNAPSHOT_CODEC_VERSION_NO_SOURCE = 19
 private const val BYTE_MASK = 0xff

@@ -103,6 +103,7 @@ class HomeWidgetManager @Inject constructor(
                 .map { settings ->
                     listOf(
                         settings.hideMedicationDetails,
+                        settings.hideReferenceRanges,
                         settings.adaptiveColorEnabled,
                         settings.homeE2DisplayUnit,
                         settings.homeTDisplayUnit,
