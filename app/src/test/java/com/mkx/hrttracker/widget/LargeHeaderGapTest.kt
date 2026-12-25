@@ -42,8 +42,9 @@ class LargeHeaderGapTest {
 
     @Test
     fun aLiveValueWiderThanThePlaceholderCountsForTheFit() {
-        // Next to a target boundary the value carries extra decimals. Find the width at which
-        // the placeholder just fits, then show that the wider live text no longer does.
+        // A live value can be wider than the placeholder (10.00 ng/mL has a point as well as four
+        // digits). Find the width at which the placeholder just fits, then show that a wider live
+        // text no longer does.
         val header = "Today · 2/2 done"
         val placeholder = "T ~8888 ng/dL"
         val justFits = (200..600).first { width ->

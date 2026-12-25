@@ -3,24 +3,20 @@ package com.mkx.hrttracker.widget
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
-import com.mkx.hrttracker.model.bloodtest.canonicalTarget
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkHormone
-import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.util.calibrationUnitLabel
-import com.mkx.hrttracker.util.formatMainConcentrationValueForTarget
+import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
 
 internal fun formatWidgetE2Text(
     currentConcentration: Double,
     concentrationUnit: PkConcentrationUnit,
     displayUnit: BloodUnitKey,
-    hideReferenceRanges: Boolean = false,
 ): String = formatWidgetHormoneText(
     currentConcentration = currentConcentration,
     concentrationUnit = concentrationUnit,
     displayUnit = displayUnit,
     hormone = PkHormone.ESTRADIOL,
-    hideReferenceRanges = hideReferenceRanges,
 )
 
 internal fun formatWidgetHormoneText(
@@ -28,11 +24,6 @@ internal fun formatWidgetHormoneText(
     concentrationUnit: PkConcentrationUnit,
     displayUnit: BloodUnitKey,
     hormone: PkHormone,
-    hideReferenceRanges: Boolean = false,
-    hrtMode: HrtMode = when (hormone) {
-        PkHormone.ESTRADIOL -> HrtMode.FEMINIZING
-        PkHormone.TESTOSTERONE -> HrtMode.MASCULINIZING
-    },
 ): String {
     val analyte = when (hormone) {
         PkHormone.ESTRADIOL -> BloodAnalyteKey.E2
@@ -89,16 +80,10 @@ internal fun formatWidgetHormoneText(
     }
     val resolvedDisplayUnit = displayUnit.takeIf { BloodTestCatalog.isUnitAllowed(analyte, it) }
         ?: BloodTestCatalog.canonicalUnitFor(analyte)
-    val target = if (hideReferenceRanges) {
-        null
-    } else {
-        canonicalTarget(analyteKey = analyte, hrtMode = hrtMode)
-    }
-    val formatted = formatMainConcentrationValueForTarget(
-        canonicalValue = canonical,
+    val formatted = formatMainE2ConcentrationValue(
+        value = BloodTestCatalog.fromCanonical(analyte, canonical, resolvedDisplayUnit),
         displayUnit = resolvedDisplayUnit,
         hormone = hormone,
-        canonicalTarget = target,
     )
     return "$prefix ~$formatted ${calibrationUnitLabel(resolvedDisplayUnit)}"
 }
@@ -107,9 +92,7 @@ internal fun formatWidgetHormoneText(
 // live value to reserve a fixed-width slot, so the large widget's progress bar (which shares the
 // top row) keeps a constant length instead of jumping as the live value shrinks/grows. The
 // integer units (pg/mL, pmol/L) top out around 4 digits and the decimal units format shorter, so
-// a 4-digit integer covers them; digits are equal-advance, so 8888 covers any such value. A value
-// next to a target boundary carries extra decimals ("T ~1000.1 ng/dL") and can be wider: the slot
-// then grows for it, and largeHeaderFitsRoomyGap measures the live text too.
+// a 4-digit integer covers them; digits are equal-advance, so 8888 covers any such value.
 // Keep the "E2 ~<n> <unit>" shape in sync with formatWidgetE2Text above.
 internal fun widgetE2PlaceholderText(displayUnit: BloodUnitKey): String =
     "E2 ~8888 ${calibrationUnitLabel(displayUnit)}"

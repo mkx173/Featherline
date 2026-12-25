@@ -17,30 +17,6 @@ sealed interface HormoneCanonicalTarget {
     data class UpperBound(val high: Double) : HormoneCanonicalTarget
 }
 
-private const val CANONICAL_BOUNDARY_EPSILON = 1e-9
-
-/**
- * Classifies [canonicalValue] against this canonical target, independent of
- * display unit. [HormoneCanonicalTarget.Range] is inclusive (`[low, high]`);
- * [HormoneCanonicalTarget.UpperBound] is strictly less than (`< high`).
- *
- * Uses a tiny IEEE-754 epsilon so exact converted boundary values (such as
- * `734.2 pmol/L`, whose division by `3.671` yields `200.00000000000003 pg/mL`)
- * are not misclassified across the boundary.
- */
-fun HormoneCanonicalTarget.classify(canonicalValue: Double): HormoneRangeStatus = when (this) {
-    is HormoneCanonicalTarget.Range -> when {
-        canonicalValue < low - CANONICAL_BOUNDARY_EPSILON -> HormoneRangeStatus.BELOW
-        canonicalValue > high + CANONICAL_BOUNDARY_EPSILON -> HormoneRangeStatus.ABOVE
-        else -> HormoneRangeStatus.IN_RANGE
-    }
-
-    is HormoneCanonicalTarget.UpperBound -> when {
-        canonicalValue >= high - CANONICAL_BOUNDARY_EPSILON -> HormoneRangeStatus.ABOVE
-        else -> HormoneRangeStatus.IN_RANGE
-    }
-}
-
 /**
  * Mode-aware canonical hormone target shared by Home and blood tests so both
  * surfaces always agree on target labels and range status:

@@ -544,6 +544,16 @@ class CalibrationViewModelTest {
     }
 
     @Test
+    fun parseCalibrationNumericInput_reads_the_comma_by_locale() {
+        val us = java.util.Locale.US
+        val german = java.util.Locale.GERMANY
+        assertEquals(1050.0, checkNotNull(parseCalibrationNumericInput("1,050", us)), 1e-9)
+        assertEquals(1234.5, checkNotNull(parseCalibrationNumericInput("1,234.5", us)), 1e-9)
+        assertEquals(123.4, checkNotNull(parseCalibrationNumericInput("123,4", us)), 1e-9)
+        assertEquals(1.05, checkNotNull(parseCalibrationNumericInput("1,050", german)), 1e-9)
+    }
+
+    @Test
     fun init_loads_panels_from_repository() = runTest {
         val panel = testBloodTestPanel()
         every { repository.observePanels() } returns flowOf(listOf(panel))
@@ -792,19 +802,19 @@ class CalibrationViewModelTest {
     }
 
     @Test
-    fun formatCalibrationTargetValue_preservesExactConvertedBoundaries() {
+    fun formatCalibrationTargetValue_printsAtTheUnitsDecimals() {
         fun range(analyteKey: BloodAnalyteKey, low: Double, high: Double, unit: BloodUnitKey) =
             formatCalibrationTargetValue(analyteKey, low, unit) to
                     formatCalibrationTargetValue(analyteKey, high, unit)
 
         assertEquals("300" to "1000", range(BloodAnalyteKey.T, 300.0, 1000.0, BloodUnitKey.NG_DL))
-        assertEquals("3.0" to "10.0", range(BloodAnalyteKey.T, 300.0, 1000.0, BloodUnitKey.NG_ML))
-        assertEquals("10.41" to "34.7", range(BloodAnalyteKey.T, 300.0, 1000.0, BloodUnitKey.NMOL_L))
+        assertEquals("3.00" to "10.00", range(BloodAnalyteKey.T, 300.0, 1000.0, BloodUnitKey.NG_ML))
+        assertEquals("10.4" to "34.7", range(BloodAnalyteKey.T, 300.0, 1000.0, BloodUnitKey.NMOL_L))
         assertEquals("50", formatCalibrationTargetValue(BloodAnalyteKey.T, 50.0, BloodUnitKey.NG_DL))
-        assertEquals("0.5", formatCalibrationTargetValue(BloodAnalyteKey.T, 50.0, BloodUnitKey.NG_ML))
-        assertEquals("1.735", formatCalibrationTargetValue(BloodAnalyteKey.T, 50.0, BloodUnitKey.NMOL_L))
+        assertEquals("0.50", formatCalibrationTargetValue(BloodAnalyteKey.T, 50.0, BloodUnitKey.NG_ML))
+        assertEquals("1.7", formatCalibrationTargetValue(BloodAnalyteKey.T, 50.0, BloodUnitKey.NMOL_L))
         assertEquals("100" to "200", range(BloodAnalyteKey.E2, 100.0, 200.0, BloodUnitKey.PG_ML))
-        assertEquals("367.1" to "734.2", range(BloodAnalyteKey.E2, 100.0, 200.0, BloodUnitKey.PMOL_L))
+        assertEquals("367" to "734", range(BloodAnalyteKey.E2, 100.0, 200.0, BloodUnitKey.PMOL_L))
         assertEquals("10.0" to "20.0", range(BloodAnalyteKey.E2, 100.0, 200.0, BloodUnitKey.NG_DL))
     }
 

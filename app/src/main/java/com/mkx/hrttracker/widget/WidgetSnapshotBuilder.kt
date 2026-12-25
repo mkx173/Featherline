@@ -174,7 +174,6 @@ internal fun buildWidgetSnapshotRecord(
         ),
         sourceGeneratedAtEpochMillis = homeSnapshot.generatedAtEpochMillis,
         hormone = hormone.name,
-        hideReferenceRanges = settings.hideReferenceRanges,
     )
 }
 

@@ -186,16 +186,6 @@ class WidgetSnapshotCodecTest {
     }
 
     @Test
-    fun `codec round-trips hideReferenceRanges and reads v21 with default false`() {
-        val hidden = baseRecord.copy(hideReferenceRanges = true)
-        assertEquals(hidden, WidgetSnapshotCodec.decode(WidgetSnapshotCodec.encode(hidden)))
-
-        val v22 = WidgetSnapshotCodec.encode(baseRecord)
-        val v21 = v22.copyOf(v22.size - 1).also { bytes -> ByteBuffer.wrap(bytes).putInt(0, 21) }
-        assertEquals(baseRecord.copy(hideReferenceRanges = false), WidgetSnapshotCodec.decode(v21))
-    }
-
-    @Test
     fun `codec round-trips e2DisplayUnit`() {
         val record = baseRecord.copy(e2DisplayUnit = "pmol_l")
         assertEquals(

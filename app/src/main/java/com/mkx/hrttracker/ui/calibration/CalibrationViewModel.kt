@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 import java.util.Optional
 import javax.inject.Inject
 
@@ -238,9 +240,25 @@ enum class CalibrationDeleteAllEntriesResult {
     FAILURE,
 }
 
-internal fun parseCalibrationNumericInput(input: String): Double? {
-    return input.trim()
-        .replace(',', '.')
+private val GroupedThousands = Regex("""\d{1,3}(,\d{3})+(\.\d+)?""")
+
+/**
+ * A comma is the decimal mark where [locale] writes decimals with one (1,05 is 1.05).
+ * Elsewhere a number grouped in threes reads as thousands (1,050 ng/dL is 1050); any
+ * other comma is still taken as a decimal mark, for a keyboard that offers only that.
+ */
+internal fun parseCalibrationNumericInput(
+    input: String,
+    locale: Locale = Locale.getDefault(Locale.Category.FORMAT),
+): Double? {
+    val trimmed = input.trim()
+    val commaIsDecimal = DecimalFormatSymbols.getInstance(locale).decimalSeparator == ','
+    val normalized = if (!commaIsDecimal && GroupedThousands.matches(trimmed)) {
+        trimmed.replace(",", "")
+    } else {
+        trimmed.replace(',', '.')
+    }
+    return normalized
         .toDoubleOrNull()
         ?.takeIf { value -> value.isFinite() && value >= 0.0 }
 }

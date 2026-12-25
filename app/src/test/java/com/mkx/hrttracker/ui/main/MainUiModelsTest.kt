@@ -217,8 +217,8 @@ class MainUiModelsTest {
         assertEquals("16.1", e2(16.06, BloodUnitKey.NG_DL))
         assertEquals("300", t(300.0, BloodUnitKey.NG_DL))
         assertEquals("543", t(542.6, BloodUnitKey.NG_DL))
-        assertEquals("3.0", t(3.0, BloodUnitKey.NG_ML))
-        assertEquals("10.0", t(10.0, BloodUnitKey.NG_ML))
+        assertEquals("3.00", t(3.0, BloodUnitKey.NG_ML))
+        assertEquals("10.00", t(10.0, BloodUnitKey.NG_ML))
         assertEquals("17.3", t(17.34, BloodUnitKey.NMOL_L))
     }
 

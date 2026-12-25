@@ -114,5 +114,4 @@ data class WidgetSnapshotRecord(
      */
     val sourceGeneratedAtEpochMillis: Long? = null,
     val hormone: String = PkHormone.ESTRADIOL.name,
-    val hideReferenceRanges: Boolean = false,
 )

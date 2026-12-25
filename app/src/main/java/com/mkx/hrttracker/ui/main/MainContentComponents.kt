@@ -123,9 +123,7 @@ import androidx.constraintlayout.compose.Dimension
 import com.mkx.hrttracker.BuildConfig
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
-import com.mkx.hrttracker.model.bloodtest.HormoneCanonicalTarget
 import com.mkx.hrttracker.model.bloodtest.HormoneRangeStatus
-import com.mkx.hrttracker.model.bloodtest.classify
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
@@ -162,9 +160,9 @@ import com.mkx.hrttracker.util.MedicationDayTimeLabel
 import com.mkx.hrttracker.util.isPastMidnight
 import com.mkx.hrttracker.util.LocalDateFormatter
 import com.mkx.hrttracker.util.dateLabelFormatter
-import com.mkx.hrttracker.util.formatMainConcentrationValueForRangeBadge
+import com.mkx.hrttracker.util.printedRangeStatus
+import com.mkx.hrttracker.util.roundMainConcentrationValue
 import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
-import com.mkx.hrttracker.util.formatTargetConcentrationValue
 import com.mkx.hrttracker.util.labelRes
 import com.mkx.hrttracker.util.localizedShortTimeFormatter
 import com.mkx.hrttracker.util.medicationDayTimeText
@@ -218,7 +216,6 @@ import java.time.temporal.ChronoUnit
 import java.time.ZoneId
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -596,28 +593,18 @@ internal fun MainE2HeroCard(
     val targetMin = section.targetMin
     val targetMax = section.targetMax
     val hasTarget = targetMax != null
-    val isUpperBoundOnly = section.canonicalTarget is HormoneCanonicalTarget.UpperBound ||
-        (targetMin == null && targetMax != null)
     val rangeStatus = if (showSkeleton) {
         HormoneRangeStatus.IN_RANGE
     } else {
-        mainHeroRangeStatus(
-            currentValue = section.currentValue,
+        printedRangeStatus(
+            printedValue = roundMainConcentrationValue(section.currentValue, displayUnit, activeHormone),
+            displayUnit = displayUnit,
+            hormone = activeHormone,
             targetMin = targetMin,
             targetMax = targetMax,
-            canonicalCurrentValue = section.canonicalCurrentValue,
-            canonicalTarget = section.canonicalTarget,
         )
     }
-    val currentValueText = formatMainConcentrationValueForRangeBadge(
-        value = section.currentValue,
-        displayUnit = displayUnit,
-        hormone = activeHormone,
-        targetMin = targetMin.takeUnless { hideReferenceRanges || showSkeleton },
-        targetMax = targetMax.takeUnless { hideReferenceRanges || showSkeleton },
-        rangeStatus = rangeStatus.takeUnless { hideReferenceRanges || showSkeleton },
-        isUpperBoundOnly = isUpperBoundOnly,
-    )
+    val currentValueText = formatMainE2ConcentrationValue(section.currentValue, displayUnit, activeHormone)
     val rangeStatusIconDrawableRes = when (rangeStatus) {
         HormoneRangeStatus.ABOVE -> R.drawable.ic_expand_circle_up_heavy
         HormoneRangeStatus.BELOW -> R.drawable.ic_expand_circle_down_heavy
@@ -831,30 +818,6 @@ internal fun MainE2HeroCard(
                 .graphicsLayer { scaleX = -1f },
             tint = heroSupportingColor
         )
-    }
-}
-
-/**
- * Classifies the hero badge canonically so changing display units never flips the badge.
- * Falls back to display-unit comparison only when a preview/test constructs
- * [MainE2HeroUiState] without canonical fields.
- */
-internal fun mainHeroRangeStatus(
-    currentValue: Double,
-    targetMin: Double?,
-    targetMax: Double?,
-    canonicalCurrentValue: Double? = null,
-    canonicalTarget: HormoneCanonicalTarget? = null,
-): HormoneRangeStatus {
-    if (canonicalCurrentValue != null && canonicalTarget != null) {
-        return canonicalTarget.classify(canonicalCurrentValue)
-    }
-    val isUpperBoundOnly = targetMin == null && targetMax != null
-    return when {
-        isUpperBoundOnly -> if (currentValue >= targetMax!!) HormoneRangeStatus.ABOVE else HormoneRangeStatus.IN_RANGE
-        targetMax != null && currentValue > targetMax -> HormoneRangeStatus.ABOVE
-        targetMin != null && currentValue < targetMin -> HormoneRangeStatus.BELOW
-        else -> HormoneRangeStatus.IN_RANGE
     }
 }
 
@@ -1166,14 +1129,7 @@ internal fun MainE2ChartCard(
             }
             val date = chartDateFormatter(dateTime.toLocalDate())
             val time = dateTime.format(chartTimeFormatter)
-            val valueText = formatMainE2ChartTooltipValue(
-                concentration = concentration,
-                displayUnit = displayUnit,
-                activeHormone = activeHormone,
-                targetRangeLow = targetRangeLow,
-                targetRangeHigh = targetRangeHigh,
-                hideReferenceRanges = hideReferenceRanges,
-            )
+            val valueText = formatMainE2ConcentrationValue(concentration.toDouble(), displayUnit, activeHormone)
             "$date $time\n$valueText $unit"
         } else {
             null
@@ -2968,46 +2924,6 @@ internal class MainE2ChartCoordinateMapper {
 
 private const val MainE2ChartPredictedAlpha = 0.5f
 
-private const val MainE2ChartFloatBoundaryRelEpsilon = 1e-6
-
-/**
- * Formats a chart tooltip concentration with the same boundary-aware precision as the
- * Home hero value so points near the displayed reference target (for example, `301 ng/dL`
- * = `10.44 nmol/L` beside a `10.41` lower target) match Home and never contradict the
- * visible target band.
- */
-internal fun formatMainE2ChartTooltipValue(
-    concentration: Float,
-    displayUnit: BloodUnitKey,
-    activeHormone: PkHormone,
-    targetRangeLow: Double?,
-    targetRangeHigh: Double?,
-    hideReferenceRanges: Boolean,
-): String {
-    val value = concentration.toDouble()
-    if (hideReferenceRanges || (targetRangeLow == null && targetRangeHigh == null)) {
-        return formatMainE2ConcentrationValue(value, displayUnit, activeHormone)
-    }
-    val isUpperBoundOnly = targetRangeLow == null && targetRangeHigh != null
-    val lowEps = targetRangeLow?.let { maxOf(1.0, abs(it)) * MainE2ChartFloatBoundaryRelEpsilon } ?: 0.0
-    val highEps = targetRangeHigh?.let { maxOf(1.0, abs(it)) * MainE2ChartFloatBoundaryRelEpsilon } ?: 0.0
-    val rangeStatus = when {
-        isUpperBoundOnly -> if (value >= targetRangeHigh - highEps) HormoneRangeStatus.ABOVE else HormoneRangeStatus.IN_RANGE
-        targetRangeHigh != null && value > targetRangeHigh + highEps -> HormoneRangeStatus.ABOVE
-        targetRangeLow != null && value < targetRangeLow - lowEps -> HormoneRangeStatus.BELOW
-        else -> HormoneRangeStatus.IN_RANGE
-    }
-    return formatMainConcentrationValueForRangeBadge(
-        value = value,
-        displayUnit = displayUnit,
-        hormone = activeHormone,
-        targetMin = targetRangeLow,
-        targetMax = targetRangeHigh,
-        rangeStatus = rangeStatus,
-        isUpperBoundOnly = isUpperBoundOnly,
-    )
-}
-
 private fun mainE2ChartConcentrationAtX(
     xHours: Double,
     pointXHours: List<Double>,
@@ -3228,14 +3144,14 @@ private fun MainE2ChartCardHeader(
             val targetLabel = if (targetRangeLow != null) {
                 stringResource(
                     R.string.main_e2_chart_target,
-                    formatTargetConcentrationValue(targetRangeLow, displayUnit, activeHormone),
-                    formatTargetConcentrationValue(targetRangeHigh, displayUnit, activeHormone),
+                    formatMainE2ConcentrationValue(targetRangeLow, displayUnit, activeHormone),
+                    formatMainE2ConcentrationValue(targetRangeHigh, displayUnit, activeHormone),
                     unit,
                 )
             } else {
                 stringResource(
                     R.string.settings_calibration_target_upper_value,
-                    formatTargetConcentrationValue(targetRangeHigh, displayUnit, activeHormone),
+                    formatMainE2ConcentrationValue(targetRangeHigh, displayUnit, activeHormone),
                     unit,
                 )
             }

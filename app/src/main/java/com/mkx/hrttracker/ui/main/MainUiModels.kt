@@ -164,9 +164,6 @@ data class MainE2HeroUiState(
     val unit: String = E2_UNIT_PG_ML,
     val lastDose: LastDoseDisplay? = null,
     val lastDoseAt: LocalDateTime? = null,
-    // Canonical concentration & target for display-unit-invariant range classification.
-    val canonicalCurrentValue: Double? = null,
-    val canonicalTarget: HormoneCanonicalTarget? = null,
 )
 
 data class MainE2ChartUiState(
@@ -415,8 +412,6 @@ internal fun buildMainE2Hero(
             ?.appliedAt
             ?.atZone(zoneId)
             ?.toLocalDateTime(),
-        canonicalCurrentValue = canonicalCurrentValue,
-        canonicalTarget = target,
     )
 }
 
