@@ -204,48 +204,15 @@ class ExternalImportParser @Inject constructor() {
         sourceApp: ExternalTrackerSourceApp,
         content: Map<String, Any?>,
     ): List<LabRow> {
-        if (sourceApp == ExternalTrackerSourceApp.OYAMA) {
-            val modes = content["modes"].asMap()
-            if (modes != null) {
-                return listOf(
-                    "transfem" to BloodAnalyteKey.E2,
-                    "transmasc" to BloodAnalyteKey.T,
-                ).flatMap { (modeName, analyte) ->
-                    modes.valueByKey(modeName)
-                        .asMap()
-                        ?.get("labResults")
-                        .asList()
-                        .orEmpty()
-                        .mapIndexed { index, rawRow ->
-                            LabRow(
-                                row = rawRow.asMap(),
-                                rowIndex = index,
-                                sourceAnalyte = analyte,
-                            )
-                        }
-                }
-            }
-            val flatModeAnalyte = when (text(content["mode"]).normalizedToken()) {
-                "transmasc" -> BloodAnalyteKey.T
-                "transfem" -> BloodAnalyteKey.E2
-                else -> null
-            }
-            return content["labResults"].asList()
-                .orEmpty()
-                .mapIndexed { index, rawRow ->
-                    LabRow(row = rawRow.asMap(), rowIndex = index, sourceAnalyte = flatModeAnalyte)
-                }
+        val modes = content["modes"].asMap().takeIf { sourceApp == ExternalTrackerSourceApp.OYAMA }
+        val lists = if (modes != null) {
+            listOf("transfem", "transmasc").map { modeName -> modes.valueByKey(modeName).asMap()?.get("labResults") }
+        } else {
+            listOf(content["labResults"])
         }
-
-        return content["labResults"].asList()
-            .orEmpty()
-            .mapIndexed { index, rawRow ->
-                LabRow(
-                    row = rawRow.asMap(),
-                    rowIndex = index,
-                    sourceAnalyte = if (sourceApp == ExternalTrackerSourceApp.NOMTF) null else BloodAnalyteKey.E2,
-                )
-            }
+        return lists.flatMap { list ->
+            list.asList().orEmpty().mapIndexed { index, rawRow -> LabRow(row = rawRow.asMap(), rowIndex = index) }
+        }
     }
 
     private fun parseMedicationDose(
@@ -1337,7 +1304,7 @@ class ExternalImportParser @Inject constructor() {
             return null
         }
 
-        val analyte = analyteForLab(sourceApp, row, unit)
+        val analyte = analyteForLab(sourceApp, unit)
         if (analyte == null) {
             warnings.addWarning(
                 reason = ExternalImportWarningReason.AMBIGUOUS_LAB_UNIT,
@@ -1374,7 +1341,6 @@ class ExternalImportParser @Inject constructor() {
 
     private fun analyteForLab(
         sourceApp: ExternalTrackerSourceApp,
-        row: LabRow,
         unit: BloodUnitKey,
     ): BloodAnalyteKey? {
         if (
@@ -1391,36 +1357,17 @@ class ExternalImportParser @Inject constructor() {
             }
         }
         if (sourceApp == ExternalTrackerSourceApp.OYAMA) {
-            return when (row.sourceAnalyte) {
-                BloodAnalyteKey.E2 -> when (unit) {
-                    BloodUnitKey.PG_ML,
-                    BloodUnitKey.PMOL_L,
-                    -> BloodAnalyteKey.E2
+            // Its lab form saves an estradiol and a testosterone value in either mode
+            // (LabResultForm.tsx), so the unit names the hormone, not the mode the row sits in.
+            return when (unit) {
+                BloodUnitKey.PG_ML,
+                BloodUnitKey.PMOL_L,
+                -> BloodAnalyteKey.E2
 
-                    else -> null
-                }
-
-                BloodAnalyteKey.T -> when (unit) {
-                    BloodUnitKey.NG_DL,
-                    BloodUnitKey.NG_ML,
-                    BloodUnitKey.NMOL_L,
-                    -> BloodAnalyteKey.T
-
-                    else -> null
-                }
-
-                null -> when (unit) {
-                    BloodUnitKey.PG_ML,
-                    BloodUnitKey.PMOL_L,
-                    -> BloodAnalyteKey.E2
-
-                    BloodUnitKey.NG_DL,
-                    BloodUnitKey.NG_ML,
-                    BloodUnitKey.NMOL_L,
-                    -> BloodAnalyteKey.T
-
-                    else -> null
-                }
+                BloodUnitKey.NG_DL,
+                BloodUnitKey.NG_ML,
+                BloodUnitKey.NMOL_L,
+                -> BloodAnalyteKey.T
 
                 else -> null
             }
@@ -1800,7 +1747,6 @@ class ExternalImportParser @Inject constructor() {
     private data class LabRow(
         val row: Map<String, Any?>?,
         val rowIndex: Int,
-        val sourceAnalyte: BloodAnalyteKey?,
     )
 
     private enum class ExternalRoute {

@@ -166,6 +166,32 @@ class ExternalImportParserTest {
     }
 
     @Test
+    fun oyamaLabPanelWithBothHormonesImportsBothInEitherMode() {
+        // Oyama's lab form saves an estradiol and a testosterone value into the active mode.
+        val panel = """
+            { "id": "e2", "timeH": 4, "unit": "pg/ml", "concValue": 98 },
+            { "id": "t", "timeH": 4, "unit": "ng/dl", "concValue": 450 }
+        """.trimIndent()
+        for (mode in listOf("transfem", "transmasc")) {
+            val nested = parser.parse(
+                """{ "mode": "$mode", "modes": { "$mode": { "events": [], "labResults": [$panel] } } }""",
+            )
+            val flat = parser.parse(
+                """{ "mode": "$mode", "doseTemplates": [], "events": [], "labResults": [$panel] }""",
+            )
+            for (result in listOf(nested, flat)) {
+                assertEquals(ExternalTrackerSourceApp.OYAMA, result.sourceApp)
+                assertEquals(
+                    mode,
+                    listOf(BloodAnalyteKey.E2 to 98.0, BloodAnalyteKey.T to 450.0),
+                    result.labResults.map { lab -> lab.analyteKey to lab.value },
+                )
+                assertTrue(mode, result.warnings.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun positivelyIdentifiesLegacyFlatOyamaViaDoseTemplates() {
         val result = parser.parse(
             """
