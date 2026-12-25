@@ -189,29 +189,33 @@ private fun Context.withLanguageTag(languageTag: String?): Context {
 }
 
 private suspend fun GlanceAppWidget.provideHrtPreviewContent(
+    context: Context,
     content: @Composable (snapshot: WidgetSnapshotRecord?) -> Unit,
 ) {
+    // The picker's example names the HRT mode's hormone; the rest of it is the default example.
+    val hormone = runCatching {
+        EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java)
+            .settingsRepository().getCurrentSettings().hrtMode.primaryHormone
+    }.onFailure { if (it is CancellationException) throw it }
+        .getOrDefault(PkHormone.ESTRADIOL)
     provideContent {
-        HrtPreviewContent(content)
+        HrtPreviewContent(hormone, content)
     }
 }
 
 @Composable
 private fun HrtPreviewContent(
+    hormone: PkHormone = PkHormone.ESTRADIOL,
     content: @Composable (snapshot: WidgetSnapshotRecord?) -> Unit,
 ) {
-    val context = LocalContext.current
+    val snapshot = previewSnapshot(LocalContext.current, hormone)
     GlanceTheme {
         CompositionLocalProvider(
             LocalWidgetColors provides widgetColorScheme(DefaultSeedColor),
             LocalWidgetScale provides WIDGET_PREVIEW_CONTENT_SCALE,
-            LocalPreviewE2Text provides formatWidgetE2Text(
-                currentConcentration = WIDGET_PREVIEW_E2_PG_PER_ML,
-                concentrationUnit = PkConcentrationUnit.PG_PER_ML,
-                displayUnit = BloodUnitKey.PG_ML,
-            ),
+            LocalPreviewE2Text provides previewWidgetHormoneText(snapshot),
         ) {
-            content(previewSnapshot(context))
+            content(snapshot)
         }
     }
 }
@@ -227,7 +231,7 @@ class HrtWidgetMedium : GlanceAppWidget() {
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        provideHrtPreviewContent { snapshot -> MediumWidgetContent(snapshot) }
+        provideHrtPreviewContent(context) { snapshot -> MediumWidgetContent(snapshot) }
     }
 }
 
@@ -242,7 +246,7 @@ class HrtWidgetLarge : GlanceAppWidget() {
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        provideHrtPreviewContent { snapshot -> LargeWidgetContent(snapshot) }
+        provideHrtPreviewContent(context) { snapshot -> LargeWidgetContent(snapshot) }
     }
 }
 

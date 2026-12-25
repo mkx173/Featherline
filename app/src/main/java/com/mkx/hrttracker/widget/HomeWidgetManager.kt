@@ -18,6 +18,7 @@ import androidx.work.WorkManager
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.di.AppScope
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.util.observeUses24HourTimeFormat
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -66,6 +67,17 @@ class HomeWidgetManager @Inject constructor(
         workManager.enqueue(OneTimeWorkRequestBuilder<WidgetDailyRefreshWorker>().build())
         scheduleNextWidgetDateRefresh(context, diagnosticsLogger = diagnosticsLogger)
         publishGeneratedWidgetPreviewsIfNeeded()
+        // The picker's example names the mode's hormone, so a mode change publishes it again.
+        appScope.launch {
+            settingsRepository.settingsState
+                .map { settings -> settings.hrtMode }
+                .distinctUntilChanged()
+                .drop(1)
+                .catch { throwable ->
+                    diagnosticsLogger.warning(TAG, "widget_generated_preview_mode_stream_failed", throwable)
+                }
+                .collect { publishGeneratedWidgetPreviewsIfNeeded() }
+        }
 
         appScope.launch {
             // Current states only, written only with both parts: from a mutation until its
@@ -213,6 +225,7 @@ class HomeWidgetManager @Inject constructor(
                 val glanceAppWidgetManager = GlanceAppWidgetManager(context)
                 val prefs =
                     context.getSharedPreferences(GENERATED_PREVIEW_PREFS, Context.MODE_PRIVATE)
+                val hormone = settingsRepository.getCurrentSettings().hrtMode.primaryHormone.name
 
                 for (receiver in GENERATED_PREVIEW_RECEIVERS) {
                     if (
@@ -220,7 +233,12 @@ class HomeWidgetManager @Inject constructor(
                         prefs.getInt(
                             receiver.generatedHomePreviewVersionKey,
                             0
-                        ) == GENERATED_PREVIEW_VERSION
+                        ) == GENERATED_PREVIEW_VERSION &&
+                        // Absent from before the example followed the mode: estradiol then.
+                        prefs.getString(
+                            receiver.generatedHomePreviewHormoneKey,
+                            PkHormone.ESTRADIOL.name,
+                        ) == hormone
                     ) {
                         diagnosticsLogger.info(
                             TAG,
@@ -241,6 +259,7 @@ class HomeWidgetManager @Inject constructor(
                                     receiver.generatedHomePreviewVersionKey,
                                     GENERATED_PREVIEW_VERSION
                                 )
+                                .putString(receiver.generatedHomePreviewHormoneKey, hormone)
                                 .apply()
                             diagnosticsLogger.info(
                                 TAG,
@@ -279,6 +298,9 @@ class HomeWidgetManager @Inject constructor(
 
     private val Class<out GlanceAppWidgetReceiver>.generatedHomePreviewVersionKey: String
         get() = "home_screen_preview_version_$name"
+
+    private val Class<out GlanceAppWidgetReceiver>.generatedHomePreviewHormoneKey: String
+        get() = "home_screen_preview_hormone_$name"
 
     companion object {
         private const val TAG = "HomeWidgetManager"
