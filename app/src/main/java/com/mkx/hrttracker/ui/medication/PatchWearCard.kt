@@ -32,7 +32,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.PATCH_WEAR_MAX_HOURS
+import com.mkx.hrttracker.model.medication.PATCH_WEAR_DEFAULT_HOURS
 import com.mkx.hrttracker.model.medication.PatchWearDraft
+import com.mkx.hrttracker.model.medication.TESTOSTERONE_PATCH_WEAR_DEFAULT_HOURS
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.medication.patchWearDaysAndHours
 import com.mkx.hrttracker.model.medication.patchWearPickerDaysAndHours
 import com.mkx.hrttracker.ui.components.LabeledScrollField
@@ -60,6 +63,11 @@ internal fun PatchWearCard(
 ) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     var wheelsScrolling by remember { mutableStateOf(false) }
+    // ponytail: by the HRT mode, not the patch's own hormone; the other mode's patches are hidden.
+    val defaultHours = when (LocalHrtMode.current) {
+        HrtMode.FEMINIZING -> PATCH_WEAR_DEFAULT_HOURS
+        HrtMode.MASCULINIZING -> TESTOSTERONE_PATCH_WEAR_DEFAULT_HOURS
+    }
     // A close request takes effect after the wheels commit their last turn.
     val wheelsVisible = draft.isOn && (isOpen || wheelsScrolling)
     Column(modifier = modifier) {
@@ -84,7 +92,7 @@ internal fun PatchWearCard(
             checked = draft.isOn,
             onCheckedChange = { on ->
                 if (!isSaving) {
-                    onDraftChange(draft.switched(on))
+                    onDraftChange(draft.switched(on, defaultHours))
                     // Off, there is nothing to set: the wheels close.
                     if (!on) isOpen = false
                 }
