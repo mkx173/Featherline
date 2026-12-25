@@ -44,5 +44,8 @@ class BackupV9GoldenTest {
         val validated = decoded.toValidatedSnapshot(expectedPackageName = BACKUP_APP_PACKAGE_NAME)
         assertEquals(3, validated.medicines.size)
         assertEquals(3, validated.medicationLogs.size)
+        // A backup from before 1.6 has no mode: the restore keeps the device's.
+        assertNull(validated.settings.hrtMode)
+        assertNull(validated.settings.homeTDisplayUnit)
     }
 }

@@ -1256,11 +1256,13 @@ private fun BackupSettingsSnapshot.toValidatedSettings(): ValidatedBackupSetting
         "Unsupported home E2 display unit key $homeE2DisplayUnit."
     }
     val homeE2Choice = AllowedAnalyteUnit.of(BloodAnalyteKey.E2, homeE2DisplayUnitKey)
-    val homeTDisplayUnitKey = BloodUnitKey.fromStorageValue(homeTDisplayUnit)
-        ?.takeIf { unit -> BloodTestCatalog.isUnitAllowed(BloodAnalyteKey.T, unit) }
-        ?: BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.T)
-    val homeTChoice = AllowedAnalyteUnit.of(BloodAnalyteKey.T, homeTDisplayUnitKey)
-    val resolvedHrtMode = HrtMode.fromStorageValue(hrtMode)
+    val homeTChoice = homeTDisplayUnit?.let { stored ->
+        val unit = BloodUnitKey.fromStorageValue(stored)
+            ?.takeIf { unit -> BloodTestCatalog.isUnitAllowed(BloodAnalyteKey.T, unit) }
+            ?: BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.T)
+        AllowedAnalyteUnit.of(BloodAnalyteKey.T, unit)
+    }
+    val resolvedHrtMode = hrtMode?.let(HrtMode::fromStorageValue)
     val homeE2ChartWindowOption = requireEnumName<HomeE2ChartWindowOption>(
         homeE2ChartWindow,
         "home E2 chart window",
@@ -1988,11 +1990,9 @@ internal data class ValidatedBackupSettings(
     val appLanguageOption: AppLanguageOption?,
     val calibrationDefaultUnits: Set<AllowedAnalyteUnit>,
     val homeE2DisplayUnit: AllowedAnalyteUnit,
-    val homeTDisplayUnit: AllowedAnalyteUnit = AllowedAnalyteUnit.of(
-        BloodAnalyteKey.T,
-        BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.T),
-    ),
-    val hrtMode: HrtMode = HrtMode.FEMINIZING,
+    // Null when the backup predates 1.6: the restore keeps the device's setting.
+    val homeTDisplayUnit: AllowedAnalyteUnit? = null,
+    val hrtMode: HrtMode? = null,
     val homeE2ChartWindowOption: HomeE2ChartWindowOption,
     val lastSeenTimeZoneId: String?,
     val hideMedicationDetails: Boolean,
