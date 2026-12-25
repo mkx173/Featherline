@@ -61,6 +61,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerKind
 import com.mkx.hrttracker.data.repository.HomeInputSource
+import com.mkx.hrttracker.model.bloodtest.AllowedAnalyteUnit
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.pk.PkHormone
@@ -360,7 +361,7 @@ fun MainScreen(
 internal fun HomeMoreOptionsMenu(
     analyteKey: BloodAnalyteKey = BloodAnalyteKey.E2,
     selectedUnit: BloodUnitKey,
-    onUnitSelected: (BloodUnitKey) -> Unit,
+    onUnitSelected: (AllowedAnalyteUnit) -> Unit,
     onCustomizeCards: () -> Unit,
 ) {
     // Deliberately not rememberSaveable: the menu is transient chrome and must
@@ -374,8 +375,9 @@ internal fun HomeMoreOptionsMenu(
     val inputModeManager = LocalInputModeManager.current
     // Apply the picked unit only after the menu has finished dismissing. Switching it
     // immediately re-renders the chart underneath the menu on the same frame, which
-    // janks and swallows the dropdown's short dismiss animation.
-    var pendingUnit by remember { mutableStateOf<BloodUnitKey?>(null) }
+    // janks and swallows the dropdown's short dismiss animation. Held with its hormone: Home's
+    // can change while the menu closes, and the pick belongs to the one the menu listed.
+    var pendingUnit by remember { mutableStateOf<AllowedAnalyteUnit?>(null) }
 
     fun dismissMenus() {
         expanded = false
@@ -448,7 +450,7 @@ internal fun HomeMoreOptionsMenu(
                             selectedUnit = selectedUnit,
                             interactionSource = unitItemInteractions,
                             onUnitSelected = { unit ->
-                                pendingUnit = unit
+                                pendingUnit = AllowedAnalyteUnit.of(analyteKey, unit)
                                 dismissMenus()
                             },
                         )

@@ -382,16 +382,13 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun setHomeDisplayUnit(unit: BloodUnitKey) {
-        val activeHormone = _uiState.value.activeHormone
+    /** The unit picked in Home's menu, with the hormone the menu was listing when it was picked. */
+    fun setHomeDisplayUnit(choice: AllowedAnalyteUnit) {
         viewModelScope.launch {
-            when (activeHormone) {
-                PkHormone.ESTRADIOL -> settingsRepository.setHomeE2DisplayUnit(
-                    AllowedAnalyteUnit.of(BloodAnalyteKey.E2, unit),
-                )
-                PkHormone.TESTOSTERONE -> settingsRepository.setHomeTDisplayUnit(
-                    AllowedAnalyteUnit.of(BloodAnalyteKey.T, unit),
-                )
+            if (choice.analyte == BloodAnalyteKey.T) {
+                settingsRepository.setHomeTDisplayUnit(choice)
+            } else {
+                settingsRepository.setHomeE2DisplayUnit(choice)
             }
         }
     }
