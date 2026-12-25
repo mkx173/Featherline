@@ -41,7 +41,7 @@ should read the upstream README and its `pk_research/` workspace.
   fractions, which share one value described below, and the cypionate
   depot rates. Testosterone's set is not upstream's: it is
   Featherline's own, listed under
-  [Testosterone v1 model (1.6.0)](#testosterone-v1-model-160).
+  [Testosterone model (1.6.0)](#testosterone-model-160).
   There are two more exceptions.
   **Estradiol undecylate (EU)** takes its depot parameters from
   [`Transmtf-HRT-Tracker`](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker)
@@ -58,7 +58,7 @@ should read the upstream README and its `pk_research/` workspace.
   Home and the widget follow `SettingsState.hrtMode` (`FEMINIZING` →
   estradiol, `MASCULINIZING` → testosterone); route-scale lab
   calibration applies to estradiol only in 1.6.0 (see
-  [Testosterone v1 model (1.6.0)](#testosterone-v1-model-160)).
+  [Testosterone model (1.6.0)](#testosterone-model-160)).
 - **Planned-dose projection.** Upstream simulates the doses you give
   it. Featherline synthesizes virtual future-dose events for
   unfulfilled scheduled slots via
@@ -694,34 +694,80 @@ The PK engine swap gates one deferred refactor, listed in
   overlapping molecular-weight constants collapse into one source of
   truth.
 
-## Testosterone v1 model (1.6.0)
+## Testosterone model (1.6.0)
 
 The shared engine estimates the contribution from medication in ng/dL.
-The offline v1 refit changed the timing of absorption while keeping total
-exposure per dose over infinite time fixed. The default volume is 1.3 L/kg.
-Elimination is 0.55/h for oral and transdermal routes and 0.035/h for
-injections. Convert nominal ester mass to testosterone once using
-`288.42 / ester molecular weight` (TC 412.61, TE 400.59, TU 456.7).
+The default volume is 1.3 L/kg. Elimination is 0.55/h for oral and
+transdermal routes and 0.035/h for injections. Convert nominal ester mass
+to testosterone once using `288.42 / ester molecular weight` (TC 412.61,
+TE 400.59, TU 456.7).
 
 ### Injections
 
-`PkDoseEvent.isSubcutaneous` selects the depot for each injection. These
-are the effective rates in h⁻¹. All injections share a formation fraction
-of 0.06363636 and a depot correction of 1.0.
+Each ester has one curve. Intramuscular and subcutaneous injections share
+it: at the same weekly dose the two routes gave the same levels in the
+same people ([Wilson 2018](https://doi.org/10.2146/ajhp170160)), and the
+weekly subcutaneous enanthate profiles
+([Kaminetsky 2015](https://pmc.ncbi.nlm.nih.gov/articles/PMC4721027/),
+peak over trough 1.8 to 2.4) do not separate from the intramuscular ones.
+A record keeps the route it was imported with, but the estimate does
+not read it. These are the rates in h⁻¹. All injections share a formation
+fraction of 0.06363636 and a depot correction of 1.0.
 
-| Route and ester | Fast fraction | Fast k1 | Slow k1 | k2 |
+| Ester | Fast fraction | Fast k1 | Slow k1 | k2 |
 |---|---:|---:|---:|---:|
-| IM cypionate (TC) | 0 | 0.0055 | 0.0055 | 0.2 |
-| IM enanthate (TE) | 0 | 0.003397780296862477 | 0.003397780296862477 | 0.2 |
-| IM undecanoate (TU), castor oil | 0.05 | 0.007220283130832763 | 0.0003438230062301316 | 0.02 |
-| SC TC or TE | 0.10 | 0.5 | 0.0028881132523331052 | 0.2 |
-| SC TU | 0 | 0.00055 | 0.00055 | 0.02 |
+| Cypionate (TC) | 0 | 0.0055 | 0.0055 | 0.2 |
+| Enanthate (TE) | 0.10 | 0.5 | 0.004813522087221842 | 0.2 |
+| Undecanoate (TU), castor oil | 0.05 | 0.007220283130832763 | 0.0003438230062301316 | 0.02 |
 
-The single IM TE depot has an 8.5-day half-life. IM TU has 4-day and
-84-day components. Home and widgets use 900 days of testosterone history
-to cover more than ten slow half-lives even 30 days before today.
-SC TC and TE share a 10-day slow depot. The v0 SC multiplier no longer
-applies. IM TC and SC TU retain their previous rates.
+TU has 4-day and 84-day components. Home and widgets use 900 days of
+testosterone history to cover more than ten slow half-lives even 30 days
+before today.
+
+#### Enanthate (v2)
+
+A tenth of an enanthate dose reaches blood within the day and the rest
+leaves the depot with a 6.0-day half-life. A single dose peaks at about
+30 hours, is at 59% of the peak on day 7 and 26% on day 14. Weekly dosing
+gives a peak 1.8 times the trough, dosing every two weeks 3.9 times.
+
+The shape was fitted to concentration curves with a free height per study,
+so that weight, assay and study differences do not bend it:
+
+- single doses in people with little testosterone of their own:
+  [Ichihara 2020](https://doi.org/10.1089/andro.2020.0002) (trans men,
+  250 mg), [Sokol 1982](https://doi.org/10.1016/s0015-0282(16)46108-x)
+  (200 mg), [Nieschlag 1976](https://doi.org/10.1159/000178721) (250 mg),
+  [Salehian 1995](https://doi.org/10.1210/jcem.80.12.8530600) (200 mg
+  every 20 days);
+- steady states: [Anderson & Wu 1996](https://doi.org/10.1210/jcem.81.3.8772547)
+  (200 mg weekly, own production suppressed) and
+  [Snyder & Lawrence 1980](https://doi.org/10.1210/jcem-51-6-1335)
+  (100 mg weekly to 400 mg every 4 weeks).
+
+The slow half-life comes out at 5.2 days when each study's baseline is
+subtracted and 6.8 days when it is not; 6.0 is between the two and inside
+the measured range of 4.2 to 7.4 days. The fast rate is only bounded from
+below: the data need the peak by day 1 to 2 and cannot tell 0.5/h from
+anything faster. Exposure per mg is v1's. Across the studies it runs from
+0.8 to 1.6 times the model's, with the median near 1.0 to 1.2 depending on
+how much of a hypogonadal man's baseline is counted, which is not grounds
+to move it.
+
+v1 gave enanthate a single depot with an 8.5-day half-life. That number
+is the mean residence time of
+[Behre 1990](https://doi.org/10.1007/978-3-662-00814-0_6), whose
+half-life for the same curve is 4.5 days. It made the week too flat (peak
+over trough 1.3) and the single-dose peak late (day 3.3) and low.
+
+Cypionate keeps its single 5.25-day depot. It peaks near day 3 with no
+early rise in the FDA review of NDA 216318 (200 mg, LC-MS/MS) and in
+[Nankin 1987](https://doi.org/10.1016/s0015-0282(16)59237-1), and its
+peak there (758 ng/dL baseline-corrected, 1022 uncorrected, at 89.5 kg)
+brackets the model's 849. The one head-to-head study
+([Schulte-Beerbühl 1980](https://doi.org/10.1016/s0015-0282(16)44543-7))
+found the two esters alike from day 1 on, so the difference between them
+is the first day only.
 
 ### Oral TU and transdermal testosterone
 
@@ -746,27 +792,44 @@ It does not simulate nasal or pellet formulations.
 - The oral fit used approximate [TLANDO day 24 group means](https://pmc.ncbi.nlm.nih.gov/articles/PMC9304136/).
   The mean profile shape improved, but the absolute error at the study
   weight changed little. Peak timing may differ for other products.
-- IM TE improved repeated-dose troughs and underpredicted early single-dose
-  concentrations more than v0. IM TU improved several 12-week troughs but
-  worsened some six-week values. The [German maintenance study](https://pubmed.ncbi.nlm.nih.gov/12002444/)
+- Without a term for a person's own testosterone, a level long after a
+  dose reads low by about that amount. Enanthate 250 mg every 3 weeks
+  reads 140 ng/dL before the next dose at 89.7 kg, where
+  [Schubert 2004](https://doi.org/10.1210/jc.2004-0897) measured 231 to
+  239 in men with a baseline of 77.
+- Large, widely spaced enanthate doses come out lower and flatter than
+  the model: at 300 mg every 3 weeks and 400 mg every 4 weeks Snyder's
+  levels in the first days are 25 to 30% below the fitted shape. High weekly
+  doses also give less than proportional levels (Bhasin 2001,
+  Matsumoto 1990, MacIndoe 1997).
+- Injectable TU is unchanged from v1. Its fit improved several 12-week
+  troughs but worsened some six-week values, and the
+  [German maintenance study](https://pubmed.ncbi.nlm.nih.gov/12002444/)
   overlapped with the earlier six-week cohort.
-- In internal leave-one-cohort-out comparisons, normalized absolute error
-  changed from 42.4% to 32.3% for IM TE and 27.0% to 26.1% for IM TU.
-  The SC short-ester fit used concentration ratios across three cohorts.
-  Its apparent gain disappeared when the search bounds were widened.
-  These comparisons do not establish individual accuracy.
 
-### Historical v0 comparison
+### Comparison with the upstream models
 
-The following comparison used **v0** at 70 kg on 2026-12-25 against
+At 70 kg and steady state, as average / peak / trough in ng/dL, against
 [Oyama’s HRT Tracker](https://github.com/SmirnovaOyama/Oyama-s-HRT-Tracker)
-at `ae525e8` and LaoZhong at `6136f48`. It predates the v1 refit.
+at `ae525e8` and LaoZhong at `6136f48` (computed 2026-12-25).
 
-- Weekly cypionate or enanthate averages 14% above Oyama's. The week is flatter, peak over trough 1.6 against 2.5 (cypionate) and 3.8 (enanthate), because v0 has one depot and gives both esters the same rates.
-- Injectable undecanoate is within 14% of Oyama's. LaoZhong's peaks are about three times higher.
-- Daily gel agrees with both within 5%.
-- Oral TU agrees with LaoZhong within 6%. Oyama's reads 3.6 times higher.
-- A 4 mg/day patch reads 333 ng/dL, against 476 and 696: v0 takes the labelled delivery as it is, and LaoZhong scales it 3.5 times.
+| Regimen | Featherline | Oyama | LaoZhong |
+|---|---|---|---|
+| Enanthate 100 mg weekly | 856 / 1088 / 594 | 752 / 1210 / 320 | 1017 / 1310 / 672 |
+| Enanthate 250 mg every 3 weeks | 714 / 1560 / 180 | 627 / 2497 / 37 | 847 / 2193 / 235 |
+| Cypionate 100 mg weekly | 831 / 988 / 613 | 730 / 1026 / 413 | 671 / 786 / 523 |
+| Cypionate 200 mg every 2 weeks | 831 / 1330 / 350 | 730 / 1606 / 220 | 671 / 1070 / 365 |
+| Undecanoate 1000 mg every 12 weeks | 624 / 981 / 420 | 550 / 862 / 300 | 965 / 2922 / 198 |
+| Gel 50 mg daily | 583 / 767 / 374 | 595 / 824 / 342 | 561 / 821 / 296 |
+| Oral TU 225 mg twice daily | 473 / 724 / 191 | 1692 / 3432 / 236 | 498 / 1009 / 69 |
+| Patch 4 mg/day | 333 | 476 | 696 |
+
+- Enanthate now sits between the two: Oyama's week swings more (peak over
+  trough 3.8 against 1.8) and its 3-week trough is near zero.
+- Oyama halves both depot rates for a subcutaneous injection. Featherline
+  uses the same curve for both routes.
+- Featherline takes a patch's labelled delivery as it is; LaoZhong scales
+  it 3.5 times.
 
 ## Out of scope
 

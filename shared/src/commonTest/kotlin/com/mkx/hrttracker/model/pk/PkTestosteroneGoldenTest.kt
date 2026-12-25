@@ -9,8 +9,8 @@ import kotlin.test.fail
 import kotlin.uuid.Uuid
 
 /**
- * Pins the testosterone v1 curve to exact numbers computed independently from the
- * analytical equations in the v1 offline refit, on both the host JVM and the iOS simulator.
+ * Pins the testosterone v2 curve to exact numbers computed independently from the
+ * analytical equations, on both the host JVM and the iOS simulator.
  */
 class PkTestosteroneGoldenTest {
     @Test
@@ -169,7 +169,6 @@ private class TGoldenScenario(
     private val releaseRateMcgPerDay: Double? = null,
     private val plannedWearH: Double? = null,
     private val patchRemovedAtH: Double? = null,
-    private val isSubcutaneous: Boolean = false,
 ) {
     fun events(): List<PkDoseEvent> = doseTimesH.mapIndexed { index, timeH ->
         PkDoseEvent(
@@ -183,56 +182,31 @@ private class TGoldenScenario(
             releaseRateMcgPerDay = releaseRateMcgPerDay,
             plannedWearH = plannedWearH,
             patchRemovedAtH = patchRemovedAtH,
-            isSubcutaneous = isSubcutaneous,
         )
     }
 }
 
 private val TGoldenScenarios: List<TGoldenScenario> = listOf(
     TGoldenScenario(
-        id = "injection-tc-im",
+        id = "injection-tc",
         route = PkRoute.INJECTION,
         compound = PkCompound.TC,
         doseMg = 100.0 * PkCatalog.activeFactor(PkCompound.TC),
         doseTimesH = listOf(0.0, 168.0, 336.0, 504.0),
     ),
     TGoldenScenario(
-        id = "injection-tc-sc",
-        route = PkRoute.INJECTION,
-        compound = PkCompound.TC,
-        doseMg = 100.0 * PkCatalog.activeFactor(PkCompound.TC),
-        doseTimesH = listOf(0.0, 168.0, 336.0, 504.0),
-        isSubcutaneous = true,
-    ),
-    TGoldenScenario(
-        id = "injection-te-im",
+        id = "injection-te",
         route = PkRoute.INJECTION,
         compound = PkCompound.TE,
         doseMg = 100.0 * PkCatalog.activeFactor(PkCompound.TE),
         doseTimesH = listOf(0.0, 168.0, 336.0, 504.0),
     ),
     TGoldenScenario(
-        id = "injection-te-sc",
-        route = PkRoute.INJECTION,
-        compound = PkCompound.TE,
-        doseMg = 100.0 * PkCatalog.activeFactor(PkCompound.TE),
-        doseTimesH = listOf(0.0, 168.0, 336.0, 504.0),
-        isSubcutaneous = true,
-    ),
-    TGoldenScenario(
-        id = "injection-tu-im",
+        id = "injection-tu",
         route = PkRoute.INJECTION,
         compound = PkCompound.TU,
         doseMg = 1000.0 * PkCatalog.activeFactor(PkCompound.TU),
         doseTimesH = listOf(0.0),
-    ),
-    TGoldenScenario(
-        id = "injection-tu-sc",
-        route = PkRoute.INJECTION,
-        compound = PkCompound.TU,
-        doseMg = 1000.0 * PkCatalog.activeFactor(PkCompound.TU),
-        doseTimesH = listOf(0.0),
-        isSubcutaneous = true,
     ),
     TGoldenScenario(
         id = "gel-t",

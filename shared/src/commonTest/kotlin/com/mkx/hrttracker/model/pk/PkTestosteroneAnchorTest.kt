@@ -6,13 +6,13 @@ import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 /**
- * Broad literature range checks for the testosterone v1 model at 70 kg.
+ * Broad literature range checks for the testosterone v2 model at 70 kg.
  * Kept separate from [PkTestosteroneGoldenTest] so exact regression pins and study
  * comparisons evolve independently.
  */
 class PkTestosteroneAnchorTest {
     @Test
-    fun v1CoreAndEsterParametersMatchOfflineFit() {
+    fun coreAndEsterParametersMatchOfflineFit() {
         val core = PkCatalog.coreParams(PkHormone.TESTOSTERONE)
         assertEquals(1.3, core.vdPerKg, 0.0)
         assertEquals(0.55, core.kClear, 0.0)
@@ -25,13 +25,9 @@ class PkTestosteroneAnchorTest {
         assertEquals(0.6990135963743002, PkCatalog.activeFactor(PkCompound.TC), 1e-15)
         assertEquals(0.7199880176739311, PkCatalog.activeFactor(PkCompound.TE), 1e-15)
         assertEquals(0.6315305452156778, PkCatalog.activeFactor(PkCompound.TU), 1e-15)
-        val scShort = TwoPartDepotParams(0.10, 0.5, 0.0028881132523331052)
-        assertEquals(scShort, PkCatalog.twoPartDepotParams(PkCompound.TC, isSubcutaneous = true))
-        assertEquals(scShort, PkCatalog.twoPartDepotParams(PkCompound.TE, isSubcutaneous = true))
-        assertEquals(
-            TwoPartDepotParams(0.0, 0.00055, 0.00055),
-            PkCatalog.twoPartDepotParams(PkCompound.TU, isSubcutaneous = true),
-        )
+        assertEquals(TwoPartDepotParams(0.0, 0.0055, 0.0055), PkCatalog.twoPartDepotParams(PkCompound.TC))
+        // 6.0-day slow half-life: ln 2 / 144 h.
+        assertEquals(TwoPartDepotParams(0.10, 0.5, 0.004813522087221842), PkCatalog.twoPartDepotParams(PkCompound.TE))
         assertEquals(0.020, requireNotNull(PkCatalog.oralBioavailability(PkCompound.TU)), 0.0)
         assertEquals(0.54, requireNotNull(PkCatalog.oralKAbs(PkCompound.TU)), 0.0)
     }
@@ -57,14 +53,13 @@ class PkTestosteroneAnchorTest {
     }
 
     @Test
-    fun xyosted75MgWeeklyScTeSteadyState() {
+    fun xyosted75MgWeeklyTeSteadyState() {
         val events = (0 until 12).map { week ->
             dose(
                 route = PkRoute.INJECTION,
                 compound = PkCompound.TE,
                 doseMg = 75.0 * PkCatalog.activeFactor(PkCompound.TE),
                 timeH = week * 168.0,
-                isSubcutaneous = true,
             )
         }
         val windowStart = 11 * 168.0
@@ -82,8 +77,38 @@ class PkTestosteroneAnchorTest {
         val trough = result.concentrations.min()
         val peak = result.concentrations.max()
         assertTrue(avg in 450.0..850.0, "Xyosted 75 mg/wk Cavg was $avg ng/dL")
-        assertEquals(17.0, result.timeH[result.concentrations.indexOf(peak)] - windowStart, 1.0)
+        // Measured peaks fall between 12 h (Xyosted label) and 45 h (Kaminetsky 2015).
+        assertEquals(22.0, result.timeH[result.concentrations.indexOf(peak)] - windowStart, 1.0)
         assertTrue(peak > trough && trough > 350.0, "Xyosted peak=$peak trough=$trough")
+    }
+
+    @Test
+    fun enanthatePeaksEarlyAndHalvesInAWeek() {
+        fun profile(doseTimesH: List<Double>, fromH: Double, hours: Int): List<Double> = PkSimulationEngine(
+            events = doseTimesH.map { timeH ->
+                dose(PkRoute.INJECTION, PkCompound.TE, 200.0 * PkCatalog.activeFactor(PkCompound.TE), timeH)
+            },
+            hormone = PkHormone.TESTOSTERONE,
+            bodyWeightKg = 70.0,
+            startTimeH = 0.0,
+            endTimeH = fromH + hours,
+            numberOfSteps = 2,
+        ).run(sampleTimeH = (0..hours).map { fromH + it }).concentrations
+
+        // Single dose. Sokol 1982, Nieschlag 1976 and Ichihara 2020: highest at the first sample
+        // (14-24 h), about half of that on day 7 and a fifth on day 14.
+        val single = profile(listOf(0.0), fromH = 0.0, hours = 336)
+        val peak = single.max()
+        assertTrue(single.indexOf(peak) in 18..42, "peak at ${single.indexOf(peak)} h")
+        assertTrue(single[168] / peak in 0.50..0.65, "day 7 is ${single[168] / peak} of the peak")
+        assertTrue(single[336] / peak in 0.18..0.30, "day 14 is ${single[336] / peak} of the peak")
+
+        // Steady state, peak over trough. Weekly: 1.83-1.88 (Anderson & Wu 1996). Every two
+        // weeks: 4.4 (Dobs 1999, not corrected for a 182 ng/dL baseline).
+        val weekly = profile((0 until 12).map { it * 168.0 }, fromH = 11 * 168.0, hours = 168)
+        assertTrue(weekly.max() / weekly.min() in 1.7..2.0, "weekly ${weekly.max() / weekly.min()}")
+        val fortnightly = profile((0 until 8).map { it * 336.0 }, fromH = 7 * 336.0, hours = 336)
+        assertTrue(fortnightly.max() / fortnightly.min() in 3.5..4.6, "2-weekly ${fortnightly.max() / fortnightly.min()}")
     }
 
     @Test
@@ -172,8 +197,9 @@ class PkTestosteroneAnchorTest {
             ).run().concentrations.last()
         }
 
-        // Schubert IM TE and the long-interval TU extension, at the offline weight proxies.
-        assertEquals(236.505, level(PkCompound.TE, 250.0, (0..27 step 3).toList(), 30, 89.7), 0.001)
+        // Schubert 2004, TE 250 mg every 3 weeks: 231-239 ng/dL before the next dose, 77 of it the
+        // men's own baseline, which the model leaves out. Then the long-interval TU extension.
+        assertEquals(140.053, level(PkCompound.TE, 250.0, (0..27 step 3).toList(), 30, 89.7), 0.001)
         val tuWeeks = listOf(0, 6, 12, 18, 24, 30, 38, 46, 56, 67, 78, 90, 102)
         assertEquals(505.239, level(PkCompound.TU, 1000.0, tuWeeks, 108, 85.7), 0.001)
         assertEquals(356.900, level(PkCompound.TU, 1000.0, tuWeeks, 114, 85.7), 0.001)
@@ -184,7 +210,6 @@ class PkTestosteroneAnchorTest {
         compound: PkCompound,
         doseMg: Double,
         timeH: Double,
-        isSubcutaneous: Boolean = false,
     ) = PkDoseEvent(
         id = Uuid.random(),
         sourceGroupUuid = null,
@@ -193,6 +218,5 @@ class PkTestosteroneAnchorTest {
         timeH = timeH,
         doseMg = doseMg,
         compound = compound,
-        isSubcutaneous = isSubcutaneous,
     )
 }

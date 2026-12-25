@@ -208,7 +208,6 @@ fun MedicationLogEntryScreen(
         onAppliedTimeChange = viewModel::updateAppliedTime,
         onDoseAmountDeltaChange = viewModel::setDoseAmountDelta,
         onPatchWearChange = viewModel::setPatchWear,
-        onSubcutaneousChange = viewModel::setSubcutaneous,
         onDeleteClick = viewModel::deleteEntry,
         onSaveClick = viewModel::saveEntry,
         onSaveAfterFulfillmentWarningClick = viewModel::saveEntryAfterFulfillmentWarning,
@@ -237,7 +236,6 @@ private fun MedicationLogEntryScreenBody(
     onAppliedTimeChange: (LocalTime) -> Unit,
     onDoseAmountDeltaChange: (Double?) -> Unit,
     onPatchWearChange: (PatchWearDraft) -> Unit = { },
-    onSubcutaneousChange: (Boolean) -> Unit = { },
     onDeleteClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveAfterFulfillmentWarningClick: () -> Unit,
@@ -346,11 +344,6 @@ private fun MedicationLogEntryScreenBody(
         onPatchWearChange = { patchWear ->
             if (!uiState.isSaving && !uiState.isDeleting && !uiState.isSaved) {
                 onPatchWearChange(patchWear)
-            }
-        },
-        onSubcutaneousChange = { isSubcutaneous ->
-            if (!uiState.isSaving && !uiState.isDeleting && !uiState.isSaved) {
-                onSubcutaneousChange(isSubcutaneous)
             }
         },
         plannedDoseAmount = uiState.scheduledNativeAmount,

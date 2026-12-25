@@ -134,14 +134,6 @@ fun editorMedicationCategories(
     hrtMode: HrtMode = HrtMode.FEMINIZING,
 ): List<MedicationCategory> = visibleMedicationCategories(hrtMode)
 
-internal fun supportsInjectionRouteSelector(
-    medicineDraft: MedicinePickerUiState,
-    applicationType: MedicationApplicationType,
-): Boolean {
-    return medicineDraft.category == MedicationCategory.TESTOSTERONE &&
-        applicationType == MedicationApplicationType.INJECTION
-}
-
 fun MedicinePickerUiState.catalogEntries(): List<MedicationCatalogEntry> {
     return MedicationCatalog.entriesForForm(category, form)
 }

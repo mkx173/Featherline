@@ -45,7 +45,6 @@ import com.mkx.hrttracker.ui.medication.resolvedMedicationCountForSave
 import com.mkx.hrttracker.ui.medication.selectedMedicineValidationErrorRes
 import com.mkx.hrttracker.ui.medication.stepMedicationCount
 import com.mkx.hrttracker.ui.medication.stockMutationPreviewDoseMagnitude
-import com.mkx.hrttracker.ui.medication.supportsInjectionRouteSelector
 import com.mkx.hrttracker.ui.medication.toDoseInstruction
 import com.mkx.hrttracker.ui.medication.validationErrorRes
 import com.mkx.hrttracker.ui.medication.withCountText
@@ -238,9 +237,7 @@ fun ExistingMedicineDoseSheet(
                 preparationType = preparationType,
             )
             val resolvedIsSubcutaneous = doseInstructionDraft.isSubcutaneous
-                .takeIf {
-                    supportsInjectionRouteSelector(medicineDraft, applicationType)
-                }
+                .takeIf { applicationType == MedicationApplicationType.INJECTION }
             val slotResult = MedicineSlotResult(
                 medicineUuid = medicine.uuid,
                 applicationType = applicationType,

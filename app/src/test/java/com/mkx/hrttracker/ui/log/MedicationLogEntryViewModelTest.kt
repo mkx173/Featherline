@@ -3593,7 +3593,7 @@ class MedicationLogEntryViewModelTest {
                 )
             } returns Unit
 
-            // Case 1: User edits only the time -> isSubcutaneous must be null so SQL COALESCE keeps each record's route.
+            // A bulk edit sends null so SQL COALESCE keeps each record's own label.
             val untouchedViewModel = MedicationLogEntryViewModel(
                 medicationLogRepository = medicationLogRepository,
                 medicationGroupRepository = medicationGroupRepository,
@@ -3619,35 +3619,6 @@ class MedicationLogEntryViewModelTest {
                     count = 1,
                     appliedAtTimeZoneId = any(),
                     isSubcutaneous = null,
-                )
-            }
-
-            // Case 2: User explicitly picks IM -> applies false to all edited records.
-            val explicitViewModel = MedicationLogEntryViewModel(
-                medicationLogRepository = medicationLogRepository,
-                medicationGroupRepository = medicationGroupRepository,
-                medicineStockRepository = medicineStockRepository,
-                medicationReminderScheduler = medicationReminderScheduler,
-            )
-            explicitViewModel.initialize(entryIds = listOf(scEntryId.toString(), imEntryId.toString()))
-            advanceUntilIdle()
-            explicitViewModel.setSubcutaneous(false)
-            explicitViewModel.saveEntry()
-            advanceUntilIdle()
-
-            coVerify(exactly = 1) {
-                medicationLogRepository.saveEntries(
-                    uuids = listOf(scEntryId, imEntryId),
-                    medicineUuid = tcMedicine.uuid,
-                    applicationType = MedicationApplicationType.INJECTION,
-                    doseInstruction = DoseInstruction.VolumeMl(0.5),
-                    sourceGroupUuid = null,
-                    scheduleTimeUuid = null,
-                    appliedAt = any(),
-                    scheduledFor = null,
-                    count = 1,
-                    appliedAtTimeZoneId = any(),
-                    isSubcutaneous = false,
                 )
             }
         }

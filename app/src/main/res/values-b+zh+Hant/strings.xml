@@ -1462,9 +1462,6 @@
     </plurals>
     <string name="main_t_title">睪酮 · 估算</string>
     <string name="main_t_title_population">睪酮 · 人群估算</string>
-    <string name="field_injection_route">注射方式</string>
-    <string name="injection_route_im">肌肉注射</string>
-    <string name="injection_route_sc">皮下注射</string>
     <string name="settings_hrt_mode">HRT 模式</string>
     <string name="settings_hrt_mode_feminizing">女性化</string>
     <string name="settings_hrt_mode_masculinizing">男性化</string>

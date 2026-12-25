@@ -19,7 +19,7 @@ data class MedicineSlotResult(
     val count: Int,
     // PATCH_ON only: hours each patch stays on; null = until a removal.
     val patchWearHours: Double? = null,
-    // Testosterone INJECTION only: true = subcutaneous, false = intramuscular, null = unspecified.
+    // INJECTION only, a stored label with no editor: true = subcutaneous, false = intramuscular, null = unspecified.
     val isSubcutaneous: Boolean? = null,
 ) {
     fun toBundle(): Bundle = Bundle().apply {

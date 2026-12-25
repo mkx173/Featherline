@@ -130,7 +130,6 @@ fun MedicationLogEntryEditorSheet(
     showsPatchWear: Boolean = false,
     patchWear: PatchWearDraft = PatchWearDraft(),
     onPatchWearChange: (PatchWearDraft) -> Unit = { },
-    onSubcutaneousChange: (Boolean) -> Unit = { },
     isSaving: Boolean = false,
     destructiveButtonText: String? = null,
     onDestructiveAction: (() -> Unit)? = null,
@@ -252,22 +251,6 @@ fun MedicationLogEntryEditorSheet(
                 onScrollingChange = { scrolling ->
                     isPatchWearScrolling = scrolling
                     onScrollingChange(isActualAmountRulerScrolling || scrolling)
-                },
-            )
-            Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
-        }
-
-        if (doseInstructionDraft != null &&
-            supportsInjectionRouteSelector(medicineDraft, linkedApplicationType)
-        ) {
-            InjectionRouteField(
-                medicineDraft = medicineDraft,
-                applicationType = linkedApplicationType,
-                doseInstructionDraft = doseInstructionDraft,
-                onDoseInstructionDraftChange = { transform ->
-                    if (!isSaving) {
-                        transform(doseInstructionDraft).isSubcutaneous?.let(onSubcutaneousChange)
-                    }
                 },
             )
             Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))

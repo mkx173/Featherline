@@ -67,8 +67,6 @@ data class PkDoseEvent(
     val plannedWearH: Double? = null,
     // PATCH_APPLY only: when it was taken off by hand, on the timeH scale.
     val patchRemovedAtH: Double? = null,
-    // INJECTION only: subcutaneous route modifier (false = intramuscular).
-    val isSubcutaneous: Boolean = false,
     // True when this event came from a synthesized future-schedule slot rather
     // than a user-logged entry. Drives the dose marker color in the UI.
     val isPlanned: Boolean = false,
@@ -762,7 +760,7 @@ internal object PkParameterResolver {
 
         return when (event.route) {
             PkRoute.INJECTION -> {
-                val depot = PkCatalog.twoPartDepotParams(event.compound, event.isSubcutaneous)
+                val depot = PkCatalog.twoPartDepotParams(event.compound)
                 val k1Fast = (depot?.k1Fast ?: 0.0) * core.depotK1Correction
                 val k1Slow = (depot?.k1Slow ?: 0.0) * core.depotK1Correction
                 val formationFraction = PkCatalog.formationFraction(event.compound) ?: 1.0
@@ -1183,7 +1181,7 @@ object PkCatalog {
             gelFMax = 0.060,
         ),
         PkHormone.TESTOSTERONE to HormoneCoreParams(
-            // Testosterone v1 keeps the prototype clearance and volume.
+            // Testosterone keeps the prototype clearance and volume.
             // CL = kClear * vdPerKg = 0.715 L/h/kg (1201.2 L/day at 70 kg).
             vdPerKg = 1.3,
             kClear = 0.55,
@@ -1230,9 +1228,16 @@ object PkCatalog {
         PkCompound.EN to TwoPartDepotParams(fracFast = 0.05, k1Fast = 0.001, k1Slow = 0.005),
         // Transmtf im-depot-v1: EU is a single rate-limiting slow depot.
         PkCompound.EU to TwoPartDepotParams(fracFast = 0.0, k1Fast = 0.00082, k1Slow = 0.00082),
+        // TC: one 5.25-day depot. It peaks near day 3 with no early rise (FDA review of NDA 216318,
+        // Nankin 1987).
         PkCompound.TC to TwoPartDepotParams(fracFast = 0.0, k1Fast = 0.0055, k1Slow = 0.0055),
-        // IM TE: 8.5 days. IM TU: 5% at 4 days and 95% at 84 days.
-        PkCompound.TE to TwoPartDepotParams(fracFast = 0.0, k1Fast = 0.003397780296862477, k1Slow = 0.003397780296862477),
+        // TE (v2): a tenth of the dose is in blood within the day, the rest leaves with a 6.0-day
+        // half-life. Fitted to the single-dose curves of Ichihara 2020, Sokol 1982 and Nieschlag
+        // 1976, and to the steady states of Anderson & Wu 1996 and Snyder & Lawrence 1980; measured
+        // half-lives run 4.2-7.4 days. The fast rate is only bounded below (peak by day 1-2). v1's
+        // 8.5 days was Behre 1990's mean residence time, whose half-life is 4.5 days.
+        // TU: 5% at 4 days and 95% at 84 days.
+        PkCompound.TE to TwoPartDepotParams(fracFast = 0.10, k1Fast = 0.5, k1Slow = 0.004813522087221842),
         PkCompound.TU to TwoPartDepotParams(fracFast = 0.05, k1Fast = 0.007220283130832763, k1Slow = 0.0003438230062301316),
     )
 
@@ -1290,11 +1295,6 @@ object PkCatalog {
         PkCompound.TU to 0.020,
     )
 
-    // Effective SC rates. The short esters share a 10-day slow depot.
-    // SC TU retains the original single depot independently of the IM fit.
-    private val scShortDepot = TwoPartDepotParams(fracFast = 0.10, k1Fast = 0.5, k1Slow = 0.0028881132523331052)
-    private val scTuDepot = TwoPartDepotParams(fracFast = 0.0, k1Fast = 0.00055, k1Slow = 0.00055)
-
     fun coreParams(hormone: PkHormone): HormoneCoreParams = coreParams.getValue(hormone)
 
     fun defaultConcentrationUnit(hormone: PkHormone): PkConcentrationUnit {
@@ -1314,13 +1314,8 @@ object PkCatalog {
 
     fun activeFactor(compound: PkCompound): Double = compounds.getValue(compound).activeFactor
 
-    fun twoPartDepotParams(compound: PkCompound, isSubcutaneous: Boolean = false): TwoPartDepotParams? =
-        when {
-            !isSubcutaneous -> twoPartDepot[compound]
-            compound == PkCompound.TC || compound == PkCompound.TE -> scShortDepot
-            compound == PkCompound.TU -> scTuDepot
-            else -> twoPartDepot[compound]
-        }
+    // One curve per ester: intramuscular and subcutaneous injections share it.
+    fun twoPartDepotParams(compound: PkCompound): TwoPartDepotParams? = twoPartDepot[compound]
 
     fun formationFraction(compound: PkCompound): Double? = formationFraction[compound]
 

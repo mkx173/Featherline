@@ -155,17 +155,6 @@ internal fun MedicationEditorContent(
         )
     }
 
-    if (doseInstructionDraft != null) {
-        InjectionRouteField(
-            medicineDraft = medicineDraft,
-            applicationType = applicationType,
-            doseInstructionDraft = doseInstructionDraft,
-            onDoseInstructionDraftChange = { transform ->
-                if (!isSaving) onDoseInstructionDraftChange(transform)
-            },
-        )
-    }
-
     if (applicationType.supportsMedicationCountEditor(activePreparationType)) {
         Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
         MedicationCountTextField(
@@ -370,31 +359,6 @@ internal fun DoseInstructionForm(
                 },
             )
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun InjectionRouteField(
-    medicineDraft: MedicinePickerUiState,
-    applicationType: MedicationApplicationType,
-    doseInstructionDraft: DoseInstructionDraftUiState,
-    onDoseInstructionDraftChange: ((DoseInstructionDraftUiState) -> DoseInstructionDraftUiState) -> Unit,
-) {
-    if (supportsInjectionRouteSelector(medicineDraft, applicationType)) {
-        Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
-        MedicationEditorSectionLabel(stringResource(R.string.field_injection_route))
-        ConnectedButtonGroup(
-            modifier = Modifier.fillMaxWidth(),
-            options = listOf(false, true),
-            selectedOption = doseInstructionDraft.isSubcutaneous == true,
-            optionLabel = { isSc ->
-                stringResource(if (isSc) R.string.injection_route_sc else R.string.injection_route_im)
-            },
-            onOptionSelected = { isSc ->
-                onDoseInstructionDraftChange { it.copy(isSubcutaneous = isSc) }
-            },
-        )
     }
 }
 

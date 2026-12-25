@@ -24,7 +24,6 @@ import com.mkx.hrttracker.ui.medication.inferredOrSelectedPreparationType
 import com.mkx.hrttracker.ui.medication.parsePositiveDouble
 import com.mkx.hrttracker.ui.medication.resolvedApplicationTypeForDose
 import com.mkx.hrttracker.ui.medication.resolvedMedicationCountForSave
-import com.mkx.hrttracker.ui.medication.supportsInjectionRouteSelector
 import com.mkx.hrttracker.ui.medication.toDoseInstruction
 import com.mkx.hrttracker.ui.medication.toDoseInstructionDraft
 import com.mkx.hrttracker.ui.medication.validatedWith
@@ -260,12 +259,7 @@ class NewMedicineSlotViewModel @Inject constructor(
                                 patchWearHours = currentState.patchWear.hours
                                     .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
                                 isSubcutaneous = currentState.doseInstructionDraft.isSubcutaneous
-                                    .takeIf {
-                                        supportsInjectionRouteSelector(
-                                            currentState.medicineDraft,
-                                            applicationType,
-                                        )
-                                    },
+                                    .takeIf { applicationType == MedicationApplicationType.INJECTION },
                             ),
                         )
                     }

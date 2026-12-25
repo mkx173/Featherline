@@ -21,7 +21,7 @@ object DoseInstructionCalculator {
                 ESTRADIOL_UNDECYLATE_MOLECULAR_WEIGHT,
         MedicationKey.ESTRADIOL_GEL to 1.0,
         MedicationKey.ESTRADIOL_PATCH to null,
-        // Testosterone T0 v0 molecular-weight ratios (288.42 / ester MW).
+        // Testosterone molecular-weight ratios (288.42 / ester MW).
         MedicationKey.TESTOSTERONE_CYPIONATE to 0.6990135963743002,
         MedicationKey.TESTOSTERONE_ENANTHATE to 0.7199880176739311,
         MedicationKey.TESTOSTERONE_UNDECYLATE to 0.6315305452156778,

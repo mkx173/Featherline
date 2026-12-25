@@ -403,12 +403,8 @@ class MedicationLogEntryViewModel @Inject constructor(
                             matchingMedication.patchWearHours
                                 ?.takeIf { drained.applicationType == MedicationApplicationType.PATCH_ON }
                         },
-                        isSubcutaneous = if (state.isSubcutaneousEdited) {
-                            drained.isSubcutaneous
-                        } else {
-                            matchingMedication.isSubcutaneous
-                                ?.takeIf { drained.applicationType == MedicationApplicationType.INJECTION }
-                        },
+                        isSubcutaneous = matchingMedication.isSubcutaneous
+                            ?.takeIf { drained.applicationType == MedicationApplicationType.INJECTION },
                     )
                 } else {
                     drained
@@ -451,11 +447,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                             PatchWearDraft.of(planWearHours)
                         },
                         doseInstructionDraft = currentState.doseInstructionDraft.copy(
-                            isSubcutaneous = if (currentState.isSubcutaneousEdited) {
-                                currentState.doseInstructionDraft.isSubcutaneous
-                            } else {
-                                matchingMedication?.isSubcutaneous
-                            },
+                            isSubcutaneous = matchingMedication?.isSubcutaneous,
                         ),
                         sourceGroupName = group.name,
                         sourceGroupColorKey = group.colorKey,
@@ -517,17 +509,6 @@ class MedicationLogEntryViewModel @Inject constructor(
 
     fun setPatchWear(patchWear: PatchWearDraft) {
         _uiState.update { it.copy(patchWear = patchWear, isPatchWearEdited = true) }
-    }
-
-    fun setSubcutaneous(isSubcutaneous: Boolean) {
-        _uiState.update { current ->
-            current.copy(
-                doseInstructionDraft = current.doseInstructionDraft.copy(
-                    isSubcutaneous = isSubcutaneous,
-                ),
-                isSubcutaneousEdited = true,
-            )
-        }
     }
 
     fun setDoseAmountDelta(delta: Double?) {
@@ -636,12 +617,12 @@ class MedicationLogEntryViewModel @Inject constructor(
                 ?.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
             patchRemovedAt = currentState.patchRemovedAtDraft,
             patchEndCleared = currentState.patchEndCleared,
-            // For bulk edits where the user did not touch the IM/SC control, send
-            // null so MedicationLogDao's COALESCE preserves each record's own route.
+            // The IM/SC label is stored, never edited. A bulk edit sends null so
+            // MedicationLogDao's COALESCE keeps each record's own label.
             isSubcutaneous = currentState.doseInstructionDraft.isSubcutaneous
                 ?.takeIf {
                     applicationType == MedicationApplicationType.INJECTION &&
-                        (currentState.editingEntryIds.size <= 1 || currentState.isSubcutaneousEdited)
+                        currentState.editingEntryIds.size <= 1
                 },
         )
 
@@ -932,12 +913,8 @@ class MedicationLogEntryViewModel @Inject constructor(
                 val state = _uiState.value
                 val isBulkEdit = drainedSave.editingEntryUuids.size > 1
                 val resolvedDrainedSave = drainedSave.copy(
-                    isSubcutaneous = when {
-                        state.isSubcutaneousEdited -> drainedSave.isSubcutaneous
-                        isBulkEdit -> null
-                        else -> representativeEntry.isSubcutaneous
-                            ?.takeIf { drainedSave.applicationType == MedicationApplicationType.INJECTION }
-                    },
+                    isSubcutaneous = representativeEntry.isSubcutaneous
+                        ?.takeIf { !isBulkEdit && drainedSave.applicationType == MedicationApplicationType.INJECTION },
                 )
                 _uiState.update { it.copy(isLoading = false) }
                 performSave(resolvedDrainedSave)
@@ -983,14 +960,6 @@ class MedicationLogEntryViewModel @Inject constructor(
                 ?: MedicationLogEntryUiState()
             if (shownState.isPatchWearEdited) {
                 loadedState = loadedState.copy(patchWear = shownState.patchWear, isPatchWearEdited = true)
-            }
-            if (shownState.isSubcutaneousEdited) {
-                loadedState = loadedState.copy(
-                    doseInstructionDraft = loadedState.doseInstructionDraft.copy(
-                        isSubcutaneous = shownState.doseInstructionDraft.isSubcutaneous,
-                    ),
-                    isSubcutaneousEdited = true,
-                )
             }
             if (seededState != null) {
                 if (shownState.appliedDate != seededState.appliedDate) {
@@ -1048,7 +1017,6 @@ data class MedicationLogEntryUiState(
     val patchWear: PatchWearDraft = PatchWearDraft(),
     // Set once the user changes the row, so a late plan load does not overwrite it.
     val isPatchWearEdited: Boolean = false,
-    val isSubcutaneousEdited: Boolean = false,
     val sourceGroupUuid: UUID? = null,
     val scheduleTimeUuid: UUID? = null,
     val sourceGroupName: String? = null,

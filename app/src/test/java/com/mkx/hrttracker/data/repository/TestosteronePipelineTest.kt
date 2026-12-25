@@ -90,12 +90,11 @@ class TestosteronePipelineTest {
 
         val imLevel = requireNotNull(imEstimate.projection.toMainHormoneTrend(now, zoneId)).currentConcentration
         val scLevel = requireNotNull(scEstimate.projection.toMainHormoneTrend(now, zoneId)).currentConcentration
-        assertTrue("IM ($imLevel) should exceed SC ($scLevel) at 48 h", imLevel > scLevel)
+        // One curve per ester: the stored IM/SC label does not change the level.
+        assertEquals(imLevel, scLevel, 0.0)
 
         val imKey = E2Derivation.homeEstimateKey(imInputs, now, zoneId)
-        val scKey = E2Derivation.homeEstimateKey(scInputs, now, zoneId)
         assertEquals(PkHormone.TESTOSTERONE, imKey.hormone)
-        assertTrue("IM vs SC must produce distinct estimate keys", imKey.logged != scKey.logged)
 
         val widgetProjection = E2Derivation.deriveWidgetEstimate(imInputs, now, zoneId)
         assertEquals(PkConcentrationUnit.NG_PER_DL, widgetProjection.concentrationUnit)

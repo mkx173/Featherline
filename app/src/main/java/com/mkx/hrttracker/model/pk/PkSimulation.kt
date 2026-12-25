@@ -321,7 +321,6 @@ internal fun MedicationLogEntry.buildHormonePkDoseEvent(
         patchRemovedAtH = patchRemovedAt?.let { removedAt ->
             Duration.between(anchor, removedAt).toMillis() / 3_600_000.0
         },
-        isSubcutaneous = isSubcutaneous == true,
         isPlanned = isPlanned,
     )
 }

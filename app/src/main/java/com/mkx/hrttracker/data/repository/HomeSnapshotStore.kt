@@ -746,7 +746,6 @@ internal object HomeSnapshotCodec {
             writeNullableDouble(event.sublingualTheta)
             writeNullableDouble(event.plannedWearH)
             writeNullableLong(event.patchRemovedAtH?.let { hours -> anchorEpochMillis + (hours * 3_600_000.0).roundToLong() })
-            writeBoolean(event.isSubcutaneous)
             writeBoolean(event.isPlanned)
         }
     }
