@@ -1482,13 +1482,15 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun flatOyamaTransmascExportImportsTLabsAndFlagsGelApplicationSite() {
+    fun flatOyamaTransmascExportImportsTLabsAndFlagsScrotalGelOnly() {
         val withMode = parser.parse(
             """
             {
               "mode": "transmasc",
               "events": [
-                {"id": "t-gel", "route": "gel", "timeH": 10, "ester": "T", "doseMG": 40.5, "extras": {"gelSite": 1}}
+                {"id": "t-gel-arm", "route": "gel", "timeH": 8, "ester": "T", "doseMG": 40.5, "extras": {"gelSite": 0}},
+                {"id": "t-gel-thigh", "route": "gel", "timeH": 9, "ester": "T", "doseMG": 40.5, "extras": {"gelSite": 1}},
+                {"id": "t-gel-scrotal", "route": "gel", "timeH": 10, "ester": "T", "doseMG": 40.5, "extras": {"gelSite": 2}}
               ],
               "labResults": [
                 {"id": "t-lab-ngdl", "timeH": 20, "unit": "ng/dl", "concValue": 550},
@@ -1500,10 +1502,12 @@ class ExternalImportParserTest {
         )
 
         assertEquals(ExternalTrackerSourceApp.OYAMA, withMode.sourceApp)
-        assertEquals(1, withMode.medicationDoses.size)
+        assertEquals(3, withMode.medicationDoses.size)
         assertEquals(listOf(BloodAnalyteKey.T, BloodAnalyteKey.T), withMode.labResults.map { it.analyteKey })
         assertEquals(listOf(BloodUnitKey.NG_DL, BloodUnitKey.NMOL_L), withMode.labResults.map { it.unitKey })
+        // Oyama writes a site on every gel row; only scrotal changes its level.
         assertEquals(listOf(ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED), withMode.warningReasons())
+        assertEquals(listOf("t-gel-scrotal"), withMode.warnings.map { it.externalId })
         assertEquals(emptyList<ExternalImportWarning>(), withMode.warnings.skippedRows())
 
         val withoutMode = parser.parse(

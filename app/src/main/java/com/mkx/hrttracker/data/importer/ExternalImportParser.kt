@@ -1485,6 +1485,10 @@ class ExternalImportParser @Inject constructor() {
         rowIndex: Int,
         warnings: MutableList<ExternalImportWarning>,
     ) {
+        // Oyama writes gelSite on every gel row, as an index: 0 arm, 1 thigh, 2 scrotal. Its level
+        // differs only for scrotal, so arm and thigh lose nothing here.
+        val oyamaSiteIndex = number(extras.valueByKey("gelSite")) ?: number(fields.valueByKey("gelSite"))
+        if (oyamaSiteIndex != null && oyamaSiteIndex < 1.5) return
         val siteValue = text(extras.valueByKey("gelSite"))
             ?: text(extras.valueByKey("site"))
             ?: text(extras.valueByKey("applicationSite"))
