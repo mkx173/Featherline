@@ -39,7 +39,6 @@ import com.mkx.hrttracker.model.home.HomeCardType
 import com.mkx.hrttracker.model.medication.PatchStatus
 import com.mkx.hrttracker.model.medication.onCardAt
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
-import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerKind
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerSets
 import com.mkx.hrttracker.ui.components.MedicalDisclaimerText
@@ -90,9 +89,7 @@ internal fun MainUiState.clockInstant(): Instant = clockNow ?: now.atZone(ZoneId
 /** Configured order, minus hidden cards, minus cards with no data to show. */
 fun visibleHomeCards(layout: HomeCardLayout, uiState: MainUiState): List<HomeCardType> =
     layout.order.filter { type ->
-        type !in layout.hidden &&
-            !(type == HomeCardType.ANTIANDROGEN && uiState.hrtMode == HrtMode.MASCULINIZING) &&
-            homeCardHasData(uiState, type)
+        type !in layout.hidden && homeCardHasData(uiState, type)
     }
 
 @OptIn(ExperimentalFoundationApi::class)

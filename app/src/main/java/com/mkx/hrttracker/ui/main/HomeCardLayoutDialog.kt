@@ -54,37 +54,6 @@ import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import kotlinx.coroutines.delay
 import sh.calvin.reorderable.ReorderableColumn
 
-internal fun visibleDialogCardOrder(
-    layout: HomeCardLayout,
-    hrtMode: HrtMode,
-): List<HomeCardType> = when (hrtMode) {
-    HrtMode.FEMINIZING -> layout.order
-    HrtMode.MASCULINIZING -> layout.order.filterNot { it == HomeCardType.ANTIANDROGEN }
-}
-
-internal fun mergeDialogCardLayout(
-    original: HomeCardLayout,
-    visibleOrder: List<HomeCardType>,
-    visibleHidden: Set<HomeCardType>,
-    hrtMode: HrtMode,
-): Pair<List<HomeCardType>, Set<HomeCardType>> {
-    if (hrtMode == HrtMode.FEMINIZING) {
-        return visibleOrder to visibleHidden
-    }
-    val omitted = original.order.filterNot { it in visibleOrder }
-    val mergedOrder = visibleOrder.toMutableList()
-    omitted.forEach { card ->
-        val originalIndex = original.order.indexOf(card).coerceIn(0, mergedOrder.size)
-        mergedOrder.add(originalIndex, card)
-    }
-    val mergedHidden = visibleHidden.toMutableSet().apply {
-        omitted.forEach { card ->
-            if (card in original.hidden) add(card) else remove(card)
-        }
-    }
-    return mergedOrder to mergedHidden
-}
-
 @Composable
 fun HomeCardLayoutDialog(
     layout: HomeCardLayout,
@@ -94,12 +63,8 @@ fun HomeCardLayoutDialog(
 ) {
     val view = LocalView.current
     // Draft state: order + hidden mutate freely; nothing escapes until Done.
-    var draftOrder by remember(layout, hrtMode) {
-        mutableStateOf(visibleDialogCardOrder(layout, hrtMode))
-    }
-    var draftHidden by remember(layout, hrtMode) {
-        mutableStateOf(layout.hidden.intersect(draftOrder.toSet()))
-    }
+    var draftOrder by remember(layout) { mutableStateOf(layout.order) }
+    var draftHidden by remember(layout) { mutableStateOf(layout.hidden) }
 
     // Mirror the pinned tray's settle gate: onDragStopped fires at release, BEFORE
     // ReorderableColumn's onSettle applies the new order. Done stays enabled; a tap
@@ -122,13 +87,7 @@ fun HomeCardLayoutDialog(
     }
     LaunchedEffect(settlingAfterDrag, confirmPending) {
         if (confirmPending && !settlingAfterDrag) {
-            val (mergedOrder, mergedHidden) = mergeDialogCardLayout(
-                original = layout,
-                visibleOrder = draftOrder,
-                visibleHidden = draftHidden,
-                hrtMode = hrtMode,
-            )
-            onConfirm(mergedOrder, mergedHidden)
+            onConfirm(draftOrder, draftHidden)
             confirmPending = false
         }
     }
@@ -204,15 +163,7 @@ fun HomeCardLayoutDialog(
                     // Always enabled: if a drag is still settling, buffer the commit
                     // until onSettle (or the safety net) clears the gate.
                     if (settlingAfterDrag) confirmPending = true
-                    else {
-                        val (mergedOrder, mergedHidden) = mergeDialogCardLayout(
-                            original = layout,
-                            visibleOrder = draftOrder,
-                            visibleHidden = draftHidden,
-                            hrtMode = hrtMode,
-                        )
-                        onConfirm(mergedOrder, mergedHidden)
-                    }
+                    else onConfirm(draftOrder, draftHidden)
                 },
             ) {
                 Text(stringResource(R.string.journal_done))
@@ -354,7 +305,12 @@ internal fun homeCardNameRes(
     }
 
     HomeCardType.PATCH -> R.string.patch_title
-    HomeCardType.ANTIANDROGEN -> R.string.home_card_name_antiandrogen
+    // Masculinizing shows only its GnRHa section on this card.
+    HomeCardType.ANTIANDROGEN -> if (hrtMode == HrtMode.MASCULINIZING) {
+        R.string.medication_category_gnrh_agonist
+    } else {
+        R.string.home_card_name_antiandrogen
+    }
     HomeCardType.TIMELINE -> R.string.home_card_name_timeline
 }
 

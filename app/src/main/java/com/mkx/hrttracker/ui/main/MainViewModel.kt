@@ -31,11 +31,13 @@ import com.mkx.hrttracker.model.medication.visibleMedicationEntries
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.toMainHormoneTrend
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.model.settings.homeDisplayUnitFor
 import com.mkx.hrttracker.model.pk.PkCalibrationRoute
 import com.mkx.hrttracker.model.pk.toMainEstradiolTrend
 import com.mkx.hrttracker.ui.journal.toAnchorRowUiState
+import com.mkx.hrttracker.ui.medication.visibleMedicationCategories
 import com.mkx.hrttracker.util.AppTimeSnapshot
 import com.mkx.hrttracker.util.AppTimeSource
 import com.mkx.hrttracker.util.Held
@@ -521,11 +523,7 @@ class MainViewModel @Inject constructor(
                 chartWindowOption = chartWindowOption,
                 hormone = activeHormone,
             ),
-            antiandrogenGroupSections = listOf(
-                MedicationCategory.ANTIANDROGEN,
-                MedicationCategory.SERM,
-                MedicationCategory.GNRH_AGONIST,
-            ).mapNotNull { category ->
+            antiandrogenGroupSections = homeAntiandrogenCardCategories(homeSettings.hrtMode).mapNotNull { category ->
                 val cards = buildMainAntiandrogenCards(
                     groups = inputs.activeGroups,
                     entries = homeEntries,
@@ -635,3 +633,10 @@ internal fun pkCalibrationSheetUiState(estimate: CalibrationEstimate?): PkCalibr
     estimate?.let { pkCalibrationScreenState(it).ui }
 
 private const val HOME_DEEP_LINK_SIGNAL_KEY = "home_deep_link_signal"
+
+/** The antiandrogen card's sections, in order: the mode's own categories, so masculinizing shows only GnRHa. */
+internal fun homeAntiandrogenCardCategories(hrtMode: HrtMode): List<MedicationCategory> = listOf(
+    MedicationCategory.ANTIANDROGEN,
+    MedicationCategory.SERM,
+    MedicationCategory.GNRH_AGONIST,
+).filter { category -> category in visibleMedicationCategories(hrtMode) }

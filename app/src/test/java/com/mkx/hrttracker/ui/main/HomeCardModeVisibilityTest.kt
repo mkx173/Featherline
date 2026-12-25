@@ -17,9 +17,18 @@ import java.util.UUID
 
 class HomeCardModeVisibilityTest {
     @Test
-    fun visibleHomeCards_hidesAntiandrogenInMasculinizingMode() {
-        val aaCard = MainAntiandrogenCardUiState(
-            id = "aa",
+    fun antiandrogenCard_showsOnlyGnrhAgonistsInMasculinizingMode() {
+        assertEquals(
+            listOf(MedicationCategory.GNRH_AGONIST),
+            homeAntiandrogenCardCategories(HrtMode.MASCULINIZING),
+        )
+        assertEquals(
+            listOf(MedicationCategory.ANTIANDROGEN, MedicationCategory.SERM, MedicationCategory.GNRH_AGONIST),
+            homeAntiandrogenCardCategories(HrtMode.FEMINIZING),
+        )
+
+        val gnrhCard = MainAntiandrogenCardUiState(
+            id = "gnrh",
             groupUuid = UUID.randomUUID(),
             groupName = "Blockers",
             groupColorKey = MedicationGroupColorKey.ROSE,
@@ -31,49 +40,28 @@ class HomeCardModeVisibilityTest {
             isNextDosePastDue = false,
         )
         val sections = listOf(
-            MainMedicationCategorySection(
-                category = MedicationCategory.ANTIANDROGEN,
-                cards = listOf(aaCard),
-            ),
+            MainMedicationCategorySection(category = MedicationCategory.GNRH_AGONIST, cards = listOf(gnrhCard)),
         )
-        val layout = HomeCardLayout()
         val mascState = MainUiState(hrtMode = HrtMode.MASCULINIZING, antiandrogenGroupSections = sections)
-        val femState = MainUiState(hrtMode = HrtMode.FEMINIZING, antiandrogenGroupSections = sections)
-
-        assertFalse(HomeCardType.ANTIANDROGEN in visibleHomeCards(layout, mascState))
-        assertTrue(HomeCardType.ANTIANDROGEN in visibleHomeCards(layout, femState))
+        assertTrue(HomeCardType.ANTIANDROGEN in visibleHomeCards(HomeCardLayout(), mascState))
+        assertFalse(
+            HomeCardType.ANTIANDROGEN in visibleHomeCards(HomeCardLayout(), MainUiState(hrtMode = HrtMode.MASCULINIZING)),
+        )
     }
 
     @Test
-    fun homeCardLayoutDialogHelpers_hideAntiandrogenPreserveOnConfirmAndUseTestosteroneLabels() {
-        val original = HomeCardLayout(
-            order = listOf(
-                HomeCardType.LOW_STOCK,
-                HomeCardType.E2_HERO,
-                HomeCardType.E2_CHART,
-                HomeCardType.ANTIANDROGEN,
-                HomeCardType.PATCH,
-                HomeCardType.TIMELINE,
-            ),
-            hidden = setOf(HomeCardType.ANTIANDROGEN),
-        )
-
-        val visibleMasc = visibleDialogCardOrder(original, HrtMode.MASCULINIZING)
-        assertFalse(HomeCardType.ANTIANDROGEN in visibleMasc)
-
-        val (mergedOrder, mergedHidden) = mergeDialogCardLayout(
-            original = original,
-            visibleOrder = visibleMasc.reversed(),
-            visibleHidden = setOf(HomeCardType.TIMELINE),
-            hrtMode = HrtMode.MASCULINIZING,
-        )
-        assertTrue(HomeCardType.ANTIANDROGEN in mergedOrder)
-        assertTrue(HomeCardType.ANTIANDROGEN in mergedHidden)
-        assertTrue(HomeCardType.TIMELINE in mergedHidden)
-
+    fun homeCardNames_followTheMode() {
         assertEquals(R.string.home_card_name_t_hero, homeCardNameRes(HomeCardType.E2_HERO, HrtMode.MASCULINIZING))
         assertEquals(R.string.home_card_name_t_chart, homeCardNameRes(HomeCardType.E2_CHART, HrtMode.MASCULINIZING))
+        assertEquals(
+            R.string.medication_category_gnrh_agonist,
+            homeCardNameRes(HomeCardType.ANTIANDROGEN, HrtMode.MASCULINIZING),
+        )
         assertEquals(R.string.home_card_name_e2_hero, homeCardNameRes(HomeCardType.E2_HERO, HrtMode.FEMINIZING))
         assertEquals(R.string.home_card_name_e2_chart, homeCardNameRes(HomeCardType.E2_CHART, HrtMode.FEMINIZING))
+        assertEquals(
+            R.string.home_card_name_antiandrogen,
+            homeCardNameRes(HomeCardType.ANTIANDROGEN, HrtMode.FEMINIZING),
+        )
     }
 }
