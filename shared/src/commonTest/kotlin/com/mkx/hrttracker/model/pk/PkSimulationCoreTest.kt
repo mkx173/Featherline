@@ -539,178 +539,54 @@ class PkSimulationCoreTest {
     }
 
     @Test
-    fun oralTuProjection_samplesExactAbsorptionOnsetAndRetainsIngestionMarker() {
+    fun oralTuProjection_samplesFromIngestionInBothWindows() {
         val millisPerHour = 3_600_000L
-        val millisPerMinute = 60_000L
-        val doseHour = 8.0 + 3.0 / 60.0 // 08:03
-        val onsetHour = doseHour + PkCatalog.oralLagH(PkCompound.TU) // 11:03
-        val event = PkDoseEvent(
-            id = Uuid.random(),
-            sourceGroupUuid = null,
-            hormone = PkHormone.TESTOSTERONE,
-            route = PkRoute.ORAL,
-            timeH = doseHour,
-            doseMg = 225.0 * PkCatalog.activeFactor(PkCompound.TU),
-            compound = PkCompound.TU,
-        )
-        val analyticalAt1104 = requireNotNull(
-            PkSimulationEngine(
-                events = listOf(event),
+        for (minute in listOf(1, 3)) {
+            // 08:01 rounds up on the chart grid. 08:03 is aligned.
+            val doseMillis = (8 * 60 + minute) * 60_000L
+            val doseHour = doseMillis.toDouble() / millisPerHour
+            val event = PkDoseEvent(
+                id = Uuid.random(),
+                sourceGroupUuid = null,
                 hormone = PkHormone.TESTOSTERONE,
-                bodyWeightKg = 70.0,
-                startTimeH = 0.0,
-                endTimeH = 24.0,
-                numberOfSteps = 2,
-            ).run(sampleTimeH = listOf(0.0, 11.0 + 4.0 / 60.0)).concentrationAt(11.0 + 4.0 / 60.0),
-        )
-
-        for (option in HomeE2ChartWindowOption.entries) {
-            val windowEndMillis = option.projectionWindowHours() * millisPerHour
-            val projection = PkSimulationPlanner.simulateMainProjection(
-                events = listOf(event),
-                hormone = PkHormone.TESTOSTERONE,
-                bodyWeightKg = 70.0,
-                windowStartEpochMillis = 0L,
-                windowEndEpochMillis = windowEndMillis,
-                option = option,
+                route = PkRoute.ORAL,
+                timeH = doseHour,
+                doseMg = 225.0 * PkCatalog.activeFactor(PkCompound.TU),
+                compound = PkCompound.TU,
             )
-
-            // Ingestion-time marker stays at 08:03, with 0 concentration.
-            assertEquals(1, projection.doseMarkers.size, "option=$option")
-            assertEquals(doseHour, projection.doseMarkers.single().timeH, 1e-4, "option=$option")
-            assertEquals(0.0, projection.doseMarkers.single().concentration, 0.0, "option=$option")
-
-            // Exact onset sample is present and strictly zero through 11:03.
-            assertTrue(onsetHour in projection.timeH, "option=$option missing onset $onsetHour")
-            for (minute in listOf(10 * 60 + 58, 11 * 60 + 2, 11 * 60 + 3)) {
-                val trend = requireNotNull(
-                    projection.toMainHormoneTrend(
-                        chartWindowStartEpochMillis = 0L,
-                        nowEpochMillis = minute * millisPerMinute,
-                        option = option,
-                    ),
-                )
-                assertEquals(
-                    0.0,
-                    trend.currentConcentration,
-                    0.0,
-                    "option=$option at ${minute / 60}:${minute % 60}",
-                )
-            }
-
-            // One minute after onset (11:04), absorption has started and tracks the analytical curve.
-            val trendAfterOnset = requireNotNull(
-                projection.toMainHormoneTrend(
-                    chartWindowStartEpochMillis = 0L,
-                    nowEpochMillis = (11 * 60 + 4) * millisPerMinute,
+            for (option in HomeE2ChartWindowOption.entries) {
+                val projection = PkSimulationPlanner.simulateMainProjection(
+                    events = listOf(event),
+                    hormone = event.hormone,
+                    bodyWeightKg = 70.0,
+                    windowStartEpochMillis = 0L,
+                    windowEndEpochMillis = option.projectionWindowHours() * millisPerHour,
                     option = option,
-                ),
-            )
-            assertTrue(
-                trendAfterOnset.currentConcentration in (analyticalAt1104 * 0.75)..(analyticalAt1104 * 1.15),
-                "option=$option at 11:04 got ${trendAfterOnset.currentConcentration} vs analytical $analyticalAt1104",
-            )
-
-            // Direct main trend also stays strictly zero up to onset and retains the ingestion marker.
-            val directTrendAtOnset = PkSimulationPlanner.simulateMainTrend(
-                events = listOf(event),
-                hormone = PkHormone.TESTOSTERONE,
-                bodyWeightKg = 70.0,
-                predictionStartTimeH = onsetHour,
-                option = option,
-            )
-            assertEquals(0.0, directTrendAtOnset.currentConcentration, 0.0, "direct option=$option")
-            assertEquals(1, directTrendAtOnset.doseMarkers.size, "direct option=$option")
-            assertEquals(doseHour, directTrendAtOnset.doseMarkers.single().timeH, 1e-4, "direct option=$option")
-        }
-    }
-
-    @Test
-    fun oralTuProjection_nonGridAlignedDoseTimeStillStaysZeroThroughExactOnset() {
-        val millisPerHour = 3_600_000L
-        val millisPerMinute = 60_000L
-        // 08:01 has repeating decimal 8.016666..., whose onset 11.016666... rounds up under toChartXHour().
-        val doseHour = 8.0 + 1.0 / 60.0
-        val onsetHour = doseHour + PkCatalog.oralLagH(PkCompound.TU) // 11:01 exact
-        val onsetMillis = (11 * 60 + 1) * millisPerMinute
-        val event = PkDoseEvent(
-            id = Uuid.random(),
-            sourceGroupUuid = null,
-            hormone = PkHormone.TESTOSTERONE,
-            route = PkRoute.ORAL,
-            timeH = doseHour,
-            doseMg = 225.0 * PkCatalog.activeFactor(PkCompound.TU),
-            compound = PkCompound.TU,
-        )
-
-        for (option in HomeE2ChartWindowOption.entries) {
-            val projection = PkSimulationPlanner.simulateMainProjection(
-                events = listOf(event),
-                hormone = PkHormone.TESTOSTERONE,
-                bodyWeightKg = 70.0,
-                windowStartEpochMillis = 0L,
-                windowEndEpochMillis = option.projectionWindowHours() * millisPerHour,
-                option = option,
-            )
-            // Exact onset, 1 ms before onset (11:00:59.999), and 11:00 must all be strictly 0.0.
-            for (nowMillis in listOf(
-                11 * 60 * millisPerMinute,
-                onsetMillis - 1L,
-                onsetMillis,
-            )) {
-                val trend = requireNotNull(
-                    projection.toMainHormoneTrend(
-                        chartWindowStartEpochMillis = 0L,
-                        nowEpochMillis = nowMillis,
+                )
+                assertTrue(doseHour in projection.timeH)
+                assertEquals(doseHour, projection.doseMarkers.single().timeH, 1e-4)
+                assertEquals(0.0, projection.doseMarkers.single().concentration, 1e-9)
+                for (offset in listOf(-1L, 0L, 2 * millisPerHour)) {
+                    val now = doseMillis + offset
+                    val trend = requireNotNull(projection.toMainHormoneTrend(0L, now, option))
+                    val direct = PkSimulationPlanner.simulateMainTrend(
+                        events = listOf(event),
+                        hormone = event.hormone,
+                        bodyWeightKg = 70.0,
+                        predictionStartTimeH = now.toDouble() / millisPerHour,
                         option = option,
-                    ),
-                )
-                assertEquals(
-                    0.0,
-                    trend.currentConcentration,
-                    0.0,
-                    "option=$option at nowMillis=$nowMillis",
-                )
-                // Chart X coordinates stay strictly increasing (no duplicate rounded X).
-                for (i in 1 until trend.chartTimeH.size) {
-                    assertTrue(
-                        trend.chartTimeH[i] > trend.chartTimeH[i - 1],
-                        "option=$option non-increasing chartTimeH at $i",
                     )
+                    assertEquals(doseHour, direct.doseMarkers.single().timeH, 1e-4)
+                    assertTrue(trend.chartTimeH.zipWithNext().all { (a, b) -> a < b })
+                    if (offset <= 0L) {
+                        assertEquals(0.0, trend.currentConcentration)
+                        assertEquals(0.0, direct.currentConcentration)
+                    } else {
+                        assertEquals(221.554, direct.currentConcentration, 0.001)
+                        assertEquals(direct.currentConcentration, trend.currentConcentration, 2.0)
+                    }
                 }
             }
-
-            // Direct main trend at exact onset and 1 ms before onset is also strictly 0.0.
-            val directOneMsBefore = PkSimulationPlanner.simulateMainTrend(
-                events = listOf(event),
-                hormone = PkHormone.TESTOSTERONE,
-                bodyWeightKg = 70.0,
-                predictionStartTimeH = (onsetMillis - 1L).toDouble() / millisPerHour,
-                option = option,
-            )
-            assertEquals(0.0, directOneMsBefore.currentConcentration, 0.0, "direct -1ms option=$option")
-
-            val directAtOnset = PkSimulationPlanner.simulateMainTrend(
-                events = listOf(event),
-                hormone = PkHormone.TESTOSTERONE,
-                bodyWeightKg = 70.0,
-                predictionStartTimeH = onsetHour,
-                option = option,
-            )
-            assertEquals(0.0, directAtOnset.currentConcentration, 0.0, "direct onset option=$option")
-
-            // One minute after onset (11:02), absorption is positive.
-            val afterOnset = requireNotNull(
-                projection.toMainHormoneTrend(
-                    chartWindowStartEpochMillis = 0L,
-                    nowEpochMillis = onsetMillis + millisPerMinute,
-                    option = option,
-                ),
-            )
-            assertTrue(
-                afterOnset.currentConcentration > 10.0,
-                "option=$option expected positive absorption at 11:02, got ${afterOnset.currentConcentration}",
-            )
         }
     }
 }

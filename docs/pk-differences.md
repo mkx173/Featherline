@@ -22,7 +22,7 @@ should read the upstream README and its `pk_research/` workspace.
 ## What Featherline reuses
 
 - **Model shape.** Two parallel depots → esterase hydrolysis →
-  clearance for injections; first-order Bateman absorption for oral,
+  clearance for injections; first-order Bateman absorption for oral estradiol,
   gel, and fallback patches; constant-rate input for labelled patches;
   dual-pathway (fast mucosal + slow swallowed-oral) for sublingual.
   Implemented in
@@ -41,7 +41,7 @@ should read the upstream README and its `pk_research/` workspace.
   fractions, which share one value described below, and the cypionate
   depot rates. Testosterone's set is not upstream's: it is
   Featherline's own, listed under
-  [Testosterone T0 v0 model (1.6.0)](#testosterone-t0-v0-model-160).
+  [Testosterone v1 model (1.6.0)](#testosterone-v1-model-160).
   There are two more exceptions.
   **Estradiol undecylate (EU)** takes its depot parameters from
   [`Transmtf-HRT-Tracker`](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker)
@@ -58,7 +58,7 @@ should read the upstream README and its `pk_research/` workspace.
   Home and the widget follow `SettingsState.hrtMode` (`FEMINIZING` →
   estradiol, `MASCULINIZING` → testosterone); route-scale lab
   calibration applies to estradiol only in 1.6.0 (see
-  [Testosterone T0 v0 model (1.6.0)](#testosterone-t0-v0-model-160)).
+  [Testosterone v1 model (1.6.0)](#testosterone-v1-model-160)).
 - **Planned-dose projection.** Upstream simulates the doses you give
   it. Featherline synthesizes virtual future-dose events for
   unfulfilled scheduled slots via
@@ -694,25 +694,79 @@ The PK engine swap gates one deferred refactor, listed in
   overlapping molecular-weight constants collapse into one source of
   truth.
 
-## Testosterone T0 v0 model (1.6.0)
+## Testosterone v1 model (1.6.0)
 
-In 1.6.0, `PkHormone.TESTOSTERONE` runs end-to-end in `:shared` (`PkSimulationCore.kt`) using the T0 v0 prototype parameter set:
+The shared engine estimates the contribution from medication in ng/dL.
+The offline v1 refit changed the timing of absorption while keeping total
+exposure per dose over infinite time fixed. The default volume is 1.3 L/kg.
+Elimination is 0.55/h for oral and transdermal routes and 0.035/h for
+injections. Convert nominal ester mass to testosterone once using
+`288.42 / ester molecular weight` (TC 412.61, TE 400.59, TU 456.7).
 
-- **Core parameters (ng/dL output):** `vdPerKg = 1.3`, `kClear = 0.55`, `kClearInjection = 0.035`, `depotK1Correction = 1.0`, `patchFallbackK1 = 0.0096`, `gelK1 = 0.04`, `gelFMax = 0.14`, `endogenousNgDl = 0.0`.
-- **Injectable esters (`activeMolecularWeight / molecularWeight`):**
-  - `TC` (`288.42 / 412.61`): `fracFast = 0.0`, `k1Fast = k1Slow = 0.0055/h`, `k2 = 0.2/h`, `formationFraction = 0.06363636`.
-  - `TE` (`288.42 / 400.59`): `fracFast = 0.0`, `k1Fast = k1Slow = 0.0055/h`, `k2 = 0.2/h`, `formationFraction = 0.06363636`.
-  - `TU` in castor oil (`288.42 / 456.7`): `fracFast = 0.0`, `k1Fast = k1Slow = 0.00055/h`, `k2 = 0.02/h`, `formationFraction = 0.06363636`.
-- **IM vs SC injections:** `PkDoseEvent.isSubcutaneous` multiplies `k1Fast` and `k1Slow` by `0.8` for `TC` and `TE` (`0.0044/h`) and `1.0` for `TU`; `k2`, `k3`, and `formationFraction` are unchanged.
-- **Transdermal patch:** `patchReleaseScale = 1.0` (µg/day ÷ `24_000.0` → mg/h), stopped on `PATCH_REMOVE` matching hormone and compound; fallback reservoir mg uses `patchFallbackK1 = 0.0096/h`.
-- **Oral TU:** `oralF = 0.020`, `oralKAbs = 0.4/h`, and `oralLagH = 3.0 h` (zero contribution before the lag expires; ingestion `timeH` is unchanged). The fed state is assumed: all three US products are labelled to be taken with food. The curve carries no food-state modifier, since the labels describe a fat-tier continuum (Kyzatrex gains 37%, 87% and 94% of AUC at 16%, 33% and 45% fat) that one flag cannot represent, and no import source records what was eaten.
-- **Against the other models:** the set is Featherline's own, taken from neither the LaoZhong catalog (`vdPerKG = 2.0`, `kClear = 0.6`, a two-part depot per ester) nor [Oyama's HRT Tracker](https://github.com/SmirnovaOyama/Oyama-s-HRT-Tracker) (`vdPerKG = 1.0`, `kClear = 0.5`, one formation fraction of `0.043`). It has Oyama's `kClearInjection = 0.035`, short-ester `k2 = 0.2` and oral `kAbs = 0.4`. Run at 70 kg on 2026-12-25 against Oyama's at `ae525e8` and LaoZhong at `6136f48`:
-  - Weekly cypionate or enanthate averages 14% above Oyama's. The week is flatter, peak over trough 1.6 against 2.5 (cypionate) and 3.8 (enanthate), because v0 has one depot and gives both esters the same rates.
-  - Injectable undecanoate is within 14% of Oyama's. LaoZhong's peaks are about three times higher.
-  - Daily gel agrees with both within 5%.
-  - Oral TU agrees with LaoZhong within 6%. Oyama's reads 3.6 times higher.
-  - A 4 mg/day patch reads 333 ng/dL, against 476 and 696: v0 takes the labelled delivery as it is, and LaoZhong scales it 3.5 times.
-- **Known limitations & cut line:** T0 v0 is an uncalibrated population-average prototype with no endogenous testosterone baseline term and no per-route lab calibration, and no oral food-state modifier. Testosterone calibration and prediction intervals are deferred to 1.6.1. Nasal and pellet testosterone formulations are not simulated.
+### Injections
+
+`PkDoseEvent.isSubcutaneous` selects the depot for each injection. These
+are the effective rates in h⁻¹. All injections share a formation fraction
+of 0.06363636 and a depot correction of 1.0.
+
+| Route and ester | Fast fraction | Fast k1 | Slow k1 | k2 |
+|---|---:|---:|---:|---:|
+| IM cypionate (TC) | 0 | 0.0055 | 0.0055 | 0.2 |
+| IM enanthate (TE) | 0 | 0.003397780296862477 | 0.003397780296862477 | 0.2 |
+| IM undecanoate (TU), castor oil | 0.05 | 0.007220283130832763 | 0.0003438230062301316 | 0.02 |
+| SC TC or TE | 0.10 | 0.5 | 0.0028881132523331052 | 0.2 |
+| SC TU | 0 | 0.00055 | 0.00055 | 0.02 |
+
+The single IM TE depot has an 8.5-day half-life. IM TU has 4-day and
+84-day components. Home and widgets use 900 days of testosterone history
+to cover more than ten slow half-lives even 30 days before today.
+SC TC and TE share a 10-day slow depot. The v0 SC multiplier no longer
+applies. IM TC and SC TU retain their previous rates.
+
+### Oral TU and transdermal testosterone
+
+Oral TU assumes a fed dose with F = 0.020. Three sequential absorption
+stages at 0.54/h begin at ingestion. The marker stays at ingestion.
+For elapsed hours t ≥ 0, let x = (0.55 − 0.54)t. The plasma amount is
+`activeMg × F × exp(−0.54t) × (0.54t)³ × (1 − x + x²/2 − exp(−x)) / x³`.
+The implementation uses the series starting at 1/6 near x = 0 to avoid
+cancellation. Meal composition and product-specific differences are
+unmodeled.
+
+Gel retains `gelFMax = 0.14` and `gelK1 = 0.04/h`. Patches deliver the
+labeled rate (µg/day divided by 24,000 gives mg/h) until removal. Reservoir
+mass without a delivery rate uses `patchFallbackK1 = 0.0096/h`.
+
+### Evidence and limitations
+
+These are experimental population estimates. The engine omits endogenous
+testosterone, personal calibration and prediction intervals for testosterone.
+It does not simulate nasal or pellet formulations.
+
+- The oral fit used approximate [TLANDO day 24 group means](https://pmc.ncbi.nlm.nih.gov/articles/PMC9304136/).
+  The mean profile shape improved, but the absolute error at the study
+  weight changed little. Peak timing may differ for other products.
+- IM TE improved repeated-dose troughs and underpredicted early single-dose
+  concentrations more than v0. IM TU improved several 12-week troughs but
+  worsened some six-week values. The [German maintenance study](https://pubmed.ncbi.nlm.nih.gov/12002444/)
+  overlapped with the earlier six-week cohort.
+- In internal leave-one-cohort-out comparisons, normalized absolute error
+  changed from 42.4% to 32.3% for IM TE and 27.0% to 26.1% for IM TU.
+  The SC short-ester fit used concentration ratios across three cohorts.
+  Its apparent gain disappeared when the search bounds were widened.
+  These comparisons do not establish individual accuracy.
+
+### Historical v0 comparison
+
+The following comparison used **v0** at 70 kg on 2026-12-25 against
+[Oyama’s HRT Tracker](https://github.com/SmirnovaOyama/Oyama-s-HRT-Tracker)
+at `ae525e8` and LaoZhong at `6136f48`. It predates the v1 refit.
+
+- Weekly cypionate or enanthate averages 14% above Oyama's. The week is flatter, peak over trough 1.6 against 2.5 (cypionate) and 3.8 (enanthate), because v0 has one depot and gives both esters the same rates.
+- Injectable undecanoate is within 14% of Oyama's. LaoZhong's peaks are about three times higher.
+- Daily gel agrees with both within 5%.
+- Oral TU agrees with LaoZhong within 6%. Oyama's reads 3.6 times higher.
+- A 4 mg/day patch reads 333 ng/dL, against 476 and 696: v0 takes the labelled delivery as it is, and LaoZhong scales it 3.5 times.
 
 ## Out of scope
 

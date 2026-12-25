@@ -219,7 +219,7 @@ class TestosteronePipelineTest {
     }
 
     @Test
-    fun testosteroneCurrentEstimateMatchesAcrossSevenAndThirtyDayWindowsIncluding190DayTuDose() {
+    fun testosteroneCurrentEstimateMatchesAcrossSevenAndThirtyDayWindowsIncluding610DayTuDose() {
         val zoneId = ZoneId.of("UTC")
         val now = LocalDateTime.of(2026, 12, 24, 12, 0)
         val prep = MedicinePreparation.InjectionSingleUseVial(1000.0)
@@ -250,7 +250,7 @@ class TestosteronePipelineTest {
         val allThree = listOf(
             tuInjection("00000000-0000-4000-8000-000000000502", 22),
             tuInjection("00000000-0000-4000-8000-000000000503", 106),
-            tuInjection("00000000-0000-4000-8000-000000000504", 190),
+            tuInjection("00000000-0000-4000-8000-000000000504", 610),
         )
         val withoutOldest = allThree.take(2)
 
@@ -276,11 +276,11 @@ class TestosteronePipelineTest {
 
         assertEquals(sevenCurrent, thirtyCurrent, 0.01)
         assertTrue(
-            "190-day-old TU injection must contribute (3-dose=$sevenCurrent vs 2-dose=$twoCurrent)",
+            "610-day-old TU injection must contribute (3-dose=$sevenCurrent vs 2-dose=$twoCurrent)",
             sevenCurrent > twoCurrent,
         )
         assertEquals(
-            now.toLocalDate().minusDays(540L).atStartOfDay(zoneId).toInstant(),
+            now.toLocalDate().minusDays(900L).atStartOfDay(zoneId).toInstant(),
             E2Derivation.loggedEntriesStart(now, zoneId, PkHormone.TESTOSTERONE),
         )
     }

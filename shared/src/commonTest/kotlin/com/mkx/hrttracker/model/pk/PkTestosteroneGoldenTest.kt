@@ -9,8 +9,8 @@ import kotlin.test.fail
 import kotlin.uuid.Uuid
 
 /**
- * Pins the testosterone T0 v0 curve to exact numbers computed independently from the
- * analytical equations in the v1.6.0 plan §3.2, on both the host JVM and the iOS simulator.
+ * Pins the testosterone v1 curve to exact numbers computed independently from the
+ * analytical equations in the v1 offline refit, on both the host JVM and the iOS simulator.
  */
 class PkTestosteroneGoldenTest {
     @Test
@@ -55,8 +55,8 @@ class PkTestosteroneGoldenTest {
     }
 
     @Test
-    fun oralTuContributesZeroBeforeItsLag() {
-        val sampleTimes = listOf(0.0, 1.0, 2.999, 3.0, 3.5, 5.0, 8.0, 12.0, 24.0)
+    fun oralTuRisesGraduallyFromIngestionAndPreservesExposure() {
+        val doseMg = 225.0 * PkCatalog.activeFactor(PkCompound.TU)
         val result = PkSimulationEngine(
             events = listOf(
                 PkDoseEvent(
@@ -65,23 +65,25 @@ class PkTestosteroneGoldenTest {
                     hormone = PkHormone.TESTOSTERONE,
                     route = PkRoute.ORAL,
                     timeH = 0.0,
-                    doseMg = 225.0 * PkCatalog.activeFactor(PkCompound.TU),
+                    doseMg = doseMg,
                     compound = PkCompound.TU,
                 ),
             ),
             hormone = PkHormone.TESTOSTERONE,
             bodyWeightKg = 70.0,
-            startTimeH = 0.0,
-            endTimeH = 24.0,
-            numberOfSteps = 2,
-        ).run(sampleTimeH = sampleTimes)
+            startTimeH = -1.0,
+            endTimeH = 96.0,
+            numberOfSteps = 97 * 60 + 1,
+        ).run()
 
-        for (t in listOf(0.0, 1.0, 2.999, 3.0)) {
-            assertEquals(0.0, requireNotNull(result.concentrationAt(t)), 0.0, "level at $t h")
-        }
-        for (t in listOf(3.5, 5.0, 8.0, 12.0, 24.0)) {
-            assertTrue(requireNotNull(result.concentrationAt(t)) > 0.0, "expected a positive level at $t h")
-        }
+        assertEquals(0.0, result.concentrationAt(-0.5))
+        assertEquals(0.0, result.concentrationAt(0.0))
+        assertEquals(0.000376024, result.concentrations[61], 1e-9)
+        assertEquals(221.554, requireNotNull(result.concentrationAt(2.0)), 0.001)
+        assertEquals(434.663, requireNotNull(result.concentrationAt(3.0)), 0.001)
+        assertTrue(result.concentrations.all { it.isFinite() && it >= 0.0 })
+        val expectedAuc = doseMg * 0.020 * 100_000.0 / (1.3 * 70.0 * 0.55)
+        assertEquals(expectedAuc, result.auc, 1e-5)
     }
 
     @Test

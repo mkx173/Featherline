@@ -40,7 +40,7 @@ import kotlin.math.roundToLong
  * It is also part of every estimate key and of the fit's identity, so nothing
  * an older engine derived or solved is reused.
  */
-const val PK_ENGINE_VERSION = 4
+const val PK_ENGINE_VERSION = 5
 
 /** SHA-256 of a canonical [HomeSnapshotCodec] encoding; hex, so a key holding it compares by value. */
 data class Digest(val hex: String) {
@@ -579,8 +579,8 @@ internal data class HomePkChartWindow(
 
 private const val MEMO_SLOTS = 4
 
-// Covers >10 half-lives of castor-oil IM testosterone undecanoate (<0.08% residual).
-val TESTOSTERONE_PK_DOSE_LOOKBACK: Duration = Duration.ofDays(540L)
+// Covers ten 84-day half-lives of IM TU even at the start of the 30-day chart.
+val TESTOSTERONE_PK_DOSE_LOOKBACK: Duration = Duration.ofDays(900L)
 
 private const val BAND_SAMPLING_INTERVAL_MILLIS = 6L * 60L * 60L * 1_000L
 

@@ -84,7 +84,6 @@ data class PkParams(
     val rateMgH: Double,
     val fastBioavailability: Double,
     val slowBioavailability: Double,
-    val lagH: Double = 0.0,
 )
 
 data class PkSimulationMetadata(
@@ -198,7 +197,7 @@ data class PkProjectionResult(
             option.chartWindowHours.toDouble()
         )
         // Preserve exact simulation times for interpolation so lookups right at or
-        // just before a lagged onset never round past the onset; restrict x-grid
+        // just before ingestion never round past the dose; restrict x-grid
         // rounding to chart display coordinates.
         val exactPredictionStartTimeH = hoursBetween(chartWindowStartEpochMillis, nowEpochMillis)
         val predictionStartTimeH = exactPredictionStartTimeH.toProjectionChartXHour()
@@ -542,9 +541,8 @@ object PkSimulationPlanner {
             .sorted()
     }
 
-    // Lagged oral compounds (e.g. oral TU, 3 h lag) remain at zero until
-    // event.timeH + lagH and then rise steeply. Sampling the exact unrounded
-    // onset keeps linear interpolation strictly zero through the lag window.
+    // Keep the exact ingestion instant as well as the rounded chart marker.
+    // Interpolation must not move the start of oral TU absorption before the dose.
     private fun absorptionOnsetSampleTimeH(
         events: List<PkDoseEvent>,
         windowStart: Double,
@@ -553,10 +551,8 @@ object PkSimulationPlanner {
         return events
             .asSequence()
             .filter(PkDoseEvent::isDoseMarkerCandidate)
-            .mapNotNull { event ->
-                val lagH = event.absorptionLagH()
-                if (lagH <= 0.0) null else event.timeH + lagH
-            }
+            .filter { it.route == PkRoute.ORAL && it.compound == PkCompound.TU }
+            .map { it.timeH }
             .filter { timeH -> timeH.isFinite() && timeH in windowStart..windowEndHours }
             .toList()
     }
@@ -572,9 +568,8 @@ object PkSimulationPlanner {
             .asSequence()
             .filter(PkDoseEvent::isDoseMarkerCandidate)
             .flatMap { event ->
-                val onsetH = event.timeH + event.absorptionLagH()
                 MainChartPostDoseSampleOffsetsHours.asSequence().map { offset ->
-                    (onsetH + offset).toChartXHour()
+                    (event.timeH + offset).toChartXHour()
                 }
             }
             .filter { timeH -> timeH.isFinite() && timeH in windowStart..windowEndHours }
@@ -711,19 +706,6 @@ class PkForwardEventModel(
     private val startTime = event.timeH
     private val dose = event.doseMg
     private val params = PkParameterResolver.resolve(event)
-    private val oneCompParams = PkParams(
-        fracFast = 1.0,
-        k1Fast = params.k1Fast,
-        k1Slow = 0.0,
-        k2 = params.k2,
-        k3 = params.k3,
-        bioavailability = params.bioavailability,
-        rateMgH = params.rateMgH,
-        fastBioavailability = params.bioavailability,
-        slowBioavailability = params.bioavailability,
-        lagH = params.lagH,
-    )
-
     private val amountAt: (Double) -> Double = when (event.route) {
         PkRoute.INJECTION -> { timeH ->
             val tau = timeH - startTime
@@ -732,12 +714,13 @@ class PkForwardEventModel(
 
         PkRoute.GEL,
         PkRoute.ORAL -> { timeH ->
-            val tau = timeH - startTime - params.lagH
-            if (tau < 0.0) 0.0 else ThreeCompartmentModel.oneCompartmentAmount(
-                tau,
-                dose,
-                oneCompParams,
-            )
+            val tau = timeH - startTime
+            when {
+                tau <= 0.0 -> 0.0
+                event.route == PkRoute.ORAL && event.compound == PkCompound.TU ->
+                    ThreeCompartmentModel.oralTuAmount(tau, dose, params)
+                else -> ThreeCompartmentModel.oneCompartmentAmount(tau, dose, params)
+            }
         }
 
         PkRoute.SUBLINGUAL -> { timeH ->
@@ -779,14 +762,9 @@ internal object PkParameterResolver {
 
         return when (event.route) {
             PkRoute.INJECTION -> {
-                val depot = PkCatalog.twoPartDepotParams(event.compound)
-                val scFactor = if (event.isSubcutaneous) {
-                    PkCatalog.subcutaneousK1Multiplier(event.compound)
-                } else {
-                    1.0
-                }
-                val k1Fast = (depot?.k1Fast ?: 0.0) * core.depotK1Correction * scFactor
-                val k1Slow = (depot?.k1Slow ?: 0.0) * core.depotK1Correction * scFactor
+                val depot = PkCatalog.twoPartDepotParams(event.compound, event.isSubcutaneous)
+                val k1Fast = (depot?.k1Fast ?: 0.0) * core.depotK1Correction
+                val k1Slow = (depot?.k1Slow ?: 0.0) * core.depotK1Correction
                 val formationFraction = PkCatalog.formationFraction(event.compound) ?: 1.0
                 PkParams(
                     fracFast = depot?.fracFast ?: 1.0,
@@ -856,7 +834,6 @@ internal object PkParameterResolver {
                     rateMgH = 0.0,
                     fastBioavailability = bioavailability,
                     slowBioavailability = bioavailability,
-                    lagH = PkCatalog.oralLagH(event.compound),
                 )
             }
 
@@ -956,6 +933,31 @@ object ThreeCompartmentModel {
             k2 = p.k2,
             k3 = p.k3,
         )
+    }
+
+    // Three successive absorption stages at ka followed by elimination at ke.
+    // Convolving the Erlang input with exp(-ke*t) preserves F*dose/ke exposure.
+    internal fun oralTuAmount(tau: Double, doseMg: Double, p: PkParams): Double {
+        if (tau <= 0.0 || doseMg <= 0.0) return 0.0
+        val kt = p.k1Fast * tau
+        val decay = exp(-kt)
+        if (decay == 0.0) return 0.0
+        val x = (p.k3 - p.k1Fast) * tau
+        // The rates are close (0.55 and 0.54 /h). Avoid subtracting nearly
+        // equal terms near onset, including the x = 0 limit of 1/3!.
+        val factor = if (abs(x) < 0.5) {
+            var term = 1.0 / 6.0
+            var sum = term
+            for (n in 4..16) {
+                term *= -x / n
+                sum += term
+                if (abs(term) < 1e-17) break
+            }
+            sum
+        } else {
+            (1.0 - x + x * x / 2.0 - exp(-x)) / (x * x * x)
+        }
+        return doseMg * p.bioavailability * decay * kt * kt * kt * factor
     }
 
     fun oneCompartmentAmount(tau: Double, doseMg: Double, p: PkParams): Double {
@@ -1107,9 +1109,6 @@ private fun PkDoseEvent.isDoseMarkerCandidate(): Boolean {
     return route != PkRoute.PATCH_REMOVE && (doseMg > 0.0 || releaseRateMcgPerDay != null)
 }
 
-private fun PkDoseEvent.absorptionLagH(): Double =
-    if (route == PkRoute.ORAL) PkCatalog.oralLagH(compound) else 0.0
-
 data class HormoneCoreParams(
     val vdPerKg: Double,
     val kClear: Double,
@@ -1184,7 +1183,7 @@ object PkCatalog {
             gelFMax = 0.060,
         ),
         PkHormone.TESTOSTERONE to HormoneCoreParams(
-            // T0 v0 prototype parameters (see v1.6.0 plan §3.2):
+            // Testosterone v1 keeps the prototype clearance and volume.
             // CL = kClear * vdPerKg = 0.715 L/h/kg (1201.2 L/day at 70 kg).
             vdPerKg = 1.3,
             kClear = 0.55,
@@ -1232,8 +1231,9 @@ object PkCatalog {
         // Transmtf im-depot-v1: EU is a single rate-limiting slow depot.
         PkCompound.EU to TwoPartDepotParams(fracFast = 0.0, k1Fast = 0.00082, k1Slow = 0.00082),
         PkCompound.TC to TwoPartDepotParams(fracFast = 0.0, k1Fast = 0.0055, k1Slow = 0.0055),
-        PkCompound.TE to TwoPartDepotParams(fracFast = 0.0, k1Fast = 0.0055, k1Slow = 0.0055),
-        PkCompound.TU to TwoPartDepotParams(fracFast = 0.0, k1Fast = 0.00055, k1Slow = 0.00055),
+        // IM TE: 8.5 days. IM TU: 5% at 4 days and 95% at 84 days.
+        PkCompound.TE to TwoPartDepotParams(fracFast = 0.0, k1Fast = 0.003397780296862477, k1Slow = 0.003397780296862477),
+        PkCompound.TU to TwoPartDepotParams(fracFast = 0.05, k1Fast = 0.007220283130832763, k1Slow = 0.0003438230062301316),
     )
 
     // Share of the dose reaching blood is 10 x F (kClearInjection = kClear / 10), so no ester can
@@ -1274,7 +1274,7 @@ object PkCatalog {
     private val oralKAbs = mapOf(
         PkCompound.E2 to 0.045,
         PkCompound.EV to 0.045,
-        PkCompound.TU to 0.4,
+        PkCompound.TU to 0.54,
     )
 
     // F is really F / CL at 0.82 L/h/kg: CL/F is 26-31 L/h/kg across Kuhnz 1993, Price 1997,
@@ -1290,15 +1290,10 @@ object PkCatalog {
         PkCompound.TU to 0.020,
     )
 
-    private val oralLagH = mapOf(
-        PkCompound.TU to 3.0,
-    )
-
-    private val subcutaneousK1Multiplier = mapOf(
-        PkCompound.TC to 0.8,
-        PkCompound.TE to 0.8,
-        PkCompound.TU to 1.0,
-    )
+    // Effective SC rates. The short esters share a 10-day slow depot.
+    // SC TU retains the original single depot independently of the IM fit.
+    private val scShortDepot = TwoPartDepotParams(fracFast = 0.10, k1Fast = 0.5, k1Slow = 0.0028881132523331052)
+    private val scTuDepot = TwoPartDepotParams(fracFast = 0.0, k1Fast = 0.00055, k1Slow = 0.00055)
 
     fun coreParams(hormone: PkHormone): HormoneCoreParams = coreParams.getValue(hormone)
 
@@ -1319,7 +1314,13 @@ object PkCatalog {
 
     fun activeFactor(compound: PkCompound): Double = compounds.getValue(compound).activeFactor
 
-    fun twoPartDepotParams(compound: PkCompound): TwoPartDepotParams? = twoPartDepot[compound]
+    fun twoPartDepotParams(compound: PkCompound, isSubcutaneous: Boolean = false): TwoPartDepotParams? =
+        when {
+            !isSubcutaneous -> twoPartDepot[compound]
+            compound == PkCompound.TC || compound == PkCompound.TE -> scShortDepot
+            compound == PkCompound.TU -> scTuDepot
+            else -> twoPartDepot[compound]
+        }
 
     fun formationFraction(compound: PkCompound): Double? = formationFraction[compound]
 
@@ -1328,9 +1329,4 @@ object PkCatalog {
     fun oralKAbs(compound: PkCompound): Double? = oralKAbs[compound]
 
     fun oralBioavailability(compound: PkCompound): Double? = oralBioavailability[compound]
-
-    fun oralLagH(compound: PkCompound): Double = oralLagH[compound] ?: 0.0
-
-    fun subcutaneousK1Multiplier(compound: PkCompound): Double =
-        subcutaneousK1Multiplier[compound] ?: 1.0
 }

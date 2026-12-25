@@ -6,13 +6,13 @@ import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 /**
- * Broad literature range checks for the testosterone T0 v0 prototype model at 70 kg.
+ * Broad literature range checks for the testosterone v1 model at 70 kg.
  * Kept separate from [PkTestosteroneGoldenTest] so exact regression pins and study
  * comparisons evolve independently.
  */
 class PkTestosteroneAnchorTest {
     @Test
-    fun t0v0CoreAndEsterParametersMatchPlan() {
+    fun v1CoreAndEsterParametersMatchOfflineFit() {
         val core = PkCatalog.coreParams(PkHormone.TESTOSTERONE)
         assertEquals(1.3, core.vdPerKg, 0.0)
         assertEquals(0.55, core.kClear, 0.0)
@@ -25,12 +25,15 @@ class PkTestosteroneAnchorTest {
         assertEquals(0.6990135963743002, PkCatalog.activeFactor(PkCompound.TC), 1e-15)
         assertEquals(0.7199880176739311, PkCatalog.activeFactor(PkCompound.TE), 1e-15)
         assertEquals(0.6315305452156778, PkCatalog.activeFactor(PkCompound.TU), 1e-15)
-        assertEquals(0.8, PkCatalog.subcutaneousK1Multiplier(PkCompound.TC), 0.0)
-        assertEquals(0.8, PkCatalog.subcutaneousK1Multiplier(PkCompound.TE), 0.0)
-        assertEquals(1.0, PkCatalog.subcutaneousK1Multiplier(PkCompound.TU), 0.0)
+        val scShort = TwoPartDepotParams(0.10, 0.5, 0.0028881132523331052)
+        assertEquals(scShort, PkCatalog.twoPartDepotParams(PkCompound.TC, isSubcutaneous = true))
+        assertEquals(scShort, PkCatalog.twoPartDepotParams(PkCompound.TE, isSubcutaneous = true))
+        assertEquals(
+            TwoPartDepotParams(0.0, 0.00055, 0.00055),
+            PkCatalog.twoPartDepotParams(PkCompound.TU, isSubcutaneous = true),
+        )
         assertEquals(0.020, requireNotNull(PkCatalog.oralBioavailability(PkCompound.TU)), 0.0)
-        assertEquals(0.4, requireNotNull(PkCatalog.oralKAbs(PkCompound.TU)), 0.0)
-        assertEquals(3.0, PkCatalog.oralLagH(PkCompound.TU), 0.0)
+        assertEquals(0.54, requireNotNull(PkCatalog.oralKAbs(PkCompound.TU)), 0.0)
     }
 
     @Test
@@ -75,10 +78,11 @@ class PkTestosteroneAnchorTest {
             numberOfSteps = 2,
         ).run(sampleTimeH = sampleTimes)
 
-        val avg = result.concentrations.average()
+        val avg = result.auc / (sampleTimes.last() - sampleTimes.first())
         val trough = result.concentrations.min()
         val peak = result.concentrations.max()
         assertTrue(avg in 450.0..850.0, "Xyosted 75 mg/wk Cavg was $avg ng/dL")
+        assertEquals(17.0, result.timeH[result.concentrations.indexOf(peak)] - windowStart, 1.0)
         assertTrue(peak > trough && trough > 350.0, "Xyosted peak=$peak trough=$trough")
     }
 
@@ -121,7 +125,7 @@ class PkTestosteroneAnchorTest {
             numberOfSteps = 2,
         ).run(sampleTimeH = sampleTimes)
 
-        val avg = result.concentrations.average()
+        val avg = result.auc / (sampleTimes.last() - sampleTimes.first())
         val peak = result.concentrations.max()
         assertTrue(avg in 350.0..650.0, "AndroGel 40.5 mg Cavg was $avg ng/dL")
         assertTrue(peak in 450.0..850.0, "AndroGel 40.5 mg Cmax was $peak ng/dL")
@@ -148,10 +152,31 @@ class PkTestosteroneAnchorTest {
             numberOfSteps = 2,
         ).run(sampleTimeH = sampleTimes)
 
-        val avg = result.concentrations.average()
+        val avg = result.auc / (sampleTimes.last() - sampleTimes.first())
         val peak = result.concentrations.max()
         assertTrue(avg in 350.0..600.0, "Tlando 225 mg BID Cavg was $avg ng/dL")
-        assertTrue(peak in 750.0..1250.0, "Tlando 225 mg BID Cmax was $peak ng/dL")
+        // The fit targets the mean profile (about 720 at 5 h), not mean individual maxima.
+        assertTrue(peak in 680.0..760.0, "Tlando profile peak was $peak ng/dL")
+        assertEquals(5.35, result.timeH[result.concentrations.indexOf(peak)] - start, 0.25)
+        assertEquals(335.79, requireNotNull(result.concentrationAt(start + 2.0)), 0.01)
+    }
+
+    @Test
+    fun imTeAndTuUseTheFittedDepotsOnRepeatedSchedules() {
+        fun level(ester: PkCompound, mg: Double, weeks: List<Int>, sampleWeek: Int, kg: Double): Double {
+            val events = weeks.map { week ->
+                dose(PkRoute.INJECTION, ester, mg * PkCatalog.activeFactor(ester), week * 168.0)
+            }
+            return PkSimulationEngine(
+                events, PkHormone.TESTOSTERONE, kg, 0.0, sampleWeek * 168.0, 2,
+            ).run().concentrations.last()
+        }
+
+        // Schubert IM TE and the long-interval TU extension, at the offline weight proxies.
+        assertEquals(236.505, level(PkCompound.TE, 250.0, (0..27 step 3).toList(), 30, 89.7), 0.001)
+        val tuWeeks = listOf(0, 6, 12, 18, 24, 30, 38, 46, 56, 67, 78, 90, 102)
+        assertEquals(505.239, level(PkCompound.TU, 1000.0, tuWeeks, 108, 85.7), 0.001)
+        assertEquals(356.900, level(PkCompound.TU, 1000.0, tuWeeks, 114, 85.7), 0.001)
     }
 
     private fun dose(
