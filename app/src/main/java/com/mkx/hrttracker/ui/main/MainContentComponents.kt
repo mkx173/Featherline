@@ -1129,7 +1129,7 @@ internal fun MainE2ChartCard(
             }
             val date = chartDateFormatter(dateTime.toLocalDate())
             val time = dateTime.format(chartTimeFormatter)
-            val valueText = formatMainE2ConcentrationValue(concentration.toDouble(), displayUnit, activeHormone)
+            val valueText = formatMainE2ConcentrationValue(concentration, displayUnit, activeHormone)
             "$date $time\n$valueText $unit"
         } else {
             null
@@ -1831,11 +1831,11 @@ internal val MainE2ChartViewSpecKey = ExtraStore.Key<MainE2ChartViewSpec>()
 private fun LineCartesianLayerModel.BuilderScope.mainE2ChartLineSeries(
     splitChartSeries: MainE2SplitChartSeries,
     currentTimeXHours: Double,
-    currentTimeConcentration: Float,
+    currentTimeConcentration: Double,
     doseMarkerLoggedXHours: List<Double>,
-    doseMarkerLoggedConcentrations: List<Float>,
+    doseMarkerLoggedConcentrations: List<Double>,
     doseMarkerPlannedXHours: List<Double>,
-    doseMarkerPlannedConcentrations: List<Float>,
+    doseMarkerPlannedConcentrations: List<Double>,
 ) {
     // Solid line: window start → today midnight (with area fill).
     series(
@@ -1892,11 +1892,11 @@ private fun LineCartesianLayerModel.BuilderScope.mainE2ChartLineSeries(
 internal fun buildMainE2ChartModel(
     splitChartSeries: MainE2SplitChartSeries,
     currentTimeXHours: Double,
-    currentTimeConcentration: Float,
+    currentTimeConcentration: Double,
     doseMarkerLoggedXHours: List<Double>,
-    doseMarkerLoggedConcentrations: List<Float>,
+    doseMarkerLoggedConcentrations: List<Double>,
     doseMarkerPlannedXHours: List<Double>,
-    doseMarkerPlannedConcentrations: List<Float>,
+    doseMarkerPlannedConcentrations: List<Double>,
     viewSpec: MainE2ChartViewSpec,
 ): CartesianChartModel {
     return CartesianChartModel(
@@ -1921,7 +1921,7 @@ internal fun buildMainE2ChartModel(
 @Composable
 private fun MainE2ChartMinimap(
     pointXHours: List<Double>,
-    points: List<Float>,
+    points: List<Double>,
     currentTimeXHours: Double,
     chartWindowStart: LocalDateTime,
     dateFormatter: LocalDateFormatter,
@@ -2257,10 +2257,9 @@ private fun MainE2ChartMinimap(
                                             ) / fullHours).toFloat() * plotWidth
                                 }
 
-                                fun yToCanvas(value: Float): Float {
+                                fun yToCanvas(value: Double): Float {
                                     return plotBottom -
-                                            (value.toDouble()
-                                                .coerceIn(0.0, yMax) / yMax).toFloat() * plotHeight
+                                            (value.coerceIn(0.0, yMax) / yMax).toFloat() * plotHeight
                                 }
 
                                 val finitePoints = pointXHours
@@ -2927,10 +2926,10 @@ private const val MainE2ChartPredictedAlpha = 0.5f
 private fun mainE2ChartConcentrationAtX(
     xHours: Double,
     pointXHours: List<Double>,
-    points: List<Float>,
-): Float {
+    points: List<Double>,
+): Double {
     if (pointXHours.isEmpty() || points.isEmpty()) {
-        return 0f
+        return 0.0
     }
     val lastIndex = minOf(pointXHours.lastIndex, points.lastIndex)
     if (lastIndex <= 0 || xHours <= pointXHours.first()) {
@@ -2946,7 +2945,7 @@ private fun mainE2ChartConcentrationAtX(
             if (span <= 0.0) {
                 return rightY
             }
-            val fraction = ((xHours - leftX) / span).coerceIn(0.0, 1.0).toFloat()
+            val fraction = ((xHours - leftX) / span).coerceIn(0.0, 1.0)
             return leftY + (rightY - leftY) * fraction
         }
     }
@@ -4921,7 +4920,7 @@ internal fun buildMainContentPreviewUiState(): MainUiState {
             lastDoseAt = now.minusHours(2).minusMinutes(25)
         ),
         e2Chart = MainE2ChartUiState(
-            points = listOf(132f, 148f, 162f, 155f, 176f, 139f, 147f)
+            points = listOf(132.0, 148.0, 162.0, 155.0, 176.0, 139.0, 147.0)
         ),
         antiandrogenGroupSections = listOf(
             MainMedicationCategorySection(

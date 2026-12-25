@@ -193,10 +193,10 @@ class MainUiModelsTest {
 
         assertEquals(5, chart.points.size)
         assertEquals(1, chart.sampleIntervalHours)
-        assertEquals(listOf(1f, 2f, 1f, 4f, 1.5f), chart.points)
+        assertEquals(listOf(1.0, 2.0, 1.0, 4.0, 1.5), chart.points)
         assertEquals(listOf(0.0, 0.5, 1.0, 2.0, 4.0), chart.pointXHours)
         assertEquals(
-            listOf(MainE2DoseMarkerUiState(xHours = 0.5, concentration = 2f)),
+            listOf(MainE2DoseMarkerUiState(xHours = 0.5, concentration = 2.0)),
             chart.doseMarkers
         )
         assertEquals(168, chart.windowHours)
@@ -210,6 +210,11 @@ class MainUiModelsTest {
 
         fun t(value: Double, unit: BloodUnitKey) =
             formatMainE2ConcentrationValue(value, unit, PkHormone.TESTOSTERONE)
+
+        // A half step rounds up in every unit: 4.015 is stored just below itself, and still reads 4.02.
+        assertEquals("402", t(401.5, BloodUnitKey.NG_DL))
+        assertEquals("4.02", t(BloodTestCatalog.fromCanonical(BloodAnalyteKey.T, 401.5, BloodUnitKey.NG_ML), BloodUnitKey.NG_ML))
+        assertEquals("3.00", t(BloodTestCatalog.fromCanonical(BloodAnalyteKey.T, 299.5, BloodUnitKey.NG_ML), BloodUnitKey.NG_ML))
 
         assertEquals("160", e2(160.4, BloodUnitKey.PG_ML))
         assertEquals("589", e2(588.8, BloodUnitKey.PMOL_L))
@@ -279,34 +284,34 @@ class MainUiModelsTest {
         // "today start" (x = 36). The two ranges overlap on [36, 60].
         val series = splitMainE2ChartSeries(
             xHours = listOf(0.0, 24.0, 48.0, 72.0),
-            points = listOf(10f, 20f, 30f, 40f),
+            points = listOf(10.0, 20.0, 30.0, 40.0),
             observedEndXHours = 60.0,
             predictedStartXHours = 36.0,
         )
 
         // Observed: window-start (0) → now (60), interpolated boundary at 60
         assertEquals(listOf(0.0, 24.0, 48.0, 60.0), series.observedXHours)
-        assertEquals(listOf(10f, 20f, 30f, 35f), series.observedPoints)
+        assertEquals(listOf(10.0, 20.0, 30.0, 35.0), series.observedPoints)
         // Predicted: today-start (36) → end, interpolated boundary at 36
         assertEquals(listOf(36.0, 48.0, 72.0), series.predictedXHours)
-        assertEquals(listOf(25f, 30f, 40f), series.predictedPoints)
+        assertEquals(listOf(25.0, 30.0, 40.0), series.predictedPoints)
     }
 
     @Test
     fun mainE2ChartYAxisSpec_uses_consistent_nice_steps() {
         assertEquals(
             MainE2ChartYAxisSpec(maxY = 80.0, tickStep = 20.0),
-            mainE2ChartYAxisSpec(points = listOf(0f, 63f, 72f))
+            mainE2ChartYAxisSpec(points = listOf(0.0, 63.0, 72.0))
         )
         assertEquals(
             MainE2ChartYAxisSpec(maxY = 200.0, tickStep = 50.0),
-            mainE2ChartYAxisSpec(points = listOf(128f, 174f))
+            mainE2ChartYAxisSpec(points = listOf(128.0, 174.0))
         )
         assertEquals(
             MainE2ChartYAxisSpec(maxY = 1000.0, tickStep = 250.0),
             mainE2ChartYAxisSpec(
-                points = listOf(410f),
-                doseMarkers = listOf(MainE2DoseMarkerUiState(xHours = 12.0, concentration = 860f))
+                points = listOf(410.0),
+                doseMarkers = listOf(MainE2DoseMarkerUiState(xHours = 12.0, concentration = 860.0))
             )
         )
     }
@@ -316,7 +321,7 @@ class MainUiModelsTest {
         val expected = MainE2ChartYAxisSpec(maxY = 2.0, tickStep = 1.0)
 
         assertEquals(expected, mainE2ChartYAxisSpec(points = emptyList()))
-        assertEquals(expected, mainE2ChartYAxisSpec(points = listOf(0.4f)))
+        assertEquals(expected, mainE2ChartYAxisSpec(points = listOf(0.4)))
     }
 
     @Test
@@ -325,7 +330,7 @@ class MainUiModelsTest {
         // exactly on the top tick would clip in the rendered curve and minimap.
         assertEquals(
             MainE2ChartYAxisSpec(maxY = 80.0, tickStep = 20.0),
-            mainE2ChartYAxisSpec(points = listOf(60f, 75f))
+            mainE2ChartYAxisSpec(points = listOf(60.0, 75.0))
         )
     }
 
@@ -335,7 +340,7 @@ class MainUiModelsTest {
         // step=25 so ticks read 0/25/50/75/100 instead of 0/20/40/60/80/100.
         assertEquals(
             MainE2ChartYAxisSpec(maxY = 100.0, tickStep = 25.0),
-            mainE2ChartYAxisSpec(points = listOf(60f, 80f))
+            mainE2ChartYAxisSpec(points = listOf(60.0, 80.0))
         )
     }
 
@@ -2978,16 +2983,16 @@ class MainUiModelsTest {
             hormone = PkHormone.TESTOSTERONE,
         )
 
-        assertEquals(500.0f, ngDl.doseMarkers.single().concentration, 0.01f)
-        assertEquals(500.0f, ngDl.points.last(), 0.01f)
+        assertEquals(500.0, ngDl.doseMarkers.single().concentration, 0.01)
+        assertEquals(500.0, ngDl.points.last(), 0.01)
         val expectedNmolL = BloodTestCatalog.fromCanonical(
             BloodAnalyteKey.T,
             500.0,
             BloodUnitKey.NMOL_L,
-        ).toFloat()
-        assertEquals(expectedNmolL, nmolL.doseMarkers.single().concentration, 0.01f)
-        assertEquals(expectedNmolL, nmolL.points.last(), 0.01f)
-        assertEquals(5.0f, ngMl.doseMarkers.single().concentration, 0.001f)
-        assertEquals(5.0f, ngMl.points.last(), 0.001f)
+        )
+        assertEquals(expectedNmolL, nmolL.doseMarkers.single().concentration, 0.01)
+        assertEquals(expectedNmolL, nmolL.points.last(), 0.01)
+        assertEquals(5.0, ngMl.doseMarkers.single().concentration, 0.001)
+        assertEquals(5.0, ngMl.points.last(), 0.001)
     }
 }

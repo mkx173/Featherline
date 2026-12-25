@@ -537,7 +537,7 @@ class MainContentComponentsTest {
         val model = buildMainE2ChartModel(
             splitChartSeries = testSplitChartSeries(),
             currentTimeXHours = 1.0,
-            currentTimeConcentration = 20f,
+            currentTimeConcentration = 20.0,
             doseMarkerLoggedXHours = emptyList(),
             doseMarkerLoggedConcentrations = emptyList(),
             doseMarkerPlannedXHours = emptyList(),
@@ -559,7 +559,7 @@ class MainContentComponentsTest {
         val model = buildMainE2ChartModel(
             splitChartSeries = split,
             currentTimeXHours = 1.0,
-            currentTimeConcentration = 20f,
+            currentTimeConcentration = 20.0,
             doseMarkerLoggedXHours = emptyList(),
             doseMarkerLoggedConcentrations = emptyList(),
             doseMarkerPlannedXHours = emptyList(),
@@ -584,9 +584,9 @@ class MainContentComponentsTest {
         val model = buildMainE2ChartModel(
             splitChartSeries = testSplitChartSeries(),
             currentTimeXHours = 1.0,
-            currentTimeConcentration = 20f,
+            currentTimeConcentration = 20.0,
             doseMarkerLoggedXHours = listOf(0.5),
-            doseMarkerLoggedConcentrations = listOf(15f),
+            doseMarkerLoggedConcentrations = listOf(15.0),
             doseMarkerPlannedXHours = emptyList(),
             doseMarkerPlannedConcentrations = emptyList(),
             viewSpec = testMainE2ChartViewSpec(),
@@ -602,9 +602,9 @@ class MainContentComponentsTest {
 
     private fun testSplitChartSeries(): MainE2SplitChartSeries = MainE2SplitChartSeries(
         observedXHours = listOf(0.0, 1.0),
-        observedPoints = listOf(10f, 20f),
+        observedPoints = listOf(10.0, 20.0),
         predictedXHours = listOf(1.0, 2.0),
-        predictedPoints = listOf(20f, 30f),
+        predictedPoints = listOf(20.0, 30.0),
     )
 
     private fun testMainE2ChartViewSpec(): MainE2ChartViewSpec = MainE2ChartViewSpec(

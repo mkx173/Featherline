@@ -3,10 +3,10 @@ package com.mkx.hrttracker.util
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.bloodtest.HormoneRangeStatus
 import com.mkx.hrttracker.model.pk.PkHormone
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.Locale
-import kotlin.math.pow
 import kotlin.math.round
-import kotlin.math.roundToLong
 
 fun calibrationUnitLabel(unit: BloodUnitKey): String {
     return formatCalibrationUnitLabel(unit.storageValue)
@@ -55,10 +55,11 @@ internal fun mainConcentrationBaseDecimals(
     else -> 1
 }
 
+// Half up on the decimal the number reads as, not on its binary value: 4.015 (401.5 ng/dL in
+// ng/mL) is stored as 4.01499… and would round down where 401.5 rounds up.
 private fun roundToDecimals(value: Double, decimals: Int): Double {
-    if (decimals <= 0) return value.roundToLong().toDouble()
-    val scale = 10.0.pow(decimals)
-    return (value * scale).roundToLong() / scale
+    if (!value.isFinite()) return value
+    return BigDecimal(value.toString()).setScale(maxOf(decimals, 0), RoundingMode.HALF_UP).toDouble()
 }
 
 private fun formatFixedDecimals(value: Double, decimals: Int): String {

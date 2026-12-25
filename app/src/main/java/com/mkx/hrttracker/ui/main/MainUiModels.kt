@@ -167,7 +167,7 @@ data class MainE2HeroUiState(
 )
 
 data class MainE2ChartUiState(
-    val points: List<Float> = EmptyE2ChartPoints,
+    val points: List<Double> = EmptyE2ChartPoints,
     val pointXHours: List<Double> = EmptyE2ChartPointXHours,
     val sampleIntervalHours: Int = EmptyE2ChartSampleIntervalHours,
     val doseMarkers: List<MainE2DoseMarkerUiState> = emptyList(),
@@ -179,7 +179,7 @@ data class MainE2ChartUiState(
 
 data class MainE2DoseMarkerUiState(
     val xHours: Double,
-    val concentration: Float,
+    val concentration: Double,
     val isPlanned: Boolean = false,
 )
 
@@ -190,9 +190,9 @@ data class MainE2ChartYAxisSpec(
 
 data class MainE2SplitChartSeries(
     val observedXHours: List<Double>,
-    val observedPoints: List<Float>,
+    val observedPoints: List<Double>,
     val predictedXHours: List<Double>,
-    val predictedPoints: List<Float>,
+    val predictedPoints: List<Double>,
 )
 
 data class MainAntiandrogenCardUiState(
@@ -436,7 +436,7 @@ internal fun buildMainE2Chart(
                     sourceUnit = trendResult.concentrationUnit,
                     displayUnit = displayUnit,
                     hormone = hormone,
-                ).toFloat()
+                )
             }
             ?: EmptyE2ChartPoints,
         pointXHours = chartTimeH
@@ -457,7 +457,7 @@ internal fun buildMainE2Chart(
                         sourceUnit = trendResult.concentrationUnit,
                         displayUnit = displayUnit,
                         hormone = hormone,
-                    ).toFloat(),
+                    ),
                     isPlanned = marker.isPlanned,
                 )
             }
@@ -529,7 +529,7 @@ internal fun mainE2ChartAxisGridHours(windowHours: Int, stepDays: Int): List<Dou
 
 internal fun splitMainE2ChartSeries(
     xHours: List<Double>,
-    points: List<Float>,
+    points: List<Double>,
     observedEndXHours: Double,
     predictedStartXHours: Double,
 ): MainE2SplitChartSeries {
@@ -575,14 +575,14 @@ internal fun splitMainE2ChartSeries(
 }
 
 internal fun mainE2ChartYAxisSpec(
-    points: List<Float>,
+    points: List<Double>,
     doseMarkers: List<MainE2DoseMarkerUiState> = emptyList(),
     /** Upper band edge, so the 95% envelope is inside the axis, not clipped at the top tick. */
     bandUpper: List<Float> = emptyList(),
 ): MainE2ChartYAxisSpec {
     val rawMax = (
-            points.asSequence().map(Float::toDouble) +
-                    doseMarkers.asSequence().map { marker -> marker.concentration.toDouble() } +
+            points.asSequence() +
+                    doseMarkers.asSequence().map { marker -> marker.concentration } +
                     bandUpper.asSequence().map(Float::toDouble)
             )
         .filter { value -> value.isFinite() && value > 0.0 }
@@ -1461,7 +1461,7 @@ private val MainE2YAxisTickSteps = listOf(
     2500.0,
     5000.0
 )
-private val EmptyE2ChartPoints = List(7) { 0f }
+private val EmptyE2ChartPoints = List(7) { 0.0 }
 private val EmptyE2ChartPointXHours = List(7) { index ->
     index * EmptyE2ChartWindowHours.toDouble() / (EmptyE2ChartPoints.size - 1)
 }
@@ -1474,9 +1474,9 @@ private fun fallbackMainE2YAxisStep(maxValue: Double): Double {
     return step
 }
 
-private fun List<Pair<Double, Float>>.exactOrInterpolatedPointAt(
+private fun List<Pair<Double, Double>>.exactOrInterpolatedPointAt(
     x: Double,
-): Pair<Double, Float>? {
+): Pair<Double, Double>? {
     firstOrNull { (candidateX, _) -> candidateX == x }?.let { return it }
     val previous = lastOrNull { (candidateX, _) -> candidateX < x }
     val next = firstOrNull { (candidateX, _) -> candidateX > x }
@@ -1486,7 +1486,7 @@ private fun List<Pair<Double, Float>>.exactOrInterpolatedPointAt(
             val (x0, y0) = previous
             val (x1, y1) = next
             val ratio = (x - x0) / (x1 - x0)
-            x to (y0 + (y1 - y0) * ratio).toFloat()
+            x to (y0 + (y1 - y0) * ratio)
         }
 
         previous != null && x == previous.first -> previous
