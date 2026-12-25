@@ -617,7 +617,7 @@
     <string name="group_medications_title">藥物</string>
     <string name="group_medications_empty">呢個群組入面仲未有藥物</string>
     <string name="medication_category_estradiol">雌二醇</string>
-    <string name="medication_category_testosterone">睾酮</string>
+    <string name="medication_category_testosterone">睪酮</string>
     <string name="medication_category_antiandrogen">抗雄激素</string>
     <string name="medication_category_serm">SERM</string>
     <string name="medication_category_gnrh_agonist">GnRHa</string>
@@ -711,7 +711,7 @@
     <string name="settings_calibration_edit_result">編輯檢查結果</string>
     <string name="settings_calibration_empty_state">暫時冇檢查結果</string>
     <string name="settings_calibration_last_e2_elapsed">距上次雌二醇用藥 %1$s</string>
-    <string name="settings_calibration_last_t_elapsed">距上次睾酮用藥 %1$s</string>
+    <string name="settings_calibration_last_t_elapsed">距上次睪酮用藥 %1$s</string>
     <string name="settings_calibration_date_label">日期</string>
     <string name="settings_calibration_time_label">時間</string>
     <string name="settings_calibration_unit_label">單位</string>
