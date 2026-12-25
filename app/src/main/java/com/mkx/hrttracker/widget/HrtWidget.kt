@@ -1046,6 +1046,9 @@ internal fun largeHeaderFitsRoomyGap(
     e2FontSizePx: Float,
     roomyGapPx: Float,
     availableWidthPx: Float,
+    // The value on screen: next to a target boundary it carries extra decimals and is wider
+    // than the placeholder, so the slot is as wide as the wider of the two.
+    e2LiveText: String? = null,
 ): Boolean {
     val headerPaint = android.graphics.Paint().apply {
         textSize = headerFontSizePx
@@ -1057,7 +1060,7 @@ internal fun largeHeaderFitsRoomyGap(
     val e2Paint = android.graphics.Paint().apply { textSize = e2FontSizePx }
     val needed = headerPaint.measureText(headerText.uppercase()) +
         roomyGapPx +
-        e2Paint.measureText(e2PlaceholderText)
+        maxOf(e2Paint.measureText(e2PlaceholderText), e2LiveText?.let(e2Paint::measureText) ?: 0f)
     return needed <= availableWidthPx
 }
 
@@ -1186,7 +1189,7 @@ private fun LargeWidgetContent(snapshot: WidgetSnapshotRecord?) {
         // still comfortable.
         val density = context.resources.displayMetrics.density
         val fontScale = context.resources.configuration.fontScale
-        val e2GapDp = remember(headerText, e2DisplayUnit, hormone, size, scale, density, fontScale) {
+        val e2GapDp = remember(headerText, e2DisplayUnit, hormone, e2Text, size, scale, density, fontScale) {
             val fits = largeHeaderFitsRoomyGap(
                 headerText = headerText,
                 e2PlaceholderText = widgetHormonePlaceholderText(e2DisplayUnit, hormone),
@@ -1194,6 +1197,7 @@ private fun LargeWidgetContent(snapshot: WidgetSnapshotRecord?) {
                 e2FontSizePx = 16f * scale * fontScale * density,
                 roomyGapPx = LargeHeaderRoomyGapDp * scale * density,
                 availableWidthPx = (size.width - WidgetShellPadding * 2).value * density,
+                e2LiveText = e2Text,
             )
             if (fits) LargeHeaderRoomyGapDp else LargeHeaderTightGapDp
         }

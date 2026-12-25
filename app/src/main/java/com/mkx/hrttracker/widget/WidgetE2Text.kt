@@ -107,7 +107,9 @@ internal fun formatWidgetHormoneText(
 // live value to reserve a fixed-width slot, so the large widget's progress bar (which shares the
 // top row) keeps a constant length instead of jumping as the live value shrinks/grows. The
 // integer units (pg/mL, pmol/L) top out around 4 digits and the decimal units format shorter, so
-// a 4-digit integer is a safe upper bound; digits are equal-advance, so 8888 covers any value.
+// a 4-digit integer covers them; digits are equal-advance, so 8888 covers any such value. A value
+// next to a target boundary carries extra decimals ("T ~1000.1 ng/dL") and can be wider: the slot
+// then grows for it, and largeHeaderFitsRoomyGap measures the live text too.
 // Keep the "E2 ~<n> <unit>" shape in sync with formatWidgetE2Text above.
 internal fun widgetE2PlaceholderText(displayUnit: BloodUnitKey): String =
     "E2 ~8888 ${calibrationUnitLabel(displayUnit)}"
