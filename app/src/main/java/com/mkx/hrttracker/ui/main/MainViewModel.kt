@@ -511,8 +511,9 @@ class MainViewModel @Inject constructor(
                 zoneId = zoneId,
                 now = now,
                 clockNow = clockNow,
+                // The target is the shown hormone's own: while a mode change is still deriving,
+                // the held estimate is the old mode's and must not be judged by the new one's.
                 hormone = activeHormone,
-                hrtMode = homeSettings.hrtMode,
             ),
             e2Chart = buildMainE2Chart(
                 trendResult = trendResult,
