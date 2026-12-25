@@ -1187,6 +1187,7 @@ private fun formatCalibrationResultSummary(
                 analyteKey = analyte.key,
                 preferredUnit = defaultCalibrationUnitFor(analyte.key, settingsState),
                 hrtMode = settingsState.hrtMode,
+                hideReferenceRanges = settingsState.hideReferenceRanges,
             )
         }
 
@@ -1221,6 +1222,8 @@ internal fun formatCalibrationBuiltinResultSummary(
     analyteKey: BloodAnalyteKey,
     preferredUnit: BloodUnitKey = BloodTestCatalog.canonicalUnitFor(analyteKey),
     hrtMode: HrtMode = HrtMode.FEMINIZING,
+    // With the ranges hidden there is no target or badge to agree with: plain rounding.
+    hideReferenceRanges: Boolean = false,
 ): CalibrationPanelResultSummary.Builtin {
     val storedUnit = BloodUnitKey.fromStorageValue(result.unitSnapshot)
     val displayValue = if (storedUnit == preferredUnit) {
@@ -1245,7 +1248,7 @@ internal fun formatCalibrationBuiltinResultSummary(
             analyteKey = analyteKey,
             displayValue = displayValue,
             preferredUnit = preferredUnit,
-            target = target,
+            target = target.takeUnless { hideReferenceRanges },
             rangeStatus = rangeStatus,
         )
     }
@@ -1319,6 +1322,7 @@ internal fun calibrationValueInPreferredUnitLabel(
     unit: BloodUnitKey,
     preferredUnit: BloodUnitKey,
     hrtMode: HrtMode = HrtMode.FEMINIZING,
+    hideReferenceRanges: Boolean = false,
 ): String? {
     if (unit == preferredUnit) {
         return null
@@ -1345,7 +1349,7 @@ internal fun calibrationValueInPreferredUnitLabel(
         analyteKey = analyteKey,
         displayValue = preferredValue,
         preferredUnit = preferredUnit,
-        target = target,
+        target = target.takeUnless { hideReferenceRanges },
         rangeStatus = rangeStatus,
     )
     return "$formatted ${calibrationUnitLabel(preferredUnit)}"

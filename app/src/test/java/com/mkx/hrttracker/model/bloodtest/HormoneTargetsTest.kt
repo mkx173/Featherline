@@ -245,6 +245,18 @@ class HormoneTargetsTest {
                 hrtMode = HrtMode.MASCULINIZING,
             ),
         )
+        // With the ranges hidden there is nothing to agree with: the plain rounding, as Home.
+        assertEquals(
+            "10.41 nmol/L",
+            calibrationValueInPreferredUnitLabel(
+                analyteKey = BloodAnalyteKey.T,
+                valueText = "299.9",
+                unit = BloodUnitKey.NG_DL,
+                preferredUnit = BloodUnitKey.NMOL_L,
+                hrtMode = HrtMode.MASCULINIZING,
+                hideReferenceRanges = true,
+            ),
+        )
         // 2) Feminizing T 49 ng/dL in nmol/L: target is <1.735, badge is In range.
         assertEquals("1.735", formatCalibrationTargetValue(BloodAnalyteKey.T, 50.0, BloodUnitKey.NMOL_L))
         assertEquals(
