@@ -129,12 +129,16 @@ printed none.
 
 `HormoneTargets` holds the E2 and T targets in canonical units, by HRT
 mode. A badge (below, in range, above) is decided from the printed
-numbers: the value and the target's ends are each rounded to the display
-unit's decimals, then compared (`printedRangeStatus` in
-`BloodValueFormatters.kt`), so 299.6 ng/dL prints as 300 and is in range
-of 300–1000. The decimals (`mainConcentrationBaseDecimals`) are none for
-pg/mL, pmol/L and testosterone's ng/dL, two for ng/mL, and one otherwise.
-Home, the chart tooltip, the widgets and the calibration page share them.
+numbers (`printedRangeStatus` in `BloodValueFormatters.kt`): the target's
+ends are rounded to the display unit's decimals, and the value is compared
+as it is printed. An estimate on Home, the chart tooltip and the widgets
+prints at those same decimals, so 299.6 ng/dL prints as 300 and is in
+range of 300–1000. A lab value is judged as typed, in the unit it was
+entered in, so a typed 299.9 ng/dL is below; the list and the editor agree
+whatever unit the list shows it in. A target with only an upper end reads
+"< 50", so 50 itself is above. The decimals
+(`mainConcentrationBaseDecimals`) are none for pg/mL, pmol/L and
+testosterone's ng/dL, two for ng/mL, and one otherwise.
 
 Rounding is half up on the decimal as it reads, not on the binary value:
 401.5 ng/dL is 4.015 ng/mL, stored as 4.01499…, and prints 4.02. A lab

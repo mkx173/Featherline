@@ -17,6 +17,8 @@
     "pkCalibrationIntroSeen": false,
     "appLanguageOption": "FOLLOW_SYSTEM",
     "homeE2DisplayUnit": "pg_ml",
+    "homeTDisplayUnit": "nmol_l",
+    "hrtMode": "MASCULINIZING",
     "homeE2ChartWindow": "SEVEN_DAYS",
     "calibrationDefaultUnits": {},
     "hideMedicationDetails": false,

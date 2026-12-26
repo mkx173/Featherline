@@ -44,6 +44,7 @@ import com.mkx.hrttracker.ui.calibration.CalibrationPanelElapsedDose
 import com.mkx.hrttracker.ui.calibration.calibrationPanelElapsedDose
 import com.mkx.hrttracker.ui.calibration.calibrationRangeStatus
 import com.mkx.hrttracker.ui.calibration.calibrationValueInPreferredUnitLabel
+import com.mkx.hrttracker.ui.calibration.formatCalibrationBuiltinResultSummary
 import com.mkx.hrttracker.ui.calibration.formatCalibrationPanelValueSummary
 import com.mkx.hrttracker.ui.calibration.formatCalibrationTargetValue
 import com.mkx.hrttracker.ui.calibration.groupCalibrationPanelsByMonth
@@ -890,6 +891,26 @@ class CalibrationViewModelTest {
         )
         assertEquals(null, summary.secondaryResultSummary)
         assertEquals(1, summary.remainingResultCount)
+    }
+
+    @Test
+    fun builtinResultSummary_judgesTheValueInTheUnitItWasEnteredIn() {
+        // 200 pg/mL is the top of the range. Shown in pmol/L it reads 734.2 against an end
+        // printed as 734, which must not turn it into "above": the editor says in range.
+        val result = BloodTestResult(
+            uuid = UUID.fromString("b39b8e68-3c42-4c90-bf70-6c8bc486bd98"),
+            createdAt = Instant.ofEpochMilli(1_700_000_000_000L),
+            displayOrder = 0,
+            analyte = BloodTestResultAnalyte.Builtin(BloodAnalyteKey.E2),
+            value = 200.0,
+            unitSnapshot = BloodUnitKey.PG_ML.storageValue,
+            canonicalValue = 200.0,
+        )
+
+        val summary = formatCalibrationBuiltinResultSummary(result, BloodAnalyteKey.E2, BloodUnitKey.PMOL_L)
+
+        assertEquals("734.2", summary.value)
+        assertEquals(CalibrationRangeStatus.IN_RANGE, summary.rangeStatus)
     }
 
     @Test

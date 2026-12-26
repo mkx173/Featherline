@@ -36,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A level’s range badge always agrees with the numbers on screen, on Home and in blood tests. The level and the ends of the target range are rounded as they are shown and then compared, so a level that shows as the end of the range counts as in range.
+- A level’s range badge always agrees with the numbers on screen, on Home and in blood tests. The level and the ends of the target range are rounded as they are shown and then compared, so a level that shows as either end of a range, such as 300 in 300–1000, counts as in range.
 - A blood test value typed with a thousands comma, such as 1,050, is read as 1050 instead of 1.05 where your region writes decimals with a point. Where it writes them with a comma, a comma is still the decimal mark.
 - The medium home-screen widget no longer shows an empty space below Today when nothing is scheduled today and you already took last night's dose, for example after archiving the group. It shows "Nothing scheduled today" instead.
 - In a weekly schedule, the day-of-week letters are centered in their buttons on narrow phones like the Galaxy S20 instead of sitting slightly to the right.

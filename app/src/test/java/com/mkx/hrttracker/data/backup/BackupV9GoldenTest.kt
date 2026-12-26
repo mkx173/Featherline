@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.data.backup
 
+import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import com.mkx.hrttracker.model.settings.HrtMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -26,6 +28,9 @@ class BackupV9GoldenTest {
         val logsByType = validated.medicationLogs.associateBy { it.applicationType }
         assertEquals(true, logsByType.getValue("INJECTION").isSubcutaneous)
         assertNull(logsByType.getValue("GEL").isSubcutaneous)
+
+        assertEquals(HrtMode.MASCULINIZING, validated.settings.hrtMode)
+        assertEquals(BloodUnitKey.NMOL_L, validated.settings.homeTDisplayUnit?.unit)
     }
 
     @Test
@@ -36,6 +41,7 @@ class BackupV9GoldenTest {
         val v8Json = v9Json
             .replace(""""snapshotVersion": 9""", """"snapshotVersion": 8""")
             .replace(Regex(""",\s*"isSubcutaneous":\s*(true|false|null)"""), "")
+            .replace(Regex("""\s*"(homeTDisplayUnit|hrtMode)":\s*"[^"]*","""), "")
         val decoded = requireNotNull(BackupSnapshotJsonCodec.decode(v8Json))
         assertEquals(8, decoded.snapshotVersion)
         assertTrue(decoded.medicationGroups.flatMap { it.medications }.all { it.isSubcutaneous == null })

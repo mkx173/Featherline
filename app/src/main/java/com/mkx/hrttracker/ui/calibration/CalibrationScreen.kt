@@ -1233,13 +1233,18 @@ internal fun formatCalibrationBuiltinResultSummary(
             unit = preferredUnit,
         )
     }
-    // A converted value is rounded for display; the badge is for the number shown.
     val printedValue = if (storedUnit == preferredUnit) displayValue else roundCalibrationConvertedValue(displayValue)
     return CalibrationPanelResultSummary.Builtin(
         analyteKey = analyteKey,
         value = formatCalibrationNumericValue(printedValue),
         unit = calibrationUnitLabel(preferredUnit),
-        rangeStatus = printedCalibrationRangeStatus(analyteKey, printedValue, preferredUnit, hrtMode),
+        // Judged in the unit it was entered in, as the editor does: the two agree whatever unit
+        // this row is shown in, and a conversion cannot push a value across an end of the range.
+        rangeStatus = if (storedUnit == null) {
+            printedCalibrationRangeStatus(analyteKey, printedValue, preferredUnit, hrtMode)
+        } else {
+            printedCalibrationRangeStatus(analyteKey, result.value, storedUnit, hrtMode)
+        },
     )
 }
 
