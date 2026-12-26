@@ -21,6 +21,9 @@ the `generateTestFixturesConfig` Gradle task points at the directory
 the estradiol curve to `fixtures/pk/estradiol-golden.csv`: a change in
 the PK math or catalog fails it on both platforms. Regenerate that file
 only with a deliberate model change, never to make the test pass.
+`PkTestosteroneGoldenTest` pins the testosterone curves to
+`fixtures/pk/testosterone-golden.csv` under the same rule, and
+`PkTestosteroneAnchorTest` checks them against published study values.
 
 ## How to run
 

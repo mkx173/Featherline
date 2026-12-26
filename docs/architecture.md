@@ -204,7 +204,7 @@ entities stay inside `data/`.
 [`data/local`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/local)
 holds the Room database, the 13 `@Entity` data classes, the 8 DAOs,
 the migration objects, and the SQLCipher passphrase provider. The
-current schema is version 15 (the medicine-identity refactor reset the
+current schema is version 16 (the medicine-identity refactor reset the
 schema and dropped the legacy v1–v29 migration chain; `MIGRATION_2_3`
 and `MIGRATION_3_4` then added the stock columns on `medicines`,
 `MIGRATION_4_5` added the `doseAmountDelta` column,
@@ -218,8 +218,9 @@ Connect `weightMeasuredAtEpochMillis` column on `user_profile`, and
 `MIGRATION_11_12` added each plan's `dayEndsAtFourAm` night-owl column
 on `medication_groups`, `MIGRATION_12_13` added `patchWearHours`, a
 patch's planned wear time, on plan items and records, `MIGRATION_13_14`
-put a named medication's name in its identity key, and `MIGRATION_14_15`
-added a patch's own removal time on records).
+put a named medication's name in its identity key, `MIGRATION_14_15`
+added a patch's own removal time on records, and `MIGRATION_15_16`
+added an injection's `isSubcutaneous` flag on plan items and records).
 See
 [data-model.md](data-model.md) for the per-entity breakdown.
 
@@ -685,18 +686,22 @@ so a part from before such a reset never matches the new generation 0.
   current, its epoch and generation are the durable ones, its zone is the
   device's, and today is within ten days of its anchor date.
 - It persists the E2 inputs, `E2InputsRecord`, in `home_e2_inputs.pb`,
-  with its own codec, `E2_INPUTS_CODEC_VERSION = 8`: the logged estradiol
+  with its own codec, `E2_INPUTS_CODEC_VERSION = 10`: the logged estradiol
   doses from 17 + 180 days back, with no upper bound, so one read serves
   every chart option and the calibration page; the active groups with an
   estradiol dose, whose slots after now are Home's planned doses; the
   weight; the chart option; every E2 result and its review metadata; and
-  the fit (`E2FitRecord`: its `fitId`, epoch and outcome). The labs and
+  the fit (`E2FitRecord`: its `fitId`, epoch and outcome). Since v9 it
+  also holds the hormone to estimate (`HrtMode.primaryHormone`) and the
+  same two lists for testosterone: the logged doses from its own PK
+  lookback on, and the active groups with a testosterone dose. The labs and
   metadata come from the same run as the fit, so the calibration page's
   flags always match it. It is valid under Home data's rule, apart from
   the schema, and only from the current `PK_ENGINE_VERSION`.
 - `HomeE2EstimateStore` persists the last Home estimate, its curve, band
   and calibration status, with its key (`HomeE2EstimateRecord`) in
-  `home_e2_estimate.pb`, at `HOME_E2_ESTIMATE_CODEC_VERSION = 1`. It is
+  `home_e2_estimate.pb`, at `HOME_E2_ESTIMATE_CODEC_VERSION = 2` (v2 adds
+  the hormone to the key). It is
   used only under an exact key match.
 
 Each version invalidates one part. A PK or calibration change bumps
@@ -735,8 +740,9 @@ derives the E2 estimates from the published E2 inputs and the clock with
 `E2Derivation`'s pure functions, keyed by exactly what each derivation
 reads:
 
-- `HomeEstimateKey`: the engine version, a digest of the whole fit
-  record, the resolved weight, digests of the logged doses in the chart's
+- `HomeEstimateKey`: the engine version, the hormone, a digest of the
+  whole fit record (estradiol only: testosterone has no fit, so its
+  estimate has no band and no calibration status), the resolved weight, digests of the logged doses in the chart's
   lookback and of the planned slots after now, the option, the date and
   the zone. A planned slot passing, or a log filling it, moves the
   planned digest, and midnight moves the date. A re-solve with a new

@@ -125,9 +125,29 @@ it), and Save needs at least one result. After a scan that filled a
 result, it also needs the collection date and time, where the report
 printed none.
 
+## Target ranges and rounding
+
+`HormoneTargets` holds the E2 and T targets in canonical units, by HRT
+mode. A badge (below, in range, above) is decided from the printed
+numbers: the value and the target's ends are each rounded to the display
+unit's decimals, then compared (`printedRangeStatus` in
+`BloodValueFormatters.kt`), so 299.6 ng/dL prints as 300 and is in range
+of 300–1000. The decimals (`mainConcentrationBaseDecimals`) are none for
+pg/mL, pmol/L and testosterone's ng/dL, two for ng/mL, and one otherwise.
+Home, the chart tooltip, the widgets and the calibration page share them.
+
+Rounding is half up on the decimal as it reads, not on the binary value:
+401.5 ng/dL is 4.015 ng/mL, stored as 4.01499…, and prints 4.02. A lab
+value converted to another unit rounds the same way at its own precision
+(`roundCalibrationConvertedValue`: one decimal from 100, two from 1,
+three below); a value in the unit it was entered in is shown as typed.
+
 ## External import reconciliation
 
-External tracker JSON imports write only builtin E2/T lab results. They
+External tracker JSON imports write only builtin E2/T lab results. An
+Oyama lab row's hormone is taken from its unit (pg/mL or pmol/L is E2;
+ng/dL, ng/mL or nmol/L is T), and rows are read from both of its modes:
+its lab form saves either hormone under whichever mode is active. They
 do not match user-created panels by timestamp or analyte value. Instead,
 the importer stores explicit provenance on both levels:
 
