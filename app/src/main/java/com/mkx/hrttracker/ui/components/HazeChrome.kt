@@ -793,9 +793,9 @@ private fun HazeBottomSheetSurface(
     onDismissRequest: () -> Unit,
     statusBarTop: Int,
     modifier: Modifier = Modifier,
-    // BottomSheetDefaults.modalWindowInsets, with the keyboard only as this window's own (ownImeBottom).
+    // BottomSheetDefaults.modalWindowInsets without the keyboard, which ownImePadding pads for.
     contentWindowInsets: @Composable () -> WindowInsets = {
-        WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets(bottom = ownImeBottom()))
+        WindowInsets.systemBars.union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Bottom + WindowInsetsSides.Top)
     },
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
@@ -811,6 +811,7 @@ private fun HazeBottomSheetSurface(
                 // Locked, Material3 leaves out the connection this makes up for.
                 .then(if (dismissLocked) Modifier else Modifier.nestedScroll(sidewaysFlingFix))
                 .fillMaxWidth()
+                .ownImePadding()
                 .windowInsetsPadding(
                     contentWindowInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
                 )

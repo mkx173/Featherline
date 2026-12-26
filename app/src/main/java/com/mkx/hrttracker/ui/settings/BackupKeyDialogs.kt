@@ -2005,11 +2005,12 @@ private fun BackupPageFrame(
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
             modifier = Modifier
+                // Its own keyboard only: under a sheet with a field (the security key's PIN) it holds
+                // still. Before the bars, which then pad only for what the keyboard leaves.
+                .ownImePadding()
                 // The bars' size whether or not they show: a system sheet over the page (the
                 // password manager's on HyperOS) hides the status bar, and the page would jump.
                 .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout))
-                // Its own keyboard only: under a sheet with a field (the security key's PIN) it holds still.
-                .ownImePadding()
                 // The X and the button too, as the app's pages and their top bar.
                 .appContentColumn(),
         ) {
