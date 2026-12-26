@@ -554,13 +554,12 @@ internal fun MedicationCountTextField(
     HrtTextField(
         value = textFieldValue,
         onValueChange = { updatedValue ->
-            val sanitizedValue = sanitizeMedicationCountText(updatedValue.text)
-            val selection = TextRange(
-                start = updatedValue.selection.start.coerceIn(0, sanitizedValue.length),
-                end = updatedValue.selection.end.coerceIn(0, sanitizedValue.length),
-            )
-            textFieldValue = updatedValue.copy(text = sanitizedValue, selection = selection)
-            onValueChange(sanitizedValue)
+            // An edit with anything but digits is refused whole: dropping the rest would turn a
+            // pasted 1,5 into 15.
+            if (updatedValue.text.all(Char::isDigit)) {
+                textFieldValue = updatedValue
+                onValueChange(updatedValue.text)
+            }
         },
         label = stringResource(R.string.field_count),
         leadingIcon = {

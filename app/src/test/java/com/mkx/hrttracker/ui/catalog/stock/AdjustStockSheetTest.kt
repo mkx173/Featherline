@@ -38,29 +38,24 @@ class AdjustStockSheetTest {
         assertTrue(canConfirmReceived(0.0, trackingEnabled = false))
     }
 
-    // The text after an edit whose typed or pasted characters are [typed], with the rejected ones
-    // dropped.
-    private fun edit(text: String, typed: IntRange, allowDecimal: Boolean = true): String {
-        val dropped = rejectedAdjustStockCountChars(text, { it in typed }, allowDecimal).toSet()
-        return text.filterIndexed { i, _ -> i !in dropped }
+    @Test
+    fun adjustStockCountRefusesWhatItCannotHold() {
+        assertTrue(isAdjustStockCountText("12.5", allowDecimal = true, Locale.US))
+        assertTrue(isAdjustStockCountText("12.", allowDecimal = true, Locale.US))
+        assertTrue(isAdjustStockCountText("", allowDecimal = true, Locale.US))
+        assertFalse(isAdjustStockCountText("12 tabs", allowDecimal = true, Locale.US))
+        assertFalse(isAdjustStockCountText("12.5.6", allowDecimal = true, Locale.US))
+        assertFalse(isAdjustStockCountText("12.5", allowDecimal = false, Locale.US))
     }
 
     @Test
-    fun adjustStockCountStripsWhatAPasteCannotHold() {
-        assertEquals("12", edit("12 tabs", typed = 0..6))
-        assertEquals("12", edit("12 ", typed = 0..2))
-        assertEquals("12.56", edit("12.5.6", typed = 0..5))
-        assertEquals("125", edit("12.5", typed = 0..3, allowDecimal = false))
-    }
-
-    @Test
-    fun adjustStockCountKeepsItsOneSeparator() {
-        // Typed into 12.5, before or after its separator.
-        assertEquals("12.5", edit("1,2.5", typed = 1..1))
-        assertEquals("12.5", edit("12.5,", typed = 4..4))
-        // Typed over it (12.5) or into a count without one (125), or pasted over all of it.
-        assertEquals("12,5", edit("12,5", typed = 2..2))
-        assertEquals("12,5", edit("12,5", typed = 0..3))
+    fun adjustStockCountTakesACommaOnlyWhereItIsTheDecimalMark() {
+        assertFalse(isAdjustStockCountText("1,5", allowDecimal = true, Locale.US))
+        assertTrue(isAdjustStockCountText("1,5", allowDecimal = true, Locale.GERMANY))
+        // Never a second mark, and never in a whole-number count.
+        assertFalse(isAdjustStockCountText("1.234,5", allowDecimal = true, Locale.GERMANY))
+        assertFalse(isAdjustStockCountText("1,2.5", allowDecimal = true, Locale.GERMANY))
+        assertFalse(isAdjustStockCountText("1,5", allowDecimal = false, Locale.GERMANY))
     }
 
     @Test

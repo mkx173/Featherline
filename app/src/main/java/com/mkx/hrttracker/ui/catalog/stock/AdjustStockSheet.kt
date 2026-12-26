@@ -422,18 +422,10 @@ private fun StockStepperCard(
 ) {
     val value = state.text.toString()
     val inputTransformation = remember(allowDecimal) {
-        // Delete only the characters the count can't take, not the whole text, so the cursor
-        // stays where it was.
+        // An edit the count can't take is undone whole. Dropping only the bad characters would
+        // turn a pasted 1,5 into 15.
         InputTransformation {
-            val typed = BooleanArray(length)
-            for (change in 0 until changes.changeCount) {
-                val range = changes.getRange(change)
-                for (i in range.min until range.max) typed[i] = true
-            }
-            // From the end, so each deletion leaves the earlier indices where they were.
-            rejectedAdjustStockCountChars(toString(), typed::get, allowDecimal)
-                .asReversed()
-                .forEach { delete(it, it + 1) }
+            if (!isAdjustStockCountText(toString(), allowDecimal)) revertAllChanges()
         }
     }
     val effectiveCount = parseAdjustStockCount(value.ifEmpty { placeholder }, allowDecimal) ?: 0.0
@@ -623,27 +615,16 @@ internal fun parseAdjustStockCount(
 internal fun canConfirmReceived(received: Double?, trackingEnabled: Boolean): Boolean =
     received != null && (received > 0.0 || !trackingEnabled)
 
-// The indices of an edited count to drop. [typed] marks the characters just typed or pasted; the
-// rest were already valid and stay. A typed character goes unless it is a digit or the count's
-// one separator: one typed into a count that already has one goes too, so typing "," into 12.5
-// can't make it 1,25.
-internal fun rejectedAdjustStockCountChars(
+// Whether a count field may hold [text]: digits, and for a decimal count one decimal mark, which
+// is a point, or a comma where the locale writes decimals with one. So a comma typed where it is
+// not a decimal mark never reaches the field, and typing "," into 12.5 can't make it 1,25.
+internal fun isAdjustStockCountText(
     text: String,
-    typed: (Int) -> Boolean,
     allowDecimal: Boolean,
-): List<Int> {
-    fun isSeparator(char: Char) = allowDecimal && (char == '.' || char == ',')
-    var hasSeparator = text.indices.any { !typed(it) && isSeparator(text[it]) }
-    return text.indices.filter { i ->
-        when {
-            !typed(i) || text[i].isDigit() -> false
-            isSeparator(text[i]) && !hasSeparator -> {
-                hasSeparator = true
-                false
-            }
-            else -> true
-        }
-    }
+    locale: Locale = Locale.getDefault(Locale.Category.FORMAT),
+): Boolean {
+    val read = text.readCommaByLocale(locale)
+    return read.all { it.isDigit() || (allowDecimal && it == '.') } && read.count { it == '.' } <= 1
 }
 
 internal fun stepAdjustStockCountText(
