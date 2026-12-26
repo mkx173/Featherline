@@ -1,5 +1,7 @@
 package com.mkx.hrttracker.ui.main
 
+import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
+import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -18,6 +20,7 @@ import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkDoseMarker
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkTrendResult
 import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
 import com.mkx.hrttracker.util.MedicationDayBoundary
@@ -89,8 +92,8 @@ class MainUiModelsTest {
 
         assertEquals(160.4, hero.currentValue, 1e-9)
         assertEquals(9.3, hero.changeSinceYesterday, 1e-9)
-        assertEquals(100.0, hero.targetMin, 1e-9)
-        assertEquals(200.0, hero.targetMax, 1e-9)
+        assertEquals(100.0, hero.targetMin!!, 1e-9)
+        assertEquals(200.0, hero.targetMax!!, 1e-9)
         assertEquals("pg/mL", hero.unit)
         assertEquals(latestEstradiolDoseTime, hero.lastDoseAt)
         assertEquals(latestEstradiolMedicine, hero.lastDose?.medicine)
@@ -190,10 +193,10 @@ class MainUiModelsTest {
 
         assertEquals(5, chart.points.size)
         assertEquals(1, chart.sampleIntervalHours)
-        assertEquals(listOf(1f, 2f, 1f, 4f, 1.5f), chart.points)
+        assertEquals(listOf(1.0, 2.0, 1.0, 4.0, 1.5), chart.points)
         assertEquals(listOf(0.0, 0.5, 1.0, 2.0, 4.0), chart.pointXHours)
         assertEquals(
-            listOf(MainE2DoseMarkerUiState(xHours = 0.5, concentration = 2f)),
+            listOf(MainE2DoseMarkerUiState(xHours = 0.5, concentration = 2.0)),
             chart.doseMarkers
         )
         assertEquals(168, chart.windowHours)
@@ -201,25 +204,44 @@ class MainUiModelsTest {
     }
 
     @Test
-    fun formatMainE2ConcentrationValue_rounds_by_display_unit() {
-        assertEquals("160", formatMainE2ConcentrationValue(160.4, BloodUnitKey.PG_ML))
-        assertEquals("589", formatMainE2ConcentrationValue(588.8, BloodUnitKey.PMOL_L))
-        assertEquals("16.0", formatMainE2ConcentrationValue(16.04, BloodUnitKey.NG_DL))
-        assertEquals("16.1", formatMainE2ConcentrationValue(16.06, BloodUnitKey.NG_DL))
+    fun formatMainE2ConcentrationValue_rounds_by_unit_and_hormone() {
+        fun e2(value: Double, unit: BloodUnitKey) =
+            formatMainE2ConcentrationValue(value, unit, PkHormone.ESTRADIOL)
+
+        fun t(value: Double, unit: BloodUnitKey) =
+            formatMainE2ConcentrationValue(value, unit, PkHormone.TESTOSTERONE)
+
+        // A half step rounds up in every unit: 4.015 is stored just below itself, and still reads 4.02.
+        assertEquals("402", t(401.5, BloodUnitKey.NG_DL))
+        assertEquals("4.02", t(BloodTestCatalog.fromCanonical(BloodAnalyteKey.T, 401.5, BloodUnitKey.NG_ML), BloodUnitKey.NG_ML))
+        assertEquals("3.00", t(BloodTestCatalog.fromCanonical(BloodAnalyteKey.T, 299.5, BloodUnitKey.NG_ML), BloodUnitKey.NG_ML))
+
+        assertEquals("160", e2(160.4, BloodUnitKey.PG_ML))
+        assertEquals("589", e2(588.8, BloodUnitKey.PMOL_L))
+        assertEquals("16.0", e2(16.04, BloodUnitKey.NG_DL))
+        assertEquals("16.1", e2(16.06, BloodUnitKey.NG_DL))
+        assertEquals("300", t(300.0, BloodUnitKey.NG_DL))
+        assertEquals("543", t(542.6, BloodUnitKey.NG_DL))
+        assertEquals("3.00", t(3.0, BloodUnitKey.NG_ML))
+        assertEquals("10.00", t(10.0, BloodUnitKey.NG_ML))
+        assertEquals("17.3", t(17.34, BloodUnitKey.NMOL_L))
     }
 
     @Test
     fun isMainE2TrendDeltaDisplayZero_uses_rounded_display_value() {
-        assertEquals(true, isMainE2TrendDeltaDisplayZero(0.0, BloodUnitKey.PG_ML))
-        assertEquals(true, isMainE2TrendDeltaDisplayZero(-0.4, BloodUnitKey.PG_ML))
-        assertEquals(true, isMainE2TrendDeltaDisplayZero(-0.04, BloodUnitKey.NG_DL))
-        assertEquals(false, isMainE2TrendDeltaDisplayZero(-0.06, BloodUnitKey.NG_DL))
+        val e2 = PkHormone.ESTRADIOL
+        assertEquals(true, isMainE2TrendDeltaDisplayZero(0.0, BloodUnitKey.PG_ML, e2))
+        assertEquals(true, isMainE2TrendDeltaDisplayZero(-0.4, BloodUnitKey.PG_ML, e2))
+        assertEquals(true, isMainE2TrendDeltaDisplayZero(-0.04, BloodUnitKey.NG_DL, e2))
+        assertEquals(false, isMainE2TrendDeltaDisplayZero(-0.06, BloodUnitKey.NG_DL, e2))
+        assertEquals(true, isMainE2TrendDeltaDisplayZero(-0.4, BloodUnitKey.NG_DL, PkHormone.TESTOSTERONE))
     }
 
     @Test
     fun formatMainE2TrendDeltaValue_formats_signed_non_zero_delta() {
-        assertEquals("-0.1", formatMainE2TrendDeltaValue(-0.06, BloodUnitKey.NG_DL))
-        assertEquals("+1", formatMainE2TrendDeltaValue(0.6, BloodUnitKey.PG_ML))
+        assertEquals("-0.1", formatMainE2TrendDeltaValue(-0.06, BloodUnitKey.NG_DL, PkHormone.ESTRADIOL))
+        assertEquals("+1", formatMainE2TrendDeltaValue(0.6, BloodUnitKey.PG_ML, PkHormone.ESTRADIOL))
+        assertEquals("-12", formatMainE2TrendDeltaValue(-12.4, BloodUnitKey.NG_DL, PkHormone.TESTOSTERONE))
     }
 
     @Test
@@ -262,34 +284,34 @@ class MainUiModelsTest {
         // "today start" (x = 36). The two ranges overlap on [36, 60].
         val series = splitMainE2ChartSeries(
             xHours = listOf(0.0, 24.0, 48.0, 72.0),
-            points = listOf(10f, 20f, 30f, 40f),
+            points = listOf(10.0, 20.0, 30.0, 40.0),
             observedEndXHours = 60.0,
             predictedStartXHours = 36.0,
         )
 
         // Observed: window-start (0) → now (60), interpolated boundary at 60
         assertEquals(listOf(0.0, 24.0, 48.0, 60.0), series.observedXHours)
-        assertEquals(listOf(10f, 20f, 30f, 35f), series.observedPoints)
+        assertEquals(listOf(10.0, 20.0, 30.0, 35.0), series.observedPoints)
         // Predicted: today-start (36) → end, interpolated boundary at 36
         assertEquals(listOf(36.0, 48.0, 72.0), series.predictedXHours)
-        assertEquals(listOf(25f, 30f, 40f), series.predictedPoints)
+        assertEquals(listOf(25.0, 30.0, 40.0), series.predictedPoints)
     }
 
     @Test
     fun mainE2ChartYAxisSpec_uses_consistent_nice_steps() {
         assertEquals(
             MainE2ChartYAxisSpec(maxY = 80.0, tickStep = 20.0),
-            mainE2ChartYAxisSpec(points = listOf(0f, 63f, 72f))
+            mainE2ChartYAxisSpec(points = listOf(0.0, 63.0, 72.0))
         )
         assertEquals(
             MainE2ChartYAxisSpec(maxY = 200.0, tickStep = 50.0),
-            mainE2ChartYAxisSpec(points = listOf(128f, 174f))
+            mainE2ChartYAxisSpec(points = listOf(128.0, 174.0))
         )
         assertEquals(
             MainE2ChartYAxisSpec(maxY = 1000.0, tickStep = 250.0),
             mainE2ChartYAxisSpec(
-                points = listOf(410f),
-                doseMarkers = listOf(MainE2DoseMarkerUiState(xHours = 12.0, concentration = 860f))
+                points = listOf(410.0),
+                doseMarkers = listOf(MainE2DoseMarkerUiState(xHours = 12.0, concentration = 860.0))
             )
         )
     }
@@ -299,7 +321,7 @@ class MainUiModelsTest {
         val expected = MainE2ChartYAxisSpec(maxY = 2.0, tickStep = 1.0)
 
         assertEquals(expected, mainE2ChartYAxisSpec(points = emptyList()))
-        assertEquals(expected, mainE2ChartYAxisSpec(points = listOf(0.4f)))
+        assertEquals(expected, mainE2ChartYAxisSpec(points = listOf(0.4)))
     }
 
     @Test
@@ -308,7 +330,7 @@ class MainUiModelsTest {
         // exactly on the top tick would clip in the rendered curve and minimap.
         assertEquals(
             MainE2ChartYAxisSpec(maxY = 80.0, tickStep = 20.0),
-            mainE2ChartYAxisSpec(points = listOf(60f, 75f))
+            mainE2ChartYAxisSpec(points = listOf(60.0, 75.0))
         )
     }
 
@@ -318,7 +340,7 @@ class MainUiModelsTest {
         // step=25 so ticks read 0/25/50/75/100 instead of 0/20/40/60/80/100.
         assertEquals(
             MainE2ChartYAxisSpec(maxY = 100.0, tickStep = 25.0),
-            mainE2ChartYAxisSpec(points = listOf(60f, 80f))
+            mainE2ChartYAxisSpec(points = listOf(60.0, 80.0))
         )
     }
 
@@ -2926,5 +2948,51 @@ class MainUiModelsTest {
             appliedAt = testInstant(appliedAt),
             count = count
         )
+    }
+
+    @Test
+    fun buildMainE2Chart_convertsTestosteroneDoseMarkersToAllTestosteroneDisplayUnits() {
+        val trend = PkTrendResult(
+            currentConcentration = 500.0,
+            previousDayConcentration = 480.0,
+            dailyConcentrations = listOf(450.0, 480.0, 500.0),
+            concentrationUnit = PkConcentrationUnit.NG_PER_DL,
+            chartConcentrations = listOf(450.0, 500.0),
+            chartTimeH = listOf(0.0, 24.0),
+            chartSampleIntervalHours = 24,
+            doseMarkers = listOf(
+                PkDoseMarker(timeH = 12.0, concentration = 500.0, isPlanned = false),
+            ),
+            chartWindowHours = 168,
+            predictionStartTimeH = 24.0,
+        )
+
+        val ngDl = buildMainE2Chart(
+            trendResult = trend,
+            displayUnit = BloodUnitKey.NG_DL,
+            hormone = PkHormone.TESTOSTERONE,
+        )
+        val nmolL = buildMainE2Chart(
+            trendResult = trend,
+            displayUnit = BloodUnitKey.NMOL_L,
+            hormone = PkHormone.TESTOSTERONE,
+        )
+        val ngMl = buildMainE2Chart(
+            trendResult = trend,
+            displayUnit = BloodUnitKey.NG_ML,
+            hormone = PkHormone.TESTOSTERONE,
+        )
+
+        assertEquals(500.0, ngDl.doseMarkers.single().concentration, 0.01)
+        assertEquals(500.0, ngDl.points.last(), 0.01)
+        val expectedNmolL = BloodTestCatalog.fromCanonical(
+            BloodAnalyteKey.T,
+            500.0,
+            BloodUnitKey.NMOL_L,
+        )
+        assertEquals(expectedNmolL, nmolL.doseMarkers.single().concentration, 0.01)
+        assertEquals(expectedNmolL, nmolL.points.last(), 0.01)
+        assertEquals(5.0, ngMl.doseMarkers.single().concentration, 0.001)
+        assertEquals(5.0, ngMl.points.last(), 0.001)
     }
 }

@@ -751,8 +751,8 @@ class MainViewModelTest {
 
         assertEquals(BloodUnitKey.NG_DL, viewModel.uiState.value.homeE2DisplayUnit)
         assertEquals("ng/dL", viewModel.uiState.value.e2Hero.unit)
-        assertEquals(10.0, viewModel.uiState.value.e2Hero.targetMin, 1e-9)
-        assertEquals(20.0, viewModel.uiState.value.e2Hero.targetMax, 1e-9)
+        assertEquals(10.0, viewModel.uiState.value.e2Hero.targetMin!!, 1e-9)
+        assertEquals(20.0, viewModel.uiState.value.e2Hero.targetMax!!, 1e-9)
     }
 
     @Test
@@ -2022,6 +2022,7 @@ class MainViewModelTest {
         activeGroups: List<MedicationGroup> = emptyList(),
         settings: SettingsState = SettingsState(),
         latestEstradiolEntry: MedicationLogEntry? = null,
+        latestTestosteroneEntry: MedicationLogEntry? = null,
         scheduleEntries: List<MedicationLogEntry> = emptyList(),
         stockWarnings: List<MedicineStockProjection> = emptyList(),
         homeAnchor: TrackedDate? = null,
@@ -2033,6 +2034,7 @@ class MainViewModelTest {
             antiandrogenHistoryEntries = emptyList(),
             settings = settings,
             latestEstradiolEntry = latestEstradiolEntry,
+            latestTestosteroneEntry = latestTestosteroneEntry,
             stockWarnings = stockWarnings,
             homeAnchor = homeAnchor,
             source = source,
@@ -2078,8 +2080,8 @@ class MainViewModelTest {
             put(currentTimeH, currentConcentration)
         }.toSortedMap()
         return PkProjectionResult(
-            windowStart = windowStart,
-            windowEnd = windowEnd,
+            windowStartEpochMillis = windowStart.toEpochMilli(),
+            windowEndEpochMillis = windowEnd.toEpochMilli(),
             concentrationUnit = concentrationUnit,
             timeH = points.keys.toList(),
             concentrations = points.values.toList(),
@@ -2101,8 +2103,8 @@ class MainViewModelTest {
         )
         val windowHours = PkMedicationSimulation.mainChartWindowHours.toDouble()
         return PkProjectionResult(
-            windowStart = windowStart,
-            windowEnd = windowEnd,
+            windowStartEpochMillis = windowStart.toEpochMilli(),
+            windowEndEpochMillis = windowEnd.toEpochMilli(),
             concentrationUnit = PkConcentrationUnit.PG_PER_ML,
             timeH = listOf(0.0, windowHours),
             concentrations = listOf(0.0, windowHours),
@@ -2153,6 +2155,143 @@ class MainViewModelTest {
             intervalDays = null,
             maxPerAdministration = 1.0,
             state = state,
+        )
+    }
+
+    @Test
+    fun olderManualTestosteroneInjection_appearsInHeroLastDoseInMasculinizingMode() = runTest {
+        val now = LocalDateTime.of(2026, 4, 30, 12, 0)
+        val zoneId = ZoneId.systemDefault()
+        val e2Entry = MedicationLogEntry(
+            uuid = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+            medicine = testMedicine(key = MedicationKey.ESTRADIOL),
+            category = MedicationCategory.ESTRADIOL,
+            applicationType = MedicationApplicationType.ORAL,
+            doseInstruction = DoseInstruction.TabletFraction(1, 1),
+            equivalentE2Mg = 2.0,
+            sourceGroupUuid = null,
+            appliedAt = now.minusDays(5).atZone(zoneId).toInstant(),
+            appliedAtTimeZoneId = zoneId.id,
+        )
+        val tPrep = com.mkx.hrttracker.model.medication.MedicinePreparation.InjectionMultiUseVial(200.0, 10.0)
+        val tEntry = MedicationLogEntry(
+            uuid = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+            medicine = com.mkx.hrttracker.model.medication.Medicine(
+                uuid = UUID.fromString("cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+                selection = com.mkx.hrttracker.model.medication.MedicineSelection.Catalog(
+                    MedicationKey.TESTOSTERONE_CYPIONATE,
+                ),
+                category = MedicationCategory.TESTOSTERONE,
+                preparation = tPrep,
+                displayName = null,
+                identityKey = com.mkx.hrttracker.model.medication.MedicineIdentityKey.catalog(
+                    MedicationKey.TESTOSTERONE_CYPIONATE,
+                    tPrep,
+                ),
+                createdAt = now.minusDays(14).atZone(zoneId).toInstant(),
+                updatedAt = now.minusDays(14).atZone(zoneId).toInstant(),
+                archivedAt = null,
+                stock = MedicineStock(),
+            ),
+            category = MedicationCategory.TESTOSTERONE,
+            applicationType = MedicationApplicationType.INJECTION,
+            doseInstruction = DoseInstruction.VolumeMl(0.5),
+            equivalentE2Mg = 70.0,
+            sourceGroupUuid = null,
+            appliedAt = now.minusDays(14).atZone(zoneId).toInstant(),
+            appliedAtTimeZoneId = zoneId.id,
+            isSubcutaneous = true,
+        )
+        every { settingsRepository.settingsState } returns MutableStateFlow(
+            SettingsState(hrtMode = com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING)
+        )
+        every { homeRepository.observeHomeInputs(any(), any(), any()) } returns flowOf(
+            homeInputs(
+                now = now,
+                settings = SettingsState(hrtMode = com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING),
+                latestEstradiolEntry = e2Entry,
+                latestTestosteroneEntry = tEntry,
+            )
+        )
+        val viewModel = viewModel(now = now)
+        startUiStateCollection(viewModel)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(com.mkx.hrttracker.model.pk.PkHormone.TESTOSTERONE, state.activeHormone)
+        assertEquals(
+            tEntry.appliedAt.atZone(zoneId).toLocalDateTime(),
+            state.e2Hero.lastDoseAt,
+        )
+    }
+
+    @Test
+    fun testosteronePatchUserWithGlobalPatchOff_showsThePatchAsHeroLastDose() = runTest {
+        val now = LocalDateTime.of(2026, 4, 30, 12, 0)
+        val zoneId = ZoneId.systemDefault()
+        val tPatchPrep = com.mkx.hrttracker.model.medication.MedicinePreparation.Patch(
+            com.mkx.hrttracker.model.medication.MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(5000.0),
+        )
+        val tPatch = com.mkx.hrttracker.model.medication.Medicine(
+            uuid = UUID.fromString("dddddddd-dddd-4ddd-8ddd-dddddddddddd"),
+            selection = com.mkx.hrttracker.model.medication.MedicineSelection.Catalog(
+                MedicationKey.TESTOSTERONE_PATCH,
+            ),
+            category = MedicationCategory.TESTOSTERONE,
+            preparation = tPatchPrep,
+            displayName = null,
+            identityKey = com.mkx.hrttracker.model.medication.MedicineIdentityKey.catalog(
+                MedicationKey.TESTOSTERONE_PATCH,
+                tPatchPrep,
+            ),
+            createdAt = now.minusDays(5).atZone(zoneId).toInstant(),
+            updatedAt = now.minusDays(5).atZone(zoneId).toInstant(),
+            archivedAt = null,
+            stock = MedicineStock(),
+        )
+        val tPatchOn = MedicationLogEntry(
+            uuid = UUID.fromString("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
+            medicine = tPatch,
+            category = MedicationCategory.TESTOSTERONE,
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = DoseInstruction.WholeUnit,
+            equivalentE2Mg = null,
+            sourceGroupUuid = null,
+            appliedAt = now.minusDays(2).atZone(zoneId).toInstant(),
+            appliedAtTimeZoneId = zoneId.id,
+        )
+        val globalPatchOff = MedicationLogEntry(
+            uuid = UUID.fromString("ffffffff-ffff-4fff-8fff-ffffffffffff"),
+            medicine = null,
+            category = MedicationCategory.ESTRADIOL,
+            applicationType = MedicationApplicationType.PATCH_OFF,
+            doseInstruction = DoseInstruction.Noop,
+            equivalentE2Mg = null,
+            sourceGroupUuid = null,
+            appliedAt = now.minusDays(1).atZone(zoneId).toInstant(),
+            appliedAtTimeZoneId = zoneId.id,
+        )
+        every { settingsRepository.settingsState } returns MutableStateFlow(
+            SettingsState(hrtMode = com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING)
+        )
+        every { homeRepository.observeHomeInputs(any(), any(), any()) } returns flowOf(
+            homeInputs(
+                now = now,
+                settings = SettingsState(hrtMode = com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING),
+                scheduleEntries = listOf(tPatchOn, globalPatchOff),
+                latestEstradiolEntry = globalPatchOff,
+                latestTestosteroneEntry = tPatchOn,
+            )
+        )
+        val viewModel = viewModel(now = now)
+        startUiStateCollection(viewModel)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(com.mkx.hrttracker.model.pk.PkHormone.TESTOSTERONE, state.activeHormone)
+        assertEquals(
+            tPatchOn.appliedAt.atZone(zoneId).toLocalDateTime(),
+            state.e2Hero.lastDoseAt,
         )
     }
 }

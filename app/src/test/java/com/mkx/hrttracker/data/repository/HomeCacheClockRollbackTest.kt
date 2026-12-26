@@ -14,6 +14,7 @@ import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.testInstant
 import com.mkx.hrttracker.model.medication.testMedicine
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.reminder.buildMissingScheduledLogEntries
@@ -113,6 +114,7 @@ class HomeCacheClockRollbackTest {
     }
     private val settingsRepository: SettingsRepository = mockk {
         every { homeE2ChartWindowOptionFlow } returns MutableStateFlow(HomeE2ChartWindowOption.SEVEN_DAYS)
+        every { hrtModeFlow } returns MutableStateFlow(HrtMode.FEMINIZING)
         every { settingsState } returns MutableStateFlow(SettingsState())
         coEvery { getCurrentSettings() } returns SettingsState()
     }

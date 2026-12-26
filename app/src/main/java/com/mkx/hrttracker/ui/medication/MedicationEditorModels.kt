@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.medication
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -18,8 +19,10 @@ import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.form
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
 import com.mkx.hrttracker.model.medication.preparationForms
+import com.mkx.hrttracker.model.medication.readCommaByLocale
 import com.mkx.hrttracker.model.medication.requiredApplicationType
 import com.mkx.hrttracker.model.medication.supportsMedicationCountEditor
+import com.mkx.hrttracker.model.settings.HrtMode
 import java.util.UUID
 
 // ---------------------------------------------------------------------------
@@ -65,6 +68,7 @@ data class DoseInstructionDraftUiState(
     val tabletFractionDenominator: Int = 1,
     val volumeMl: String = "",
     val weightGrams: String = "",
+    val isSubcutaneous: Boolean? = null,
 )
 
 data class ResolvedMedicationDraft(
@@ -107,9 +111,29 @@ internal enum class TabletFractionOption(val numerator: Int, val denominator: In
 // Categories / catalog helpers
 // ---------------------------------------------------------------------------
 
-fun editorMedicationCategories(): List<MedicationCategory> {
-    return MedicationCategory.entries.filterNot { it == MedicationCategory.TESTOSTERONE }
+val LocalHrtMode = staticCompositionLocalOf { HrtMode.FEMINIZING }
+
+fun visibleMedicationCategories(
+    hrtMode: HrtMode,
+): List<MedicationCategory> = when (hrtMode) {
+    HrtMode.FEMINIZING -> listOf(
+        MedicationCategory.ESTRADIOL,
+        MedicationCategory.ANTIANDROGEN,
+        MedicationCategory.SERM,
+        MedicationCategory.GNRH_AGONIST,
+        MedicationCategory.CUSTOM,
+    )
+
+    HrtMode.MASCULINIZING -> listOf(
+        MedicationCategory.TESTOSTERONE,
+        MedicationCategory.GNRH_AGONIST,
+        MedicationCategory.CUSTOM,
+    )
 }
+
+fun editorMedicationCategories(
+    hrtMode: HrtMode = HrtMode.FEMINIZING,
+): List<MedicationCategory> = visibleMedicationCategories(hrtMode)
 
 fun MedicinePickerUiState.catalogEntries(): List<MedicationCatalogEntry> {
     return MedicationCatalog.entriesForForm(category, form)
@@ -162,7 +186,7 @@ fun MedicinePickerUiState.activeDoseAssistPresets(): List<MedicationDoseAssistPr
     val preparationType = inferredOrSelectedPreparationType() ?: return emptyList()
     val presets = selectedCatalogEntry().doseAssistPresets[preparationType].orEmpty()
     return when (preparationType) {
-        MedicinePreparationType.PATCH -> when (patchSpecKind) {
+        MedicinePreparationType.PATCH -> when (effectivePatchSpecKind(category, patchSpecKind)) {
             PatchSpecKind.TOTAL_MG ->
                 presets.filterIsInstance<MedicationDoseAssistPreset.PatchTotalMg>()
 
@@ -172,6 +196,15 @@ fun MedicinePickerUiState.activeDoseAssistPresets(): List<MedicationDoseAssistPr
 
         else -> presets
     }
+}
+
+internal fun effectivePatchSpecKind(
+    category: MedicationCategory,
+    patchSpecKind: PatchSpecKind,
+): PatchSpecKind = if (category == MedicationCategory.TESTOSTERONE) {
+    PatchSpecKind.RELEASE_RATE
+} else {
+    patchSpecKind
 }
 
 fun activeDoseAssistPresets(
@@ -234,6 +267,11 @@ fun defaultMedicineDraft(
         },
         preparationType = ambiguousPreparationTypes(resolvedForm, category).singleOrNull()
             ?: resolvedForm.defaultPreparationType(),
+        patchSpecKind = if (category == MedicationCategory.TESTOSTERONE) {
+            PatchSpecKind.RELEASE_RATE
+        } else {
+            PatchSpecKind.TOTAL_MG
+        },
     )
 }
 
@@ -451,7 +489,12 @@ fun MedicinePickerUiState.applyDoseAssistPreset(
 
         is MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay -> copy(
             patchSpecKind = PatchSpecKind.RELEASE_RATE,
-            patchReleaseRateMcgPerDay = preset.valueMcgPerDay,
+            patchReleaseRateMcgPerDay = if (category == MedicationCategory.TESTOSTERONE) {
+                (parsePositiveDouble(preset.valueMcgPerDay)?.div(1000.0))?.toInputString()
+                    ?: preset.valueMcgPerDay
+            } else {
+                preset.valueMcgPerDay
+            },
         )
     }
 }
@@ -848,11 +891,11 @@ internal fun doseInstructionHasTextField(
 // ---------------------------------------------------------------------------
 
 internal fun parsePositiveDouble(text: String): Double? {
-    return text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
+    return text.trim().readCommaByLocale().toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
 }
 
 internal fun parseNonNegativePreviewDouble(text: String): Double? {
-    val trimmed = text.trim().replace(',', '.')
+    val trimmed = text.trim().readCommaByLocale()
     if (trimmed.isEmpty()) return 0.0
     return trimmed.toDoubleOrNull()?.takeIf { it >= 0.0 && it.isFinite() } ?: 0.0
 }
@@ -951,7 +994,7 @@ internal fun MedicinePickerUiState.toMedicinePreparation(
         )
 
         MedicinePreparationType.PATCH -> MedicinePreparation.Patch(
-            specification = when (patchSpecKind) {
+            specification = when (effectivePatchSpecKind(category, patchSpecKind)) {
                 PatchSpecKind.TOTAL_MG -> MedicinePreparation.PatchSpecification.TotalMg(
                     valueMg = displayDoseUnit.toMg(
                         checkNotNull(parsePositiveDouble(patchTotalMg)),
@@ -962,7 +1005,9 @@ internal fun MedicinePickerUiState.toMedicinePreparation(
                     MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(
                         valueMcgPerDay = checkNotNull(
                             parsePositiveDouble(patchReleaseRateMcgPerDay),
-                        ),
+                        ).let { raw ->
+                            if (category == MedicationCategory.TESTOSTERONE) raw * 1000.0 else raw
+                        },
                     )
             },
         )
@@ -1101,7 +1146,7 @@ fun MedicinePickerUiState.validationErrorRes(): Int? {
             else -> null
         }
 
-        MedicinePreparationType.PATCH -> when (patchSpecKind) {
+        MedicinePreparationType.PATCH -> when (effectivePatchSpecKind(category, patchSpecKind)) {
             PatchSpecKind.TOTAL_MG ->
                 R.string.validation_patch_total_required
                     .takeIf { parsePositiveDouble(patchTotalMg) == null }
@@ -1258,7 +1303,13 @@ private fun MedicinePickerUiState.withPreparationFields(
             is MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay ->
                 copy(
                     patchSpecKind = PatchSpecKind.RELEASE_RATE,
-                    patchReleaseRateMcgPerDay = spec.valueMcgPerDay.toInputString(),
+                    patchReleaseRateMcgPerDay = (
+                        if (category == MedicationCategory.TESTOSTERONE) {
+                            spec.valueMcgPerDay / 1000.0
+                        } else {
+                            spec.valueMcgPerDay
+                        }
+                    ).toInputString(),
                 )
         }
 
@@ -1273,6 +1324,7 @@ fun doseInstructionDraftFromInstruction(
     applicationType: MedicationApplicationType,
     preparationType: MedicinePreparationType,
     doseInstruction: DoseInstruction,
+    isSubcutaneous: Boolean? = null,
 ): DoseInstructionDraftUiState {
     return DoseInstructionDraftUiState(
         applicationType = applicationType,
@@ -1285,6 +1337,7 @@ fun doseInstructionDraftFromInstruction(
             .orEmpty(),
         weightGrams = (doseInstruction as? DoseInstruction.WeightGrams)?.valueGrams
             ?.toInputString().orEmpty(),
+        isSubcutaneous = isSubcutaneous,
     )
 }
 

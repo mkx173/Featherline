@@ -10,11 +10,11 @@ Ships on Android today (Kotlin, Jetpack Compose, Material 3; minSdk 26, targetSd
 
 ## Users
 
-People on gender-affirming HRT who track their own regimen: transfeminine users today (estradiol by injection, patch, gel, oral or sublingual, plus antiandrogens and progesterone), with masculinizing HRT planned soon. Both people under a clinician and people managing HRT themselves without a prescription. They log doses as they take them, check projected estradiol, enter blood test results, and keep stock and reminders in order, often daily and on their own phone.
+People on gender-affirming HRT who track their own regimen: transfeminine users (estradiol by injection, patch, gel, oral or sublingual, plus antiandrogens and progesterone) and masculinizing HRT users (testosterone cypionate, enanthate, undecanoate, gel, patch, and oral testosterone undecanoate). Both people under a clinician and people managing HRT themselves without a prescription. They log doses as they take them, check projected estradiol or testosterone, enter blood test results, and keep stock and reminders in order, often daily and on their own phone.
 
 ## Product Purpose
 
-Featherline (repo and package name HRTTracker, `com.mkx.hrttracker`) is an HRT medication tracker with pharmacokinetic projections and lab tracking. It logs doses across routes, reminds on schedule, projects estradiol from dose history with a three-compartment PK model, calibrates that projection per route to the user's own E2 results, and tracks blood tests with unit conversion. Success: users keep an accurate dose record with little effort and understand roughly where their levels are, without handing their data to anyone.
+Featherline (repo and package name HRTTracker, `com.mkx.hrttracker`) is an HRT medication tracker with pharmacokinetic projections and lab tracking. It logs doses across routes, reminds on schedule, projects estradiol and testosterone from dose history with a three-compartment PK model, calibrates the estradiol projection per route to the user's own E2 results, and tracks blood tests with unit conversion. Success: users keep an accurate dose record with little effort and understand roughly where their levels are, without handing their data to anyone.
 
 ## Positioning
 
@@ -32,11 +32,11 @@ Everything stays on device in an encrypted database: no account, no telemetry, n
 ## Capabilities and Constraints
 
 - Not a medical device and not medical advice. The PK projection is a population-average estimate, optionally scaled to the user's results; it is never presented as a dosing instruction (docs/safety.md).
-- E2 in-range reference is the fixed WPATH SOC-8 range (100–200 pg/mL); the user's clinician's target may differ.
+- E2 in-range reference is the fixed WPATH SOC-8 range (100–200 pg/mL); T reference range is 300–1000 ng/dL; the user's clinician's target may differ.
 - No network calls, so no cloud features, update checks or remote content unless the planned opt-in end-to-end encrypted cloud backup ships.
 - Maintained languages: English, Simplified Chinese, Traditional Chinese, Cantonese (Hong Kong). Other locales are community-maintained and left as they are. Chinese strings follow the punctuation rules in AGENTS.md.
 - Dynamic color stays; the design palette is its fallback and the iOS palette.
-- Planned: masculinizing HRT support, a more general multi-medication PK model, iOS port.
+- Planned: testosterone PK calibration (deferred to 1.6.1), a more general multi-medication PK model, iOS port.
 
 ## Brand Commitments
 

@@ -1,0 +1,36 @@
+name: Shared KMP Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  test-shared:
+    runs-on: macos-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Run shared tests (Android host JVM & iOS simulator)
+        run: ./gradlew :shared:testAndroidHostTest :shared:iosSimulatorArm64Test

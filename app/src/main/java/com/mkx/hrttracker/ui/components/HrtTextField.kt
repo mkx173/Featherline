@@ -30,8 +30,11 @@ import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -47,6 +50,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
@@ -89,10 +93,29 @@ fun HrtTextField(
     singleLine: Boolean = false,
     minLines: Int = 1,
 ) {
+    // As TextField's own String overload keeps its cursor, with [showing]'s rule for a value set
+    // from outside: every chip, stepper and unit switch that fills a field goes through here.
+    // ponytail: a caller whose state arrives a frame after typing would see the cursor jump to
+    // the end; all of them update it within the frame, as TextField's own overload needs too.
+    var fieldState by remember { mutableStateOf(TextFieldValue(value)) }
+    // Set by typing and read by the composition after it, whose value is the caller's answer.
+    val typed = remember { booleanArrayOf(false) }
+    val field = fieldState.showing(value, typed = typed[0])
+    SideEffect {
+        typed[0] = false
+        if (field != fieldState) fieldState = field
+    }
+    var lastText by remember(value) { mutableStateOf(value) }
     HrtTextFieldFrame(label, enabled, isError, modifier) { fieldModifier, colors, interactionSource ->
         TextField(
-            value = value,
-            onValueChange = onValueChange,
+            value = field,
+            onValueChange = { newField ->
+                if (newField != fieldState) typed[0] = true
+                fieldState = newField
+                val changed = lastText != newField.text
+                lastText = newField.text
+                if (changed) onValueChange(newField.text)
+            },
             modifier = fieldModifier,
             enabled = enabled,
             readOnly = readOnly,
@@ -113,6 +136,18 @@ fun HrtTextField(
             colors = colors,
         )
     }
+}
+
+/**
+ * This field showing [value]. A value that something other than typing set (a chip, a stepper,
+ * a unit switch) has the cursor at its end, so typing carries on after it. One the caller gave
+ * back for what was [typed] (an edit refused or cleaned) leaves the cursor where it was, as far
+ * as the text reaches.
+ */
+internal fun TextFieldValue.showing(value: String, typed: Boolean): TextFieldValue = when {
+    text == value -> this
+    typed -> copy(text = value)
+    else -> copy(text = value, selection = TextRange(value.length))
 }
 
 /** [HrtTextField] for a caller that places the cursor itself. */

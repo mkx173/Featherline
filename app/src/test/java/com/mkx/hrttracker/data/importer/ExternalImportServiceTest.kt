@@ -1468,6 +1468,109 @@ class ExternalImportServiceTest {
         assertEquals(emptyList<BloodTestPanelEntity>(), database.bloodTestDao().getPanels().map { panel -> panel.panel })
     }
 
+    @Test
+    fun commitsTestosteroneInjectionsGelPatchAndOralTuWithTheRouteFlag() = runTest {
+        val preview = service.buildPreview(
+            oyamaJson(
+                events = """
+                    { "id": "tc-sc", "timeH": 10, "route": "sc", "ester": "TC", "doseMG": 60, "extras": {} },
+                    { "id": "t-gel", "timeH": 20, "route": "gel", "ester": "T", "doseMG": 40.5, "extras": {} },
+                    { "id": "t-on", "timeH": 30, "route": "patchApply", "ester": "T", "doseMG": 0, "extras": { "releaseRateUGPerDay": 4000, "patchWearH": 24 } },
+                    { "id": "t-off", "timeH": 54, "route": "patchRemove", "ester": "T", "doseMG": 0, "extras": {} },
+                    { "id": "tu-oral", "timeH": 60, "route": "oral", "ester": "TU", "doseMG": 225, "extras": {} }
+                """.trimIndent(),
+                labs = "",
+            ),
+            now = NOW,
+        )
+
+        val result = service.commit(preview, now = NOW)
+        assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
+
+        val entries = database.medicationLogDao().getEntries().associateBy { it.importExternalId }
+        assertEquals(setOf("tc-sc", "t-gel", "t-on", "tu-oral"), entries.keys)
+        assertEquals("TESTOSTERONE", entries.getValue("tc-sc").category)
+        assertEquals(true, entries.getValue("tc-sc").isSubcutaneous)
+        assertEquals("TESTOSTERONE", entries.getValue("t-gel").category)
+        assertEquals(54 * 3_600_000L, entries.getValue("t-on").patchRemovedAtEpochMillis)
+        assertEquals("TESTOSTERONE", entries.getValue("tu-oral").category)
+    }
+
+    @Test
+    fun reimportingOyamaDoseWithCorrectedTimestampUpdatesExistingTLabInterval() = runTest {
+        val initialJson = oyamaJson(
+            events = """{ "id": "tc-1", "timeH": 10, "route": "injection", "ester": "TC", "doseMG": 100, "extras": {} }""",
+            labs = """{ "id": "t-lab-1", "timeH": 100, "unit": "ng/dl", "concValue": 550 }""",
+        )
+        service.commit(service.buildPreview(initialJson, now = NOW), now = NOW)
+
+        val initialPanel = checkNotNull(database.bloodTestDao().getImportedPanel("oyama", 100L * 3_600_000L))
+        assertEquals(90L * 3_600_000L, initialPanel.panel.timeSinceLastTestosteroneDoseMillis)
+
+        // Correct dose timestamp from 10h to 20h while keeping the lab row unchanged.
+        val correctedJson = oyamaJson(
+            events = """{ "id": "tc-1", "timeH": 20, "route": "injection", "ester": "TC", "doseMG": 100, "extras": {} }""",
+            labs = """{ "id": "t-lab-1", "timeH": 100, "unit": "ng/dl", "concValue": 550 }""",
+        )
+        service.commit(
+            service.buildPreview(correctedJson, now = NOW.plusSeconds(60)),
+            now = NOW.plusSeconds(60),
+        )
+
+        val updatedPanel = checkNotNull(database.bloodTestDao().getImportedPanel("oyama", 100L * 3_600_000L))
+        assertEquals(80L * 3_600_000L, updatedPanel.panel.timeSinceLastTestosteroneDoseMillis)
+
+        // Move dose after the lab so no prior T dose exists; interval should clear to null.
+        val afterLabJson = oyamaJson(
+            events = """{ "id": "tc-1", "timeH": 120, "route": "injection", "ester": "TC", "doseMG": 100, "extras": {} }""",
+            labs = """{ "id": "t-lab-1", "timeH": 100, "unit": "ng/dl", "concValue": 550 }""",
+        )
+        service.commit(
+            service.buildPreview(afterLabJson, now = NOW.plusSeconds(120)),
+            now = NOW.plusSeconds(120),
+        )
+
+        val clearedPanel = checkNotNull(database.bloodTestDao().getImportedPanel("oyama", 100L * 3_600_000L))
+        assertNull(clearedPanel.panel.timeSinceLastTestosteroneDoseMillis)
+    }
+
+    @Test
+    fun latestEntryByCategoryOnOrBefore_excludesPatchOffRecords() = runTest {
+        val patchOn = MedicationLogEntryEntity(
+            uuid = "00000000-0000-0000-0000-000000000901",
+            category = "ESTRADIOL",
+            medicineUuid = null,
+            applicationType = "PATCH_ON",
+            doseInstructionKind = "WHOLE_UNIT",
+            tabletFractionNumerator = null,
+            tabletFractionDenominator = null,
+            doseVolumeMl = null,
+            doseWeightGrams = null,
+            equivalentE2Mg = null,
+            sourceGroupUuid = null,
+            scheduleTimeUuid = null,
+            appliedAtEpochMillis = 10L * 3_600_000L,
+            appliedAtTimeZoneId = "UTC",
+            scheduledForIso = null,
+            count = 1,
+            gelApplicationArea = "DEFAULT",
+            doseAmountDelta = null,
+        )
+        val patchOff = patchOn.copy(
+            uuid = "00000000-0000-0000-0000-000000000902",
+            applicationType = "PATCH_OFF",
+            doseInstructionKind = "NOOP",
+            appliedAtEpochMillis = 20L * 3_600_000L,
+        )
+        database.medicationLogDao().insertEntries(listOf(patchOn, patchOff))
+
+        val latest = database.medicationLogDao().getLatestEntryByCategoryOnOrBefore(
+            category = "ESTRADIOL",
+            onOrBeforeEpochMillis = 30L * 3_600_000L,
+        )
+        assertEquals(patchOn.uuid, latest?.uuid)
+    }
+
     private fun transmtfJson(
         events: String,
         labs: String,

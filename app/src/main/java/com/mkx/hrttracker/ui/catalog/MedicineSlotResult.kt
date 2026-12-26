@@ -19,10 +19,13 @@ data class MedicineSlotResult(
     val count: Int,
     // PATCH_ON only: hours each patch stays on; null = until a removal.
     val patchWearHours: Double? = null,
+    // INJECTION only, a stored label with no editor: true = subcutaneous, false = intramuscular, null = unspecified.
+    val isSubcutaneous: Boolean? = null,
 ) {
     fun toBundle(): Bundle = Bundle().apply {
         putString(KEY_MEDICINE_UUID, medicineUuid.toString())
         patchWearHours?.let { putDouble(KEY_PATCH_WEAR_HOURS, it) }
+        isSubcutaneous?.let { putBoolean(KEY_IS_SUBCUTANEOUS, it) }
         putString(KEY_APPLICATION_TYPE, applicationType.name)
         putInt(KEY_COUNT, count)
         when (val instruction = doseInstruction) {
@@ -86,6 +89,11 @@ data class MedicineSlotResult(
                 } else {
                     null
                 },
+                isSubcutaneous = if (bundle.containsKey(KEY_IS_SUBCUTANEOUS)) {
+                    bundle.getBoolean(KEY_IS_SUBCUTANEOUS)
+                } else {
+                    null
+                },
             )
         }
 
@@ -93,6 +101,7 @@ data class MedicineSlotResult(
         private const val KEY_APPLICATION_TYPE = "applicationType"
         private const val KEY_COUNT = "count"
         private const val KEY_PATCH_WEAR_HOURS = "patchWearHours"
+        private const val KEY_IS_SUBCUTANEOUS = "isSubcutaneous"
         private const val KEY_DOSE_KIND = "doseKind"
         private const val KEY_TABLET_NUMERATOR = "tabletNumerator"
         private const val KEY_TABLET_DENOMINATOR = "tabletDenominator"

@@ -1394,6 +1394,7 @@ fun HrtTrackerNavHost(
                                                     doseInstruction = request.doseInstruction,
                                                     medicationCount = request.medicationCount,
                                                     patchWearHours = request.patchWearHours,
+                                                    isSubcutaneous = request.isSubcutaneous,
                                                     sourceGroupName = request.sourceGroupName,
                                                     sourceGroupColorKey = request.sourceGroupColorKey,
                                                     sourceGroupIsArchived = request.sourceGroupIsArchived,
@@ -1446,6 +1447,7 @@ fun HrtTrackerNavHost(
                                                     doseInstruction = medication.doseInstruction,
                                                     medicationCount = medicationCount,
                                                     patchWearHours = medication.patchWearHours,
+                                                    isSubcutaneous = medication.isSubcutaneous,
                                                 )
                                             )
                                         }
@@ -2348,6 +2350,7 @@ private fun saveQuickLogRequest(request: MedicationLogEntryQuickLogRequest): Arr
         request.sourceGroupNextScheduledFor?.toString(),
         request.sourceGroupIsArchived,
         request.patchWearHours,
+        request.isSubcutaneous,
     )
 }
 
@@ -2368,6 +2371,7 @@ private fun restoreQuickLogRequest(saved: Any): MedicationLogEntryQuickLogReques
         sourceGroupNextScheduledFor = (list.getOrNull(10) as? String)?.let(LocalDateTime::parse),
         sourceGroupIsArchived = (list.getOrNull(11) as? Boolean) ?: false,
         patchWearHours = list.getOrNull(12) as? Double,
+        isSubcutaneous = list.getOrNull(13) as? Boolean,
     )
 }
 
@@ -2417,6 +2421,7 @@ private fun saveMedicationLogEntry(entry: MedicationLogEntry): ArrayList<Any?> {
         entry.scheduleTimeUuid?.toString(),
         entry.patchWearHours,
         entry.patchRemovedAt?.toEpochMilli(),
+        entry.isSubcutaneous,
     )
 }
 
@@ -2438,6 +2443,7 @@ private fun restoreMedicationLogEntry(saved: Any): MedicationLogEntry {
         scheduleTimeUuid = (list[11] as? String)?.let(UUID::fromString),
         patchWearHours = list.getOrNull(12) as? Double,
         patchRemovedAt = (list.getOrNull(13) as? Long)?.let(Instant::ofEpochMilli),
+        isSubcutaneous = list.getOrNull(14) as? Boolean,
     )
 }
 

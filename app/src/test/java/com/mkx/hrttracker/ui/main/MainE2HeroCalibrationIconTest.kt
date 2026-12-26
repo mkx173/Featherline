@@ -87,7 +87,7 @@ class MainE2HeroCalibrationIconTest {
             Box(Modifier.testTag("chart")) {
                 MainE2ChartCard(
                     section = MainE2ChartUiState(
-                        points = List(29) { 40f + it },
+                        points = List(29) { 40.0 + it },
                         pointXHours = List(29) { it * 6.0 },
                         windowHours = 168,
                         predictionStartXHours = 96.0,

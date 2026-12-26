@@ -34,6 +34,9 @@ val IMPORTED_INJECTION_ESTER_KEYS = setOf(
     MedicationKey.ESTRADIOL_CYPIONATE,
     MedicationKey.ESTRADIOL_ENANTHATE,
     MedicationKey.ESTRADIOL_UNDECYLATE,
+    MedicationKey.TESTOSTERONE_CYPIONATE,
+    MedicationKey.TESTOSTERONE_ENANTHATE,
+    MedicationKey.TESTOSTERONE_UNDECYLATE,
 )
 
 sealed interface MedicineSelection {
@@ -258,8 +261,11 @@ data class Medicine(
             require(preparation is MedicinePreparation.PatchOff) {
                 "PATCH_OFF selection requires PatchOff preparation."
             }
-            require(category == MedicationCategory.ESTRADIOL) {
-                "PATCH_OFF selection requires ESTRADIOL category."
+            require(
+                category == MedicationCategory.ESTRADIOL ||
+                    category == MedicationCategory.TESTOSTERONE,
+            ) {
+                "PATCH_OFF selection requires ESTRADIOL or TESTOSTERONE category."
             }
         }
         if (preparation is MedicinePreparation.PatchOff) {

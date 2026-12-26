@@ -109,7 +109,10 @@ internal fun Medicine.toEntity(): MedicineEntity {
         // what reconstructs the MedicineSelection.PatchOff variant on read.
         medicationKey = when {
             preparation is MedicinePreparation.ImportedInjection -> preparation.ester.name
-            preparation is MedicinePreparation.ImportedGel -> MedicationKey.ESTRADIOL.name
+            preparation is MedicinePreparation.ImportedGel -> when (category) {
+                MedicationCategory.TESTOSTERONE -> MedicationKey.TESTOSTERONE_GEL.name
+                else -> MedicationKey.ESTRADIOL.name
+            }
             selection is MedicineSelection.Catalog -> selection.medicationKey.name
             else -> null
         },
@@ -357,8 +360,11 @@ private fun MedicineEntity.toMedicinePreparation(): MedicinePreparation {
 
         MedicinePreparationType.IMPORTED_GEL -> {
             requireOnlyPreparationFields("strengthMgPerVial")
-            require(medicationKey == MedicationKey.ESTRADIOL.name) {
-                "Imported gel medicine $uuid must carry ESTRADIOL medicationKey."
+            require(
+                medicationKey == MedicationKey.ESTRADIOL.name ||
+                    medicationKey == MedicationKey.TESTOSTERONE_GEL.name,
+            ) {
+                "Imported gel medicine $uuid must carry ESTRADIOL or TESTOSTERONE_GEL medicationKey."
             }
             MedicinePreparation.ImportedGel(
                 appliedEstradiolMg = checkNotNull(strengthMgPerVial),

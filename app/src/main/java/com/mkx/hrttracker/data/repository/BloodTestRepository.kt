@@ -123,6 +123,8 @@ class BloodTestRepository @Inject constructor(
             validateUniqueAnalytes(results)
             val timeSinceLastEstradiolDoseMillis =
                 resolveTimeSinceLastEstradiolDoseMillis(collectedAt)
+            val timeSinceLastTestosteroneDoseMillis =
+                resolveTimeSinceLastTestosteroneDoseMillis(collectedAt)
 
             val normalizedResults = results.mapIndexed { index, result ->
                 val existingResult = existingResultsByUuid[result.uuid]
@@ -146,7 +148,7 @@ class BloodTestRepository @Inject constructor(
                     collectedAtTimeZoneId = collectedAtTimeZoneId,
                     notes = notes?.trim()?.takeUnless(String::isEmpty),
                     timeSinceLastEstradiolDoseMillis = timeSinceLastEstradiolDoseMillis,
-                    timeSinceLastTestosteroneDoseMillis = null,
+                    timeSinceLastTestosteroneDoseMillis = timeSinceLastTestosteroneDoseMillis,
                     createdAtEpochMillis = createdAtEpochMillis,
                     updatedAtEpochMillis = now.toEpochMilli(),
                     importSourceApp = existingPanel?.panel?.importSourceApp,
@@ -413,6 +415,15 @@ class BloodTestRepository @Inject constructor(
         return timeSinceEntryMillis(
             target = collectedAt,
             entry = medicationLogRepository.getLatestEstradiolEntryOnOrBefore(collectedAt),
+        )
+    }
+
+    private suspend fun resolveTimeSinceLastTestosteroneDoseMillis(
+        collectedAt: Instant,
+    ): Long? {
+        return timeSinceEntryMillis(
+            target = collectedAt,
+            entry = medicationLogRepository.getLatestTestosteroneEntryOnOrBefore(collectedAt),
         )
     }
 

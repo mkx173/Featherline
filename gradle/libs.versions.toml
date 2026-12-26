@@ -8,8 +8,8 @@ glanceAppwidget = "1.2.0"
 healthConnect = "1.1.0"
 hilt = "2.60.1"
 haze = "2.1.0"
-ksp = "2.3.4"
-kotlin = "2.3.21"
+ksp = "2.3.16"
+kotlin = "2.4.21"
 licenseReport = "3.1.2"
 coreKtx = "1.18.0"
 junit = "4.13.2"
@@ -112,9 +112,11 @@ yubikit-fido = { module = "com.yubico.yubikit:fido", version.ref = "yubikit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 android-test = { id = "com.android.test", version.ref = "agp" }
 hilt-android = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 google-ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 androidx-room = { id = "androidx.room", version.ref = "room" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 dependency-license-report = { id = "com.github.jk1.dependency-license-report", version.ref = "licenseReport" }

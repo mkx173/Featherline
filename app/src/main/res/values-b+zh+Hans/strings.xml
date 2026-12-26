@@ -66,6 +66,8 @@
     <string name="home_card_name_low_stock">库存不足</string>
     <string name="home_card_name_e2_hero">雌二醇水平</string>
     <string name="home_card_name_e2_chart">雌二醇趋势</string>
+    <string name="home_card_name_t_hero">睾酮水平</string>
+    <string name="home_card_name_t_chart">睾酮趋势</string>
     <string name="home_card_name_antiandrogen">抗雄激素</string>
     <string name="home_card_name_timeline">时间线</string>
     <string name="home_card_show">显示%1$s</string>
@@ -387,6 +389,7 @@
     <string name="unit_percent">%</string>
     <string name="unit_grams">g</string>
     <string name="unit_mcg_day">μg/天</string>
+    <string name="unit_mg_day">mg/天</string>
     <string name="field_medication_group_name">分组名称</string>
     <string name="group_color_picker_action">更改分组颜色</string>
     <string name="group_color_picker_title">选择颜色</string>
@@ -525,7 +528,7 @@
     <string name="medicine_archive_failure">无法归档此药物</string>
     <string name="medicine_stock_update_failure">无法更新库存</string>
     <string name="medicine_patch_off_name">移除贴片</string>
-    <string name="medicine_patch_off_detail_summary">记录此条目会取下所有雌二醇贴片</string>
+    <string name="medicine_patch_off_detail_summary">记录此条目会取下所有贴片</string>
     <string name="medicine_save_failure">无法保存此药物</string>
     <string name="medicine_open_container_exceeds_size">当前药瓶或容器的剩余量超过新的容量，请先编辑剩余量</string>
     <string name="medicine_already_exists">药物已存在</string>
@@ -596,6 +599,7 @@
     <string name="medication_preparation_summary_patch_total">贴片 · %1$s mg</string>
     <string name="medication_preparation_summary_patch_total_with_unit">贴片 · %1$s %2$s</string>
     <string name="medication_preparation_summary_patch_release_rate">贴片 · %1$s μg/天</string>
+    <string name="medication_preparation_summary_patch_release_rate_mg_day">贴片 · %1$s mg/天</string>
     <string name="dose_instruction_summary_tablet_fraction">%1$s 片</string>
     <string name="dose_instruction_summary_volume_ml">%1$s mL</string>
     <string name="dose_instruction_summary_weight_grams">%1$s g</string>
@@ -603,6 +607,7 @@
     <string name="dose_instruction_summary_concentration_mg_per_ml">%1$s mg/mL</string>
     <string name="dose_instruction_summary_concentration_percent">%1$s%%</string>
     <string name="dose_instruction_summary_patch_release_rate">%1$s μg/天</string>
+    <string name="dose_instruction_summary_patch_release_rate_mg_day">%1$s mg/天</string>
     <string name="default_group_name_format">分组 %1$d</string>
     <string name="dark_mode_follow_system">跟随系统</string>
     <string name="dark_mode_always_off">始终关闭</string>
@@ -632,6 +637,11 @@
     <string name="medication_name_estradiol_undecylate">十一酸雌二醇</string>
     <string name="medication_name_estradiol_gel">雌二醇</string>
     <string name="medication_name_estradiol_patch">雌二醇</string>
+    <string name="medication_name_testosterone_cypionate">环戊丙酸睾酮</string>
+    <string name="medication_name_testosterone_enanthate">庚酸睾酮</string>
+    <string name="medication_name_testosterone_undecylate">十一酸睾酮</string>
+    <string name="medication_name_testosterone_gel">睾酮</string>
+    <string name="medication_name_testosterone_patch">睾酮</string>
     <string name="medication_name_spironolactone">螺内酯</string>
     <string name="medication_name_cyproterone_acetate">醋酸环丙孕酮</string>
     <string name="medication_name_bicalutamide">比卡鲁胺</string>
@@ -701,6 +711,7 @@
     <string name="settings_calibration_edit_result">编辑检查结果</string>
     <string name="settings_calibration_empty_state">暂无检查结果</string>
     <string name="settings_calibration_last_e2_elapsed">距上次雌二醇用药 %1$s</string>
+    <string name="settings_calibration_last_t_elapsed">距上次睾酮用药 %1$s</string>
     <string name="settings_calibration_date_label">日期</string>
     <string name="settings_calibration_time_label">时间</string>
     <string name="settings_calibration_unit_label">单位</string>
@@ -710,9 +721,9 @@
     <string name="settings_calibration_add_analyte">添加结果</string>
     <string name="settings_calibration_error_invalid_number">请输入有效的数值</string>
     <string name="settings_calibration_target_range">目标 %1$s–%2$s %3$s</string>
-    <string name="settings_calibration_target_upper">目标 &lt;%1$s %2$s</string>
+    <string name="settings_calibration_target_upper">目标 ≤%1$s %2$s</string>
     <string name="settings_calibration_target_range_value">%1$s–%2$s %3$s</string>
-    <string name="settings_calibration_target_upper_value">&lt;%1$s %2$s</string>
+    <string name="settings_calibration_target_upper_value">≤%1$s %2$s</string>
     <string name="settings_calibration_range_status_above">偏高</string>
     <string name="settings_calibration_range_status_below">偏低</string>
     <string name="settings_calibration_range_status_in_range">范围内</string>
@@ -1009,6 +1020,7 @@
     <string name="external_import_source_external">外部来源</string>
     <string name="external_import_success">已导入数据</string>
     <string name="external_tracker_record_indicator">已导入的外部数据</string>
+    <string name="external_import_gel_sites_ignored">未导入凝胶涂抹部位</string>
     <string name="external_import_skipped_rows_title">已跳过的记录</string>
     <string name="external_import_skipped_rows_copy">复制已跳过的记录</string>
     <string name="external_import_skipped_rows_copied">已复制跳过的记录</string>
@@ -1448,4 +1460,12 @@
     <plurals name="calibration_scan_unused_check">
         <item quantity="other">%1$d 项结果未使用，保存前请核对数值</item>
     </plurals>
+    <string name="main_t_title">睾酮 · 估算</string>
+    <string name="main_t_title_population">睾酮 · 人群估算</string>
+    <string name="settings_hrt_mode">HRT 模式</string>
+    <string name="settings_hrt_mode_feminizing">女性化</string>
+    <string name="settings_hrt_mode_masculinizing">男性化</string>
+    <string name="settings_hrt_mode_desc">更改主页显示的激素，并隐藏另一种模式的药物，所有现有记录都会保留</string>
+    <string name="onboarding_hrt_mode_title">选择 HRT 模式</string>
+    <string name="onboarding_hrt_mode_desc">主页显示的激素和可添加的药物会随之变化，之后可以在设置中更改</string>
 </resources>

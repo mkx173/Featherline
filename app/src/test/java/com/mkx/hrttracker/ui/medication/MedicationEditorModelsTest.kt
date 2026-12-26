@@ -13,6 +13,7 @@ import com.mkx.hrttracker.model.medication.MedicinePreparationForm
 import com.mkx.hrttracker.model.medication.MedicinePreparationType
 import com.mkx.hrttracker.model.medication.supportsMedicationCountEditor
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.settings.HrtMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,7 +22,7 @@ import org.junit.Test
 
 class MedicationEditorModelsTest {
     @Test
-    fun editor_categories_hide_testosterone() {
+    fun editor_categories_hide_opposite_mode_categories() {
         assertEquals(
             listOf(
                 MedicationCategory.ESTRADIOL,
@@ -30,7 +31,15 @@ class MedicationEditorModelsTest {
                 MedicationCategory.GNRH_AGONIST,
                 MedicationCategory.CUSTOM,
             ),
-            editorMedicationCategories(),
+            editorMedicationCategories(HrtMode.FEMINIZING),
+        )
+        assertEquals(
+            listOf(
+                MedicationCategory.TESTOSTERONE,
+                MedicationCategory.GNRH_AGONIST,
+                MedicationCategory.CUSTOM,
+            ),
+            editorMedicationCategories(HrtMode.MASCULINIZING),
         )
     }
 
@@ -1056,22 +1065,26 @@ class MedicationEditorModelsTest {
     }
 
     @Test
-    fun parsePositiveDouble_acceptsDotAndCommaDecimalSeparators() {
+    fun fullWidthDigitsAreReadAsHalfWidth() {
+        assertEquals(12, parsePositiveMedicationCountOrNull(sanitizeMedicationCountText("１２")))
+        assertEquals(12.5, requireNotNull(parsePositiveDouble("１２．５")), 0.0)
+    }
+
+    @Test
+    fun parsePositiveDouble_acceptsDecimals() {
         assertEquals(1.5, requireNotNull(parsePositiveDouble("1.5")), 0.0)
-        assertEquals(1.5, requireNotNull(parsePositiveDouble("1,5")), 0.0)
     }
 
     @Test
     fun parsePositiveDouble_rejectsNonPositiveAndMalformedInput() {
         assertNull(parsePositiveDouble("0"))
-        assertNull(parsePositiveDouble("-1,5"))
+        assertNull(parsePositiveDouble("-1.5"))
         assertNull(parsePositiveDouble("abc"))
     }
 
     @Test
-    fun parseNonNegativePreviewDouble_acceptsDotAndCommaDecimalSeparators() {
+    fun parseNonNegativePreviewDouble_acceptsDecimals() {
         assertEquals(2.5, requireNotNull(parseNonNegativePreviewDouble("2.5")), 0.0)
-        assertEquals(2.5, requireNotNull(parseNonNegativePreviewDouble("2,5")), 0.0)
     }
 
     @Test
@@ -1096,6 +1109,101 @@ class MedicationEditorModelsTest {
         assertEquals(
             listOf(MedicationDoseAssistPreset.MgAsMedicine("0.5")),
             draft.activeDoseAssistPresets(),
+        )
+    }
+
+    @Test
+    fun testosteroneDraft_defaultsToCapsuleAndHidesPatchTotalAndSupportsMgDayRoundTrip() {
+        val defaultT = defaultMedicineDraft(category = MedicationCategory.TESTOSTERONE)
+        assertEquals(MedicinePreparationForm.CAPSULE, defaultT.form)
+        assertEquals(MedicationKey.TESTOSTERONE_UNDECYLATE, defaultT.medicationKey)
+        assertEquals(MedicationApplicationType.ORAL, defaultT.catalogFilterApplicationType)
+
+        assertEquals(
+            listOf(
+                MedicinePreparationType.GEL_CONTAINER,
+                MedicinePreparationType.GEL_SACHET,
+            ),
+            ambiguousPreparationTypes(
+                MedicinePreparationForm.GEL,
+                MedicationCategory.TESTOSTERONE,
+            ),
+        )
+
+        val patchDraft = defaultMedicineDraft(
+            category = MedicationCategory.TESTOSTERONE,
+            form = MedicinePreparationForm.PATCH,
+        )
+        assertEquals(PatchSpecKind.RELEASE_RATE, patchDraft.patchSpecKind)
+        val presets = patchDraft.activeDoseAssistPresets()
+        assertTrue(presets.none { it is MedicationDoseAssistPreset.PatchTotalMg })
+        val patchPreset = presets
+            .filterIsInstance<MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay>()
+            .single { it.valueMcgPerDay == "2500" }
+        val applied = patchDraft.applyDoseAssistPreset(patchPreset)
+        assertEquals("2.5", applied.patchReleaseRateMcgPerDay)
+        val preparation = applied.toMedicinePreparation()
+        assertEquals(
+            MedicinePreparation.Patch(
+                MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(2500.0),
+            ),
+            preparation,
+        )
+        val reloaded = medicineDraftFromMedicine(
+            medicine = com.mkx.hrttracker.model.medication.Medicine(
+                uuid = java.util.UUID.fromString("00000000-0000-0000-0000-000000000099"),
+                selection = com.mkx.hrttracker.model.medication.MedicineSelection.Catalog(
+                    MedicationKey.TESTOSTERONE_PATCH,
+                ),
+                category = MedicationCategory.TESTOSTERONE,
+                preparation = preparation,
+                displayName = null,
+                identityKey = "testosterone_patch_2500",
+                createdAt = java.time.Instant.EPOCH,
+                updatedAt = java.time.Instant.EPOCH,
+                archivedAt = null,
+                stock = com.mkx.hrttracker.model.medication.MedicineStock(),
+            ),
+            applicationType = MedicationApplicationType.PATCH_ON,
+        )
+        assertEquals("2.5", reloaded.patchReleaseRateMcgPerDay)
+
+        // Estradiol patch continues to use mcg/day.
+        val e2Patch = defaultMedicineDraft(
+            category = MedicationCategory.ESTRADIOL,
+            form = MedicinePreparationForm.PATCH,
+        ).copy(patchSpecKind = PatchSpecKind.RELEASE_RATE)
+        val e2Applied = e2Patch.applyDoseAssistPreset(
+            MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay("100"),
+        )
+        assertEquals("100", e2Applied.patchReleaseRateMcgPerDay)
+        assertEquals(
+            MedicinePreparation.Patch(
+                MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0),
+            ),
+            e2Applied.toMedicinePreparation(),
+        )
+    }
+
+    @Test
+    fun visibleMedicationCategories_hidesOppositeModeCategories() {
+        assertEquals(
+            listOf(
+                MedicationCategory.TESTOSTERONE,
+                MedicationCategory.GNRH_AGONIST,
+                MedicationCategory.CUSTOM,
+            ),
+            visibleMedicationCategories(com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING),
+        )
+        assertEquals(
+            listOf(
+                MedicationCategory.ESTRADIOL,
+                MedicationCategory.ANTIANDROGEN,
+                MedicationCategory.SERM,
+                MedicationCategory.GNRH_AGONIST,
+                MedicationCategory.CUSTOM,
+            ),
+            visibleMedicationCategories(com.mkx.hrttracker.model.settings.HrtMode.FEMINIZING),
         )
     }
 }

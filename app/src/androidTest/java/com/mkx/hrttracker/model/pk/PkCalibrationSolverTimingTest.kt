@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.Random
 import java.util.UUID
+import kotlin.uuid.toKotlinUuid
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
@@ -82,7 +83,7 @@ class PkCalibrationSolverTimingTest {
         val events = ArrayList<PkDoseEvent>()
         fun event(route: PkRoute, timeH: Double, doseMg: Double, compound: PkCompound, rate: Double? = null) {
             events += PkDoseEvent(
-                id = UUID(route.ordinal.toLong(), events.size.toLong()),
+                id = UUID(route.ordinal.toLong(), events.size.toLong()).toKotlinUuid(),
                 sourceGroupUuid = null,
                 hormone = PkHormone.ESTRADIOL,
                 route = route,

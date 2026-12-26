@@ -43,6 +43,8 @@ sealed interface ExternalImportCandidate {
         val patchWearHours: Double? = null,
         // PATCH_ON only: the time of the source's removal row paired with this patch.
         val patchRemovedAtEpochMillis: Long? = null,
+        // INJECTION only: null/false = IM, true = SC.
+        val isSubcutaneous: Boolean? = null,
     ) : ExternalImportCandidate
 
     data class LabResult(
@@ -128,6 +130,7 @@ enum class ExternalImportWarningReason {
     LAB_USER_CONFLICT,
     LAB_ANALYTE_CONFLICT,
     SOURCE_FALLBACK,
+    GEL_APPLICATION_SITE_IGNORED,
 }
 
 enum class ExternalImportWarningMessageKey {
@@ -157,6 +160,7 @@ enum class ExternalImportWarningMessageKey {
     LAB_DUPLICATE_ANALYTE_PANEL,
     LAB_USER_CONFLICT,
     LAB_ANALYTE_CONFLICT,
+    GEL_APPLICATION_SITE_IGNORED,
 }
 
 class ExternalImportFatalException(message: String) : IllegalArgumentException(message)
@@ -167,7 +171,8 @@ class ExternalImportFatalException(message: String) : IllegalArgumentException(m
  * (nullable), so the count badge and the dialog list can never disagree.
  */
 internal fun ExternalImportWarning.isSkip(): Boolean =
-    reason != ExternalImportWarningReason.SOURCE_FALLBACK
+    reason != ExternalImportWarningReason.SOURCE_FALLBACK &&
+        reason != ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED
 
 internal fun List<ExternalImportWarning>.skippedRows(): List<ExternalImportWarning> =
     filter { it.isSkip() }

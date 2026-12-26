@@ -93,6 +93,7 @@ import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.canScheduleExactAlarms
@@ -108,6 +109,7 @@ import com.mkx.hrttracker.ui.components.FollowAccessDenial
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
 import com.mkx.hrttracker.ui.components.HrtDropdownMenuItem
+import com.mkx.hrttracker.ui.components.labelRes
 import com.mkx.hrttracker.ui.components.PreferenceMenuListItem
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
@@ -375,6 +377,7 @@ fun SettingsScreen(
         onAppLanguageOptionChange = viewModel::setAppLanguageOption,
         onFirstDayOfWeekOptionChange = viewModel::setFirstDayOfWeekOption,
         onDarkModeOptionChange = viewModel::setDarkModeOption,
+        onHrtModeChange = viewModel::setHrtMode,
         onAdaptiveColorEnabledChange = viewModel::setAdaptiveColorEnabled,
         onPureBlackEnabledChange = viewModel::setPureBlackEnabled,
         onHazeBlurEnabledChange = viewModel::setHazeBlurEnabled,
@@ -442,6 +445,7 @@ internal fun SettingsScreenContent(
     onAppLanguageOptionChange: (AppLanguageOption?) -> Unit,
     onFirstDayOfWeekOptionChange: (FirstDayOfWeekOption) -> Unit,
     onDarkModeOptionChange: (DarkModeOption) -> Unit,
+    onHrtModeChange: (HrtMode) -> Unit = { },
     onAdaptiveColorEnabledChange: (Boolean) -> Unit,
     onPureBlackEnabledChange: (Boolean) -> Unit,
     onHazeBlurEnabledChange: (Boolean) -> Unit,
@@ -462,6 +466,7 @@ internal fun SettingsScreenContent(
     val settingsState = uiState.settingsState
     val context = LocalContext.current
     var showWeightDialog by rememberSaveable { mutableStateOf(false) }
+    var showHrtModeSheet by rememberSaveable { mutableStateOf(false) }
     var showExactAlarmSheet by rememberSaveable { mutableStateOf(false) }
     var showRemindersCheckSheet by rememberSaveable { mutableStateOf(false) }
     var isReminderRepeatsOpen by rememberSaveable { mutableStateOf(false) }
@@ -589,6 +594,22 @@ internal fun SettingsScreenContent(
                     title = stringResource(R.string.settings_personalization),
                     topPadding = false
                 ) {
+                    item {
+                        SettingsSegmentedListItem(
+                            title = stringResource(R.string.settings_hrt_mode),
+                            supportingText = stringResource(settingsState.hrtMode.labelRes),
+                            onClick = { showHrtModeSheet = true },
+                            leadingContent = {
+                                SettingsLeadingIconSlot(
+                                    painter = painterResource(R.drawable.ic_flag)
+                                )
+                            },
+                            trailingContent = {
+                                SettingsChevronTrailingIcon()
+                            }
+                        )
+                    }
+
                     item {
                         SettingsSegmentedListItem(
                             title = stringResource(R.string.personalization_weight),
@@ -1375,6 +1396,14 @@ internal fun SettingsScreenContent(
                     Text(text = stringResource(R.string.cancel))
                 }
             }
+        )
+    }
+
+    if (showHrtModeSheet) {
+        HrtModeSheet(
+            current = settingsState.hrtMode,
+            onSave = onHrtModeChange,
+            onDismissRequest = { showHrtModeSheet = false },
         )
     }
 

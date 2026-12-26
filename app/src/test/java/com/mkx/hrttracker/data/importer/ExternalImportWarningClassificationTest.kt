@@ -10,8 +10,9 @@ class ExternalImportWarningClassificationTest {
         ExternalImportWarning(reason = reason, externalId = null, rowIndex = null, message = message)
 
     @Test
-    fun sourceFallbackIsNotASkip() {
+    fun sourceFallbackAndGelSiteIgnoredAreNotSkips() {
         assertFalse(warning(ExternalImportWarningReason.SOURCE_FALLBACK).isSkip())
+        assertFalse(warning(ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED).isSkip())
     }
 
     @Test

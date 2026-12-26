@@ -13,6 +13,7 @@ import com.mkx.hrttracker.data.local.PkCalibrationDao
 import com.mkx.hrttracker.data.local.TrackedDateEntity
 import com.mkx.hrttracker.data.local.UserProfileDao
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.util.FakeAppTimeSource
 import com.mkx.hrttracker.util.MedicationDayBoundary
@@ -155,6 +156,7 @@ class HomeWidgetSnapshotModelReplayTest {
     }
     private val settingsRepository: SettingsRepository = mockk {
         every { homeE2ChartWindowOptionFlow } returns MutableStateFlow(HomeE2ChartWindowOption.SEVEN_DAYS)
+        every { hrtModeFlow } returns MutableStateFlow(HrtMode.FEMINIZING)
         every { settingsState } returns MutableStateFlow(SettingsState())
         coEvery { getCurrentSettings() } returns SettingsState()
     }
@@ -172,8 +174,10 @@ class HomeWidgetSnapshotModelReplayTest {
             coEvery { getScheduleEntries(any(), any(), any(), any()) } returns emptyList()
             coEvery { getLatestAntiandrogenEntriesOnOrBefore(any()) } returns emptyList()
             coEvery { getLatestEstradiolEntryOnOrBefore(any()) } returns null
+            coEvery { getLatestTestosteroneEntryOnOrBefore(any()) } returns null
             coEvery { getPatchEntries() } returns emptyList()
             coEvery { getEstradiolPkEntries(any(), any()) } returns emptyList()
+            coEvery { getTestosteronePkEntries(any(), any()) } returns emptyList()
         }
         every { database.homeDao() } returns homeDao
         every { database.medicineDao() } returns mockk<MedicineDao> {
@@ -274,7 +278,7 @@ class HomeWidgetSnapshotModelReplayTest {
         }
         // The builder stub tags the record with the hero of the Home data it was built from.
         mockkStatic("com.mkx.hrttracker.widget.WidgetSnapshotBuilderKt")
-        every { buildWidgetSnapshotRecord(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+        every { buildWidgetSnapshotRecord(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
             val homeData = secondArg<HomeSnapshotRecord>()
             widgetRecord(tag = homeData.homeAnchor?.name ?: "none", builtAt = arg(4), source = homeData.generatedAtEpochMillis)
         }

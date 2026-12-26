@@ -28,6 +28,7 @@ import com.mkx.hrttracker.model.pk.E2CalibrationDisposition
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
 import com.mkx.hrttracker.model.pk.PkCalibrationEngine
 import com.mkx.hrttracker.model.pk.PkCalibrationInput
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.ui.calibration.CalibrationAddAnalyteOption
 import com.mkx.hrttracker.ui.calibration.CalibrationDeleteEntryResult
@@ -96,7 +97,11 @@ class CalibrationEditorViewModelTest {
         every {
             medicationLogRepository.getObservedLatestEstradiolEntryOnOrBefore(any())
         } returns ObservedEstradiolEntryLookup.NotLoaded
+        every {
+            medicationLogRepository.getObservedLatestTestosteroneEntryOnOrBefore(any())
+        } returns ObservedEstradiolEntryLookup.NotLoaded
         coEvery { medicationLogRepository.getLatestEstradiolEntryOnOrBefore(any()) } returns null
+        coEvery { medicationLogRepository.getLatestTestosteroneEntryOnOrBefore(any()) } returns null
         coEvery { repository.getActiveCustomAnalytes() } returns emptyList()
         every { repository.getCachedPanel(any()) } returns null
         every { repository.getCachedActiveCustomAnalytes() } returns null
@@ -1417,6 +1422,34 @@ class CalibrationEditorViewModelTest {
     }
 
     @Test
+    fun newEntry_startsWithTheModesHormone_alsoWhenTheModeArrivesLater() = runTest {
+        fun editor() = CalibrationEditorViewModel(
+            repository,
+            medicationLogRepository,
+            settingsRepository,
+            SavedStateHandle(),
+            pkStorageRepository = pkStorageRepository,
+            e2EstimateRepository = e2EstimateRepository,
+            appTimeSource = appTimeSource,
+        )
+        fun CalibrationEditorViewModel.rows() = uiState.value.drafts.map { it.analyteKey }
+
+        settingsStateFlow.value = SettingsState(hrtMode = HrtMode.FEMINIZING)
+        val untouched = editor()
+        val typedIn = editor()
+        advanceUntilIdle()
+        assertEquals(listOf(BloodAnalyteKey.E2, BloodAnalyteKey.T), untouched.rows())
+        typedIn.updateAnalyteValue(BloodAnalyteKey.E2, "95")
+
+        settingsStateFlow.value = SettingsState(hrtMode = HrtMode.MASCULINIZING)
+        advanceUntilIdle()
+
+        assertEquals(listOf(BloodAnalyteKey.T, BloodAnalyteKey.E2), untouched.rows())
+        assertEquals(listOf(BloodAnalyteKey.E2, BloodAnalyteKey.T), typedIn.rows())
+        assertEquals(listOf(BloodAnalyteKey.T, BloodAnalyteKey.E2), editor().rows())
+    }
+
+    @Test
     fun canSaveCalibrationEditorState_needsOneValueAndLeavesBlankRowsOut() {
         val emptyState = CalibrationEditorUiState()
         val e2Draft = emptyState.drafts.first { it.analyteKey == BloodAnalyteKey.E2 }
@@ -1637,5 +1670,29 @@ class CalibrationEditorViewModelTest {
         readiness.complete(true)
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.scanSheet)
+    }
+
+    @Test
+    fun masculinizingMode_hidesE2ReviewFlagAndTracksTestosteroneElapsedDose() = runTest {
+        settingsStateFlow.value = SettingsState(hrtMode = HrtMode.MASCULINIZING)
+        val panel = testBloodTestPanel(
+            uuid = UUID.randomUUID(),
+            collectedAt = Instant.EPOCH,
+            timeSinceLastTestosteroneDoseMillis = 10_800_000L,
+        )
+        val e2ResultId = panel.results.first {
+            (it.analyte as? BloodTestResultAnalyte.Builtin)?.key == BloodAnalyteKey.E2
+        }.uuid
+        every { repository.getCachedPanel(panel.uuid) } returns panel
+        calibrationEstimates.value = estimate(
+            E2CalibrationMetadata(e2ResultId, E2CalibrationDisposition.REVIEWED, Instant.EPOCH),
+        )
+
+        val editor = editorFor(panel)
+        advanceUntilIdle()
+
+        assertNull(editor.uiState.value.pkReviewFlag)
+        assertEquals(10_800_000L, editor.uiState.value.timeSinceLastTestosteroneDoseMillis)
+        editor.viewModelScope.cancel()
     }
 }

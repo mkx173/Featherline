@@ -123,6 +123,7 @@ import androidx.constraintlayout.compose.Dimension
 import com.mkx.hrttracker.BuildConfig
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import com.mkx.hrttracker.model.bloodtest.HormoneRangeStatus
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
@@ -132,6 +133,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkCalibrationRenderState
 import com.mkx.hrttracker.ui.calibration.PkCalibrationUiState
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
@@ -158,6 +160,8 @@ import com.mkx.hrttracker.util.MedicationDayTimeLabel
 import com.mkx.hrttracker.util.isPastMidnight
 import com.mkx.hrttracker.util.LocalDateFormatter
 import com.mkx.hrttracker.util.dateLabelFormatter
+import com.mkx.hrttracker.util.printedRangeStatus
+import com.mkx.hrttracker.util.roundMainConcentrationValue
 import com.mkx.hrttracker.util.formatMainE2ConcentrationValue
 import com.mkx.hrttracker.util.labelRes
 import com.mkx.hrttracker.util.localizedShortTimeFormatter
@@ -539,6 +543,7 @@ internal fun MainE2HeroCard(
     hasEstimate: Boolean = true,
     hideReferenceRanges: Boolean = false,
     pkCalibration: MainPkCalibrationUiState? = null,
+    activeHormone: PkHormone = PkHormone.ESTRADIOL,
     /** The title's population/lab icon opens the estimate sheet. */
     onCalibrationClick: () -> Unit = {},
 ) {
@@ -547,10 +552,12 @@ internal fun MainE2HeroCard(
         changeSinceYesterday = section.changeSinceYesterday,
         unit = section.unit,
         displayUnit = displayUnit,
+        hormone = activeHormone,
     )
     val isTrendDeltaDisplayZero = isMainE2TrendDeltaDisplayZero(
         changeSinceYesterday = section.changeSinceYesterday,
         displayUnit = displayUnit,
+        hormone = activeHormone,
     )
     val effectiveIsTrendDeltaDisplayZero = showSkeleton || isTrendDeltaDisplayZero
     val trendIconPainterRes = when {
@@ -564,30 +571,49 @@ internal fun MainE2HeroCard(
         now = now
     )
     val hasPreviousRecord = section.lastDoseAt != null
-    // The title names the estimate's basis.
+    // The title names the active hormone and estimate basis.
     val titleText = stringResource(
-        when (pkCalibration?.adjusted) {
-            true -> R.string.main_e2_title_calibrated
-            false -> R.string.main_e2_title_population
-            null -> R.string.main_e2_title
+        when (activeHormone) {
+            PkHormone.TESTOSTERONE -> if (showSkeleton) {
+                R.string.main_t_title
+            } else {
+                R.string.main_t_title_population
+            }
+            PkHormone.ESTRADIOL -> when (pkCalibration?.adjusted) {
+                true -> R.string.main_e2_title_calibrated
+                false -> R.string.main_e2_title_population
+                null -> R.string.main_e2_title
+            }
         }
     )
-    val currentValueText = formatMainE2ConcentrationValue(section.currentValue, displayUnit)
     val unitText = section.unit
     // When the trend isn't ready, we pin the pill to "in range" so the slot
     // stays visually continuous instead of popping below→above as the value
     // arrives.
-    val rangeStatusIconDrawableRes = when {
-        showSkeleton -> R.drawable.ic_adjust_heavy
-        section.currentValue > section.targetMax -> R.drawable.ic_expand_circle_up_heavy
-        section.currentValue < section.targetMin -> R.drawable.ic_expand_circle_down_heavy
-        else -> R.drawable.ic_adjust_heavy
+    val targetMin = section.targetMin
+    val targetMax = section.targetMax
+    val hasTarget = targetMax != null
+    val rangeStatus = if (showSkeleton) {
+        HormoneRangeStatus.IN_RANGE
+    } else {
+        printedRangeStatus(
+            printedValue = roundMainConcentrationValue(section.currentValue, displayUnit, activeHormone),
+            displayUnit = displayUnit,
+            hormone = activeHormone,
+            targetMin = targetMin,
+            targetMax = targetMax,
+        )
     }
-    val rangeStatusLabelRes = when {
-        showSkeleton -> R.string.settings_calibration_range_status_in_range
-        section.currentValue > section.targetMax -> R.string.settings_calibration_range_status_above
-        section.currentValue < section.targetMin -> R.string.settings_calibration_range_status_below
-        else -> R.string.settings_calibration_range_status_in_range
+    val currentValueText = formatMainE2ConcentrationValue(section.currentValue, displayUnit, activeHormone)
+    val rangeStatusIconDrawableRes = when (rangeStatus) {
+        HormoneRangeStatus.ABOVE -> R.drawable.ic_expand_circle_up_heavy
+        HormoneRangeStatus.BELOW -> R.drawable.ic_expand_circle_down_heavy
+        HormoneRangeStatus.IN_RANGE -> R.drawable.ic_adjust_heavy
+    }
+    val rangeStatusLabelRes = when (rangeStatus) {
+        HormoneRangeStatus.ABOVE -> R.string.settings_calibration_range_status_above
+        HormoneRangeStatus.BELOW -> R.string.settings_calibration_range_status_below
+        HormoneRangeStatus.IN_RANGE -> R.string.settings_calibration_range_status_in_range
     }
     val rangeStatusLabel = stringResource(rangeStatusLabelRes)
     val colorScheme = MaterialTheme.colorScheme
@@ -640,33 +666,35 @@ internal fun MainE2HeroCard(
                         // before the first evaluation (null) or while the value
                         // is still a skeleton: an un-evaluated hero is not
                         // "population", and it would flip a moment later.
-                        if (showSkeleton) {
-                            // Where the icon will be: 4dp, and 4dp more inside its button.
-                            Spacer(modifier = Modifier.width(8.dp))
-                            SkeletonShimmerBlock(modifier = Modifier.size(16.dp), shape = CircleShape)
-                        } else if (pkCalibration != null) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            CompositionLocalProvider(
-                                LocalMinimumInteractiveComponentSize provides Dp.Unspecified
-                            ) {
-                                IconButton(
-                                    onClick = onCalibrationClick,
-                                    modifier = Modifier.size(24.dp),
+                        if (activeHormone == PkHormone.ESTRADIOL) {
+                            if (showSkeleton) {
+                                // Where the icon will be: 4dp, and 4dp more inside its button.
+                                Spacer(modifier = Modifier.width(8.dp))
+                                SkeletonShimmerBlock(modifier = Modifier.size(16.dp), shape = CircleShape)
+                            } else if (pkCalibration != null) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                CompositionLocalProvider(
+                                    LocalMinimumInteractiveComponentSize provides Dp.Unspecified
                                 ) {
-                                    Icon(
-                                        painter = painterResource(
-                                            if (pkCalibration.adjusted) R.drawable.ic_experiment else R.drawable.ic_group
-                                        ),
-                                        contentDescription = stringResource(
-                                            if (pkCalibration.adjusted) {
-                                                R.string.calibration_pk_hero_adjusted
-                                            } else {
-                                                R.string.calibration_pk_hero_population
-                                            }
-                                        ),
-                                        tint = heroSupportingColor,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                    IconButton(
+                                        onClick = onCalibrationClick,
+                                        modifier = Modifier.size(24.dp),
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(
+                                                if (pkCalibration.adjusted) R.drawable.ic_experiment else R.drawable.ic_group
+                                            ),
+                                            contentDescription = stringResource(
+                                                if (pkCalibration.adjusted) {
+                                                    R.string.calibration_pk_hero_adjusted
+                                                } else {
+                                                    R.string.calibration_pk_hero_population
+                                                }
+                                            ),
+                                            tint = heroSupportingColor,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -706,7 +734,7 @@ internal fun MainE2HeroCard(
                             style = MaterialTheme.typography.titleMedium,
                             color = heroSupportingColor
                         )
-                        if (!hideReferenceRanges) {
+                        if (!hideReferenceRanges && hasTarget) {
                             SkeletonOverlay(
                                 active = showSkeleton,
                                 shape = CircleShape,
@@ -824,8 +852,8 @@ internal fun MainE2ChartCard(
     appLocale: Locale,
     unit: String,
     displayUnit: BloodUnitKey,
-    targetRangeLow: Double,
-    targetRangeHigh: Double,
+    targetRangeLow: Double?,
+    targetRangeHigh: Double?,
     modifier: Modifier = Modifier,
     // Drives the chart only while the once-per-process intro animation runs;
     // afterwards the chart renders a synchronously built model, so navigation
@@ -833,6 +861,7 @@ internal fun MainE2ChartCard(
     modelProducer: CartesianChartModelProducer = remember { CartesianChartModelProducer() },
     hasEstimate: Boolean = true,
     hideReferenceRanges: Boolean = false,
+    activeHormone: PkHormone = PkHormone.ESTRADIOL,
     onChartWindowOptionSelected: (HomeE2ChartWindowOption) -> Unit = { },
     // Atomically claims the once-per-process intro animation (owned by
     // MainViewModel); the claiming composition plays the intro, every other
@@ -856,6 +885,7 @@ internal fun MainE2ChartCard(
                     targetRangeLow = targetRangeLow,
                     targetRangeHigh = targetRangeHigh,
                     displayUnit = displayUnit,
+                    activeHormone = activeHormone,
                     unit = unit,
                     hideReferenceRanges = hideReferenceRanges,
                     chartWindowOption = section.chartWindowOption,
@@ -933,6 +963,7 @@ internal fun MainE2ChartCard(
                     targetRangeLow = targetRangeLow,
                     targetRangeHigh = targetRangeHigh,
                     displayUnit = displayUnit,
+                    activeHormone = activeHormone,
                     unit = unit,
                     hideReferenceRanges = hideReferenceRanges,
                     chartWindowOption = section.chartWindowOption,
@@ -1062,6 +1093,11 @@ internal fun MainE2ChartCard(
         chartDateFormatter,
         chartTimeFormatter,
         unit,
+        displayUnit,
+        activeHormone,
+        targetRangeLow,
+        targetRangeHigh,
+        hideReferenceRanges,
     ) {
         val xHours = interactiveMarkerXHoursValue
         val concentration = interactionMarkerConcentration
@@ -1093,12 +1129,8 @@ internal fun MainE2ChartCard(
             }
             val date = chartDateFormatter(dateTime.toLocalDate())
             val time = dateTime.format(chartTimeFormatter)
-            "$date $time\n${
-                formatMainE2ConcentrationValue(
-                    concentration.toDouble(),
-                    displayUnit
-                )
-            } $unit"
+            val valueText = formatMainE2ConcentrationValue(concentration, displayUnit, activeHormone)
+            "$date $time\n$valueText $unit"
         } else {
             null
         }
@@ -1281,6 +1313,7 @@ internal fun MainE2ChartCard(
                 targetRangeLow = targetRangeLow,
                 targetRangeHigh = targetRangeHigh,
                 displayUnit = displayUnit,
+                activeHormone = activeHormone,
                 unit = unit,
                 hideReferenceRanges = hideReferenceRanges,
                 chartWindowOption = section.chartWindowOption,
@@ -1535,7 +1568,7 @@ internal fun MainE2ChartCard(
                                     ),
                                     startAxis = VerticalAxis.rememberStart(
                                         valueFormatter = CartesianValueFormatter { _, value, _ ->
-                                            formatMainE2ConcentrationValue(value, displayUnit)
+                                            formatMainE2ConcentrationValue(value, displayUnit, activeHormone)
                                         },
                                         line = null,
                                         tick = null,
@@ -1798,11 +1831,11 @@ internal val MainE2ChartViewSpecKey = ExtraStore.Key<MainE2ChartViewSpec>()
 private fun LineCartesianLayerModel.BuilderScope.mainE2ChartLineSeries(
     splitChartSeries: MainE2SplitChartSeries,
     currentTimeXHours: Double,
-    currentTimeConcentration: Float,
+    currentTimeConcentration: Double,
     doseMarkerLoggedXHours: List<Double>,
-    doseMarkerLoggedConcentrations: List<Float>,
+    doseMarkerLoggedConcentrations: List<Double>,
     doseMarkerPlannedXHours: List<Double>,
-    doseMarkerPlannedConcentrations: List<Float>,
+    doseMarkerPlannedConcentrations: List<Double>,
 ) {
     // Solid line: window start → today midnight (with area fill).
     series(
@@ -1859,11 +1892,11 @@ private fun LineCartesianLayerModel.BuilderScope.mainE2ChartLineSeries(
 internal fun buildMainE2ChartModel(
     splitChartSeries: MainE2SplitChartSeries,
     currentTimeXHours: Double,
-    currentTimeConcentration: Float,
+    currentTimeConcentration: Double,
     doseMarkerLoggedXHours: List<Double>,
-    doseMarkerLoggedConcentrations: List<Float>,
+    doseMarkerLoggedConcentrations: List<Double>,
     doseMarkerPlannedXHours: List<Double>,
-    doseMarkerPlannedConcentrations: List<Float>,
+    doseMarkerPlannedConcentrations: List<Double>,
     viewSpec: MainE2ChartViewSpec,
 ): CartesianChartModel {
     return CartesianChartModel(
@@ -1888,7 +1921,7 @@ internal fun buildMainE2ChartModel(
 @Composable
 private fun MainE2ChartMinimap(
     pointXHours: List<Double>,
-    points: List<Float>,
+    points: List<Double>,
     currentTimeXHours: Double,
     chartWindowStart: LocalDateTime,
     dateFormatter: LocalDateFormatter,
@@ -2224,10 +2257,9 @@ private fun MainE2ChartMinimap(
                                             ) / fullHours).toFloat() * plotWidth
                                 }
 
-                                fun yToCanvas(value: Float): Float {
+                                fun yToCanvas(value: Double): Float {
                                     return plotBottom -
-                                            (value.toDouble()
-                                                .coerceIn(0.0, yMax) / yMax).toFloat() * plotHeight
+                                            (value.coerceIn(0.0, yMax) / yMax).toFloat() * plotHeight
                                 }
 
                                 val finitePoints = pointXHours
@@ -2894,10 +2926,10 @@ private const val MainE2ChartPredictedAlpha = 0.5f
 private fun mainE2ChartConcentrationAtX(
     xHours: Double,
     pointXHours: List<Double>,
-    points: List<Float>,
-): Float {
+    points: List<Double>,
+): Double {
     if (pointXHours.isEmpty() || points.isEmpty()) {
-        return 0f
+        return 0.0
     }
     val lastIndex = minOf(pointXHours.lastIndex, points.lastIndex)
     if (lastIndex <= 0 || xHours <= pointXHours.first()) {
@@ -2913,7 +2945,7 @@ private fun mainE2ChartConcentrationAtX(
             if (span <= 0.0) {
                 return rightY
             }
-            val fraction = ((xHours - leftX) / span).coerceIn(0.0, 1.0).toFloat()
+            val fraction = ((xHours - leftX) / span).coerceIn(0.0, 1.0)
             return leftY + (rightY - leftY) * fraction
         }
     }
@@ -3044,9 +3076,10 @@ private class VerticalLineDecoration(
 
 @Composable
 private fun MainE2ChartCardHeader(
-    targetRangeLow: Double,
-    targetRangeHigh: Double,
+    targetRangeLow: Double?,
+    targetRangeHigh: Double?,
     displayUnit: BloodUnitKey,
+    activeHormone: PkHormone,
     unit: String,
     hideReferenceRanges: Boolean = false,
     chartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
@@ -3106,14 +3139,23 @@ private fun MainE2ChartCardHeader(
             }
         }
 
-        if (!hideReferenceRanges) {
-            HrtPill(
-                label = stringResource(
+        if (!hideReferenceRanges && targetRangeHigh != null) {
+            val targetLabel = if (targetRangeLow != null) {
+                stringResource(
                     R.string.main_e2_chart_target,
-                    formatMainE2ConcentrationValue(targetRangeLow, displayUnit),
-                    formatMainE2ConcentrationValue(targetRangeHigh, displayUnit),
-                    unit
-                ),
+                    formatMainE2ConcentrationValue(targetRangeLow, displayUnit, activeHormone),
+                    formatMainE2ConcentrationValue(targetRangeHigh, displayUnit, activeHormone),
+                    unit,
+                )
+            } else {
+                stringResource(
+                    R.string.settings_calibration_target_upper_value,
+                    formatMainE2ConcentrationValue(targetRangeHigh, displayUnit, activeHormone),
+                    unit,
+                )
+            }
+            HrtPill(
+                label = targetLabel,
                 containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 size = HrtPillSize.XSmall,
@@ -3906,6 +3948,7 @@ private fun MainTodayDoseRow(
                         fulfilledCount = row.loggedCount
                     ),
                     patchWearHours = row.medication.patchWearHours,
+                    isSubcutaneous = row.medication.isSubcutaneous,
                     sourceGroupName = row.groupName,
                     sourceGroupColorKey = row.groupColorKey,
                     sourceGroupIsArchived = row.isFromArchivedGroup,
@@ -4571,8 +4614,9 @@ private fun mainTrendDeltaLabel(
     changeSinceYesterday: Double,
     unit: String,
     displayUnit: BloodUnitKey,
+    hormone: PkHormone,
 ): String {
-    return listOf(formatMainE2TrendDeltaValue(changeSinceYesterday, displayUnit), unit)
+    return listOf(formatMainE2TrendDeltaValue(changeSinceYesterday, displayUnit, hormone), unit)
         .filter(String::isNotBlank)
         .joinToString(separator = " ")
 }
@@ -4876,7 +4920,7 @@ internal fun buildMainContentPreviewUiState(): MainUiState {
             lastDoseAt = now.minusHours(2).minusMinutes(25)
         ),
         e2Chart = MainE2ChartUiState(
-            points = listOf(132f, 148f, 162f, 155f, 176f, 139f, 147f)
+            points = listOf(132.0, 148.0, 162.0, 155.0, 176.0, 139.0, 147.0)
         ),
         antiandrogenGroupSections = listOf(
             MainMedicationCategorySection(

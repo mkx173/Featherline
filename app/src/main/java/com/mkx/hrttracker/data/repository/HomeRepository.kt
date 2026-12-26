@@ -8,6 +8,7 @@ import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.PatchFacts
 import com.mkx.hrttracker.model.medication.patchFacts
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import kotlinx.coroutines.CancellationException
@@ -107,6 +108,7 @@ class HomeRepository @Inject constructor(
                 // option flow on cold start; copy the raw value in.
                 settings = settingsState.copy(homeE2ChartWindowOption = option),
                 latestEstradiolEntry = homeData.latestEstradiolEntry,
+                latestTestosteroneEntry = homeData.latestTestosteroneEntry,
                 stockWarnings = stockWarnings,
                 homeAnchor = homeData.homeAnchor,
                 patches = homeData.patches,
@@ -178,6 +180,7 @@ class HomeRepository @Inject constructor(
                     // shows settingsState's eager placeholder.
                     settings = inputs.settings.copy(homeE2ChartWindowOption = option),
                     latestEstradiolEntry = inputs.latestEstradiolEntry,
+                    latestTestosteroneEntry = inputs.latestTestosteroneEntry,
                     stockWarnings = stockWarnings,
                     homeAnchor = stockAndAnchorInputs.homeAnchor,
                     patches = inputs.patches,
@@ -332,6 +335,21 @@ class HomeRepository @Inject constructor(
                             )
                         }
                     }.filterNotNull(),
+                    combine(
+                        homeDao.observeLatestTestosteroneEntryOnOrBefore(
+                            onOrBeforeEpochMillis = latestEntryCutoffEpochMillis,
+                        ),
+                        medicineChangeVersion,
+                    ) { entry, _ ->
+                        suppressInconsistentHomeEmission("latest_testosterone_entry") {
+                            val medicinesByUuid = database.resolveMedicinesForEntries(
+                                listOfNotNull(entry)
+                            )
+                            LatestTestosteroneEntryEmission(
+                                entry?.toMedicationLogEntryModel(medicinesByUuid)
+                            )
+                        }
+                    }.filterNotNull(),
                     // Every patch, whatever the time: Home reads which are on at its own.
                     combine(homeDao.observePatchEntries(), medicineChangeVersion) { entries, _ ->
                         suppressInconsistentHomeEmission("patch_entries") {
@@ -339,8 +357,12 @@ class HomeRepository @Inject constructor(
                             patchFacts(entries.map { it.toMedicationLogEntryModel(medicinesByUuid) })
                         }
                     }.filterNotNull(),
-                ) { basics, latestEstradiolEntry, patches ->
-                    basics.copy(latestEstradiolEntry = latestEstradiolEntry.entry, patches = patches)
+                ) { basics, latestEstradiolEntry, latestTestosteroneEntry, patches ->
+                    basics.copy(
+                        latestEstradiolEntry = latestEstradiolEntry.entry,
+                        latestTestosteroneEntry = latestTestosteroneEntry.entry,
+                        patches = patches,
+                    )
                 }
             )
         }
@@ -369,6 +391,17 @@ class HomeRepository @Inject constructor(
     suspend fun setHomeE2ChartWindowOption(option: HomeE2ChartWindowOption) {
         homeSnapshotRepository.runHomeDataMutation {
             settingsRepository.setHomeE2ChartWindowOption(option)
+        }
+    }
+
+    /**
+     * Explicit HRT mode switch routed through the Home mutation gate so the
+     * cache invalidates, generation bumps, `E2Inputs` rebuilds for the new
+     * primary hormone, and the widget refreshes atomically.
+     */
+    suspend fun setHrtMode(mode: HrtMode) {
+        homeSnapshotRepository.runHomeDataMutation {
+            settingsRepository.setHrtMode(mode)
         }
     }
 
@@ -403,6 +436,7 @@ class HomeRepository @Inject constructor(
 // "no entry" (entry == null) from a suppressed inconsistent emission
 // (the wrapper itself filtered out as null).
 private data class LatestEstradiolEntryEmission(val entry: MedicationLogEntry?)
+private data class LatestTestosteroneEntryEmission(val entry: MedicationLogEntry?)
 
 private data class HomeRoomStockAndAnchorInputs(
     val trackedMedicines: List<com.mkx.hrttracker.model.medication.Medicine>,
@@ -425,6 +459,7 @@ data class HomeStartupInputs(
     val antiandrogenHistoryEntries: List<MedicationLogEntry>,
     val settings: SettingsState,
     val latestEstradiolEntry: MedicationLogEntry?,
+    val latestTestosteroneEntry: MedicationLogEntry? = null,
     val patches: List<PatchFacts> = emptyList(),
 )
 
@@ -437,6 +472,7 @@ data class HomeInputs(
     val settings: SettingsState,
     /** The hero's last dose; the schedule window carries any logged after it. */
     val latestEstradiolEntry: MedicationLogEntry?,
+    val latestTestosteroneEntry: MedicationLogEntry? = null,
     val stockWarnings: List<MedicineStockProjection> = emptyList(),
     val homeAnchor: TrackedDate? = null,
     /** The patch records the Patch card reads its patches from, at the time it shows. */

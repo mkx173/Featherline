@@ -109,6 +109,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.personalization.UserProfile
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.reminder.shouldShowNotificationPermissionRecoveryToast
 import com.mkx.hrttracker.ui.catalog.CreateMedicineThenDoseSheet
@@ -124,6 +125,7 @@ import com.mkx.hrttracker.ui.components.LocalChromeHazeState
 import com.mkx.hrttracker.ui.components.UnsavedChangesDialog
 import com.mkx.hrttracker.ui.components.shortLabelRes
 import com.mkx.hrttracker.ui.hideBottomSheet
+import com.mkx.hrttracker.ui.components.HrtModeOptions
 import com.mkx.hrttracker.ui.components.SegmentedProgress
 import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterTransition
 import com.mkx.hrttracker.ui.navigation.sharedAxisXExitTransition
@@ -134,6 +136,8 @@ import com.mkx.hrttracker.ui.settings.weightRowText
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val HRT_MODE_STEP = 3
 
 internal enum class OnboardingNotificationPermissionAction {
     REQUEST_PERMISSION,
@@ -223,12 +227,14 @@ fun OnboardingScreen(
     val healthConnectState by viewModel.healthConnectState.collectAsStateWithLifecycle()
     val isWeightSyncing by viewModel.isWeightSyncing.collectAsStateWithLifecycle()
     val healthConnectReadingProblem by viewModel.healthConnectReadingProblem.collectAsStateWithLifecycle()
-    val totalSteps = 4
+    val totalSteps = 5
     val progressSteps = totalSteps - 1
     var step by rememberSaveable { mutableIntStateOf(0) }
     var accepted by rememberSaveable { mutableStateOf(false) }
     var disclaimerReadToBottom by rememberSaveable { mutableStateOf(false) }
     var startAnimationPlayed by rememberSaveable { mutableStateOf(false) }
+    // None until the user chooses: the stored mode has a default, which must not pass for a choice.
+    var hrtModeChoice by rememberSaveable { mutableStateOf<HrtMode?>(null) }
     var showWeightDialog by rememberSaveable { mutableStateOf(false) }
     var showGroupEditor by rememberSaveable { mutableStateOf(false) }
     var showStockOnboarding by rememberSaveable { mutableStateOf(false) }
@@ -236,7 +242,7 @@ fun OnboardingScreen(
     // Onboarding starts every user from an opt-in baseline (reminders off) and
     // only enables them through an explicit action. Both flags are one-shot and
     // survive process death so the baseline/auto-enable writes never clobber a
-    // later choice (e.g. enabling reminders in the step-3 group editor).
+    // later choice (e.g. enabling reminders in the step-4 group editor).
     var reminderBaselineApplied by rememberSaveable { mutableStateOf(false) }
     var remindersAutoEnabled by rememberSaveable { mutableStateOf(false) }
 
@@ -302,7 +308,7 @@ fun OnboardingScreen(
         }
     }
 
-    // The step-3 group editor can grant notification/exact-alarm access. Reconcile
+    // The step-4 group editor can grant notification/exact-alarm access. Reconcile
     // when its overlay closes so step 2 reflects that access on return (e.g. the
     // Skip button disables once there is nothing left to skip).
     LaunchedEffect(showGroupEditor) {
@@ -362,6 +368,15 @@ fun OnboardingScreen(
         coroutineScope.launch {
             if (viewModel.setRemindersEnabledDuringOnboarding(false)) {
                 goNext()
+            }
+        }
+    }
+
+    val saveHrtModeAndGoNext: () -> Unit = {
+        hrtModeChoice?.let { mode ->
+            coroutineScope.launch {
+                // Still on this step: a second tap, or a Back, during the write must not move on.
+                if (viewModel.setHrtModeDuringOnboarding(mode) && step == HRT_MODE_STEP) goNext()
             }
         }
     }
@@ -503,7 +518,12 @@ fun OnboardingScreen(
                                 },
                             )
 
-                            3 -> UsefulInfoStep(
+                            HRT_MODE_STEP -> HrtModeStep(
+                                selected = hrtModeChoice,
+                                onSelect = { hrtModeChoice = it },
+                            )
+
+                            4 -> UsefulInfoStep(
                                 profile = uiState.userProfile,
                                 weightSyncOn = uiState.healthConnectWeightSyncEnabled &&
                                     healthConnectState.hasAccess,
@@ -537,6 +557,7 @@ fun OnboardingScreen(
                         ctaEnabled = when (currentStep) {
                             1 -> accepted
                             2 -> notificationsGranted
+                            HRT_MODE_STEP -> hrtModeChoice != null
                             else -> true
                         },
                         secondaryButtonLabel = if (currentStep == 2 && showNotificationPermissionCard) {
@@ -552,7 +573,7 @@ fun OnboardingScreen(
                         // Once access is granted there is nothing left to skip, so
                         // the Skip action is disabled (kept in place for stability).
                         secondaryButtonEnabled = !notificationsGranted,
-                        onCta = goNext,
+                        onCta = if (currentStep == HRT_MODE_STEP) saveHrtModeAndGoNext else goNext,
                     )
                 }
             }
@@ -1427,6 +1448,26 @@ private fun AllowButton(
 }
 
 @Composable
+private fun HrtModeStep(
+    selected: HrtMode?,
+    onSelect: (HrtMode) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 8.dp)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        StepHeader(
+            iconPainter = painterResource(R.drawable.ic_flag),
+            title = stringResource(R.string.onboarding_hrt_mode_title),
+            desc = stringResource(R.string.onboarding_hrt_mode_desc),
+        )
+        HrtModeOptions(selected = selected, onSelect = onSelect)
+    }
+}
+
+@Composable
 private fun UsefulInfoStep(
     profile: UserProfile,
     weightSyncOn: Boolean,
@@ -1621,7 +1662,7 @@ private fun OnboardingStepPreviewFrame(
                 ) {
                     OnboardingTopChrome(
                         showProgress = step >= 1,
-                        progressTotal = 3,
+                        progressTotal = 4,
                         progressCurrent = step,
                     )
                     Box(
@@ -1718,6 +1759,23 @@ private fun OnboardingNotificationsPreview() {
 }
 
 @Preview(
+    name = "Onboarding HRT Mode",
+    showBackground = true,
+    widthDp = 420,
+    heightDp = 920
+)
+@Composable
+private fun OnboardingHrtModePreview() {
+    OnboardingStepPreviewFrame(
+        step = HRT_MODE_STEP,
+        ctaLabel = stringResource(R.string.onboarding_continue),
+        ctaEnabled = false,
+    ) {
+        HrtModeStep(selected = null, onSelect = { })
+    }
+}
+
+@Preview(
     name = "Onboarding Useful Info",
     showBackground = true,
     widthDp = 420,
@@ -1726,7 +1784,7 @@ private fun OnboardingNotificationsPreview() {
 @Composable
 private fun OnboardingUsefulInfoPreview() {
     OnboardingStepPreviewFrame(
-        step = 3,
+        step = 4,
         ctaLabel = stringResource(R.string.onboarding_open_app),
         showSkip = true,
     ) {

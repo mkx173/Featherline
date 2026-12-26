@@ -148,10 +148,10 @@ class BackupExportServiceTest {
     }
 
     @Test
-    fun backupExport_versionTripwire_planDayEndingBumpedSnapshotVersion() {
-        // The 7→8 bump is intentional for a plan's own day ending (night owl).
+    fun backupExport_versionTripwire_testosteroneSupportBumpedSnapshotVersion() {
+        // The 8→9 bump is intentional for the SC modifier.
         // Keep this tripwire aligned with BackupSnapshot.kt's compatibility notes.
-        assertEquals(8, CURRENT_BACKUP_SNAPSHOT_VERSION)
+        assertEquals(9, CURRENT_BACKUP_SNAPSHOT_VERSION)
     }
 
     @Test
@@ -679,7 +679,7 @@ class BackupExportServiceTest {
         snapshot!!
 
         assertEquals(CURRENT_BACKUP_SNAPSHOT_VERSION, snapshot.snapshotVersion)
-        assertEquals(8, CURRENT_BACKUP_SNAPSHOT_VERSION) // Catches a stale bump.
+        assertEquals(9, CURRENT_BACKUP_SNAPSHOT_VERSION) // Catches a stale bump.
         assertEquals(exportedAt.toEpochMilli(), snapshot.exportedAtEpochMillis)
         assertEquals("com.mkx.hrttracker", snapshot.app.packageName)
         assertEquals(true, snapshot.settings.pureBlackEnabled)

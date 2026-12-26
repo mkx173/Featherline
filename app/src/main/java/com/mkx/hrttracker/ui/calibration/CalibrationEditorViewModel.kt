@@ -33,6 +33,7 @@ import com.mkx.hrttracker.model.bloodtest.scan.BloodReportScanOutcome
 import com.mkx.hrttracker.model.medication.timeSinceEntryMillis
 import com.mkx.hrttracker.model.pk.E2CalibrationDisposition
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.model.settings.calibrationDefaultUnitFor
 import com.mkx.hrttracker.util.AppTimeSource
@@ -80,10 +81,15 @@ internal val calibrationAnalytes = listOf(
     BloodAnalyteKey.LH,
 )
 
-internal val defaultCalibrationAnalytes = listOf(
-    BloodAnalyteKey.E2,
-    BloodAnalyteKey.T,
-)
+/** Estradiol and testosterone, the mode's own hormone first: a new entry's rows. */
+internal fun defaultCalibrationAnalytesFor(hrtMode: HrtMode): List<BloodAnalyteKey> = when (hrtMode) {
+    HrtMode.FEMINIZING -> listOf(BloodAnalyteKey.E2, BloodAnalyteKey.T)
+    HrtMode.MASCULINIZING -> listOf(BloodAnalyteKey.T, BloodAnalyteKey.E2)
+}
+
+/** [calibrationAnalytes] in the order the editor lists them in this mode. */
+internal fun calibrationAnalytesFor(hrtMode: HrtMode): List<BloodAnalyteKey> =
+    (defaultCalibrationAnalytesFor(hrtMode) + calibrationAnalytes).distinct()
 
 @HiltViewModel
 class CalibrationEditorViewModel @Inject constructor(
@@ -349,9 +355,10 @@ class CalibrationEditorViewModel @Inject constructor(
                     state.drafts.firstOrNull { it.analyteKey == BloodAnalyteKey.E2 }?.resultUuid
                 }.distinctUntilChanged(),
                 e2EstimateRepository.observeCalibration(appTimeSource.currentMinute),
-            ) { resultId, state ->
+                settingsRepository.settingsState.map { it.hrtMode }.distinctUntilChanged(),
+            ) { resultId, state, hrtMode ->
                 val estimate = state.value
-                if (resultId == null || estimate == null) null
+                if (hrtMode != HrtMode.FEMINIZING || resultId == null || estimate == null) null
                 else pkCalibrationLabFlag(pkCalibrationScreenState(estimate), resultId)
             }.collect { flag ->
                 _uiState.update { it.copy(pkReviewFlag = flag) }
@@ -407,19 +414,38 @@ class CalibrationEditorViewModel @Inject constructor(
                 collectedDate = collectedDate,
                 collectedTime = collectedTime,
                 collectedOffset = now.offset,
-                timeSinceLastEstradiolDoseMillis = when (
-                    val lookup = medicationLogRepository.getObservedLatestEstradiolEntryOnOrBefore(
-                        collectedAt
-                    )
-                ) {
-                    is ObservedEstradiolEntryLookup.Loaded ->
-                        timeSinceEntryMillis(target = collectedAt, entry = lookup.entry)
+                timeSinceLastEstradiolDoseMillis = if (latestSettingsState.hrtMode == HrtMode.FEMINIZING) {
+                    when (
+                        val lookup = medicationLogRepository.getObservedLatestEstradiolEntryOnOrBefore(
+                            collectedAt
+                        )
+                    ) {
+                        is ObservedEstradiolEntryLookup.Loaded ->
+                            timeSinceEntryMillis(target = collectedAt, entry = lookup.entry)
 
-                    ObservedEstradiolEntryLookup.NotLoaded -> null
+                        ObservedEstradiolEntryLookup.NotLoaded -> null
+                    }
+                } else {
+                    null
+                },
+                timeSinceLastTestosteroneDoseMillis = if (latestSettingsState.hrtMode == HrtMode.MASCULINIZING) {
+                    when (
+                        val lookup = medicationLogRepository.getObservedLatestTestosteroneEntryOnOrBefore(
+                            collectedAt
+                        )
+                    ) {
+                        is ObservedEstradiolEntryLookup.Loaded ->
+                            timeSinceEntryMillis(target = collectedAt, entry = lookup.entry)
+
+                        ObservedEstradiolEntryLookup.NotLoaded -> null
+                    }
+                } else {
+                    null
                 },
                 customAnalytes = cachedCustomAnalytes.orEmpty(),
                 drafts = defaultCalibrationDrafts(latestSettingsState),
                 hideReferenceRanges = latestSettingsState.hideReferenceRanges,
+                hrtMode = latestSettingsState.hrtMode,
             )
         }
         return restoredDraftSnapshot?.applyTo(baseState, latestSettingsState) ?: baseState
@@ -733,6 +759,7 @@ class CalibrationEditorViewModel @Inject constructor(
     private fun observeCalibrationDefaultUnits() {
         viewModelScope.launch {
             settingsRepository.settingsState.collect { settingsState ->
+                val modeChanged = latestSettingsState.hrtMode != settingsState.hrtMode
                 latestSettingsState = settingsState
                 _uiState.update { state ->
                     val draftsWithUpdatedDefaults = state.drafts.map { draft ->
@@ -755,6 +782,7 @@ class CalibrationEditorViewModel @Inject constructor(
                         state.copy(
                             drafts = draftsWithUpdatedDefaults,
                             hideReferenceRanges = settingsState.hideReferenceRanges,
+                            hrtMode = settingsState.hrtMode,
                         )
                     } else {
                         state.copy(
@@ -764,10 +792,24 @@ class CalibrationEditorViewModel @Inject constructor(
                                 } else {
                                     draft
                                 }
+                            }.let { drafts ->
+                                // The settings can load after the form opened.
+                                if (state.hrtMode == settingsState.hrtMode) {
+                                    drafts
+                                } else {
+                                    val order = calibrationAnalytesFor(settingsState.hrtMode)
+                                    drafts.sortedBy { draft ->
+                                        draft.analyteKey?.let(order::indexOf) ?: order.size
+                                    }
+                                }
                             },
                             hideReferenceRanges = settingsState.hideReferenceRanges,
+                            hrtMode = settingsState.hrtMode,
                         )
                     }
+                }
+                if (modeChanged && !_uiState.value.isEditing && !_uiState.value.isLoading) {
+                    refreshTimeSinceLastEstradiolDose()
                 }
             }
         }
@@ -804,34 +846,70 @@ class CalibrationEditorViewModel @Inject constructor(
     private fun refreshTimeSinceLastEstradiolDose() {
         val targetState = uiState.value
         val targetCollectedAt = targetState.toCollectedAtInstant()
-        when (
-            val lookup =
-                medicationLogRepository.getObservedLatestEstradiolEntryOnOrBefore(targetCollectedAt)
-        ) {
-            is ObservedEstradiolEntryLookup.Loaded -> {
-                updateTimeSinceLastEstradiolDose(
-                    targetCollectedAt = targetCollectedAt,
-                    elapsedMillis = timeSinceEntryMillis(
+        when (latestSettingsState.hrtMode) {
+            HrtMode.FEMINIZING -> {
+                when (
+                    val lookup =
+                        medicationLogRepository.getObservedLatestEstradiolEntryOnOrBefore(targetCollectedAt)
+                ) {
+                    is ObservedEstradiolEntryLookup.Loaded -> {
+                        updateTimeSinceLastEstradiolDose(
+                            targetCollectedAt = targetCollectedAt,
+                            elapsedMillis = timeSinceEntryMillis(
+                                target = targetCollectedAt,
+                                entry = lookup.entry,
+                            ),
+                        )
+                        return
+                    }
+
+                    ObservedEstradiolEntryLookup.NotLoaded -> Unit
+                }
+
+                viewModelScope.launch {
+                    val elapsedMillis = timeSinceEntryMillis(
                         target = targetCollectedAt,
-                        entry = lookup.entry,
-                    ),
-                )
-                return
+                        entry = medicationLogRepository
+                            .getLatestEstradiolEntryOnOrBefore(targetCollectedAt),
+                    )
+                    updateTimeSinceLastEstradiolDose(
+                        targetCollectedAt = targetCollectedAt,
+                        elapsedMillis = elapsedMillis,
+                    )
+                }
             }
 
-            ObservedEstradiolEntryLookup.NotLoaded -> Unit
-        }
+            HrtMode.MASCULINIZING -> {
+                when (
+                    val lookup =
+                        medicationLogRepository.getObservedLatestTestosteroneEntryOnOrBefore(targetCollectedAt)
+                ) {
+                    is ObservedEstradiolEntryLookup.Loaded -> {
+                        updateTimeSinceLastTestosteroneDose(
+                            targetCollectedAt = targetCollectedAt,
+                            elapsedMillis = timeSinceEntryMillis(
+                                target = targetCollectedAt,
+                                entry = lookup.entry,
+                            ),
+                        )
+                        return
+                    }
 
-        viewModelScope.launch {
-            val elapsedMillis = timeSinceEntryMillis(
-                target = targetCollectedAt,
-                entry = medicationLogRepository
-                    .getLatestEstradiolEntryOnOrBefore(targetCollectedAt),
-            )
-            updateTimeSinceLastEstradiolDose(
-                targetCollectedAt = targetCollectedAt,
-                elapsedMillis = elapsedMillis,
-            )
+                    ObservedEstradiolEntryLookup.NotLoaded -> Unit
+                }
+
+                viewModelScope.launch {
+                    val elapsedMillis = timeSinceEntryMillis(
+                        target = targetCollectedAt,
+                        entry = medicationLogRepository
+                            .getLatestTestosteroneEntryOnOrBefore(targetCollectedAt),
+                    )
+                    updateTimeSinceLastTestosteroneDose(
+                        targetCollectedAt = targetCollectedAt,
+                        elapsedMillis = elapsedMillis,
+                    )
+                }
+            }
         }
     }
 
@@ -844,6 +922,19 @@ class CalibrationEditorViewModel @Inject constructor(
                 state
             } else {
                 state.copy(timeSinceLastEstradiolDoseMillis = elapsedMillis)
+            }
+        }
+    }
+
+    private fun updateTimeSinceLastTestosteroneDose(
+        targetCollectedAt: Instant,
+        elapsedMillis: Long?,
+    ) {
+        _uiState.update { state ->
+            if (state.toCollectedAtInstant() != targetCollectedAt) {
+                state
+            } else {
+                state.copy(timeSinceLastTestosteroneDoseMillis = elapsedMillis)
             }
         }
     }
@@ -912,9 +1003,11 @@ class CalibrationEditorViewModel @Inject constructor(
             collectedZoneId = panelZone,
             collectedOffset = collectedAtZoned.offset,
             timeSinceLastEstradiolDoseMillis = timeSinceLastEstradiolDoseMillis,
+            timeSinceLastTestosteroneDoseMillis = timeSinceLastTestosteroneDoseMillis,
             notes = notes.orEmpty(),
             drafts = drafts,
             hideReferenceRanges = latestSettingsState.hideReferenceRanges,
+            hrtMode = latestSettingsState.hrtMode,
         )
     }
 
@@ -951,11 +1044,13 @@ data class CalibrationEditorUiState(
     val collectedTimeMark: ScanMark? = null,
     val savedCrossZoneZoneText: String? = null,
     val timeSinceLastEstradiolDoseMillis: Long? = null,
+    val timeSinceLastTestosteroneDoseMillis: Long? = null,
     val notes: String = "",
     val customAnalytes: List<CustomBloodAnalyte> = emptyList(),
     val invalidDraftKeys: Set<String> = emptySet(),
     val drafts: List<CalibrationResultDraftUiState> = defaultCalibrationDrafts(),
     val hideReferenceRanges: Boolean = false,
+    val hrtMode: HrtMode = HrtMode.FEMINIZING,
     /** Lab-adjustment review state of the saved E2 result; null when it needs no note. */
     val pkReviewFlag: PkCalibrationLabRowFlag? = null,
     val isUpdatingPkReview: Boolean = false,
@@ -1026,7 +1121,7 @@ internal fun CalibrationEditorUiState.withScannedResults(
     }
     val added = (scanned.keys + missing)
         .filter { key -> kept.none { draft -> draft.analyteKey == key } }
-        .sortedBy(calibrationAnalytes::indexOf)
+        .sortedBy(calibrationAnalytesFor(settingsState.hrtMode)::indexOf)
         .map { key ->
             val result = scanned[key]
             val defaultUnit = defaultCalibrationUnitFor(key, settingsState)
@@ -1088,7 +1183,7 @@ data class CalibrationResultDraftUiState(
 internal fun defaultCalibrationDrafts(
     settingsState: SettingsState = SettingsState(),
 ): List<CalibrationResultDraftUiState> {
-    return defaultCalibrationAnalytes.map { analyteKey ->
+    return defaultCalibrationAnalytesFor(settingsState.hrtMode).map { analyteKey ->
         val defaultUnit = defaultCalibrationUnitFor(analyteKey, settingsState)
         CalibrationResultDraftUiState(
             analyteKey = analyteKey,
@@ -1128,7 +1223,7 @@ internal fun calibrationAnalyteOptions(
     state: CalibrationEditorUiState,
 ): List<BloodAnalyteKey> {
     val presentAnalytes = state.drafts.mapNotNull(CalibrationResultDraftUiState::analyteKey).toSet()
-    return calibrationAnalytes.filterNot(presentAnalytes::contains)
+    return calibrationAnalytesFor(state.hrtMode).filterNot(presentAnalytes::contains)
 }
 
 internal sealed interface CalibrationAddAnalyteOption {
@@ -1154,7 +1249,7 @@ internal fun calibrationAddAnalyteOptions(
         state.drafts.mapNotNull(CalibrationResultDraftUiState::analyteKey).toSet()
     val presentCustomAnalytes =
         state.drafts.mapNotNull(CalibrationResultDraftUiState::customAnalyteUuid).toSet()
-    val builtinOptions = calibrationAnalytes
+    val builtinOptions = calibrationAnalytesFor(state.hrtMode)
         .filterNot(presentBuiltinAnalytes::contains)
         .map(CalibrationAddAnalyteOption::Builtin)
     val customOptions = state.customAnalytes

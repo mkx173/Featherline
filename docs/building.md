@@ -1,11 +1,12 @@
 # Building
 
-How to build Featherline from source. The app lives in the `:app` Gradle module under the root project `Featherline`.
+How to build Featherline from source. The app lives in the `:app` Gradle module under the root project `Featherline`, with the pure-Kotlin core it shares with the later iOS app in `:shared` (see [architecture.md](architecture.md#the-shared-module)).
 
 ## Prerequisites
 
 - JDK 17. The build compiles for it ([`JavaVersion.VERSION_17`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L141-L144) and [`JvmTarget.JVM_17`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L229-L233)) but sets no `jvmToolchain`, so Gradle compiles with the JDK it runs on; a newer JDK works. ([`settings.gradle.kts`](https://github.com/mkx173/Featherline/blob/main/settings.gradle.kts) applies the `foojay-resolver-convention` plugin, which only provisions a JDK for a toolchain request.)
 - A recent Android Studio (Panda 4 or newer). The Gradle wrapper pins everything else — the IDE just needs to recognize AGP 9.2.1.
+- Xcode, with an iOS simulator runtime, to build or test `:shared`'s iOS targets. Nothing in `:app` needs it: an Android-only build never compiles them. Kotlin 2.4.21 is tested against Xcode up to 26.4 ([compatibility guide](https://kotlinlang.org/docs/multiplatform-compatibility-guide.html#version-compatibility)); newer Xcode releases usually work but are unverified.
 - Android SDK with `compileSdk` 37.2 (`release(37) { minorApiLevel = 2 }`; Compose UI 1.13 needs 37.1 or later) and `targetSdk = 37` available (`minSdk = 26`). Read from [`app/build.gradle.kts`](https://github.com/mkx173/Featherline/blob/main/app/build.gradle.kts#L43-L70).
 - Exact library and plugin versions live in [`gradle/libs.versions.toml`](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml). Use this as the source of truth — never hand-edit version strings in `build.gradle.kts`.
 
@@ -88,6 +89,7 @@ Useful Gradle tasks:
 - `./gradlew assembleX64Release` — x86_64 release APK for sideload testing on x86_64 targets.
 - `./gradlew bundlePlayRelease` — Play Store App Bundle (maintainer builds locally for submission).
 - `./gradlew installPlayDebug` — install debug APK on a connected device.
+- `./gradlew :shared:testAndroidHostTest :shared:iosSimulatorArm64Test` — the shared module's tests on the host JVM and the iOS simulator (what the `Shared KMP Tests` workflow runs).
 
 Manual backup export/restore uses a stable backup app identity (`com.mkx.hrttracker`), not the installed package ID. Backups therefore remain portable between release and debug builds even though their app sandboxes are separate.
 

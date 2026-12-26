@@ -40,6 +40,9 @@ import com.mkx.hrttracker.model.pk.PkRouteCalibrationResult
 import com.mkx.hrttracker.model.pk.PkSimulationEngine
 import com.mkx.hrttracker.model.pk.PkSimulationResult
 import com.mkx.hrttracker.model.pk.buildEstradiolPkDoseEvents
+import com.mkx.hrttracker.model.pk.toMainEstradiolTrend
+import com.mkx.hrttracker.model.pk.windowEnd
+import com.mkx.hrttracker.model.pk.windowStart
 import com.mkx.hrttracker.model.pk.buildEstradiolPkSimulationEntries
 import com.mkx.hrttracker.model.pk.projectionFutureDays
 import org.junit.Assert.assertArrayEquals

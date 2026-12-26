@@ -441,6 +441,7 @@ private fun medicationSummaryTrailingContent(
 internal fun DoseAssistPresetRow(
     presets: List<MedicationDoseAssistPreset>,
     onPresetClick: (MedicationDoseAssistPreset) -> Unit,
+    isTestosterone: Boolean = false,
 ) {
     if (presets.isEmpty()) {
         return
@@ -457,7 +458,7 @@ internal fun DoseAssistPresetRow(
             LocalMinimumInteractiveComponentSize provides Dp.Unspecified,
         ) {
             presets.forEach { preset ->
-                val label = doseAssistPresetLabel(preset)
+                val label = doseAssistPresetLabel(preset, isTestosterone = isTestosterone)
                 AssistChip(
                     onClick = { onPresetClick(preset) },
                     label = {
@@ -472,7 +473,10 @@ internal fun DoseAssistPresetRow(
 }
 
 @Composable
-private fun doseAssistPresetLabel(preset: MedicationDoseAssistPreset): String {
+private fun doseAssistPresetLabel(
+    preset: MedicationDoseAssistPreset,
+    isTestosterone: Boolean = false,
+): String {
     return when (preset) {
         is MedicationDoseAssistPreset.MgAsMedicine -> stringResource(
             R.string.medication_editor_dose_assist_mg,
@@ -509,10 +513,19 @@ private fun doseAssistPresetLabel(preset: MedicationDoseAssistPreset): String {
             preset.valueMg,
         )
 
-        is MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay -> stringResource(
-            R.string.medication_editor_dose_assist_mcg_day,
-            preset.valueMcgPerDay,
-        )
+        is MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay -> if (isTestosterone) {
+            val mgValue = (parsePositiveDouble(preset.valueMcgPerDay)?.div(1000.0))
+                ?.toBigDecimal()
+                ?.stripTrailingZeros()
+                ?.toPlainString()
+                ?: preset.valueMcgPerDay
+            "$mgValue ${stringResource(R.string.unit_mg_day)}"
+        } else {
+            stringResource(
+                R.string.medication_editor_dose_assist_mcg_day,
+                preset.valueMcgPerDay,
+            )
+        }
     }
 }
 
@@ -541,13 +554,12 @@ internal fun MedicationCountTextField(
     HrtTextField(
         value = textFieldValue,
         onValueChange = { updatedValue ->
-            val sanitizedValue = sanitizeMedicationCountText(updatedValue.text)
-            val selection = TextRange(
-                start = updatedValue.selection.start.coerceIn(0, sanitizedValue.length),
-                end = updatedValue.selection.end.coerceIn(0, sanitizedValue.length),
-            )
-            textFieldValue = updatedValue.copy(text = sanitizedValue, selection = selection)
-            onValueChange(sanitizedValue)
+            // An edit with anything but digits is refused whole: dropping the rest would turn a
+            // pasted 1,5 into 15.
+            if (updatedValue.text.all(Char::isDigit)) {
+                textFieldValue = updatedValue
+                onValueChange(updatedValue.text)
+            }
         },
         label = stringResource(R.string.field_count),
         leadingIcon = {

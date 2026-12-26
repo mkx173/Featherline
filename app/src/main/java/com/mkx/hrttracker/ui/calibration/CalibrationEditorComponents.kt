@@ -60,6 +60,7 @@ import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroup
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroupLayout
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
@@ -88,15 +89,21 @@ internal fun CalibrationEditorCard(
     }
 }
 
-// Under the collection date and time: how long since the last estradiol dose, and the zone the
-// time is in when it isn't the phone's. Nothing when neither applies.
+// Under the collection date and time: how long since the last dose of the active mode's
+// primary hormone, and the zone the time is in when it isn't the phone's. Nothing when neither applies.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CalibrationCollectedPills(
     timeSinceLastEstradiolDoseMillis: Long?,
     crossZoneLabel: String?,
+    timeSinceLastTestosteroneDoseMillis: Long? = null,
+    hrtMode: HrtMode = HrtMode.FEMINIZING,
 ) {
-    if (timeSinceLastEstradiolDoseMillis == null && crossZoneLabel == null) return
+    val activeElapsedMillis = when (hrtMode) {
+        HrtMode.FEMINIZING -> timeSinceLastEstradiolDoseMillis
+        HrtMode.MASCULINIZING -> timeSinceLastTestosteroneDoseMillis
+    }
+    if (activeElapsedMillis == null && crossZoneLabel == null) return
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -104,8 +111,11 @@ internal fun CalibrationCollectedPills(
             .fillMaxWidth()
             .padding(top = dimensionResource(R.dimen.padding_small)),
     ) {
-        timeSinceLastEstradiolDoseMillis?.let { elapsedMillis ->
-            CalibrationElapsedEstradiolDosePill(elapsedMillis = elapsedMillis)
+        activeElapsedMillis?.let { elapsedMillis ->
+            CalibrationElapsedDosePill(
+                elapsedMillis = elapsedMillis,
+                hrtMode = hrtMode,
+            )
         }
         crossZoneLabel?.let { label ->
             CalibrationCrossZonePill(label = label)
@@ -129,13 +139,18 @@ internal fun CalibrationCrossZonePill(
 }
 
 @Composable
-internal fun CalibrationElapsedEstradiolDosePill(
+internal fun CalibrationElapsedDosePill(
     elapsedMillis: Long,
+    hrtMode: HrtMode = HrtMode.FEMINIZING,
     modifier: Modifier = Modifier,
 ) {
+    val labelRes = when (hrtMode) {
+        HrtMode.FEMINIZING -> R.string.settings_calibration_last_e2_elapsed
+        HrtMode.MASCULINIZING -> R.string.settings_calibration_last_t_elapsed
+    }
     HrtPill(
         label = stringResource(
-            R.string.settings_calibration_last_e2_elapsed,
+            labelRes,
             calibrationElapsedDurationLabel(elapsedMillis)
         ),
         containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -213,6 +228,7 @@ internal fun CalibrationAnalyteCard(
     index: Int? = null,
     count: Int? = null,
     hideReferenceRanges: Boolean = false,
+    hrtMode: HrtMode = HrtMode.FEMINIZING,
 ) {
     CalibrationEditorCard(
         index = index,
@@ -222,6 +238,7 @@ internal fun CalibrationAnalyteCard(
             analyteKey = analyteKey,
             valueText = valueText,
             unit = unit,
+            hrtMode = hrtMode,
         )
 
         val analyteName = stringResource(calibrationAnalyteFullNameRes(analyteKey))
@@ -254,7 +271,7 @@ internal fun CalibrationAnalyteCard(
                         val target = if (hideReferenceRanges) {
                             null
                         } else {
-                            calibrationTargetLabel(analyteKey, unit)
+                            calibrationTargetLabel(analyteKey, unit, hrtMode)
                         }
                         Text(
                             text = if (target != null) "$abbreviation · $target" else abbreviation,

@@ -19,6 +19,7 @@ import com.mkx.hrttracker.model.bloodtest.BloodTestResult
 import com.mkx.hrttracker.model.bloodtest.BloodTestResultAnalyte
 import com.mkx.hrttracker.model.home.DEFAULT_HOME_CARD_ORDER
 import com.mkx.hrttracker.model.medication.DoseInstruction
+import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationKey
@@ -357,6 +358,8 @@ class BackupExportService @Inject constructor(
                         settings.appLanguageOption.name
                     },
                     homeE2DisplayUnit = settings.homeE2DisplayUnit.storageValue,
+                    homeTDisplayUnit = settings.homeTDisplayUnit.storageValue,
+                    hrtMode = settings.hrtMode.name,
                     homeE2ChartWindow = settings.homeE2ChartWindowOption.name,
                     calibrationDefaultUnits = settings.calibrationDefaultUnits.entries
                         .associate { (analyteKey, unitKey) ->
@@ -421,7 +424,10 @@ class BackupExportService @Inject constructor(
             // on restore. Mirrors MedicineEntityMappers.toEntity.
             medicationKey = when {
                 preparation is MedicinePreparation.ImportedInjection -> preparation.ester.name
-                preparation is MedicinePreparation.ImportedGel -> MedicationKey.ESTRADIOL.name
+                preparation is MedicinePreparation.ImportedGel -> when (category) {
+                    MedicationCategory.TESTOSTERONE -> MedicationKey.TESTOSTERONE_GEL.name
+                    else -> MedicationKey.ESTRADIOL.name
+                }
                 else -> when (val currentSelection = selection) {
                     is MedicineSelection.Catalog -> currentSelection.medicationKey.name
                     is MedicineSelection.Custom -> null
@@ -519,6 +525,7 @@ class BackupExportService @Inject constructor(
             doseWeightGrams = instructionFields.doseWeightGrams,
             gelApplicationArea = "DEFAULT",
             patchWearHours = patchWearHours,
+            isSubcutaneous = isSubcutaneous,
         )
     }
 
@@ -547,6 +554,7 @@ class BackupExportService @Inject constructor(
             importSourceApp = importSourceApp,
             importExternalId = importExternalId,
             patchRemovedAtEpochMillis = patchRemovedAt?.toEpochMilli(),
+            isSubcutaneous = isSubcutaneous,
         )
     }
 

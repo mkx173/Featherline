@@ -74,8 +74,10 @@ snapshot's `archivedGroups`) also surface as rows while
 trailing area.
 `medicationUuid` is the per-group slot id (`MedicationGroupMedication.uuid`)
 — the slot itself now FKs to a catalog `Medicine` via `medicineUuid`,
-which the widget does not carry. The PK projection is the widget's E2
-estimate. `E2EstimateRepository.widgetEstimate` derives it when the
+which the widget does not carry. The PK projection is the widget's
+hormone estimate (estradiol in feminizing mode, testosterone in
+masculinizing mode; `WidgetSnapshotRecord.hormone`).
+`E2EstimateRepository.widgetEstimate` derives it when the
 record is built, from the E2 inputs published in the same cache state
 as the Home data the rows come from, so the rows and the estimate
 describe one run, except after a failed derivation, which keeps the last
@@ -103,7 +105,7 @@ language and `context.uses24HourTimeFormat()` and threads it into
 observer in [Update triggers](#update-triggers) drives a refresh when
 the preference flips. See [Localization](localization.md) for the
 widget-specific hard-coded compositions (`/$totalCount <DONE>`,
-`" · "` separators, `"E2 ~"` summary) that need review when adding a
+`" · "` separators, `"E2 ~"` / `"T ~"` summary) that need review when adding a
 new language.
 
 ### Persist

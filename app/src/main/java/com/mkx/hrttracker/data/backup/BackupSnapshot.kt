@@ -58,6 +58,9 @@ data class BackupSettingsSnapshot(
     // An AppLanguageOption name, or FOLLOW_SYSTEM_APP_LANGUAGE.
     val appLanguageOption: String,
     val homeE2DisplayUnit: String = "pg_ml",
+    // Absent in backups made before 1.6: null keeps the device's own setting.
+    val homeTDisplayUnit: String? = null,
+    val hrtMode: String? = null,
     val homeE2ChartWindow: String = "SEVEN_DAYS",
     val calibrationDefaultUnits: Map<String, String>,
     val lastSeenTimeZoneId: String? = null,
@@ -187,6 +190,8 @@ data class BackupMedicationGroupItemSnapshot(
     val gelApplicationArea: String,
     // PATCH_ON only: hours each patch stays on. Null = until a PATCH_OFF.
     val patchWearHours: Double? = null,
+    // Added in v9: the INJECTION SC flag (null or false = IM).
+    val isSubcutaneous: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -222,6 +227,8 @@ data class BackupMedicationLogSnapshot(
     // Added in v8, PATCH_ON only: when the patch was taken off by hand, no earlier than
     // appliedAtEpochMillis. Absent (a backup made before it) means it has none.
     val patchRemovedAtEpochMillis: Long? = null,
+    // Added in v9: the INJECTION SC flag (null or false = IM).
+    val isSubcutaneous: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -332,7 +339,9 @@ data class BackupNoteSnapshot(
 // (1.4.2 shipped v7), so no app reads v8 without it. A backup without it restores patches that
 // end at the next PATCH_OFF record, as they did.
 //
-const val CURRENT_BACKUP_SNAPSHOT_VERSION = 8
+// The 8→9 bump adds the nullable isSubcutaneous modifier on plan
+// items and log entries for testosterone support.
+const val CURRENT_BACKUP_SNAPSHOT_VERSION = 9
 
 // The app language follows the phone's. Builds before it fall back to the phone's language
 // mapped to a supported one, as for any language name they don't know.

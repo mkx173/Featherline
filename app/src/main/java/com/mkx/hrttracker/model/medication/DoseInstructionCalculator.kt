@@ -21,6 +21,12 @@ object DoseInstructionCalculator {
                 ESTRADIOL_UNDECYLATE_MOLECULAR_WEIGHT,
         MedicationKey.ESTRADIOL_GEL to 1.0,
         MedicationKey.ESTRADIOL_PATCH to null,
+        // Testosterone molecular-weight ratios (288.42 / ester MW).
+        MedicationKey.TESTOSTERONE_CYPIONATE to 0.6990135963743002,
+        MedicationKey.TESTOSTERONE_ENANTHATE to 0.7199880176739311,
+        MedicationKey.TESTOSTERONE_UNDECYLATE to 0.6315305452156778,
+        MedicationKey.TESTOSTERONE_GEL to 1.0,
+        MedicationKey.TESTOSTERONE_PATCH to null,
     )
 
     fun e2EquivalenceRatio(key: MedicationKey): Double? = equivalenceRatios[key]
@@ -214,7 +220,10 @@ object DoseInstructionCalculator {
         medicine: Medicine,
         doseInstruction: DoseInstruction,
     ): Double? {
-        if (medicine.category != MedicationCategory.ESTRADIOL) {
+        if (
+            medicine.category != MedicationCategory.ESTRADIOL &&
+            medicine.category != MedicationCategory.TESTOSTERONE
+        ) {
             return null
         }
 
@@ -245,7 +254,10 @@ object DoseInstructionCalculator {
             return perUnitEquivalentE2Mg(medicine = medicine, doseInstruction = doseInstruction)
         }
 
-        if (medicine.category != MedicationCategory.ESTRADIOL) {
+        if (
+            medicine.category != MedicationCategory.ESTRADIOL &&
+            medicine.category != MedicationCategory.TESTOSTERONE
+        ) {
             return null
         }
 

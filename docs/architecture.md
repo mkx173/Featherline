@@ -26,7 +26,9 @@ graph TD
 The rules:
 
 - `model` is pure Kotlin, no Android dependencies. Domain types and
-  pure functions only.
+  pure functions only. The part of it that compiles for iOS as well
+  lives in the `:shared` module (see below), under the same package
+  names.
 - `data` wraps Room, DataStore, and the encrypted backup codec; it
   depends on `model` types.
 - `ui` is Compose; it depends on both `model` and `data` through
@@ -34,6 +36,26 @@ The rules:
 - `reminder` (AlarmManager), `startup` (Hilt-eager preloader), and
   `widget` (Glance home-screen widget) are sibling top-level packages
   that bypass `ui` and read directly from `data`.
+
+## The `:shared` module
+
+`:shared` is a Kotlin Multiplatform module that builds for Android,
+`iosArm64` and `iosSimulatorArm64`, and that `:app` depends on. It holds
+the PK simulation core
+([`PkSimulationCore.kt`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt):
+`PkDoseEvent`, `PkSimulationEngine`, `PkSimulationPlanner`,
+`ThreeCompartmentModel`, `PkCatalog`), the calibration route identity
+(`PkCalibrationRoute.kt`), the patch end rule (`PatchEnd.kt`), and
+SHA-256 and HMAC-SHA256 behind `expect`/`actual`. Its packages continue
+`com.mkx.hrttracker.*`, so a type that moves there keeps its import.
+
+Rules for what may live in it: no `android.*`, `androidx.*` or `java.*`,
+no Hilt, no flavors. Its API takes epoch milliseconds rather than
+`java.time` types, and `:app` converts at the call site (the
+`PkProjectionResult.windowStart` and `windowEnd` extensions in
+`PkSimulation.kt`). Platform services arrive as interfaces the app
+implements. `commonTest` runs on the host JVM and on the iOS simulator,
+so anything there must pass on both.
 
 ## Top-level packages
 
@@ -182,7 +204,7 @@ entities stay inside `data/`.
 [`data/local`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/local)
 holds the Room database, the 13 `@Entity` data classes, the 8 DAOs,
 the migration objects, and the SQLCipher passphrase provider. The
-current schema is version 15 (the medicine-identity refactor reset the
+current schema is version 16 (the medicine-identity refactor reset the
 schema and dropped the legacy v1–v29 migration chain; `MIGRATION_2_3`
 and `MIGRATION_3_4` then added the stock columns on `medicines`,
 `MIGRATION_4_5` added the `doseAmountDelta` column,
@@ -196,8 +218,9 @@ Connect `weightMeasuredAtEpochMillis` column on `user_profile`, and
 `MIGRATION_11_12` added each plan's `dayEndsAtFourAm` night-owl column
 on `medication_groups`, `MIGRATION_12_13` added `patchWearHours`, a
 patch's planned wear time, on plan items and records, `MIGRATION_13_14`
-put a named medication's name in its identity key, and `MIGRATION_14_15`
-added a patch's own removal time on records).
+put a named medication's name in its identity key, `MIGRATION_14_15`
+added a patch's own removal time on records, and `MIGRATION_15_16`
+added an injection's `isSubcutaneous` flag on plan items and records).
 See
 [data-model.md](data-model.md) for the per-entity breakdown.
 
@@ -248,11 +271,12 @@ Gemini Nano); elsewhere the editor shows no scan button.
   `TotalMg` or `ReleaseRateMcgPerDay`, and the `PatchOff` sentinel),
   and the sealed `DoseInstruction` hierarchy (`TabletFraction`,
   `WholeUnit`, `VolumeMl`, `WeightGrams`, `Noop`) that describes how
-  much of a preparation a slot delivers. `PatchStatus.kt` holds the one
-  rule for how a patch ends (`patchEnd`, shared by the estimate and the
-  UI) and `PatchFacts`, a patch's status (wearing, removed automatically
-  or by hand) at a time, which the Patch card, the patch sheet, the
-  Plan's patch records, History and the removal reminder read. Stock domain types live here
+  much of a preparation a slot delivers. `PatchEnd.kt`, in `:shared`,
+  holds the one rule for how a patch ends (`patchEnd`, shared by the
+  estimate and the UI); `PatchStatus.kt` holds `PatchFacts`, a patch's
+  status (wearing, removed automatically or by hand) at a time, which
+  the Patch card, the patch sheet, the Plan's patch records, History and
+  the removal reminder read. Stock domain types live here
   too: `MedicineStock` (the per-medicine stock state),
   `MedicineStockState` (HEALTHY / USER_LOW / IMMINENT / OUT / UNTRACKED
   / NO_RUNWAY), and `MedicineStockProjection` (the derived UI payload —
@@ -662,18 +686,22 @@ so a part from before such a reset never matches the new generation 0.
   current, its epoch and generation are the durable ones, its zone is the
   device's, and today is within ten days of its anchor date.
 - It persists the E2 inputs, `E2InputsRecord`, in `home_e2_inputs.pb`,
-  with its own codec, `E2_INPUTS_CODEC_VERSION = 8`: the logged estradiol
+  with its own codec, `E2_INPUTS_CODEC_VERSION = 10`: the logged estradiol
   doses from 17 + 180 days back, with no upper bound, so one read serves
   every chart option and the calibration page; the active groups with an
   estradiol dose, whose slots after now are Home's planned doses; the
   weight; the chart option; every E2 result and its review metadata; and
-  the fit (`E2FitRecord`: its `fitId`, epoch and outcome). The labs and
+  the fit (`E2FitRecord`: its `fitId`, epoch and outcome). Since v9 it
+  also holds the hormone to estimate (`HrtMode.primaryHormone`) and the
+  same two lists for testosterone: the logged doses from its own PK
+  lookback on, and the active groups with a testosterone dose. The labs and
   metadata come from the same run as the fit, so the calibration page's
   flags always match it. It is valid under Home data's rule, apart from
   the schema, and only from the current `PK_ENGINE_VERSION`.
 - `HomeE2EstimateStore` persists the last Home estimate, its curve, band
   and calibration status, with its key (`HomeE2EstimateRecord`) in
-  `home_e2_estimate.pb`, at `HOME_E2_ESTIMATE_CODEC_VERSION = 1`. It is
+  `home_e2_estimate.pb`, at `HOME_E2_ESTIMATE_CODEC_VERSION = 2` (v2 adds
+  the hormone to the key). It is
   used only under an exact key match.
 
 Each version invalidates one part. A PK or calibration change bumps
@@ -712,8 +740,9 @@ derives the E2 estimates from the published E2 inputs and the clock with
 `E2Derivation`'s pure functions, keyed by exactly what each derivation
 reads:
 
-- `HomeEstimateKey`: the engine version, a digest of the whole fit
-  record, the resolved weight, digests of the logged doses in the chart's
+- `HomeEstimateKey`: the engine version, the hormone, a digest of the
+  whole fit record (estradiol only: testosterone has no fit, so its
+  estimate has no band and no calibration status), the resolved weight, digests of the logged doses in the chart's
   lookback and of the planned slots after now, the option, the date and
   the zone. A planned slot passing, or a log filling it, moves the
   planned digest, and midnight moves the date. A re-solve with a new

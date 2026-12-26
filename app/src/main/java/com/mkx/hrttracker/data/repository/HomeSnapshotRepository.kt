@@ -5,6 +5,7 @@ import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.di.DefaultDispatcher
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.journal.TrackedDate
+import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
@@ -16,6 +17,7 @@ import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
 import com.mkx.hrttracker.model.pk.PkCalibrationEngine
 import com.mkx.hrttracker.model.pk.PkCalibrationLab
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.startup.StartupTiming
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.util.AppTimeSource
@@ -398,6 +400,7 @@ class HomeSnapshotRepository @Inject constructor(
         diagnosticsLogger.info(TAG, "home_snapshot_run_start generation=$generation now=$now")
         // The persisted option, never settingsState's placeholder.
         val option = settingsRepository.homeE2ChartWindowOptionFlow.first()
+        val hrtMode = settingsRepository.hrtModeFlow.first()
         val snapshotWindow = HomeSnapshotWindow.forNow(now = now, zoneId = zoneId)
 
         val inputs = withContext(Dispatchers.IO) {
@@ -419,6 +422,9 @@ class HomeSnapshotRepository @Inject constructor(
                 onOrBeforeEpochMillis = snapshotWindow.onOrBeforeEpochMillis,
             )
             val latestEstradiolEntryEntity = homeDao.getLatestEstradiolEntryOnOrBefore(
+                onOrBeforeEpochMillis = snapshotWindow.onOrBeforeEpochMillis,
+            )
+            val latestTestosteroneEntryEntity = homeDao.getLatestTestosteroneEntryOnOrBefore(
                 onOrBeforeEpochMillis = snapshotWindow.onOrBeforeEpochMillis,
             )
             val stockMedicineEntities = medicineDao.getAllActiveTrackedEntities()
@@ -461,12 +467,18 @@ class HomeSnapshotRepository @Inject constructor(
             // window. Both come from one read from the earlier start; newest
             // first, so each is a prefix of it.
             val pkEntriesStartEpochMillis = E2Derivation.loggedEntriesStart(now, zoneId).toEpochMilli()
+            val testosteroneEntriesStartEpochMillis =
+                E2Derivation.loggedEntriesStart(now, zoneId, PkHormone.TESTOSTERONE).toEpochMilli()
             val calibrationEntriesStartEpochMillis = calibrationDoseWindowStartEpochMillis(calibrationLabs)
             val estradiolEntities = homeDao.getEstradiolPkEntries(
                 startEpochMillis = minOf(
                     pkEntriesStartEpochMillis,
                     calibrationEntriesStartEpochMillis ?: pkEntriesStartEpochMillis,
                 ),
+                endEpochMillis = Long.MAX_VALUE,
+            )
+            val testosteroneEntities = homeDao.getTestosteronePkEntries(
+                startEpochMillis = testosteroneEntriesStartEpochMillis,
                 endEpochMillis = Long.MAX_VALUE,
             )
             fun estradiolEntitiesFrom(startEpochMillis: Long) =
@@ -489,7 +501,9 @@ class HomeSnapshotRepository @Inject constructor(
             )
             val entryMedicinesByUuid = database.resolveMedicinesForEntries(
                 scheduleEntryEntities + antiandrogenHistoryEntities + estradiolEntities +
-                        listOfNotNull(latestEstradiolEntryEntity) + stockFulfillmentEntities +
+                        testosteroneEntities +
+                        listOfNotNull(latestEstradiolEntryEntity, latestTestosteroneEntryEntity) +
+                        stockFulfillmentEntities +
                         listOfNotNull(latestCalibrationEntryEntity) + patchEntities
             )
             val activeGroups = activeGroupEntities.map { group ->
@@ -507,7 +521,13 @@ class HomeSnapshotRepository @Inject constructor(
             val estradiolEntries = estradiolEntities.map { entry ->
                 entry.toMedicationLogEntryModel(entryMedicinesByUuid)
             }
+            val testosteroneEntries = testosteroneEntities.map { entry ->
+                entry.toMedicationLogEntryModel(entryMedicinesByUuid)
+            }
             val latestEstradiolEntry = latestEstradiolEntryEntity?.toMedicationLogEntryModel(
+                entryMedicinesByUuid
+            )
+            val latestTestosteroneEntry = latestTestosteroneEntryEntity?.toMedicationLogEntryModel(
                 entryMedicinesByUuid
             )
             val stockMedicines = stockMedicineEntities.map { entity -> entity.toMedicineModel() }
@@ -527,7 +547,9 @@ class HomeSnapshotRepository @Inject constructor(
                 scheduleEntries = scheduleEntries,
                 antiandrogenHistoryEntries = antiandrogenHistoryEntries,
                 pkEntries = estradiolEntries.take(pkEntries.size),
+                testosteronePkEntries = testosteroneEntries,
                 latestEstradiolEntry = latestEstradiolEntry,
+                latestTestosteroneEntry = latestTestosteroneEntry,
                 profile = database.userProfileDao()
                     .getProfile()
                     ?.toUserProfileModel()
@@ -620,6 +642,7 @@ class HomeSnapshotRepository @Inject constructor(
             stockFulfillmentEntries = inputs.stockFulfillmentEntries,
             homeAnchor = inputs.homeAnchor,
             latestEstradiolEntry = inputs.latestEstradiolEntry,
+            latestTestosteroneEntry = inputs.latestTestosteroneEntry,
             patches = inputs.patches,
         )
         val e2Inputs = E2InputsRecord(
@@ -631,11 +654,22 @@ class HomeSnapshotRepository @Inject constructor(
             weightKg = inputs.profile.weightKg,
             estradiolEntries = inputs.pkEntries,
             plannedSources = inputs.activeGroups.filter { group ->
-                group.medications.any { medication -> medication.category == MedicationCategory.ESTRADIOL }
+                group.medications.any { medication ->
+                    medication.category == MedicationCategory.ESTRADIOL ||
+                        medication.applicationType == MedicationApplicationType.PATCH_OFF
+                }
             },
             labs = inputs.calibrationLabs,
             labMetadata = inputs.calibrationMetadata,
             fit = fit,
+            hormone = hrtMode.primaryHormone,
+            testosteroneEntries = inputs.testosteronePkEntries,
+            testosteronePlannedSources = inputs.activeGroups.filter { group ->
+                group.medications.any { medication ->
+                    medication.category == MedicationCategory.TESTOSTERONE ||
+                        medication.applicationType == MedicationApplicationType.PATCH_OFF
+                }
+            },
         )
 
         // The check and the publish share the gate's lock, so no mutation can
@@ -693,7 +727,9 @@ class HomeSnapshotRepository @Inject constructor(
         val scheduleEntries: List<MedicationLogEntry>,
         val antiandrogenHistoryEntries: List<MedicationLogEntry>,
         val pkEntries: List<MedicationLogEntry>,
+        val testosteronePkEntries: List<MedicationLogEntry> = emptyList(),
         val latestEstradiolEntry: MedicationLogEntry?,
+        val latestTestosteroneEntry: MedicationLogEntry? = null,
         val profile: UserProfile,
         val stockMedicines: List<Medicine>,
         val stockFulfillmentEntries: List<MedicationLogEntry>,

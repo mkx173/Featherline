@@ -102,10 +102,19 @@ fun medicinePreparationSummary(medicine: Medicine): String {
                 unitLabel,
             )
 
-            is MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay -> stringResource(
-                R.string.medication_preparation_summary_patch_release_rate,
-                spec.valueMcgPerDay.formatDose(appLocale),
-            )
+            is MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay -> if (
+                medicine.category == MedicationCategory.TESTOSTERONE
+            ) {
+                stringResource(
+                    R.string.medication_preparation_summary_patch_release_rate_mg_day,
+                    (spec.valueMcgPerDay / 1000.0).formatDose(appLocale),
+                )
+            } else {
+                stringResource(
+                    R.string.medication_preparation_summary_patch_release_rate,
+                    spec.valueMcgPerDay.formatDose(appLocale),
+                )
+            }
         }
 
         // Singleton has no strength; the summary just names the action.

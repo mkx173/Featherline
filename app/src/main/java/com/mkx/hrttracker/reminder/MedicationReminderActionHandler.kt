@@ -301,6 +301,7 @@ internal fun buildMissingScheduledLogEntries(
                 scheduledFor = slot.scheduledAt,
                 count = missingCount,
                 appliedAtTimeZoneId = zoneId.id,
+                isSubcutaneous = templateMedication.isSubcutaneous,
             )
         }
 }

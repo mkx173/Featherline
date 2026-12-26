@@ -150,7 +150,7 @@ interface HomeDao {
     @Query(
         """
         SELECT * FROM medication_log_entries
-        WHERE category = 'ESTRADIOL'
+        WHERE (category = 'ESTRADIOL' OR applicationType = 'PATCH_OFF')
           AND appliedAtEpochMillis >= :startEpochMillis
           AND appliedAtEpochMillis <= :endEpochMillis
         ORDER BY appliedAtEpochMillis DESC
@@ -164,7 +164,22 @@ interface HomeDao {
     @Query(
         """
         SELECT * FROM medication_log_entries
+        WHERE (category = 'TESTOSTERONE' OR applicationType = 'PATCH_OFF')
+          AND appliedAtEpochMillis >= :startEpochMillis
+          AND appliedAtEpochMillis <= :endEpochMillis
+        ORDER BY appliedAtEpochMillis DESC
+        """
+    )
+    suspend fun getTestosteronePkEntries(
+        startEpochMillis: Long,
+        endEpochMillis: Long,
+    ): List<MedicationLogEntryEntity>
+
+    @Query(
+        """
+        SELECT * FROM medication_log_entries
         WHERE category = 'ESTRADIOL'
+          AND applicationType != 'PATCH_OFF'
           AND appliedAtEpochMillis <= :onOrBeforeEpochMillis
         ORDER BY appliedAtEpochMillis DESC
         LIMIT 1
@@ -178,12 +193,41 @@ interface HomeDao {
         """
         SELECT * FROM medication_log_entries
         WHERE category = 'ESTRADIOL'
+          AND applicationType != 'PATCH_OFF'
           AND appliedAtEpochMillis <= :onOrBeforeEpochMillis
         ORDER BY appliedAtEpochMillis DESC
         LIMIT 1
         """
     )
     suspend fun getLatestEstradiolEntryOnOrBefore(
+        onOrBeforeEpochMillis: Long,
+    ): MedicationLogEntryEntity?
+
+    @Query(
+        """
+        SELECT * FROM medication_log_entries
+        WHERE category = 'TESTOSTERONE'
+          AND applicationType != 'PATCH_OFF'
+          AND appliedAtEpochMillis <= :onOrBeforeEpochMillis
+        ORDER BY appliedAtEpochMillis DESC
+        LIMIT 1
+        """
+    )
+    fun observeLatestTestosteroneEntryOnOrBefore(
+        onOrBeforeEpochMillis: Long,
+    ): Flow<MedicationLogEntryEntity?>
+
+    @Query(
+        """
+        SELECT * FROM medication_log_entries
+        WHERE category = 'TESTOSTERONE'
+          AND applicationType != 'PATCH_OFF'
+          AND appliedAtEpochMillis <= :onOrBeforeEpochMillis
+        ORDER BY appliedAtEpochMillis DESC
+        LIMIT 1
+        """
+    )
+    suspend fun getLatestTestosteroneEntryOnOrBefore(
         onOrBeforeEpochMillis: Long,
     ): MedicationLogEntryEntity?
 

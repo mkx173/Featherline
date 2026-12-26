@@ -9,6 +9,7 @@ import com.mkx.hrttracker.data.repository.HomeSnapshotRecord
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkProjectionResult
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.util.uses24HourTimeFormat
@@ -29,6 +30,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -92,11 +94,12 @@ class WidgetSnapshotRepositoryTest {
         mockkStatic("com.mkx.hrttracker.util.AppDateTimeFormattersKt")
         every { any<Context>().uses24HourTimeFormat() } returns true
         mockkStatic("com.mkx.hrttracker.widget.WidgetSnapshotBuilderKt")
-        every { buildWidgetSnapshotRecord(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+        every { buildWidgetSnapshotRecord(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
             record(
                 tag = secondArg<HomeSnapshotRecord>().zoneId,
                 pkProjection = thirdArg<PkProjectionResult?>()?.let { derivedProjection },
                 builtAt = arg(4),
+                hormone = arg(8),
             )
         }
     }
@@ -147,7 +150,7 @@ class WidgetSnapshotRepositoryTest {
             assertTrue(repository.writeWidgetSnapshot(current))
 
             verify {
-                buildWidgetSnapshotRecord(any(), any(), any(), any(), LocalDateTime.of(2026, 11, 1, 1, 10), any(), any(), secondPass)
+                buildWidgetSnapshotRecord(any(), any(), any(), any(), LocalDateTime.of(2026, 11, 1, 1, 10), any(), any(), secondPass, any())
             }
         } finally {
             TimeZone.setDefault(defaultZone)
@@ -316,11 +319,35 @@ class WidgetSnapshotRepositoryTest {
         doseMarkers = emptyList(),
     )
 
+    @Test
+    fun whenDerivationThrows_doesNotReuseCachedProjectionFromDifferentHormone() = runTest {
+        val cachedEstradiol = projection(windowEndEpochMillis = 99_999L).copy(
+            hormone = PkHormone.ESTRADIOL.name,
+        )
+        stored = record(
+            tag = "old-e2",
+            pkProjection = cachedEstradiol,
+            hormone = PkHormone.ESTRADIOL,
+        )
+        coEvery { estimates.widgetEstimate(any(), any()) } returns null
+        val tState = state(generation = 1L, tag = "new-t").let { base ->
+            base.copy(e2Inputs = base.e2Inputs?.copy(hormone = PkHormone.TESTOSTERONE))
+        }
+        cache.value = tState
+        generation.value = 1L
+
+        assertTrue(repository.writeWidgetSnapshot(tState))
+
+        assertEquals(PkHormone.TESTOSTERONE.name, stored?.hormone)
+        assertNull(stored?.pkProjection)
+    }
+
     // The tag stands in for the rows.
     private fun record(
         tag: String,
         pkProjection: WidgetPkProjectionRecord?,
         builtAt: LocalDateTime = now,
+        hormone: PkHormone = PkHormone.ESTRADIOL,
     ) = WidgetSnapshotRecord(
         schemaVersion = WIDGET_SNAPSHOT_SCHEMA_VERSION,
         zoneId = tag,
@@ -337,6 +364,7 @@ class WidgetSnapshotRepositoryTest {
         appLanguageTag = "en",
         doseRows = emptyList(),
         pkProjection = pkProjection,
+        hormone = hormone.name,
     )
 
     // The tag stands in for the rows: the builder stub copies it into the record.

@@ -49,6 +49,7 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.home.HomeCardLayout
 import com.mkx.hrttracker.model.home.HomeCardType
 import com.mkx.hrttracker.model.home.canHide
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.ui.components.HazeAlertDialog
 import kotlinx.coroutines.delay
 import sh.calvin.reorderable.ReorderableColumn
@@ -58,11 +59,12 @@ fun HomeCardLayoutDialog(
     layout: HomeCardLayout,
     onConfirm: (order: List<HomeCardType>, hidden: Set<HomeCardType>) -> Unit,
     onDismiss: () -> Unit,
+    hrtMode: HrtMode = HrtMode.FEMINIZING,
 ) {
     val view = LocalView.current
     // Draft state: order + hidden mutate freely; nothing escapes until Done.
-    var draftOrder by remember { mutableStateOf(layout.order) }
-    var draftHidden by remember { mutableStateOf(layout.hidden) }
+    var draftOrder by remember(layout) { mutableStateOf(layout.order) }
+    var draftHidden by remember(layout) { mutableStateOf(layout.hidden) }
 
     // Mirror the pinned tray's settle gate: onDragStopped fires at release, BEFORE
     // ReorderableColumn's onSettle applies the new order. Done stays enabled; a tap
@@ -122,7 +124,7 @@ fun HomeCardLayoutDialog(
                         settlingAfterDrag = movedDuringDrag
                         movedDuringDrag = false
                     }
-                    val name = stringResource(homeCardNameRes(type))
+                    val name = stringResource(homeCardNameRes(type, hrtMode))
                     val leadingPainter = homeCardLeadingPainter(type)
                     val hidden = type in draftHidden
                     val moveActions = homeCardMoveActions(
@@ -285,12 +287,30 @@ private fun HomeCardLayoutRow(
     }
 }
 
-private fun homeCardNameRes(type: HomeCardType): Int = when (type) {
+internal fun homeCardNameRes(
+    type: HomeCardType,
+    hrtMode: HrtMode = HrtMode.FEMINIZING,
+): Int = when (type) {
     HomeCardType.LOW_STOCK -> R.string.home_card_name_low_stock
-    HomeCardType.E2_HERO -> R.string.home_card_name_e2_hero
-    HomeCardType.E2_CHART -> R.string.home_card_name_e2_chart
+    HomeCardType.E2_HERO -> if (hrtMode == HrtMode.MASCULINIZING) {
+        R.string.home_card_name_t_hero
+    } else {
+        R.string.home_card_name_e2_hero
+    }
+
+    HomeCardType.E2_CHART -> if (hrtMode == HrtMode.MASCULINIZING) {
+        R.string.home_card_name_t_chart
+    } else {
+        R.string.home_card_name_e2_chart
+    }
+
     HomeCardType.PATCH -> R.string.patch_title
-    HomeCardType.ANTIANDROGEN -> R.string.home_card_name_antiandrogen
+    // Masculinizing shows only its GnRHa section on this card.
+    HomeCardType.ANTIANDROGEN -> if (hrtMode == HrtMode.MASCULINIZING) {
+        R.string.medication_category_gnrh_agonist
+    } else {
+        R.string.home_card_name_antiandrogen
+    }
     HomeCardType.TIMELINE -> R.string.home_card_name_timeline
 }
 

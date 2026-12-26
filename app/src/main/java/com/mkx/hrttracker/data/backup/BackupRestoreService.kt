@@ -52,6 +52,7 @@ import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.ReminderCapabilityReconciler
@@ -437,6 +438,8 @@ class BackupRestoreService @Inject constructor(
                         appLanguageOption = validatedSnapshot.settings.appLanguageOption,
                         calibrationDefaultUnits = validatedSnapshot.settings.calibrationDefaultUnits,
                         homeE2DisplayUnit = validatedSnapshot.settings.homeE2DisplayUnit,
+                        homeTDisplayUnit = validatedSnapshot.settings.homeTDisplayUnit,
+                        hrtMode = validatedSnapshot.settings.hrtMode,
                         homeE2ChartWindowOption = validatedSnapshot.settings.homeE2ChartWindowOption,
                         lastSeenTimeZoneId = validatedSnapshot.settings.lastSeenTimeZoneId,
                         hideMedicationDetails = validatedSnapshot.settings.hideMedicationDetails,
@@ -896,6 +899,7 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                     validatedMedication.applicationType,
                     "medication group item $itemUuid",
                 ),
+                isSubcutaneous = medication.isSubcutaneous,
             )
         }
     }
@@ -1016,6 +1020,7 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                     )
                 ) { "Medication log ${log.uuid} has an invalid patch removal time." }
             },
+            isSubcutaneous = log.isSubcutaneous,
         )
     }
 
@@ -1251,6 +1256,13 @@ private fun BackupSettingsSnapshot.toValidatedSettings(): ValidatedBackupSetting
         "Unsupported home E2 display unit key $homeE2DisplayUnit."
     }
     val homeE2Choice = AllowedAnalyteUnit.of(BloodAnalyteKey.E2, homeE2DisplayUnitKey)
+    val homeTChoice = homeTDisplayUnit?.let { stored ->
+        val unit = BloodUnitKey.fromStorageValue(stored)
+            ?.takeIf { unit -> BloodTestCatalog.isUnitAllowed(BloodAnalyteKey.T, unit) }
+            ?: BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.T)
+        AllowedAnalyteUnit.of(BloodAnalyteKey.T, unit)
+    }
+    val resolvedHrtMode = hrtMode?.let(HrtMode::fromStorageValue)
     val homeE2ChartWindowOption = requireEnumName<HomeE2ChartWindowOption>(
         homeE2ChartWindow,
         "home E2 chart window",
@@ -1292,6 +1304,8 @@ private fun BackupSettingsSnapshot.toValidatedSettings(): ValidatedBackupSetting
         appLanguageOption = appLanguageOption,
         calibrationDefaultUnits = calibrationDefaultUnits,
         homeE2DisplayUnit = homeE2Choice,
+        homeTDisplayUnit = homeTChoice,
+        hrtMode = resolvedHrtMode,
         homeE2ChartWindowOption = homeE2ChartWindowOption,
         lastSeenTimeZoneId = lastSeenTimeZoneId,
         hideMedicationDetails = hideMedicationDetails,
@@ -1689,11 +1703,15 @@ private fun validateImportedMedicineInvariants(
             require(selectionKind == MedicationSelectionKind.CUSTOM) {
                 "Imported injection medicine $medicineUuid must use CUSTOM selectionKind."
             }
-            require(category == MedicationCategory.ESTRADIOL) {
-                "Imported injection medicine $medicineUuid must be in the ESTRADIOL category."
+            require(
+                category == MedicationCategory.ESTRADIOL ||
+                    category == MedicationCategory.TESTOSTERONE,
+            ) {
+                "Imported injection medicine $medicineUuid must be in the ESTRADIOL or TESTOSTERONE category."
             }
-            require(key in IMPORTED_INJECTION_ESTER_KEYS) {
-                "Imported injection medicine $medicineUuid has unsupported ester medicationKey $medicationKey."
+            require(key in IMPORTED_INJECTION_ESTER_KEYS && key?.category == category) {
+                "Imported injection medicine $medicineUuid has unsupported ester medicationKey " +
+                    "$medicationKey for category $category."
             }
         }
 
@@ -1701,11 +1719,13 @@ private fun validateImportedMedicineInvariants(
             require(selectionKind == MedicationSelectionKind.CUSTOM) {
                 "Imported gel medicine $medicineUuid must use CUSTOM selectionKind."
             }
-            require(category == MedicationCategory.ESTRADIOL) {
-                "Imported gel medicine $medicineUuid must be in the ESTRADIOL category."
-            }
-            require(key == MedicationKey.ESTRADIOL) {
-                "Imported gel medicine $medicineUuid must carry ESTRADIOL medicationKey."
+            val isSupportedEstradiolGel =
+                category == MedicationCategory.ESTRADIOL && key == MedicationKey.ESTRADIOL
+            val isSupportedTestosteroneGel =
+                category == MedicationCategory.TESTOSTERONE && key == MedicationKey.TESTOSTERONE_GEL
+            require(isSupportedEstradiolGel || isSupportedTestosteroneGel) {
+                "Imported gel medicine $medicineUuid has unsupported category/key combination " +
+                    "$category/$medicationKey."
             }
         }
 
@@ -1725,15 +1745,30 @@ private fun validateImportedMedicineInvariants(
             }
         }
 
+        MedicinePreparationType.CAPSULE -> {
+            require(selectionKind == MedicationSelectionKind.CATALOG) {
+                "Imported capsule medicine $medicineUuid must use CATALOG selectionKind."
+            }
+            val isSupportedTestosteroneCapsule =
+                category == MedicationCategory.TESTOSTERONE &&
+                    key == MedicationKey.TESTOSTERONE_UNDECYLATE
+            require(isSupportedTestosteroneCapsule) {
+                "Imported capsule medicine $medicineUuid has unsupported category/key combination " +
+                    "$category/$medicationKey."
+            }
+        }
+
         MedicinePreparationType.PATCH -> {
             require(selectionKind == MedicationSelectionKind.CATALOG) {
                 "Imported patch medicine $medicineUuid must use CATALOG selectionKind."
             }
-            require(category == MedicationCategory.ESTRADIOL) {
-                "Imported patch medicine $medicineUuid must be in the ESTRADIOL category."
-            }
-            require(key == MedicationKey.ESTRADIOL_PATCH) {
-                "Imported patch medicine $medicineUuid must carry ESTRADIOL_PATCH medicationKey."
+            val isSupportedEstradiolPatch =
+                category == MedicationCategory.ESTRADIOL && key == MedicationKey.ESTRADIOL_PATCH
+            val isSupportedTestosteronePatch =
+                category == MedicationCategory.TESTOSTERONE && key == MedicationKey.TESTOSTERONE_PATCH
+            require(isSupportedEstradiolPatch || isSupportedTestosteronePatch) {
+                "Imported patch medicine $medicineUuid has unsupported category/key combination " +
+                    "$category/$medicationKey."
             }
         }
 
@@ -1836,8 +1871,11 @@ private fun MedicinePreparationType.toValidatedPreparation(
 
         MedicinePreparationType.IMPORTED_GEL -> {
             requireFieldsOnly("strengthMgPerVial")
-            require(medicationKey == MedicationKey.ESTRADIOL.name) {
-                "Imported gel medicine $medicineUuid must carry ESTRADIOL medicationKey."
+            require(
+                medicationKey == MedicationKey.ESTRADIOL.name ||
+                    medicationKey == MedicationKey.TESTOSTERONE_GEL.name,
+            ) {
+                "Imported gel medicine $medicineUuid must carry ESTRADIOL or TESTOSTERONE_GEL medicationKey."
             }
             MedicinePreparation.ImportedGel(
                 appliedEstradiolMg = checkNotNull(strengthMgPerVial),
@@ -1859,7 +1897,11 @@ private fun MedicinePreparationType.toValidatedPreparation(
             require(concentrationMgPerMl == null && vialVolumeMl == null) {
                 "Medicine $medicineUuid PATCH has unexpected injection fields."
             }
-            require(concentrationPercent == null && sachetWeightGrams == null && containerWeightGrams == null) {
+            require(
+                concentrationPercent == null &&
+                    sachetWeightGrams == null &&
+                    containerWeightGrams == null,
+            ) {
                 "Medicine $medicineUuid PATCH has unexpected gel fields."
             }
             MedicinePreparation.Patch(
@@ -1948,6 +1990,9 @@ internal data class ValidatedBackupSettings(
     val appLanguageOption: AppLanguageOption?,
     val calibrationDefaultUnits: Set<AllowedAnalyteUnit>,
     val homeE2DisplayUnit: AllowedAnalyteUnit,
+    // Null when the backup predates 1.6: the restore keeps the device's setting.
+    val homeTDisplayUnit: AllowedAnalyteUnit? = null,
+    val hrtMode: HrtMode? = null,
     val homeE2ChartWindowOption: HomeE2ChartWindowOption,
     val lastSeenTimeZoneId: String?,
     val hideMedicationDetails: Boolean,

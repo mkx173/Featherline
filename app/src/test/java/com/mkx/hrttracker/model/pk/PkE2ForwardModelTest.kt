@@ -5,7 +5,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlin.math.ln
 
 class PkE2ForwardModelTest {
@@ -323,7 +323,7 @@ class PkE2ForwardModelTest {
         compound: PkCompound = PkCompound.E2,
     ): PkDoseEvent {
         return PkDoseEvent(
-            id = UUID.randomUUID(),
+            id = Uuid.random(),
             sourceGroupUuid = null,
             hormone = hormone,
             route = route,

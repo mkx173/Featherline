@@ -678,6 +678,8 @@ data class MedicinePreparationDraftUiState(
     val patchSpecKind: PatchSpecKind = PatchSpecKind.TOTAL_MG,
     val patchTotalMg: String = "",
     val patchReleaseRateMcgPerDay: String = "",
+    val category: com.mkx.hrttracker.model.medication.MedicationCategory =
+        com.mkx.hrttracker.model.medication.MedicationCategory.ESTRADIOL,
     // Custom-medicine raw-mass unit; ignored on catalog medicines (always MG).
     // The typed mass string is interpreted in this unit on save and rescaled
     // back from stored mg when the dialog re-opens.
@@ -712,6 +714,7 @@ private fun Medicine.savedPreparationDraft(): MedicinePreparationDraftUiState =
         } else {
             com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit.MG
         },
+        category = category,
     )
 
 // What a refused name or preparation save tells the user. A collision is another medication with

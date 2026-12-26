@@ -11,9 +11,9 @@ format used for manual backups, and the plain JSON export, see
 ## Database setup
 
 - [`HrtTrackerDatabase`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt)
-  is the Room database at schema version 15. It declares 13 entities
+  is the Room database at schema version 16. It declares 13 entities
   and exposes 8 DAOs. `exportSchema` is on; compiler-produced schema
-  JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time) is committed under `app/schemas` and
+  JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time, v16 adds an injection's subcutaneous flag) is committed under `app/schemas` and
   is also packaged as an instrumentation-test asset for Room migration
   validation.
 - [`DatabaseHolder`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabaseHolder.kt)
@@ -22,8 +22,8 @@ format used for manual backups, and the plain JSON export, see
   and registers `MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`,
   `MIGRATION_4_5`, `MIGRATION_5_6`, `MIGRATION_6_7`, `MIGRATION_7_8`,
   `MIGRATION_8_9`, `MIGRATION_9_10`, `MIGRATION_10_11`,
-  `MIGRATION_11_12`, `MIGRATION_12_13`, `MIGRATION_13_14`, and
-  `MIGRATION_14_15`.
+  `MIGRATION_11_12`, `MIGRATION_12_13`, `MIGRATION_13_14`,
+  `MIGRATION_14_15`, and `MIGRATION_15_16`.
   No `fallbackToDestructiveMigration`
   is wired — a missing migration crashes loudly in every build, debug
   and release, so silent data loss can't slip through.
@@ -119,7 +119,10 @@ groups. Import-only medicines use identity keys in the external
 namespace (`E|<source>|<applicationType>|<compound>|<doseKey>`) so
 they cannot collide with user-created `C|`, `X|`, or `P|` identities.
 Only imported medicines may use `IMPORTED_INJECTION` or `IMPORTED_GEL`
-preparations.
+preparations. An imported medicine is estradiol or testosterone: an
+injection carries an ester of its own hormone, a gel `ESTRADIOL` or
+`TESTOSTERONE_GEL`, a patch `ESTRADIOL_PATCH` or `TESTOSTERONE_PATCH`, and
+a capsule is oral testosterone undecanoate only.
 
 ### `UserProfileEntity`
 
@@ -254,9 +257,11 @@ as `MedicationGroupItemEntity`: `tabletFractionNumerator` /
 `tabletFractionDenominator`, `doseVolumeMl`, or `doseWeightGrams`),
 and `equivalentE2Mg` — the estradiol-equivalent mass precomputed by
 `DoseInstructionCalculator` at insert time so PK queries don't
-recompute it. Nullable whenever the calculator cannot derive a
-catalog estradiol equivalent: non-estradiol categories, custom
-medicines, all catalog estradiol patches (the simulator reads the
+recompute it. For a testosterone medicine it holds the testosterone
+equivalent instead (the ester's mass times its molecular-weight ratio).
+Nullable whenever the calculator cannot derive a catalog equivalent:
+categories other than estradiol and testosterone, custom
+medicines, all catalog patches (the simulator reads the
 patch preparation directly), and PATCH_OFF. The nullable
 `doseAmountDelta` records the signed difference between the actually
 administered amount and the scheduled amount (set by the actual-amount
@@ -264,10 +269,15 @@ ruler at log time); it is folded into stock deduction and `equivalentE2Mg`
 at insert, and null means the dose was taken as planned. The nullable
 `patchWearHours` is a PATCH_ON record's planned wear time in hours: a patch
 with no removal time of its own counts as removed that long after it went on
-(see `patchEnd` in `PatchStatus.kt`, which `resolvePatchWearH` in
-`PkSimulation.kt` and the screens share). A record logged for a plan slot
-copies the plan item's own `patchWearHours`; null keeps the patch on until it
+(see `patchEnd` in `PatchEnd.kt`, which `resolvePatchWearH` in
+`PkSimulationCore.kt` and the screens share; both live in `:shared`).
+A record logged for a plan slot copies the plan item's own `patchWearHours`; null keeps the patch on until it
 is removed. A removal time saved by hand clears it.
+The nullable `isSubcutaneous` (v16) marks an injection given under the
+skin; null or false is intramuscular. An import sets it from the source's
+route, and plan items carry the same column. The editor shows one
+Injection route and the PK model has one curve per ester for both, so the
+flag is stored and backed up but changes no estimate.
 The nullable PATCH_ON-only `patchRemovedAtEpochMillis` is when the patch was
 taken off by hand, never before `appliedAtEpochMillis`; the importer writes it
 too, from the removal its source pairs with the patch
@@ -433,8 +443,8 @@ in-memory model splits cleanly along two axes — defined in
   simulator routes patch removals on `applicationType` alone, so it
   carries no numeric data. The imported variants are valid only on
   `importedFromExternalTracker` medicines: `ImportedInjection` stores
-  administered compound mg plus estradiol ester, and `ImportedGel`
-  stores applied estradiol mg, without fabricated vial or sachet
+  administered compound mg plus the estradiol or testosterone ester, and
+  `ImportedGel` stores applied estradiol or testosterone mg, without fabricated vial or sachet
   geometry.
 - **`DoseInstruction`** (sealed) describes how much per administration:
   `TabletFraction(numerator, denominator)`, `WholeUnit`,
@@ -595,7 +605,7 @@ The chain today is `MIGRATION_1_2` → `MIGRATION_2_3` → `MIGRATION_3_4`
 → `MIGRATION_4_5` → `MIGRATION_5_6` → `MIGRATION_6_7` →
 `MIGRATION_7_8` → `MIGRATION_8_9` → `MIGRATION_9_10` → `MIGRATION_10_11`
 → `MIGRATION_11_12` → `MIGRATION_12_13` → `MIGRATION_13_14` →
-`MIGRATION_14_15`.
+`MIGRATION_14_15` → `MIGRATION_15_16`.
 `MIGRATION_1_2` adds the `displayDoseUnit` column to `medicines` with a
 `MG` default. `MIGRATION_2_3` adds the stock feature: the six stock
 columns on `medicines` (see [`MedicineEntity`](#medicineentity) above),
@@ -638,6 +648,9 @@ none and stay on until a removal, as before (`Migration12To13Test`).
 `MIGRATION_14_15` adds the nullable `patchRemovedAtEpochMillis INTEGER` to
 `medication_log_entries`; no existing record has one, so each patch still ends
 at the next "Remove patch" record (`Migration14To15Test`).
+`MIGRATION_15_16` adds the nullable `isSubcutaneous INTEGER` to
+`medication_log_entries` and `medication_group_items`, for testosterone
+support; no existing row has one (`Migration15To16Test`).
 These migrations are additive and do not rewrite existing tables.
 The reset
 deliberately did not register a `MIGRATION_29_*` shim, and no

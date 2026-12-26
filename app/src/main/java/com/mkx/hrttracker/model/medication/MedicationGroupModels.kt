@@ -36,6 +36,8 @@ data class MedicationGroupMedication(
     val count: Int = 1,
     // Hours each patch of a PATCH_ON slot stays on; a record logged for the slot copies it.
     val patchWearHours: Double? = null,
+    // INJECTION only: null/false = intramuscular, true = subcutaneous.
+    val isSubcutaneous: Boolean? = null,
 ) {
     init {
         require(count > 0) { "Medication count must be at least 1." }

@@ -10,8 +10,12 @@ import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
 import com.mkx.hrttracker.model.medication.buildMedicationDaySections
 import com.mkx.hrttracker.model.medication.isArchived
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkProjectionResult
+import com.mkx.hrttracker.model.pk.windowEnd
+import com.mkx.hrttracker.model.pk.windowStart
 import com.mkx.hrttracker.model.settings.SettingsState
+import com.mkx.hrttracker.model.settings.homeDisplayUnitFor
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.isPastMidnight
 import com.mkx.hrttracker.util.medicationDay
@@ -46,6 +50,8 @@ internal fun buildWidgetSnapshotRecord(
     ),
     /** The clock's instant: which pass of a fall-back hour [now] is on. */
     clockNow: Instant = now.atZone(zoneId).toInstant(),
+    /** The hormone [widgetEstimate] was derived from; defaults to [settings]'s primary hormone. */
+    hormone: PkHormone = settings.hrtMode.primaryHormone,
 ): WidgetSnapshotRecord {
     val activeGroups = homeSnapshot.activeGroups
     val allGroups = activeGroups + homeSnapshot.archivedGroups
@@ -159,11 +165,15 @@ internal fun buildWidgetSnapshotRecord(
         hasActiveGroups = activeGroups.isNotEmpty(),
         hideMedicationDetails = settings.hideMedicationDetails,
         adaptiveColorEnabled = settings.adaptiveColorEnabled,
-        e2DisplayUnit = settings.homeE2DisplayUnit.storageValue,
+        e2DisplayUnit = settings.homeDisplayUnitFor(hormone).storageValue,
         appLanguageTag = settings.appLanguageOption.languageTag,
         doseRows = lastNightRows + (todayScheduledRows + manualRows).sortedBy { row -> row.scheduledAt } + comingUpRows,
-        pkProjection = widgetEstimate?.toWidgetRecord(generatedAt = now.atZone(zoneId).toInstant()),
+        pkProjection = widgetEstimate?.toWidgetRecord(
+            generatedAt = now.atZone(zoneId).toInstant(),
+            hormone = hormone,
+        ),
         sourceGeneratedAtEpochMillis = homeSnapshot.generatedAtEpochMillis,
+        hormone = hormone.name,
     )
 }
 
@@ -253,7 +263,10 @@ private fun PlanDayScheduleEntry.toWidgetDoseRow(
     )
 }
 
-private fun PkProjectionResult.toWidgetRecord(generatedAt: Instant): WidgetPkProjectionRecord =
+private fun PkProjectionResult.toWidgetRecord(
+    generatedAt: Instant,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
+): WidgetPkProjectionRecord =
     WidgetPkProjectionRecord(
         generatedAtEpochMillis = generatedAt.toEpochMilli(),
         windowStartEpochMillis = windowStart.toEpochMilli(),
@@ -270,4 +283,5 @@ private fun PkProjectionResult.toWidgetRecord(generatedAt: Instant): WidgetPkPro
                 isPlanned = marker.isPlanned,
             )
         },
+        hormone = hormone.name,
     )

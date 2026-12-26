@@ -68,6 +68,7 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.medication.formatStockCount
+import com.mkx.hrttracker.model.medication.readCommaByLocale
 import com.mkx.hrttracker.ui.catalog.AdjustSheetTab
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroup
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroupLayout
@@ -421,18 +422,10 @@ private fun StockStepperCard(
 ) {
     val value = state.text.toString()
     val inputTransformation = remember(allowDecimal) {
-        // Delete only the characters the count can't take, not the whole text, so the cursor
-        // stays where it was.
+        // An edit the count can't take is undone whole. Dropping only the bad characters would
+        // turn a pasted 1,5 into 15.
         InputTransformation {
-            val typed = BooleanArray(length)
-            for (change in 0 until changes.changeCount) {
-                val range = changes.getRange(change)
-                for (i in range.min until range.max) typed[i] = true
-            }
-            // From the end, so each deletion leaves the earlier indices where they were.
-            rejectedAdjustStockCountChars(toString(), typed::get, allowDecimal)
-                .asReversed()
-                .forEach { delete(it, it + 1) }
+            if (!isAdjustStockCountText(toString(), allowDecimal)) revertAllChanges()
         }
     }
     val effectiveCount = parseAdjustStockCount(value.ifEmpty { placeholder }, allowDecimal) ?: 0.0
@@ -568,15 +561,22 @@ private fun QuickAddChips(
     }
 }
 
-private fun quickAddPresets(medicine: Medicine): List<Int> = when (medicine.preparation) {
-    is MedicinePreparation.Pill,
-    is MedicinePreparation.Capsule -> listOf(10, 14, 21, 28)
+// Pack sizes as sold. Testosterone's differ: undecanoate capsules come in boxes of 16 to 120,
+// patches in 30 or 60, ampoules and vials singly or in 5 or 10.
+private fun quickAddPresets(medicine: Medicine): List<Int> {
+    val isTestosterone = medicine.category == MedicationCategory.TESTOSTERONE
+    return when (medicine.preparation) {
+        is MedicinePreparation.Pill,
+        is MedicinePreparation.Capsule -> if (isTestosterone) listOf(16, 20, 30, 48, 60, 120) else listOf(10, 14, 21, 28)
 
-    is MedicinePreparation.InjectionSingleUseVial -> {
-        if (medicine.category == MedicationCategory.GNRH_AGONIST) listOf(1, 3) else listOf(5, 10)
+        is MedicinePreparation.InjectionSingleUseVial -> when {
+            medicine.category == MedicationCategory.GNRH_AGONIST -> listOf(1, 3)
+            isTestosterone -> listOf(1, 5, 10)
+            else -> listOf(5, 10)
+        }
+        is MedicinePreparation.Patch -> if (isTestosterone) listOf(30, 60) else listOf(8, 12, 24)
+        else -> emptyList()
     }
-    is MedicinePreparation.Patch -> listOf(8, 12, 24)
-    else -> emptyList()
 }
 
 @Composable
@@ -602,17 +602,8 @@ internal fun parseAdjustStockCount(
     allowDecimal: Boolean,
 ): Double? {
     val trimmed = text.trim()
-    if (trimmed.isEmpty()) return null
-    if (trimmed.any { !it.isDigit() && it != '.' && it != ',' }) return null
-    if (!allowDecimal && trimmed.any { it == '.' || it == ',' }) return null
-    val normalized = if (allowDecimal) {
-        val separatorCount = trimmed.count { it == '.' || it == ',' }
-        if (separatorCount > 1) return null
-        trimmed.replace(',', '.')
-    } else {
-        trimmed
-    }
-    val value = normalized.toDoubleOrNull() ?: return null
+    if (trimmed.isEmpty() || !isAdjustStockCountText(trimmed, allowDecimal)) return null
+    val value = trimmed.readCommaByLocale().toDoubleOrNull() ?: return null
     if (!value.isFinite() || value < 0.0) return null
     return value
 }
@@ -622,27 +613,17 @@ internal fun parseAdjustStockCount(
 internal fun canConfirmReceived(received: Double?, trackingEnabled: Boolean): Boolean =
     received != null && (received > 0.0 || !trackingEnabled)
 
-// The indices of an edited count to drop. [typed] marks the characters just typed or pasted; the
-// rest were already valid and stay. A typed character goes unless it is a digit or the count's
-// one separator: one typed into a count that already has one goes too, so typing "," into 12.5
-// can't make it 1,25.
-internal fun rejectedAdjustStockCountChars(
+// Whether a count field may hold [text]: digits, and for a decimal count one decimal mark, which
+// is a point, or a comma where the locale writes decimals with one. So a comma typed where it is
+// not a decimal mark never reaches the field, and typing "," into 12.5 can't make it 1,25.
+// Full-width digits are read as half-width; other scripts' digits don't parse and are refused.
+internal fun isAdjustStockCountText(
     text: String,
-    typed: (Int) -> Boolean,
     allowDecimal: Boolean,
-): List<Int> {
-    fun isSeparator(char: Char) = allowDecimal && (char == '.' || char == ',')
-    var hasSeparator = text.indices.any { !typed(it) && isSeparator(text[it]) }
-    return text.indices.filter { i ->
-        when {
-            !typed(i) || text[i].isDigit() -> false
-            isSeparator(text[i]) && !hasSeparator -> {
-                hasSeparator = true
-                false
-            }
-            else -> true
-        }
-    }
+    locale: Locale = Locale.getDefault(Locale.Category.FORMAT),
+): Boolean {
+    val read = text.readCommaByLocale(locale)
+    return read.all { it in '0'..'9' || (allowDecimal && it == '.') } && read.count { it == '.' } <= 1
 }
 
 internal fun stepAdjustStockCountText(

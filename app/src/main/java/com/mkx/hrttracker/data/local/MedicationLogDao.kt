@@ -93,6 +93,7 @@ interface MedicationLogDao {
         """
         SELECT * FROM medication_log_entries
         WHERE category = :category
+          AND applicationType != 'PATCH_OFF'
           AND appliedAtEpochMillis <= :onOrBeforeEpochMillis
         ORDER BY appliedAtEpochMillis DESC
         LIMIT 1
@@ -237,7 +238,8 @@ interface MedicationLogDao {
         SET appliedAtEpochMillis = :appliedAtEpochMillis,
             appliedAtTimeZoneId = :appliedAtTimeZoneId,
             scheduledForIso = :scheduledForIso,
-            patchWearHours = :patchWearHours
+            patchWearHours = :patchWearHours,
+            isSubcutaneous = :isSubcutaneous
         WHERE uuid = :uuid
           AND (patchRemovedAtEpochMillis IS NULL OR patchRemovedAtEpochMillis >= :appliedAtEpochMillis)
         """
@@ -249,6 +251,7 @@ interface MedicationLogDao {
         appliedAtTimeZoneId: String,
         scheduledForIso: String?,
         patchWearHours: Double?,
+        isSubcutaneous: Boolean? = null,
     ): Int
 
     @Query(
@@ -256,7 +259,8 @@ interface MedicationLogDao {
         UPDATE medication_log_entries SET
             appliedAtEpochMillis = :appliedAtEpochMillis,
             appliedAtTimeZoneId = :appliedAtTimeZoneId,
-            scheduledForIso = :scheduledForIso
+            scheduledForIso = :scheduledForIso,
+            isSubcutaneous = COALESCE(:isSubcutaneous, isSubcutaneous)
         WHERE uuid IN (:uuids)
           AND (patchRemovedAtEpochMillis IS NULL OR patchRemovedAtEpochMillis >= :appliedAtEpochMillis)
         """
@@ -267,6 +271,7 @@ interface MedicationLogDao {
         appliedAtEpochMillis: Long,
         appliedAtTimeZoneId: String,
         scheduledForIso: String?,
+        isSubcutaneous: Boolean? = null,
     ): Int
 
     /**

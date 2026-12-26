@@ -56,7 +56,8 @@ class ExternalImportParserTest {
         assertEquals("2026-06-01T00:00:00Z", result.exportedAt)
         assertEquals(1, result.medicationDoses.size)
         assertEquals(1, result.labResults.size)
-        assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
+        assertEquals(listOf(ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED), result.warningReasons())
+        assertEquals(emptyList<ExternalImportWarning>(), result.warnings.skippedRows())
 
         val dose = result.medicationDoses.single()
         assertEquals("gel-a", dose.provenance.externalId)
@@ -153,7 +154,8 @@ class ExternalImportParserTest {
         assertEquals(ExternalTrackerSourceApp.OYAMA, result.sourceApp)
         assertEquals(1, result.medicationDoses.size)
         assertEquals(2, result.labResults.size)
-        assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
+        assertEquals(listOf(ExternalImportWarningReason.UNSUPPORTED_COMPOUND), result.warningReasons())
+        assertEquals(listOf("tm-dose"), result.warnings.map { it.externalId })
 
         val dose = result.medicationDoses.single()
         assertEquals("tf-dose", dose.provenance.externalId)
@@ -161,6 +163,32 @@ class ExternalImportParserTest {
         assertEquals(MedicineSelection.Catalog(MedicationKey.ESTRADIOL_VALERATE), dose.medicineIdentity!!.selection)
         assertEquals(BloodAnalyteKey.E2, result.labResults[0].analyteKey)
         assertEquals(BloodAnalyteKey.T, result.labResults[1].analyteKey)
+    }
+
+    @Test
+    fun oyamaLabPanelWithBothHormonesImportsBothInEitherMode() {
+        // Oyama's lab form saves an estradiol and a testosterone value into the active mode.
+        val panel = """
+            { "id": "e2", "timeH": 4, "unit": "pg/ml", "concValue": 98 },
+            { "id": "t", "timeH": 4, "unit": "ng/dl", "concValue": 450 }
+        """.trimIndent()
+        for (mode in listOf("transfem", "transmasc")) {
+            val nested = parser.parse(
+                """{ "mode": "$mode", "modes": { "$mode": { "events": [], "labResults": [$panel] } } }""",
+            )
+            val flat = parser.parse(
+                """{ "mode": "$mode", "doseTemplates": [], "events": [], "labResults": [$panel] }""",
+            )
+            for (result in listOf(nested, flat)) {
+                assertEquals(ExternalTrackerSourceApp.OYAMA, result.sourceApp)
+                assertEquals(
+                    mode,
+                    listOf(BloodAnalyteKey.E2 to 98.0, BloodAnalyteKey.T to 450.0),
+                    result.labResults.map { lab -> lab.analyteKey to lab.value },
+                )
+                assertTrue(mode, result.warnings.isEmpty())
+            }
+        }
     }
 
     @Test
@@ -291,6 +319,8 @@ class ExternalImportParserTest {
         val oyamaE2 = """{ "id": "o-ev", "route": "injection", "timeH": 491000, "doseMG": 5, "ester": "EV", "extras": { "concentrationMGmL": 10 }, "updatedAt": 1765500000000 }"""
         val oyamaLab = """{ "id": "o-e2", "timeH": 491100, "concValue": 180, "unit": "pg/ml", "assay": "lcms", "updatedAt": 1765500000000 }"""
         val oyamaT = """{ "id": "o-t", "route": "injection", "timeH": 491000, "doseMG": 100, "ester": "TC", "extras": {} }"""
+        // Oyama's subcutaneous route, its own Route member rather than an extras key.
+        val oyamaTSc = """{ "id": "o-t-sc", "route": "sc", "timeH": 491200, "doseMG": 50, "ester": "TE", "extras": {} }"""
         val deletions = """{ "events": {}, "labResults": {}, "doseTemplates": {} }"""
         // Active mode transmasc: the flat v1 mirror holds the T dose, and modes.transfem is what imports.
         val oyamaRecords = """
@@ -299,9 +329,9 @@ class ExternalImportParserTest {
               "mode": "transmasc", "weight": 60, "weightUpdatedAt": 1765500000000, "birthYear": 1999,
               "modes": {
                 "transfem": { "events": [$oyamaE2], "labResults": [$oyamaLab], "doseTemplates": [], "deletions": $deletions },
-                "transmasc": { "events": [$oyamaT], "labResults": [], "doseTemplates": [], "deletions": $deletions }
+                "transmasc": { "events": [$oyamaT, $oyamaTSc], "labResults": [], "doseTemplates": [], "deletions": $deletions }
               },
-              "events": [$oyamaT], "labResults": [], "doseTemplates": [], "pkParams": null
+              "events": [$oyamaT, $oyamaTSc], "labResults": [], "doseTemplates": [], "pkParams": null
             }
         """.trimIndent()
         val oyamaComplete = """
@@ -337,18 +367,18 @@ class ExternalImportParserTest {
         """.trimIndent()
 
         val externalPicks = listOf(ImportSource.TRANSMTF, ImportSource.OYAMA, ImportSource.HRT_RECORDER)
-        for ((json, pick) in listOf(
-            oyamaRecords to ImportSource.OYAMA,
-            oyamaComplete to ImportSource.OYAMA,
-            transmtfFile to ImportSource.TRANSMTF,
-            transmtfCopy to ImportSource.TRANSMTF,
-            hrtRecorder to ImportSource.HRT_RECORDER,
+        for ((json, pick, expectedDoses) in listOf(
+            Triple(oyamaRecords, ImportSource.OYAMA, 3),
+            Triple(oyamaComplete, ImportSource.OYAMA, 1),
+            Triple(transmtfFile, ImportSource.TRANSMTF, 1),
+            Triple(transmtfCopy, ImportSource.TRANSMTF, 1),
+            Triple(hrtRecorder, ImportSource.HRT_RECORDER, 1),
         )) {
             assertEquals(json, pick.app, parser.parse(json).sourceApp)
             val result = parser.parse(json, pick)
             assertEquals(json, pick.app, result.sourceApp)
             assertEquals(json, emptyList<ExternalImportWarningReason>(), result.warningReasons())
-            assertEquals(json, 1, result.medicationDoses.size)
+            assertEquals(json, expectedDoses, result.medicationDoses.size)
             assertEquals(json, 1, result.labResults.size)
             for (other in externalPicks - pick) {
                 assertThrows(json, WrongImportSourceException::class.java) { parser.parse(json, other) }
@@ -567,7 +597,14 @@ class ExternalImportParserTest {
             result.medicationDoses[1].medicineIdentity!!.identityKey,
         )
         assertIs<MedicinePreparation.ImportedGel>(result.medicationDoses[0].medicineIdentity!!.preparation)
-        assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
+        assertEquals(
+            listOf(
+                ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED,
+                ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED,
+            ),
+            result.warningReasons(),
+        )
+        assertEquals(emptyList<ExternalImportWarning>(), result.warnings.skippedRows())
     }
 
     @Test
@@ -681,13 +718,14 @@ class ExternalImportParserTest {
             """.trimIndent()
         )
 
-        assertEquals(emptyList<ExternalImportCandidate.MedicationDose>(), result.medicationDoses)
+        assertEquals(1, result.medicationDoses.size)
+        assertEquals("te", result.medicationDoses.single().provenance.externalId)
+        assertEquals(MedicationCategory.TESTOSTERONE, result.medicationDoses.single().category)
         assertEquals(
             listOf(
                 ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
                 ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
-                ExternalImportWarningReason.UNSUPPORTED_CATEGORY,
-                ExternalImportWarningReason.UNSUPPORTED_CATEGORY,
+                ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
                 ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
             ),
             result.warningReasons(),
@@ -696,7 +734,6 @@ class ExternalImportParserTest {
             listOf(
                 ExternalImportWarningMessageKey.ESTROGEN_UNSUPPORTED_ROUTE_COMPOUND,
                 ExternalImportWarningMessageKey.ESTROGEN_UNSUPPORTED_COMPOUND,
-                ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
                 ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
                 ExternalImportWarningMessageKey.UNSUPPORTED_MEDICATION,
             ),
@@ -894,7 +931,7 @@ class ExternalImportParserTest {
         )
 
         assertEquals(ExternalTrackerSourceApp.OYAMA, result.sourceApp)
-        assertEquals(listOf("tf-e2"), result.medicationDoses.map { dose -> dose.provenance.externalId })
+        assertEquals(listOf("tf-e2", "tm-e2"), result.medicationDoses.map { dose -> dose.provenance.externalId })
         assertEquals(emptyList<ExternalImportWarningReason>(), result.warningReasons())
     }
 
@@ -1412,26 +1449,121 @@ class ExternalImportParserTest {
     }
 
     @Test
-    fun oyamaRemovalOfASkippedTestosteronePatchIsSkippedToo() {
+    fun oyamaTestosteronePatchPairsWithItsRemoval() {
         val result = parser.parse(
             """
             {"mode": "transfem", "modes": {"transfem": {"events": [
               {"id": "t-on", "route": "patchApply", "timeH": 100, "doseMG": 0, "ester": "T",
-               "extras": {"releaseRateUGPerDay": 100, "patchWearH": 84}},
-              {"id": "t-off", "route": "patchRemove", "timeH": 184, "doseMG": 0, "ester": "T", "extras": {}}
+               "extras": {"releaseRateUGPerDay": 4000, "patchWearH": 24}},
+              {"id": "t-off", "route": "patchRemove", "timeH": 124, "doseMG": 0, "ester": "T", "extras": {}}
             ], "labResults": []}}}
             """.trimIndent(),
         )
 
-        assertEquals(emptyList<ExternalImportCandidate.MedicationDose>(), result.medicationDoses)
-        assertEquals(emptySet<String>(), result.pairedPatchRemovalExternalIds)
-        assertEquals(
-            listOf(
-                ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
-                ExternalImportWarningMessageKey.PATCH_REMOVAL_UNPAIRED,
-            ),
-            result.warnings.map { it.messageKey },
+        val dose = result.medicationDoses.single()
+        assertEquals(MedicationCategory.TESTOSTERONE, dose.category)
+        assertEquals(124 * HOUR_MS, dose.patchRemovedAtEpochMillis)
+        assertEquals(setOf("t-off"), result.pairedPatchRemovalExternalIds)
+        assertEquals(emptyList<ExternalImportWarning>(), result.warnings)
+    }
+
+    @Test
+    fun importsTestosteroneInjectionsGelPatchOralTuAndSkipsNasalAndPellet() {
+        val result = parser.parse(
+            """
+            {
+              "mode": "transmasc",
+              "modes": {
+                "transmasc": {
+                  "events": [
+                    {"id": "tc-im", "route": "injection", "timeH": 10, "ester": "TC", "doseMG": 100, "extras": {}},
+                    {"id": "tc-sc", "route": "sc", "timeH": 20, "ester": "TC", "doseMG": 50, "extras": {}},
+                    {"id": "t-sc", "route": "sc", "timeH": 30, "ester": "T", "doseMG": 50, "extras": {}},
+                    {"id": "tu-im", "route": "injection", "timeH": 40, "ester": "TU", "doseMG": 1000, "extras": {}},
+                    {"id": "t-gel", "route": "gel", "timeH": 50, "ester": "T", "doseMG": 40.5, "extras": {}},
+                    {"id": "t-on", "route": "patchApply", "timeH": 60, "ester": "T", "doseMG": 0, "extras": {"releaseRateUGPerDay": 4000, "patchWearH": 24}},
+                    {"id": "t-off", "route": "patchRemove", "timeH": 84, "ester": "T", "doseMG": 0, "extras": {}},
+                    {"id": "tu-oral", "route": "oral", "timeH": 90, "ester": "TU", "doseMG": 225, "extras": {}},
+                    {"id": "t-nasal", "route": "nasal", "timeH": 110, "ester": "T", "doseMG": 11, "extras": {}},
+                    {"id": "t-pellet", "route": "pellet", "timeH": 120, "ester": "T", "doseMG": 75, "extras": {}}
+                  ],
+                  "labResults": []
+                }
+              }
+            }
+            """.trimIndent(),
         )
+
+        val byId = result.medicationDoses.associateBy { it.provenance.externalId }
+        assertEquals(setOf("tc-im", "tc-sc", "tu-im", "t-gel", "t-on", "tu-oral"), byId.keys)
+        assertEquals(false, byId.getValue("tc-im").isSubcutaneous)
+        assertEquals(true, byId.getValue("tc-sc").isSubcutaneous)
+        assertEquals(MedicationCategory.TESTOSTERONE, byId.getValue("t-gel").category)
+        assertEquals(84 * HOUR_MS, byId.getValue("t-on").patchRemovedAtEpochMillis)
+        assertEquals(MedicationCategory.TESTOSTERONE, byId.getValue("tu-oral").category)
+        assertEquals(setOf("t-off"), result.pairedPatchRemovalExternalIds)
+        // "t-sc" is the only SC row Oyama's form writes: its ester is always "T", which no
+        // injection is, so the row is skipped.
+        assertEquals(
+            listOf("t-sc", "t-nasal", "t-pellet"),
+            result.warnings.map { it.externalId },
+        )
+        assertEquals(
+            ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
+            result.warnings.first().messageKey,
+        )
+    }
+
+    @Test
+    fun flatOyamaTransmascExportImportsTLabsAndFlagsScrotalGelOnly() {
+        val withMode = parser.parse(
+            """
+            {
+              "mode": "transmasc",
+              "events": [
+                {"id": "t-gel-arm", "route": "gel", "timeH": 8, "ester": "T", "doseMG": 40.5, "extras": {"gelSite": 0}},
+                {"id": "t-gel-thigh", "route": "gel", "timeH": 9, "ester": "T", "doseMG": 40.5, "extras": {"gelSite": 1}},
+                {"id": "t-gel-scrotal", "route": "gel", "timeH": 10, "ester": "T", "doseMG": 40.5, "extras": {"gelSite": 2}}
+              ],
+              "labResults": [
+                {"id": "t-lab-ngdl", "timeH": 20, "unit": "ng/dl", "concValue": 550},
+                {"id": "t-lab-nmol", "timeH": 30, "unit": "nmol/l", "concValue": 19.1}
+              ]
+            }
+            """.trimIndent(),
+            ImportSource.OYAMA,
+        )
+
+        assertEquals(ExternalTrackerSourceApp.OYAMA, withMode.sourceApp)
+        assertEquals(3, withMode.medicationDoses.size)
+        assertEquals(listOf(BloodAnalyteKey.T, BloodAnalyteKey.T), withMode.labResults.map { it.analyteKey })
+        assertEquals(listOf(BloodUnitKey.NG_DL, BloodUnitKey.NMOL_L), withMode.labResults.map { it.unitKey })
+        // Oyama writes a site on every gel row; only scrotal changes its level.
+        assertEquals(listOf(ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED), withMode.warningReasons())
+        assertEquals(listOf("t-gel-scrotal"), withMode.warnings.map { it.externalId })
+        assertEquals(emptyList<ExternalImportWarning>(), withMode.warnings.skippedRows())
+
+        val withoutMode = parser.parse(
+            """
+            {
+              "doseTemplates": [],
+              "events": [
+                {"id": "tc-1", "route": "injection", "timeH": 10, "ester": "TC", "doseMG": 100, "extras": {}}
+              ],
+              "labResults": [
+                {"id": "t-lab", "timeH": 20, "unit": "ng/dl", "concValue": 600},
+                {"id": "e2-lab", "timeH": 20, "unit": "pg/ml", "concValue": 30}
+              ]
+            }
+            """.trimIndent(),
+            ImportSource.OYAMA,
+        )
+
+        assertEquals(
+            listOf(BloodAnalyteKey.T to BloodUnitKey.NG_DL, BloodAnalyteKey.E2 to BloodUnitKey.PG_ML),
+            withoutMode.labResults.map { it.analyteKey to it.unitKey },
+        )
+        assertEquals(emptyList<ExternalImportWarningReason>(), withoutMode.warningReasons())
     }
 
     @Test
@@ -1557,7 +1689,7 @@ class ExternalImportParserTest {
         assertEquals(setOf("off"), result.pairedPatchRemovalExternalIds)
         assertEquals(
             listOf(
-                ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW to "t-off",
+                ExternalImportWarningMessageKey.PATCH_REMOVAL_UNPAIRED to "t-off",
                 ExternalImportWarningMessageKey.PATCH_REMOVAL_UNPAIRED to "late-off",
             ),
             result.warnings.map { it.messageKey to it.externalId },

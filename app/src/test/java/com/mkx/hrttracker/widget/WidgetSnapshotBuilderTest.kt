@@ -4,6 +4,7 @@ import android.content.Context
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.data.repository.HOME_SNAPSHOT_SCHEMA_VERSION
 import com.mkx.hrttracker.data.repository.HomeSnapshotRecord
+import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroup
@@ -18,6 +19,7 @@ import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkDoseMarker
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkProjectionResult
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.SettingsState
@@ -265,8 +267,8 @@ class WidgetSnapshotBuilderTest {
     fun carriesTheWidgetEstimate_stampedWithTheBuildTime_andExpiringAtItsWindowEnd() {
         val now = LocalDateTime.of(2026, 5, 6, 10, 15)
         val estimate = PkProjectionResult(
-            windowStart = Instant.ofEpochMilli(500L),
-            windowEnd = Instant.ofEpochMilli(2_000L),
+            windowStartEpochMillis = 500L,
+            windowEndEpochMillis = 2_000L,
             concentrationUnit = PkConcentrationUnit.PG_PER_ML,
             timeH = listOf(0.0, 1.0),
             concentrations = listOf(100.0, 90.0),
@@ -529,6 +531,42 @@ class WidgetSnapshotBuilderTest {
         assertTrue(row.isFromArchivedGroup)
     }
 
+    @Test
+    fun buildWidgetSnapshotRecord_labelsProjectionWithInputHormoneNotMismatchedSettings() {
+        val now = LocalDateTime.of(2026, 5, 1, 12, 0)
+        val e2Projection = com.mkx.hrttracker.model.pk.PkProjectionResult(
+            windowStartEpochMillis = now.minusDays(7).atZone(zoneId).toInstant().toEpochMilli(),
+            windowEndEpochMillis = now.plusDays(1).atZone(zoneId).toInstant().toEpochMilli(),
+            concentrationUnit = com.mkx.hrttracker.model.pk.PkConcentrationUnit.PG_PER_ML,
+            timeH = listOf(0.0, 24.0),
+            concentrations = listOf(120.0, 125.0),
+            doseMarkers = emptyList(),
+        )
+        val snapshot = buildWidgetSnapshotRecord(
+            context = realContext,
+            homeSnapshot = homeSnapshotRecord(now = now),
+            widgetEstimate = e2Projection,
+            settings = SettingsState(
+                hrtMode = com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING,
+                homeE2DisplayUnit = com.mkx.hrttracker.model.bloodtest.BloodUnitKey.PMOL_L,
+                homeTDisplayUnit = com.mkx.hrttracker.model.bloodtest.BloodUnitKey.NG_DL,
+            ),
+            now = now,
+            zoneId = zoneId,
+            hormone = com.mkx.hrttracker.model.pk.PkHormone.ESTRADIOL,
+        )
+
+        assertEquals(com.mkx.hrttracker.model.pk.PkHormone.ESTRADIOL.name, snapshot.hormone)
+        assertEquals(
+            com.mkx.hrttracker.model.pk.PkHormone.ESTRADIOL.name,
+            snapshot.pkProjection?.hormone,
+        )
+        assertEquals(
+            com.mkx.hrttracker.model.bloodtest.BloodUnitKey.PMOL_L.storageValue,
+            snapshot.e2DisplayUnit,
+        )
+    }
+
     private fun stubMedicationStrings() {
         every { context.getString(R.string.medication_name_bicalutamide) } returns "Bicalutamide"
         every { context.getString(R.string.medication_application_oral) } returns "Oral"
@@ -583,6 +621,48 @@ class WidgetSnapshotBuilderTest {
             archivedGroups = archivedGroups,
             scheduleEntries = emptyList(),
             antiandrogenHistoryEntries = emptyList(),
+        )
+    }
+
+    @Test
+    fun previewWidgetHormoneText_formatsActiveHormoneAndUnit() {
+        val base = WidgetSnapshotRecord(
+            schemaVersion = WIDGET_SNAPSHOT_SCHEMA_VERSION,
+            zoneId = "UTC",
+            anchorDateEpochDay = 20_000L,
+            fourAmAnchorDateEpochDay = 20_000L,
+            builtAt = LocalDateTime.of(2026, 6, 15, 9, 0),
+            doneCount = 1,
+            totalCount = 2,
+            manualCount = 0,
+            hasActiveGroups = true,
+            hideMedicationDetails = false,
+            adaptiveColorEnabled = false,
+            e2DisplayUnit = BloodUnitKey.PG_ML.storageValue,
+            hormone = PkHormone.ESTRADIOL.name,
+            appLanguageTag = "en",
+            doseRows = emptyList(),
+            pkProjection = null,
+        )
+
+        assertEquals("E2 ~120 pg/mL", previewWidgetHormoneText(base))
+        assertEquals(
+            "T ~550 ng/dL",
+            previewWidgetHormoneText(
+                base.copy(
+                    hormone = PkHormone.TESTOSTERONE.name,
+                    e2DisplayUnit = BloodUnitKey.NG_DL.storageValue,
+                ),
+            ),
+        )
+        assertEquals(
+            "T ~19.1 nmol/L",
+            previewWidgetHormoneText(
+                base.copy(
+                    hormone = PkHormone.TESTOSTERONE.name,
+                    e2DisplayUnit = BloodUnitKey.NMOL_L.storageValue,
+                ),
+            ),
         )
     }
 }

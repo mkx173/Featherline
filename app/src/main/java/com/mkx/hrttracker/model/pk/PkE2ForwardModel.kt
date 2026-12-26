@@ -113,12 +113,12 @@ private fun PkDoseEvent.hasValidCalibrationInput(): Boolean {
     if (compound !in CalibrationEstradiolCompounds) return false
     if (!timeH.isFinite()) return false
     if (!doseMg.isFinite() || doseMg < 0.0) return false
-    if (releaseRateMcgPerDay != null &&
-        (!releaseRateMcgPerDay.isFinite() || releaseRateMcgPerDay < 0.0)
-    ) {
+    val rate = releaseRateMcgPerDay
+    if (rate != null && (!rate.isFinite() || rate < 0.0)) {
         return false
     }
-    if (sublingualTheta != null && !sublingualTheta.isFinite()) return false
+    val theta = sublingualTheta
+    if (theta != null && !theta.isFinite()) return false
     return true
 }
 

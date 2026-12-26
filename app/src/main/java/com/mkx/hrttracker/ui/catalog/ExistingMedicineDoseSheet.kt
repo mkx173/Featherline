@@ -236,6 +236,8 @@ fun ExistingMedicineDoseSheet(
                 countText = countText,
                 preparationType = preparationType,
             )
+            val resolvedIsSubcutaneous = doseInstructionDraft.isSubcutaneous
+                .takeIf { applicationType == MedicationApplicationType.INJECTION }
             val slotResult = MedicineSlotResult(
                 medicineUuid = medicine.uuid,
                 applicationType = applicationType,
@@ -243,6 +245,7 @@ fun ExistingMedicineDoseSheet(
                 count = resolvedCount,
                 patchWearHours = patchWear.hours
                     .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
+                isSubcutaneous = resolvedIsSubcutaneous,
             )
             when (mode) {
                 MedicineSlotDraftMode.GROUP_SLOT -> onConfirm(slotResult)
@@ -257,6 +260,7 @@ fun ExistingMedicineDoseSheet(
                         count = resolvedCount,
                         doseAmountDelta = doseAmountDelta.takeIf { allowsActualDoseDelta },
                         patchWearHours = patchWear.hours,
+                        isSubcutaneous = resolvedIsSubcutaneous,
                     )
                 }
             }

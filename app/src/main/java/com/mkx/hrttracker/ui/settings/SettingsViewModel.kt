@@ -13,6 +13,7 @@ import com.mkx.hrttracker.data.backup.ScheduledBackupState
 import com.mkx.hrttracker.data.backup.ScheduledBackupStore
 import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.E2EstimateRepository
+import com.mkx.hrttracker.data.repository.HomeRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.UserProfileRepository
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityReconciler
@@ -25,6 +26,7 @@ import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
@@ -57,6 +59,7 @@ import kotlinx.coroutines.withContext
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
+    private val homeRepository: HomeRepository,
     private val userProfileRepository: UserProfileRepository,
     private val bloodTestRepository: BloodTestRepository,
     private val appLockSecurityManager: AppLockSecurityManager,
@@ -123,7 +126,11 @@ class SettingsViewModel @Inject constructor(
             pendingPrompt = prompt,
             securityErrorMessageRes = errorRes,
             isWeightMutationInProgress = weightInProgress,
-            calibrationAdjusted = calibrationAdjusted,
+            calibrationAdjusted = if (settingsState.hrtMode == com.mkx.hrttracker.model.settings.HrtMode.FEMINIZING) {
+                calibrationAdjusted
+            } else {
+                null
+            },
         )
     }.stateIn(
         scope = viewModelScope,
@@ -132,10 +139,16 @@ class SettingsViewModel @Inject constructor(
         // the calibration row has its support text on the first frame; the
         // combine above waits on a Room read before its first value.
         // The settings too, so the language row doesn't show the language name before Follow system.
-        initialValue = SettingsUiState(
-            settingsState = settingsRepository.settingsState.value,
-            calibrationAdjusted = e2EstimateRepository.latestHome.value?.calibration?.adjusted,
-        ),
+        initialValue = settingsRepository.settingsState.value.let { initialSettings ->
+            SettingsUiState(
+                settingsState = initialSettings,
+                calibrationAdjusted = if (initialSettings.hrtMode == com.mkx.hrttracker.model.settings.HrtMode.FEMINIZING) {
+                    e2EstimateRepository.latestHome.value?.calibration?.adjusted
+                } else {
+                    null
+                },
+            )
+        },
     )
 
     init {
@@ -205,6 +218,12 @@ class SettingsViewModel @Inject constructor(
     fun setDarkModeOption(option: DarkModeOption) {
         launchSettingsMutation {
             settingsRepository.setDarkModeOption(option)
+        }
+    }
+
+    fun setHrtMode(mode: HrtMode) {
+        launchSettingsMutation {
+            homeRepository.setHrtMode(mode)
         }
     }
 

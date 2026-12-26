@@ -13,6 +13,8 @@ import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.di.ProcessLifecycleState
 import com.mkx.hrttracker.model.bloodtest.BloodTestPanel
+import com.mkx.hrttracker.model.medication.readCommaByLocale
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.util.AppTimeSource
 import com.mkx.hrttracker.util.Held
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.Optional
 import javax.inject.Inject
 
@@ -113,6 +116,16 @@ class CalibrationViewModel @Inject constructor(
         held: Held<E2State<CalibrationEstimate>>,
         settingsState: SettingsState,
     ): CalibrationUiState {
+        // Testosterone calibration is not yet available (1.6.1): in masculinizing mode
+        // the E2 estimate section is hidden, so do not wait on or show updating for it.
+        if (settingsState.hrtMode != HrtMode.FEMINIZING) {
+            return CalibrationUiState(
+                panels = panels.orEmpty(),
+                settingsState = settingsState,
+                isLoading = panels == null,
+                isUpdating = false,
+            )
+        }
         // Loading also waits while the estimate section is derived, so it is
         // in the first rendered frame rather than popping in above the lab
         // list. With nothing to derive it from (a rebuild pending, or one
@@ -131,21 +144,28 @@ class CalibrationViewModel @Inject constructor(
     }
 
     /**
-     * The status-surface projection. Null while the section loads, or while
-     * there is nothing to derive it from. A fit that failed, or a render that
-     * threw, shows the numeric-failure row with Try again instead of hiding
+     * The status-surface projection. Null in masculinizing mode (T calibration is deferred),
+     * while the section loads, or while there is nothing to derive it from. A fit that failed,
+     * or a render that threw, shows the numeric-failure row with Try again instead of hiding
      * the section.
      */
-    val pkCalibrationState: StateFlow<PkCalibrationScreenState?> = heldEstimate
-        .map(::pkScreenState)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            // Seeded from the current values so the section is in the first
-            // frame; a section inserted above the viewport one frame later
-            // shifts the keyed LazyColumn down by its own height.
-            initialValue = pkScreenState(heldEstimate.value),
-        )
+    val pkCalibrationState: StateFlow<PkCalibrationScreenState?> = combine(
+        heldEstimate,
+        settingsRepository.settingsState.map { it.hrtMode }.distinctUntilChanged(),
+    ) { held, hrtMode ->
+        if (hrtMode == HrtMode.FEMINIZING) pkScreenState(held) else null
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        // Seeded from the current values so the section is in the first
+        // frame; a section inserted above the viewport one frame later
+        // shifts the keyed LazyColumn down by its own height.
+        initialValue = if (settingsRepository.settingsState.value.hrtMode == HrtMode.FEMINIZING) {
+            pkScreenState(heldEstimate.value)
+        } else {
+            null
+        },
+    )
 
     private fun pkScreenState(held: Held<E2State<CalibrationEstimate>>): PkCalibrationScreenState? =
         held.value.value?.let(::pkCalibrationScreenState)
@@ -210,16 +230,21 @@ data class CalibrationUiState(
     val isUpdating: Boolean = false,
     val isDeletingAllEntries: Boolean = false,
     val deleteAllEntriesResult: CalibrationDeleteAllEntriesResult? = null,
-)
+) {
+    val hrtMode: com.mkx.hrttracker.model.settings.HrtMode
+        get() = settingsState.hrtMode
+}
 
 enum class CalibrationDeleteAllEntriesResult {
     SUCCESS,
     FAILURE,
 }
 
-internal fun parseCalibrationNumericInput(input: String): Double? {
-    return input.trim()
-        .replace(',', '.')
+internal fun parseCalibrationNumericInput(
+    input: String,
+    locale: Locale = Locale.getDefault(Locale.Category.FORMAT),
+): Double? {
+    return input.trim().readCommaByLocale(locale)
         .toDoubleOrNull()
         ?.takeIf { value -> value.isFinite() && value >= 0.0 }
 }

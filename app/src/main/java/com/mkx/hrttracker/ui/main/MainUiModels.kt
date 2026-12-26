@@ -4,7 +4,11 @@ import com.mkx.hrttracker.data.repository.HomeInputSource
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import com.mkx.hrttracker.model.bloodtest.HormoneCanonicalTarget
+import com.mkx.hrttracker.model.bloodtest.canonicalTarget
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.home.HomeCardLayout
+import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGroup
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
@@ -36,6 +40,7 @@ import com.mkx.hrttracker.model.medication.scheduleFulfillmentAllowedOffset
 import com.mkx.hrttracker.model.medication.scheduleOffsetMinutes
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkTrendResult
 import com.mkx.hrttracker.ui.journal.AnchorRowUiState
 import com.mkx.hrttracker.util.MedicationDayBoundary
@@ -68,6 +73,8 @@ data class MainUiState(
     /** The instant [now] was read at, to the second: which patches are on (the Patch card). */
     val clockNow: Instant? = null,
     val homeE2DisplayUnit: BloodUnitKey = BloodUnitKey.PG_ML,
+    val hrtMode: HrtMode = HrtMode.FEMINIZING,
+    val activeHormone: PkHormone = PkHormone.ESTRADIOL,
     val homeE2ChartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
     /** Valid generation-bound calibration payload currently shaping Home's E2 projection. */
     val pkCalibration: MainPkCalibrationUiState? = null,
@@ -152,15 +159,15 @@ data class LastDoseDisplay(
 data class MainE2HeroUiState(
     val currentValue: Double = 0.0,
     val changeSinceYesterday: Double = 0.0,
-    val targetMin: Double = E2_TARGET_MIN_CANONICAL,
-    val targetMax: Double = E2_TARGET_MAX_CANONICAL,
+    val targetMin: Double? = E2_TARGET_MIN_CANONICAL,
+    val targetMax: Double? = E2_TARGET_MAX_CANONICAL,
     val unit: String = E2_UNIT_PG_ML,
     val lastDose: LastDoseDisplay? = null,
     val lastDoseAt: LocalDateTime? = null,
 )
 
 data class MainE2ChartUiState(
-    val points: List<Float> = EmptyE2ChartPoints,
+    val points: List<Double> = EmptyE2ChartPoints,
     val pointXHours: List<Double> = EmptyE2ChartPointXHours,
     val sampleIntervalHours: Int = EmptyE2ChartSampleIntervalHours,
     val doseMarkers: List<MainE2DoseMarkerUiState> = emptyList(),
@@ -172,7 +179,7 @@ data class MainE2ChartUiState(
 
 data class MainE2DoseMarkerUiState(
     val xHours: Double,
-    val concentration: Float,
+    val concentration: Double,
     val isPlanned: Boolean = false,
 )
 
@@ -183,9 +190,9 @@ data class MainE2ChartYAxisSpec(
 
 data class MainE2SplitChartSeries(
     val observedXHours: List<Double>,
-    val observedPoints: List<Float>,
+    val observedPoints: List<Double>,
     val predictedXHours: List<Double>,
-    val predictedPoints: List<Float>,
+    val predictedPoints: List<Double>,
 )
 
 data class MainAntiandrogenCardUiState(
@@ -275,6 +282,8 @@ data class MainQuickLogDoseRequest(
     val medicationCount: Int,
     // The plan item's wear time, which the record copies.
     val patchWearHours: Double?,
+    // The plan item's SC/IM injection route, carried so a Save before the plan loads keeps SC.
+    val isSubcutaneous: Boolean? = null,
     val sourceGroupName: String,
     val sourceGroupColorKey: MedicationGroupColorKey?,
     val sourceGroupIsArchived: Boolean,
@@ -306,27 +315,81 @@ internal fun buildMainE2Hero(
     now: LocalDateTime? = null,
     /** The clock's instant: which pass of a fall-back hour [now] is on. */
     clockNow: Instant? = null,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
+    hrtMode: HrtMode = when (hormone) {
+        PkHormone.ESTRADIOL -> HrtMode.FEMINIZING
+        PkHormone.TESTOSTERONE -> HrtMode.MASCULINIZING
+    },
 ): MainE2HeroUiState {
     val lastDoseCutoff = now?.let {
         mainHomeLatestDoseCutoff(now = it, zoneId = zoneId, clockNow = clockNow ?: it.atZone(zoneId).toInstant())
     }
-    val lastEstradiolEntry = findLastEstradiolEntry(
-        entries = if (lastDoseCutoff == null) {
-            entries
-        } else {
-            entries.filter { entry -> lastDoseCutoff.contains(entry.appliedAt) }
-        },
-    )
-    val concentrationUnit = trendResult?.concentrationUnit ?: PkConcentrationUnit.PG_PER_ML
+    val boundedEntries = if (lastDoseCutoff == null) {
+        entries
+    } else {
+        entries.filter { entry -> lastDoseCutoff.contains(entry.appliedAt) }
+    }
+    val lastHormoneEntry = when (hormone) {
+        PkHormone.ESTRADIOL -> findLastEstradiolEntry(entries = boundedEntries)
+        PkHormone.TESTOSTERONE -> boundedEntries
+            .filter { entry ->
+                entry.category == MedicationCategory.TESTOSTERONE &&
+                    entry.applicationType != MedicationApplicationType.PATCH_OFF
+            }
+            .maxWithOrNull(compareBy({ it.appliedAt }, { it.uuid.toString() }))
+    }
+    val analyteKey = when (hormone) {
+        PkHormone.ESTRADIOL -> BloodAnalyteKey.E2
+        PkHormone.TESTOSTERONE -> BloodAnalyteKey.T
+    }
+    val concentrationUnit = trendResult?.concentrationUnit ?: when (hormone) {
+        PkHormone.ESTRADIOL -> PkConcentrationUnit.PG_PER_ML
+        PkHormone.TESTOSTERONE -> PkConcentrationUnit.NG_PER_DL
+    }
+    val target = canonicalTarget(analyteKey = analyteKey, hrtMode = hrtMode)
+    val targetMin = when (target) {
+        is HormoneCanonicalTarget.Range -> BloodTestCatalog.fromCanonical(
+            analyteKey = analyteKey,
+            canonicalValue = target.low,
+            unit = displayUnit,
+        )
 
+        is HormoneCanonicalTarget.UpperBound,
+        null,
+        -> null
+    }
+    val targetMax = when (target) {
+        is HormoneCanonicalTarget.Range -> BloodTestCatalog.fromCanonical(
+            analyteKey = analyteKey,
+            canonicalValue = target.high,
+            unit = displayUnit,
+        )
+
+        is HormoneCanonicalTarget.UpperBound -> BloodTestCatalog.fromCanonical(
+            analyteKey = analyteKey,
+            canonicalValue = target.high,
+            unit = displayUnit,
+        )
+
+        null -> null
+    }
+
+    val canonicalCurrentValue = trendResult
+        ?.currentConcentration
+        ?.let { concentration ->
+            mainE2ConcentrationToCanonical(
+                value = concentration,
+                sourceUnit = concentrationUnit,
+                analyteKey = analyteKey,
+            )
+        }
     return MainE2HeroUiState(
-        currentValue = trendResult
-            ?.currentConcentration
-            ?.let { concentration ->
-                mainE2ConcentrationInDisplayUnit(
-                    value = concentration,
-                    sourceUnit = concentrationUnit,
-                    displayUnit = displayUnit,
+        currentValue = canonicalCurrentValue
+            ?.let { canonical ->
+                BloodTestCatalog.fromCanonical(
+                    analyteKey = analyteKey,
+                    canonicalValue = canonical,
+                    unit = displayUnit,
                 )
             }
             ?: 0.0,
@@ -337,25 +400,18 @@ internal fun buildMainE2Hero(
                     value = concentration,
                     sourceUnit = concentrationUnit,
                     displayUnit = displayUnit,
+                    hormone = hormone,
                 )
             }
             ?: 0.0,
-        targetMin = BloodTestCatalog.fromCanonical(
-            analyteKey = BloodAnalyteKey.E2,
-            canonicalValue = E2_TARGET_MIN_CANONICAL,
-            unit = displayUnit,
-        ),
-        targetMax = BloodTestCatalog.fromCanonical(
-            analyteKey = BloodAnalyteKey.E2,
-            canonicalValue = E2_TARGET_MAX_CANONICAL,
-            unit = displayUnit,
-        ),
+        targetMin = targetMin,
+        targetMax = targetMax,
         unit = mainE2DisplayUnitLabel(displayUnit),
-        lastDose = lastEstradiolEntry?.toLastDoseDisplay(),
-        lastDoseAt = lastEstradiolEntry
+        lastDose = lastHormoneEntry?.toLastDoseDisplay(),
+        lastDoseAt = lastHormoneEntry
             ?.appliedAt
             ?.atZone(zoneId)
-            ?.toLocalDateTime()
+            ?.toLocalDateTime(),
     )
 }
 
@@ -363,6 +419,7 @@ internal fun buildMainE2Chart(
     trendResult: PkTrendResult? = null,
     displayUnit: BloodUnitKey = BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.E2),
     chartWindowOption: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
 ): MainE2ChartUiState {
     val chartConcentrations = trendResult
         ?.chartConcentrations
@@ -378,7 +435,8 @@ internal fun buildMainE2Chart(
                     value = concentration,
                     sourceUnit = trendResult.concentrationUnit,
                     displayUnit = displayUnit,
-                ).toFloat()
+                    hormone = hormone,
+                )
             }
             ?: EmptyE2ChartPoints,
         pointXHours = chartTimeH
@@ -398,7 +456,8 @@ internal fun buildMainE2Chart(
                         value = marker.concentration,
                         sourceUnit = trendResult.concentrationUnit,
                         displayUnit = displayUnit,
-                    ).toFloat(),
+                        hormone = hormone,
+                    ),
                     isPlanned = marker.isPlanned,
                 )
             }
@@ -470,7 +529,7 @@ internal fun mainE2ChartAxisGridHours(windowHours: Int, stepDays: Int): List<Dou
 
 internal fun splitMainE2ChartSeries(
     xHours: List<Double>,
-    points: List<Float>,
+    points: List<Double>,
     observedEndXHours: Double,
     predictedStartXHours: Double,
 ): MainE2SplitChartSeries {
@@ -516,14 +575,14 @@ internal fun splitMainE2ChartSeries(
 }
 
 internal fun mainE2ChartYAxisSpec(
-    points: List<Float>,
+    points: List<Double>,
     doseMarkers: List<MainE2DoseMarkerUiState> = emptyList(),
     /** Upper band edge, so the 95% envelope is inside the axis, not clipped at the top tick. */
     bandUpper: List<Float> = emptyList(),
 ): MainE2ChartYAxisSpec {
     val rawMax = (
-            points.asSequence().map(Float::toDouble) +
-                    doseMarkers.asSequence().map { marker -> marker.concentration.toDouble() } +
+            points.asSequence() +
+                    doseMarkers.asSequence().map { marker -> marker.concentration } +
                     bandUpper.asSequence().map(Float::toDouble)
             )
         .filter { value -> value.isFinite() && value > 0.0 }
@@ -927,9 +986,10 @@ internal fun buildMainDoseSections(
 internal fun formatMainE2TrendDeltaValue(
     changeSinceYesterday: Double,
     displayUnit: BloodUnitKey,
+    hormone: PkHormone,
 ): String {
-    val absoluteValueLabel = formatMainE2ConcentrationValue(abs(changeSinceYesterday), displayUnit)
-    val sign = if (isMainE2TrendDeltaDisplayZero(changeSinceYesterday, displayUnit) ||
+    val absoluteValueLabel = formatMainE2ConcentrationValue(abs(changeSinceYesterday), displayUnit, hormone)
+    val sign = if (isMainE2TrendDeltaDisplayZero(changeSinceYesterday, displayUnit, hormone) ||
         changeSinceYesterday >= 0.0
     ) {
         "+"
@@ -942,9 +1002,10 @@ internal fun formatMainE2TrendDeltaValue(
 internal fun isMainE2TrendDeltaDisplayZero(
     changeSinceYesterday: Double,
     displayUnit: BloodUnitKey,
+    hormone: PkHormone,
 ): Boolean {
-    return formatMainE2ConcentrationValue(abs(changeSinceYesterday), displayUnit) ==
-            formatMainE2ConcentrationValue(0.0, displayUnit)
+    return formatMainE2ConcentrationValue(abs(changeSinceYesterday), displayUnit, hormone) ==
+            formatMainE2ConcentrationValue(0.0, displayUnit, hormone)
 }
 
 private fun mainE2DisplayUnitLabel(displayUnit: BloodUnitKey): String {
@@ -955,13 +1016,19 @@ private fun mainE2ConcentrationInDisplayUnit(
     value: Double,
     sourceUnit: PkConcentrationUnit,
     displayUnit: BloodUnitKey,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
 ): Double {
+    val analyteKey = when (hormone) {
+        PkHormone.ESTRADIOL -> BloodAnalyteKey.E2
+        PkHormone.TESTOSTERONE -> BloodAnalyteKey.T
+    }
     val canonicalValue = mainE2ConcentrationToCanonical(
         value = value,
         sourceUnit = sourceUnit,
+        analyteKey = analyteKey,
     )
     return BloodTestCatalog.fromCanonical(
-        analyteKey = BloodAnalyteKey.E2,
+        analyteKey = analyteKey,
         canonicalValue = canonicalValue,
         unit = displayUnit,
     )
@@ -970,7 +1037,29 @@ private fun mainE2ConcentrationInDisplayUnit(
 private fun mainE2ConcentrationToCanonical(
     value: Double,
     sourceUnit: PkConcentrationUnit,
+    analyteKey: BloodAnalyteKey = BloodAnalyteKey.E2,
 ): Double {
+    if (analyteKey == BloodAnalyteKey.T) {
+        return when (sourceUnit) {
+            PkConcentrationUnit.NG_PER_DL -> value
+            PkConcentrationUnit.NMOL_PER_L -> BloodTestCatalog.toCanonical(
+                analyteKey = BloodAnalyteKey.T,
+                value = value,
+                unit = BloodUnitKey.NMOL_L,
+            )
+            PkConcentrationUnit.NG_PER_ML -> BloodTestCatalog.toCanonical(
+                analyteKey = BloodAnalyteKey.T,
+                value = value,
+                unit = BloodUnitKey.NG_ML,
+            )
+            PkConcentrationUnit.PG_PER_ML -> value / 10.0
+            PkConcentrationUnit.PMOL_PER_L -> BloodTestCatalog.toCanonical(
+                analyteKey = BloodAnalyteKey.T,
+                value = value / 1_000.0,
+                unit = BloodUnitKey.NMOL_L,
+            )
+        }
+    }
     return when (sourceUnit) {
         PkConcentrationUnit.PG_PER_ML -> value
         PkConcentrationUnit.PMOL_PER_L -> BloodTestCatalog.toCanonical(
@@ -1372,7 +1461,7 @@ private val MainE2YAxisTickSteps = listOf(
     2500.0,
     5000.0
 )
-private val EmptyE2ChartPoints = List(7) { 0f }
+private val EmptyE2ChartPoints = List(7) { 0.0 }
 private val EmptyE2ChartPointXHours = List(7) { index ->
     index * EmptyE2ChartWindowHours.toDouble() / (EmptyE2ChartPoints.size - 1)
 }
@@ -1385,9 +1474,9 @@ private fun fallbackMainE2YAxisStep(maxValue: Double): Double {
     return step
 }
 
-private fun List<Pair<Double, Float>>.exactOrInterpolatedPointAt(
+private fun List<Pair<Double, Double>>.exactOrInterpolatedPointAt(
     x: Double,
-): Pair<Double, Float>? {
+): Pair<Double, Double>? {
     firstOrNull { (candidateX, _) -> candidateX == x }?.let { return it }
     val previous = lastOrNull { (candidateX, _) -> candidateX < x }
     val next = firstOrNull { (candidateX, _) -> candidateX > x }
@@ -1397,7 +1486,7 @@ private fun List<Pair<Double, Float>>.exactOrInterpolatedPointAt(
             val (x0, y0) = previous
             val (x1, y1) = next
             val ratio = (x - x0) / (x1 - x0)
-            x to (y0 + (y1 - y0) * ratio).toFloat()
+            x to (y0 + (y1 - y0) * ratio)
         }
 
         previous != null && x == previous.first -> previous

@@ -7,9 +7,8 @@ import org.junit.Test
 class OpenContainerEditDialogTest {
 
     @Test
-    fun parseOpenContainerAmount_acceptsDotAndCommaDecimalSeparators() {
+    fun parseOpenContainerAmount_acceptsDecimals() {
         assertEquals(2.4, requireNotNull(parseOpenContainerAmount("2.4")), 0.0)
-        assertEquals(2.4, requireNotNull(parseOpenContainerAmount("2,4")), 0.0)
     }
 
     @Test

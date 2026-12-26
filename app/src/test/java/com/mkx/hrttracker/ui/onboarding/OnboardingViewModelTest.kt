@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.onboarding
 
+import com.mkx.hrttracker.data.repository.HomeRepository
 import com.mkx.hrttracker.data.repository.MedicationGroupRepository
 import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
@@ -13,6 +14,7 @@ import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.personalization.WeightUnit
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import io.mockk.Runs
@@ -39,6 +41,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -50,6 +53,7 @@ import java.util.UUID
 @OptIn(ExperimentalCoroutinesApi::class)
 class OnboardingViewModelTest {
     private val settingsRepository: SettingsRepository = mockk()
+    private val homeRepository: HomeRepository = mockk(relaxed = true)
     private val userProfileRepository: UserProfileRepository = mockk()
     private val medicationGroupRepository: MedicationGroupRepository = mockk()
     private val medicineRepository: MedicineRepository = mockk()
@@ -246,9 +250,42 @@ class OnboardingViewModelTest {
         assertFalse(state.shouldShowOnboarding)
     }
 
+    @Test
+    fun setHrtModeDuringOnboarding_writesThroughHome_andWaitsForTheSharedState() = runTest {
+        val viewModel = createViewModel()
+        var result: Boolean? = null
+
+        launch { result = viewModel.setHrtModeDuringOnboarding(HrtMode.MASCULINIZING) }
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { homeRepository.setHrtMode(HrtMode.MASCULINIZING) }
+        coVerify(exactly = 0) { settingsRepository.setHrtMode(any()) }
+        assertNull(result)
+
+        settingsState.value = settingsState.value.copy(hrtMode = HrtMode.MASCULINIZING)
+        advanceUntilIdle()
+
+        assertEquals(true, result)
+    }
+
+    @Test
+    fun setHrtModeDuringOnboardingFailureEmitsMutationEventAndReturnsFalse() = runTest {
+        val viewModel = createViewModel()
+        val failure = IllegalStateException("settings write failed")
+        coEvery { homeRepository.setHrtMode(any()) } throws failure
+        val event = backgroundScope.async { viewModel.onboardingMutationEvents.first() }
+
+        val result = viewModel.setHrtModeDuringOnboarding(HrtMode.MASCULINIZING)
+        advanceUntilIdle()
+
+        assertFalse(result)
+        assertSame(failure, (event.await() as OnboardingMutationEvent.Failure).error)
+    }
+
     private fun createViewModel(): OnboardingViewModel {
         return OnboardingViewModel(
             settingsRepository = settingsRepository,
+            homeRepository = homeRepository,
             userProfileRepository = userProfileRepository,
             medicationReminderScheduler = medicationReminderScheduler,
             medicationGroupRepository = medicationGroupRepository,

@@ -7,6 +7,7 @@ import com.mkx.hrttracker.data.local.HrtTrackerDatabase
 import com.mkx.hrttracker.data.local.TrackedDateEntity
 import com.mkx.hrttracker.model.journal.HeroBackground
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.util.FakeAppTimeSource
 import io.mockk.coEvery
 import io.mockk.every
@@ -64,6 +65,7 @@ class JournalRepositoryHomeGenerationTest {
     }
     private val settingsRepository: SettingsRepository = mockk {
         every { homeE2ChartWindowOptionFlow } returns MutableStateFlow(HomeE2ChartWindowOption.SEVEN_DAYS)
+        every { hrtModeFlow } returns MutableStateFlow(HrtMode.FEMINIZING)
     }
 
     private val hero = trackedDate("hero", name = "HRT start", pinnedOrder = 0)

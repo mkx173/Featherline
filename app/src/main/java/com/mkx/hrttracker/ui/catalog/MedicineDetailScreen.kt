@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.catalog
 
 import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.model.medication.readCommaByLocale
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.data.repository.StockReceived
 import com.mkx.hrttracker.data.repository.StockRecount
@@ -879,18 +881,23 @@ private fun MedicineEditSheet(
     // override their identity name. Either way the user-facing name is the
     // editable display-name field.
     val showsDisplayName = medicineDetailExposesEditableName(medicine.selection)
-    val initialDraft = remember(medicine.uuid, medicine.preparation, medicine.displayDoseUnit) {
+    val initialDraft = remember(medicine.uuid, medicine.preparation, medicine.displayDoseUnit, medicine.category) {
         medicine.preparation.toPreparationDraft(
             displayDoseUnit = if (isCustom) medicine.displayDoseUnit
             else MedicineDisplayDoseUnit.MG,
+            category = medicine.category,
         )
     }
     val draft = preparationDraft ?: initialDraft
-    val candidate = remember(draft) { draft.toPreparationOrNull() }
+    val candidate = remember(draft, medicine.category) {
+        draft.toPreparationOrNull(category = medicine.category)
+    }
     // When the medicine is locked we can still rename the catalog display
     // name, so the sheet remains useful; the preparation half is replaced
     // by a locked notice and updatePreparation is skipped on Save.
     val canSave = if (isLocked) showsDisplayName else candidate != null
+    // Set by a Save the numbers refuse: each field that does not read as a number shows its error.
+    var showInvalid by remember { mutableStateOf(false) }
 
     // IME Next chain across the visible editable fields: the rename field (when
     // shown) flows into the preparation's numeric fields, and the last field
@@ -914,7 +921,10 @@ private fun MedicineEditSheet(
         fillAvailableHeight = false,
         isSaving = isSaving,
         onConfirm = {
-            if (!canSave) return@HrtSheetScaffold
+            if (!canSave) {
+                showInvalid = true
+                return@HrtSheetScaffold
+            }
             val preparationToSave = if (isLocked) null else candidate
             onSave(preparationToSave, draft.displayDoseUnit)
         },
@@ -961,6 +971,7 @@ private fun MedicineEditSheet(
             showsUnitPicker = isCustom &&
                     draft.preparationType.hasRawMassDoseField(draft.patchSpecKind),
             enabled = !isLocked,
+            showInvalid = showInvalid,
             focusRequesters = focusRequesters,
             editFields = editFields,
         )
@@ -1032,6 +1043,7 @@ private fun PreparationEditorFields(
     focusRequesters: Map<CreateMedicineField, FocusRequester>,
     editFields: List<CreateMedicineField>,
     enabled: Boolean = true,
+    showInvalid: Boolean = false,
 ) {
     // Advances the IME to the next field in the chain; the last field has a Done
     // action instead, so this never runs there.
@@ -1058,6 +1070,11 @@ private fun PreparationEditorFields(
                 val isCapsule = draft.preparationType == MedicinePreparationType.CAPSULE
                 Column {
                     NumericInputField(
+                        errorMessageRes = (if (isCapsule) {
+                            R.string.validation_capsule_strength_required
+                        } else {
+                            R.string.validation_pill_strength_required
+                        }).takeIf { showInvalid },
                         value = draft.pillStrengthMg,
                         label = fieldLabelWithUnit(
                             if (isCapsule) R.string.field_capsule_strength_mg else R.string.field_pill_strength_mg,
@@ -1085,6 +1102,11 @@ private fun PreparationEditorFields(
             MedicinePreparationType.INJECTION_SINGLE_USE_VIAL -> {
                 Column {
                     NumericInputField(
+                        errorMessageRes = (if (isDepot) {
+                            R.string.validation_depot_strength_required
+                        } else {
+                            R.string.validation_vial_strength_required
+                        }).takeIf { showInvalid },
                         value = draft.singleUseVialStrengthMg,
                         label = fieldLabelWithUnit(
                             if (isDepot) {
@@ -1115,6 +1137,7 @@ private fun PreparationEditorFields(
 
             MedicinePreparationType.INJECTION_MULTI_USE_VIAL -> {
                 NumericInputField(
+                    errorMessageRes = R.string.validation_concentration_required.takeIf { showInvalid },
                     value = draft.concentrationMgPerMl,
                     label = fieldLabelWithUnit(
                         R.string.field_concentration_mg_per_ml,
@@ -1132,6 +1155,7 @@ private fun PreparationEditorFields(
                     onImeNext = onImeNextFor(CreateMedicineField.CONCENTRATION_MG_PER_ML),
                 )
                 NumericInputField(
+                    errorMessageRes = R.string.validation_vial_volume_required.takeIf { showInvalid },
                     value = draft.vialVolumeMl,
                     label = fieldLabelWithUnit(R.string.field_vial_volume_ml, R.string.unit_ml),
                     suffix = stringResource(R.string.unit_ml),
@@ -1146,6 +1170,7 @@ private fun PreparationEditorFields(
 
             MedicinePreparationType.GEL_SACHET -> {
                 NumericInputField(
+                    errorMessageRes = R.string.validation_gel_concentration_required.takeIf { showInvalid },
                     value = draft.gelConcentrationPercent,
                     label = fieldLabelWithUnit(
                         R.string.field_gel_concentration_percent,
@@ -1160,6 +1185,7 @@ private fun PreparationEditorFields(
                     onImeNext = onImeNextFor(CreateMedicineField.GEL_PERCENT),
                 )
                 NumericInputField(
+                    errorMessageRes = R.string.validation_sachet_weight_required.takeIf { showInvalid },
                     value = draft.sachetWeightGrams,
                     label = fieldLabelWithUnit(
                         R.string.field_sachet_weight_grams,
@@ -1177,6 +1203,7 @@ private fun PreparationEditorFields(
 
             MedicinePreparationType.GEL_CONTAINER -> {
                 NumericInputField(
+                    errorMessageRes = R.string.validation_gel_concentration_required.takeIf { showInvalid },
                     value = draft.gelConcentrationPercent,
                     label = fieldLabelWithUnit(
                         R.string.field_gel_concentration_percent,
@@ -1191,6 +1218,7 @@ private fun PreparationEditorFields(
                     onImeNext = onImeNextFor(CreateMedicineField.GEL_PERCENT),
                 )
                 NumericInputField(
+                    errorMessageRes = R.string.validation_container_weight_required.takeIf { showInvalid },
                     value = draft.containerWeightGrams,
                     label = fieldLabelWithUnit(
                         R.string.field_container_weight_grams,
@@ -1207,32 +1235,39 @@ private fun PreparationEditorFields(
             }
 
             MedicinePreparationType.PATCH -> {
-                Text(
-                    text = stringResource(R.string.field_patch_spec_kind),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                ConnectedButtonGroup(
-                    options = PatchSpecKind.entries,
-                    selectedOption = draft.patchSpecKind,
-                    optionLabel = { kind ->
-                        stringResource(
-                            when (kind) {
-                                PatchSpecKind.TOTAL_MG -> R.string.field_patch_spec_total_mg
-                                PatchSpecKind.RELEASE_RATE ->
-                                    R.string.field_patch_spec_release_rate
-                            },
-                        )
-                    },
-                    onOptionSelected = { kind ->
-                        onDraftChange(draft.copy(patchSpecKind = kind))
-                    },
-                    enabled = enabled,
-                )
-                when (draft.patchSpecKind) {
+                val isTestosteronePatch = draft.category == MedicationCategory.TESTOSTERONE
+                // No picker for testosterone: its patches go by release rate, and one imported
+                // with only a total keeps the kind it was loaded with.
+                val resolvedPatchSpecKind = draft.patchSpecKind
+                if (!isTestosteronePatch) {
+                    Text(
+                        text = stringResource(R.string.field_patch_spec_kind),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ConnectedButtonGroup(
+                        options = PatchSpecKind.entries,
+                        selectedOption = resolvedPatchSpecKind,
+                        optionLabel = { kind ->
+                            stringResource(
+                                when (kind) {
+                                    PatchSpecKind.TOTAL_MG -> R.string.field_patch_spec_total_mg
+                                    PatchSpecKind.RELEASE_RATE ->
+                                        R.string.field_patch_spec_release_rate
+                                },
+                            )
+                        },
+                        onOptionSelected = { kind ->
+                            onDraftChange(draft.copy(patchSpecKind = kind))
+                        },
+                        enabled = enabled,
+                    )
+                }
+                when (resolvedPatchSpecKind) {
                     PatchSpecKind.TOTAL_MG -> {
                         Column {
                             NumericInputField(
+                                errorMessageRes = R.string.validation_patch_total_required.takeIf { showInvalid },
                                 value = draft.patchTotalMg,
                                 label = fieldLabelWithUnit(
                                     R.string.field_patch_total_dosage_mg,
@@ -1262,25 +1297,33 @@ private fun PreparationEditorFields(
                         }
                     }
 
-                    PatchSpecKind.RELEASE_RATE -> NumericInputField(
-                        value = draft.patchReleaseRateMcgPerDay,
-                        label = fieldLabelWithUnit(
-                            R.string.field_patch_release_rate,
+                    PatchSpecKind.RELEASE_RATE -> {
+                        val rateUnitRes = if (isTestosteronePatch) {
+                            R.string.unit_mg_day
+                        } else {
                             R.string.unit_mcg_day
-                        ),
-                        suffix = stringResource(R.string.unit_mcg_day),
-                        leadingIconRes = R.drawable.ic_speed,
-                        enabled = enabled,
-                        onValueChange = {
-                            onDraftChange(draft.copy(patchReleaseRateMcgPerDay = it))
-                        },
-                        focusRequester = focusRequesters.getValue(CreateMedicineField.PATCH_RELEASE_RATE),
-                        imeAction = imeActionFor(
-                            editFields,
-                            CreateMedicineField.PATCH_RELEASE_RATE
-                        ),
-                        onImeNext = onImeNextFor(CreateMedicineField.PATCH_RELEASE_RATE),
-                    )
+                        }
+                        NumericInputField(
+                            errorMessageRes = R.string.validation_patch_release_rate_required.takeIf { showInvalid },
+                            value = draft.patchReleaseRateMcgPerDay,
+                            label = fieldLabelWithUnit(
+                                R.string.field_patch_release_rate,
+                                rateUnitRes,
+                            ),
+                            suffix = stringResource(rateUnitRes),
+                            leadingIconRes = R.drawable.ic_speed,
+                            enabled = enabled,
+                            onValueChange = {
+                                onDraftChange(draft.copy(patchReleaseRateMcgPerDay = it))
+                            },
+                            focusRequester = focusRequesters.getValue(CreateMedicineField.PATCH_RELEASE_RATE),
+                            imeAction = imeActionFor(
+                                editFields,
+                                CreateMedicineField.PATCH_RELEASE_RATE
+                            ),
+                            onImeNext = onImeNextFor(CreateMedicineField.PATCH_RELEASE_RATE),
+                        )
+                    }
                 }
             }
 
@@ -1391,6 +1434,8 @@ private fun NumericInputField(
     suffix: String? = null,
     @androidx.annotation.DrawableRes leadingIconRes: Int? = null,
     enabled: Boolean = true,
+    // Shown while the value does not read as a number, as the create sheet words it.
+    @androidx.annotation.StringRes errorMessageRes: Int? = null,
     focusRequester: FocusRequester? = null,
     imeAction: ImeAction = ImeAction.Done,
     onImeNext: (() -> Unit)? = null,
@@ -1402,6 +1447,7 @@ private fun NumericInputField(
     val dismissKeyboard: () -> Unit = {
         dismissFocusAnchor?.requestFocus() ?: focusManager.clearFocus()
     }
+    val errorRes = errorMessageRes?.takeIf { runCatching { value.toPositiveDoubleOrThrow() }.isFailure }
     HrtTextField(
         value = value,
         onValueChange = onValueChange,
@@ -1410,6 +1456,8 @@ private fun NumericInputField(
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it },
         label = label,
         suffix = suffix,
+        isError = errorRes != null,
+        supportingText = errorRes?.let { { HrtErrorText(stringResource(it)) } },
         leadingIcon = leadingIconRes?.let { iconRes ->
             {
                 Icon(
@@ -1452,10 +1500,12 @@ private fun inferApplicationType(medicine: Medicine): MedicationApplicationType 
 internal fun MedicinePreparation.toPreparationDraft(
     displayDoseUnit: MedicineDisplayDoseUnit =
         MedicineDisplayDoseUnit.MG,
+    category: MedicationCategory = MedicationCategory.ESTRADIOL,
 ): MedicinePreparationDraftUiState {
     val base = MedicinePreparationDraftUiState(
         preparationType = type,
         displayDoseUnit = displayDoseUnit,
+        category = category,
     )
     return when (this) {
         is MedicinePreparation.Pill -> base.copy(
@@ -1495,7 +1545,13 @@ internal fun MedicinePreparation.toPreparationDraft(
             is MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay ->
                 base.copy(
                     patchSpecKind = PatchSpecKind.RELEASE_RATE,
-                    patchReleaseRateMcgPerDay = spec.valueMcgPerDay.toEditableString(),
+                    patchReleaseRateMcgPerDay = (
+                        if (category == MedicationCategory.TESTOSTERONE) {
+                            spec.valueMcgPerDay / 1000.0
+                        } else {
+                            spec.valueMcgPerDay
+                        }
+                    ).toEditableString(),
                 )
         }
 
@@ -1506,7 +1562,9 @@ internal fun MedicinePreparation.toPreparationDraft(
     }
 }
 
-private fun MedicinePreparationDraftUiState.toPreparationOrNull(): MedicinePreparation? {
+internal fun MedicinePreparationDraftUiState.toPreparationOrNull(
+    category: MedicationCategory = this.category,
+): MedicinePreparation? {
     // Raw-mass values are typed in displayDoseUnit; the model stores mg.
     val toMg: (Double) -> Double = { displayDoseUnit.toMg(it) }
     return runCatching {
@@ -1548,7 +1606,14 @@ private fun MedicinePreparationDraftUiState.toPreparationOrNull(): MedicinePrepa
 
                     PatchSpecKind.RELEASE_RATE ->
                         MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(
-                            valueMcgPerDay = patchReleaseRateMcgPerDay.toPositiveDoubleOrThrow(),
+                            valueMcgPerDay = patchReleaseRateMcgPerDay.toPositiveDoubleOrThrow()
+                                .let { raw ->
+                                    if (category == MedicationCategory.TESTOSTERONE) {
+                                        raw * 1000.0
+                                    } else {
+                                        raw
+                                    }
+                                },
                         )
                 },
             )
@@ -1566,7 +1631,7 @@ private fun MedicinePreparationDraftUiState.toPreparationOrNull(): MedicinePrepa
 }
 
 internal fun String.toPositiveDoubleOrThrow(): Double {
-    val value = trim().replace(',', '.').toDouble()
+    val value = trim().readCommaByLocale().toDouble()
     require(value > 0.0 && value.isFinite())
     return value
 }

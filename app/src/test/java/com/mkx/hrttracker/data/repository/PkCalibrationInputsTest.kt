@@ -18,6 +18,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
+import kotlin.uuid.toKotlinUuid
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -49,7 +50,7 @@ class PkCalibrationInputsTest {
             nowEpochMillis = Long.MAX_VALUE,
         )
 
-        assertEquals(listOf(convertible.uuid), input.doseEvents.map { it.id })
+        assertEquals(listOf(convertible.uuid.toKotlinUuid()), input.doseEvents.map { it.id })
     }
 
     @Test
@@ -75,7 +76,7 @@ class PkCalibrationInputsTest {
             nowEpochMillis = Long.MAX_VALUE,
         )
 
-        assertEquals(listOf(inWindow.uuid), input.doseEvents.map { it.id })
+        assertEquals(listOf(inWindow.uuid.toKotlinUuid()), input.doseEvents.map { it.id })
         assertEquals(inWindow.appliedAt.toEpochMilli(), input.originEpochMillis)
 
         // Every dose too old: the latest stays so the engine reports the lab
@@ -87,7 +88,7 @@ class PkCalibrationInputsTest {
             metadata = emptyList(),
             nowEpochMillis = Long.MAX_VALUE,
         )
-        assertEquals(listOf(tooOld.uuid), onlyOld.doseEvents.map { it.id })
+        assertEquals(listOf(tooOld.uuid.toKotlinUuid()), onlyOld.doseEvents.map { it.id })
         assertEquals(tooOld.appliedAt.toEpochMilli(), onlyOld.originEpochMillis)
         // No labs: no window, so the build reads none, only the latest dose.
         assertNull(calibrationDoseWindowStartEpochMillis(emptyList()))

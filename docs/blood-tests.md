@@ -39,12 +39,14 @@ enum, adding one row to the analyte's `factorsToCanonical` map, and
 adding a display-label case in `formatCalibrationUnitLabel` so the
 unit picker can render it. Adding a new **analyte** is larger: beyond
 the catalog `definitions` map and the `BloodAnalyteKey` enum,
-`CalibrationEditorViewModel` declares the ordered analyte list,
-`CalibrationScreen` maps each analyte to its display-name string
-resource (and to a `CalibrationCanonicalTarget` if a reference range
-applies — today only `E2` and `T` declare one), and default-unit
-persistence/resolution runs through `SettingsRepository` and
-`SettingsState.calibrationDefaultUnitFor`. The report scan lists the
+`CalibrationEditorViewModel` declares the mode-ordered analyte list
+(`calibrationAnalytesFor(hrtMode)`, leading with `E2` in feminizing mode
+and `T` in masculinizing mode), `CalibrationScreen` maps each analyte to
+its display-name string resource, `HormoneTargets` defines the
+mode-aware `HormoneCanonicalTarget` reference ranges (`E2` and `T`), and
+default-unit persistence/resolution runs through `SettingsRepository`,
+`SettingsState.calibrationDefaultUnitFor`, and
+`SettingsState.homeDisplayUnitFor`. The report scan lists the
 analytes and the unit parts its model may answer with in
 `MlKitBloodReportScanner`, so a new one is added there too. Each touch is
 mechanical; include the calibration UI surfaces as a second seat.
@@ -123,9 +125,33 @@ it), and Save needs at least one result. After a scan that filled a
 result, it also needs the collection date and time, where the report
 printed none.
 
+## Target ranges and rounding
+
+`HormoneTargets` holds the E2 and T targets in canonical units, by HRT
+mode. A badge (below, in range, above) is decided from the printed
+numbers (`printedRangeStatus` in `BloodValueFormatters.kt`): the target's
+ends are rounded to the display unit's decimals, and the value is compared
+as it is printed. An estimate on Home, the chart tooltip and the widgets
+prints at those same decimals, so 299.6 ng/dL prints as 300 and is in
+range of 300–1000. A lab value is judged as typed, in the unit it was
+entered in, so a typed 299.9 ng/dL is below; the list and the editor agree
+whatever unit the list shows it in. Both ends of a target are in range: one with
+only an upper end reads "≤ 50", so 50 itself is in range. The decimals
+(`mainConcentrationBaseDecimals`) are none for pg/mL, pmol/L and
+testosterone's ng/dL, two for ng/mL, and one otherwise.
+
+Rounding is half up on the decimal as it reads, not on the binary value:
+401.5 ng/dL is 4.015 ng/mL, stored as 4.01499…, and prints 4.02. A lab
+value converted to another unit rounds the same way at its own precision
+(`roundCalibrationConvertedValue`: one decimal from 100, two from 1,
+three below); a value in the unit it was entered in is shown as typed.
+
 ## External import reconciliation
 
-External tracker JSON imports write only builtin E2/T lab results. They
+External tracker JSON imports write only builtin E2/T lab results. An
+Oyama lab row's hormone is taken from its unit (pg/mL or pmol/L is E2;
+ng/dL, ng/mL or nmol/L is T), and rows are read from both of its modes:
+its lab form saves either hormone under whichever mode is active. They
 do not match user-created panels by timestamp or analyte value. Instead,
 the importer stores explicit provenance on both levels:
 
@@ -165,8 +191,11 @@ deleted by the importer cleanup helper.
 
 Built-in E2 results (stored in canonical pg/mL) feed the route-scale lab
 adjustment described in
-[pk-differences.md](pk-differences.md#route-scale-estimate-calibration).
-No other analyte, and no custom analyte, is read by the fit.
+[pk-differences.md](pk-differences.md#route-scale-estimate-calibration)
+when `SettingsState.hrtMode` is `FEMINIZING`. In `MASCULINIZING` mode,
+the E2 calibration intro, status section, and review prompts are hidden
+until testosterone calibration lands in 1.6.1. No other analyte, and no
+custom analyte, is read by the fit.
 
 - **Collection time matters.** The fit compares each value with the
   modeled drug-attributable E2 at `collectedAtEpochMillis`, so the

@@ -94,16 +94,21 @@ class WidgetSnapshotRepository @Inject constructor(
             zoneId = zoneId,
             timeFormatter = timeFormatter,
             clockNow = clockNow,
+            hormone = e2Inputs.hormone,
         )
         // Null only when the derivation threw, and memoized until its key
         // moves, at midnight at the latest: the rows update under the last
-        // estimate written rather than blank it. The widget draws that one
-        // until its chart leaves the estimate's window, at most about ten
-        // days after it was derived.
+        // estimate written rather than blank it. Only reuse a cached
+        // projection derived for the same hormone so an E2 curve is never
+        // labeled as T (or vice versa). The widget draws that one until its
+        // chart leaves the estimate's window, at most about ten days after it
+        // was derived.
         val widgetSnapshot = if (widgetEstimate != null) {
             built
         } else {
-            built.copy(pkProjection = widgetSnapshotStore.readSnapshot()?.pkProjection)
+            val previousProjection = widgetSnapshotStore.readSnapshot()?.pkProjection
+                ?.takeIf { it.hormone == built.hormone }
+            built.copy(pkProjection = previousProjection)
         }
         widgetSnapshotStore.writeSnapshot(widgetSnapshot)
         pushHrtWidgets(context, widgetSnapshot)

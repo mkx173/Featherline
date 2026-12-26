@@ -15,6 +15,7 @@ import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.buildPkCalibrationInput
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
+import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodTestPanel
 import com.mkx.hrttracker.model.bloodtest.BloodTestResult
 import com.mkx.hrttracker.model.bloodtest.BloodTestResultAnalyte
@@ -30,6 +31,7 @@ import com.mkx.hrttracker.model.pk.PkCalibrationEngine
 import com.mkx.hrttracker.model.pk.PkCalibrationGlobalState
 import com.mkx.hrttracker.model.pk.PkCalibrationLab
 import com.mkx.hrttracker.model.pk.PkCalibrationResult
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.ui.calibration.CalibrationDeleteAllEntriesResult
 import com.mkx.hrttracker.ui.calibration.CalibrationPanelResultSummary
@@ -38,9 +40,13 @@ import com.mkx.hrttracker.ui.calibration.CalibrationUiState
 import com.mkx.hrttracker.ui.calibration.CalibrationViewModel
 import com.mkx.hrttracker.ui.calibration.PkCalibrationLabRowFlag
 import com.mkx.hrttracker.ui.calibration.PkCalibrationScreenState
+import com.mkx.hrttracker.ui.calibration.CalibrationPanelElapsedDose
+import com.mkx.hrttracker.ui.calibration.calibrationPanelElapsedDose
 import com.mkx.hrttracker.ui.calibration.calibrationRangeStatus
 import com.mkx.hrttracker.ui.calibration.calibrationValueInPreferredUnitLabel
+import com.mkx.hrttracker.ui.calibration.formatCalibrationBuiltinResultSummary
 import com.mkx.hrttracker.ui.calibration.formatCalibrationPanelValueSummary
+import com.mkx.hrttracker.ui.calibration.formatCalibrationTargetValue
 import com.mkx.hrttracker.ui.calibration.groupCalibrationPanelsByMonth
 import com.mkx.hrttracker.ui.calibration.parseCalibrationNumericInput
 import com.mkx.hrttracker.ui.calibration.pkCalibrationLabFlag
@@ -530,12 +536,25 @@ class CalibrationViewModelTest {
 
     @Test
     fun parseCalibrationNumericInput_accepts_comma_decimal() {
-        assertEquals(123.4, checkNotNull(parseCalibrationNumericInput("123,4")), 1e-9)
         assertEquals(123.4, checkNotNull(parseCalibrationNumericInput(" 123.4 ")), 1e-9)
         assertEquals(0.0, checkNotNull(parseCalibrationNumericInput("0")), 1e-9)
         assertEquals(null, parseCalibrationNumericInput("abc"))
         assertEquals(null, parseCalibrationNumericInput("-1"))
         assertEquals(null, parseCalibrationNumericInput("-0.5"))
+    }
+
+    @Test
+    fun parseCalibrationNumericInput_reads_the_comma_by_locale() {
+        val us = java.util.Locale.US
+        val german = java.util.Locale.GERMANY
+        // Where decimals take a point, a number with a comma is refused, not guessed at.
+        assertEquals(null, parseCalibrationNumericInput("1,050", us))
+        assertEquals(null, parseCalibrationNumericInput("1,234.5", us))
+        assertEquals(null, parseCalibrationNumericInput("123,4", us))
+        assertEquals(null, parseCalibrationNumericInput("0,520", us))
+        assertEquals(1.05, checkNotNull(parseCalibrationNumericInput("1,050", german)), 1e-9)
+        assertEquals(123.4, checkNotNull(parseCalibrationNumericInput("123,4", german)), 1e-9)
+        assertEquals(123.4, checkNotNull(parseCalibrationNumericInput("123.4", german)), 1e-9)
     }
 
     @Test
@@ -669,9 +688,35 @@ class CalibrationViewModelTest {
                 unit = "ng/dL",
                 rangeStatus = CalibrationRangeStatus.IN_RANGE,
             ),
-            summary.testosteroneResultSummary,
+            summary.secondaryResultSummary,
         )
         assertEquals(1, summary.remainingResultCount)
+    }
+
+    @Test
+    fun formatCalibrationPanelValueSummary_leadsWithTheModesHormone_whenBothArePresent() {
+        fun result(displayOrder: Int, analyteKey: BloodAnalyteKey, value: Double) = BloodTestResult(
+            uuid = UUID(0L, displayOrder.toLong()),
+            createdAt = Instant.EPOCH,
+            displayOrder = displayOrder,
+            analyte = BloodTestResultAnalyte.Builtin(analyteKey),
+            value = value,
+            unitSnapshot = BloodTestCatalog.canonicalUnitFor(analyteKey).storageValue,
+            canonicalValue = value,
+        )
+        val e2 = result(displayOrder = 0, BloodAnalyteKey.E2, 30.0)
+        val t = result(displayOrder = 1, BloodAnalyteKey.T, 500.0)
+        fun shown(mode: HrtMode, vararg results: BloodTestResult) = formatCalibrationPanelValueSummary(
+            panel = testBloodTestPanel(results = results.toList()),
+            settingsState = SettingsState(hrtMode = mode),
+        ).let { summary ->
+            listOf(summary.mainResultSummary, summary.secondaryResultSummary)
+                .map { (it as? CalibrationPanelResultSummary.Builtin)?.analyteKey }
+        }
+
+        assertEquals(listOf(BloodAnalyteKey.T, BloodAnalyteKey.E2), shown(HrtMode.MASCULINIZING, e2, t))
+        assertEquals(listOf(BloodAnalyteKey.E2, BloodAnalyteKey.T), shown(HrtMode.FEMINIZING, e2, t))
+        assertEquals(listOf(BloodAnalyteKey.E2, null), shown(HrtMode.MASCULINIZING, e2))
     }
 
     @Test
@@ -725,7 +770,7 @@ class CalibrationViewModelTest {
                 unit = "nmol/L",
                 rangeStatus = CalibrationRangeStatus.IN_RANGE,
             ),
-            summary.testosteroneResultSummary,
+            summary.secondaryResultSummary,
         )
     }
 
@@ -738,6 +783,16 @@ class CalibrationViewModelTest {
                 valueText = "95",
                 unit = BloodUnitKey.PG_ML,
                 preferredUnit = BloodUnitKey.PMOL_L,
+            ),
+        )
+        // A half step rounds up as it does on Home: 4.015 is stored as 4.01499…
+        assertEquals(
+            "4.02 ng/mL",
+            calibrationValueInPreferredUnitLabel(
+                analyteKey = BloodAnalyteKey.T,
+                valueText = "401.5",
+                unit = BloodUnitKey.NG_DL,
+                preferredUnit = BloodUnitKey.NG_ML,
             ),
         )
         assertEquals(
@@ -758,6 +813,23 @@ class CalibrationViewModelTest {
                 preferredUnit = BloodUnitKey.PMOL_L,
             ),
         )
+    }
+
+    @Test
+    fun formatCalibrationTargetValue_printsAtTheUnitsDecimals() {
+        fun range(analyteKey: BloodAnalyteKey, low: Double, high: Double, unit: BloodUnitKey) =
+            formatCalibrationTargetValue(analyteKey, low, unit) to
+                    formatCalibrationTargetValue(analyteKey, high, unit)
+
+        assertEquals("300" to "1000", range(BloodAnalyteKey.T, 300.0, 1000.0, BloodUnitKey.NG_DL))
+        assertEquals("3.00" to "10.00", range(BloodAnalyteKey.T, 300.0, 1000.0, BloodUnitKey.NG_ML))
+        assertEquals("10.4" to "34.7", range(BloodAnalyteKey.T, 300.0, 1000.0, BloodUnitKey.NMOL_L))
+        assertEquals("50", formatCalibrationTargetValue(BloodAnalyteKey.T, 50.0, BloodUnitKey.NG_DL))
+        assertEquals("0.50", formatCalibrationTargetValue(BloodAnalyteKey.T, 50.0, BloodUnitKey.NG_ML))
+        assertEquals("1.7", formatCalibrationTargetValue(BloodAnalyteKey.T, 50.0, BloodUnitKey.NMOL_L))
+        assertEquals("100" to "200", range(BloodAnalyteKey.E2, 100.0, 200.0, BloodUnitKey.PG_ML))
+        assertEquals("367" to "734", range(BloodAnalyteKey.E2, 100.0, 200.0, BloodUnitKey.PMOL_L))
+        assertEquals("10.0" to "20.0", range(BloodAnalyteKey.E2, 100.0, 200.0, BloodUnitKey.NG_DL))
     }
 
     @Test
@@ -820,8 +892,28 @@ class CalibrationViewModelTest {
             ),
             summary.mainResultSummary,
         )
-        assertEquals(null, summary.testosteroneResultSummary)
+        assertEquals(null, summary.secondaryResultSummary)
         assertEquals(1, summary.remainingResultCount)
+    }
+
+    @Test
+    fun builtinResultSummary_judgesTheValueInTheUnitItWasEnteredIn() {
+        // 200 pg/mL is the top of the range. Shown in pmol/L it reads 734.2 against an end
+        // printed as 734, which must not turn it into "above": the editor says in range.
+        val result = BloodTestResult(
+            uuid = UUID.fromString("b39b8e68-3c42-4c90-bf70-6c8bc486bd98"),
+            createdAt = Instant.ofEpochMilli(1_700_000_000_000L),
+            displayOrder = 0,
+            analyte = BloodTestResultAnalyte.Builtin(BloodAnalyteKey.E2),
+            value = 200.0,
+            unitSnapshot = BloodUnitKey.PG_ML.storageValue,
+            canonicalValue = 200.0,
+        )
+
+        val summary = formatCalibrationBuiltinResultSummary(result, BloodAnalyteKey.E2, BloodUnitKey.PMOL_L)
+
+        assertEquals("734.2", summary.value)
+        assertEquals(CalibrationRangeStatus.IN_RANGE, summary.rangeStatus)
     }
 
     @Test
@@ -889,6 +981,43 @@ class CalibrationViewModelTest {
         assertEquals("1", labels.dayLabel)
         assertEquals("06:30", labels.timeLabel)
     }
+
+    @Test
+    fun calibrationPanelElapsedDose_followsHrtModeAndAnalyte() {
+        val panel = testBloodTestPanel(
+            timeSinceLastEstradiolDoseMillis = 3_600_000L,
+            timeSinceLastTestosteroneDoseMillis = 7_200_000L,
+            results = listOf(
+                BloodTestResult(
+                    uuid = UUID.fromString("b39b8e68-3c42-4c90-bf70-6c8bc486bd98"),
+                    createdAt = Instant.ofEpochMilli(1_700_000_000_000L),
+                    displayOrder = 0,
+                    analyte = BloodTestResultAnalyte.Builtin(BloodAnalyteKey.E2),
+                    value = 95.0,
+                    unitSnapshot = "pg_ml",
+                    canonicalValue = 95.0,
+                ),
+                BloodTestResult(
+                    uuid = UUID.fromString("b39b8e68-3c42-4c90-bf70-6c8bc486bd99"),
+                    createdAt = Instant.ofEpochMilli(1_700_000_000_000L),
+                    displayOrder = 1,
+                    analyte = BloodTestResultAnalyte.Builtin(BloodAnalyteKey.T),
+                    value = 550.0,
+                    unitSnapshot = "ng_dl",
+                    canonicalValue = 550.0,
+                ),
+            ),
+        )
+
+        assertEquals(
+            CalibrationPanelElapsedDose(BloodAnalyteKey.E2, 3_600_000L),
+            calibrationPanelElapsedDose(panel, HrtMode.FEMINIZING),
+        )
+        assertEquals(
+            CalibrationPanelElapsedDose(BloodAnalyteKey.T, 7_200_000L),
+            calibrationPanelElapsedDose(panel, HrtMode.MASCULINIZING),
+        )
+    }
 }
 
 internal fun testBloodTestPanel(
@@ -897,6 +1026,7 @@ internal fun testBloodTestPanel(
     collectedAtTimeZoneId: String = "Asia/Tokyo",
     notes: String? = null,
     timeSinceLastEstradiolDoseMillis: Long? = null,
+    timeSinceLastTestosteroneDoseMillis: Long? = null,
     results: List<BloodTestResult> = listOf(
         BloodTestResult(
             uuid = UUID.fromString("b39b8e68-3c42-4c90-bf70-6c8bc486bd98"),
@@ -915,7 +1045,7 @@ internal fun testBloodTestPanel(
         collectedAtTimeZoneId = collectedAtTimeZoneId,
         notes = notes,
         timeSinceLastEstradiolDoseMillis = timeSinceLastEstradiolDoseMillis,
-        timeSinceLastTestosteroneDoseMillis = null,
+        timeSinceLastTestosteroneDoseMillis = timeSinceLastTestosteroneDoseMillis,
         results = results,
         createdAt = Instant.ofEpochMilli(1_700_000_000_000L),
         updatedAt = Instant.ofEpochMilli(1_700_000_000_000L)

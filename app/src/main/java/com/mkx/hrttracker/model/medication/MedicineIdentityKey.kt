@@ -102,6 +102,9 @@ object MedicineIdentityKey {
         is MedicinePreparation.Pill ->
             "mg:${canonicalImportedDose(preparation.strengthMgPerTablet)}"
 
+        is MedicinePreparation.Capsule ->
+            "capsule:${canonicalImportedDose(preparation.strengthMgPerCapsule)}"
+
         is MedicinePreparation.ImportedInjection ->
             "mg:${canonicalImportedDose(preparation.administeredMg)}"
 
@@ -116,7 +119,6 @@ object MedicineIdentityKey {
                 "rate:${canonicalImportedDose(specification.valueMcgPerDay)}"
         }
 
-        is MedicinePreparation.Capsule,
         is MedicinePreparation.InjectionSingleUseVial,
         is MedicinePreparation.InjectionMultiUseVial,
         is MedicinePreparation.GelSachet,

@@ -464,6 +464,7 @@ class MedicationGroupRepository @Inject constructor(
                             doseWeightGrams = doseInstructionFields.doseWeightGrams,
                             gelApplicationArea = MedicationGelApplicationArea.DEFAULT.name,
                             patchWearHours = medication.patchWearHours,
+                            isSubcutaneous = medication.isSubcutaneous,
                         )
                     },
                     scheduleTimes = schedule.timeSlots.mapIndexed { index, scheduleTime ->
@@ -643,6 +644,7 @@ data class MedicationGroupMedicationInput(
     val doseInstruction: DoseInstruction,
     val count: Int = 1,
     val patchWearHours: Double? = null,
+    val isSubcutaneous: Boolean? = null,
 ) {
     init {
         require(count > 0) { "Medication count must be at least 1." }

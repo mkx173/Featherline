@@ -29,8 +29,15 @@ import com.mkx.hrttracker.model.medication.lowStockSeverityRank
 import com.mkx.hrttracker.model.medication.shownFrom
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
+import com.mkx.hrttracker.model.pk.PkHormone
+import com.mkx.hrttracker.model.pk.toMainHormoneTrend
+import com.mkx.hrttracker.model.settings.HrtMode
+import com.mkx.hrttracker.model.settings.SettingsState
+import com.mkx.hrttracker.model.settings.homeDisplayUnitFor
 import com.mkx.hrttracker.model.pk.PkCalibrationRoute
+import com.mkx.hrttracker.model.pk.toMainEstradiolTrend
 import com.mkx.hrttracker.ui.journal.toAnchorRowUiState
+import com.mkx.hrttracker.ui.medication.visibleMedicationCategories
 import com.mkx.hrttracker.util.AppTimeSnapshot
 import com.mkx.hrttracker.util.AppTimeSource
 import com.mkx.hrttracker.util.Held
@@ -178,7 +185,7 @@ class MainViewModel @Inject constructor(
             keyedInputsFlow,
             observeHomeEstimate(),
             settingsRepository.settingsState,
-        ) { keyed, estimate, settings -> HeldHomeInputs(keyed, estimate, settings.homeE2DisplayUnit) }
+        ) { keyed, estimate, settings -> HeldHomeInputs(keyed, estimate, settings) }
         val homeStateFlow = combine(
             heldInputsFlow,
             gatedSnapshot,
@@ -268,7 +275,7 @@ class MainViewModel @Inject constructor(
                 stockWarnings = inputs.stockWarnings,
                 acknowledgedWarningStates = acknowledgedWarningStates,
             ),
-            homeE2DisplayUnit = held.displayUnit,
+            homeSettings = held.settings,
             isUpdating = held.estimate.isUpdating,
         )
         if (estimate != null && estimate === inlineE2Estimate) {
@@ -375,6 +382,17 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    /** The unit picked in Home's menu, with the hormone the menu was listing when it was picked. */
+    fun setHomeDisplayUnit(choice: AllowedAnalyteUnit) {
+        viewModelScope.launch {
+            if (choice.analyte == BloodAnalyteKey.T) {
+                settingsRepository.setHomeTDisplayUnit(choice)
+            } else {
+                settingsRepository.setHomeE2DisplayUnit(choice)
+            }
+        }
+    }
+
     fun setHomeE2ChartWindowOption(option: HomeE2ChartWindowOption) {
         viewModelScope.launch {
             homeRepository.setHomeE2ChartWindowOption(option)
@@ -408,12 +426,14 @@ class MainViewModel @Inject constructor(
         zoneId: ZoneId,
         timeZoneNotice: TimeZoneChangeNotice?,
         lowStockSectionExpanded: Boolean,
-        homeE2DisplayUnit: BloodUnitKey,
+        homeSettings: SettingsState,
         isUpdating: Boolean,
     ): MainUiState {
         // The E2 cards show the window their estimate covers; the skeleton
         // shows the selected one.
         val chartWindowOption = estimate?.option ?: inputs.settings.homeE2ChartWindowOption
+        val activeHormone = estimate?.hormone ?: homeSettings.hrtMode.primaryHormone
+        val displayUnit = homeSettings.homeDisplayUnitFor(activeHormone)
         val homeEntries = (inputs.scheduleEntries + inputs.antiandrogenHistoryEntries)
             .distinctBy { entry -> entry.uuid }
             .sortedByDescending { entry -> entry.appliedAt }
@@ -427,7 +447,7 @@ class MainViewModel @Inject constructor(
             if (inputs.settings.showArchivedGroupRecords) allGroups else inputs.activeGroups
         // Sliced at the live time. The projection runs past the chart by its
         // forecast buffer, so a held estimate still covers it across midnight.
-        val trendResult = estimate?.projection?.toMainEstradiolTrend(
+        val trendResult = estimate?.projection?.toMainHormoneTrend(
             now = now,
             zoneId = zoneId,
             option = chartWindowOption,
@@ -453,16 +473,22 @@ class MainViewModel @Inject constructor(
             homeSource = inputs.source,
             now = now,
             clockNow = clockNow,
-            homeE2DisplayUnit = homeE2DisplayUnit,
+            homeE2DisplayUnit = displayUnit,
+            hrtMode = homeSettings.hrtMode,
+            activeHormone = activeHormone,
             homeE2ChartWindowOption = chartWindowOption,
-            // Hero, notes and band come with the curve, from one estimate.
-            pkCalibration = estimate?.let {
-                buildMainPkCalibration(
-                    estimate = it,
-                    now = now,
-                    zoneId = zoneId,
-                    displayUnit = homeE2DisplayUnit,
-                )
+            // Hero, notes and band come with the curve, from one estimate (E2 only per A4).
+            pkCalibration = if (activeHormone == PkHormone.ESTRADIOL) {
+                estimate?.let {
+                    buildMainPkCalibration(
+                        estimate = it,
+                        now = now,
+                        zoneId = zoneId,
+                        displayUnit = displayUnit,
+                    )
+                }
+            } else {
+                null
             },
             hideReferenceRanges = inputs.settings.hideReferenceRanges,
             stockWarnings = inputs.stockWarnings,
@@ -473,25 +499,28 @@ class MainViewModel @Inject constructor(
                 // frozen subscription `now`, so on its own it misses a dose the
                 // user logs later in the same session. Feed the schedule window
                 // (which carries today's logged doses) alongside it, mirroring
-                // the antiandrogen card; buildMainE2Hero filters to estradiol
-                // entries at or before the live `now` and picks the latest.
-                entries = homeEntries + listOfNotNull(inputs.latestEstradiolEntry),
+                // the antiandrogen card; buildMainE2Hero filters to the active
+                // hormone's entries at or before the live `now` and picks the latest.
+                entries = homeEntries + listOfNotNull(
+                    inputs.latestEstradiolEntry,
+                    inputs.latestTestosteroneEntry,
+                ),
                 trendResult = trendResult,
-                displayUnit = homeE2DisplayUnit,
+                displayUnit = displayUnit,
                 zoneId = zoneId,
                 now = now,
                 clockNow = clockNow,
+                // The target is the shown hormone's own: while a mode change is still deriving,
+                // the held estimate is the old mode's and must not be judged by the new one's.
+                hormone = activeHormone,
             ),
             e2Chart = buildMainE2Chart(
                 trendResult = trendResult,
-                displayUnit = homeE2DisplayUnit,
+                displayUnit = displayUnit,
                 chartWindowOption = chartWindowOption,
+                hormone = activeHormone,
             ),
-            antiandrogenGroupSections = listOf(
-                MedicationCategory.ANTIANDROGEN,
-                MedicationCategory.SERM,
-                MedicationCategory.GNRH_AGONIST,
-            ).mapNotNull { category ->
+            antiandrogenGroupSections = homeAntiandrogenCardCategories(homeSettings.hrtMode).mapNotNull { category ->
                 val cards = buildMainAntiandrogenCards(
                     groups = inputs.activeGroups,
                     entries = homeEntries,
@@ -555,7 +584,7 @@ class MainViewModel @Inject constructor(
     private data class HeldHomeInputs(
         val keyed: KeyedHomeInputs,
         val estimate: Held<E2State<HomeE2Estimate>>,
-        val displayUnit: BloodUnitKey,
+        val settings: SettingsState,
     )
 
     private data class HomeStateSources(
@@ -601,3 +630,10 @@ internal fun pkCalibrationSheetUiState(estimate: CalibrationEstimate?): PkCalibr
     estimate?.let { pkCalibrationScreenState(it).ui }
 
 private const val HOME_DEEP_LINK_SIGNAL_KEY = "home_deep_link_signal"
+
+/** The antiandrogen card's sections, in order: the mode's own categories, so masculinizing shows only GnRHa. */
+internal fun homeAntiandrogenCardCategories(hrtMode: HrtMode): List<MedicationCategory> = listOf(
+    MedicationCategory.ANTIANDROGEN,
+    MedicationCategory.SERM,
+    MedicationCategory.GNRH_AGONIST,
+).filter { category -> category in visibleMedicationCategories(hrtMode) }

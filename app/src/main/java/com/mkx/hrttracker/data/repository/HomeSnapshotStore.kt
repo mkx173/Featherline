@@ -14,8 +14,11 @@ import com.mkx.hrttracker.model.pk.PkCalibrationRoute
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkDoseEvent
 import com.mkx.hrttracker.model.pk.PkDoseMarker
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkPredictiveBandKnot
 import com.mkx.hrttracker.model.pk.PkProjectionResult
+import com.mkx.hrttracker.model.pk.windowEnd
+import com.mkx.hrttracker.model.pk.windowStart
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationDisplayState
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationResult
 import android.content.Context
@@ -223,6 +226,8 @@ data class HomeSnapshotRecord(
     val homeAnchor: TrackedDate? = null,
     /** The latest estradiol dose at build time, for Home's hero; null when none is logged. */
     val latestEstradiolEntry: MedicationLogEntry? = null,
+    /** The latest testosterone dose at build time, for Home's hero; null when none is logged. */
+    val latestTestosteroneEntry: MedicationLogEntry? = null,
     /** The patches that may be on the Patch card from build time on; their status is read at the time shown. */
     val patches: List<PatchFacts> = emptyList(),
 )
@@ -256,6 +261,12 @@ data class E2InputsRecord(
     val labMetadata: List<E2CalibrationMetadata> = emptyList(),
     /** The run's calibration solve, or the published one it reused; null when none ran. */
     val fit: E2FitRecord? = null,
+    /** Default hormone from HrtMode.primaryHormone when the run read it. */
+    val hormone: PkHormone = PkHormone.ESTRADIOL,
+    /** Logged testosterone from the PK lookback on. */
+    val testosteroneEntries: List<MedicationLogEntry> = emptyList(),
+    /** Active groups with a testosterone item. */
+    val testosteronePlannedSources: List<MedicationGroup> = emptyList(),
 )
 
 data class HomePkBandKnotRecord(
@@ -359,6 +370,7 @@ internal object HomeSnapshotCodec {
             }
             stream.writeTrackedDate(record.homeAnchor)
             stream.writeMedicationLogEntry(record.latestEstradiolEntry)
+            stream.writeMedicationLogEntry(record.latestTestosteroneEntry)
             stream.writeList(record.patches) { patch ->
                 writeMedicationLogEntry(patch.record)
                 writeMedicationLogEntry(patch.laterRemoval)
@@ -389,6 +401,7 @@ internal object HomeSnapshotCodec {
                 stockFulfillmentEntries = stream.readList { checkNotNull(readMedicationLogEntry()) },
                 homeAnchor = stream.readTrackedDate(),
                 latestEstradiolEntry = stream.readMedicationLogEntry(),
+                latestTestosteroneEntry = stream.readMedicationLogEntry(),
                 patches = stream.readList {
                     PatchFacts(record = checkNotNull(readMedicationLogEntry()), laterRemoval = readMedicationLogEntry())
                 },
@@ -415,6 +428,9 @@ internal object HomeSnapshotCodec {
         }
         writeBoolean(record.fit != null)
         record.fit?.let { fit -> writeE2FitRecord(fit) }
+        writeString(record.hormone.name)
+        writePooledMedicationLogEntries(record.testosteroneEntries)
+        writeList(record.testosteronePlannedSources) { group -> writeMedicationGroup(group) }
     }
 
     fun decodeE2Inputs(bytes: ByteArray): E2InputsRecord = decodeWith(bytes) {
@@ -441,6 +457,9 @@ internal object HomeSnapshotCodec {
                 )
             },
             fit = if (readBoolean()) readE2FitRecord() else null,
+            hormone = PkHormone.valueOf(readString()),
+            testosteroneEntries = readPooledMedicationLogEntries(),
+            testosteronePlannedSources = readList { readMedicationGroup() },
         )
     }
 
@@ -470,6 +489,7 @@ internal object HomeSnapshotCodec {
                 projection = readPkProjection(),
                 bandKnots = readList { readHomePkBandKnotRecord() },
                 calibration = readHomePkCalibrationRecord(),
+                hormone = key.hormone,
             ),
         )
     }
@@ -579,8 +599,8 @@ internal object HomeSnapshotCodec {
 
     private fun DataInputStream.readPkProjection(): PkProjectionResult {
         return PkProjectionResult(
-            windowStart = Instant.ofEpochMilli(readLong()),
-            windowEnd = Instant.ofEpochMilli(readLong()),
+            windowStartEpochMillis = readLong(),
+            windowEndEpochMillis = readLong(),
             concentrationUnit = PkConcentrationUnit.valueOf(readString()),
             timeH = readList { readDouble() },
             concentrations = readList { readDouble() },
@@ -603,6 +623,7 @@ internal object HomeSnapshotCodec {
         writeString(key.option.name)
         writeLong(key.windowDate.toEpochDay())
         writeString(key.zoneId)
+        writeString(key.hormone.name)
     }
 
     private fun DataInputStream.readHomeEstimateKey(): HomeEstimateKey {
@@ -615,6 +636,7 @@ internal object HomeSnapshotCodec {
             option = HomeE2ChartWindowOption.valueOf(readString()),
             windowDate = LocalDate.ofEpochDay(readLong()),
             zoneId = readString(),
+            hormone = PkHormone.valueOf(readString()),
         )
     }
 
@@ -807,6 +829,7 @@ internal object HomeSnapshotCodec {
         writeDoseInstruction(medication.doseInstruction)
         writeInt(medication.count)
         writeNullableDouble(medication.patchWearHours)
+        writeNullableBoolean(medication.isSubcutaneous)
     }
 
     private fun DataInputStream.readMedicationGroupMedication(): MedicationGroupMedication {
@@ -817,6 +840,7 @@ internal object HomeSnapshotCodec {
             doseInstruction = readDoseInstruction(),
             count = readInt(),
             patchWearHours = readNullableDouble(),
+            isSubcutaneous = readNullableBoolean(),
         )
     }
 
@@ -907,6 +931,7 @@ internal object HomeSnapshotCodec {
         writeNullableString(entry.importSourceApp)
         writeNullableString(entry.importExternalId)
         writeNullableLong(entry.patchRemovedAt?.toEpochMilli())
+        writeNullableBoolean(entry.isSubcutaneous)
     }
 
     private fun DataInputStream.readMedicationLogEntryBody(
@@ -931,6 +956,7 @@ internal object HomeSnapshotCodec {
             importSourceApp = readNullableString(),
             importExternalId = readNullableString(),
             patchRemovedAt = readNullableLong()?.let(Instant::ofEpochMilli),
+            isSubcutaneous = readNullableBoolean(),
         )
     }
 
@@ -1416,16 +1442,36 @@ private const val TAG = "HomeSnapshotStore"
 // v34 appends a patch's removal time to each record.
 // v35 appends the Patch card's patches, each with the "Remove patch" record that can end it.
 // v36: v34 and v35 as above; development builds wrote them with a flag that is gone.
-private const val SNAPSHOT_CODEC_VERSION = 36
+private fun DataOutputStream.writeNullableBoolean(value: Boolean?) {
+    when (value) {
+        null -> writeByte(0)
+        false -> writeByte(1)
+        true -> writeByte(2)
+    }
+}
+
+private fun DataInputStream.readNullableBoolean(): Boolean? = when (readByte().toInt()) {
+    1 -> false
+    2 -> true
+    else -> null
+}
+
+// v39 drops the oral food state from each record and plan item; development
+// builds wrote v38 with it.
+private const val SNAPSHOT_CODEC_VERSION = 39
 // The E2 inputs record's own version, separate from the snapshot's. A bump
 // drops the inputs part, fit included, so the next run re-solves.
 // v5 adds the metadata epoch after the generation.
 // v6 appends a patch's wear time to each record.
 // v7 appends a patch's removal time to each record.
 // v8: v7 as above; development builds wrote it with a flag that is gone.
-private const val E2_INPUTS_CODEC_VERSION = 8
+// v9 appends hormone identity plus testosterone PK entries and planned sources.
+// v10 drops the oral food state from each record, plan item and dose event;
+// development builds wrote v9 with it.
+private const val E2_INPUTS_CODEC_VERSION = 10
 // The Home E2 estimate record's own version, separate from the snapshot's.
-private const val HOME_E2_ESTIMATE_CODEC_VERSION = 1
+// v2 appends hormone identity to HomeEstimateKey.
+private const val HOME_E2_ESTIMATE_CODEC_VERSION = 2
 private const val FIT_OUTCOME_SOLVED = 0
 private const val FIT_OUTCOME_FAILED = 1
 private const val PATCH_SPECIFICATION_TOTAL_MG = 0

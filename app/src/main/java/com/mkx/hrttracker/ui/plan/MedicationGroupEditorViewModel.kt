@@ -829,6 +829,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 medicine = medicine,
                 applicationType = slot.applicationType,
             )
+            val resolvedIsSubcutaneous = slot.isSubcutaneous
+                .takeIf { slot.applicationType == MedicationApplicationType.INJECTION }
             val newItem = MedicationGroupMedicationItemUiState(
                 localId = localId,
                 persistedMedicationId = null,
@@ -842,6 +844,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
                         applicationType = slot.applicationType,
                         preparationType = medicine.preparation.type,
                         doseInstruction = slot.doseInstruction,
+                        isSubcutaneous = resolvedIsSubcutaneous,
                     ),
                 applicationType = slot.applicationType,
                 doseInstruction = slot.doseInstruction,
@@ -852,6 +855,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 ),
                 patchWearHours = slot.patchWearHours
                     .takeIf { slot.applicationType == MedicationApplicationType.PATCH_ON },
+                isSubcutaneous = resolvedIsSubcutaneous,
             )
             val upsertResult = upsertMedication(
                 medications = state.medications,
@@ -996,6 +1000,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
             ),
             patchWearHours = editingMedication.patchWear.hours
                 .takeIf { applicationType == MedicationApplicationType.PATCH_ON },
+            isSubcutaneous = editingMedication.doseInstructionDraft.isSubcutaneous
+                .takeIf { applicationType == MedicationApplicationType.INJECTION },
         )
 
         _uiState.update {
@@ -1030,6 +1036,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
             doseInstruction = doseInstruction,
             count = count,
             patchWearHours = patchWearHours.takeIf { applicationType == MedicationApplicationType.PATCH_ON },
+            isSubcutaneous = isSubcutaneous.takeIf { applicationType == MedicationApplicationType.INJECTION },
         )
     }
 
@@ -2261,6 +2268,7 @@ internal data class MedicationGroupEditedSlot(
     val doseInstruction: DoseInstruction,
     val count: Int,
     val patchWearHours: Double?,
+    val isSubcutaneous: Boolean? = null,
 )
 
 // What the saved plan would be, not how the form got there: the weekday flag stays set after a
@@ -2297,6 +2305,7 @@ internal fun MedicationGroupEditorUiState.toEditedDraft(
                 doseInstruction = slot.doseInstruction,
                 count = slot.count,
                 patchWearHours = slot.patchWearHours,
+                isSubcutaneous = slot.isSubcutaneous,
             )
         },
         includePastScheduledSlots = includePastScheduledSlots,
@@ -2789,6 +2798,7 @@ data class MedicationGroupMedicationItemUiState(
     val doseInstruction: DoseInstruction = DoseInstruction.Noop,
     val count: Int = 1,
     val patchWearHours: Double? = null,
+    val isSubcutaneous: Boolean? = null,
 ) {
     val medicineUuid: UUID?
         get() = resolvedMedicine?.uuid ?: medicineDraft.selectedMedicineUuid
@@ -2800,7 +2810,12 @@ data class MedicationGroupMedicationItemUiState(
             resolvedMedicine = resolvedMedicine,
             medicineDraft = medicineDraft,
             doseInstructionDraft = doseInstructionDraft,
-            countText = normalizeMedicationCount(applicationType, count).toString(),
+            countText = normalizeMedicationCount(
+                applicationType = applicationType,
+                count = count,
+                preparationType = resolvedMedicine?.preparation?.type
+                    ?: doseInstructionDraft.preparationType,
+            ).toString(),
             patchWear = PatchWearDraft.of(patchWearHours),
         )
     }
@@ -2860,6 +2875,7 @@ internal fun MedicationGroupMedication.toItemUiState(): MedicationGroupMedicatio
                 MedicationApplicationType.PATCH_ON -> MedicinePreparationType.PILL
             },
             doseInstruction = doseInstruction,
+            isSubcutaneous = isSubcutaneous,
         ),
         applicationType = applicationType,
         doseInstruction = doseInstruction,
@@ -2869,6 +2885,7 @@ internal fun MedicationGroupMedication.toItemUiState(): MedicationGroupMedicatio
             preparationType = medicine?.preparation?.type,
         ),
         patchWearHours = patchWearHours,
+        isSubcutaneous = isSubcutaneous,
     )
 }
 

@@ -63,6 +63,8 @@ data class MedicationGroupItemEntity(
     val doseWeightGrams: Double?,
     val gelApplicationArea: String = "DEFAULT",
     val patchWearHours: Double? = null,
+    // Added in v16 (MIGRATION_15_16): null or false = intramuscular, true = subcutaneous.
+    val isSubcutaneous: Boolean? = null,
 )
 
 @Entity(

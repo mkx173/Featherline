@@ -2,8 +2,6 @@ package com.mkx.hrttracker.ui.components
 
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.composed
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ButtonDefaults
@@ -104,9 +102,17 @@ internal class ImeHold {
     }
 }
 
-/** [imePadding] by [ownImeBottom]: a page doesn't rise for a dialog's keyboard. */
+/**
+ * Padding for the keyboard by [ownImeBottom]: a page doesn't rise for a dialog's keyboard. It is
+ * the keyboard's whole height, whatever is consumed above: pages and sheets consume the navigation
+ * bars without padding for them (their content does, inside its scroll), and a padding that took
+ * those off would leave the last field that far under the keyboard (108 px on a Pixel). So it
+ * goes before any padding for the bars, which then pads only for what the keyboard leaves.
+ */
 internal fun Modifier.ownImePadding(): Modifier = composed {
-    windowInsetsPadding(WindowInsets(bottom = ownImeBottom())).consumeWindowInsets(WindowInsets.ime)
+    val imeBottom = ownImeBottom()
+    padding(bottom = with(LocalDensity.current) { imeBottom.toDp() })
+        .consumeWindowInsets(WindowInsets(bottom = imeBottom))
 }
 
 /**

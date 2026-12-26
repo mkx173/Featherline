@@ -65,6 +65,8 @@
     <string name="home_card_name_low_stock">Low stock</string>
     <string name="home_card_name_e2_hero">Estradiol level</string>
     <string name="home_card_name_e2_chart">Estradiol trend</string>
+    <string name="home_card_name_t_hero">Testosterone level</string>
+    <string name="home_card_name_t_chart">Testosterone trend</string>
     <string name="home_card_name_antiandrogen">Antiandrogen</string>
     <string name="home_card_name_timeline">Timeline</string>
     <string name="home_card_show">Show %1$s</string>
@@ -408,6 +410,7 @@
     <string name="unit_percent">%</string>
     <string name="unit_grams">g</string>
     <string name="unit_mcg_day">μg/day</string>
+    <string name="unit_mg_day">mg/day</string>
     <string name="field_medication_group_name">Group name</string>
     <string name="group_color_picker_action">Change group color</string>
     <string name="group_color_picker_title">Choose a color</string>
@@ -551,7 +554,7 @@
     <string name="medicine_archive_failure">Unable to archive medication</string>
     <string name="medicine_stock_update_failure">Unable to update stock</string>
     <string name="medicine_patch_off_name">Remove patch</string>
-    <string name="medicine_patch_off_detail_summary">Adding this record removes any currently applied estradiol patch.</string>
+    <string name="medicine_patch_off_detail_summary">Adding this record removes any currently applied patch.</string>
     <string name="medicine_save_failure">Unable to save medication</string>
     <string name="medicine_open_container_exceeds_size">The current vial or container holds more than the new size. Edit its remaining amount first.</string>
     <string name="medicine_already_exists">Medication already exists</string>
@@ -622,6 +625,7 @@
     <string name="medication_preparation_summary_patch_total">Patch · %1$s mg</string>
     <string name="medication_preparation_summary_patch_total_with_unit">Patch · %1$s %2$s</string>
     <string name="medication_preparation_summary_patch_release_rate">Patch · %1$s μg/day</string>
+    <string name="medication_preparation_summary_patch_release_rate_mg_day">Patch · %1$s mg/day</string>
     <string name="dose_instruction_summary_tablet_fraction">%1$s tablets</string>
     <string name="dose_instruction_summary_volume_ml">%1$s mL</string>
     <string name="dose_instruction_summary_weight_grams">%1$s g</string>
@@ -629,6 +633,7 @@
     <string name="dose_instruction_summary_concentration_mg_per_ml">%1$s mg/mL</string>
     <string name="dose_instruction_summary_concentration_percent">%1$s%%</string>
     <string name="dose_instruction_summary_patch_release_rate">%1$s μg/day</string>
+    <string name="dose_instruction_summary_patch_release_rate_mg_day">%1$s mg/day</string>
     <string name="default_group_name_format">Group %1$d</string>
     <string name="dark_mode_follow_system">Follow system</string>
     <string name="dark_mode_always_off">Always off</string>
@@ -658,6 +663,11 @@
     <string name="medication_name_estradiol_undecylate">Estradiol undecylate</string>
     <string name="medication_name_estradiol_gel">Estradiol</string>
     <string name="medication_name_estradiol_patch">Estradiol</string>
+    <string name="medication_name_testosterone_cypionate">Testosterone cypionate</string>
+    <string name="medication_name_testosterone_enanthate">Testosterone enanthate</string>
+    <string name="medication_name_testosterone_undecylate">Testosterone undecanoate</string>
+    <string name="medication_name_testosterone_gel">Testosterone</string>
+    <string name="medication_name_testosterone_patch">Testosterone</string>
     <string name="medication_name_spironolactone">Spironolactone</string>
     <string name="medication_name_cyproterone_acetate">Cyproterone acetate</string>
     <string name="medication_name_bicalutamide">Bicalutamide</string>
@@ -727,6 +737,7 @@
     <string name="settings_calibration_edit_result">Edit test result</string>
     <string name="settings_calibration_empty_state">No test results yet.</string>
     <string name="settings_calibration_last_e2_elapsed">%1$s after last E2 dose</string>
+    <string name="settings_calibration_last_t_elapsed">%1$s after last T dose</string>
     <string name="settings_calibration_date_label">Date</string>
     <string name="settings_calibration_time_label">Time</string>
     <string name="settings_calibration_unit_label">Unit</string>
@@ -736,9 +747,9 @@
     <string name="settings_calibration_add_analyte">Add result</string>
     <string name="settings_calibration_error_invalid_number">Enter a valid value</string>
     <string name="settings_calibration_target_range">Target %1$s–%2$s %3$s</string>
-    <string name="settings_calibration_target_upper">Target &lt;%1$s %2$s</string>
+    <string name="settings_calibration_target_upper">Target ≤%1$s %2$s</string>
     <string name="settings_calibration_target_range_value">%1$s–%2$s %3$s</string>
-    <string name="settings_calibration_target_upper_value">&lt;%1$s %2$s</string>
+    <string name="settings_calibration_target_upper_value">≤%1$s %2$s</string>
     <string name="settings_calibration_range_status_above">Above</string>
     <string name="settings_calibration_range_status_below">Below</string>
     <string name="settings_calibration_range_status_in_range">In range</string>
@@ -1046,6 +1057,7 @@
     <string name="external_import_source_external">External source</string>
     <string name="external_import_success">Data imported</string>
     <string name="external_tracker_record_indicator">Imported external record</string>
+    <string name="external_import_gel_sites_ignored">Gel application sites are not imported</string>
     <string name="external_import_skipped_rows_title">Skipped records</string>
     <string name="external_import_skipped_rows_copy">Copy skipped records</string>
     <string name="external_import_skipped_rows_copied">Skipped records copied</string>
@@ -1547,4 +1559,12 @@
         <item quantity="one">1 result not used. Check the values before saving.</item>
         <item quantity="other">%1$d results not used. Check the values before saving.</item>
     </plurals>
+    <string name="main_t_title">Testosterone · estimated</string>
+    <string name="main_t_title_population">Testosterone · population estimate</string>
+    <string name="settings_hrt_mode">HRT mode</string>
+    <string name="settings_hrt_mode_feminizing">Feminizing</string>
+    <string name="settings_hrt_mode_masculinizing">Masculinizing</string>
+    <string name="settings_hrt_mode_desc">Changes the hormone on Home and hides the other mode’s medications. Existing records are kept.</string>
+    <string name="onboarding_hrt_mode_title">Choose your HRT mode</string>
+    <string name="onboarding_hrt_mode_desc">This sets the hormone shown on Home and the medications you can add. You can change it later in Settings.</string>
 </resources>

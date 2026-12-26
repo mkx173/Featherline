@@ -94,6 +94,7 @@ internal fun MedicationGroupItemEntity.toMedicationGroupMedicationModel(
         doseInstruction = doseInstruction,
         count = count.coerceAtLeast(1),
         patchWearHours = patchWearHours,
+        isSubcutaneous = isSubcutaneous,
     )
 }
 
@@ -131,6 +132,7 @@ internal fun MedicationLogEntryEntity.toMedicationLogEntryModel(
         // without it rather than failing every record's load.
         patchRemovedAt = patchRemovedAtEpochMillis?.let(Instant::ofEpochMilli)
             ?.takeIf { removedAt -> isValidPatchRemoval(applicationType, appliedAt, removedAt) },
+        isSubcutaneous = isSubcutaneous,
     )
 }
 

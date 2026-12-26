@@ -69,7 +69,12 @@ enum class MedicationKey(val category: MedicationCategory) {
     ESTRADIOL_ENANTHATE(category = MedicationCategory.ESTRADIOL),
     ESTRADIOL_UNDECYLATE(category = MedicationCategory.ESTRADIOL),
     ESTRADIOL_GEL(category = MedicationCategory.ESTRADIOL),
-    ESTRADIOL_PATCH(category = MedicationCategory.ESTRADIOL);
+    ESTRADIOL_PATCH(category = MedicationCategory.ESTRADIOL),
+    TESTOSTERONE_CYPIONATE(category = MedicationCategory.TESTOSTERONE),
+    TESTOSTERONE_ENANTHATE(category = MedicationCategory.TESTOSTERONE),
+    TESTOSTERONE_UNDECYLATE(category = MedicationCategory.TESTOSTERONE),
+    TESTOSTERONE_GEL(category = MedicationCategory.TESTOSTERONE),
+    TESTOSTERONE_PATCH(category = MedicationCategory.TESTOSTERONE);
 
     companion object {
         fun fromStorageValue(value: String?): MedicationKey? {
@@ -311,14 +316,81 @@ object MedicationCatalog {
         )
     }
 
-    private val testosteroneCatalog = MedicationApplicationType.entries.map { applicationType ->
+    // Ampule presets are single-use packs, whatever the container is made of.
+    // Vial presets are multi-use, plus the 4 mL undecanoate pack, which is
+    // also sold as a vial.
+    private val testosteroneCatalog = listOf(
         MedicationApplicationCatalog(
             category = MedicationCategory.TESTOSTERONE,
-            applicationType = applicationType,
-            entries = listOf(MedicationCatalogEntry(medicationKey = null)),
-            allowCustomMedicationName = true,
-        )
-    }
+            applicationType = MedicationApplicationType.INJECTION,
+            entries = listOf(
+                MedicationCatalogEntry(
+                    medicationKey = MedicationKey.TESTOSTERONE_CYPIONATE,
+                    doseAssistPresets = singleUseVialMgDoseAssistPresets("200") +
+                        multiUseVialDoseAssistPresets(
+                            concentrationsMgPerMl = listOf("100", "200", "250", "300"),
+                            volumesMl = listOf("10"),
+                        ),
+                ),
+                MedicationCatalogEntry(
+                    medicationKey = MedicationKey.TESTOSTERONE_ENANTHATE,
+                    doseAssistPresets = singleUseVialMgDoseAssistPresets("50", "75", "100", "125", "250") +
+                        multiUseVialDoseAssistPresets(
+                            concentrationsMgPerMl = listOf("200", "250", "300"),
+                            volumesMl = listOf("5", "10"),
+                        ),
+                ),
+                MedicationCatalogEntry(
+                    medicationKey = MedicationKey.TESTOSTERONE_UNDECYLATE,
+                    doseAssistPresets = singleUseVialMgDoseAssistPresets("250", "500", "750", "1000") +
+                        multiUseVialDoseAssistPresets(
+                            concentrationsMgPerMl = listOf("250"),
+                            volumesMl = listOf("4", "10"),
+                        ),
+                ),
+            ),
+            allowCustomMedicationName = false,
+        ),
+        MedicationApplicationCatalog(
+            category = MedicationCategory.TESTOSTERONE,
+            applicationType = MedicationApplicationType.GEL,
+            entries = listOf(
+                MedicationCatalogEntry(
+                    medicationKey = MedicationKey.TESTOSTERONE_GEL,
+                    doseAssistPresets = testosteroneGelDoseAssistPresets(),
+                ),
+            ),
+            allowCustomMedicationName = false,
+        ),
+        MedicationApplicationCatalog(
+            category = MedicationCategory.TESTOSTERONE,
+            applicationType = MedicationApplicationType.PATCH_ON,
+            entries = listOf(
+                MedicationCatalogEntry(
+                    medicationKey = MedicationKey.TESTOSTERONE_PATCH,
+                    doseAssistPresets = testosteronePatchDoseAssistPresets(),
+                ),
+            ),
+            allowCustomMedicationName = false,
+        ),
+        MedicationApplicationCatalog(
+            category = MedicationCategory.TESTOSTERONE,
+            applicationType = MedicationApplicationType.PATCH_OFF,
+            entries = listOf(
+                MedicationCatalogEntry(medicationKey = MedicationKey.TESTOSTERONE_PATCH),
+            ),
+            allowCustomMedicationName = false,
+        ),
+    )
+
+    private val testosteroneCapsuleEntries = listOf(
+        MedicationCatalogEntry(
+            medicationKey = MedicationKey.TESTOSTERONE_UNDECYLATE,
+            doseAssistPresets = capsuleMgDoseAssistPresets(
+                "40", "50", "100", "112.5", "150", "158", "198", "200", "237",
+            ),
+        ),
+    )
 
     private val customCatalog = listOf(
         MedicationApplicationCatalog(
@@ -367,6 +439,14 @@ object MedicationCatalog {
     }
 
     fun preparationFormsFor(category: MedicationCategory): List<MedicinePreparationForm> {
+        if (category == MedicationCategory.TESTOSTERONE) {
+            return listOf(
+                MedicinePreparationForm.CAPSULE,
+                MedicinePreparationForm.INJECTION,
+                MedicinePreparationForm.GEL,
+                MedicinePreparationForm.PATCH,
+            )
+        }
         val forms = applicationTypesFor(category)
             .flatMap { applicationType -> applicationType.preparationForms() }
         val capsuleForms = if (
@@ -389,6 +469,7 @@ object MedicationCatalog {
             return when (category) {
                 MedicationCategory.CUSTOM -> listOf(MedicationCatalogEntry(medicationKey = null))
                 MedicationCategory.ANTIANDROGEN -> antiandrogenCapsuleEntries
+                MedicationCategory.TESTOSTERONE -> testosteroneCapsuleEntries
                 else -> emptyList()
             }
         }
@@ -502,6 +583,32 @@ object MedicationCatalog {
         return mapOf(
             MedicinePreparationType.GEL_SACHET to percentPresets + sachetWeightPresets,
             MedicinePreparationType.GEL_CONTAINER to percentPresets + containerSizePresets,
+        )
+    }
+
+    private fun testosteroneGelDoseAssistPresets(): Map<MedicinePreparationType, List<MedicationDoseAssistPreset>> {
+        val percentPresets = listOf(
+            MedicationDoseAssistPreset.GelPercent("1"),
+            MedicationDoseAssistPreset.GelPercent("1.62"),
+            MedicationDoseAssistPreset.GelPercent("2"),
+        )
+        val sachetWeightPresets = listOf("1.25", "2.5", "5").map {
+            MedicationDoseAssistPreset.GelWeightGrams(it)
+        }
+        val containerSizePresets = listOf("60", "75", "85.5", "88").map {
+            MedicationDoseAssistPreset.GelContainerSizeGrams(it)
+        }
+        return mapOf(
+            MedicinePreparationType.GEL_SACHET to percentPresets + sachetWeightPresets,
+            MedicinePreparationType.GEL_CONTAINER to percentPresets + containerSizePresets,
+        )
+    }
+
+    private fun testosteronePatchDoseAssistPresets(): Map<MedicinePreparationType, List<MedicationDoseAssistPreset>> {
+        return mapOf(
+            MedicinePreparationType.PATCH to listOf(
+                MedicationDoseAssistPreset.PatchReleaseRateMcgPerDay("2500"),
+            ),
         )
     }
 

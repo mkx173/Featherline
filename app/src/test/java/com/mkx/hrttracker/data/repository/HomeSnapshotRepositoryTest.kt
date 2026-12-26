@@ -41,6 +41,7 @@ import com.mkx.hrttracker.model.pk.PkCalibrationRoute
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationDisplayState
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationResult
 import com.mkx.hrttracker.model.pk.resultIdsWith
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.util.AppTimeSource
@@ -151,6 +152,7 @@ class HomeSnapshotRepositoryTest {
             writtenInputs += firstArg<E2InputsRecord>()
         }
         every { settingsRepository.homeE2ChartWindowOptionFlow } returns chartWindowOptionState
+        every { settingsRepository.hrtModeFlow } returns MutableStateFlow(HrtMode.FEMINIZING)
         every { settingsRepository.settingsState } returns MutableStateFlow(SettingsState())
         coEvery { databaseHolder.awaitOpen() } returns database
         every { database.homeDao() } returns homeDao
@@ -183,11 +185,13 @@ class HomeSnapshotRepositoryTest {
                 .filter { dose -> dose.appliedAtEpochMillis in bounds }
                 .sortedByDescending { dose -> dose.appliedAtEpochMillis }
         }
+        coEvery { homeDao.getTestosteronePkEntries(any(), any()) } returns emptyList()
         coEvery { homeDao.getLatestEstradiolEntryOnOrBefore(any()) } answers {
             room.doses
                 .filter { dose -> dose.appliedAtEpochMillis <= firstArg<Long>() }
                 .maxByOrNull { dose -> dose.appliedAtEpochMillis }
         }
+        coEvery { homeDao.getLatestTestosteroneEntryOnOrBefore(any()) } returns null
         coEvery { medicineDao.getAllActiveTrackedEntities() } answers { room.medicines }
         coEvery { medicineDao.getByUuids(any()) } answers { room.medicines }
         coEvery { medicationLogDao.getScheduledEntriesInWindow(any(), any()) } returns emptyList()

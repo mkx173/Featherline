@@ -88,7 +88,9 @@ internal fun MainUiState.clockInstant(): Instant = clockNow ?: now.atZone(ZoneId
 
 /** Configured order, minus hidden cards, minus cards with no data to show. */
 fun visibleHomeCards(layout: HomeCardLayout, uiState: MainUiState): List<HomeCardType> =
-    layout.order.filter { it !in layout.hidden && homeCardHasData(uiState, it) }
+    layout.order.filter { type ->
+        type !in layout.hidden && homeCardHasData(uiState, type)
+    }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -303,6 +305,7 @@ private fun RenderHomeCard(
             hasEstimate = uiState.hasE2Estimate,
             hideReferenceRanges = uiState.hideReferenceRanges,
             pkCalibration = uiState.pkCalibration,
+            activeHormone = uiState.activeHormone,
             onCalibrationClick = onCalibrationClick,
         )
 
@@ -317,6 +320,7 @@ private fun RenderHomeCard(
             targetRangeHigh = uiState.e2Hero.targetMax,
             hasEstimate = uiState.hasE2Estimate,
             hideReferenceRanges = uiState.hideReferenceRanges,
+            activeHormone = uiState.activeHormone,
             onChartWindowOptionSelected = onE2ChartWindowOptionSelected,
             claimIntroAnimation = claimE2ChartIntroAnimation,
         )

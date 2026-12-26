@@ -97,6 +97,7 @@ class OnboardingSettingsReadFailureTest {
 
     private fun onboardingViewModel(settings: SettingsRepository) = OnboardingViewModel(
         settingsRepository = settings,
+        homeRepository = mockk(relaxed = true),
         userProfileRepository = mockk<UserProfileRepository> { every { observeProfile() } returns flowOf(null) },
         medicationReminderScheduler = mockk(relaxed = true),
         medicationGroupRepository = mockk<MedicationGroupRepository> { every { observeGroups() } returns flowOf(emptyList()) },

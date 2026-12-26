@@ -29,6 +29,7 @@ import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.medication.testMedicine
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.util.FakeAppTimeSource
@@ -141,10 +142,16 @@ class HomeRepositoryTest {
                 onOrBeforeEpochMillis = latestEntryCutoffEpochMillis,
             )
         } returns flowOf(null)
+        every {
+            homeDao.observeLatestTestosteroneEntryOnOrBefore(
+                onOrBeforeEpochMillis = latestEntryCutoffEpochMillis,
+            )
+        } returns flowOf(null)
         every { settingsRepository.settingsState } returns MutableStateFlow(settings)
         every {
             settingsRepository.homeE2ChartWindowOptionFlow
         } returns MutableStateFlow(settings.homeE2ChartWindowOption)
+        every { settingsRepository.hrtModeFlow } returns MutableStateFlow(settings.hrtMode)
 
         val inputs = HomeRepository(
             databaseHolder = databaseHolder,
@@ -209,10 +216,16 @@ class HomeRepositoryTest {
                 onOrBeforeEpochMillis = latestEntryCutoffEpochMillis,
             )
         } returns flowOf(null)
+        every {
+            homeDao.observeLatestTestosteroneEntryOnOrBefore(
+                onOrBeforeEpochMillis = latestEntryCutoffEpochMillis,
+            )
+        } returns flowOf(null)
         every { settingsRepository.settingsState } returns MutableStateFlow(settings)
         every {
             settingsRepository.homeE2ChartWindowOptionFlow
         } returns MutableStateFlow(settings.homeE2ChartWindowOption)
+        every { settingsRepository.hrtModeFlow } returns MutableStateFlow(settings.hrtMode)
 
         HomeRepository(
             databaseHolder = databaseHolder,
@@ -295,6 +308,7 @@ class HomeRepositoryTest {
         )
         every { homeDao.observeLatestAntiandrogenEntriesOnOrBefore(any()) } returns flowOf(emptyList())
         every { homeDao.observeLatestEstradiolEntryOnOrBefore(any()) } returns flowOf(null)
+        every { homeDao.observeLatestTestosteroneEntryOnOrBefore(any()) } returns flowOf(null)
         every { settingsRepository.settingsState } returns MutableStateFlow(settings)
         every { settingsRepository.homeE2ChartWindowOptionFlow } returns MutableStateFlow(settings.homeE2ChartWindowOption)
 
@@ -412,6 +426,7 @@ class HomeRepositoryTest {
         every {
             settingsRepository.homeE2ChartWindowOptionFlow
         } returns MutableStateFlow(settings.homeE2ChartWindowOption)
+        every { settingsRepository.hrtModeFlow } returns MutableStateFlow(settings.hrtMode)
         val dispatcher = StandardTestDispatcher(testScheduler)
         val snapshotRepository = HomeSnapshotRepository(
             databaseHolder = databaseHolder,
@@ -596,6 +611,7 @@ class HomeRepositoryTest {
             every { homeDao.observeLatestEstradiolEntryOnOrBefore(any()) } returns flowOf(
                 latestEstradiolEntry
             )
+            every { homeDao.observeLatestTestosteroneEntryOnOrBefore(any()) } returns flowOf(null)
             every { settingsRepository.settingsState } returns MutableStateFlow(settings)
             every {
                 settingsRepository.homeE2ChartWindowOptionFlow
@@ -653,6 +669,7 @@ class HomeRepositoryTest {
         )
         every { homeDao.observeLatestAntiandrogenEntriesOnOrBefore(any()) } returns flowOf(emptyList())
         every { homeDao.observeLatestEstradiolEntryOnOrBefore(any()) } returns flowOf(null)
+        every { homeDao.observeLatestTestosteroneEntryOnOrBefore(any()) } returns flowOf(null)
         every { settingsRepository.settingsState } returns MutableStateFlow(settings)
         every { settingsRepository.homeE2ChartWindowOptionFlow } returns MutableStateFlow(settings.homeE2ChartWindowOption)
         every { homeSnapshotRepository.currentCache } returns flowOf(null)
@@ -705,6 +722,7 @@ class HomeRepositoryTest {
         )
         every { homeDao.observeLatestAntiandrogenEntriesOnOrBefore(any()) } returns flowOf(emptyList())
         every { homeDao.observeLatestEstradiolEntryOnOrBefore(any()) } returns flowOf(null)
+        every { homeDao.observeLatestTestosteroneEntryOnOrBefore(any()) } returns flowOf(null)
         every { settingsRepository.settingsState } returns MutableStateFlow(settings)
         every { settingsRepository.homeE2ChartWindowOptionFlow } returns MutableStateFlow(settings.homeE2ChartWindowOption)
         every { homeSnapshotRepository.currentCache } returns flowOf(null)
@@ -751,6 +769,7 @@ class HomeRepositoryTest {
             emptyList()
         )
         every { homeDao.observeLatestEstradiolEntryOnOrBefore(any()) } returns flowOf(null)
+        every { homeDao.observeLatestTestosteroneEntryOnOrBefore(any()) } returns flowOf(null)
         every { settingsRepository.settingsState } returns MutableStateFlow(settings)
         every { settingsRepository.homeE2ChartWindowOptionFlow } returns MutableStateFlow(
             settings.homeE2ChartWindowOption
@@ -854,6 +873,7 @@ class HomeRepositoryTest {
                 emptyList()
             )
             every { homeDao.observeLatestEstradiolEntryOnOrBefore(any()) } returns flowOf(null)
+        every { homeDao.observeLatestTestosteroneEntryOnOrBefore(any()) } returns flowOf(null)
             every { settingsRepository.settingsState } returns MutableStateFlow(settings)
             every { settingsRepository.homeE2ChartWindowOptionFlow } returns MutableStateFlow(
                 settings.homeE2ChartWindowOption
@@ -1042,10 +1062,12 @@ class HomeRepositoryTest {
         )
         every { homeDao.observeLatestAntiandrogenEntriesOnOrBefore(any()) } returns flowOf(emptyList())
         every { homeDao.observeLatestEstradiolEntryOnOrBefore(any()) } returns flowOf(null)
+        every { homeDao.observeLatestTestosteroneEntryOnOrBefore(any()) } returns flowOf(null)
         every { settingsRepository.settingsState } returns MutableStateFlow(settings)
         every {
             settingsRepository.homeE2ChartWindowOptionFlow
         } returns MutableStateFlow(settings.homeE2ChartWindowOption)
+        every { settingsRepository.hrtModeFlow } returns MutableStateFlow(settings.hrtMode)
         every { homeSnapshotRepository.currentCache } returnsMany listOf(
             snapshotRecords,
             roomSnapshotRecords,
@@ -1226,5 +1248,32 @@ class HomeRepositoryTest {
     private companion object {
         const val ESTRADIOL_MEDICINE_UUID = "e2e2e2e2-0000-0000-0000-000000000000"
         const val SPIRONOLACTONE_MEDICINE_UUID = "5a5a5a5a-0000-0000-0000-000000000000"
+    }
+
+    @Test
+    fun setHrtMode_routesThroughHomeDataMutation() = runTest {
+        val homeSnapshotRepository = mockk<HomeSnapshotRepository>()
+        val settingsRepository = mockk<SettingsRepository>(relaxed = true)
+        coEvery { homeSnapshotRepository.runHomeDataMutation(any<suspend () -> Unit>()) } coAnswers {
+            firstArg<suspend () -> Unit>().invoke()
+        }
+        val repository = HomeRepository(
+            databaseHolder = mockk(relaxed = true),
+            settingsRepository = settingsRepository,
+            homeSnapshotRepository = homeSnapshotRepository,
+            medicineStockRepository = mockk(relaxed = true),
+            medicineRepository = mockk(relaxed = true),
+            medicationLogRepository = mockk(relaxed = true),
+            journalRepository = mockk(relaxed = true),
+        )
+
+        repository.setHrtMode(com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING)
+
+        coVerify(exactly = 1) {
+            homeSnapshotRepository.runHomeDataMutation(any<suspend () -> Unit>())
+        }
+        coVerify(exactly = 1) {
+            settingsRepository.setHrtMode(com.mkx.hrttracker.model.settings.HrtMode.MASCULINIZING)
+        }
     }
 }

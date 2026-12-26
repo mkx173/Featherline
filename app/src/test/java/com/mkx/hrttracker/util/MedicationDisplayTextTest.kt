@@ -135,6 +135,25 @@ class MedicationDisplayTextTest {
     }
 
     @Test
+    fun medicineDisplayName_importedTestosteroneGelIsNotNamedEstradiol() {
+        val medicine = testCustomMedicine(
+            medicationName = "External tracker",
+            category = MedicationCategory.TESTOSTERONE,
+            displayName = "External tracker",
+        ).copy(
+            preparation = MedicinePreparation.ImportedGel(appliedEstradiolMg = 40.5),
+            identityKey = "E|oyama|GEL|TESTOSTERONE_GEL|mg:40.5",
+            importedFromExternalTracker = true,
+        )
+
+        assertEquals("Testosterone", medicineDisplayName(medicine, realContext))
+        assertEquals(
+            "睾酮",
+            medicineDisplayName(medicine, localizedContext(Locale.SIMPLIFIED_CHINESE)),
+        )
+    }
+
+    @Test
     fun medicineDisplayName_importedCatalogMedicineUsesLocalizedNameInsteadOfStoredEnglishName() {
         val medicine = testMedicine(
             key = MedicationKey.CYPROTERONE_ACETATE,
@@ -440,6 +459,50 @@ class MedicationDisplayTextTest {
                 context = germanContext,
                 medicine = pill(),
                 doseInstruction = DoseInstruction.TabletFraction(1, 8),
+                count = 1,
+            ),
+        )
+    }
+
+    @Test
+    fun doseInstructionTextFormatsTestosteronePatchInMgPerDayAndEstradiolPatchInMcgPerDay() {
+        val testosteronePatch = testMedicine(
+            key = MedicationKey.TESTOSTERONE_PATCH,
+            preparation = MedicinePreparation.Patch(
+                MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(4000.0),
+            ),
+        )
+        val estradiolPatch = testMedicine(
+            key = MedicationKey.ESTRADIOL_PATCH,
+            preparation = MedicinePreparation.Patch(
+                MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(100.0),
+            ),
+        )
+
+        assertEquals(
+            "4 mg/day",
+            doseInstructionText(
+                context = realContext,
+                medicine = testosteronePatch,
+                doseInstruction = DoseInstruction.WholeUnit,
+                count = 1,
+            ),
+        )
+        assertEquals(
+            "2 patches · 8 mg/day",
+            doseInstructionText(
+                context = realContext,
+                medicine = testosteronePatch,
+                doseInstruction = DoseInstruction.WholeUnit,
+                count = 2,
+            ),
+        )
+        assertEquals(
+            "100 μg/day",
+            doseInstructionText(
+                context = realContext,
+                medicine = estradiolPatch,
+                doseInstruction = DoseInstruction.WholeUnit,
                 count = 1,
             ),
         )

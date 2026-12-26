@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
+import kotlin.uuid.toKotlinUuid
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
@@ -626,7 +627,7 @@ class PkCalibrationRendererTest {
         releaseRateMcgPerDay: Double? = null,
         id: UUID = uuid(nextEventId++),
     ): PkDoseEvent = PkDoseEvent(
-        id = id,
+        id = id.toKotlinUuid(),
         sourceGroupUuid = null,
         hormone = PkHormone.ESTRADIOL,
         route = route,

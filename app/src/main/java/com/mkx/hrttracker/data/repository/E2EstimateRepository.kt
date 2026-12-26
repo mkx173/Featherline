@@ -477,4 +477,7 @@ internal fun E2InputsRecord.e2Inputs() = E2Inputs(
     weightKg = weightKg,
     option = option,
     fit = fit,
+    hormone = hormone,
+    testosteroneEntries = testosteroneEntries,
+    testosteronePlannedSources = testosteronePlannedSources,
 )

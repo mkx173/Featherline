@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.settings
 
+import com.mkx.hrttracker.model.medication.readCommaByLocale
 import com.mkx.hrttracker.ui.components.sheetBottomPadding
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -64,10 +65,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -295,10 +294,6 @@ internal fun WeightSheetContent(
     var valueText by rememberSaveable {
         mutableStateOf(profile.weightOriginalValue?.let(::formatWeightForInput).orEmpty())
     }
-    // The field's cursor, beside valueText: a unit switch rewrites the text, and a cursor at its
-    // end stays at the end.
-    var field by remember { mutableStateOf(TextFieldValue(valueText)) }
-    val shownField = if (field.text == valueText) field else field.copy(text = valueText)
     var selectedUnit by rememberSaveable { mutableStateOf(profile.weightOriginalUnit) }
     var isDirty by rememberSaveable { mutableStateOf(false) }
     var showValidationError by rememberSaveable { mutableStateOf(false) }
@@ -354,12 +349,10 @@ internal fun WeightSheetContent(
 
         HrtTextField(
             modifier = Modifier.fillMaxWidth(),
-            value = shownField,
+            value = valueText,
             onValueChange = {
                 if (isInProgress) return@HrtTextField
-                field = it
-                if (it.text == valueText) return@HrtTextField
-                valueText = it.text
+                valueText = it
                 isDirty = true
                 showValidationError = false
             },
@@ -382,13 +375,8 @@ internal fun WeightSheetContent(
                             isInProgress -> Unit
                             syncOn -> onUnitChange(otherUnit)
                             else -> {
-                                val converted = convertWeightText(valueText, selectedUnit, otherUnit)
-                                val atEnd = shownField.selection == TextRange(valueText.length)
-                                field = TextFieldValue(
-                                    converted,
-                                    if (atEnd) TextRange(converted.length) else shownField.selection,
-                                )
-                                valueText = converted
+                                // HrtTextField puts the cursor at the end of a value set here.
+                                valueText = convertWeightText(valueText, selectedUnit, otherUnit)
                                 selectedUnit = otherUnit
                                 isDirty = true
                             }
@@ -695,7 +683,7 @@ private fun WeightUnit.other(): WeightUnit = when (this) {
 }
 
 internal fun parseWeightText(text: String): Double? =
-    text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
+    text.trim().readCommaByLocale().toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
 
 /** Converts typed text between units, rounded to 0.1; empty or invalid text is left alone. */
 internal fun convertWeightText(text: String, from: WeightUnit, to: WeightUnit): String {

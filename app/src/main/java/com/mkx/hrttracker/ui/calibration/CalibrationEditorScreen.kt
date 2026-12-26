@@ -502,6 +502,9 @@ private fun CalibrationEditorScreenContent(
                         // Counted from a date and time not chosen yet, it would mislead.
                         timeSinceLastEstradiolDoseMillis = uiState.timeSinceLastEstradiolDoseMillis
                             .takeUnless { collectedAtMissing },
+                        timeSinceLastTestosteroneDoseMillis = uiState.timeSinceLastTestosteroneDoseMillis
+                            .takeUnless { collectedAtMissing },
+                        hrtMode = uiState.hrtMode,
                         crossZoneLabel = crossZoneLabel,
                     )
 
@@ -546,6 +549,7 @@ private fun CalibrationEditorScreenContent(
                                         },
                                         onRemoveClick = { onRemoveBuiltinAnalyteClick(analyteKey) },
                                         hideReferenceRanges = uiState.hideReferenceRanges,
+                                        hrtMode = uiState.hrtMode,
                                     )
                                 } ?: CalibrationCustomAnalyteCard(
                                     focusRequester = analyteFocusRequesters.getValue(draft.draftKey),

@@ -181,14 +181,16 @@ class ExternalImportParser @Inject constructor() {
         if (sourceApp == ExternalTrackerSourceApp.OYAMA) {
             val modes = content["modes"].asMap()
             if (modes != null) {
-                return modes.valueByKey("transfem")
-                    .asMap()
-                    ?.get("events")
-                    .asList()
-                    .orEmpty()
-                    .mapIndexed { index, rawRow ->
-                        MedicationRow(row = rawRow.asMap(), rowIndex = index)
-                    }
+                return listOf("transfem", "transmasc").flatMap { modeName ->
+                    modes.valueByKey(modeName)
+                        .asMap()
+                        ?.get("events")
+                        .asList()
+                        .orEmpty()
+                        .mapIndexed { index, rawRow ->
+                            MedicationRow(row = rawRow.asMap(), rowIndex = index)
+                        }
+                }
             }
         }
         return content["events"].asList()
@@ -202,43 +204,15 @@ class ExternalImportParser @Inject constructor() {
         sourceApp: ExternalTrackerSourceApp,
         content: Map<String, Any?>,
     ): List<LabRow> {
-        if (sourceApp == ExternalTrackerSourceApp.OYAMA) {
-            val modes = content["modes"].asMap()
-            if (modes != null) {
-                return listOf(
-                    "transfem" to BloodAnalyteKey.E2,
-                    "transmasc" to BloodAnalyteKey.T,
-                ).flatMap { (modeName, analyte) ->
-                    modes.valueByKey(modeName)
-                        .asMap()
-                        ?.get("labResults")
-                        .asList()
-                        .orEmpty()
-                        .mapIndexed { index, rawRow ->
-                            LabRow(
-                                row = rawRow.asMap(),
-                                rowIndex = index,
-                                sourceAnalyte = analyte,
-                            )
-                        }
-                }
-            }
-            return content["labResults"].asList()
-                .orEmpty()
-                .mapIndexed { index, rawRow ->
-                    LabRow(row = rawRow.asMap(), rowIndex = index, sourceAnalyte = BloodAnalyteKey.E2)
-                }
+        val modes = content["modes"].asMap().takeIf { sourceApp == ExternalTrackerSourceApp.OYAMA }
+        val lists = if (modes != null) {
+            listOf("transfem", "transmasc").map { modeName -> modes.valueByKey(modeName).asMap()?.get("labResults") }
+        } else {
+            listOf(content["labResults"])
         }
-
-        return content["labResults"].asList()
-            .orEmpty()
-            .mapIndexed { index, rawRow ->
-                LabRow(
-                    row = rawRow.asMap(),
-                    rowIndex = index,
-                    sourceAnalyte = if (sourceApp == ExternalTrackerSourceApp.NOMTF) null else BloodAnalyteKey.E2,
-                )
-            }
+        return lists.flatMap { list ->
+            list.asList().orEmpty().mapIndexed { index, rawRow -> LabRow(row = rawRow.asMap(), rowIndex = index) }
+        }
     }
 
     private fun parseMedicationDose(
@@ -374,15 +348,17 @@ class ExternalImportParser @Inject constructor() {
                 return null
             }
 
-            CompoundMapping.Testosterone -> {
-                warnings.addWarning(
-                    reason = ExternalImportWarningReason.UNSUPPORTED_CATEGORY,
+            is CompoundMapping.Testosterone -> {
+                return parseTestosteroneDose(
+                    sourceApp = sourceApp,
                     externalId = externalId,
-                    rowIndex = row.rowIndex,
-                    messageKey = ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
-                    message = "Skipped testosterone medication row.",
+                    timeH = timeH,
+                    route = route,
+                    compoundKey = compound.key,
+                    row = row,
+                    fields = fields,
+                    warnings = warnings,
                 )
-                return null
             }
 
             is CompoundMapping.Estrogen -> {
@@ -497,11 +473,11 @@ class ExternalImportParser @Inject constructor() {
                 else -> return null
             }
             if (!text(fields["recordOnlyMedication"]).isNullOrBlank() || antiandrogenKey(compound) != null) return null
-            return if (estrogenCompound(compound) == CompoundMapping.Testosterone) PatchHormone.T else PatchHormone.E2
+            return if (estrogenCompound(compound) is CompoundMapping.Testosterone) PatchHormone.T else PatchHormone.E2
         }
         return when (estrogenCompound(compound)) {
             is CompoundMapping.Estrogen -> PatchHormone.E2
-            CompoundMapping.Testosterone -> PatchHormone.T
+            is CompoundMapping.Testosterone -> PatchHormone.T
             else -> null
         }
     }
@@ -609,6 +585,19 @@ class ExternalImportParser @Inject constructor() {
             }
 
             "testosterone" -> {
+                val tCompound = estrogenCompound(compoundTextFor(sourceApp, fields))
+                if (tCompound is CompoundMapping.Testosterone) {
+                    return parseTestosteroneDose(
+                        sourceApp = sourceApp,
+                        externalId = externalId,
+                        timeH = timeH,
+                        route = route,
+                        compoundKey = tCompound.key,
+                        row = row,
+                        fields = fields,
+                        warnings = warnings,
+                    ).toNoMtfResult()
+                }
                 warnings.addWarning(
                     reason = ExternalImportWarningReason.UNSUPPORTED_CATEGORY,
                     externalId = externalId,
@@ -787,12 +776,21 @@ class ExternalImportParser @Inject constructor() {
                 equivalentE2Mg = equivalentE2Mg,
             )
 
-            ExternalRoute.GEL -> gelCandidate(
-                sourceApp = sourceApp,
-                externalId = externalId,
-                timeH = timeH,
-                appliedEstradiolMg = doseMg,
-            )
+            ExternalRoute.GEL -> {
+                warnIfGelSitePresent(
+                    fields = fields,
+                    extras = extras,
+                    externalId = externalId,
+                    rowIndex = row.rowIndex,
+                    warnings = warnings,
+                )
+                gelCandidate(
+                    sourceApp = sourceApp,
+                    externalId = externalId,
+                    timeH = timeH,
+                    appliedEstradiolMg = doseMg,
+                )
+            }
 
             ExternalRoute.PATCH_APPLY -> patchApplyCandidate(
                 sourceApp = sourceApp,
@@ -952,16 +950,280 @@ class ExternalImportParser @Inject constructor() {
         ).copy(patchWearHours = patchWearHours)
     }
 
+    private fun parseTestosteroneDose(
+        sourceApp: ExternalTrackerSourceApp,
+        externalId: String,
+        timeH: Double,
+        route: ExternalRoute,
+        compoundKey: MedicationKey,
+        row: MedicationRow,
+        fields: Map<String, Any?>,
+        warnings: MutableList<ExternalImportWarning>,
+    ): ExternalImportCandidate.MedicationDose? {
+        val extras = fields["extras"].asMap().orEmpty()
+        val releaseRateMcgPerDay = extras.numberByKey("releaseRateUGPerDay")
+            ?: extras.numberByKey("releaseRateMcgPerDay")
+            ?: extras.numberByKey("releaseRate")
+        val patchWearHours = plannedPatchWearHours(sourceApp, extras)
+        val doseMg = number(fields["doseMG"])
+            ?: number(fields["doseMg"])
+            ?: number(fields["dose"])
+            ?: number(fields["amountMg"])
+        val isSubcutaneous = subcutaneousFromRoute(fields)
+
+        if (!isTestosteroneCompatibleWithRoute(route, compoundKey)) {
+            warnings.addWarning(
+                reason = ExternalImportWarningReason.UNSUPPORTED_COMPOUND,
+                externalId = externalId,
+                rowIndex = row.rowIndex,
+                messageKey = ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
+                message = "Skipped testosterone row with a compound unsupported for its route.",
+            )
+            return null
+        }
+
+        if (route == ExternalRoute.PATCH_REMOVE) {
+            return patchRemoveCandidate(
+                sourceApp = sourceApp,
+                externalId = externalId,
+                timeH = timeH,
+                category = MedicationCategory.TESTOSTERONE,
+            )
+        }
+
+        if (route == ExternalRoute.PATCH_APPLY && releaseRateMcgPerDay != null && releaseRateMcgPerDay > 0.0) {
+            return testosteronePatchApplyCandidate(
+                sourceApp = sourceApp,
+                externalId = externalId,
+                timeH = timeH,
+                specification = MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(
+                    releaseRateMcgPerDay,
+                ),
+                patchWearHours = patchWearHours,
+            )
+        }
+
+        if (doseMg == null || !doseMg.isFinite() || doseMg <= 0.0) {
+            warnings.addMalformed(
+                externalId = externalId,
+                rowIndex = row.rowIndex,
+                messageKey = ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
+                message = "Skipped testosterone row with invalid dose.",
+            )
+            return null
+        }
+
+        val resolvedCompound = when (route) {
+            ExternalRoute.GEL -> MedicationKey.TESTOSTERONE_GEL
+            ExternalRoute.PATCH_APPLY -> MedicationKey.TESTOSTERONE_PATCH
+            else -> compoundKey
+        }
+        val activeMg = equivalentE2Mg(
+            sourceApp = sourceApp,
+            route = route,
+            compoundKey = resolvedCompound,
+            doseMg = doseMg,
+        )
+        val administeredDoseMg = administeredDoseMg(
+            sourceApp = sourceApp,
+            route = route,
+            compoundKey = resolvedCompound,
+            doseMg = doseMg,
+        )
+
+        return when (route) {
+            ExternalRoute.ORAL -> {
+                val doseInstruction = DoseInstruction.WholeUnit
+                val preparation = MedicinePreparation.Capsule(administeredDoseMg)
+                val identity = ImportedMedicineIdentity(
+                    identityKey = MedicineIdentityKey.external(
+                        sourceApp = sourceApp.storageValue,
+                        applicationType = MedicationApplicationType.ORAL,
+                        compound = resolvedCompound.name,
+                        doseKey = MedicineIdentityKey.importedDoseKey(preparation),
+                    ),
+                    displayName = resolvedCompound.displayName(),
+                    category = MedicationCategory.TESTOSTERONE,
+                    selection = MedicineSelection.Catalog(resolvedCompound),
+                    preparation = preparation,
+                    applicationType = MedicationApplicationType.ORAL,
+                    doseInstruction = doseInstruction,
+                )
+                ExternalImportCandidate.MedicationDose(
+                    provenance = ExternalImportProvenance(sourceApp, externalId),
+                    appliedAtEpochMillis = epochMillisFromTimeH(timeH),
+                    appliedAtTimeZoneId = ZoneId.systemDefault().id,
+                    category = MedicationCategory.TESTOSTERONE,
+                    applicationType = MedicationApplicationType.ORAL,
+                    doseInstruction = doseInstruction,
+                    medicineIdentity = identity,
+                    equivalentE2Mg = activeMg,
+                )
+            }
+
+            ExternalRoute.INJECTION -> {
+                val doseInstruction = DoseInstruction.WholeUnit
+                val preparation = MedicinePreparation.ImportedInjection(
+                    administeredMg = administeredDoseMg,
+                    ester = resolvedCompound,
+                )
+                val identity = ImportedMedicineIdentity(
+                    identityKey = MedicineIdentityKey.external(
+                        sourceApp = sourceApp.storageValue,
+                        applicationType = MedicationApplicationType.INJECTION,
+                        compound = resolvedCompound.name,
+                        doseKey = MedicineIdentityKey.importedDoseKey(preparation),
+                    ),
+                    displayName = EXTERNAL_TRACKER_DISPLAY_NAME,
+                    category = MedicationCategory.TESTOSTERONE,
+                    selection = MedicineSelection.Custom(EXTERNAL_TRACKER_DISPLAY_NAME),
+                    preparation = preparation,
+                    applicationType = MedicationApplicationType.INJECTION,
+                    doseInstruction = doseInstruction,
+                )
+                ExternalImportCandidate.MedicationDose(
+                    provenance = ExternalImportProvenance(sourceApp, externalId),
+                    appliedAtEpochMillis = epochMillisFromTimeH(timeH),
+                    appliedAtTimeZoneId = ZoneId.systemDefault().id,
+                    category = MedicationCategory.TESTOSTERONE,
+                    applicationType = MedicationApplicationType.INJECTION,
+                    doseInstruction = doseInstruction,
+                    medicineIdentity = identity,
+                    equivalentE2Mg = activeMg,
+                    isSubcutaneous = isSubcutaneous,
+                )
+            }
+
+            ExternalRoute.GEL -> {
+                warnIfGelSitePresent(
+                    fields = fields,
+                    extras = extras,
+                    externalId = externalId,
+                    rowIndex = row.rowIndex,
+                    warnings = warnings,
+                )
+                val doseInstruction = DoseInstruction.WholeUnit
+                val preparation = MedicinePreparation.ImportedGel(doseMg)
+                val identity = ImportedMedicineIdentity(
+                    identityKey = MedicineIdentityKey.external(
+                        sourceApp = sourceApp.storageValue,
+                        applicationType = MedicationApplicationType.GEL,
+                        compound = MedicationKey.TESTOSTERONE_GEL.name,
+                        doseKey = MedicineIdentityKey.importedDoseKey(preparation),
+                    ),
+                    displayName = EXTERNAL_TRACKER_DISPLAY_NAME,
+                    category = MedicationCategory.TESTOSTERONE,
+                    selection = MedicineSelection.Custom(EXTERNAL_TRACKER_DISPLAY_NAME),
+                    preparation = preparation,
+                    applicationType = MedicationApplicationType.GEL,
+                    doseInstruction = doseInstruction,
+                )
+                ExternalImportCandidate.MedicationDose(
+                    provenance = ExternalImportProvenance(sourceApp, externalId),
+                    appliedAtEpochMillis = epochMillisFromTimeH(timeH),
+                    appliedAtTimeZoneId = ZoneId.systemDefault().id,
+                    category = MedicationCategory.TESTOSTERONE,
+                    applicationType = MedicationApplicationType.GEL,
+                    doseInstruction = doseInstruction,
+                    medicineIdentity = identity,
+                    equivalentE2Mg = doseMg,
+                )
+            }
+
+            ExternalRoute.PATCH_APPLY -> testosteronePatchApplyCandidate(
+                sourceApp = sourceApp,
+                externalId = externalId,
+                timeH = timeH,
+                specification = MedicinePreparation.PatchSpecification.TotalMg(doseMg),
+                patchWearHours = patchWearHours,
+            )
+
+            ExternalRoute.PATCH_REMOVE,
+            ExternalRoute.SUBLINGUAL,
+            -> null
+        }
+    }
+
+    private fun testosteronePatchApplyCandidate(
+        sourceApp: ExternalTrackerSourceApp,
+        externalId: String,
+        timeH: Double,
+        specification: MedicinePreparation.PatchSpecification,
+        patchWearHours: Double?,
+    ): ExternalImportCandidate.MedicationDose {
+        val doseInstruction = DoseInstruction.WholeUnit
+        val preparation = MedicinePreparation.Patch(specification)
+        val identity = ImportedMedicineIdentity(
+            identityKey = MedicineIdentityKey.external(
+                sourceApp = sourceApp.storageValue,
+                applicationType = MedicationApplicationType.PATCH_ON,
+                compound = MedicationKey.TESTOSTERONE_PATCH.name,
+                doseKey = MedicineIdentityKey.importedDoseKey(preparation),
+            ),
+            displayName = MedicationKey.TESTOSTERONE_PATCH.displayName(),
+            category = MedicationCategory.TESTOSTERONE,
+            selection = MedicineSelection.Catalog(MedicationKey.TESTOSTERONE_PATCH),
+            preparation = preparation,
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = doseInstruction,
+        )
+        return ExternalImportCandidate.MedicationDose(
+            provenance = ExternalImportProvenance(sourceApp, externalId),
+            appliedAtEpochMillis = epochMillisFromTimeH(timeH),
+            appliedAtTimeZoneId = ZoneId.systemDefault().id,
+            category = MedicationCategory.TESTOSTERONE,
+            applicationType = MedicationApplicationType.PATCH_ON,
+            doseInstruction = doseInstruction,
+            medicineIdentity = identity,
+            equivalentE2Mg = null,
+            patchWearHours = patchWearHours,
+        )
+    }
+
+    /**
+     * Whether an imported injection was subcutaneous, from the route alone.
+     * Oyama exports SC as its own `sc` route (`src/domain/transmasc/t-sc.ts`),
+     * and its `extras` is a closed map of numeric keys with no route detail,
+     * so `injection` means intramuscular.
+     */
+    private fun subcutaneousFromRoute(fields: Map<String, Any?>): Boolean? {
+        return when (routeToken(fields)) {
+            "sc", "subq", "subcutaneous", "subcut" -> true
+            "injection", "inject", "injected" -> false
+            else -> null
+        }
+    }
+
+    private fun isTestosteroneCompatibleWithRoute(
+        route: ExternalRoute,
+        compoundKey: MedicationKey,
+    ): Boolean {
+        return when (route) {
+            ExternalRoute.ORAL -> compoundKey == MedicationKey.TESTOSTERONE_UNDECYLATE
+            ExternalRoute.SUBLINGUAL -> false
+            ExternalRoute.INJECTION -> compoundKey in setOf(
+                MedicationKey.TESTOSTERONE_CYPIONATE,
+                MedicationKey.TESTOSTERONE_ENANTHATE,
+                MedicationKey.TESTOSTERONE_UNDECYLATE,
+            )
+            ExternalRoute.GEL,
+            ExternalRoute.PATCH_APPLY,
+            -> compoundKey == MedicationKey.TESTOSTERONE_GEL || compoundKey == MedicationKey.TESTOSTERONE_PATCH
+            ExternalRoute.PATCH_REMOVE -> true
+        }
+    }
+
     private fun patchRemoveCandidate(
         sourceApp: ExternalTrackerSourceApp,
         externalId: String,
         timeH: Double,
+        category: MedicationCategory = MedicationCategory.ESTRADIOL,
     ): ExternalImportCandidate.MedicationDose {
         return ExternalImportCandidate.MedicationDose(
             provenance = ExternalImportProvenance(sourceApp, externalId),
             appliedAtEpochMillis = epochMillisFromTimeH(timeH),
             appliedAtTimeZoneId = ZoneId.systemDefault().id,
-            category = MedicationCategory.ESTRADIOL,
+            category = category,
             applicationType = MedicationApplicationType.PATCH_OFF,
             doseInstruction = DoseInstruction.Noop,
             medicineIdentity = null,
@@ -1042,7 +1304,7 @@ class ExternalImportParser @Inject constructor() {
             return null
         }
 
-        val analyte = analyteForLab(sourceApp, row, unit)
+        val analyte = analyteForLab(sourceApp, unit)
         if (analyte == null) {
             warnings.addWarning(
                 reason = ExternalImportWarningReason.AMBIGUOUS_LAB_UNIT,
@@ -1079,7 +1341,6 @@ class ExternalImportParser @Inject constructor() {
 
     private fun analyteForLab(
         sourceApp: ExternalTrackerSourceApp,
-        row: LabRow,
         unit: BloodUnitKey,
     ): BloodAnalyteKey? {
         if (
@@ -1096,23 +1357,17 @@ class ExternalImportParser @Inject constructor() {
             }
         }
         if (sourceApp == ExternalTrackerSourceApp.OYAMA) {
-            return when (row.sourceAnalyte) {
-                BloodAnalyteKey.E2 -> when (unit) {
-                    BloodUnitKey.PG_ML,
-                    BloodUnitKey.PMOL_L,
-                    -> BloodAnalyteKey.E2
+            // Its lab form saves an estradiol and a testosterone value in either mode
+            // (LabResultForm.tsx), so the unit names the hormone, not the mode the row sits in.
+            return when (unit) {
+                BloodUnitKey.PG_ML,
+                BloodUnitKey.PMOL_L,
+                -> BloodAnalyteKey.E2
 
-                    else -> null
-                }
-
-                BloodAnalyteKey.T -> when (unit) {
-                    BloodUnitKey.NG_DL,
-                    BloodUnitKey.NG_ML,
-                    BloodUnitKey.NMOL_L,
-                    -> BloodAnalyteKey.T
-
-                    else -> null
-                }
+                BloodUnitKey.NG_DL,
+                BloodUnitKey.NG_ML,
+                BloodUnitKey.NMOL_L,
+                -> BloodAnalyteKey.T
 
                 else -> null
             }
@@ -1170,6 +1425,40 @@ class ExternalImportParser @Inject constructor() {
         }
     }
 
+    private fun warnIfGelSitePresent(
+        fields: Map<String, Any?>,
+        extras: Map<String, Any?>,
+        externalId: String,
+        rowIndex: Int,
+        warnings: MutableList<ExternalImportWarning>,
+    ) {
+        // Oyama writes gelSite on every gel row, as an index: 0 arm, 1 thigh, 2 scrotal. Its level
+        // differs only for scrotal, so arm and thigh lose nothing here.
+        val oyamaSiteIndex = number(extras.valueByKey("gelSite")) ?: number(fields.valueByKey("gelSite"))
+        if (oyamaSiteIndex != null && oyamaSiteIndex < 1.5) return
+        val siteValue = text(extras.valueByKey("gelSite"))
+            ?: text(extras.valueByKey("site"))
+            ?: text(extras.valueByKey("applicationSite"))
+            ?: text(extras.valueByKey("gelApplicationSite"))
+            ?: text(fields.valueByKey("gelSite"))
+            ?: text(fields.valueByKey("site"))
+            ?: text(fields.valueByKey("applicationSite"))
+            ?: text(fields.valueByKey("gelApplicationSite"))
+        if (siteValue != null) {
+            warnings.addWarning(
+                reason = ExternalImportWarningReason.GEL_APPLICATION_SITE_IGNORED,
+                externalId = externalId,
+                rowIndex = rowIndex,
+                messageKey = ExternalImportWarningMessageKey.GEL_APPLICATION_SITE_IGNORED,
+                message = "Gel application site was not imported.",
+            )
+        }
+    }
+
+    private fun routeToken(fields: Map<String, Any?>): String? =
+        (text(fields["route"]) ?: text(fields["type"]) ?: text(fields["applicationType"]))
+            .normalizedToken()
+
     private fun routeFrom(value: String?): ExternalRoute? {
         return when (value.normalizedToken()) {
             "oral" -> ExternalRoute.ORAL
@@ -1177,6 +1466,15 @@ class ExternalImportParser @Inject constructor() {
             "injection",
             "inject",
             "injected",
+            -> ExternalRoute.INJECTION
+
+            // Oyama's own route for a subcutaneous injection. Estradiol has no
+            // SC model here, so an E2 row maps to the IM path either way; a
+            // testosterone row carries the flag from subcutaneousFromRoute.
+            "sc",
+            "subq",
+            "subcutaneous",
+            "subcut",
             -> ExternalRoute.INJECTION
 
             "gel" -> ExternalRoute.GEL
@@ -1223,13 +1521,19 @@ class ExternalImportParser @Inject constructor() {
 
             "t",
             "testosterone",
+            -> CompoundMapping.Testosterone(MedicationKey.TESTOSTERONE_GEL)
+
             "tc",
             "testosteronecypionate",
+            -> CompoundMapping.Testosterone(MedicationKey.TESTOSTERONE_CYPIONATE)
+
             "te",
             "testosteroneenanthate",
+            -> CompoundMapping.Testosterone(MedicationKey.TESTOSTERONE_ENANTHATE)
+
             "tu",
             "testosteroneundecanoate",
-            -> CompoundMapping.Testosterone
+            -> CompoundMapping.Testosterone(MedicationKey.TESTOSTERONE_UNDECYLATE)
 
             null,
             "",
@@ -1443,7 +1747,6 @@ class ExternalImportParser @Inject constructor() {
     private data class LabRow(
         val row: Map<String, Any?>?,
         val rowIndex: Int,
-        val sourceAnalyte: BloodAnalyteKey?,
     )
 
     private enum class ExternalRoute {
@@ -1457,7 +1760,7 @@ class ExternalImportParser @Inject constructor() {
 
     private sealed interface CompoundMapping {
         data class Estrogen(val key: MedicationKey) : CompoundMapping
-        data object Testosterone : CompoundMapping
+        data class Testosterone(val key: MedicationKey) : CompoundMapping
         data object UnsupportedEstrogen : CompoundMapping
         data object UnsupportedOther : CompoundMapping
     }

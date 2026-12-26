@@ -59,6 +59,9 @@ import com.mkx.hrttracker.model.medication.MedicationDayTimeRange
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
+import com.mkx.hrttracker.model.pk.PkHormone
+import com.mkx.hrttracker.model.settings.homeDisplayUnitFor
+import com.mkx.hrttracker.model.pk.toMainEstradiolTrend
 import com.mkx.hrttracker.ui.theme.DefaultSeedColor
 import com.mkx.hrttracker.ui.theme.systemColorSchemes
 import com.mkx.hrttracker.util.currentAppLocale
@@ -186,29 +189,33 @@ private fun Context.withLanguageTag(languageTag: String?): Context {
 }
 
 private suspend fun GlanceAppWidget.provideHrtPreviewContent(
+    context: Context,
     content: @Composable (snapshot: WidgetSnapshotRecord?) -> Unit,
 ) {
+    // The picker's example names the HRT mode's hormone; the rest of it is the default example.
+    val hormone = runCatching {
+        EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java)
+            .settingsRepository().getCurrentSettings().hrtMode.primaryHormone
+    }.onFailure { if (it is CancellationException) throw it }
+        .getOrDefault(PkHormone.ESTRADIOL)
     provideContent {
-        HrtPreviewContent(content)
+        HrtPreviewContent(hormone, content)
     }
 }
 
 @Composable
 private fun HrtPreviewContent(
+    hormone: PkHormone = PkHormone.ESTRADIOL,
     content: @Composable (snapshot: WidgetSnapshotRecord?) -> Unit,
 ) {
-    val context = LocalContext.current
+    val snapshot = previewSnapshot(LocalContext.current, hormone)
     GlanceTheme {
         CompositionLocalProvider(
             LocalWidgetColors provides widgetColorScheme(DefaultSeedColor),
             LocalWidgetScale provides WIDGET_PREVIEW_CONTENT_SCALE,
-            LocalPreviewE2Text provides formatWidgetE2Text(
-                currentConcentration = WIDGET_PREVIEW_E2_PG_PER_ML,
-                concentrationUnit = PkConcentrationUnit.PG_PER_ML,
-                displayUnit = BloodUnitKey.PG_ML,
-            ),
+            LocalPreviewE2Text provides previewWidgetHormoneText(snapshot),
         ) {
-            content(previewSnapshot(context))
+            content(snapshot)
         }
     }
 }
@@ -224,7 +231,7 @@ class HrtWidgetMedium : GlanceAppWidget() {
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        provideHrtPreviewContent { snapshot -> MediumWidgetContent(snapshot) }
+        provideHrtPreviewContent(context) { snapshot -> MediumWidgetContent(snapshot) }
     }
 }
 
@@ -239,7 +246,7 @@ class HrtWidgetLarge : GlanceAppWidget() {
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        provideHrtPreviewContent { snapshot -> LargeWidgetContent(snapshot) }
+        provideHrtPreviewContent(context) { snapshot -> LargeWidgetContent(snapshot) }
     }
 }
 
@@ -405,11 +412,7 @@ internal suspend fun composeWidgetPreviewRemoteViews(
 ): WidgetConfigPreviewRender {
     val record = snapshot ?: settingsPreviewSnapshot(context)
     val previewE2Text = if (snapshot == null) {
-        formatWidgetE2Text(
-            currentConcentration = WIDGET_PREVIEW_E2_PG_PER_ML,
-            concentrationUnit = PkConcentrationUnit.PG_PER_ML,
-            displayUnit = BloodUnitKey.fromStorageValue(record.e2DisplayUnit) ?: BloodUnitKey.PG_ML,
-        )
+        previewWidgetHormoneText(record)
     } else {
         null
     }
@@ -673,6 +676,7 @@ private const val WIDGET_PREVIEW_HEIGHT_DP = 276
 // generated previews shrink consistently in the launcher's widget list.
 internal const val WIDGET_PREVIEW_CONTENT_SCALE = 0.6f
 private const val WIDGET_PREVIEW_E2_PG_PER_ML = 120.0
+private const val WIDGET_PREVIEW_T_NG_PER_DL = 550.0
 private val MEDIUM_WIDGET_PREVIEW_SIZE =
     DpSize(MEDIUM_WIDGET_PREVIEW_WIDTH_DP.dp, WIDGET_PREVIEW_HEIGHT_DP.dp)
 private val LARGE_WIDGET_PREVIEW_SIZE =
@@ -711,17 +715,25 @@ private fun MediumWidgetContent(snapshot: WidgetSnapshotRecord?) {
         val record = checkNotNull(snapshot)
         val now = LocalDateTime.now()
         val zoneId = ZoneId.systemDefault()
+        val hormone = PkHormone.entries.firstOrNull { it.name == record.hormone }
+            ?: PkHormone.ESTRADIOL
         val e2Trend = record.pkProjection
+            ?.takeIf { it.hormone == hormone.name }
             ?.toPkProjectionResult(now, zoneId)
             ?.toMainEstradiolTrend(now, zoneId)
         val e2DisplayUnit =
-            BloodUnitKey.fromStorageValue(record.e2DisplayUnit) ?: BloodUnitKey.PG_ML
+            BloodUnitKey.fromStorageValue(record.e2DisplayUnit)
+                ?: when (hormone) {
+                    PkHormone.ESTRADIOL -> BloodUnitKey.PG_ML
+                    PkHormone.TESTOSTERONE -> BloodUnitKey.NG_DL
+                }
         val e2Text = LocalPreviewE2Text.current
             ?: e2Trend?.let {
-                formatWidgetE2Text(
-                    it.currentConcentration,
-                    it.concentrationUnit,
-                    e2DisplayUnit
+                formatWidgetHormoneText(
+                    currentConcentration = it.currentConcentration,
+                    concentrationUnit = it.concentrationUnit,
+                    displayUnit = e2DisplayUnit,
+                    hormone = hormone,
                 )
             }
         val doneCount = record.doneCount
@@ -1033,6 +1045,9 @@ internal fun largeHeaderFitsRoomyGap(
     e2FontSizePx: Float,
     roomyGapPx: Float,
     availableWidthPx: Float,
+    // The value on screen: next to a target boundary it carries extra decimals and is wider
+    // than the placeholder, so the slot is as wide as the wider of the two.
+    e2LiveText: String? = null,
 ): Boolean {
     val headerPaint = android.graphics.Paint().apply {
         textSize = headerFontSizePx
@@ -1044,7 +1059,7 @@ internal fun largeHeaderFitsRoomyGap(
     val e2Paint = android.graphics.Paint().apply { textSize = e2FontSizePx }
     val needed = headerPaint.measureText(headerText.uppercase()) +
         roomyGapPx +
-        e2Paint.measureText(e2PlaceholderText)
+        maxOf(e2Paint.measureText(e2PlaceholderText), e2LiveText?.let(e2Paint::measureText) ?: 0f)
     return needed <= availableWidthPx
 }
 
@@ -1068,17 +1083,25 @@ private fun LargeWidgetContent(snapshot: WidgetSnapshotRecord?) {
         val record = checkNotNull(snapshot)
         val now = LocalDateTime.now()
         val zoneId = ZoneId.systemDefault()
+        val hormone = PkHormone.entries.firstOrNull { it.name == record.hormone }
+            ?: PkHormone.ESTRADIOL
         val e2Trend = record.pkProjection
+            ?.takeIf { it.hormone == hormone.name }
             ?.toPkProjectionResult(now, zoneId)
             ?.toMainEstradiolTrend(now, zoneId)
         val e2DisplayUnit =
-            BloodUnitKey.fromStorageValue(record.e2DisplayUnit) ?: BloodUnitKey.PG_ML
+            BloodUnitKey.fromStorageValue(record.e2DisplayUnit)
+                ?: when (hormone) {
+                    PkHormone.ESTRADIOL -> BloodUnitKey.PG_ML
+                    PkHormone.TESTOSTERONE -> BloodUnitKey.NG_DL
+                }
         val e2Text = LocalPreviewE2Text.current
             ?: e2Trend?.let {
-                formatWidgetE2Text(
-                    it.currentConcentration,
-                    it.concentrationUnit,
-                    e2DisplayUnit
+                formatWidgetHormoneText(
+                    currentConcentration = it.currentConcentration,
+                    concentrationUnit = it.concentrationUnit,
+                    displayUnit = e2DisplayUnit,
+                    hormone = hormone,
                 )
             }
         val doneCount = record.doneCount
@@ -1164,14 +1187,15 @@ private fun LargeWidgetContent(snapshot: WidgetSnapshotRecord?) {
         // still comfortable.
         val density = context.resources.displayMetrics.density
         val fontScale = context.resources.configuration.fontScale
-        val e2GapDp = remember(headerText, e2DisplayUnit, size, scale, density, fontScale) {
+        val e2GapDp = remember(headerText, e2DisplayUnit, hormone, e2Text, size, scale, density, fontScale) {
             val fits = largeHeaderFitsRoomyGap(
                 headerText = headerText,
-                e2PlaceholderText = widgetE2PlaceholderText(e2DisplayUnit),
+                e2PlaceholderText = widgetHormonePlaceholderText(e2DisplayUnit, hormone),
                 headerFontSizePx = LargeHeaderFontSizeSp * scale * fontScale * density,
                 e2FontSizePx = 16f * scale * fontScale * density,
                 roomyGapPx = LargeHeaderRoomyGapDp * scale * density,
                 availableWidthPx = (size.width - WidgetShellPadding * 2).value * density,
+                e2LiveText = e2Text,
             )
             if (fits) LargeHeaderRoomyGapDp else LargeHeaderTightGapDp
         }
@@ -1201,7 +1225,7 @@ private fun LargeWidgetContent(snapshot: WidgetSnapshotRecord?) {
                     // still scales with `scale` like everything else, so the existing scaling holds.
                     Box(contentAlignment = Alignment.CenterEnd) {
                         Text(
-                            text = widgetE2PlaceholderText(e2DisplayUnit),
+                            text = widgetHormonePlaceholderText(e2DisplayUnit, hormone),
                             style = TextStyle(
                                 color = fixedColorProvider(Color.Transparent),
                                 fontSize = (16f * scale).sp,
@@ -1304,8 +1328,31 @@ private fun LargeWidgetContent(snapshot: WidgetSnapshotRecord?) {
 
 // ── Previews ──────────────────────────────────────────────────────────────────
 
+internal fun previewWidgetHormoneText(record: WidgetSnapshotRecord): String {
+    val hormone = PkHormone.entries.firstOrNull { it.name == record.hormone }
+        ?: PkHormone.ESTRADIOL
+    return when (hormone) {
+        PkHormone.ESTRADIOL -> formatWidgetHormoneText(
+            currentConcentration = WIDGET_PREVIEW_E2_PG_PER_ML,
+            concentrationUnit = PkConcentrationUnit.PG_PER_ML,
+            displayUnit = BloodUnitKey.fromStorageValue(record.e2DisplayUnit) ?: BloodUnitKey.PG_ML,
+            hormone = PkHormone.ESTRADIOL,
+        )
+
+        PkHormone.TESTOSTERONE -> formatWidgetHormoneText(
+            currentConcentration = WIDGET_PREVIEW_T_NG_PER_DL,
+            concentrationUnit = PkConcentrationUnit.NG_PER_DL,
+            displayUnit = BloodUnitKey.fromStorageValue(record.e2DisplayUnit) ?: BloodUnitKey.NG_DL,
+            hormone = PkHormone.TESTOSTERONE,
+        )
+    }
+}
+
 // The example the previews show: one medication taken twice a day, the morning dose done.
-private fun previewSnapshot(context: Context): WidgetSnapshotRecord {
+private fun previewSnapshot(
+    context: Context,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
+): WidgetSnapshotRecord {
     val morningDoseTime = LocalDateTime.of(2026, 1, 1, 9, 0)
     val eveningDoseTime = LocalDateTime.of(2026, 1, 1, 21, 0)
     val timeFormatter = localizedShortTimeFormatter(
@@ -1314,13 +1361,24 @@ private fun previewSnapshot(context: Context): WidgetSnapshotRecord {
         uses24HourFormat = context.uses24HourTimeFormat(),
     )
     val medicationName = context.getString(R.string.widget_example_medication)
-    val oralLabel = context.getString(R.string.medication_application_oral)
+    val routeLabel = when (hormone) {
+        PkHormone.ESTRADIOL -> context.getString(R.string.medication_application_oral)
+        PkHormone.TESTOSTERONE -> context.getString(R.string.medication_application_gel)
+    }
+    val doseText = when (hormone) {
+        PkHormone.ESTRADIOL -> "2 mg"
+        PkHormone.TESTOSTERONE -> "20 mg"
+    }
+    val defaultUnit = when (hormone) {
+        PkHormone.ESTRADIOL -> BloodUnitKey.PG_ML
+        PkHormone.TESTOSTERONE -> BloodUnitKey.NG_DL
+    }
     fun doseRow(scheduledAt: LocalDateTime, status: WidgetDoseStatus, scheduleTimeUuid: String) = WidgetDoseRow(
         medicationName = medicationName,
         groupName = medicationName,
         colorKey = MedicationGroupColorKey.ROSE,
-        routeLabel = oralLabel,
-        doseText = "2 mg",
+        routeLabel = routeLabel,
+        doseText = doseText,
         status = status,
         scheduledAt = scheduledAt,
         trailingText = scheduledAt.format(timeFormatter).takeIf { status != WidgetDoseStatus.DONE },
@@ -1342,7 +1400,8 @@ private fun previewSnapshot(context: Context): WidgetSnapshotRecord {
         hasActiveGroups = true,
         hideMedicationDetails = false,
         adaptiveColorEnabled = false,
-        e2DisplayUnit = BloodUnitKey.PG_ML.storageValue,
+        e2DisplayUnit = defaultUnit.storageValue,
+        hormone = hormone.name,
         appLanguageTag = context.currentAppLocale().toLanguageTag(),
         doseRows = listOf(
             doseRow(morningDoseTime, WidgetDoseStatus.DONE, "00000000-0000-0000-0000-000000000201"),
@@ -1363,10 +1422,12 @@ private suspend fun settingsPreviewSnapshot(context: Context): WidgetSnapshotRec
         .getOrNull()
         ?: return previewSnapshot(context)
     val languageTag = settings.appLanguageOption.languageTag
-    return previewSnapshot(context.withLanguageTag(languageTag)).copy(
+    val hormone = settings.hrtMode.primaryHormone
+    return previewSnapshot(context.withLanguageTag(languageTag), hormone = hormone).copy(
         hideMedicationDetails = settings.hideMedicationDetails,
         adaptiveColorEnabled = settings.adaptiveColorEnabled,
-        e2DisplayUnit = settings.homeE2DisplayUnit.storageValue,
+        e2DisplayUnit = settings.homeDisplayUnitFor(hormone).storageValue,
+        hormone = hormone.name,
         appLanguageTag = languageTag,
     )
 }

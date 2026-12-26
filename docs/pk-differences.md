@@ -14,7 +14,7 @@ catalog (`PKSharedCatalog.json`), and Swift implementations
 (`PKparameter.swift`, `PKcore.swift`, `SimulationEngine`) targeting iOS
 and watchOS. The math, the route catalog, and the population-average
 parameters in
-[`PkCatalog`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L1273)
+[`PkCatalog`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L1067)
 trace back to that reference. Anyone wanting the math itself —
 compartment equations, parameter provenance, literature anchors —
 should read the upstream README and its `pk_research/` workspace.
@@ -22,24 +22,27 @@ should read the upstream README and its `pk_research/` workspace.
 ## What Featherline reuses
 
 - **Model shape.** Two parallel depots → esterase hydrolysis →
-  clearance for injections; first-order Bateman absorption for oral,
+  clearance for injections; first-order Bateman absorption for oral estradiol,
   gel, and fallback patches; constant-rate input for labelled patches;
   dual-pathway (fast mucosal + slow swallowed-oral) for sublingual.
   Implemented in
-  [`ThreeCompartmentModel`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L890)
+  [`ThreeCompartmentModel`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L828)
   and consumed by
-  [`PkSimulationEngine`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L617).
+  [`PkSimulationEngine`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L555).
 - **Route catalog and compound metadata.** `PkRoute`, `PkCompound`,
   and `PkCatalog`'s `compounds` / `twoPartDepot` / `formationFraction`
   / `hydrolysisK2` / `oralKAbs` / `oralBioavailability` mirror the
   upstream catalog for the routes it supports.
-- **Population-average parameter values.** Clearance constants
-  (`kClear`, `kClearInjection`), volume-of-distribution (`vdPerKg =
-  2.0` for both hormones), and the
-  per-compound `k1Fast` / `k1Slow` / `k2` / formation fractions are
+- **Population-average parameter values, for estradiol.** Clearance
+  constants (`kClear`, `kClearInjection`), volume-of-distribution
+  (`vdPerKg = 2.0`), and the per-compound `k1Fast` / `k1Slow` / `k2` /
+  formation fractions are
   taken from upstream's anchored parameters, except the formation
   fractions, which share one value described below, and the cypionate
-  depot rates. There are two more exceptions.
+  depot rates. Testosterone's set is not upstream's: it is
+  Featherline's own, listed under
+  [Testosterone model (1.6.0)](#testosterone-model-160).
+  There are two more exceptions.
   **Estradiol undecylate (EU)** takes its depot parameters from
   [`Transmtf-HRT-Tracker`](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker)
   (the "im-depot-v1" model), because the LaoZhong upstream has no EU
@@ -48,16 +51,14 @@ should read the upstream README and its `pk_research/` workspace.
 
 ## What Featherline changes
 
-- **Single-hormone simulation runtime.** Upstream's catalog and
-  simulator drive both estradiol and testosterone end-to-end.
-  Featherline keeps the testosterone constants in
-  [`PkCatalog`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L1273)
-  for parity but wires only the estradiol path through
-  [`buildEstradiolPkDoseEvent`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L1157),
-  [`buildEstradiolPkDoseEvents`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L1135), and
-  [`simulateMainEstradiolTrend`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L327);
-  the testosterone surface stays dormant until the planned PK engine
-  swap lands.
+- **Dual-hormone simulation runtime (`HrtMode`).** Both
+  `PkHormone.ESTRADIOL` and `PkHormone.TESTOSTERONE` run end-to-end in
+  [`PkSimulationCore.kt`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt)
+  and [`PkSimulation.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt).
+  Home and the widget follow `SettingsState.hrtMode` (`FEMINIZING` →
+  estradiol, `MASCULINIZING` → testosterone); route-scale lab
+  calibration applies to estradiol only in 1.6.0 (see
+  [Testosterone model (1.6.0)](#testosterone-model-160)).
 - **Planned-dose projection.** Upstream simulates the doses you give
   it. Featherline synthesizes virtual future-dose events for
   unfulfilled scheduled slots via
@@ -82,9 +83,9 @@ should read the upstream README and its `pk_research/` workspace.
   underplot their local peaks. Both options also pin the prediction
   instant, the previous-day instant, and every logged-event instant.
   The trend
-  ([`mainChartSampleTimeH`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L493))
+  ([`mainChartSampleTimeH`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L431))
   and projection
-  ([`mainProjectionSampleTimeH`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L538))
+  ([`mainProjectionSampleTimeH`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L476))
   paths share the strategy but differ in which "exact" instants they
   pin.
 - **Option-aware chart-window rounding contract.**
@@ -124,7 +125,7 @@ should read the upstream README and its `pk_research/` workspace.
   `DoseInstruction` into mg-as-E2 using the calculator's own
   per-compound molecular-weight constants and persists it on the log
   row as `equivalentE2Mg`. Inside the simulator,
-  [`pkDoseAmounts`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L1093)
+  [`pkDoseAmounts`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L136)
   prefers the snapshotted value for non-patch routes (falling back to
   `DoseInstructionCalculator.perUnitEquivalentE2Mg` for planned
   entries or legacy rows that have no snapshot) and reads the patch
@@ -175,12 +176,12 @@ should read the upstream README and its `pk_research/` workspace.
   configure the sublingual θ — the fraction of a sublingual dose
   absorbed through the buccal mucosa (fast pathway) versus swallowed
   and absorbed orally (slow pathway). Featherline's
-  [`PkDoseEvent`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L69)
+  [`PkDoseEvent`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L55)
   carries an optional `sublingualTheta: Double?` field for parity, but
   nothing in the UI ever sets it. The
-  [`PkParameterResolver.SUBLINGUAL`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L857)
+  [`PkParameterResolver.SUBLINGUAL`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L795)
   branch always falls back to the catalog default
-  [`PkCatalog.standardSublingualTheta = 0.08`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L1279).
+  [`PkCatalog.standardSublingualTheta = 0.08`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L1073).
   Real per-person variation in mucosal-vs-swallowed fraction can be
   substantial; Featherline does not currently expose it for tuning.
 - **Oral estradiol is refit to blood levels.** Upstream's
@@ -319,7 +320,7 @@ part carries `(1 − θ) × F + sublingualRecyclingShare`. Every
 bioavailability in the catalog is therefore `F / CL` at 0.82 L/h/kg;
 anyone changing `kClear` or `vdPerKg` must rescale all of them. Weights
 in brackets below are the cohort means where the paper gives one, else
-the assumption used. `PkSimulationTest` holds runnable anchors for the
+the assumption used. `PkSimulationCoreTest` holds runnable anchors for the
 oral steady state, the sublingual tail, Estrana, gel and cypionate.
 
 **Clearance and volume (`kClear 0.41`, `vdPerKg 2.0`).** Kuhnz, Blode
@@ -693,12 +694,148 @@ The PK engine swap gates one deferred refactor, listed in
   overlapping molecular-weight constants collapse into one source of
   truth.
 
+## Testosterone model (1.6.0)
+
+The shared engine estimates the contribution from medication in ng/dL.
+The default volume is 1.3 L/kg. Elimination is 0.55/h for oral and
+transdermal routes and 0.035/h for injections. Convert nominal ester mass
+to testosterone once using `288.42 / ester molecular weight` (TC 412.61,
+TE 400.59, TU 456.7).
+
+### Injections
+
+Each ester has one curve. Intramuscular and subcutaneous injections share
+it: at the same weekly dose the two routes gave the same levels in the
+same people ([Wilson 2018](https://doi.org/10.2146/ajhp170160)), and the
+weekly subcutaneous enanthate profiles
+([Kaminetsky 2015](https://pmc.ncbi.nlm.nih.gov/articles/PMC4721027/),
+peak over trough 1.8 to 2.4) do not separate from the intramuscular ones.
+A record keeps the route it was imported with, but the estimate does
+not read it. These are the rates in h⁻¹. All injections share a formation
+fraction of 0.06363636 and a depot correction of 1.0.
+
+| Ester | Fast fraction | Fast k1 | Slow k1 | k2 |
+|---|---:|---:|---:|---:|
+| Cypionate (TC) | 0 | 0.0055 | 0.0055 | 0.2 |
+| Enanthate (TE) | 0.10 | 0.5 | 0.004813522087221842 | 0.2 |
+| Undecanoate (TU), castor oil | 0.05 | 0.007220283130832763 | 0.0003438230062301316 | 0.02 |
+
+TU has 4-day and 84-day components. Home and widgets use 900 days of
+testosterone history to cover more than ten slow half-lives even 30 days
+before today.
+
+#### Enanthate (v2)
+
+A tenth of an enanthate dose reaches blood within the day and the rest
+leaves the depot with a 6.0-day half-life. A single dose peaks at about
+30 hours, is at 59% of the peak on day 7 and 26% on day 14. Weekly dosing
+gives a peak 1.8 times the trough, dosing every two weeks 3.9 times.
+
+The shape was fitted to concentration curves with a free height per study,
+so that weight, assay and study differences do not bend it:
+
+- single doses in people with little testosterone of their own:
+  [Ichihara 2020](https://doi.org/10.1089/andro.2020.0002) (trans men,
+  250 mg), [Sokol 1982](https://doi.org/10.1016/s0015-0282(16)46108-x)
+  (200 mg), [Nieschlag 1976](https://doi.org/10.1159/000178721) (250 mg),
+  [Salehian 1995](https://doi.org/10.1210/jcem.80.12.8530600) (200 mg
+  every 20 days);
+- steady states: [Anderson & Wu 1996](https://doi.org/10.1210/jcem.81.3.8772547)
+  (200 mg weekly, own production suppressed) and
+  [Snyder & Lawrence 1980](https://doi.org/10.1210/jcem-51-6-1335)
+  (100 mg weekly to 400 mg every 4 weeks).
+
+The slow half-life comes out at 5.2 days when each study's baseline is
+subtracted and 6.8 days when it is not; 6.0 is between the two and inside
+the measured range of 4.2 to 7.4 days. The fast rate is only bounded from
+below: the data need the peak by day 1 to 2 and cannot tell 0.5/h from
+anything faster. Exposure per mg is v1's. Across the studies it runs from
+0.8 to 1.6 times the model's, with the median near 1.0 to 1.2 depending on
+how much of a hypogonadal man's baseline is counted, which is not grounds
+to move it.
+
+v1 gave enanthate a single depot with an 8.5-day half-life. That number
+is the mean residence time of
+[Behre 1990](https://doi.org/10.1007/978-3-662-00814-0_6), whose
+half-life for the same curve is 4.5 days. It made the week too flat (peak
+over trough 1.3) and the single-dose peak late (day 3.3) and low.
+
+Cypionate keeps its single 5.25-day depot. It peaks near day 3 with no
+early rise in the FDA review of NDA 216318 (200 mg, LC-MS/MS) and in
+[Nankin 1987](https://doi.org/10.1016/s0015-0282(16)59237-1), and its
+peak there (758 ng/dL baseline-corrected, 1022 uncorrected, at 89.5 kg)
+brackets the model's 849. The one head-to-head study
+([Schulte-Beerbühl 1980](https://doi.org/10.1016/s0015-0282(16)44543-7))
+found the two esters alike from day 1 on, so the difference between them
+is the first day only.
+
+### Oral TU and transdermal testosterone
+
+Oral TU assumes a fed dose with F = 0.020. Three sequential absorption
+stages at 0.54/h begin at ingestion. The marker stays at ingestion.
+For elapsed hours t ≥ 0, let x = (0.55 − 0.54)t. The plasma amount is
+`activeMg × F × exp(−0.54t) × (0.54t)³ × (1 − x + x²/2 − exp(−x)) / x³`.
+The implementation uses the series starting at 1/6 near x = 0 to avoid
+cancellation. Meal composition and product-specific differences are
+unmodeled.
+
+Gel retains `gelFMax = 0.14` and `gelK1 = 0.04/h`. Patches deliver the
+labeled rate (µg/day divided by 24,000 gives mg/h) until removal. Reservoir
+mass without a delivery rate uses `patchFallbackK1 = 0.0096/h`.
+
+### Evidence and limitations
+
+These are experimental population estimates. The engine omits endogenous
+testosterone, personal calibration and prediction intervals for testosterone.
+It does not simulate nasal or pellet formulations.
+
+- The oral fit used approximate [TLANDO day 24 group means](https://pmc.ncbi.nlm.nih.gov/articles/PMC9304136/).
+  The mean profile shape improved, but the absolute error at the study
+  weight changed little. Peak timing may differ for other products.
+- Without a term for a person's own testosterone, a level long after a
+  dose reads low by about that amount. Enanthate 250 mg every 3 weeks
+  reads 140 ng/dL before the next dose at 89.7 kg, where
+  [Schubert 2004](https://doi.org/10.1210/jc.2004-0897) measured 231 to
+  239 in men with a baseline of 77.
+- Large, widely spaced enanthate doses come out lower and flatter than
+  the model: at 300 mg every 3 weeks and 400 mg every 4 weeks Snyder's
+  levels in the first days are 25 to 30% below the fitted shape. High weekly
+  doses also give less than proportional levels (Bhasin 2001,
+  Matsumoto 1990, MacIndoe 1997).
+- Injectable TU is unchanged from v1. Its fit improved several 12-week
+  troughs but worsened some six-week values, and the
+  [German maintenance study](https://pubmed.ncbi.nlm.nih.gov/12002444/)
+  overlapped with the earlier six-week cohort.
+
+### Comparison with the upstream models
+
+At 70 kg and steady state, as average / peak / trough in ng/dL, against
+[Oyama’s HRT Tracker](https://github.com/SmirnovaOyama/Oyama-s-HRT-Tracker)
+at `ae525e8` and LaoZhong at `6136f48` (computed 2026-12-25).
+
+| Regimen | Featherline | Oyama | LaoZhong |
+|---|---|---|---|
+| Enanthate 100 mg weekly | 856 / 1088 / 594 | 752 / 1210 / 320 | 1017 / 1310 / 672 |
+| Enanthate 250 mg every 3 weeks | 714 / 1560 / 180 | 627 / 2497 / 37 | 847 / 2193 / 235 |
+| Cypionate 100 mg weekly | 831 / 988 / 613 | 730 / 1026 / 413 | 671 / 786 / 523 |
+| Cypionate 200 mg every 2 weeks | 831 / 1330 / 350 | 730 / 1606 / 220 | 671 / 1070 / 365 |
+| Undecanoate 1000 mg every 12 weeks | 624 / 981 / 420 | 550 / 862 / 300 | 965 / 2922 / 198 |
+| Gel 50 mg daily | 583 / 767 / 374 | 595 / 824 / 342 | 561 / 821 / 296 |
+| Oral TU 225 mg twice daily | 473 / 724 / 191 | 1692 / 3432 / 236 | 498 / 1009 / 69 |
+| Patch 4 mg/day | 333 | 476 | 696 |
+
+- Enanthate now sits between the two: Oyama's week swings more (peak over
+  trough 3.8 against 1.8) and its 3-week trough is near zero.
+- Oyama halves both depot rates for a subcutaneous injection. Featherline
+  uses the same curve for both routes.
+- Featherline takes a patch's labelled delivery as it is; LaoZhong scales
+  it 3.5 times.
+
 ## Out of scope
 
 - **The PK math itself.** Compartment equations live in the upstream
   README and its `pk_research/` workspace; the estradiol constants'
   derivations and sources are in the section above.
-- **Testosterone as a user-facing simulation.** `PkHormone.TESTOSTERONE`
-  exists in the catalog with full parameters, but no user-logged
-  category currently produces testosterone PK events, so testosterone
-  trends are not rendered.
+- **Testosterone calibration (deferred to 1.6.1).** `E2Derivation` returns
+  population curves only for `PkHormone.TESTOSTERONE` (`bandKnots = emptyList()`,
+  `calibration = null`).

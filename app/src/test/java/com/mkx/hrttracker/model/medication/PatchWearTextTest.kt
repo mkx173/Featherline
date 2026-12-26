@@ -16,6 +16,16 @@ class PatchWearTextTest {
     }
 
     @Test
+    fun `on with nothing picked starts at the given default, a picked time stays`() {
+        val day = TESTOSTERONE_PATCH_WEAR_DEFAULT_HOURS
+        assertEquals(day, PatchWearDraft().switched(true, day).hours)
+        // Still only a default after off and on again.
+        assertEquals(day, PatchWearDraft().switched(true, 84.0).switched(false).switched(true, day).hours)
+        assertEquals(168.0, PatchWearDraft.of(168.0).switched(false).switched(true, day).hours)
+        assertEquals(36.0, PatchWearDraft().picked(36.0).switched(false).switched(true, day).hours)
+    }
+
+    @Test
     fun `hours split into days and hours, rounded to the hour`() {
         assertEquals(3 to 12, patchWearDaysAndHours(84.0))
         assertEquals(7 to 0, patchWearDaysAndHours(168.0))

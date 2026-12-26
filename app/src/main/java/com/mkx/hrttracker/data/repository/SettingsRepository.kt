@@ -28,6 +28,7 @@ import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
 import com.mkx.hrttracker.model.settings.FirstDayOfWeekOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SecuritySettingsState
 import com.mkx.hrttracker.model.settings.SettingsState
@@ -140,6 +141,8 @@ class SettingsRepository internal constructor(
         stringPreferencesKey("calibration_default_unit_${analyteKey.storageValue}")
     }
     private val homeE2DisplayUnitKey = stringPreferencesKey("home_e2_display_unit")
+    private val homeTDisplayUnitKey = stringPreferencesKey("home_t_display_unit")
+    private val hrtModeKey = stringPreferencesKey("hrt_mode")
     private val homeE2ChartWindowKey = stringPreferencesKey("home_e2_chart_window")
     private val darkModeKey = stringPreferencesKey("dark_mode")
     private val adaptiveColorKey = booleanPreferencesKey("adaptive_color")
@@ -270,6 +273,12 @@ class SettingsRepository internal constructor(
 
     val homeE2DisplayUnitFlow: Flow<AllowedAnalyteUnit> = storedPreferences
         .map { preferences -> resolveHomeE2DisplayUnit(preferences[homeE2DisplayUnitKey]) }
+
+    val homeTDisplayUnitFlow: Flow<AllowedAnalyteUnit> = storedPreferences
+        .map { preferences -> resolveHomeTDisplayUnit(preferences[homeTDisplayUnitKey]) }
+
+    val hrtModeFlow: Flow<HrtMode> = storedPreferences
+        .map { preferences -> HrtMode.fromStorageValue(preferences[hrtModeKey]) }
         .distinctUntilChanged()
 
     val settingsState: StateFlow<SettingsState> = combine(
@@ -384,6 +393,31 @@ class SettingsRepository internal constructor(
                 preferences.remove(homeE2DisplayUnitKey)
             } else {
                 preferences[homeE2DisplayUnitKey] = choice.unit.storageValue
+            }
+        }
+    }
+
+    suspend fun setHomeTDisplayUnit(choice: AllowedAnalyteUnit) {
+        require(choice.analyte == BloodAnalyteKey.T) {
+            "Home T display unit must reference analyte T; got ${choice.analyte.storageValue}."
+        }
+
+        activeDataStore().edit { preferences ->
+            if (choice.unit == BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.T)) {
+                preferences.remove(homeTDisplayUnitKey)
+            } else {
+                preferences[homeTDisplayUnitKey] = choice.unit.storageValue
+            }
+        }
+    }
+
+    // Explicit mode switch (A1): never modifies or deletes any Room records.
+    suspend fun setHrtMode(mode: HrtMode) {
+        activeDataStore().edit { preferences ->
+            if (mode == HrtMode.FEMINIZING) {
+                preferences.remove(hrtModeKey)
+            } else {
+                preferences[hrtModeKey] = mode.name
             }
         }
     }
@@ -632,6 +666,8 @@ class SettingsRepository internal constructor(
         classicNavigationBarEnabled: Boolean = false,
         // Null keeps the device's setting, as from a backup made before repeats.
         reminderRepeats: ReminderRepeats? = null,
+        homeTDisplayUnit: AllowedAnalyteUnit? = null,
+        hrtMode: HrtMode? = null,
     ) {
         require(homeE2DisplayUnit.analyte == BloodAnalyteKey.E2) {
             "Home E2 display unit must reference analyte E2; got ${homeE2DisplayUnit.analyte.storageValue}."
@@ -667,6 +703,20 @@ class SettingsRepository internal constructor(
                 preferences.remove(homeE2DisplayUnitKey)
             } else {
                 preferences[homeE2DisplayUnitKey] = homeE2DisplayUnit.unit.storageValue
+            }
+            if (homeTDisplayUnit != null) {
+                if (homeTDisplayUnit.unit == BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.T)) {
+                    preferences.remove(homeTDisplayUnitKey)
+                } else {
+                    preferences[homeTDisplayUnitKey] = homeTDisplayUnit.unit.storageValue
+                }
+            }
+            if (hrtMode != null) {
+                if (hrtMode == HrtMode.FEMINIZING) {
+                    preferences.remove(hrtModeKey)
+                } else {
+                    preferences[hrtModeKey] = hrtMode.name
+                }
             }
 
             if (homeE2ChartWindowOption == HomeE2ChartWindowOption.SEVEN_DAYS) {
@@ -773,6 +823,8 @@ class SettingsRepository internal constructor(
                     ?.let { unit -> analyteKey to unit }
             }.toMap(),
             homeE2DisplayUnit = resolveHomeE2DisplayUnit(preferences[homeE2DisplayUnitKey]).unit,
+            homeTDisplayUnit = resolveHomeTDisplayUnit(preferences[homeTDisplayUnitKey]).unit,
+            hrtMode = HrtMode.fromStorageValue(preferences[hrtModeKey]),
             homeE2ChartWindowOption = HomeE2ChartWindowOption
                 .fromStorageValue(preferences[homeE2ChartWindowKey]),
             remindersEnabled = preferences[remindersEnabledKey] ?: true,
@@ -850,6 +902,14 @@ class SettingsRepository internal constructor(
             ?.takeIf { unit -> BloodTestCatalog.isUnitAllowed(BloodAnalyteKey.E2, unit) }
             ?: BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.E2)
         return AllowedAnalyteUnit.of(BloodAnalyteKey.E2, unit)
+    }
+
+    private fun resolveHomeTDisplayUnit(storedValue: String?): AllowedAnalyteUnit {
+        val unit = storedValue
+            ?.let(BloodUnitKey::fromStorageValue)
+            ?.takeIf { unit -> BloodTestCatalog.isUnitAllowed(BloodAnalyteKey.T, unit) }
+            ?: BloodTestCatalog.canonicalUnitFor(BloodAnalyteKey.T)
+        return AllowedAnalyteUnit.of(BloodAnalyteKey.T, unit)
     }
 }
 
