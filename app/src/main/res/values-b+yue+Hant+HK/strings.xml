@@ -721,9 +721,9 @@
     <string name="settings_calibration_add_analyte">新增結果</string>
     <string name="settings_calibration_error_invalid_number">請輸入有效嘅數值</string>
     <string name="settings_calibration_target_range">目標 %1$s–%2$s %3$s</string>
-    <string name="settings_calibration_target_upper">目標 &lt;%1$s %2$s</string>
+    <string name="settings_calibration_target_upper">目標 ≤%1$s %2$s</string>
     <string name="settings_calibration_target_range_value">%1$s–%2$s %3$s</string>
-    <string name="settings_calibration_target_upper_value">&lt;%1$s %2$s</string>
+    <string name="settings_calibration_target_upper_value">≤%1$s %2$s</string>
     <string name="settings_calibration_range_status_above">偏高</string>
     <string name="settings_calibration_range_status_below">偏低</string>
     <string name="settings_calibration_range_status_in_range">範圍內</string>

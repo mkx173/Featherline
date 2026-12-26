@@ -135,8 +135,8 @@ as it is printed. An estimate on Home, the chart tooltip and the widgets
 prints at those same decimals, so 299.6 ng/dL prints as 300 and is in
 range of 300–1000. A lab value is judged as typed, in the unit it was
 entered in, so a typed 299.9 ng/dL is below; the list and the editor agree
-whatever unit the list shows it in. A target with only an upper end reads
-"< 50", so 50 itself is above. The decimals
+whatever unit the list shows it in. Both ends of a target are in range: one with
+only an upper end reads "≤ 50", so 50 itself is in range. The decimals
 (`mainConcentrationBaseDecimals`) are none for pg/mL, pmol/L and
 testosterone's ng/dL, two for ng/mL, and one otherwise.
 

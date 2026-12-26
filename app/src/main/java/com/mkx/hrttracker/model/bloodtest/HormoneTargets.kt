@@ -20,7 +20,7 @@ sealed interface HormoneCanonicalTarget {
 /**
  * Mode-aware canonical hormone target shared by Home and blood tests so both
  * surfaces always agree on target labels and range status:
- * - [HrtMode.FEMINIZING]: E2 `100–200 pg/mL`, T `< 50 ng/dL`
+ * - [HrtMode.FEMINIZING]: E2 `100–200 pg/mL`, T `≤ 50 ng/dL`
  * - [HrtMode.MASCULINIZING]: T `300–1000 ng/dL`, E2 `null`
  */
 fun canonicalTarget(

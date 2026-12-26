@@ -99,7 +99,7 @@ fun formatMainE2ConcentrationValue(
  * rounded to the unit's decimals ([formatMainE2ConcentrationValue] prints them so), and the badge
  * is decided from those and [printedValue], so it always agrees with the numbers on screen. A value
  * within half a display step of an end takes the printed number's side: 299.6 ng/dL prints as 300
- * and is in range.
+ * and is in range. Both ends are in range: a target with only an upper end reads "≤ max".
  */
 fun printedRangeStatus(
     printedValue: Double,
@@ -111,8 +111,7 @@ fun printedRangeStatus(
     val min = targetMin?.let { roundMainConcentrationValue(it, displayUnit, hormone) }
     val max = targetMax?.let { roundMainConcentrationValue(it, displayUnit, hormone) }
     return when {
-        // A target with no lower end reads "< max", so max itself is above.
-        max != null && (printedValue > max || (min == null && printedValue >= max)) -> HormoneRangeStatus.ABOVE
+        max != null && printedValue > max -> HormoneRangeStatus.ABOVE
         min != null && printedValue < min -> HormoneRangeStatus.BELOW
         else -> HormoneRangeStatus.IN_RANGE
     }

@@ -61,7 +61,7 @@ class HormoneTargetsTest {
         assertEquals(300.0, mascTHero.targetMin!!, 1e-9)
         assertEquals(1000.0, mascTHero.targetMax!!, 1e-9)
 
-        // Feminizing: 500 ng/dL is ABOVE (< 50) on both surfaces.
+        // Feminizing: 500 ng/dL is ABOVE (≤ 50) on both surfaces.
         assertEquals(
             CalibrationRangeStatus.ABOVE,
             printedCalibrationRangeStatus(BloodAnalyteKey.T, 500.0, BloodUnitKey.NG_DL, HrtMode.FEMINIZING),
@@ -133,10 +133,10 @@ class HormoneTargetsTest {
         assertEquals("10.3" to HormoneRangeStatus.BELOW, home(296.0, BloodUnitKey.NMOL_L, masc))
         assertEquals("10.4" to HormoneRangeStatus.IN_RANGE, home(299.0, BloodUnitKey.NMOL_L, masc))
         assertEquals("2.99" to HormoneRangeStatus.BELOW, home(299.4, BloodUnitKey.NG_ML, masc))
-        // "< 50": 50 itself is above, and so is anything that prints as 50.
+        // "≤ 50": both ends are in range, so 50 is, and so is anything that prints as 50.
         assertEquals("49" to HormoneRangeStatus.IN_RANGE, home(49.4, BloodUnitKey.NG_DL, fem))
-        assertEquals("50" to HormoneRangeStatus.ABOVE, home(49.9, BloodUnitKey.NG_DL, fem))
-        assertEquals("50" to HormoneRangeStatus.ABOVE, home(50.0, BloodUnitKey.NG_DL, fem))
+        assertEquals("50" to HormoneRangeStatus.IN_RANGE, home(50.4, BloodUnitKey.NG_DL, fem))
+        assertEquals("51" to HormoneRangeStatus.ABOVE, home(50.6, BloodUnitKey.NG_DL, fem))
 
         // The target prints at the same decimals as the value.
         assertEquals("10.4", formatCalibrationTargetValue(BloodAnalyteKey.T, 300.0, BloodUnitKey.NMOL_L))
@@ -154,9 +154,10 @@ class HormoneTargetsTest {
         assertEquals(CalibrationRangeStatus.IN_RANGE, lab(BloodAnalyteKey.T, "10.4", BloodUnitKey.NMOL_L, masc))
         assertEquals(CalibrationRangeStatus.BELOW, lab(BloodAnalyteKey.T, "299.9", BloodUnitKey.NG_DL, masc))
         assertEquals(CalibrationRangeStatus.IN_RANGE, lab(BloodAnalyteKey.T, "1.69", BloodUnitKey.NMOL_L, fem))
-        assertEquals(CalibrationRangeStatus.ABOVE, lab(BloodAnalyteKey.T, "1.7", BloodUnitKey.NMOL_L, fem))
-        assertEquals(CalibrationRangeStatus.IN_RANGE, lab(BloodAnalyteKey.T, "49.9", BloodUnitKey.NG_DL, fem))
-        assertEquals(CalibrationRangeStatus.ABOVE, lab(BloodAnalyteKey.T, "50", BloodUnitKey.NG_DL, fem))
+        assertEquals(CalibrationRangeStatus.IN_RANGE, lab(BloodAnalyteKey.T, "1.7", BloodUnitKey.NMOL_L, fem))
+        assertEquals(CalibrationRangeStatus.ABOVE, lab(BloodAnalyteKey.T, "1.71", BloodUnitKey.NMOL_L, fem))
+        assertEquals(CalibrationRangeStatus.IN_RANGE, lab(BloodAnalyteKey.T, "50", BloodUnitKey.NG_DL, fem))
+        assertEquals(CalibrationRangeStatus.ABOVE, lab(BloodAnalyteKey.T, "50.1", BloodUnitKey.NG_DL, fem))
         // A converted lab value keeps its own two decimals; no extra ones are added near an end.
         assertEquals(
             "10.41 nmol/L",
