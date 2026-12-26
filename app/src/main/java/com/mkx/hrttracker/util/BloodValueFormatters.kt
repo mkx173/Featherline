@@ -6,7 +6,6 @@ import com.mkx.hrttracker.model.pk.PkHormone
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Locale
-import kotlin.math.round
 
 fun calibrationUnitLabel(unit: BloodUnitKey): String {
     return formatCalibrationUnitLabel(unit.storageValue)
@@ -34,11 +33,14 @@ fun formatCalibrationNumericValue(value: Double): String {
     }
 }
 
-fun roundCalibrationConvertedValue(value: Double): Double = when {
-    value >= 100.0 -> round(value * 10.0) / 10.0
-    value >= 1.0 -> round(value * 100.0) / 100.0
-    else -> round(value * 1000.0) / 1000.0
-}
+fun roundCalibrationConvertedValue(value: Double): Double = roundToDecimals(
+    value,
+    when {
+        value >= 100.0 -> 1
+        value >= 1.0 -> 2
+        else -> 3
+    },
+)
 
 fun formatCalibrationConvertedValue(value: Double): String {
     return formatCalibrationNumericValue(roundCalibrationConvertedValue(value))

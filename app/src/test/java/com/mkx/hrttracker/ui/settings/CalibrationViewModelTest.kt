@@ -781,6 +781,16 @@ class CalibrationViewModelTest {
                 preferredUnit = BloodUnitKey.PMOL_L,
             ),
         )
+        // A half step rounds up as it does on Home: 4.015 is stored as 4.01499…
+        assertEquals(
+            "4.02 ng/mL",
+            calibrationValueInPreferredUnitLabel(
+                analyteKey = BloodAnalyteKey.T,
+                valueText = "401.5",
+                unit = BloodUnitKey.NG_DL,
+                preferredUnit = BloodUnitKey.NG_ML,
+            ),
+        )
         assertEquals(
             null,
             calibrationValueInPreferredUnitLabel(
