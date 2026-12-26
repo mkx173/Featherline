@@ -561,15 +561,22 @@ private fun QuickAddChips(
     }
 }
 
-private fun quickAddPresets(medicine: Medicine): List<Int> = when (medicine.preparation) {
-    is MedicinePreparation.Pill,
-    is MedicinePreparation.Capsule -> listOf(10, 14, 21, 28)
+// Pack sizes as sold. Testosterone's differ: undecanoate capsules come in boxes of 16 to 120,
+// patches in 30 or 60, ampoules and vials singly or in 5 or 10.
+private fun quickAddPresets(medicine: Medicine): List<Int> {
+    val isTestosterone = medicine.category == MedicationCategory.TESTOSTERONE
+    return when (medicine.preparation) {
+        is MedicinePreparation.Pill,
+        is MedicinePreparation.Capsule -> if (isTestosterone) listOf(16, 20, 30, 48, 60, 120) else listOf(10, 14, 21, 28)
 
-    is MedicinePreparation.InjectionSingleUseVial -> {
-        if (medicine.category == MedicationCategory.GNRH_AGONIST) listOf(1, 3) else listOf(5, 10)
+        is MedicinePreparation.InjectionSingleUseVial -> when {
+            medicine.category == MedicationCategory.GNRH_AGONIST -> listOf(1, 3)
+            isTestosterone -> listOf(1, 5, 10)
+            else -> listOf(5, 10)
+        }
+        is MedicinePreparation.Patch -> if (isTestosterone) listOf(30, 60) else listOf(8, 12, 24)
+        else -> emptyList()
     }
-    is MedicinePreparation.Patch -> listOf(8, 12, 24)
-    else -> emptyList()
 }
 
 @Composable
