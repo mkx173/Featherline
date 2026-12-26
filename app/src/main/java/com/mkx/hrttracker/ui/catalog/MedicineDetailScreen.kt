@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.data.repository.StockReceived
 import com.mkx.hrttracker.data.repository.StockRecount
@@ -895,6 +896,8 @@ private fun MedicineEditSheet(
     // name, so the sheet remains useful; the preparation half is replaced
     // by a locked notice and updatePreparation is skipped on Save.
     val canSave = if (isLocked) showsDisplayName else candidate != null
+    // Set by a Save the numbers refuse: each field that does not read as a number shows its error.
+    var showInvalid by remember { mutableStateOf(false) }
 
     // IME Next chain across the visible editable fields: the rename field (when
     // shown) flows into the preparation's numeric fields, and the last field
@@ -918,7 +921,10 @@ private fun MedicineEditSheet(
         fillAvailableHeight = false,
         isSaving = isSaving,
         onConfirm = {
-            if (!canSave) return@HrtSheetScaffold
+            if (!canSave) {
+                showInvalid = true
+                return@HrtSheetScaffold
+            }
             val preparationToSave = if (isLocked) null else candidate
             onSave(preparationToSave, draft.displayDoseUnit)
         },
@@ -965,6 +971,7 @@ private fun MedicineEditSheet(
             showsUnitPicker = isCustom &&
                     draft.preparationType.hasRawMassDoseField(draft.patchSpecKind),
             enabled = !isLocked,
+            showInvalid = showInvalid,
             focusRequesters = focusRequesters,
             editFields = editFields,
         )
@@ -1036,6 +1043,7 @@ private fun PreparationEditorFields(
     focusRequesters: Map<CreateMedicineField, FocusRequester>,
     editFields: List<CreateMedicineField>,
     enabled: Boolean = true,
+    showInvalid: Boolean = false,
 ) {
     // Advances the IME to the next field in the chain; the last field has a Done
     // action instead, so this never runs there.
@@ -1062,6 +1070,11 @@ private fun PreparationEditorFields(
                 val isCapsule = draft.preparationType == MedicinePreparationType.CAPSULE
                 Column {
                     NumericInputField(
+                        errorMessageRes = (if (isCapsule) {
+                            R.string.validation_capsule_strength_required
+                        } else {
+                            R.string.validation_pill_strength_required
+                        }).takeIf { showInvalid },
                         value = draft.pillStrengthMg,
                         label = fieldLabelWithUnit(
                             if (isCapsule) R.string.field_capsule_strength_mg else R.string.field_pill_strength_mg,
@@ -1089,6 +1102,11 @@ private fun PreparationEditorFields(
             MedicinePreparationType.INJECTION_SINGLE_USE_VIAL -> {
                 Column {
                     NumericInputField(
+                        errorMessageRes = (if (isDepot) {
+                            R.string.validation_depot_strength_required
+                        } else {
+                            R.string.validation_vial_strength_required
+                        }).takeIf { showInvalid },
                         value = draft.singleUseVialStrengthMg,
                         label = fieldLabelWithUnit(
                             if (isDepot) {
@@ -1119,6 +1137,7 @@ private fun PreparationEditorFields(
 
             MedicinePreparationType.INJECTION_MULTI_USE_VIAL -> {
                 NumericInputField(
+                    errorMessageRes = R.string.validation_concentration_required.takeIf { showInvalid },
                     value = draft.concentrationMgPerMl,
                     label = fieldLabelWithUnit(
                         R.string.field_concentration_mg_per_ml,
@@ -1136,6 +1155,7 @@ private fun PreparationEditorFields(
                     onImeNext = onImeNextFor(CreateMedicineField.CONCENTRATION_MG_PER_ML),
                 )
                 NumericInputField(
+                    errorMessageRes = R.string.validation_vial_volume_required.takeIf { showInvalid },
                     value = draft.vialVolumeMl,
                     label = fieldLabelWithUnit(R.string.field_vial_volume_ml, R.string.unit_ml),
                     suffix = stringResource(R.string.unit_ml),
@@ -1150,6 +1170,7 @@ private fun PreparationEditorFields(
 
             MedicinePreparationType.GEL_SACHET -> {
                 NumericInputField(
+                    errorMessageRes = R.string.validation_gel_concentration_required.takeIf { showInvalid },
                     value = draft.gelConcentrationPercent,
                     label = fieldLabelWithUnit(
                         R.string.field_gel_concentration_percent,
@@ -1164,6 +1185,7 @@ private fun PreparationEditorFields(
                     onImeNext = onImeNextFor(CreateMedicineField.GEL_PERCENT),
                 )
                 NumericInputField(
+                    errorMessageRes = R.string.validation_sachet_weight_required.takeIf { showInvalid },
                     value = draft.sachetWeightGrams,
                     label = fieldLabelWithUnit(
                         R.string.field_sachet_weight_grams,
@@ -1181,6 +1203,7 @@ private fun PreparationEditorFields(
 
             MedicinePreparationType.GEL_CONTAINER -> {
                 NumericInputField(
+                    errorMessageRes = R.string.validation_gel_concentration_required.takeIf { showInvalid },
                     value = draft.gelConcentrationPercent,
                     label = fieldLabelWithUnit(
                         R.string.field_gel_concentration_percent,
@@ -1195,6 +1218,7 @@ private fun PreparationEditorFields(
                     onImeNext = onImeNextFor(CreateMedicineField.GEL_PERCENT),
                 )
                 NumericInputField(
+                    errorMessageRes = R.string.validation_container_weight_required.takeIf { showInvalid },
                     value = draft.containerWeightGrams,
                     label = fieldLabelWithUnit(
                         R.string.field_container_weight_grams,
@@ -1243,6 +1267,7 @@ private fun PreparationEditorFields(
                     PatchSpecKind.TOTAL_MG -> {
                         Column {
                             NumericInputField(
+                                errorMessageRes = R.string.validation_patch_total_required.takeIf { showInvalid },
                                 value = draft.patchTotalMg,
                                 label = fieldLabelWithUnit(
                                     R.string.field_patch_total_dosage_mg,
@@ -1279,6 +1304,7 @@ private fun PreparationEditorFields(
                             R.string.unit_mcg_day
                         }
                         NumericInputField(
+                            errorMessageRes = R.string.validation_patch_release_rate_required.takeIf { showInvalid },
                             value = draft.patchReleaseRateMcgPerDay,
                             label = fieldLabelWithUnit(
                                 R.string.field_patch_release_rate,
@@ -1408,6 +1434,8 @@ private fun NumericInputField(
     suffix: String? = null,
     @androidx.annotation.DrawableRes leadingIconRes: Int? = null,
     enabled: Boolean = true,
+    // Shown while the value does not read as a number, as the create sheet words it.
+    @androidx.annotation.StringRes errorMessageRes: Int? = null,
     focusRequester: FocusRequester? = null,
     imeAction: ImeAction = ImeAction.Done,
     onImeNext: (() -> Unit)? = null,
@@ -1419,6 +1447,7 @@ private fun NumericInputField(
     val dismissKeyboard: () -> Unit = {
         dismissFocusAnchor?.requestFocus() ?: focusManager.clearFocus()
     }
+    val errorRes = errorMessageRes?.takeIf { runCatching { value.toPositiveDoubleOrThrow() }.isFailure }
     HrtTextField(
         value = value,
         onValueChange = onValueChange,
@@ -1427,6 +1456,8 @@ private fun NumericInputField(
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it },
         label = label,
         suffix = suffix,
+        isError = errorRes != null,
+        supportingText = errorRes?.let { { HrtErrorText(stringResource(it)) } },
         leadingIcon = leadingIconRes?.let { iconRes ->
             {
                 Icon(
