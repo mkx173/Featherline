@@ -1478,6 +1478,7 @@ class ExternalImportParserTest {
                   "events": [
                     {"id": "tc-im", "route": "injection", "timeH": 10, "ester": "TC", "doseMG": 100, "extras": {}},
                     {"id": "tc-sc", "route": "sc", "timeH": 20, "ester": "TC", "doseMG": 50, "extras": {}},
+                    {"id": "t-sc", "route": "sc", "timeH": 30, "ester": "T", "doseMG": 50, "extras": {}},
                     {"id": "tu-im", "route": "injection", "timeH": 40, "ester": "TU", "doseMG": 1000, "extras": {}},
                     {"id": "t-gel", "route": "gel", "timeH": 50, "ester": "T", "doseMG": 40.5, "extras": {}},
                     {"id": "t-on", "route": "patchApply", "timeH": 60, "ester": "T", "doseMG": 0, "extras": {"releaseRateUGPerDay": 4000, "patchWearH": 24}},
@@ -1501,9 +1502,15 @@ class ExternalImportParserTest {
         assertEquals(84 * HOUR_MS, byId.getValue("t-on").patchRemovedAtEpochMillis)
         assertEquals(MedicationCategory.TESTOSTERONE, byId.getValue("tu-oral").category)
         assertEquals(setOf("t-off"), result.pairedPatchRemovalExternalIds)
+        // "t-sc" is the only SC row Oyama's form writes: its ester is always "T", which no
+        // injection is, so the row is skipped.
         assertEquals(
-            listOf("t-nasal", "t-pellet"),
+            listOf("t-sc", "t-nasal", "t-pellet"),
             result.warnings.map { it.externalId },
+        )
+        assertEquals(
+            ExternalImportWarningMessageKey.TESTOSTERONE_MEDICATION_ROW,
+            result.warnings.first().messageKey,
         )
     }
 
