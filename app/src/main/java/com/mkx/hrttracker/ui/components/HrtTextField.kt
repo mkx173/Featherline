@@ -95,14 +95,22 @@ fun HrtTextField(
 ) {
     // As TextField's own String overload keeps its cursor, with [showing]'s rule for a value set
     // from outside: every chip, stepper and unit switch that fills a field goes through here.
+    // ponytail: a caller whose state arrives a frame after typing would see the cursor jump to
+    // the end; all of them update it within the frame, as TextField's own overload needs too.
     var fieldState by remember { mutableStateOf(TextFieldValue(value)) }
-    val field = fieldState.showing(value)
-    SideEffect { if (field != fieldState) fieldState = field }
+    // Set by typing and read by the composition after it, whose value is the caller's answer.
+    val typed = remember { booleanArrayOf(false) }
+    val field = fieldState.showing(value, typed = typed[0])
+    SideEffect {
+        typed[0] = false
+        if (field != fieldState) fieldState = field
+    }
     var lastText by remember(value) { mutableStateOf(value) }
     HrtTextFieldFrame(label, enabled, isError, modifier) { fieldModifier, colors, interactionSource ->
         TextField(
             value = field,
             onValueChange = { newField ->
+                if (newField != fieldState) typed[0] = true
                 fieldState = newField
                 val changed = lastText != newField.text
                 lastText = newField.text
@@ -131,14 +139,15 @@ fun HrtTextField(
 }
 
 /**
- * This field showing [value], which something other than typing may have set (a chip, a stepper,
- * a unit switch): a cursor at the end of the old text goes to the end of the new one, so typing
- * carries on after it. Anywhere else it stays where it was, as far as the new text reaches.
+ * This field showing [value]. A value that something other than typing set (a chip, a stepper,
+ * a unit switch) has the cursor at its end, so typing carries on after it. One the caller gave
+ * back for what was [typed] (an edit refused or cleaned) leaves the cursor where it was, as far
+ * as the text reaches.
  */
-internal fun TextFieldValue.showing(value: String): TextFieldValue = when {
+internal fun TextFieldValue.showing(value: String, typed: Boolean): TextFieldValue = when {
     text == value -> this
-    selection == TextRange(text.length) -> copy(text = value, selection = TextRange(value.length))
-    else -> copy(text = value)
+    typed -> copy(text = value)
+    else -> copy(text = value, selection = TextRange(value.length))
 }
 
 /** [HrtTextField] for a caller that places the cursor itself. */
