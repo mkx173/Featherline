@@ -54,6 +54,16 @@ class DoseFormattingTest {
     }
 
     @Test
+    fun readCommaByLocale_isADecimalMarkOnlyWhereTheLocaleWritesOne() {
+        assertEquals("1.5", "1,5".readCommaByLocale(Locale.GERMANY))
+        assertEquals("1.050", "1,050".readCommaByLocale(Locale.GERMANY))
+        // Elsewhere the comma stays, and the number is refused.
+        assertEquals(null, "1,5".readCommaByLocale(Locale.US).toDoubleOrNull())
+        assertEquals(null, "1,050".readCommaByLocale(Locale.US).toDoubleOrNull())
+        assertEquals(1.5, "1.5".readCommaByLocale(Locale.US).toDoubleOrNull())
+    }
+
+    @Test
     fun reduce_tablet_portion_folds_count_and_formats_fraction_or_decimal() {
         assertFoldedPortion(1, 8, "1/8", reduceTabletPortion(1, 8, 1))
         assertFoldedPortion(1, 4, "1/4", reduceTabletPortion(1, 8, 2))

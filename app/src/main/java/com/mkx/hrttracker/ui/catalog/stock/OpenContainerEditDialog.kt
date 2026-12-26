@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.MaterialTheme
 import com.mkx.hrttracker.R
+import com.mkx.hrttracker.model.medication.readCommaByLocale
 import com.mkx.hrttracker.ui.components.HrtErrorText
 import com.mkx.hrttracker.ui.components.HrtTextField
 import com.mkx.hrttracker.model.medication.MedicinePreparation
@@ -119,7 +120,7 @@ fun OpenContainerEditDialog(
 }
 
 internal fun parseOpenContainerAmount(text: String): Double? {
-    return text.trim().replace(',', '.').toDoubleOrNull()
+    return text.trim().readCommaByLocale().toDoubleOrNull()
 }
 
 private fun MedicinePreparation.containerSizeOrZero(): Double = when (this) {

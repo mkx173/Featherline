@@ -68,6 +68,7 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.RunwayProjection
 import com.mkx.hrttracker.model.medication.formatStockCount
+import com.mkx.hrttracker.model.medication.readCommaByLocale
 import com.mkx.hrttracker.ui.catalog.AdjustSheetTab
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroup
 import com.mkx.hrttracker.ui.components.ConnectedButtonGroupLayout
@@ -608,7 +609,7 @@ internal fun parseAdjustStockCount(
     val normalized = if (allowDecimal) {
         val separatorCount = trimmed.count { it == '.' || it == ',' }
         if (separatorCount > 1) return null
-        trimmed.replace(',', '.')
+        trimmed.readCommaByLocale()
     } else {
         trimmed
     }

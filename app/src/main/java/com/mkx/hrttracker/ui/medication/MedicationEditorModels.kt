@@ -19,6 +19,7 @@ import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.form
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
 import com.mkx.hrttracker.model.medication.preparationForms
+import com.mkx.hrttracker.model.medication.readCommaByLocale
 import com.mkx.hrttracker.model.medication.requiredApplicationType
 import com.mkx.hrttracker.model.medication.supportsMedicationCountEditor
 import com.mkx.hrttracker.model.settings.HrtMode
@@ -890,11 +891,11 @@ internal fun doseInstructionHasTextField(
 // ---------------------------------------------------------------------------
 
 internal fun parsePositiveDouble(text: String): Double? {
-    return text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
+    return text.trim().readCommaByLocale().toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
 }
 
 internal fun parseNonNegativePreviewDouble(text: String): Double? {
-    val trimmed = text.trim().replace(',', '.')
+    val trimmed = text.trim().readCommaByLocale()
     if (trimmed.isEmpty()) return 0.0
     return trimmed.toDoubleOrNull()?.takeIf { it >= 0.0 && it.isFinite() } ?: 0.0
 }

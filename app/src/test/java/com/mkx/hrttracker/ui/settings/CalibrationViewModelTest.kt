@@ -536,7 +536,6 @@ class CalibrationViewModelTest {
 
     @Test
     fun parseCalibrationNumericInput_accepts_comma_decimal() {
-        assertEquals(123.4, checkNotNull(parseCalibrationNumericInput("123,4")), 1e-9)
         assertEquals(123.4, checkNotNull(parseCalibrationNumericInput(" 123.4 ")), 1e-9)
         assertEquals(0.0, checkNotNull(parseCalibrationNumericInput("0")), 1e-9)
         assertEquals(null, parseCalibrationNumericInput("abc"))
@@ -548,10 +547,14 @@ class CalibrationViewModelTest {
     fun parseCalibrationNumericInput_reads_the_comma_by_locale() {
         val us = java.util.Locale.US
         val german = java.util.Locale.GERMANY
-        assertEquals(1050.0, checkNotNull(parseCalibrationNumericInput("1,050", us)), 1e-9)
-        assertEquals(1234.5, checkNotNull(parseCalibrationNumericInput("1,234.5", us)), 1e-9)
-        assertEquals(123.4, checkNotNull(parseCalibrationNumericInput("123,4", us)), 1e-9)
+        // Where decimals take a point, a number with a comma is refused, not guessed at.
+        assertEquals(null, parseCalibrationNumericInput("1,050", us))
+        assertEquals(null, parseCalibrationNumericInput("1,234.5", us))
+        assertEquals(null, parseCalibrationNumericInput("123,4", us))
+        assertEquals(null, parseCalibrationNumericInput("0,520", us))
         assertEquals(1.05, checkNotNull(parseCalibrationNumericInput("1,050", german)), 1e-9)
+        assertEquals(123.4, checkNotNull(parseCalibrationNumericInput("123,4", german)), 1e-9)
+        assertEquals(123.4, checkNotNull(parseCalibrationNumericInput("123.4", german)), 1e-9)
     }
 
     @Test

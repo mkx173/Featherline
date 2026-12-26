@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.catalog
 
 import androidx.compose.ui.text.style.TextOverflow
+import com.mkx.hrttracker.model.medication.readCommaByLocale
 import com.mkx.hrttracker.ui.components.TopAppBarButton
 import com.mkx.hrttracker.ui.components.TopAppBarNavigation
 import com.mkx.hrttracker.ui.components.PageTitle
@@ -1599,7 +1600,7 @@ internal fun MedicinePreparationDraftUiState.toPreparationOrNull(
 }
 
 internal fun String.toPositiveDoubleOrThrow(): Double {
-    val value = trim().replace(',', '.').toDouble()
+    val value = trim().readCommaByLocale().toDouble()
     require(value > 0.0 && value.isFinite())
     return value
 }

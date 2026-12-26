@@ -175,7 +175,7 @@ Known non-locale-sensitive time constants:
 ## Number, Unit, and Medical Text
 
 - Medication dose numbers use `Double.formatDose(locale)` and stock quantities/rates use `formatStockCount(value, locale)`, both in `model/medication/DoseFormatting.kt`, which swap the decimal separator for the active locale.
-- **Numeric input** is the inverse: European Decimal keyboards emit a comma (e.g. `1,5`), so each input site normalizes comma to dot via `.trim().replace(',', '.')` before `toDoubleOrNull()` (medicine strength/dose, open-container amount, weight/stock/calibration). New numeric fields must do the same or comma entries silently fail to parse.
+- **Numeric input** is the inverse: a typed comma is read by the locale. Each input site calls `readCommaByLocale()` (`DoseFormatting.kt`) before `toDoubleOrNull()` (medicine strength/dose, open-container amount, weight/stock/calibration): where the locale's decimal separator is a comma, `1,5` is 1.5; elsewhere the comma is left in, so `1,5` and `1,050` do not parse and the field shows its validation error instead of guessing. New numeric fields must do the same.
 - Compose medication text passes `rememberAppLocale()`.
 - Non-Compose medication text (reminders, widget) resolves the locale from the caller's context via `Context.currentAppLocale()`, which follows the context pinned to the app language.
 - Blood-test unit labels in `BloodValueFormatters.kt` are scientific abbreviations such as `pg/mL` and `pmol/L`; these are currently not Android string resources.

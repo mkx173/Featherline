@@ -13,9 +13,8 @@ import java.util.Locale
 class AdjustStockSheetTest {
 
     @Test
-    fun parseAdjustStockCountAcceptsDotAndCommaDecimalsForTablets() {
+    fun parseAdjustStockCountAcceptsDecimalsForTablets() {
         assertEquals(1.5, requireNotNull(parseAdjustStockCount("1.5", allowDecimal = true)), 0.0)
-        assertEquals(1.5, requireNotNull(parseAdjustStockCount("1,5", allowDecimal = true)), 0.0)
     }
 
     @Test

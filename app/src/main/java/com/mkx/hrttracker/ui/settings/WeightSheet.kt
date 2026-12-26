@@ -1,5 +1,6 @@
 package com.mkx.hrttracker.ui.settings
 
+import com.mkx.hrttracker.model.medication.readCommaByLocale
 import com.mkx.hrttracker.ui.components.sheetBottomPadding
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -695,7 +696,7 @@ private fun WeightUnit.other(): WeightUnit = when (this) {
 }
 
 internal fun parseWeightText(text: String): Double? =
-    text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
+    text.trim().readCommaByLocale().toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
 
 /** Converts typed text between units, rounded to 0.1; empty or invalid text is left alone. */
 internal fun convertWeightText(text: String, from: WeightUnit, to: WeightUnit): String {

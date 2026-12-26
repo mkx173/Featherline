@@ -459,7 +459,7 @@ class WeightSheetTest {
 
     @Test
     fun parseWeightText_rejectsNonPositiveAndNonFinite() {
-        assertEquals(62.4, parseWeightText(" 62,4 "))
+        assertEquals(62.4, parseWeightText(" 62.4 "))
         assertEquals(null, parseWeightText("0"))
         assertEquals(null, parseWeightText("-1"))
         assertEquals(null, parseWeightText("Infinity"))
@@ -471,7 +471,6 @@ class WeightSheetTest {
     fun convertWeightText_convertsRoundsAndLeavesInvalidTextAlone() {
         assertEquals("137.6", convertWeightText("62.4", WeightUnit.KILOGRAMS, WeightUnit.POUNDS))
         assertEquals("62.4", convertWeightText("137.6", WeightUnit.POUNDS, WeightUnit.KILOGRAMS))
-        assertEquals("62.4", convertWeightText("137,6", WeightUnit.POUNDS, WeightUnit.KILOGRAMS))
         assertEquals("", convertWeightText("", WeightUnit.KILOGRAMS, WeightUnit.POUNDS))
         assertEquals("abc", convertWeightText("abc", WeightUnit.KILOGRAMS, WeightUnit.POUNDS))
     }

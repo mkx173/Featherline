@@ -10,9 +10,8 @@ import org.junit.Test
 class MedicineDetailParsingTest {
 
     @Test
-    fun toPositiveDoubleOrThrow_acceptsDotAndCommaDecimalSeparators() {
+    fun toPositiveDoubleOrThrow_acceptsDecimals() {
         assertEquals(1.5, "1.5".toPositiveDoubleOrThrow(), 0.0)
-        assertEquals(1.5, "1,5".toPositiveDoubleOrThrow(), 0.0)
     }
 
     @Test
