@@ -595,17 +595,8 @@ internal fun parseAdjustStockCount(
     allowDecimal: Boolean,
 ): Double? {
     val trimmed = text.trim()
-    if (trimmed.isEmpty()) return null
-    if (trimmed.any { !it.isDigit() && it != '.' && it != ',' }) return null
-    if (!allowDecimal && trimmed.any { it == '.' || it == ',' }) return null
-    val normalized = if (allowDecimal) {
-        val separatorCount = trimmed.count { it == '.' || it == ',' }
-        if (separatorCount > 1) return null
-        trimmed.readCommaByLocale()
-    } else {
-        trimmed
-    }
-    val value = normalized.toDoubleOrNull() ?: return null
+    if (trimmed.isEmpty() || !isAdjustStockCountText(trimmed, allowDecimal)) return null
+    val value = trimmed.readCommaByLocale().toDoubleOrNull() ?: return null
     if (!value.isFinite() || value < 0.0) return null
     return value
 }
@@ -618,13 +609,14 @@ internal fun canConfirmReceived(received: Double?, trackingEnabled: Boolean): Bo
 // Whether a count field may hold [text]: digits, and for a decimal count one decimal mark, which
 // is a point, or a comma where the locale writes decimals with one. So a comma typed where it is
 // not a decimal mark never reaches the field, and typing "," into 12.5 can't make it 1,25.
+// Full-width digits are read as half-width; other scripts' digits don't parse and are refused.
 internal fun isAdjustStockCountText(
     text: String,
     allowDecimal: Boolean,
     locale: Locale = Locale.getDefault(Locale.Category.FORMAT),
 ): Boolean {
     val read = text.readCommaByLocale(locale)
-    return read.all { it.isDigit() || (allowDecimal && it == '.') } && read.count { it == '.' } <= 1
+    return read.all { it in '0'..'9' || (allowDecimal && it == '.') } && read.count { it == '.' } <= 1
 }
 
 internal fun stepAdjustStockCountText(

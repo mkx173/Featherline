@@ -60,6 +60,11 @@ class DoseFormattingTest {
         // Elsewhere the comma stays, and the number is refused.
         assertEquals(null, "1,5".readCommaByLocale(Locale.US).toDoubleOrNull())
         assertEquals(null, "1,050".readCommaByLocale(Locale.US).toDoubleOrNull())
+        // Full-width is read as half-width, and its comma follows the same rule.
+        assertEquals(12.5, "１２．５".readCommaByLocale(Locale.CHINA).toDoubleOrNull())
+        assertEquals(1.5, "1。5".readCommaByLocale(Locale.CHINA).toDoubleOrNull())
+        assertEquals(null, "１，５".readCommaByLocale(Locale.CHINA).toDoubleOrNull())
+        assertEquals(1.5, "１，５".readCommaByLocale(Locale.GERMANY).toDoubleOrNull())
         assertEquals(1.5, "1.5".readCommaByLocale(Locale.US).toDoubleOrNull())
     }
 

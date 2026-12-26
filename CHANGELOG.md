@@ -36,8 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A level’s range badge always agrees with the numbers on screen, on Home and in blood tests. The level and the ends of the target range are rounded as they are shown and then compared, so a level that shows as either end of a range, such as 300 in 300–1000, counts as in range.
-- A comma in a typed number is read by your region, for blood test values, doses, strengths, stock and weight. Where your region writes decimals with a comma, it is the decimal mark. Elsewhere a number with a comma is no longer accepted, so 1,050 cannot be saved as 1.05.
+- A level’s range badge always agrees with the numbers on screen, on Home and in blood tests. The level and the ends of the target range are rounded as they are shown and then compared, so a level that shows as either end of a range, such as 300 in 300–1000 or 50 in ≤50, counts as in range.
+- A comma in a typed number is read by your region, for blood test values, doses, strengths, stock and weight. Where your region writes decimals with a comma, it is the decimal mark. Elsewhere a number with a comma is no longer accepted, so 1,050 cannot be saved as 1.05. Full-width digits, such as １２．５, are read as 12.5.
 - The medium home-screen widget no longer shows an empty space below Today when nothing is scheduled today and you already took last night's dose, for example after archiving the group. It shows "Nothing scheduled today" instead.
 - In a weekly schedule, the day-of-week letters are centered in their buttons on narrow phones like the Galaxy S20 instead of sitting slightly to the right.
 - In Add stock, the Add button is no longer available when the amount is 0 and stock tracking is on, for example after tapping + and then −.

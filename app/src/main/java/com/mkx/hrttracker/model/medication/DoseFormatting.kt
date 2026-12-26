@@ -80,10 +80,27 @@ private fun BigDecimal.formatNormalizedDecimal(locale: Locale): String {
  * mark where the locale writes decimals with one (1,5 is 1.5). Elsewhere the comma is left in,
  * so the text does not parse and the field shows its error: 1,5 could be 1.5 or a mistyped 15,
  * and 1,050 could be 1050 or 1.05, and guessing wrong stores a dose or a level many times off.
- * Every typed number in the app goes through this.
+ * Full-width text is read as half-width first (１２．５ is 12.5), as is the 。 a Chinese keyboard
+ * types for a point. Every typed number in the app goes through this.
  */
-fun String.readCommaByLocale(locale: Locale = Locale.getDefault(Locale.Category.FORMAT)): String =
-    if (DecimalFormatSymbols.getInstance(locale).decimalSeparator == ',') replace(',', '.') else this
+fun String.readCommaByLocale(locale: Locale = Locale.getDefault(Locale.Category.FORMAT)): String {
+    val halfWidth = buildString(length) {
+        for (char in this@readCommaByLocale) {
+            append(
+                when (char) {
+                    in '\uFF01'..'\uFF5E' -> char - 0xFEE0
+                    '。' -> '.'
+                    else -> char
+                },
+            )
+        }
+    }
+    return if (DecimalFormatSymbols.getInstance(locale).decimalSeparator == ',') {
+        halfWidth.replace(',', '.')
+    } else {
+        halfWidth
+    }
+}
 
 private fun String.formatWithLocaleDecimalSeparator(locale: Locale): String {
     val decimalSeparator = DecimalFormatSymbols.getInstance(locale).decimalSeparator

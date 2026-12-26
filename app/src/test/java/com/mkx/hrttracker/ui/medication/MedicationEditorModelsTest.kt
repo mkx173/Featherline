@@ -1065,6 +1065,12 @@ class MedicationEditorModelsTest {
     }
 
     @Test
+    fun fullWidthDigitsAreReadAsHalfWidth() {
+        assertEquals(12, parsePositiveMedicationCountOrNull(sanitizeMedicationCountText("１２")))
+        assertEquals(12.5, requireNotNull(parsePositiveDouble("１２．５")), 0.0)
+    }
+
+    @Test
     fun parsePositiveDouble_acceptsDecimals() {
         assertEquals(1.5, requireNotNull(parsePositiveDouble("1.5")), 0.0)
     }

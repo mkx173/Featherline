@@ -46,6 +46,9 @@ class AdjustStockSheetTest {
         assertFalse(isAdjustStockCountText("12 tabs", allowDecimal = true, Locale.US))
         assertFalse(isAdjustStockCountText("12.5.6", allowDecimal = true, Locale.US))
         assertFalse(isAdjustStockCountText("12.5", allowDecimal = false, Locale.US))
+        // Full-width digits are read as half-width; digits that would not parse are refused.
+        assertEquals(12.0, requireNotNull(parseAdjustStockCount("１２", allowDecimal = false)), 0.0)
+        assertFalse(isAdjustStockCountText("١٢", allowDecimal = false, Locale.US))
     }
 
     @Test
