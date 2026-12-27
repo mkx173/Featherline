@@ -269,18 +269,26 @@ object E2Derivation {
     ): PkCalibrationRenderResult? {
         val solved = inputs.fit?.outcome as? FitOutcome.Solved ?: return null
         val domainStart = calibrationDomainStart(now, zoneId)
+        val logged = loggedSince(inputs, domainStart, inputs.hormone, now, zoneId)
+        val statusRange = HomePkChartWindow.forNow(now, zoneId, inputs.option).range
         val domain = PkChartDomain.create(
             rangeStartEpochMillis = domainStart.toEpochMilli(),
-            rangeEndEpochMillis = now.toLocalDate().plusDays(CALIBRATION_DOMAIN_FUTURE_DAYS)
-                .atStartOfDay(zoneId).toInstant().toEpochMilli(),
+            // The chart is a whole number of hours from a local midnight, so
+            // across a spring-forward its range ends an hour past the last one.
+            rangeEndEpochMillis = maxOf(
+                now.toLocalDate().plusDays(CALIBRATION_DOMAIN_FUTURE_DAYS)
+                    .atStartOfDay(zoneId).toInstant().toEpochMilli(),
+                statusRange.last,
+            ),
             samplingIntervalMillis = BAND_SAMPLING_INTERVAL_MILLIS,
+            // Where Home samples these doses, over the range the status
+            // describes: a route that shapes the estimate only between the
+            // six-hour samples counts here as it does there.
+            protectedKnotEpochMillis = PkMedicationSimulation.mainHormoneProjectionSampleEpochMillis(
+                inputs.hormone, logged, now.toLocalDate(), zoneId, inputs.option,
+            ).filter { millis -> millis in statusRange },
         ) ?: return null
-        return renderFit(
-            solved, inputs, domain,
-            logged = loggedSince(inputs, domainStart, inputs.hormone, now, zoneId),
-            planned = emptyList(),
-            statusRange = HomePkChartWindow.forNow(now, zoneId, inputs.option).range,
-        )
+        return renderFit(solved, inputs, domain, logged, planned = emptyList(), statusRange = statusRange)
     }
 
     fun homeEstimateKey(

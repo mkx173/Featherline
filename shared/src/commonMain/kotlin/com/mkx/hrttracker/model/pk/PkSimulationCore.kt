@@ -389,9 +389,7 @@ object PkSimulationPlanner {
         val hormoneEvents = events.filter { event -> event.hormone == hormone }
         val windowHours = (windowEndEpochMillis - windowStartEpochMillis) / 3_600_000.0
         val sampleTimeH = mainProjectionSampleTimeH(
-            events = hormoneEvents,
-            windowEndHours = windowHours,
-            option = option,
+            events, hormone, windowStartEpochMillis, windowEndEpochMillis, option,
         )
         val result = PkSimulationEngine(
             events = hormoneEvents,
@@ -417,6 +415,19 @@ object PkSimulationPlanner {
             doseMarkers = doseMarkers,
         )
     }
+
+    /** The times [simulateMainProjection] samples [events] at, in hours from the window's start. */
+    fun mainProjectionSampleTimeH(
+        events: List<PkDoseEvent>,
+        hormone: PkHormone,
+        windowStartEpochMillis: Long,
+        windowEndEpochMillis: Long,
+        option: HomeE2ChartWindowOption,
+    ): List<Double> = mainProjectionSampleTimeH(
+        events = events.filter { event -> event.hormone == hormone },
+        windowEndHours = (windowEndEpochMillis - windowStartEpochMillis) / 3_600_000.0,
+        option = option,
+    )
 
     private fun Double.toChartXHour(): Double {
         return (this * ChartXPrecisionScale).roundToLong() / ChartXPrecisionScale

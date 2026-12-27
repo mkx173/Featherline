@@ -32,6 +32,7 @@ import com.mkx.hrttracker.model.pk.PkCalibrationRoute
 import com.mkx.hrttracker.model.pk.PkChartDomain
 import com.mkx.hrttracker.model.pk.PkDoseEvent
 import com.mkx.hrttracker.model.pk.PkHormone
+import com.mkx.hrttracker.model.pk.PkMedicationSimulation
 import com.mkx.hrttracker.model.pk.PkPersonalParams
 import com.mkx.hrttracker.model.pk.PkProjectionResult
 import com.mkx.hrttracker.model.pk.PkRoute
@@ -556,17 +557,51 @@ class E2DerivationTest {
     }
 
     @Test
+    fun calibrationRender_coversTheStatusRange_acrossSpringForward() {
+        // The 30-day chart is 720 hours from a local midnight: with the hour
+        // lost on March 8 it ends at 01:00, past the midnight the page's
+        // domain ends on.
+        val losAngeles = ZoneId.of("America/Los_Angeles")
+        val inputs = inputs(option = HomeE2ChartWindowOption.THIRTY_DAYS)
+        val at = LocalDateTime.of(2026, 3, 10, 12, 0)
+
+        val page = checkNotNull(E2Derivation.deriveCalibrationRender(inputs, at, losAngeles))
+
+        val statusRange = HomePkChartWindow.forNow(at, losAngeles, inputs.option).range
+        assertEquals(statusRange.last, page.centralCurve.last().epochMillis)
+        assertEquals(
+            E2Derivation.deriveHomeEstimate(inputs, at, losAngeles) { throw it }.calibration?.adjusted,
+            page.effectivePromotedRoutes.isNotEmpty(),
+        )
+    }
+
+    @Test
     fun calibrationRender_isTheFitsRender_overTheDateAnchoredDomain_withHomesStatusRange() {
         val inputs = inputs()
         val solved = checkNotNull(inputs.fit).outcome as FitOutcome.Solved
         val today = now.toLocalDate()
+        val statusRange = HomePkChartWindow.forNow(now, zoneId, inputs.option).range
+        // The six-hour grid, plus the times Home's curve of the logged doses
+        // is sampled at inside the status range.
+        val homeCurve = PkMedicationSimulation.simulateMainHormoneProjection(
+            hormone = PkHormone.ESTRADIOL,
+            entries = logged,
+            bodyWeightKg = weightKg,
+            windowDate = today,
+            zoneId = zoneId,
+            option = inputs.option,
+        )
         val domain = checkNotNull(
             PkChartDomain.create(
                 rangeStartEpochMillis = today.minusDays(17).atStartOfDay(zoneId).toInstant().toEpochMilli(),
                 rangeEndEpochMillis = today.plusDays(14).atStartOfDay(zoneId).toInstant().toEpochMilli(),
                 samplingIntervalMillis = 6L * 3_600_000L,
+                protectedKnotEpochMillis = homeCurve.timeH
+                    .map { hours -> homeCurve.windowStart.toEpochMilli() + (hours * 3_600_000.0).roundToLong() }
+                    .filter { millis -> millis in statusRange },
             )
         )
+        assertTrue(domain.knotEpochMillis.size > 1_000)
         val page = E2Derivation.deriveCalibrationRender(inputs, now, zoneId)
         assertEquals(
             PkCalibrationRenderer.render(
@@ -578,7 +613,7 @@ class E2DerivationTest {
                 doseEvents = buildEstradiolPkDoseEvents(
                     Instant.ofEpochMilli(solved.originEpochMillis), logged, emptyList(),
                 ),
-                statusRange = HomePkChartWindow.forNow(now, zoneId, inputs.option).range,
+                statusRange = statusRange,
             ),
             page,
         )

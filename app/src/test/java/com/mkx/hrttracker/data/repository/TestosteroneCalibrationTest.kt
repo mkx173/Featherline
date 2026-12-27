@@ -144,23 +144,61 @@ class TestosteroneCalibrationTest {
     }
 
     @Test
-    fun aPatchRemovedBeforeTheDoseWindowIsNotWornAtTheResult() {
-        // The only dose, 902 days before the result: outside its 900-day window.
-        val lab = PkCalibrationLab(labId(0), nowEpochMillis, 600.0)
-        val patch = patch(daysAgo = 902)
-        // Worn until the result, the patch alone explains it and is scaled to it.
-        val worn = PkCalibrationEngine.evaluate(calibrationInput(listOf(lab), listOf(patch))).result
-        assertEquals(listOf(PkCalibrationRoute.PATCH), worn.supportedPromotedRoutes)
+    fun aPatchFromBeforeTheDoseWindowDeliversNothingIntoIt() {
+        // 902 days before the result: outside its 900-day window.
+        val lab = PkCalibrationLab(labId(0), now.minusDays(1).atZone(zoneId).toInstant().toEpochMilli(), 600.0)
+        val patch = patch(daysAgo = 903)
+        val histories = mapOf(
+            "never removed" to listOf(patch),
+            "removed before the window" to listOf(patch, patchRemoval(daysAgo = 902)),
+            "removed inside the window" to listOf(patch, patchRemoval(daysAgo = 900)),
+            // The patch is no longer the latest dose, and is not read at all.
+            "a dose logged after the result" to listOf(patch, injection(MedicationKey.TESTOSTERONE_CYPIONATE, 100.0, 0)),
+        )
+        for ((history, entries) in histories) {
+            val result = PkCalibrationEngine.evaluate(calibrationInput(listOf(lab), entries)).result
 
-        // Its removal on either side of the window's start ends it.
-        for (removedDaysAgo in listOf(901L, 899L)) {
-            val input = calibrationInput(listOf(lab), listOf(patch, patchRemoval(removedDaysAgo)))
-
-            assertEquals("removed $removedDaysAgo days ago", 2, input.doseEvents.size)
-            val result = PkCalibrationEngine.evaluate(input).result
-            assertEquals(mapOf(lab.resultId to PkCalibrationLabIgnoreReason.BELOW_INFORMATIVE_SIGNAL), result.ignoredLabs)
-            assertTrue(result.supportedPromotedRoutes.isEmpty())
+            assertEquals(
+                history,
+                mapOf(lab.resultId to PkCalibrationLabIgnoreReason.BELOW_INFORMATIVE_SIGNAL),
+                result.ignoredLabs,
+            )
+            assertTrue(history, result.supportedPromotedRoutes.isEmpty())
         }
+
+        // Put on inside the window and never removed, it is worn to the result and scaled to it.
+        val worn = PkCalibrationEngine.evaluate(calibrationInput(listOf(lab), listOf(patch(daysAgo = 899)))).result
+        assertEquals(listOf(PkCalibrationRoute.PATCH), worn.supportedPromotedRoutes)
+    }
+
+    @Test
+    fun theCalibrationPageJudgesARouteWhereHomeSamplesIt() {
+        // Patch is the calibrated route: one worn for a month explains the result.
+        val lab = PkCalibrationLab(labId(0), now.minusDays(1).atZone(zoneId).toInstant().toEpochMilli(), 600.0)
+        val fitInput = calibrationInput(listOf(lab), listOf(patch(daysAgo = 30)))
+        val result = PkCalibrationEngine.evaluate(fitInput).result
+        assertEquals(listOf(PkCalibrationRoute.PATCH), result.supportedPromotedRoutes)
+        // Shown: an injection, and a patch worn for two hours, which passes the
+        // support share only between the page's six-hour samples.
+        val appliedAt = now.minusDays(2).withHour(7).atZone(zoneId).toInstant()
+        val inputs = E2Inputs(
+            estradiolEntries = emptyList(),
+            plannedSources = emptyList(),
+            weightKg = 70.0,
+            option = HomeE2ChartWindowOption.SEVEN_DAYS,
+            fit = E2FitRecord(E2Derivation.fitId(fitInput), epoch = 0, FitOutcome.Solved(result, fitInput.originEpochMillis)),
+            hormone = PkHormone.TESTOSTERONE,
+            testosteroneEntries = listOf(
+                injection(MedicationKey.TESTOSTERONE_CYPIONATE, 100.0, 3),
+                patch(daysAgo = 2).copy(appliedAt = appliedAt, patchRemovedAt = appliedAt.plusSeconds(2 * 3600)),
+            ),
+        )
+
+        val home = E2Derivation.deriveHomeEstimate(inputs, now, zoneId) { throw it }
+        val page = E2Derivation.deriveCalibrationRender(inputs, now, zoneId)
+
+        assertEquals(true, home.calibration?.adjusted)
+        assertEquals(listOf(PkCalibrationRoute.PATCH), page?.effectivePromotedRoutes)
     }
 
     private fun calibrationInput(labs: List<PkCalibrationLab>, entries: List<MedicationLogEntry>) =

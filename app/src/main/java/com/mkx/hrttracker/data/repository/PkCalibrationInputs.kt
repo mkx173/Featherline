@@ -65,13 +65,17 @@ fun buildPkCalibrationInput(
     }
     // Every dose older than the window: the window reaches back to the latest
     // one, so the state reads as labs below the modeled signal, not as no dose
-    // logged, and a "Remove patch" record after it still ends it. The worker's
-    // run reads the window, the latest dose and the removals after it.
+    // logged. The worker's run reads the window plus the latest dose, so it
+    // always has this entry. A patch from before the window ends at its start
+    // at the latest: no dose from before the window is read once one is logged
+    // inside it, so none may deliver into it while it is the only one.
     val latestDoseEpochMillis = allHormoneEntries
         .filter { entry -> entry.applicationType != MedicationApplicationType.PATCH_OFF }
         .maxOfOrNull { entry -> entry.appliedAt.toEpochMilli() }
     val entriesStart = minOf(windowStart, latestDoseEpochMillis ?: windowStart)
-    val hormoneEntries = allHormoneEntries.filter { it.appliedAt.toEpochMilli() >= entriesStart }
+    val hormoneEntries = allHormoneEntries
+        .filter { it.appliedAt.toEpochMilli() >= entriesStart }
+        .map { entry -> entry.endedBy(windowStart) }
     // With no lab and no dose there is nothing to place, so any origin is the
     // same fit; a fixed one keeps the input, and the stored fit, off the clock.
     val origin = (collected.map { it.collectedAtEpochMillis } +
@@ -93,4 +97,13 @@ fun buildPkCalibrationInput(
         futureLabIds = future.mapTo(HashSet()) { lab -> lab.resultId },
         hormone = hormone,
     )
+}
+
+/** A patch put on before [epochMillis] whose own end is later, or that has none: ended then. */
+private fun MedicationLogEntry.endedBy(epochMillis: Long): MedicationLogEntry {
+    if (applicationType != MedicationApplicationType.PATCH_ON || appliedAt.toEpochMilli() >= epochMillis) return this
+    val ownEnd = patchRemovedAt
+        ?: patchWearHours?.let { hours -> appliedAt.plusMillis((hours * 3_600_000.0).toLong()) }
+    return if (ownEnd != null && ownEnd.toEpochMilli() <= epochMillis) this
+    else copy(patchRemovedAt = Instant.ofEpochMilli(epochMillis))
 }

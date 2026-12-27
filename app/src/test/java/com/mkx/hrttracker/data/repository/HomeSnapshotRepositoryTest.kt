@@ -1186,7 +1186,7 @@ class HomeSnapshotRepositoryTest {
     }
 
     @Test
-    fun aPatchRemovedBeforeTheDoseWindow_isReadWithItsRemoval() = runTest {
+    fun aPatchFromBeforeTheDoseWindow_deliversNothingIntoIt() = runTest {
         hrtModeState.value = HrtMode.MASCULINIZING
         val medicineUuid = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000008")
         val preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(4000.0))
@@ -1210,12 +1210,12 @@ class HomeSnapshotRepositoryTest {
                 .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
             scheduledForIso = null,
         )
-        // Removed just before the window's start, and just after it.
-        for (removedDaysAgo in listOf(901L, 899L)) {
+        // Never removed, removed just before the window's start, and just after it.
+        for (removedDaysAgo in listOf(null, 901L, 899L)) {
             storedInputs = null
             room = RoomData(
                 testosteroneDoses = listOf(patch),
-                patchEntries = listOf(patch, removal(removedDaysAgo)),
+                patchEntries = listOfNotNull(patch, removedDaysAgo?.let(::removal)),
                 panels = listOf(labPanel(UUID(0L, 1L), now.toLocalDate().atTime(9, 0), 600.0, BloodAnalyteKey.T)),
                 medicines = listOf(
                     medicineEntity(uuid = medicineUuid, displayName = "TP").copy(
@@ -1240,14 +1240,9 @@ class HomeSnapshotRepositoryTest {
                 unmockkObject(PkCalibrationEngine)
             }
 
-            // The patch and its removal: without the removal the patch is worn
-            // to the result, and scaled to explain it.
-            assertEquals(
-                "removed $removedDaysAgo days ago",
-                listOf(PkRoute.PATCH_APPLY, PkRoute.PATCH_REMOVE),
-                solved.single().doseEvents.sortedBy { event -> event.timeH }.map { event -> event.route },
-            )
-            assertTrue(checkNotNull(storedInputs).solved().supportedPromotedRoutes.isEmpty())
+            // Worn to the result, the patch alone would explain it and be scaled to it.
+            assertEquals("removed $removedDaysAgo days ago", 1, solved.size)
+            assertTrue("removed $removedDaysAgo days ago", checkNotNull(storedInputs).solved().supportedPromotedRoutes.isEmpty())
         }
     }
 
