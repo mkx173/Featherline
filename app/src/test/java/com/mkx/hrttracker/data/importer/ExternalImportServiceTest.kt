@@ -463,6 +463,53 @@ class ExternalImportServiceTest {
     }
 
     @Test
+    fun aStoredKeyOfAnotherDoseIsNotGivenItsDoses() = runTest {
+        fun json(doseMg: Int) = transmtfJson(
+            events = """
+                { "id": "dose-$doseMg", "timeH": 1, "route": "oral", "ester": "E2", "doseMG": $doseMg }
+            """.trimIndent(),
+            labs = "",
+        )
+        service.commit(service.buildPreview(json(2), now = NOW), now = NOW)
+        val row = database.medicineDao().getAll().single()
+        database.medicineDao().insertAll(listOf(row.copy(identityKey = row.identityKey.replace("mg:2", "mg:4"))))
+
+        val preview = service.buildPreview(json(4), now = NOW)
+        val failure = runCatching { service.commit(preview, now = NOW) }.exceptionOrNull()
+
+        assertTrue("$failure", failure is IllegalStateException)
+        assertEquals(1, database.medicationLogDao().getEntries().size)
+    }
+
+    @Test
+    fun aStoredKeyNamingAnotherDrugIsNotGivenItsDoses() = runTest {
+        // One route per form: a pill keeps its drug in the selection, an injection in its ester.
+        for ((route, stored, incoming) in listOf(
+            Triple("oral", "EV", "E2"),
+            Triple("injection", "EV", "EC"),
+        )) {
+            database.clearAllTables()
+            fun json(ester: String) = transmtfJson(
+                events = """
+                    { "id": "dose-$ester", "timeH": 1, "route": "$route", "ester": "$ester", "doseMG": 2 }
+                """.trimIndent(),
+                labs = "",
+            )
+            val incomingKey = service.buildPreview(json(incoming), now = NOW)
+                .importedMedicinesToCreate.single().identityKey
+            service.commit(service.buildPreview(json(stored), now = NOW), now = NOW)
+            val row = database.medicineDao().getAll().single()
+            database.medicineDao().insertAll(listOf(row.copy(identityKey = incomingKey)))
+
+            val preview = service.buildPreview(json(incoming), now = NOW)
+            val failure = runCatching { service.commit(preview, now = NOW) }.exceptionOrNull()
+
+            assertTrue("$route: $failure", failure is IllegalStateException)
+            assertEquals(1, database.medicationLogDao().getEntries().size)
+        }
+    }
+
+    @Test
     fun reimportingIdenticalExportRewritesNothingInLabTables() = runTest {
         // "Unchanged" must mean the DB is actually untouched. Bumping a panel's
         // updatedAtEpochMillis or REPLACE-rewriting byte-identical result rows on

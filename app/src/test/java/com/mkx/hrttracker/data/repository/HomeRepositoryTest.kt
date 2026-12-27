@@ -43,6 +43,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -635,6 +636,38 @@ class HomeRepositoryTest {
             assertEquals(HomeInputSource.ROOM, inputs.source)
             assertEquals(latestEstradiolEntry.uuid, inputs.latestEstradiolEntry?.uuid.toString())
         }
+
+    // Home waits for the next change after a row it can't read. A stored key that is only spelled
+    // differently never changes, so it held the splash screen for good.
+    @Test
+    fun observeHomeStartupInputs_loadsMedicinesWhoseStoredKeyDiffers() = runTest {
+        every { databaseHolder.get() } returns database
+        every { database.homeDao() } returns homeDao
+        every { database.medicineDao() } returns medicineDao
+        coEvery { medicineDao.getByUuids(any()) } returns
+            medicineEntities().map { it.copy(identityKey = it.identityKey + ".0") }
+        every { homeDao.observeActiveGroups() } returns flowOf(listOf(groupWithItems()))
+        every { homeDao.observeScheduleEntries(any(), any(), any(), any()) } returns flowOf(emptyList())
+        every { homeDao.observeLatestAntiandrogenEntriesOnOrBefore(any()) } returns flowOf(emptyList())
+        every { homeDao.observeLatestEstradiolEntryOnOrBefore(any()) } returns
+            flowOf(logEntry(uuid = UUID.randomUUID(), scheduledFor = null))
+        every { homeDao.observeLatestTestosteroneEntryOnOrBefore(any()) } returns flowOf(null)
+        every { settingsRepository.settingsState } returns MutableStateFlow(SettingsState())
+
+        val inputs = HomeRepository(
+            databaseHolder = databaseHolder,
+            settingsRepository = settingsRepository,
+            homeSnapshotRepository = homeSnapshotRepository,
+            medicineStockRepository = medicineStockRepository,
+            medicineRepository = medicineRepository,
+            medicationLogRepository = medicationLogRepository,
+            journalRepository = journalRepository,
+        ).observeHomeStartupInputs(LocalDateTime.of(2026, 5, 6, 10, 15), ZoneId.systemDefault()).firstOrNull()
+
+        val planned = inputs?.activeGroups?.single()?.medications?.single()?.medicine
+        assertEquals("C|ESTRADIOL|PILL|strengthMgPerTablet=2", planned?.identityKey)
+        assertEquals(planned, inputs?.latestEstradiolEntry?.medicine)
+    }
 
     @Test
     fun observeHomeInputs_roomEmissionCarriesStockWarnings() = runTest {

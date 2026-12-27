@@ -24,14 +24,13 @@ internal fun MedicineEntity.toMedicineModel(): Medicine {
     } else {
         toMedicineSelection()
     }
-    validateIdentityFields(selection, preparation)
     return Medicine(
         uuid = UUID.fromString(uuid),
         selection = selection,
         category = MedicationCategory.fromStorageValue(category),
         preparation = preparation,
         displayName = displayName,
-        identityKey = identityKey,
+        identityKey = identityKeyFromFields(selection, preparation),
         createdAt = Instant.ofEpochMilli(createdAtEpochMillis),
         updatedAt = Instant.ofEpochMilli(updatedAtEpochMillis),
         archivedAt = archivedAtEpochMillis?.let(Instant::ofEpochMilli),
@@ -49,6 +48,22 @@ internal fun MedicineEntity.toMedicineModel(): Medicine {
         ).normalizedFor(preparation),
         importedFromExternalTracker = importedFromExternalTracker,
     )
+}
+
+/**
+ * [toMedicineModel], refusing a row whose stored key is not the one its fields give. For a row found
+ * by its key, where a wrong one would send a dose to another medicine, and for a backup, where restore
+ * would refuse the whole file.
+ */
+internal fun MedicineEntity.toMedicineModelStrict(): Medicine {
+    check(!importedFromExternalTracker || identityKey.startsWith("E|")) {
+        "Imported medicine $uuid identityKey must start with E|."
+    }
+    return toMedicineModel().also { medicine ->
+        check(medicine.identityKey == identityKey) {
+            "Medicine $uuid identityKey does not match its selection, preparation and name."
+        }
+    }
 }
 
 /**
@@ -248,33 +263,29 @@ private fun MedicineEntity.toMedicineSelection(): MedicineSelection {
     }
 }
 
-private fun MedicineEntity.validateIdentityFields(
+/**
+ * The key this row's own fields give, whatever key it stores. The key only finds duplicates. Refusing
+ * a row whose stored key differs would fail every dose and plan that uses the medicine: Home would
+ * never load, and reminders would stop. [toMedicineModelStrict] still refuses it.
+ */
+private fun MedicineEntity.identityKeyFromFields(
     selection: MedicineSelection,
     preparation: MedicinePreparation,
-) {
+): String {
     if (importedFromExternalTracker && identityKey.startsWith("E|")) {
         // The sourceApp and route segments of an imported key are stored only in
-        // the key itself, so the full key cannot be recomputed here; verify the
-        // dose-key segment, which is derivable from the preparation, so a stored
-        // key cannot disagree with the dose it backs.
-        check(identityKey.substringAfterLast("|") == MedicineIdentityKey.importedDoseKey(preparation)) {
-            "Imported medicine $uuid dose key does not match its preparation."
-        }
-        return
+        // the key itself; the dose-key segment comes from the preparation.
+        return "${identityKey.substringBeforeLast("|")}|${MedicineIdentityKey.importedDoseKey(preparation)}"
     }
 
-    val expectedIdentityKey = when (selection) {
+    return when (selection) {
         is MedicineSelection.Catalog -> {
             MedicineIdentityKey.catalog(selection.medicationKey, preparation, displayName)
         }
 
         is MedicineSelection.Custom -> {
-            val expectedNormalizedName = selection.normalizedMedicationName
-            val storedNormalizedName = checkNotNull(customMedicationNameNormalized) {
+            checkNotNull(customMedicationNameNormalized) {
                 "Custom medicine $uuid is missing customMedicationNameNormalized."
-            }
-            check(storedNormalizedName == expectedNormalizedName) {
-                "Custom medicine $uuid normalized name does not match selection."
             }
             MedicineIdentityKey.custom(selection.medicationName, preparation, displayName)
         }
@@ -293,10 +304,6 @@ private fun MedicineEntity.validateIdentityFields(
             }
             MedicineIdentityKey.patchOff()
         }
-    }
-
-    check(identityKey == expectedIdentityKey) {
-        "Medicine $uuid identityKey does not match selection, preparation and name."
     }
 }
 

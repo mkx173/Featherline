@@ -1,0 +1,212 @@
+{
+  "about": "Identity keys as stored in existing databases and backups. New code must write them exactly.",
+  "numbers": [
+    {
+      "value": "2.0",
+      "stored": "2",
+      "imported": "2"
+    },
+    {
+      "value": "0.5",
+      "stored": "0.5",
+      "imported": "0.5"
+    },
+    {
+      "value": "12.5",
+      "stored": "12.5",
+      "imported": "12.5"
+    },
+    {
+      "value": "100.0",
+      "stored": "100",
+      "imported": "100"
+    },
+    {
+      "value": "1000000.0",
+      "stored": "1000000",
+      "imported": "1000000"
+    },
+    {
+      "value": "0.30000000000000004",
+      "stored": "0.3",
+      "imported": "0.3"
+    },
+    {
+      "value": "2.6666666666666665",
+      "stored": "2.666667",
+      "imported": "2.66667"
+    },
+    {
+      "value": "1.0000005",
+      "stored": "1.000001",
+      "imported": "1"
+    },
+    {
+      "value": "123456.789",
+      "stored": "123456.789",
+      "imported": "123457"
+    },
+    {
+      "value": "1234567.891",
+      "stored": "1234567.891",
+      "imported": "1234570"
+    },
+    {
+      "value": "999999.5",
+      "stored": "999999.5",
+      "imported": "1000000"
+    },
+    {
+      "value": "0.00001234565",
+      "stored": "0.000012",
+      "imported": "0.0000123457"
+    },
+    {
+      "value": "0.0000005",
+      "stored": "0.000001",
+      "imported": "0.0000005"
+    },
+    {
+      "value": "0.0000004",
+      "stored": "0",
+      "imported": "0.0000004"
+    }
+  ],
+  "names": [
+    {
+      "typed": "PROGESTERONE",
+      "stored": "progesterone"
+    },
+    {
+      "typed": "  Estro\tGel \n Forte ",
+      "stored": "estro gel forte"
+    },
+    {
+      "typed": "Straße",
+      "stored": "straße"
+    },
+    {
+      "typed": "İlaç",
+      "stored": "i̇laç"
+    },
+    {
+      "typed": "ΟΔΟΣ",
+      "stored": "οδος"
+    },
+    {
+      "typed": "ＥＳＴＲＯ２",
+      "stored": "ｅｓｔｒｏ２"
+    },
+    {
+      "typed": "\u3000雌二醇\u3000",
+      "stored": "雌二醇"
+    },
+    {
+      "typed": "早晨 🌅 Half",
+      "stored": "早晨 🌅 half"
+    }
+  ],
+  "keys": [
+    {
+      "name": null,
+      "type": "PILL",
+      "fields": [
+        2.0
+      ],
+      "displayName": null,
+      "key": "C|ESTRADIOL|PILL|strengthMgPerTablet=2"
+    },
+    {
+      "name": null,
+      "type": "PILL",
+      "fields": [
+        2.0
+      ],
+      "displayName": " Estrade  Forte ",
+      "key": "C|ESTRADIOL|PILL|strengthMgPerTablet=2|name=estrade forte"
+    },
+    {
+      "name": null,
+      "type": "CAPSULE",
+      "fields": [
+        0.5
+      ],
+      "displayName": " ",
+      "key": "C|ESTRADIOL|CAPSULE|strengthMgPerTablet=0.5"
+    },
+    {
+      "name": null,
+      "type": "INJECTION_SINGLE_USE_VIAL",
+      "fields": [
+        11.25
+      ],
+      "displayName": null,
+      "key": "C|ESTRADIOL|INJECTION_SINGLE_USE_VIAL|strengthMgPerVial=11.25"
+    },
+    {
+      "name": null,
+      "type": "INJECTION_MULTI_USE_VIAL",
+      "fields": [
+        20.0,
+        5.0
+      ],
+      "displayName": null,
+      "key": "C|ESTRADIOL|INJECTION_MULTI_USE_VIAL|concentrationMgPerMl=20|vialVolumeMl=5"
+    },
+    {
+      "name": null,
+      "type": "GEL_SACHET",
+      "fields": [
+        0.1,
+        2.5
+      ],
+      "displayName": null,
+      "key": "C|ESTRADIOL|GEL_SACHET|concentrationPercent=0.1|sachetWeightGrams=2.5"
+    },
+    {
+      "name": "My Gel",
+      "type": "GEL_CONTAINER",
+      "fields": [
+        0.06,
+        80.0
+      ],
+      "displayName": "夏",
+      "key": "X|my gel|GEL_CONTAINER|concentrationPercent=0.06|containerWeightGrams=80|name=夏"
+    },
+    {
+      "name": "My Patch",
+      "type": "PATCH_TOTAL_MG",
+      "fields": [
+        3.2
+      ],
+      "displayName": null,
+      "key": "X|my patch|PATCH|patchTotalMg=3.2"
+    },
+    {
+      "name": "My Patch",
+      "type": "PATCH_RATE",
+      "fields": [
+        100.0
+      ],
+      "displayName": null,
+      "key": "X|my patch|PATCH|patchReleaseRateMcgPerDay=100"
+    }
+  ],
+  "namesOnAndroid": {
+    "about": "Android's regex takes any Unicode space as \\s, the JVM's only ASCII, so unit tests can't check these. Seen on Android 15, 2026-12-27.",
+    "cases": [
+      {
+        "typed": "雌二醇\u3000凝胶",
+        "stored": "雌二醇 凝胶"
+      },
+      {
+        "typed": "Estro\u00a0Gel",
+        "stored": "estro gel"
+      },
+      {
+        "typed": "Estro\u2003 Gel",
+        "stored": "estro gel"
+      }
+    ]
+  }
+}
