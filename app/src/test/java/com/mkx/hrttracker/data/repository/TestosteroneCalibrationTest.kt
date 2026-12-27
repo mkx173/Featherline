@@ -135,20 +135,32 @@ class TestosteroneCalibrationTest {
 
     @Test
     fun aPatchRemovalAloneIsNoDoseHistory() {
-        // Stored as estradiol whichever patch it ends, so the testosterone input keeps it.
-        val removal = injection(MedicationKey.TESTOSTERONE_CYPIONATE, 100.0, daysAgo = 3).copy(
-            medicine = testPatchOffMedicine(),
-            category = MedicationCategory.ESTRADIOL,
-            applicationType = MedicationApplicationType.PATCH_OFF,
-            doseInstruction = DoseInstruction.Noop,
-            equivalentE2Mg = null,
-        )
         val lab = PkCalibrationLab(labId(0), now.minusDays(1).atZone(zoneId).toInstant().toEpochMilli(), 500.0)
 
-        val input = calibrationInput(listOf(lab), listOf(removal))
+        val input = calibrationInput(listOf(lab), listOf(patchRemoval(daysAgo = 3)))
 
         assertEquals(1, input.doseEvents.size)
         assertEquals(PkCalibrationGlobalState.NO_DOSE_HISTORY, PkCalibrationEngine.evaluate(input).result.globalState)
+    }
+
+    @Test
+    fun aPatchRemovedBeforeTheDoseWindowIsNotWornAtTheResult() {
+        // The only dose, 902 days before the result: outside its 900-day window.
+        val lab = PkCalibrationLab(labId(0), nowEpochMillis, 600.0)
+        val patch = patch(daysAgo = 902)
+        // Worn until the result, the patch alone explains it and is scaled to it.
+        val worn = PkCalibrationEngine.evaluate(calibrationInput(listOf(lab), listOf(patch))).result
+        assertEquals(listOf(PkCalibrationRoute.PATCH), worn.supportedPromotedRoutes)
+
+        // Its removal on either side of the window's start ends it.
+        for (removedDaysAgo in listOf(901L, 899L)) {
+            val input = calibrationInput(listOf(lab), listOf(patch, patchRemoval(removedDaysAgo)))
+
+            assertEquals("removed $removedDaysAgo days ago", 2, input.doseEvents.size)
+            val result = PkCalibrationEngine.evaluate(input).result
+            assertEquals(mapOf(lab.resultId to PkCalibrationLabIgnoreReason.BELOW_INFORMATIVE_SIGNAL), result.ignoredLabs)
+            assertTrue(result.supportedPromotedRoutes.isEmpty())
+        }
     }
 
     private fun calibrationInput(labs: List<PkCalibrationLab>, entries: List<MedicationLogEntry>) =
@@ -162,6 +174,30 @@ class TestosteroneCalibrationTest {
         )
 
     private fun labId(index: Int): UUID = UUID.fromString("00000000-0000-4000-8000-00000000070$index")
+
+    private fun patch(daysAgo: Long): MedicationLogEntry {
+        val preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(4000.0))
+        val logged = injection(MedicationKey.TESTOSTERONE_PATCH, 100.0, daysAgo)
+        return logged.copy(
+            medicine = logged.medicine?.copy(
+                preparation = preparation,
+                identityKey = MedicineIdentityKey.catalog(MedicationKey.TESTOSTERONE_PATCH, preparation),
+            ),
+            applicationType = MedicationApplicationType.PATCH_ON,
+            equivalentE2Mg = null,
+        )
+    }
+
+    /** Stored as estradiol whichever patch it ends, so the testosterone input keeps it. */
+    private fun patchRemoval(daysAgo: Long): MedicationLogEntry =
+        injection(MedicationKey.TESTOSTERONE_CYPIONATE, 100.0, daysAgo).copy(
+            uuid = UUID.nameUUIDFromBytes("removal-$daysAgo".toByteArray()),
+            medicine = testPatchOffMedicine(),
+            category = MedicationCategory.ESTRADIOL,
+            applicationType = MedicationApplicationType.PATCH_OFF,
+            doseInstruction = DoseInstruction.Noop,
+            equivalentE2Mg = null,
+        )
 
     private fun injection(key: MedicationKey, esterMg: Double, daysAgo: Long): MedicationLogEntry {
         val appliedAt = now.minusDays(daysAgo).atZone(zoneId).toInstant()

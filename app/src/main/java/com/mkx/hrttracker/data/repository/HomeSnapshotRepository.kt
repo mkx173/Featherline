@@ -503,9 +503,10 @@ class HomeSnapshotRepository @Inject constructor(
             val calibrationEntryEntities =
                 calibrationEntriesStartEpochMillis?.let { start -> calibrationEntities.from(start) }.orEmpty()
             // Whenever it is logged for: buildPkCalibrationInput keeps it when
-            // every dose predates the lab window. Without labs it is the only
-            // dose read, since the solve then only tells no dose history from
-            // no labs; a latest dose the model can't place reads as none.
+            // every dose predates the lab window, with the "Remove patch"
+            // records after it, one of which may end it. Without labs it is the
+            // only dose read, since the solve then only tells no dose history
+            // from no labs; a latest dose the model can't place reads as none.
             val latestCalibrationEntryEntity = when (calibrationHormone) {
                 PkHormone.ESTRADIOL -> homeDao.getLatestEstradiolEntryOnOrBefore(Long.MAX_VALUE)
                 PkHormone.TESTOSTERONE -> homeDao.getLatestTestosteroneEntryOnOrBefore(Long.MAX_VALUE)
@@ -552,15 +553,22 @@ class HomeSnapshotRepository @Inject constructor(
             val stockFulfillmentEntries = stockFulfillmentEntities.map { entry ->
                 entry.toMedicationLogEntryModel(entryMedicinesByUuid)
             }
+            val latestCalibrationEntry =
+                latestCalibrationEntryEntity?.toMedicationLogEntryModel(entryMedicinesByUuid)
+            val patchEntries = patchEntities.map { entry -> entry.toMedicationLogEntryModel(entryMedicinesByUuid) }
             HomeSnapshotBuildInputs(
                 calibrationLabs = calibrationLabs,
-                // Plus the latest dose.
+                // Plus the latest dose and the patch removals after it.
                 calibrationEntries = (
                     when (calibrationHormone) {
                         PkHormone.ESTRADIOL -> estradiolEntries
                         PkHormone.TESTOSTERONE -> testosteroneEntries
                     }.take(calibrationEntryEntities.size) +
-                        listOfNotNull(latestCalibrationEntryEntity?.toMedicationLogEntryModel(entryMedicinesByUuid))
+                        listOfNotNull(latestCalibrationEntry) +
+                        patchEntries.filter { entry ->
+                            entry.applicationType == MedicationApplicationType.PATCH_OFF &&
+                                latestCalibrationEntry != null && entry.appliedAt >= latestCalibrationEntry.appliedAt
+                        }
                     ).distinctBy { entry -> entry.uuid },
                 calibrationMetadata = calibrationMetadata,
                 activeGroups = activeGroups,
@@ -578,7 +586,7 @@ class HomeSnapshotRepository @Inject constructor(
                 stockMedicines = stockMedicines,
                 stockFulfillmentEntries = stockFulfillmentEntries,
                 homeAnchor = homeAnchor,
-                patches = patchFacts(patchEntities.map { entry -> entry.toMedicationLogEntryModel(entryMedicinesByUuid) })
+                patches = patchFacts(patchEntries)
                     .shownFrom(nowInstant) { patch -> patch },
             )
         }

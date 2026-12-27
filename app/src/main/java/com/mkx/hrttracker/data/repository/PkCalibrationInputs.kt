@@ -63,12 +63,15 @@ fun buildPkCalibrationInput(
         entry.category == hormone.medicationCategory() ||
             (hormone == PkHormone.TESTOSTERONE && entry.applicationType == MedicationApplicationType.PATCH_OFF)
     }
-    // Every dose older than the window: keep the latest so the state reads as
-    // labs below the modeled signal, not as no dose logged. The worker's run
-    // reads the window plus the latest dose, so it always has this entry.
-    val hormoneEntries = allHormoneEntries
-        .filter { it.appliedAt.toEpochMilli() >= windowStart }
-        .ifEmpty { listOfNotNull(allHormoneEntries.maxByOrNull { it.appliedAt }) }
+    // Every dose older than the window: the window reaches back to the latest
+    // one, so the state reads as labs below the modeled signal, not as no dose
+    // logged, and a "Remove patch" record after it still ends it. The worker's
+    // run reads the window, the latest dose and the removals after it.
+    val latestDoseEpochMillis = allHormoneEntries
+        .filter { entry -> entry.applicationType != MedicationApplicationType.PATCH_OFF }
+        .maxOfOrNull { entry -> entry.appliedAt.toEpochMilli() }
+    val entriesStart = minOf(windowStart, latestDoseEpochMillis ?: windowStart)
+    val hormoneEntries = allHormoneEntries.filter { it.appliedAt.toEpochMilli() >= entriesStart }
     // With no lab and no dose there is nothing to place, so any origin is the
     // same fit; a fixed one keeps the input, and the stored fit, off the clock.
     val origin = (collected.map { it.collectedAtEpochMillis } +

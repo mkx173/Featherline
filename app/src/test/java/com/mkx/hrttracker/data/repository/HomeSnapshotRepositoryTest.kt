@@ -40,6 +40,7 @@ import com.mkx.hrttracker.model.pk.PkCalibrationResult
 import com.mkx.hrttracker.model.pk.PkCalibrationInput
 import com.mkx.hrttracker.model.pk.PkCalibrationRoute
 import com.mkx.hrttracker.model.pk.PkHormone
+import com.mkx.hrttracker.model.pk.PkRoute
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationDisplayState
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationResult
 import com.mkx.hrttracker.model.pk.resultIdsWith
@@ -179,18 +180,18 @@ class HomeSnapshotRepositoryTest {
         }
         coEvery { homeDao.getArchivedGroups() } returns emptyList()
         coEvery { homeDao.getScheduleEntries(any(), any(), any(), any()) } returns emptyList()
-        coEvery { homeDao.getPatchEntries() } returns emptyList()
+        coEvery { homeDao.getPatchEntries() } answers { room.patchEntries }
         coEvery { homeDao.getLatestAntiandrogenEntriesOnOrBefore(any()) } answers { room.antiandrogens }
         coEvery { homeDao.getEstradiolPkEntries(any(), any()) } answers {
             val bounds = firstArg<Long>()..secondArg<Long>()
             room.pkReads += bounds
-            room.doses
+            (room.doses + room.patchRemovals())
                 .filter { dose -> dose.appliedAtEpochMillis in bounds }
                 .sortedByDescending { dose -> dose.appliedAtEpochMillis }
         }
         coEvery { homeDao.getTestosteronePkEntries(any(), any()) } answers {
             val bounds = firstArg<Long>()..secondArg<Long>()
-            room.testosteroneDoses
+            (room.testosteroneDoses + room.patchRemovals())
                 .filter { dose -> dose.appliedAtEpochMillis in bounds }
                 .sortedByDescending { dose -> dose.appliedAtEpochMillis }
         }
@@ -1179,6 +1180,72 @@ class HomeSnapshotRepositoryTest {
     }
 
     @Test
+    fun aPatchRemovedBeforeTheDoseWindow_isReadWithItsRemoval() = runTest {
+        hrtModeState.value = HrtMode.MASCULINIZING
+        val medicineUuid = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000008")
+        val preparation = MedicinePreparation.Patch(MedicinePreparation.PatchSpecification.ReleaseRateMcgPerDay(4000.0))
+        // The only dose, 902 days before today's result: outside its 900-day window.
+        val appliedAt = now.toLocalDate().minusDays(902).atTime(8, 0)
+        val patch = medicationLogEntryEntity(UUID(7L, 1L), medicineUuid, appliedAt).copy(
+            category = MedicationCategory.TESTOSTERONE.name,
+            applicationType = MedicationApplicationType.PATCH_ON.name,
+            doseInstructionKind = DoseInstructionKind.WHOLE_UNIT.name,
+            tabletFractionNumerator = null,
+            tabletFractionDenominator = null,
+            equivalentE2Mg = null,
+        )
+        fun removal(daysAgo: Long) = patch.copy(
+            uuid = UUID(7L, 2L).toString(),
+            category = MedicationCategory.ESTRADIOL.name,
+            medicineUuid = null,
+            applicationType = MedicationApplicationType.PATCH_OFF.name,
+            doseInstructionKind = DoseInstructionKind.NOOP.name,
+            appliedAtEpochMillis = now.toLocalDate().minusDays(daysAgo).atTime(8, 0)
+                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            scheduledForIso = null,
+        )
+        // Removed just before the window's start, and just after it.
+        for (removedDaysAgo in listOf(901L, 899L)) {
+            storedInputs = null
+            room = RoomData(
+                testosteroneDoses = listOf(patch),
+                patchEntries = listOf(patch, removal(removedDaysAgo)),
+                panels = listOf(labPanel(UUID(0L, 1L), now.toLocalDate().atTime(9, 0), 600.0, BloodAnalyteKey.T)),
+                medicines = listOf(
+                    medicineEntity(uuid = medicineUuid, displayName = "TP").copy(
+                        medicationKey = MedicationKey.TESTOSTERONE_PATCH.name,
+                        category = MedicationCategory.TESTOSTERONE.name,
+                        preparationType = "PATCH",
+                        strengthMgPerTablet = null,
+                        patchReleaseRateMcgPerDay = 4000.0,
+                        identityKey = MedicineIdentityKey.catalog(MedicationKey.TESTOSTERONE_PATCH, preparation, "TP"),
+                    ),
+                ),
+            )
+            val solved = mutableListOf<PkCalibrationInput>()
+            mockkObject(PkCalibrationEngine)
+            try {
+                every { PkCalibrationEngine.evaluate(any()) } answers {
+                    solved += firstArg<PkCalibrationInput>()
+                    callOriginal()
+                }
+                repository().rebuildNow()
+            } finally {
+                unmockkObject(PkCalibrationEngine)
+            }
+
+            // The patch and its removal: without the removal the patch is worn
+            // to the result, and scaled to explain it.
+            assertEquals(
+                "removed $removedDaysAgo days ago",
+                listOf(PkRoute.PATCH_APPLY, PkRoute.PATCH_REMOVE),
+                solved.single().doseEvents.sortedBy { event -> event.timeH }.map { event -> event.route },
+            )
+            assertTrue(checkNotNull(storedInputs).solved().supportedPromotedRoutes.isEmpty())
+        }
+    }
+
+    @Test
     fun thePublishedFit_isSolvedAgain_whenItFailed_orWhileATryAgainIsPending() = runTest {
         room = calibrationRoom(now)
         val timeSource = FakeAppTimeSource(now)
@@ -1688,7 +1755,14 @@ class HomeSnapshotRepositoryTest {
         var panels: List<BloodTestPanelWithResultsEntity> = emptyList(),
         var metadata: List<E2CalibrationMetadataEntity> = emptyList(),
         var medicines: List<MedicineEntity> = emptyList(),
+        /** Every patch and "Remove patch" record; a patch is also in its hormone's doses. */
+        var patchEntries: List<MedicationLogEntryEntity> = emptyList(),
     ) {
+        /** Either hormone's dose read returns them; neither's latest dose is one. */
+        fun patchRemovals() = patchEntries.filter { entry ->
+            entry.applicationType == MedicationApplicationType.PATCH_OFF.name
+        }
+
         /** Every getEstradiolPkEntries read's bounds. */
         val pkReads: MutableList<LongRange> = Collections.synchronizedList(mutableListOf())
     }
