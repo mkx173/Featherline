@@ -440,7 +440,7 @@
     <string name="group_past_plans_title">Past schedule</string>
     <string name="group_schedule_weekly">Weekly</string>
     <string name="group_schedule_daily">Daily</string>
-    <string name="group_schedule_repeat_every">Repeat every</string>">
+    <string name="group_schedule_repeat_every">Repeat every</string>
     <string name="decrease_schedule_interval">Decrease schedule interval</string>
     <string name="increase_schedule_interval">Increase schedule interval</string>
     <string name="group_schedule_since">Start date</string>
