@@ -2,6 +2,7 @@ package com.mkx.hrttracker.ui.calibration
 
 import com.mkx.hrttracker.model.pk.PkCalibrationGlobalState
 import com.mkx.hrttracker.model.pk.PkCalibrationReason
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationDisplayState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -19,7 +20,9 @@ class PkCalibrationUiTextTest {
         for (state in PkCalibrationGlobalState.entries) {
             val expectNull = state == PkCalibrationGlobalState.READY
             assertEquals("title for $state", expectNull, state.statusTitleRes == null)
-            assertEquals("body for $state", expectNull, state.statusBodyRes == null)
+            for (hormone in PkHormone.entries) {
+                assertEquals("body for $state, $hormone", expectNull, state.statusBodyRes(hormone) == null)
+            }
         }
     }
 

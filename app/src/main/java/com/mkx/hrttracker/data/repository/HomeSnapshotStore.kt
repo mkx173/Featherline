@@ -255,13 +255,13 @@ data class E2InputsRecord(
     val estradiolEntries: List<MedicationLogEntry>,
     /** Active groups with an estradiol item: their slots after now are Home's planned doses. */
     val plannedSources: List<MedicationGroup>,
-    /** Every built-in E2 result, from the same run as [fit]. */
+    /** Every built-in result of [hormone] (E2 or T), from the same run as [fit]. */
     val labs: List<PkCalibrationLab> = emptyList(),
     /** The results' review metadata, from the same run as [fit]. */
     val labMetadata: List<E2CalibrationMetadata> = emptyList(),
     /** The run's calibration solve, or the published one it reused; null when none ran. */
     val fit: E2FitRecord? = null,
-    /** Default hormone from HrtMode.primaryHormone when the run read it. */
+    /** Default hormone from HrtMode.primaryHormone when the run read it: the one [labs] and [fit] are for. */
     val hormone: PkHormone = PkHormone.ESTRADIOL,
     /** Logged testosterone from the PK lookback on. */
     val testosteroneEntries: List<MedicationLogEntry> = emptyList(),
@@ -511,6 +511,8 @@ internal object HomeSnapshotCodec {
         writeDouble(input.weightKg)
         writeDouble(input.config.drugMinInformativePgml)
         writeDouble(input.config.rLog)
+        writeDouble(input.config.routeLogScalePriorSd)
+        writeString(input.hormone.name)
     }
 
     /** Canonical bytes of [events], whose `timeH` is relative to [anchorEpochMillis], for the estimate keys. */

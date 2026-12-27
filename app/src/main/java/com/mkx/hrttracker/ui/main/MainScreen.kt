@@ -345,13 +345,16 @@ fun MainScreen(
     // two are judged over different ranges and the sheet explains the icon.
     if (showCalibrationRoutesSheet) {
         val home = uiState.pkCalibration
+        // After a mode change the page's estimate can land after Home's: the
+        // other hormone's stays out, as on the calibration page.
+        val sheetState = pkCalibrationSheetState?.takeIf { state -> state.hormone == uiState.activeHormone }
         PkCalibrationRoutesSheet(
-            uiState = pkCalibrationSheetState,
+            uiState = sheetState,
             onDismissRequest = { showCalibrationRoutesSheet = false },
             title = stringResource(R.string.main_e2_estimate_sheet_title),
             disclaimerKinds = listOf(MedicalDisclaimerKind.PLASMA_CONCENTRATION_ESTIMATES),
-            smallShareRoutes = home?.smallShareRoutes(pkCalibrationSheetState)
-                ?: pkCalibrationSheetState?.smallShareRoutes.orEmpty(),
+            smallShareRoutes = home?.smallShareRoutes(sheetState)
+                ?: sheetState?.smallShareRoutes.orEmpty(),
         )
     }
 }

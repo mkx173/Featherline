@@ -29,14 +29,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.mkx.hrttracker.R
-import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import com.mkx.hrttracker.model.pk.PkCalibrationRoute
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkPredictiveBandKnot
 import com.mkx.hrttracker.ui.calibration.PkCalibrationUiState
 import com.mkx.hrttracker.ui.calibration.pkCalibrationSmallShareRoutes
 import com.mkx.hrttracker.ui.calibration.applicationType
+import com.mkx.hrttracker.ui.calibration.calibrationAnalyteKey
 import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
 import com.mkx.hrttracker.ui.theme.desaturateHct
 import com.mkx.hrttracker.util.labelRes
@@ -127,6 +128,7 @@ fun buildMainE2CalibrationBand(
     pastDays: Long,
     windowHours: Long,
     displayUnit: BloodUnitKey,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
 ): MainE2CalibrationBand? {
     if (bandKnots.isEmpty()) {
         return null
@@ -142,8 +144,9 @@ fun buildMainE2CalibrationBand(
         return null
     }
 
+    // The knots are in the hormone's canonical unit, whatever their `Pgml` names say.
     fun display(canonicalPgml: Double): Float = BloodTestCatalog.fromCanonical(
-        analyteKey = BloodAnalyteKey.E2,
+        analyteKey = hormone.calibrationAnalyteKey,
         canonicalValue = canonicalPgml,
         unit = displayUnit,
     ).toFloat()

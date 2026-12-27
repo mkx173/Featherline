@@ -224,14 +224,14 @@ private fun CalibrationScreenContent(
             pkSheet = PK_SHEET_REVIEW
         }
     }
-    val effectivePkCalibrationState = pkCalibrationState.takeIf {
-        uiState.hrtMode == HrtMode.FEMINIZING
-    }
-    // First open in feminizing mode: show the E2 calibration intro once. The flag is
-    // persisted (and backed up) when the sheet is dismissed, so a mid-sheet exit shows
-    // it again. Skipped in masculinizing mode while T calibration is not yet available.
-    LaunchedEffect(pkIntroSeen, uiState.hrtMode) {
-        if (uiState.hrtMode == HrtMode.FEMINIZING && pkIntroSeen == false && pkSheet == null) {
+    // The estimate is the mode's hormone's; until the run after a mode change lands,
+    // the held one is still the other's, and stays out.
+    val pkHormone = uiState.hrtMode.primaryHormone
+    val effectivePkCalibrationState = pkCalibrationState?.takeIf { state -> state.ui.hormone == pkHormone }
+    // First open: show the calibration intro once. The flag is persisted (and backed
+    // up) when the sheet is dismissed, so a mid-sheet exit shows it again.
+    LaunchedEffect(pkIntroSeen) {
+        if (pkIntroSeen == false && pkSheet == null) {
             pkSheet = PK_SHEET_EDU
         }
     }
@@ -508,6 +508,7 @@ private fun CalibrationScreenContent(
                                 PkCalibrationReviewSummary(
                                     flag = pkLabFlags[panel.uuid],
                                     modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
+                                    hormone = pkHormone,
                                 )
                             },
                         )
@@ -523,7 +524,8 @@ private fun CalibrationScreenContent(
             onDismissRequest = {
                 pkSheet = null
                 if (pkIntroSeen == false) onPkIntroSeen()
-            }
+            },
+            hormone = pkHormone,
         )
     }
 

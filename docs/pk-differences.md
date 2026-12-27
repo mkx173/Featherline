@@ -56,9 +56,9 @@ should read the upstream README and its `pk_research/` workspace.
   [`PkSimulationCore.kt`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt)
   and [`PkSimulation.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt).
   Home and the widget follow `SettingsState.hrtMode` (`FEMINIZING` →
-  estradiol, `MASCULINIZING` → testosterone); route-scale lab
-  calibration applies to estradiol only in 1.6.0 (see
-  [Testosterone model (1.6.0)](#testosterone-model-160)).
+  estradiol, `MASCULINIZING` → testosterone), and so does the
+  route-scale lab calibration (see
+  [Route-scale estimate calibration](#route-scale-estimate-calibration)).
 - **Planned-dose projection.** Upstream simulates the doses you give
   it. Featherline synthesizes virtual future-dose events for
   unfulfilled scheduled slots via
@@ -667,6 +667,36 @@ multiplies that route's population contribution by `e^{beta_r}`.
   route that never reaches that share with a "Small share" pill. An old route's exponential tail stays
   positive for months, so "any contribution" would label a curve from a
   new, uncalibrated route as calibrated.
+- **One hormone at a time.** The fit is of the mode's hormone: E2
+  results against estradiol doses in `FEMINIZING`, T results against
+  testosterone doses in `MASCULINIZING`. The solver, the band and the
+  warnings are the same code; the hormone picks the forward model's
+  volume and unit, the doses and results read, and three constants
+  (`PkCalibrationConfig.forHormone`):
+
+  | | Estradiol | Testosterone |
+  |---|---:|---:|
+  | Evidence floor | 5 pg/mL | 100 ng/dL |
+  | `R_LOG` (Student-t scale, `sqrt(R_LOG)`) | 0.0225 (15%) | 0.039 (20%) |
+  | Prior SD of `beta_r` | 0.30 | 0.36 |
+  | Doses read before the earliest result | 180 days | 900 days |
+
+  Testosterone's values are provisional (2026-12-26) and not fitted to
+  data: `R_LOG` puts the 20% within-person CV of total testosterone on
+  the Student-t scale, as estradiol's 15% is, and the prior SD is the 37%
+  between-person CV as a log-SD. With `nu = 4` the likelihood's own
+  log-SD is `sqrt(2)` times its scale: 28% for testosterone, 21% for
+  estradiol. The 900 days
+  cover injected undecanoate, as for the estimate. The engine has no
+  term for a person's own testosterone, so a fitted scale absorbs it and
+  reads high, most at trough; the 100 ng/dL floor sets aside the results
+  where it would be much of the modeled level. A scale also cannot
+  correct a curve's shape: where the enanthate shape is off (see
+  [Evidence and limitations](#evidence-and-limitations)), results drawn
+  at trough move the peak with them. The `Pgml` field names and
+  `PkE2ForwardModel` keep their estradiol names; for testosterone they
+  hold ng/dL. The mode is part of the fit's identity, so changing it
+  solves again.
 - **Review.** Per-result choices (`REVIEWED`, `EXCLUDED`) live in
   `e2_calibration_metadata`, `AUTO` as no row; see [data-model.md](data-model.md).
   `REVIEWED` only hides the review tip and never changes the fit.
@@ -786,8 +816,10 @@ mass without a delivery rate uses `patchFallbackK1 = 0.0096/h`.
 ### Evidence and limitations
 
 These are experimental population estimates. The engine omits endogenous
-testosterone, personal calibration and prediction intervals for testosterone.
-It does not simulate nasal or pellet formulations.
+testosterone and does not simulate nasal or pellet formulations.
+Calibration to testosterone results, with its prediction interval, is
+described under
+[Route-scale estimate calibration](#route-scale-estimate-calibration).
 
 - The oral fit used approximate [TLANDO day 24 group means](https://pmc.ncbi.nlm.nih.gov/articles/PMC9304136/).
   The mean profile shape improved, but the absolute error at the study
@@ -836,6 +868,3 @@ at `ae525e8` and LaoZhong at `6136f48` (computed 2026-12-25).
 - **The PK math itself.** Compartment equations live in the upstream
   README and its `pk_research/` workspace; the estradiol constants'
   derivations and sources are in the section above.
-- **Testosterone calibration (deferred to 1.6.1).** `E2Derivation` returns
-  population curves only for `PkHormone.TESTOSTERONE` (`bandKnots = emptyList()`,
-  `calibration = null`).

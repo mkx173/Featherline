@@ -1329,8 +1329,10 @@
     <!-- Route-isolated E2 calibration (PK) — global prerequisite states -->
     <string name="calibration_pk_global_no_dose_history_title">請新增用藥記錄</string>
     <string name="calibration_pk_global_no_dose_history_body">新增雌二醇用藥記錄之前會顯示人群估算</string>
+    <string name="calibration_pk_global_no_dose_history_body_t">新增睪酮用藥記錄之前會顯示人群估算</string>
     <string name="calibration_pk_global_no_usable_labs_title">請新增檢查結果</string>
     <string name="calibration_pk_global_no_usable_labs_body">新增雌二醇檢查結果之前會顯示人群估算</string>
+    <string name="calibration_pk_global_no_usable_labs_body_t">新增睪酮檢查結果之前會顯示人群估算</string>
     <string name="calibration_pk_global_numeric_failure_title">未能更新估算</string>
     <string name="calibration_pk_global_numeric_failure_body">計算未完成，會顯示人群估算</string>
     <!-- Route-isolated E2 calibration (PK) — per-route display states -->
@@ -1367,7 +1369,7 @@
     <string name="calibration_pk_coaching_variety_body">喺某個給藥途徑佔主導嘅時候檢查，有助校準嗰個途徑</string>
     <string name="calibration_pk_coaching_safety_note">未經醫生同意，唔好更改用藥或者檢查時間</string>
     <string name="calibration_pk_edu_title">估算校準點樣運作</string>
-    <string name="calibration_pk_edu_intro_title">根據檢查結果校準雌二醇估算</string>
+    <string name="calibration_pk_edu_intro_title">根據檢查結果校準估算</string>
     <string name="calibration_pk_edu_intro">各個給藥途徑嘅權重會根據你嘅檢查結果調整</string>
     <string name="calibration_pk_edu_does_header">做到啲咩</string>
     <string name="calibration_pk_edu_doesnt_header">做唔到啲咩</string>
@@ -1377,11 +1379,13 @@
     <string name="calibration_pk_edu_does_band_body">陰影係下次抽血結果可能落喺嘅範圍，佢包含咗化驗誤差同抽血時間嘅波動，唔係置信區間</string>
     <string name="calibration_pk_edu_doesnt_verify_title">判斷 HPG 軸嘅抑制情況</string>
     <string name="calibration_pk_edu_doesnt_verify_body">唔會參考 FSH、LH 或者睪酮</string>
+    <string name="calibration_pk_edu_doesnt_verify_body_t">唔會參考 FSH、LH 或者雌二醇</string>
     <string name="calibration_pk_edu_doesnt_learn_title">了解你嘅吸收情況</string>
     <string name="calibration_pk_edu_doesnt_learn_body">只會調整各給藥途徑嘅整體水平，唔會調整吸收或者清除速率</string>
     <!-- Route-isolated E2 calibration (PK) — lab row review flows -->
     <string name="calibration_pk_lab_ignored_numeric_note">未使用：計唔到呢個時間點嘅估算</string>
     <string name="calibration_pk_lab_ignored_signal_note">未使用：呢個時間點預計幾乎冇嚟自用藥嘅雌二醇</string>
+    <string name="calibration_pk_lab_ignored_signal_note_t">未使用：呢個時間點預計嚟自用藥嘅睪酮太少</string>
     <string name="calibration_pk_lab_ignored_future_note">暫時未使用：抽血時間喺未來</string>
     <string name="calibration_pk_lab_invalid_body">數值要大過零，如果報告顯示低過檢測下限，可以忽略呢個提示</string>
     <string name="calibration_pk_lab_dismiss">忽略</string>
@@ -1462,6 +1466,7 @@
     </plurals>
     <string name="main_t_title">睪酮 · 估算</string>
     <string name="main_t_title_population">睪酮 · 人群估算</string>
+    <string name="main_t_title_calibrated">睪酮 · 已校準</string>
     <string name="settings_hrt_mode">HRT 模式</string>
     <string name="settings_hrt_mode_feminizing">女性化</string>
     <string name="settings_hrt_mode_masculinizing">男性化</string>

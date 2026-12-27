@@ -49,11 +49,10 @@ internal data class PkJointLabPoint(
 internal class PkJointStudentTObjective private constructor(
     val points: List<PkJointLabPoint>,
     val rLog: Double,
+    val priorSd: Double,
 ) {
     private val sqrtRLog = sqrt(rLog)
-    private val priorVariance = PkCalibrationDefaults.ROUTE_LOG_SCALE_PRIOR_SD *
-            PkCalibrationDefaults.ROUTE_LOG_SCALE_PRIOR_SD
-    private val priorPrecision = 1.0 / priorVariance
+    private val priorPrecision = 1.0 / (priorSd * priorSd)
 
     val routeCount = PkCalibrationRoute.entries.size
 
@@ -76,7 +75,7 @@ internal class PkJointStudentTObjective private constructor(
             if (!sum.isFinite()) return null
         }
         for (routeIndex in 0 until routeCount) {
-            val scaledBeta = beta[routeIndex] / PkCalibrationDefaults.ROUTE_LOG_SCALE_PRIOR_SD
+            val scaledBeta = beta[routeIndex] / priorSd
             sum += 0.5 * (scaledBeta * scaledBeta)
             if (!sum.isFinite()) return null
         }
@@ -183,6 +182,7 @@ internal class PkJointStudentTObjective private constructor(
         fun fromEvidence(
             evidence: List<PkCalibrationIncludedLab>,
             rLog: Double,
+            priorSd: Double = PkCalibrationDefaults.ROUTE_LOG_SCALE_PRIOR_SD,
         ): PkJointStudentTObjective? {
             if (evidence.isEmpty()) return null
             if (evidence.distinctBy(PkCalibrationIncludedLab::resultId).size != evidence.size) {
@@ -201,7 +201,7 @@ internal class PkJointStudentTObjective private constructor(
                         logTotalDrugPgml = ln(item.breakdown.totalDrugPgml),
                     )
                 }
-            return PkJointStudentTObjective(points, rLog)
+            return PkJointStudentTObjective(points, rLog, priorSd)
         }
     }
 }
@@ -425,9 +425,7 @@ internal object PkJointMapSolver {
         objective: PkJointStudentTObjective,
         routeIndex: Int,
     ): List<Double>? {
-        val priorVariance = PkCalibrationDefaults.ROUTE_LOG_SCALE_PRIOR_SD *
-                PkCalibrationDefaults.ROUTE_LOG_SCALE_PRIOR_SD
-        val stationaryBound = priorVariance * objective.points.size *
+        val stationaryBound = objective.priorSd * objective.priorSd * objective.points.size *
                 (PkCalibrationDefaults.STUDENT_T_NU + 1.0) /
                 (2.0 * sqrt(PkCalibrationDefaults.STUDENT_T_NU) * sqrt(objective.rLog))
         if (!stationaryBound.isFinite() || stationaryBound <= 0.0) return null
@@ -572,8 +570,11 @@ object PkCalibrationSolver {
                 ignoredLabs = ignored,
             )
         }
-        val objective = PkJointStudentTObjective.fromEvidence(evidence.included, rLog)
-            ?: return globalNumericFailure(ignored)
+        val objective = PkJointStudentTObjective.fromEvidence(
+            evidence.included,
+            rLog,
+            evidence.input.config.routeLogScalePriorSd,
+        ) ?: return globalNumericFailure(ignored)
         val fit = PkJointMapSolver.fit(objective) ?: return globalNumericFailure(ignored)
         val diagnosticsByRoute = routeDiagnostics(
             objective = objective,

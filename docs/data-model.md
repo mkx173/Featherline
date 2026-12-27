@@ -368,11 +368,11 @@ row is the raw value (no conversion).
 
 Defined in [`PkCalibrationEntities.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/PkCalibrationEntities.kt).
 Annotated `@Entity(tableName = "e2_calibration_metadata")` — optional,
-result-owned review state for one built-in E2 result. `resultUuid` is
+result-owned review state for one built-in E2 or T result. `resultUuid` is
 both the primary key and a foreign key to `blood_test_results.uuid`
 with `ON DELETE CASCADE`, so deleting a result cannot strand its
 disposition. The row stores the `disposition` (`REVIEWED` or `EXCLUDED`) and
-`updatedAtEpochMillis`; `AUTO` means "no choice" and is stored as no row. The rule that only built-in E2 results may
+`updatedAtEpochMillis`; `AUTO` means "no choice" and is stored as no row. The rule that only built-in E2 and T results may
 receive metadata is enforced at the repository boundary. `REVIEWED` records the
 user’s acceptance of a result: it leaves the review queue, while the result
 remains included with unchanged calibration weights. Acceptance covers one

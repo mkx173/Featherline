@@ -1418,8 +1418,10 @@
     <!-- Route-isolated E2 calibration (PK) — global prerequisite states -->
     <string name="calibration_pk_global_no_dose_history_title">Add a dose</string>
     <string name="calibration_pk_global_no_dose_history_body">The population estimate is shown until you add an estradiol dose.</string>
+    <string name="calibration_pk_global_no_dose_history_body_t">The population estimate is shown until you add a testosterone dose.</string>
     <string name="calibration_pk_global_no_usable_labs_title">Add a test result</string>
     <string name="calibration_pk_global_no_usable_labs_body">The population estimate is shown until you add an estradiol test result.</string>
+    <string name="calibration_pk_global_no_usable_labs_body_t">The population estimate is shown until you add a testosterone test result.</string>
     <string name="calibration_pk_global_numeric_failure_title">Unable to update the estimate</string>
     <string name="calibration_pk_global_numeric_failure_body">The calculation could not be completed, so the population estimate is shown.</string>
 
@@ -1471,12 +1473,14 @@
     <string name="calibration_pk_edu_does_band_body">The shaded band is where your next blood test result would likely fall. It includes lab error and blood draw timing variation, and is not a confidence interval.</string>
     <string name="calibration_pk_edu_doesnt_verify_title">Assess HPG axis suppression</string>
     <string name="calibration_pk_edu_doesnt_verify_body">It does not evaluate FSH, LH, or testosterone.</string>
+    <string name="calibration_pk_edu_doesnt_verify_body_t">It does not evaluate FSH, LH, or estradiol.</string>
     <string name="calibration_pk_edu_doesnt_learn_title">Learn your absorption</string>
     <string name="calibration_pk_edu_doesnt_learn_body">It only adjusts each route’s overall level, not absorption or clearance rates.</string>
 
     <!-- Route-isolated E2 calibration (PK) — lab row review flows -->
     <string name="calibration_pk_lab_ignored_numeric_note">Not used: the estimate could not be calculated for this time.</string>
     <string name="calibration_pk_lab_ignored_signal_note">Not used: almost no estradiol from your doses is expected at this time.</string>
+    <string name="calibration_pk_lab_ignored_signal_note_t">Not used: too little testosterone from your doses is expected at this time.</string>
     <string name="calibration_pk_lab_ignored_future_note">Not used yet: this result is dated in the future.</string>
     <string name="calibration_pk_lab_invalid_body">The value must be above zero. If the report says it is below the detection limit, you can dismiss this.</string>
     <string name="calibration_pk_lab_dismiss">Dismiss</string>
@@ -1561,6 +1565,7 @@
     </plurals>
     <string name="main_t_title">Testosterone · estimated</string>
     <string name="main_t_title_population">Testosterone · population estimate</string>
+    <string name="main_t_title_calibrated">Testosterone · calibrated</string>
     <string name="settings_hrt_mode">HRT mode</string>
     <string name="settings_hrt_mode_feminizing">Feminizing</string>
     <string name="settings_hrt_mode_masculinizing">Masculinizing</string>

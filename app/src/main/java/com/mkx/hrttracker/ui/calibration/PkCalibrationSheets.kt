@@ -63,6 +63,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import com.mkx.hrttracker.model.pk.PkCalibrationReason
 import com.mkx.hrttracker.model.pk.PkCalibrationRoute
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HazeModalBottomSheet
 import com.mkx.hrttracker.ui.components.HrtSection
@@ -392,6 +393,7 @@ fun PkCalibrationEduSheet(
     onDismissRequest: () -> Unit,
     // Previews open straight onto the second page.
     initialPage: Int = 0,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
 ) {
     var page by rememberSaveable { mutableIntStateOf(initialPage) }
     val lastPage = page == 1
@@ -433,7 +435,7 @@ fun PkCalibrationEduSheet(
                     )
                 }
                 Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_small)))
-                if (shownPage == 1) PkCalibrationCoachingPage() else PkCalibrationEduPage()
+                if (shownPage == 1) PkCalibrationCoachingPage() else PkCalibrationEduPage(hormone)
                 Spacer(modifier = Modifier.height(SheetDisclaimerGap))
                 MedicalDisclaimerText(
                     kinds = listOf(
@@ -447,7 +449,7 @@ fun PkCalibrationEduSheet(
 }
 
 @Composable
-private fun PkCalibrationEduPage() {
+private fun PkCalibrationEduPage(hormone: PkHormone) {
     // Sits on the scaffold's title gap, so its header drops the top padding.
     HrtSection(
         title = stringResource(R.string.calibration_pk_edu_does_header),
@@ -482,7 +484,10 @@ private fun PkCalibrationEduPage() {
             PkCalibrationSheetItem(
                 iconRes = R.drawable.ic_block,
                 titleRes = R.string.calibration_pk_edu_doesnt_verify_title,
-                bodyRes = R.string.calibration_pk_edu_doesnt_verify_body,
+                bodyRes = when (hormone) {
+                    PkHormone.ESTRADIOL -> R.string.calibration_pk_edu_doesnt_verify_body
+                    PkHormone.TESTOSTERONE -> R.string.calibration_pk_edu_doesnt_verify_body_t
+                },
             )
         }
         item {

@@ -25,6 +25,7 @@ import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.testMedicationLogEntry
 import com.mkx.hrttracker.model.medication.testMedicine
 import com.mkx.hrttracker.model.pk.E2CalibrationDisposition
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
 import com.mkx.hrttracker.model.pk.PkCalibrationEngine
 import com.mkx.hrttracker.model.pk.PkCalibrationInput
@@ -172,7 +173,10 @@ class CalibrationEditorViewModelTest {
     )
 
     /** A real evaluation with no labs: only the stored dispositions shape the flag. */
-    private fun estimate(vararg metadata: E2CalibrationMetadata): E2State<CalibrationEstimate> {
+    private fun estimate(
+        vararg metadata: E2CalibrationMetadata,
+        hormone: PkHormone = PkHormone.ESTRADIOL,
+    ): E2State<CalibrationEstimate> {
         val input = PkCalibrationInput(
             labs = emptyList(),
             doseEvents = emptyList(),
@@ -187,6 +191,7 @@ class CalibrationEditorViewModelTest {
                 acceptedLabIds = input.acceptedLabIds,
                 excludedLabIds = input.excludedLabIds,
                 nonPositiveLabIds = emptySet(),
+                hormone = hormone,
             )
         )
     }
@@ -1693,6 +1698,38 @@ class CalibrationEditorViewModelTest {
 
         assertNull(editor.uiState.value.pkReviewFlag)
         assertEquals(10_800_000L, editor.uiState.value.timeSinceLastTestosteroneDoseMillis)
+        editor.viewModelScope.cancel()
+    }
+
+    @Test
+    fun masculinizingMode_flagsTheTestosteroneResultFromTheTestosteroneEstimate() = runTest {
+        settingsStateFlow.value = SettingsState(hrtMode = HrtMode.MASCULINIZING)
+        val testosteroneResultId = UUID.randomUUID()
+        val panel = testBloodTestPanel(
+            uuid = UUID.randomUUID(),
+            collectedAt = Instant.EPOCH,
+            results = listOf(
+                BloodTestResult(
+                    uuid = testosteroneResultId,
+                    createdAt = Instant.EPOCH,
+                    displayOrder = 0,
+                    analyte = BloodTestResultAnalyte.Builtin(BloodAnalyteKey.T),
+                    value = 520.0,
+                    unitSnapshot = BloodUnitKey.NG_DL.storageValue,
+                    canonicalValue = 520.0,
+                ),
+            ),
+        )
+        every { repository.getCachedPanel(panel.uuid) } returns panel
+        calibrationEstimates.value = estimate(
+            E2CalibrationMetadata(testosteroneResultId, E2CalibrationDisposition.REVIEWED, Instant.EPOCH),
+            hormone = PkHormone.TESTOSTERONE,
+        )
+
+        val editor = editorFor(panel)
+        advanceUntilIdle()
+
+        assertEquals(PkCalibrationLabRowFlag.Accepted(testosteroneResultId), editor.uiState.value.pkReviewFlag)
         editor.viewModelScope.cancel()
     }
 }

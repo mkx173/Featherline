@@ -543,7 +543,7 @@ flattened into the parent's JSON.
   `calibrationMetadataUpdatedAtEpochMillis`, mirroring
   [`E2CalibrationMetadataEntity`](data-model.md#e2calibrationmetadataentity).
   Both null means the result has no metadata row. Restore accepts them
-  only on built-in E2 results, requires both when either is present,
+  only on built-in E2 or T results, requires both when either is present,
   and restores `AUTO` (and the pre-release value `ACCEPTED`) as no row.
 - `BackupTrackedDateSnapshot` →
   [`TrackedDateEntity`](data-model.md#trackeddateentity); carries the

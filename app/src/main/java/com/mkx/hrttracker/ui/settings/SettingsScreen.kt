@@ -114,6 +114,7 @@ import com.mkx.hrttracker.ui.components.PreferenceMenuListItem
 import com.mkx.hrttracker.ui.components.HrtSection
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
 import com.mkx.hrttracker.ui.components.ScrollToTopSignalEffect
+import com.mkx.hrttracker.ui.components.TopUpdatingIndicator
 import com.mkx.hrttracker.ui.components.appContentPaddingValuesBehindTopAppBar
 import com.mkx.hrttracker.ui.components.isHazeBlurSupported
 import com.mkx.hrttracker.ui.components.paddingBehindTopAppBar
@@ -598,7 +599,8 @@ internal fun SettingsScreenContent(
                         SettingsSegmentedListItem(
                             title = stringResource(R.string.settings_hrt_mode),
                             supportingText = stringResource(settingsState.hrtMode.labelRes),
-                            onClick = { showHrtModeSheet = true },
+                            // Blocked while a switch settles: the row still shows the mode before it.
+                            onClick = { if (!uiState.isUpdating) showHrtModeSheet = true },
                             leadingContent = {
                                 SettingsLeadingIconSlot(
                                     painter = painterResource(R.drawable.ic_flag)
@@ -1317,6 +1319,7 @@ internal fun SettingsScreenContent(
                     }
                 }
             }
+            TopUpdatingIndicator(isUpdating = uiState.isUpdating, innerPadding = innerPadding)
         }
     }
 

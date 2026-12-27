@@ -574,10 +574,10 @@ internal fun MainE2HeroCard(
     // The title names the active hormone and estimate basis.
     val titleText = stringResource(
         when (activeHormone) {
-            PkHormone.TESTOSTERONE -> if (showSkeleton) {
-                R.string.main_t_title
-            } else {
-                R.string.main_t_title_population
+            PkHormone.TESTOSTERONE -> when (pkCalibration?.adjusted) {
+                true -> R.string.main_t_title_calibrated
+                false -> R.string.main_t_title_population
+                null -> R.string.main_t_title
             }
             PkHormone.ESTRADIOL -> when (pkCalibration?.adjusted) {
                 true -> R.string.main_e2_title_calibrated
@@ -666,35 +666,33 @@ internal fun MainE2HeroCard(
                         // before the first evaluation (null) or while the value
                         // is still a skeleton: an un-evaluated hero is not
                         // "population", and it would flip a moment later.
-                        if (activeHormone == PkHormone.ESTRADIOL) {
-                            if (showSkeleton) {
-                                // Where the icon will be: 4dp, and 4dp more inside its button.
-                                Spacer(modifier = Modifier.width(8.dp))
-                                SkeletonShimmerBlock(modifier = Modifier.size(16.dp), shape = CircleShape)
-                            } else if (pkCalibration != null) {
-                                Spacer(modifier = Modifier.width(4.dp))
-                                CompositionLocalProvider(
-                                    LocalMinimumInteractiveComponentSize provides Dp.Unspecified
+                        if (showSkeleton) {
+                            // Where the icon will be: 4dp, and 4dp more inside its button.
+                            Spacer(modifier = Modifier.width(8.dp))
+                            SkeletonShimmerBlock(modifier = Modifier.size(16.dp), shape = CircleShape)
+                        } else if (pkCalibration != null) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            CompositionLocalProvider(
+                                LocalMinimumInteractiveComponentSize provides Dp.Unspecified
+                            ) {
+                                IconButton(
+                                    onClick = onCalibrationClick,
+                                    modifier = Modifier.size(24.dp),
                                 ) {
-                                    IconButton(
-                                        onClick = onCalibrationClick,
-                                        modifier = Modifier.size(24.dp),
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(
-                                                if (pkCalibration.adjusted) R.drawable.ic_experiment else R.drawable.ic_group
-                                            ),
-                                            contentDescription = stringResource(
-                                                if (pkCalibration.adjusted) {
-                                                    R.string.calibration_pk_hero_adjusted
-                                                } else {
-                                                    R.string.calibration_pk_hero_population
-                                                }
-                                            ),
-                                            tint = heroSupportingColor,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
+                                    Icon(
+                                        painter = painterResource(
+                                            if (pkCalibration.adjusted) R.drawable.ic_experiment else R.drawable.ic_group
+                                        ),
+                                        contentDescription = stringResource(
+                                            if (pkCalibration.adjusted) {
+                                                R.string.calibration_pk_hero_adjusted
+                                            } else {
+                                                R.string.calibration_pk_hero_population
+                                            }
+                                        ),
+                                        tint = heroSupportingColor,
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                 }
                             }
                         }

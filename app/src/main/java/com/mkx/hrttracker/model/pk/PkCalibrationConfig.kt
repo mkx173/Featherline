@@ -3,17 +3,21 @@ package com.mkx.hrttracker.model.pk
 import kotlin.math.sqrt
 
 /**
- * Open evidence constants for route calibration: the informative-signal floor
- * (a lab whose modeled drug-attributable E2 is below it has no usable
- * log-residual) and the log-observation-noise anchor.
+ * Open evidence constants for route calibration, per hormone: the
+ * informative-signal floor (a lab whose modeled drug-attributable level is
+ * below it has no usable log-residual), the log-observation-noise anchor and
+ * the prior SD of a route's log scale. The floor is in the hormone's default
+ * unit (pg/mL for estradiol, ng/dL for testosterone); its name stays.
  */
 data class PkCalibrationConfig(
     val drugMinInformativePgml: Double,
     val rLog: Double,
+    val routeLogScalePriorSd: Double = PkCalibrationDefaults.ROUTE_LOG_SCALE_PRIOR_SD,
 ) {
     init {
         require(drugMinInformativePgml.isFinite() && drugMinInformativePgml > 0.0)
         require(rLog.isFinite() && rLog > 0.0)
+        require(routeLogScalePriorSd.isFinite() && routeLogScalePriorSd > 0.0)
     }
 
     companion object {
@@ -23,12 +27,36 @@ data class PkCalibrationConfig(
          * drug-attributable E2 for a lab to count as informative.
          */
         val Default = PkCalibrationConfig(drugMinInformativePgml = 5.0, rLog = 0.0225)
+
+        /**
+         * Provisional (2026-12-26), not fitted to data. R_LOG = 0.039 puts
+         * the 20% within-person CV of total testosterone on the Student-t
+         * scale, sqrt(R_LOG), as estradiol's 15% is; with nu = 4 the
+         * likelihood's own log-SD is sqrt(2) times that, 28% (estradiol's
+         * 21%). The prior SD 0.36 is the 37% between-person CV. The engine has no term for
+         * a person's own testosterone, so a fitted scale absorbs it; the floor
+         * of 100 ng/dL keeps out the results where it would be most of the
+         * modeled level.
+         */
+        val Testosterone = PkCalibrationConfig(
+            drugMinInformativePgml = 100.0,
+            rLog = 0.039,
+            routeLogScalePriorSd = 0.36,
+        )
+
+        /** Every fit of [hormone] is solved and rendered with this one. */
+        fun forHormone(hormone: PkHormone): PkCalibrationConfig = when (hormone) {
+            PkHormone.ESTRADIOL -> Default
+            PkHormone.TESTOSTERONE -> Testosterone
+        }
     }
 }
 
 /** Solver and warning constants that do not depend on open field evidence. */
 object PkCalibrationDefaults {
     const val STUDENT_T_NU = 4.0
+
+    /** Estradiol's; testosterone's is on its [PkCalibrationConfig]. */
     const val ROUTE_LOG_SCALE_PRIOR_SD = 0.30
 
     /**

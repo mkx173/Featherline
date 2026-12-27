@@ -17,6 +17,7 @@ import com.mkx.hrttracker.data.local.MedicineEntity
 import com.mkx.hrttracker.data.local.NoteEntity
 import com.mkx.hrttracker.data.local.TrackedDateEntity
 import com.mkx.hrttracker.data.local.UserProfileEntity
+import com.mkx.hrttracker.data.repository.CalibratedAnalyteKeys
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.decrementDenominatorOnCrack
@@ -1147,7 +1148,7 @@ internal fun BackupSnapshot.toValidatedSnapshot(
             )
             result.toValidatedCalibrationMetadata(
                 resultUuid = resultUuid,
-                isBuiltinE2 = builtinAnalyteKey == BloodAnalyteKey.E2,
+                isCalibratedAnalyte = builtinAnalyteKey in CalibratedAnalyteKeys,
             )?.let(calibrationMetadataEntities::add)
         }
     }
@@ -1172,13 +1173,13 @@ internal fun BackupSnapshot.toValidatedSnapshot(
 
 private fun BackupBloodTestResultSnapshot.toValidatedCalibrationMetadata(
     resultUuid: String,
-    isBuiltinE2: Boolean,
+    isCalibratedAnalyte: Boolean,
 ): E2CalibrationMetadataEntity? {
     if (calibrationDisposition == null && calibrationMetadataUpdatedAtEpochMillis == null) {
         return null
     }
-    require(isBuiltinE2) {
-        "Calibration metadata may only reference built-in E2 result $resultUuid."
+    require(isCalibratedAnalyte) {
+        "Calibration metadata may only reference a built-in E2 or T result: $resultUuid."
     }
     // "ACCEPTED" was a pre-release disposition (the removed Keep-outlier
     // action); it reads as AUTO instead of aborting the whole restore.

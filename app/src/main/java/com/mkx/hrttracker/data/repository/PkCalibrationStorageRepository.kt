@@ -23,8 +23,8 @@ class PkCalibrationStorageRepository @Inject constructor(
     /**
      * Writes review metadata through Home's mutation sequence so the Home
      * generation bumps and the fit is solved again. The target is checked
-     * inside the write transaction: only a built-in E2 result may carry
-     * calibration metadata. AUTO is "no choice", so it deletes the row; the
+     * inside the write transaction: only a built-in E2 or T result, the two
+     * an estimate is calibrated from, may carry calibration metadata. AUTO is "no choice", so it deletes the row; the
      * table holds explicit choices only.
      */
     suspend fun saveMetadata(metadata: E2CalibrationMetadata) {
@@ -32,8 +32,8 @@ class PkCalibrationStorageRepository @Inject constructor(
             databaseHolder.withTransaction { database ->
                 val dao = database.pkCalibrationDao()
                 val analyteKey = dao.getBuiltinAnalyteKey(metadata.resultId.toString())
-                require(analyteKey == BloodAnalyteKey.E2.storageValue) {
-                    "Calibration metadata can only be stored for a built-in E2 result: " +
+                require(BloodAnalyteKey.fromStorageValue(analyteKey) in CalibratedAnalyteKeys) {
+                    "Calibration metadata can only be stored for a built-in E2 or T result: " +
                             metadata.resultId
                 }
                 if (metadata.disposition == E2CalibrationDisposition.AUTO) {
@@ -45,6 +45,9 @@ class PkCalibrationStorageRepository @Inject constructor(
         }
     }
 }
+
+/** The built-in analytes an estimate is calibrated from: the only results that carry review metadata. */
+internal val CalibratedAnalyteKeys = setOf(BloodAnalyteKey.E2, BloodAnalyteKey.T)
 
 internal fun E2CalibrationMetadata.toEntity(): E2CalibrationMetadataEntity {
     return E2CalibrationMetadataEntity(

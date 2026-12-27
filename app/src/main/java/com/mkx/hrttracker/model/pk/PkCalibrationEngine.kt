@@ -23,7 +23,8 @@ object PkCalibrationEngine {
 
     private fun evaluateCollected(input: PkCalibrationInput): PkCalibrationEvaluation {
         // Checked before labs: without doses, adding a lab would not help.
-        if (input.doseEvents.isEmpty()) {
+        // A patch removal delivers nothing, and is stored for either hormone's patch.
+        if (input.doseEvents.none { event -> event.route != PkRoute.PATCH_REMOVE }) {
             return PkCalibrationEvaluation(
                 PkCalibrationResult(PkCalibrationGlobalState.NO_DOSE_HISTORY),
                 null,

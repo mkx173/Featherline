@@ -17,8 +17,8 @@ import kotlin.math.sqrt
 object PkCalibrationRenderer {
     /**
      * The render of a stored fit: [doseEvents] are relative to its
-     * [originEpochMillis], and [weightKg] and [config] are the ones it was
-     * solved with. Home passes logged plus planned doses so the band follows
+     * [originEpochMillis], and [weightKg], [config] and [hormone] are the
+     * ones it was solved with. Home passes logged plus planned doses so the band follows
      * the same projected curve the chart draws; the fit (and its covariance)
      * is unaffected either way. [statusRange] is the visible part of [domain]
      * the status describes; Home's domain, its projection window, runs past
@@ -33,9 +33,10 @@ object PkCalibrationRenderer {
         domain: PkChartDomain,
         doseEvents: List<PkDoseEvent>,
         statusRange: LongRange = domain.rangeStartEpochMillis..domain.rangeEndEpochMillis,
+        hormone: PkHormone = PkHormone.ESTRADIOL,
     ): PkCalibrationRenderResult? {
         if (result.globalState != PkCalibrationGlobalState.READY) return null
-        val model = PkE2ForwardModel.create(doseEvents, weightKg) ?: return NumericUnavailable
+        val model = PkE2ForwardModel.create(doseEvents, weightKg, hormone) ?: return NumericUnavailable
 
         val knots = TreeSet(domain.knotEpochMillis)
         for (event in doseEvents) {

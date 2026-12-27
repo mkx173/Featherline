@@ -15,8 +15,10 @@ import com.mkx.hrttracker.healthconnect.WeightSyncCoordinator
 import com.mkx.hrttracker.model.personalization.WeightUnit
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkProjectionResult
 import com.mkx.hrttracker.model.settings.AppLanguageOption
+import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
@@ -24,6 +26,7 @@ import com.mkx.hrttracker.util.AppDiagnosticsExportService
 import com.mkx.hrttracker.util.AppDiagnosticsExportedFile
 import com.mkx.hrttracker.util.AppLockSecurityManager
 import com.mkx.hrttracker.util.FakeAppTimeSource
+import com.mkx.hrttracker.util.UPDATING_MIN_HOLD_MILLIS
 import io.mockk.Runs
 import io.mockk.clearMocks
 import io.mockk.coEvery
@@ -47,6 +50,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -560,6 +564,66 @@ class SettingsViewModelTest {
         coVerify(exactly = 0) {
             settingsRepository.setHrtMode(any())
         }
+    }
+
+    @Test
+    fun setHrtMode_holdsItsRowsUntilTheNewEstimateLandsAndTheIndicatorHasShown() = runTest {
+        val settings = switchableSettings()
+        latestHomeEstimate.value = homeEstimate(adjusted = true)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.setHrtMode(HrtMode.MASCULINIZING)
+        runCurrent()
+
+        // Saved, with the rows on the state before it.
+        assertEquals(HrtMode.MASCULINIZING, settings.value.hrtMode)
+        assertEquals(
+            Triple(true, HrtMode.FEMINIZING, true),
+            viewModel.uiState.value.let { Triple(it.isUpdating, it.settingsState.hrtMode, it.calibrationAdjusted) },
+        )
+
+        // The estimate lands inside the minimum hold: nothing changes yet.
+        latestHomeEstimate.value = homeEstimate(adjusted = false).copy(hormone = PkHormone.TESTOSTERONE)
+        advanceTimeBy(UPDATING_MIN_HOLD_MILLIS - 1)
+        runCurrent()
+        assertEquals(
+            Triple(true, HrtMode.FEMINIZING, true),
+            viewModel.uiState.value.let { Triple(it.isUpdating, it.settingsState.hrtMode, it.calibrationAdjusted) },
+        )
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(
+            Triple(false, HrtMode.MASCULINIZING, false),
+            viewModel.uiState.value.let { Triple(it.isUpdating, it.settingsState.hrtMode, it.calibrationAdjusted) },
+        )
+    }
+
+    @Test
+    fun setHrtMode_whoseEstimateNeverLands_releasesWithoutTheOtherHormonesStatus() = runTest {
+        switchableSettings()
+        latestHomeEstimate.value = homeEstimate(adjusted = true)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.setHrtMode(HrtMode.MASCULINIZING)
+        advanceUntilIdle()
+
+        assertEquals(
+            Triple(false, HrtMode.MASCULINIZING, null),
+            viewModel.uiState.value.let { Triple(it.isUpdating, it.settingsState.hrtMode, it.calibrationAdjusted) },
+        )
+    }
+
+    /** Settings whose HRT mode the mocked Home repository's switch writes. */
+    private fun switchableSettings(): MutableStateFlow<SettingsState> {
+        val settings = MutableStateFlow(SettingsState())
+        every { settingsRepository.settingsState } returns settings
+        coEvery { homeRepository.setHrtMode(any()) } answers {
+            settings.value = settings.value.copy(hrtMode = firstArg())
+        }
+        return settings
     }
 
     private fun createViewModel(): SettingsViewModel {

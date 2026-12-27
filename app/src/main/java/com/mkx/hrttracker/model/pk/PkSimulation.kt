@@ -14,6 +14,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlin.math.roundToLong
 import kotlin.uuid.toKotlinUuid
 
 val PkProjectionResult.windowStart: Instant
@@ -153,16 +154,7 @@ object PkMedicationSimulation {
         futureDays: Long = option.projectionFutureDays(),
         personalParams: PkPersonalParams = PkPersonalParams.population(),
     ): PkProjectionResult {
-        val windowStart = windowDate
-            .atStartOfDay()
-            .minusDays(option.pastDays)
-            .atZone(zoneId)
-            .toInstant()
-        val windowEnd = windowDate
-            .plusDays(futureDays)
-            .atStartOfDay()
-            .atZone(zoneId)
-            .toInstant()
+        val (windowStart, windowEnd) = mainProjectionWindow(windowDate, zoneId, option, futureDays)
         val events = buildHormonePkDoseEvents(
             hormone = hormone,
             anchor = windowStart,
@@ -179,9 +171,38 @@ object PkMedicationSimulation {
             personalParams = personalParams,
         )
     }
+
+    /** The instants [simulateMainHormoneProjection] samples [entries] at, without the simulation. */
+    fun mainHormoneProjectionSampleEpochMillis(
+        hormone: PkHormone,
+        entries: List<MedicationLogEntry>,
+        windowDate: LocalDate,
+        zoneId: ZoneId,
+        option: HomeE2ChartWindowOption,
+    ): List<Long> {
+        val (windowStart, windowEnd) = mainProjectionWindow(windowDate, zoneId, option, option.projectionFutureDays())
+        val startMillis = windowStart.toEpochMilli()
+        return PkSimulationPlanner.mainProjectionSampleTimeH(
+            events = buildHormonePkDoseEvents(hormone, windowStart, entries, plannedEntries = emptyList()),
+            hormone = hormone,
+            windowStartEpochMillis = startMillis,
+            windowEndEpochMillis = windowEnd.toEpochMilli(),
+            option = option,
+        ).map { hours -> startMillis + (hours * 3_600_000.0).roundToLong() }
+    }
 }
 
 private data class PkDoseAmounts(val doseMg: Double, val releaseRateMcgPerDay: Double?)
+
+private fun mainProjectionWindow(
+    windowDate: LocalDate,
+    zoneId: ZoneId,
+    option: HomeE2ChartWindowOption,
+    futureDays: Long,
+): Pair<Instant, Instant> = Pair(
+    windowDate.atStartOfDay().minusDays(option.pastDays).atZone(zoneId).toInstant(),
+    windowDate.plusDays(futureDays).atStartOfDay().atZone(zoneId).toInstant(),
+)
 
 private fun pkDoseAmounts(
     medicine: Medicine?,

@@ -187,23 +187,24 @@ with the same collection time are ignored because they have null import
 provenance. Empty imported panels left behind after a moved result are
 deleted by the importer cleanup helper.
 
-## E2 results and estimate calibration
+## E2 and T results and estimate calibration
 
-Built-in E2 results (stored in canonical pg/mL) feed the route-scale lab
+Built-in results of the mode's hormone feed the route-scale lab
 adjustment described in
-[pk-differences.md](pk-differences.md#route-scale-estimate-calibration)
-when `SettingsState.hrtMode` is `FEMINIZING`. In `MASCULINIZING` mode,
-the E2 calibration intro, status section, and review prompts are hidden
-until testosterone calibration lands in 1.6.1. No other analyte, and no
-custom analyte, is read by the fit.
+[pk-differences.md](pk-differences.md#route-scale-estimate-calibration):
+E2 results (canonical pg/mL) when `SettingsState.hrtMode` is
+`FEMINIZING`, T results (canonical ng/dL) when it is `MASCULINIZING`.
+The intro, status section and review prompts are the same in both
+modes. No other analyte, and no custom analyte, is read by the fit.
 
 - **Collection time matters.** The fit compares each value with the
-  modeled drug-attributable E2 at `collectedAtEpochMillis`, so the
+  modeled drug-attributable level at `collectedAtEpochMillis`, so the
   collection time should be when the blood was drawn, not when the
   result was entered.
 - **Results the fit sets aside.** A result whose modeled drug signal at
-  collection time is below 5 pg/mL is marked "Not used", as a result
-  drawn long after the last estradiol dose usually is. A value of zero
+  collection time is below the floor (5 pg/mL for E2, 100 ng/dL for T)
+  is marked "Not used", as a result drawn long after the last dose
+  usually is. A value of zero
   or below cannot be log-transformed; it is set aside and listed for
   review. A result collected after now is left out until its time
   comes ("Not used yet"): the doses due before it aren't logged yet, so

@@ -18,10 +18,8 @@ import com.mkx.hrttracker.model.pk.PkMedicationSimulation
 import com.mkx.hrttracker.model.pk.PkPersonalParams
 import com.mkx.hrttracker.model.pk.PkProjectionResult
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationDisplayState
-import com.mkx.hrttracker.model.pk.buildEstradiolPkDoseEvent
-import com.mkx.hrttracker.model.pk.buildEstradiolPkDoseEvents
-import com.mkx.hrttracker.model.pk.buildEstradiolPkSimulationEntries
 import com.mkx.hrttracker.model.pk.buildHormonePkDoseEvent
+import com.mkx.hrttracker.model.pk.buildHormonePkDoseEvents
 import com.mkx.hrttracker.model.pk.buildHormonePkSimulationEntries
 import com.mkx.hrttracker.model.pk.projectionFutureDays
 import com.mkx.hrttracker.model.pk.windowEnd
@@ -40,7 +38,7 @@ import kotlin.math.roundToLong
  * It is also part of every estimate key and of the fit's identity, so nothing
  * an older engine derived or solved is reused.
  */
-const val PK_ENGINE_VERSION = 6
+const val PK_ENGINE_VERSION = 7
 
 /** SHA-256 of a canonical [HomeSnapshotCodec] encoding; hex, so a key holding it compares by value. */
 data class Digest(val hex: String) {
@@ -79,7 +77,7 @@ data class E2Inputs(
     /** Current Weight; unset falls back to the app default. */
     val weightKg: Double?,
     val option: HomeE2ChartWindowOption,
-    /** Null when no calibration ran. */
+    /** Solved from [hormone]'s results and doses; null when no calibration ran. */
     val fit: E2FitRecord?,
     /** Default hormone to estimate (from HrtMode.primaryHormone). */
     val hormone: PkHormone = PkHormone.ESTRADIOL,
@@ -102,7 +100,7 @@ data class HomeE2Estimate(
     val projection: PkProjectionResult,
     /** The READY band over the projection window; empty otherwise. */
     val bandKnots: List<HomePkBandKnotRecord>,
-    /** Null without a solved fit (and always null for TESTOSTERONE — A4 cut line). */
+    /** Null without a solved fit. */
     val calibration: HomePkCalibrationRecord?,
     val hormone: PkHormone = PkHormone.ESTRADIOL,
 )
@@ -116,7 +114,7 @@ data class HomeE2EstimateRecord(
 /** Exactly what [E2Derivation.deriveHomeEstimate] reads. */
 data class HomeEstimateKey(
     val engine: Int,
-    /** [E2Derivation.fitKey]; null when no calibration ran (always null for TESTOSTERONE). */
+    /** [E2Derivation.fitKey]; null when no calibration ran. */
     val fitKey: Digest?,
     /** Resolved: the default when unset. */
     val weightKg: Double,
@@ -153,6 +151,7 @@ data class CalibrationRenderKey(
     val option: HomeE2ChartWindowOption,
     val windowDate: LocalDate,
     val zoneId: String,
+    val hormone: PkHormone = PkHormone.ESTRADIOL,
 )
 
 /**
@@ -183,22 +182,8 @@ object E2Derivation {
             windowDate = now.toLocalDate(),
             zoneId = zoneId,
             option = inputs.option,
-            personalParams = if (hormone == PkHormone.ESTRADIOL) {
-                displayParams(inputs.fit)
-            } else {
-                PkPersonalParams.population()
-            },
+            personalParams = displayParams(inputs.fit),
         )
-        // Approved cut line A4: testosterone uses population curves only (no calibration).
-        if (hormone != PkHormone.ESTRADIOL) {
-            return HomeE2Estimate(
-                option = inputs.option,
-                projection = projection,
-                bandKnots = emptyList(),
-                calibration = null,
-                hormone = hormone,
-            )
-        }
         val solved = inputs.fit?.outcome as? FitOutcome.Solved
             ?: return HomeE2Estimate(
                 option = inputs.option,
@@ -249,6 +234,7 @@ object E2Derivation {
                 }
                 .orEmpty(),
             calibration = pkCalibrationStatus(solved.result, render),
+            hormone = hormone,
         )
     }
 
@@ -267,11 +253,7 @@ object E2Derivation {
         windowDate = now.toLocalDate(),
         zoneId = zoneId,
         option = HomeE2ChartWindowOption.SEVEN_DAYS,
-        personalParams = if (inputs.hormone == PkHormone.ESTRADIOL) {
-            displayParams(inputs.fit)
-        } else {
-            PkPersonalParams.population()
-        },
+        personalParams = displayParams(inputs.fit),
     )
 
     /**
@@ -287,18 +269,26 @@ object E2Derivation {
     ): PkCalibrationRenderResult? {
         val solved = inputs.fit?.outcome as? FitOutcome.Solved ?: return null
         val domainStart = calibrationDomainStart(now, zoneId)
+        val logged = loggedSince(inputs, domainStart, inputs.hormone, now, zoneId)
+        val statusRange = HomePkChartWindow.forNow(now, zoneId, inputs.option).range
         val domain = PkChartDomain.create(
             rangeStartEpochMillis = domainStart.toEpochMilli(),
-            rangeEndEpochMillis = now.toLocalDate().plusDays(CALIBRATION_DOMAIN_FUTURE_DAYS)
-                .atStartOfDay(zoneId).toInstant().toEpochMilli(),
+            // The chart is a whole number of hours from a local midnight, so
+            // across a spring-forward its range ends an hour past the last one.
+            rangeEndEpochMillis = maxOf(
+                now.toLocalDate().plusDays(CALIBRATION_DOMAIN_FUTURE_DAYS)
+                    .atStartOfDay(zoneId).toInstant().toEpochMilli(),
+                statusRange.last,
+            ),
             samplingIntervalMillis = BAND_SAMPLING_INTERVAL_MILLIS,
+            // Where Home samples these doses, over the range the status
+            // describes: a route that shapes the estimate only between the
+            // six-hour samples counts here as it does there.
+            protectedKnotEpochMillis = PkMedicationSimulation.mainHormoneProjectionSampleEpochMillis(
+                inputs.hormone, logged, now.toLocalDate(), zoneId, inputs.option,
+            ).filter { millis -> millis in statusRange },
         ) ?: return null
-        return renderFit(
-            solved, inputs, domain,
-            logged = loggedSince(inputs, domainStart),
-            planned = emptyList(),
-            statusRange = HomePkChartWindow.forNow(now, zoneId, inputs.option).range,
-        )
+        return renderFit(solved, inputs, domain, logged, planned = emptyList(), statusRange = statusRange)
     }
 
     fun homeEstimateKey(
@@ -309,7 +299,7 @@ object E2Derivation {
         val hormone = inputs.hormone
         return HomeEstimateKey(
             engine = PK_ENGINE_VERSION,
-            fitKey = if (hormone == PkHormone.ESTRADIOL) inputs.fit?.let(::fitKey) else null,
+            fitKey = inputs.fit?.let(::fitKey),
             weightKg = PkMedicationSimulation.resolvedBodyWeightKg(inputs.weightKg),
             logged = loggedDigest(inputs, chartStart(now, zoneId, inputs.option), hormone, now, zoneId),
             planned = doseEventsDigest(plannedEntries(inputs, now, zoneId, hormone), isPlanned = true, hormone = hormone),
@@ -328,7 +318,7 @@ object E2Derivation {
         val hormone = inputs.hormone
         return WidgetEstimateKey(
             engine = PK_ENGINE_VERSION,
-            fitKey = if (hormone == PkHormone.ESTRADIOL) inputs.fit?.let(::fitKey) else null,
+            fitKey = inputs.fit?.let(::fitKey),
             weightKg = PkMedicationSimulation.resolvedBodyWeightKg(inputs.weightKg),
             logged = loggedDigest(inputs, chartStart(now, zoneId, HomeE2ChartWindowOption.SEVEN_DAYS), hormone, now, zoneId),
             windowDate = now.toLocalDate(),
@@ -342,10 +332,11 @@ object E2Derivation {
             engine = PK_ENGINE_VERSION,
             fitKey = inputs.fit?.let(::fitKey),
             weightKg = PkMedicationSimulation.resolvedBodyWeightKg(inputs.weightKg),
-            logged = loggedDigest(inputs, calibrationDomainStart(now, zoneId)),
+            logged = loggedDigest(inputs, calibrationDomainStart(now, zoneId), inputs.hormone, now, zoneId),
             option = inputs.option,
             windowDate = now.toLocalDate(),
             zoneId = zoneId.id,
+            hormone = inputs.hormone,
         )
     }
 
@@ -444,7 +435,14 @@ object E2Derivation {
     // ponytail: four slots each, matched by identity: Home, the calibration
     // page and the widget each read one window. Widen if more observers show up.
     private val fitKeys = ArrayDeque<Pair<E2FitRecord, Digest>>()
-    private val loggedDigests = ArrayDeque<Triple<List<MedicationLogEntry>, Instant, Digest>>()
+    private val loggedDigests = ArrayDeque<LoggedDigest>()
+
+    private class LoggedDigest(
+        val entries: List<MedicationLogEntry>,
+        val lookbackStart: Instant,
+        val hormone: PkHormone,
+        val digest: Digest,
+    )
 
     private fun loggedDigest(
         inputs: E2Inputs,
@@ -453,17 +451,14 @@ object E2Derivation {
         now: LocalDateTime? = null,
         zoneId: ZoneId? = null,
     ): Digest {
-        if (hormone != PkHormone.ESTRADIOL) {
-            return doseEventsDigest(
-                loggedSince(inputs, windowStart, hormone, now, zoneId),
-                isPlanned = false,
-                hormone = hormone,
-            )
-        }
-        val entries = inputs.estradiolEntries
-        return loggedDigests.memo({ (list, start) -> list === entries && start == windowStart }) {
-            Triple(entries, windowStart, doseEventsDigest(loggedSince(inputs, windowStart, hormone), isPlanned = false, hormone = hormone))
-        }.third
+        val entries = inputs.entries(hormone)
+        val lookbackStart = loggedLookbackStart(windowStart, hormone, now, zoneId)
+        return loggedDigests.memo({ slot ->
+            slot.entries === entries && slot.lookbackStart == lookbackStart && slot.hormone == hormone
+        }) {
+            val logged = loggedSince(inputs, windowStart, hormone, now, zoneId)
+            LoggedDigest(entries, lookbackStart, hormone, doseEventsDigest(logged, isPlanned = false, hormone = hormone))
+        }.digest
     }
 
     /** The slot [matches] finds, or [compute]'s, kept as the newest. Computed outside the lock. */
@@ -487,15 +482,17 @@ object E2Derivation {
         result = solved.result,
         originEpochMillis = solved.originEpochMillis,
         weightKg = PkMedicationSimulation.resolvedBodyWeightKg(inputs.weightKg),
-        // Every fit is solved with the default; changing it bumps PK_ENGINE_VERSION.
-        config = PkCalibrationConfig.Default,
+        // Every fit is solved with its hormone's config; changing one bumps PK_ENGINE_VERSION.
+        config = PkCalibrationConfig.forHormone(inputs.hormone),
         domain = domain,
-        doseEvents = buildEstradiolPkDoseEvents(
+        doseEvents = buildHormonePkDoseEvents(
+            hormone = inputs.hormone,
             anchor = Instant.ofEpochMilli(solved.originEpochMillis),
             realEntries = logged,
             plannedEntries = planned,
         ),
         statusRange = statusRange,
+        hormone = inputs.hormone,
     )
 
     /**
@@ -514,16 +511,20 @@ object E2Derivation {
         now: LocalDateTime? = null,
         zoneId: ZoneId? = null,
     ): List<MedicationLogEntry> {
-        val lookbackStart = if (hormone == PkHormone.TESTOSTERONE && now != null && zoneId != null) {
+        val lookbackStart = loggedLookbackStart(windowStart, hormone, now, zoneId)
+        return inputs.entries(hormone).filter { entry -> !entry.appliedAt.isBefore(lookbackStart) }
+    }
+
+    private fun loggedLookbackStart(windowStart: Instant, hormone: PkHormone, now: LocalDateTime?, zoneId: ZoneId?): Instant =
+        if (hormone == PkHormone.TESTOSTERONE && now != null && zoneId != null) {
             loggedEntriesStart(now, zoneId, PkHormone.TESTOSTERONE)
         } else {
             windowStart.minus(PK_CALIBRATION_DOSE_LOOKBACK)
         }
-        val entries = when (hormone) {
-            PkHormone.ESTRADIOL -> inputs.estradiolEntries
-            PkHormone.TESTOSTERONE -> inputs.testosteroneEntries
-        }
-        return entries.filter { entry -> !entry.appliedAt.isBefore(lookbackStart) }
+
+    private fun E2Inputs.entries(hormone: PkHormone): List<MedicationLogEntry> = when (hormone) {
+        PkHormone.ESTRADIOL -> estradiolEntries
+        PkHormone.TESTOSTERONE -> testosteroneEntries
     }
 
     private fun chartStart(now: LocalDateTime, zoneId: ZoneId, option: HomeE2ChartWindowOption): Instant =
