@@ -158,7 +158,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In the calibration editor, a result left blank is left out, so Save needs only one value. Clearing a saved result and saving deletes it.
 - Settings' Widgets is now a full page, with a preview that shows example data and a button that steps through the widgets. There and in a widget's own settings, Save is in the top bar, leaving with unsaved changes asks first, and Accent color is a switch between Adaptive and a color you choose. Reset to default is in the page's More menu.
 - Medicines are now called medications throughout the app.
-- In onboarding, Back follows the gesture to the step before, and out of the plan editor and the stock page, and the progress bar stays in place and moves with it. On the last step, Back opens the app, as Open Featherline does, instead of returning to the HRT mode step.
+- In onboarding, Back follows the gesture to the step before, and out of the plan editor and the stock page, and the progress bar stays in place and moves with it. On the last step, Back opens the app, as Open Featherline does, instead of returning to the HRT mode step, and the gesture slides onboarding away with Home coming in under it.
 
 ## [1.4.2] - 2026-10-14
 

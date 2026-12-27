@@ -223,10 +223,11 @@ internal fun shouldShowExactAlarmOnboardingCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OnboardingScreen(
+internal fun OnboardingScreen(
+    leave: OnboardingLeave,
     onOpenPrivacyPolicy: () -> Unit,
-    onCompleteEnabled: () -> Unit,
-    onCompleteDeclined: () -> Unit,
+    onCompleteEnabled: (onFailure: () -> Unit) -> Unit,
+    onCompleteDeclined: (onFailure: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
@@ -357,15 +358,15 @@ fun OnboardingScreen(
         reminderCapabilityReconciler.requestReconcile("onboarding_exact_alarm_result")
     }
 
-    val finishOnboarding = {
-        if (remindersEnabledEffective) onCompleteEnabled() else onCompleteDeclined()
+    val finishOnboarding = { forward: Boolean ->
+        leave.start(forward, if (remindersEnabledEffective) onCompleteEnabled else onCompleteDeclined)
     }
 
     val goNext = {
         if (step < totalSteps - 1) {
             step += 1
         } else {
-            finishOnboarding()
+            finishOnboarding(true)
         }
     }
     val declineRemindersAndGoNext: () -> Unit = {
@@ -392,10 +393,10 @@ fun OnboardingScreen(
     val stockMotion = rememberSeekableBack(showStockOnboarding, label = "onboarding-stock-medicine-manager")
     stockMotion.follow(showStockOnboarding)
 
-    // Plain Backs, for while a page is still moving, when the gestures below are off. The last
-    // step has only this one: Back there is its button, which opens the app.
+    // Plain Backs, for while a page is still moving, when the gestures below are off. On the last
+    // step it does nothing: a second Back out of the plan editor must not finish onboarding.
     BackHandler(enabled = step > 0 && !showGroupEditor && !showStockOnboarding) {
-        if (step == totalSteps - 1) finishOnboarding() else step -= 1
+        if (step < totalSteps - 1) step -= 1
     }
     BackHandler(enabled = showGroupEditor) { showGroupEditor = false }
     BackHandler(enabled = showStockOnboarding) { showStockOnboarding = false }
@@ -407,6 +408,11 @@ fun OnboardingScreen(
     stepMotion.BackHandler(backTo = backStep) { backStep?.let { step = it } }
     groupEditorMotion.BackHandler(backTo = if (showGroupEditor) false else null) { showGroupEditor = false }
     stockMotion.BackHandler(backTo = if (showStockOnboarding) false else null) { showStockOnboarding = false }
+    // The last step's Back opens the app, as its button does, once a page over it has gone.
+    val isLastStepOnTop = step == totalSteps - 1 &&
+        !showGroupEditor && !groupEditorMotion.transition.currentState &&
+        !showStockOnboarding && !stockMotion.transition.currentState
+    leave.motion.BackHandler(backTo = if (isLastStepOnTop) false else null) { finishOnboarding(false) }
 
     Surface(
         modifier = modifier.fillMaxSize(),

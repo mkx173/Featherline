@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
+import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -48,6 +49,7 @@ class OnboardingBackTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val finished = mutableListOf<String>()
+    private var failWrite: () -> Unit = {}
 
     @Before
     fun setUp() {
@@ -70,11 +72,19 @@ class OnboardingBackTest {
         coEvery { viewModel.setHrtModeDuringOnboarding(any()) } returns true
         composeRule.setContent {
             HrtTrackerTheme(dynamicColor = false) {
-                OnboardingScreen(
-                    onOpenPrivacyPolicy = {},
-                    onCompleteEnabled = { finished += "enabled" },
-                    onCompleteDeclined = { finished += "declined" },
-                    viewModel = viewModel,
+                // As MainActivity hosts it. It never turns invisible: the write is still going.
+                OnboardingOverHome(
+                    visible = true,
+                    home = { modifier -> Text("Home", modifier) },
+                    onboarding = { leave ->
+                        OnboardingScreen(
+                            leave = leave,
+                            onOpenPrivacyPolicy = {},
+                            onCompleteEnabled = { finished += "enabled" },
+                            onCompleteDeclined = { finished += "declined"; failWrite = it },
+                            viewModel = viewModel,
+                        )
+                    },
                 )
             }
         }
@@ -104,19 +114,49 @@ class OnboardingBackTest {
     }
 
     @Test
-    fun backOnTheLastStep_opensTheApp_insteadOfGoingBack() {
-        goToReminders()
-        click(R.string.onboarding_continue)
-        click(R.string.settings_hrt_mode_masculinizing)
-        click(R.string.onboarding_continue)
-        node(R.string.onboarding_useful_title).assertExists()
+    fun aBackGestureOnTheLastStep_slidesItOutToTheRight_cancelledItStays_releasedItOpensTheApp() {
+        goToLastStep()
+        val lastStep = node(R.string.onboarding_useful_title)
+        val home = composeRule.onNodeWithText("Home")
+        val shownAt = lastStep.getUnclippedBoundsInRoot().left
 
         backGesture()
+        assertTrue(lastStep.getUnclippedBoundsInRoot().left > shownAt)
+        assertTrue(home.getUnclippedBoundsInRoot().left < 0.dp)
         node(R.string.onboarding_hrt_mode_title).assertDoesNotExist()
-        back()
+        composeRule.runOnIdle { dispatcher.dispatchOnBackCancelled() }
+        composeRule.waitForIdle()
+        assertEquals(shownAt, lastStep.getUnclippedBoundsInRoot().left)
+        assertEquals(emptyList<String>(), finished)
 
+        backGesture()
+        back()
         assertEquals(listOf("declined"), finished)
-        node(R.string.onboarding_useful_title).assertExists()
+        lastStep.assertDoesNotExist()
+        assertEquals(0.dp, home.getUnclippedBoundsInRoot().left)
+    }
+
+    @Test
+    fun theLastStepsButton_slidesItOutToTheLeft_andAFailedWriteBringsItBack() {
+        goToLastStep()
+        val lastStep = node(R.string.onboarding_useful_title)
+        val shownAt = lastStep.getUnclippedBoundsInRoot().left
+
+        composeRule.mainClock.autoAdvance = false
+        node(R.string.onboarding_open_app).performClick()
+        composeRule.mainClock.advanceTimeBy(150)
+        assertTrue(lastStep.getUnclippedBoundsInRoot().left < shownAt)
+        assertTrue(composeRule.onNodeWithText("Home").getUnclippedBoundsInRoot().left > 0.dp)
+        // A Back as it leaves finishes nothing twice.
+        composeRule.runOnUiThread { dispatcher.onBackPressed() }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(listOf("declined"), finished)
+        lastStep.assertDoesNotExist()
+
+        composeRule.runOnIdle { failWrite() }
+        composeRule.waitForIdle()
+        assertEquals(shownAt, lastStep.getUnclippedBoundsInRoot().left)
     }
 
     @Test
@@ -148,6 +188,14 @@ class OnboardingBackTest {
         val background = image[2, image.height / 2]
         // Its middle: 24 dp down, 8 dp tall. The step's own header starts below it.
         return image[x, with(composeRule.density) { 28.dp.roundToPx() }] != background
+    }
+
+    private fun goToLastStep() {
+        goToReminders()
+        click(R.string.onboarding_continue)
+        click(R.string.settings_hrt_mode_masculinizing)
+        click(R.string.onboarding_continue)
+        node(R.string.onboarding_useful_title).assertExists()
     }
 
     private fun goToReminders() {

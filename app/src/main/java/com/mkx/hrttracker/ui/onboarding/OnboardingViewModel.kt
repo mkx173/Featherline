@@ -83,7 +83,7 @@ class OnboardingViewModel @Inject constructor(
     val isWeightSyncing: StateFlow<Boolean> = weightSyncCoordinator.isSyncing
     val healthConnectReadingProblem: StateFlow<ReadingProblem?> = weightSyncCoordinator.readingProblem
 
-    fun completeWithRemindersEnabled() {
+    fun completeWithRemindersEnabled(onFailure: () -> Unit = {}) {
         viewModelScope.launch {
             try {
                 settingsRepository.setRemindersEnabled(true)
@@ -92,6 +92,7 @@ class OnboardingViewModel @Inject constructor(
                 throw error
             } catch (error: Exception) {
                 mutationEvents.tryEmit(OnboardingMutationEvent.Failure(error))
+                onFailure()
                 return@launch
             }
             rescheduleRemindersBestEffort()
@@ -116,7 +117,7 @@ class OnboardingViewModel @Inject constructor(
         return true
     }
 
-    fun completeWithRemindersDeclined() {
+    fun completeWithRemindersDeclined(onFailure: () -> Unit = {}) {
         viewModelScope.launch {
             try {
                 settingsRepository.setRemindersEnabled(false)
@@ -125,6 +126,7 @@ class OnboardingViewModel @Inject constructor(
                 throw error
             } catch (error: Exception) {
                 mutationEvents.tryEmit(OnboardingMutationEvent.Failure(error))
+                onFailure()
             }
         }
     }

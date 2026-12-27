@@ -86,6 +86,23 @@ class OnboardingViewModelTest {
         Dispatchers.resetMain()
     }
 
+    // Onboarding has left by then: only the callback brings it back.
+    @Test
+    fun complete_callsOnFailure_onlyWhenTheWriteFails() = runTest {
+        val viewModel = createViewModel()
+        val failures = mutableListOf<String>()
+        viewModel.completeWithRemindersEnabled { failures += "enabled" }
+        viewModel.completeWithRemindersDeclined { failures += "declined" }
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), failures)
+
+        coEvery { settingsRepository.setOnboardingCompleted(any()) } throws java.io.IOException("disk")
+        viewModel.completeWithRemindersEnabled { failures += "enabled" }
+        viewModel.completeWithRemindersDeclined { failures += "declined" }
+        advanceUntilIdle()
+        assertEquals(listOf("enabled", "declined"), failures)
+    }
+
     @Test
     fun setRemindersEnabledDuringOnboarding_enablesMasterSwitchWithoutCompletingOnboarding() =
         runTest {
