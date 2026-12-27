@@ -14,8 +14,6 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -31,12 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -71,14 +66,9 @@ import com.mkx.hrttracker.ui.components.hazeSourceArea
 import com.mkx.hrttracker.ui.components.rememberChromeHazeState
 import com.mkx.hrttracker.ui.main.DoseRowHighlightKey
 import com.mkx.hrttracker.ui.main.MainViewModel
-import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterFadeEasing
-import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterOffset
-import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterTransition
 import com.mkx.hrttracker.ui.navigation.sharedAxisXExitFadeEasing
-import com.mkx.hrttracker.ui.navigation.sharedAxisXExitTransition
-import com.mkx.hrttracker.ui.navigation.sharedAxisXSlideDistancePx
-import com.mkx.hrttracker.ui.navigation.sharedAxisXSlideEasing
 import com.mkx.hrttracker.ui.navigation.sharedAxisXTransitionDurationMillis
+import com.mkx.hrttracker.ui.onboarding.OnboardingOverHome
 import com.mkx.hrttracker.ui.onboarding.OnboardingScreen
 import com.mkx.hrttracker.ui.onboarding.OnboardingViewModel
 import com.mkx.hrttracker.ui.security.AppAuthenticationPromptEffect
@@ -302,8 +292,6 @@ class MainActivity : AppCompatActivity() {
                     val milestonesDeepLinkSignal by
                         mainViewModel.milestonesDeepLinkSignal.collectAsStateWithLifecycle()
                     val context = LocalContext.current
-                    val density = LocalDensity.current
-                    val layoutDirection = LocalLayoutDirection.current
                     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
                     val onboardingChromeHazeState = rememberChromeHazeState()
 
@@ -379,111 +367,67 @@ class MainActivity : AppCompatActivity() {
 
                         !contentLayers.showHomeShell -> Unit
                         else -> {
-                            val hiddenHomeOffsetPx = sharedAxisXEnterOffset(
-                                slideDistancePx = sharedAxisXSlideDistancePx(density),
-                                forward = true,
-                                layoutDirection = layoutDirection,
-                            )
-                            val homeOffsetX by animateIntAsState(
-                                targetValue = if (onboardingUiState.shouldShowOnboarding) {
-                                    hiddenHomeOffsetPx
-                                } else {
-                                    0
-                                },
-                                animationSpec = tween(
-                                    durationMillis = sharedAxisXTransitionDurationMillis,
-                                    easing = sharedAxisXSlideEasing,
-                                ),
-                                label = "home-offset-x",
-                            )
-                            val homeAlpha by animateFloatAsState(
-                                targetValue = if (onboardingUiState.shouldShowOnboarding) 0f else 1f,
-                                animationSpec = tween(
-                                    durationMillis = sharedAxisXTransitionDurationMillis,
-                                    easing = if (onboardingUiState.shouldShowOnboarding) {
-                                        sharedAxisXExitFadeEasing
-                                    } else {
-                                        sharedAxisXEnterFadeEasing
-                                    },
-                                ),
-                                label = "home-alpha",
-                            )
-
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(MaterialTheme.colorScheme.surface)
                             ) {
-                                HiddenUnderAppLock(
-                                    locked = contentLayers.showInWindowLockScreen,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            translationX = homeOffsetX.toFloat()
-                                            alpha = homeAlpha
-                                        },
-                                ) {
-                                    val highlightEffectsEnabled =
-                                        !contentLayers.showInWindowLockScreen &&
-                                                !onboardingUiState.shouldShowOnboarding
-                                    HrtTrackerApp(
-                                        navController = navController,
-                                        homeDeepLinkSignal = homeDeepLinkSignal,
-                                        milestonesDeepLinkSignal = milestonesDeepLinkSignal,
-                                        onConsumeMilestonesDeepLink =
-                                            mainViewModel::consumeMilestonesDeepLink,
-                                        onMilestonesDeepLinkSettled = {
-                                            awaitingMilestonesEntry = false
-                                        },
-                                        onDropHomeDeepLinkHighlight =
-                                            mainViewModel::dropHighlightRequest,
-                                        highlightEffectsEnabled = highlightEffectsEnabled,
-                                        classicNavigationBar =
-                                            settingsState.classicNavigationBarEnabled,
-                                    )
-                                }
-
-                                AnimatedVisibility(
+                                OnboardingOverHome(
                                     visible = onboardingUiState.shouldShowOnboarding,
-                                    modifier = Modifier.fillMaxSize(),
-                                    enter = sharedAxisXEnterTransition(
-                                        density = density,
-                                        layoutDirection = layoutDirection,
-                                        forward = false,
-                                    ),
-                                    exit = sharedAxisXExitTransition(
-                                        density = density,
-                                        layoutDirection = layoutDirection,
-                                        forward = true,
-                                    ),
-                                    label = "onboarding-overlay",
-                                ) {
-                                    CompositionLocalProvider(
-                                        LocalChromeHazeState provides onboardingChromeHazeState,
-                                    ) {
+                                    home = { homeModifier ->
                                         HiddenUnderAppLock(
                                             locked = contentLayers.showInWindowLockScreen,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .hazeSourceArea(onboardingChromeHazeState),
+                                            modifier = homeModifier.fillMaxSize(),
                                         ) {
-                                            OnboardingScreen(
-                                                onOpenPrivacyPolicy = {
-                                                    context.startActivity(
-                                                        Intent(
-                                                            Intent.ACTION_VIEW,
-                                                            privacyPolicyUrl.toUri()
-                                                        )
-                                                    )
+                                            val highlightEffectsEnabled =
+                                                !contentLayers.showInWindowLockScreen &&
+                                                        !onboardingUiState.shouldShowOnboarding
+                                            HrtTrackerApp(
+                                                navController = navController,
+                                                homeDeepLinkSignal = homeDeepLinkSignal,
+                                                milestonesDeepLinkSignal = milestonesDeepLinkSignal,
+                                                onConsumeMilestonesDeepLink =
+                                                    mainViewModel::consumeMilestonesDeepLink,
+                                                onMilestonesDeepLinkSettled = {
+                                                    awaitingMilestonesEntry = false
                                                 },
-                                                onCompleteEnabled =
-                                                    onboardingViewModel::completeWithRemindersEnabled,
-                                                onCompleteDeclined =
-                                                    onboardingViewModel::completeWithRemindersDeclined,
+                                                onDropHomeDeepLinkHighlight =
+                                                    mainViewModel::dropHighlightRequest,
+                                                highlightEffectsEnabled = highlightEffectsEnabled,
+                                                classicNavigationBar =
+                                                    settingsState.classicNavigationBarEnabled,
                                             )
                                         }
-                                    }
-                                }
+                                    },
+                                    onboarding = { leave ->
+                                        CompositionLocalProvider(
+                                            LocalChromeHazeState provides onboardingChromeHazeState,
+                                        ) {
+                                            HiddenUnderAppLock(
+                                                locked = contentLayers.showInWindowLockScreen,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .hazeSourceArea(onboardingChromeHazeState),
+                                            ) {
+                                                OnboardingScreen(
+                                                    leave = leave,
+                                                    onOpenPrivacyPolicy = {
+                                                        context.startActivity(
+                                                            Intent(
+                                                                Intent.ACTION_VIEW,
+                                                                privacyPolicyUrl.toUri()
+                                                            )
+                                                        )
+                                                    },
+                                                    onCompleteEnabled =
+                                                        onboardingViewModel::completeWithRemindersEnabled,
+                                                    onCompleteDeclined =
+                                                        onboardingViewModel::completeWithRemindersDeclined,
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
 
                                 AppLockBackHandler(enabled = contentLayers.showInWindowLockScreen)
                                 AnimatedVisibility(

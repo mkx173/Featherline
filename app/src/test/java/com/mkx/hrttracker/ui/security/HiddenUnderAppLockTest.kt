@@ -190,7 +190,7 @@ class HiddenUnderAppLockTest {
     @Test
     fun mainActivity_hidesTheOnboardingOverlayUnderTheLock() {
         val overlay = File("src/main/java/com/mkx/hrttracker/MainActivity.kt").readText()
-            .substringAfter("label = \"onboarding-overlay\"")
+            .substringAfter("onboarding = { leave ->")
             .substringBefore("OnboardingScreen(")
 
         assertTrue(

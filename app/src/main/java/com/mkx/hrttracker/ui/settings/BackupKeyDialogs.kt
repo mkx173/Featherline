@@ -12,7 +12,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
@@ -20,13 +19,10 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.createChildTransition
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
@@ -97,7 +93,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -220,7 +215,11 @@ import com.mkx.hrttracker.ui.components.NavigationLockEffect
 import com.mkx.hrttracker.ui.components.NavigationLockState
 import com.mkx.hrttracker.ui.components.PageSnackbarHosts
 import com.mkx.hrttracker.ui.components.PreferenceSegmentedListItem
+import com.mkx.hrttracker.ui.components.BackHandler
+import com.mkx.hrttracker.ui.components.SeekableBack
 import com.mkx.hrttracker.ui.components.SegmentedProgress
+import com.mkx.hrttracker.ui.components.follow
+import com.mkx.hrttracker.ui.components.rememberSeekableBack
 import com.mkx.hrttracker.ui.components.SheetLineEnter
 import com.mkx.hrttracker.ui.components.SheetLineExit
 import com.mkx.hrttracker.ui.components.ownImePadding
@@ -249,7 +248,6 @@ import kotlin.math.PI
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------
 // Full-screen pages: an X at top left, the buttons at the bottom. Windows gated and hidden under the
@@ -1749,74 +1747,6 @@ private fun BackupFullScreenPage(
         BackupPageFrame(onBack, closeLabel, closeIcon, closeEnabled, modifier = modifier) {
             BackupPageBody(modifier = Modifier.weight(1f), bottomBar = bottomBar, content = content)
         }
-    }
-}
-
-/**
- * A transition that a back gesture seeks, as the app's subpages do (NavHost's predictive back):
- * [follow] takes it to the state shown, and [BackHandler] toward where Back goes as it is drawn.
- */
-private class SeekableBack<S : Any>(val state: SeekableTransitionState<S>, val transition: Transition<S>) {
-    // While a gesture is drawn: where it goes, and how far.
-    var seekingTo by mutableStateOf<S?>(null)
-    var progress by mutableFloatStateOf(0f)
-    // Where a released gesture went: held until the transition has landed, whatever is shown meanwhile.
-    var released by mutableStateOf<S?>(null)
-}
-
-@Composable
-private fun <S : Any> rememberSeekableBack(initial: S, label: String): SeekableBack<S> {
-    val state = remember { SeekableTransitionState(initial) }
-    val transition = rememberTransition(state, label)
-    return remember(transition) { SeekableBack(state, transition) }
-}
-
-/** To [target], or where a gesture says; returns where it is going. */
-@Composable
-private fun <S : Any> SeekableBack<S>.follow(target: S): S {
-    val seekingTo = seekingTo
-    val to = released ?: target
-    if (seekingTo != null) {
-        LaunchedEffect(seekingTo) { snapshotFlow { progress }.collect { state.seekTo(it, seekingTo) } }
-    } else {
-        LaunchedEffect(to) {
-            if (state.currentState == to && state.targetState != to) {
-                // Let go of: back the way it came, then there, as NavHost does.
-                val totalMillis = transition.totalDurationNanos / 1_000_000
-                animate(state.fraction, 0f, animationSpec = tween((state.fraction * totalMillis).toInt())) { value, _ ->
-                    if (value > 0f) launch { state.seekTo(value) }
-                }
-                state.snapTo(to)
-            } else {
-                state.animateTo(to)
-            }
-            released = null
-        }
-    }
-    return to
-}
-
-/**
- * Back toward [backTo], the transition following the gesture as it is drawn; released, [onBack]
- * runs once and the transition finishes there. Null: no handler, so Back is the window's own.
- * Below Android 14, or from a Back key, the same with no progress.
- */
-@Composable
-private fun <S : Any> SeekableBack<S>.BackHandler(backTo: S?, onBack: () -> Unit) {
-    val isIdle = released == null && state.currentState == state.targetState
-    PredictiveBackHandler(enabled = backTo != null && isIdle) { events ->
-        // A second Back before this one turned off: it has gone already.
-        if (backTo == null || released != null) return@PredictiveBackHandler events.collect {}
-        try {
-            events.collect { event ->
-                progress = event.progress
-                seekingTo = backTo
-            }
-        } finally {
-            seekingTo = null
-        }
-        released = backTo
-        onBack()
     }
 }
 

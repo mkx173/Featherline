@@ -17,7 +17,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.createChildTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -118,6 +122,7 @@ import com.mkx.hrttracker.ui.catalog.MedicineManagerLaunchMode
 import com.mkx.hrttracker.ui.catalog.MedicinesScreen
 import com.mkx.hrttracker.ui.catalog.NewMedicineSlotViewModel
 import com.mkx.hrttracker.ui.components.AppContentMaxWidth
+import com.mkx.hrttracker.ui.components.BackHandler
 import com.mkx.hrttracker.ui.components.HrtButton
 import com.mkx.hrttracker.ui.components.rememberAccessDenials
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
@@ -127,6 +132,8 @@ import com.mkx.hrttracker.ui.components.shortLabelRes
 import com.mkx.hrttracker.ui.hideBottomSheet
 import com.mkx.hrttracker.ui.components.HrtModeOptions
 import com.mkx.hrttracker.ui.components.SegmentedProgress
+import com.mkx.hrttracker.ui.components.follow
+import com.mkx.hrttracker.ui.components.rememberSeekableBack
 import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterTransition
 import com.mkx.hrttracker.ui.navigation.sharedAxisXExitTransition
 import com.mkx.hrttracker.ui.plan.MedicationGroupEditorScreen
@@ -216,10 +223,11 @@ internal fun shouldShowExactAlarmOnboardingCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OnboardingScreen(
+internal fun OnboardingScreen(
+    leave: OnboardingLeave,
     onOpenPrivacyPolicy: () -> Unit,
-    onCompleteEnabled: () -> Unit,
-    onCompleteDeclined: () -> Unit,
+    onCompleteEnabled: (onFailure: () -> Unit) -> Unit,
+    onCompleteDeclined: (onFailure: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
@@ -350,19 +358,20 @@ fun OnboardingScreen(
         reminderCapabilityReconciler.requestReconcile("onboarding_exact_alarm_result")
     }
 
-    val finishOnboarding = {
-        if (remindersEnabledEffective) onCompleteEnabled() else onCompleteDeclined()
+    val finishOnboarding = { forward: Boolean ->
+        // As they are now, not as last composed: a back gesture keeps the lambda it started with,
+        // and declining would turn off reminders that were turned on meanwhile.
+        val remindersEnabledNow = reminderCapabilityReconciler.state.value.hasNotificationAccess &&
+            viewModel.uiState.value.remindersEnabled
+        leave.start(forward, if (remindersEnabledNow) onCompleteEnabled else onCompleteDeclined)
     }
 
     val goNext = {
         if (step < totalSteps - 1) {
             step += 1
         } else {
-            finishOnboarding()
+            finishOnboarding(true)
         }
-    }
-    val goPrev = {
-        if (step > 0) step -= 1
     }
     val declineRemindersAndGoNext: () -> Unit = {
         coroutineScope.launch {
@@ -381,200 +390,223 @@ fun OnboardingScreen(
         }
     }
 
-    BackHandler(enabled = step > 0 && !showGroupEditor && !showStockOnboarding) { goPrev() }
+    val stepMotion = rememberSeekableBack(step, label = "onboarding-step")
+    stepMotion.follow(step)
+    val groupEditorMotion = rememberSeekableBack(showGroupEditor, label = "onboarding-group-editor")
+    groupEditorMotion.follow(showGroupEditor)
+    val stockMotion = rememberSeekableBack(showStockOnboarding, label = "onboarding-stock-medicine-manager")
+    stockMotion.follow(showStockOnboarding)
+
+    // Plain Backs, for while a page is still moving, when the gestures below are off. On the last
+    // step it does nothing: a second Back out of the plan editor must not finish onboarding.
+    BackHandler(enabled = step > 0 && !showGroupEditor && !showStockOnboarding) {
+        if (step < totalSteps - 1) step -= 1
+    }
     BackHandler(enabled = showGroupEditor) { showGroupEditor = false }
     BackHandler(enabled = showStockOnboarding) { showStockOnboarding = false }
+
+    val backStep = (step - 1).takeIf {
+        step in 1 until totalSteps - 1 && !showGroupEditor && !showStockOnboarding
+    }
+    // To the step the gesture drew, also if saving the HRT mode moved on meanwhile.
+    stepMotion.BackHandler(backTo = backStep) { backStep?.let { step = it } }
+    groupEditorMotion.BackHandler(backTo = if (showGroupEditor) false else null) { showGroupEditor = false }
+    stockMotion.BackHandler(backTo = if (showStockOnboarding) false else null) { showStockOnboarding = false }
+    // The last step's Back opens the app, as its button does, once the step is in place and a page
+    // over it has gone.
+    val isLastStepOnTop = step == totalSteps - 1 && stepMotion.isSettledAt(step) &&
+        !showGroupEditor && groupEditorMotion.isSettledAt(false) &&
+        !showStockOnboarding && stockMotion.isSettledAt(false)
+    leave.motion.BackHandler(backTo = if (isLastStepOnTop) false else null) { finishOnboarding(false) }
 
     Surface(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.surface,
     ) {
-        OnboardingContentFrame {
-            AnimatedContent(
-                targetState = step,
-                modifier = Modifier.fillMaxSize(),
-                transitionSpec = {
-                    val forward = targetState > initialState
-                    sharedAxisXEnterTransition(
-                        density = density,
-                        layoutDirection = layoutDirection,
-                        forward = forward,
-                    ) togetherWith sharedAxisXExitTransition(
-                        density = density,
-                        layoutDirection = layoutDirection,
-                        forward = forward,
-                    )
-                },
-                label = "onboarding-step",
+        OnboardingContentFrame(
+            modifier = Modifier
+                .pageUnder(groupEditorMotion.transition)
+                .pageUnder(stockMotion.transition),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding(),
             ) {
-                val currentStep = it
-                val showProgress = currentStep >= 1
-
-                Column(
+                OnboardingTopChrome(step = stepMotion.transition, progressTotal = progressSteps)
+                stepMotion.transition.AnimatedContent(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .systemBarsPadding(),
-                ) {
-                    OnboardingTopChrome(
-                        showProgress = showProgress,
-                        progressTotal = progressSteps,
-                        progressCurrent = currentStep,
-                    )
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    transitionSpec = {
+                        val forward = targetState > initialState
+                        sharedAxisXEnterTransition(
+                            density = density,
+                            layoutDirection = layoutDirection,
+                            forward = forward,
+                        ) togetherWith sharedAxisXExitTransition(
+                            density = density,
+                            layoutDirection = layoutDirection,
+                            forward = forward,
+                        )
+                    },
+                ) { currentStep ->
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        ) {
+                            when (currentStep) {
+                                0 -> StartStep(
+                                    animationPlayed = startAnimationPlayed,
+                                    onAnimationPlayed = { startAnimationPlayed = true },
+                                )
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    ) {
-                        when (currentStep) {
-                            0 -> StartStep(
-                                animationPlayed = startAnimationPlayed,
-                                onAnimationPlayed = { startAnimationPlayed = true },
-                            )
+                                1 -> DisclaimerStep(
+                                    accepted = accepted,
+                                    onAcceptedChange = { accepted = it },
+                                    readToBottom = disclaimerReadToBottom,
+                                    onReadToBottom = { disclaimerReadToBottom = true },
+                                    onOpenPrivacyPolicy = onOpenPrivacyPolicy,
+                                )
 
-                            1 -> DisclaimerStep(
-                                accepted = accepted,
-                                onAcceptedChange = { accepted = it },
-                                readToBottom = disclaimerReadToBottom,
-                                onReadToBottom = { disclaimerReadToBottom = true },
-                                onOpenPrivacyPolicy = onOpenPrivacyPolicy,
-                            )
-
-                            2 -> NotificationsStep(
-                                notificationsGranted = notificationsGranted,
-                                exactAlarmGranted = exactAlarmGranted,
-                                showNotificationPermissionCard = showNotificationPermissionCard,
-                                showReminderMasterCard = showReminderMasterCard,
-                                showExactAlarmCard = showExactAlarmCard,
-                                remindersEnabled = remindersEnabledEffective,
-                                onRemindersEnabledChange = { enabled ->
-                                    coroutineScope.launch {
-                                        viewModel.setRemindersEnabledDuringOnboarding(enabled)
-                                    }
-                                },
-                                onAllowNotifications = {
-                                    val hasRuntimePerm: Boolean
-                                    val shouldShowRationale: Boolean
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        hasRuntimePerm = ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.POST_NOTIFICATIONS
-                                        ) == PackageManager.PERMISSION_GRANTED
-                                        shouldShowRationale = activity?.let {
-                                            ActivityCompat.shouldShowRequestPermissionRationale(
-                                                it,
+                                2 -> NotificationsStep(
+                                    notificationsGranted = notificationsGranted,
+                                    exactAlarmGranted = exactAlarmGranted,
+                                    showNotificationPermissionCard = showNotificationPermissionCard,
+                                    showReminderMasterCard = showReminderMasterCard,
+                                    showExactAlarmCard = showExactAlarmCard,
+                                    remindersEnabled = remindersEnabledEffective,
+                                    onRemindersEnabledChange = { enabled ->
+                                        coroutineScope.launch {
+                                            viewModel.setRemindersEnabledDuringOnboarding(enabled)
+                                        }
+                                    },
+                                    onAllowNotifications = {
+                                        val hasRuntimePerm: Boolean
+                                        val shouldShowRationale: Boolean
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            hasRuntimePerm = ContextCompat.checkSelfPermission(
+                                                context,
                                                 Manifest.permission.POST_NOTIFICATIONS
+                                            ) == PackageManager.PERMISSION_GRANTED
+                                            shouldShowRationale = activity?.let {
+                                                ActivityCompat.shouldShowRequestPermissionRationale(
+                                                    it,
+                                                    Manifest.permission.POST_NOTIFICATIONS
+                                                )
+                                            } ?: false
+                                        } else {
+                                            hasRuntimePerm = false
+                                            shouldShowRationale = false
+                                        }
+                                        when (
+                                            resolveOnboardingNotificationPermissionAction(
+                                                sdkInt = Build.VERSION.SDK_INT,
+                                                hasRuntimePermission = hasRuntimePerm,
+                                                areNotificationsEnabled = NotificationManagerCompat
+                                                    .from(context)
+                                                    .areNotificationsEnabled(),
+                                                hasRequestedPermissionBefore = hasRequestedNotificationPermission,
+                                                shouldShowPermissionRationale = shouldShowRationale,
                                             )
-                                        } ?: false
-                                    } else {
-                                        hasRuntimePerm = false
-                                        shouldShowRationale = false
-                                    }
-                                    when (
-                                        resolveOnboardingNotificationPermissionAction(
-                                            sdkInt = Build.VERSION.SDK_INT,
-                                            hasRuntimePermission = hasRuntimePerm,
-                                            areNotificationsEnabled = NotificationManagerCompat
-                                                .from(context)
-                                                .areNotificationsEnabled(),
-                                            hasRequestedPermissionBefore = hasRequestedNotificationPermission,
-                                            shouldShowPermissionRationale = shouldShowRationale,
-                                        )
-                                    ) {
-                                        OnboardingNotificationPermissionAction.REQUEST_PERMISSION -> {
-                                            hasRequestedNotificationPermission = true
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        ) {
+                                            OnboardingNotificationPermissionAction.REQUEST_PERMISSION -> {
+                                                hasRequestedNotificationPermission = true
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                }
+                                            }
+
+                                            OnboardingNotificationPermissionAction.OPEN_NOTIFICATION_SETTINGS -> {
+                                                val intent =
+                                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                                        .putExtra(
+                                                            Settings.EXTRA_APP_PACKAGE,
+                                                            context.packageName
+                                                        )
+                                                context.startActivity(intent)
+                                            }
+
+                                            OnboardingNotificationPermissionAction.SHOW_UNAVAILABLE_TOAST -> {
+                                                Toast.makeText(
+                                                    context,
+                                                    notificationsUnavailableMessage,
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
                                             }
                                         }
-
-                                        OnboardingNotificationPermissionAction.OPEN_NOTIFICATION_SETTINGS -> {
-                                            val intent =
-                                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                                    .putExtra(
-                                                        Settings.EXTRA_APP_PACKAGE,
-                                                        context.packageName
-                                                    )
-                                            context.startActivity(intent)
+                                    },
+                                    onAllowExactAlarm = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                            val intent = Intent(
+                                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                                "package:${context.packageName}".toUri()
+                                            )
+                                            exactAlarmLauncher.launch(intent)
                                         }
+                                    },
+                                )
 
-                                        OnboardingNotificationPermissionAction.SHOW_UNAVAILABLE_TOAST -> {
-                                            Toast.makeText(
-                                                context,
-                                                notificationsUnavailableMessage,
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                    }
-                                },
-                                onAllowExactAlarm = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                        val intent = Intent(
-                                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                                            "package:${context.packageName}".toUri()
-                                        )
-                                        exactAlarmLauncher.launch(intent)
-                                    }
-                                },
-                            )
+                                HRT_MODE_STEP -> HrtModeStep(
+                                    selected = hrtModeChoice,
+                                    onSelect = { hrtModeChoice = it },
+                                )
 
-                            HRT_MODE_STEP -> HrtModeStep(
-                                selected = hrtModeChoice,
-                                onSelect = { hrtModeChoice = it },
-                            )
-
-                            4 -> UsefulInfoStep(
-                                profile = uiState.userProfile,
-                                weightSyncOn = uiState.healthConnectWeightSyncEnabled &&
-                                    healthConnectState.hasAccess,
-                                // With sync on, a Health Connect update pending included:
-                                // no weight means no records, not the prompt.
-                                weightEmptyRes = if (
-                                    healthConnectState.isSyncOn(uiState.healthConnectWeightSyncEnabled)
-                                ) {
-                                    R.string.personalization_weight_no_records
-                                } else {
-                                    R.string.onboarding_useful_weight_desc
-                                },
-                                activeGroupCount = uiState.activeGroupCount,
-                                trackedMedicineCount = uiState.trackedMedicineCount,
-                                onSetWeightClick = { showWeightDialog = true },
-                                onAddGroupClick = {
-                                    groupEditorOpenCount += 1
-                                    showGroupEditor = true
-                                },
-                                onEnableStockClick = { showStockOnboarding = true },
-                            )
+                                4 -> UsefulInfoStep(
+                                    profile = uiState.userProfile,
+                                    weightSyncOn = uiState.healthConnectWeightSyncEnabled &&
+                                        healthConnectState.hasAccess,
+                                    // With sync on, a Health Connect update pending included:
+                                    // no weight means no records, not the prompt.
+                                    weightEmptyRes = if (
+                                        healthConnectState.isSyncOn(uiState.healthConnectWeightSyncEnabled)
+                                    ) {
+                                        R.string.personalization_weight_no_records
+                                    } else {
+                                        R.string.onboarding_useful_weight_desc
+                                    },
+                                    activeGroupCount = uiState.activeGroupCount,
+                                    trackedMedicineCount = uiState.trackedMedicineCount,
+                                    onSetWeightClick = { showWeightDialog = true },
+                                    onAddGroupClick = {
+                                        groupEditorOpenCount += 1
+                                        showGroupEditor = true
+                                    },
+                                    onEnableStockClick = { showStockOnboarding = true },
+                                )
+                            }
                         }
-                    }
 
-                    OnboardingBottomChrome(
-                        ctaLabel = when (currentStep) {
-                            0 -> stringResource(R.string.onboarding_start_cta)
-                            totalSteps - 1 -> stringResource(R.string.onboarding_open_app)
-                            else -> stringResource(R.string.onboarding_continue)
-                        },
-                        ctaEnabled = when (currentStep) {
-                            1 -> accepted
-                            2 -> notificationsGranted
-                            HRT_MODE_STEP -> hrtModeChoice != null
-                            else -> true
-                        },
-                        secondaryButtonLabel = if (currentStep == 2 && showNotificationPermissionCard) {
-                            stringResource(R.string.onboarding_skip_notifications)
-                        } else {
-                            null
-                        },
-                        onSecondaryButtonClick = if (currentStep == 2 && showNotificationPermissionCard) {
-                            declineRemindersAndGoNext
-                        } else {
-                            null
-                        },
-                        // Once access is granted there is nothing left to skip, so
-                        // the Skip action is disabled (kept in place for stability).
-                        secondaryButtonEnabled = !notificationsGranted,
-                        onCta = if (currentStep == HRT_MODE_STEP) saveHrtModeAndGoNext else goNext,
-                    )
+                        OnboardingBottomChrome(
+                            ctaLabel = when (currentStep) {
+                                0 -> stringResource(R.string.onboarding_start_cta)
+                                totalSteps - 1 -> stringResource(R.string.onboarding_open_app)
+                                else -> stringResource(R.string.onboarding_continue)
+                            },
+                            ctaEnabled = when (currentStep) {
+                                1 -> accepted
+                                2 -> notificationsGranted
+                                HRT_MODE_STEP -> hrtModeChoice != null
+                                else -> true
+                            },
+                            secondaryButtonLabel = if (currentStep == 2 && showNotificationPermissionCard) {
+                                stringResource(R.string.onboarding_skip_notifications)
+                            } else {
+                                null
+                            },
+                            onSecondaryButtonClick = if (currentStep == 2 && showNotificationPermissionCard) {
+                                declineRemindersAndGoNext
+                            } else {
+                                null
+                            },
+                            // Once access is granted there is nothing left to skip, so
+                            // the Skip action is disabled (kept in place for stability).
+                            secondaryButtonEnabled = !notificationsGranted,
+                            onCta = if (currentStep == HRT_MODE_STEP) saveHrtModeAndGoNext else goNext,
+                        )
+                    }
                 }
             }
         }
@@ -603,8 +635,8 @@ fun OnboardingScreen(
     // than the app hidden beneath it.
     UnsavedChangesDialog(hazeState = LocalChromeHazeState.current)
 
-    AnimatedVisibility(
-        visible = showGroupEditor,
+    groupEditorMotion.transition.AnimatedVisibility(
+        visible = { it },
         modifier = Modifier.fillMaxSize(),
         enter = sharedAxisXEnterTransition(
             density = density,
@@ -616,7 +648,6 @@ fun OnboardingScreen(
             layoutDirection = layoutDirection,
             forward = false,
         ),
-        label = "onboarding-group-editor",
     ) {
         val editorViewModel: MedicationGroupEditorViewModel =
             hiltViewModel(key = "onboarding-group-editor-$groupEditorOpenCount")
@@ -660,8 +691,8 @@ fun OnboardingScreen(
         )
     }
 
-    AnimatedVisibility(
-        visible = showStockOnboarding,
+    stockMotion.transition.AnimatedVisibility(
+        visible = { it },
         modifier = Modifier.fillMaxSize(),
         enter = sharedAxisXEnterTransition(
             density = density,
@@ -673,7 +704,6 @@ fun OnboardingScreen(
             layoutDirection = layoutDirection,
             forward = false,
         ),
-        label = "onboarding-stock-medicine-manager",
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -747,18 +777,28 @@ private fun OnboardingNewMedicineSlotHost(
     )
 }
 
+// Stays in place while the steps slide below it; the first step hides it.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OnboardingTopChrome(
-    showProgress: Boolean,
+    step: Transition<Int>,
     progressTotal: Int,
-    progressCurrent: Int,
 ) {
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    // On a child transition, as the segments are: a seekable one, once ended, can seek its own
+    // animations back to their start (when its total duration changes), which hid the bar.
+    val showProgress = step.createChildTransition(label = "onboarding-progress-shown") { it >= 1 }
+    val alpha by showProgress.animateFloat({ effects }, label = "onboarding-progress-alpha") {
+        resolveOnboardingProgressAlpha(showProgress = it)
+    }
     SegmentedProgress(
         total = progressTotal,
-        current = (progressCurrent - 1).coerceIn(0, progressTotal - 1),
+        current = step.createChildTransition(label = "onboarding-progress") {
+            (it - 1).coerceIn(0, progressTotal - 1)
+        },
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(resolveOnboardingProgressAlpha(showProgress))
+            .alpha(alpha)
             .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 12.dp),
     )
 }
@@ -1661,9 +1701,8 @@ private fun OnboardingStepPreviewFrame(
                         .systemBarsPadding(),
                 ) {
                     OnboardingTopChrome(
-                        showProgress = step >= 1,
+                        step = updateTransition(step, label = "onboarding-step"),
                         progressTotal = 4,
-                        progressCurrent = step,
                     )
                     Box(
                         modifier = Modifier

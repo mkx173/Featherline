@@ -1119,7 +1119,7 @@
     <string name="onboarding_disclaimer_title">重要說明</string>
     <string name="onboarding_disclaimer_subtitle">Featherline 是一個記錄工具，不提供醫療建議。血藥濃度數值是根據你的用藥計劃計算出的模型估算值，並非實際測量值。這些數值不應替代化驗檢查或臨床醫生的指導。</string>
     <string name="onboarding_disclaimer_data_heading">資料與私隱</string>
-    <string name="onboarding_disclaimer_data_body">所有用藥、劑量和化驗資料都會儲存在你裝置上的本機加密資料庫中。本應用程式不使用任何分析或第三方追蹤服務。預設情況下，你的資料不會離開你的裝置——你可以隨時匯出加密備份。</string>
+    <string name="onboarding_disclaimer_data_body">所有用藥、劑量和化驗資料都會儲存在你裝置上的本機加密資料庫中。本應用程式不使用任何分析或第三方追蹤服務。預設情況下，你的資料不會離開你的裝置——你可以隨時匯出你的資料。</string>
     <string name="onboarding_disclaimer_estimates_heading">估算與建模</string>
     <string name="onboarding_disclaimer_estimates_body">血藥濃度估算基於近似藥代動力學模型，並參考已發表資料和不同給藥途徑的建模假設。個人反應可能存在顯著差異。請僅將估算值作為粗略的趨勢參考。</string>
     <string name="onboarding_disclaimer_advice_heading">非醫療建議</string>
