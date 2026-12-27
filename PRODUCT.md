@@ -14,11 +14,11 @@ People on gender-affirming HRT who track their own regimen: transfeminine users 
 
 ## Product Purpose
 
-Featherline (repo and package name HRTTracker, `com.mkx.hrttracker`) is an HRT medication tracker with pharmacokinetic projections and lab tracking. It logs doses across routes, reminds on schedule, projects estradiol and testosterone from dose history with a three-compartment PK model, calibrates the estradiol projection per route to the user's own E2 results, and tracks blood tests with unit conversion. Success: users keep an accurate dose record with little effort and understand roughly where their levels are, without handing their data to anyone.
+Featherline (repo and package name HRTTracker, `com.mkx.hrttracker`) is an HRT medication tracker with pharmacokinetic projections and lab tracking. It logs doses across routes, reminds on schedule, projects estradiol and testosterone from dose history with a three-compartment PK model, calibrates the projection of the mode's hormone per route to the user's own results (E2 in Feminizing mode, T in Masculinizing mode), and tracks blood tests with unit conversion. Success: users keep an accurate dose record with little effort and understand roughly where their levels are, without handing their data to anyone.
 
 ## Positioning
 
-Everything stays on device in an encrypted database: no account, no telemetry, no internet permission. Within that, it combines a dose log, a per-route calibrated estradiol projection with a prediction interval, and a lab catalog with unit conversion, released as GPLv3 open source on Play, F-Droid and GitHub.
+Everything stays on device in an encrypted database: no account, no telemetry, no internet permission. Within that, it combines a dose log, a per-route calibrated estradiol or testosterone projection with a prediction interval, and a lab catalog with unit conversion, released as GPLv3 open source on Play, F-Droid and GitHub.
 
 ## Operating Context
 
@@ -36,7 +36,8 @@ Everything stays on device in an encrypted database: no account, no telemetry, n
 - No network calls, so no cloud features, update checks or remote content unless the planned opt-in end-to-end encrypted cloud backup ships.
 - Maintained languages: English, Simplified Chinese, Traditional Chinese, Cantonese (Hong Kong). Other locales are community-maintained and left as they are. Chinese strings follow the punctuation rules in AGENTS.md.
 - Dynamic color stays; the design palette is its fallback and the iOS palette.
-- Planned: testosterone PK calibration (deferred to 1.6.1), a more general multi-medication PK model, iOS port.
+- Testosterone calibration uses provisional constants and no term for the testosterone the body makes: a result counts only where the doses are expected to give at least 100 ng/dL (docs/pk-differences.md).
+- Planned: a more general multi-medication PK model, iOS port.
 
 ## Brand Commitments
 
