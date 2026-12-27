@@ -50,12 +50,14 @@ class OnboardingBackTest {
 
     private val finished = mutableListOf<String>()
     private var failWrite: () -> Unit = {}
+    private var writeFailsAtOnce = false
     private val uiState = MutableStateFlow(OnboardingUiState(isLoaded = true))
+    private val capability = MutableStateFlow(ReminderCapabilityState())
 
     @Before
     fun setUp() {
         val reconciler = mockk<ReminderCapabilityReconciler>(relaxed = true)
-        every { reconciler.state } returns MutableStateFlow(ReminderCapabilityState())
+        every { reconciler.state } returns capability
         val entryPoint = mockk<ReminderCapabilityReconcilerEntryPoint>()
         every { entryPoint.reminderCapabilityReconciler() } returns reconciler
         mockkStatic(EntryPointAccessors::class)
@@ -82,7 +84,11 @@ class OnboardingBackTest {
                             leave = leave,
                             onOpenPrivacyPolicy = {},
                             onCompleteEnabled = { finished += "enabled" },
-                            onCompleteDeclined = { finished += "declined"; failWrite = it },
+                            onCompleteDeclined = {
+                                finished += "declined"
+                                failWrite = it
+                                if (writeFailsAtOnce) it()
+                            },
                             viewModel = viewModel,
                         )
                     },
@@ -161,14 +167,43 @@ class OnboardingBackTest {
     }
 
     // The plan editor's write can land while the gesture is drawn: declining would turn it off again.
+    // In the frame of the release, so nothing has recomposed with it.
     @Test
-    fun remindersTurnedOnDuringTheGesture_stayOnAsItIsReleased() {
+    fun remindersTurnedOnAsTheGestureIsReleased_stayOn() {
         goToLastStep()
         backGesture()
-        uiState.value = uiState.value.copy(remindersEnabled = true)
+        composeRule.runOnUiThread {
+            uiState.value = uiState.value.copy(remindersEnabled = true)
+            dispatcher.onBackPressed()
+        }
         composeRule.waitForIdle()
-        back()
         assertEquals(listOf("enabled"), finished)
+    }
+
+    @Test
+    fun notificationAccessLostAsTheGestureIsReleased_leavesRemindersOff() {
+        uiState.value = uiState.value.copy(remindersEnabled = true)
+        goToLastStep()
+        backGesture()
+        composeRule.runOnUiThread {
+            capability.value = ReminderCapabilityState(hasNotificationAccess = false)
+            dispatcher.onBackPressed()
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf("declined"), finished)
+    }
+
+    @Test
+    fun aWriteFailingBeforeTheFirstFrame_leavesTheNextGestureGoingRight() {
+        writeFailsAtOnce = true
+        goToLastStep()
+        val lastStep = node(R.string.onboarding_useful_title)
+        val shownAt = lastStep.getUnclippedBoundsInRoot().left
+        click(R.string.onboarding_open_app)
+        assertEquals(shownAt, lastStep.getUnclippedBoundsInRoot().left)
+
+        backGesture()
+        assertTrue(lastStep.getUnclippedBoundsInRoot().left > shownAt)
     }
 
     @Test

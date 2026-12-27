@@ -53,10 +53,12 @@ internal class OnboardingLeave(val motion: SeekableBack<Boolean>) {
 
     fun stay() {
         isLeaving = false
+        // Failed before the first frame, it never moved, so it won't come back in place either.
+        resetDirectionInPlace()
     }
 
-    fun onBackInPlace() {
-        isForward = false
+    fun resetDirectionInPlace() {
+        if (motion.isSettledAt(true)) isForward = false
     }
 }
 
@@ -78,7 +80,7 @@ internal fun OnboardingOverHome(
     LaunchedEffect(visible) { if (visible) leave.stay() else savedState.removeState(ONBOARDING_STATE_KEY) }
     motion.follow(visible && !leave.isLeaving)
     val isInPlace = motion.isSettledAt(true)
-    LaunchedEffect(isInPlace) { if (isInPlace) leave.onBackInPlace() }
+    LaunchedEffect(isInPlace) { leave.resetDirectionInPlace() }
 
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current

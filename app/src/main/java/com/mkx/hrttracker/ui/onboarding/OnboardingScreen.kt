@@ -359,10 +359,12 @@ internal fun OnboardingScreen(
     }
 
     val finishOnboarding = { forward: Boolean ->
-        leave.start(forward, if (remindersEnabledEffective) onCompleteEnabled else onCompleteDeclined)
+        // As they are now, not as last composed: a back gesture keeps the lambda it started with,
+        // and declining would turn off reminders that were turned on meanwhile.
+        val remindersEnabledNow = reminderCapabilityReconciler.state.value.hasNotificationAccess &&
+            viewModel.uiState.value.remindersEnabled
+        leave.start(forward, if (remindersEnabledNow) onCompleteEnabled else onCompleteDeclined)
     }
-    // For the back gesture, which keeps what it was started with: reminders can turn on meanwhile.
-    val latestFinishOnboarding by rememberUpdatedState(finishOnboarding)
 
     val goNext = {
         if (step < totalSteps - 1) {
@@ -415,7 +417,7 @@ internal fun OnboardingScreen(
     val isLastStepOnTop = step == totalSteps - 1 && stepMotion.isSettledAt(step) &&
         !showGroupEditor && groupEditorMotion.isSettledAt(false) &&
         !showStockOnboarding && stockMotion.isSettledAt(false)
-    leave.motion.BackHandler(backTo = if (isLastStepOnTop) false else null) { latestFinishOnboarding(false) }
+    leave.motion.BackHandler(backTo = if (isLastStepOnTop) false else null) { finishOnboarding(false) }
 
     Surface(
         modifier = modifier.fillMaxSize(),
