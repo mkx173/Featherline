@@ -10,7 +10,7 @@ import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.data.local.MedicineEntity
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.toEntity
-import com.mkx.hrttracker.data.repository.toMedicineModelFoundByKey
+import com.mkx.hrttracker.data.repository.toMedicineModelStrict
 import com.mkx.hrttracker.data.repository.toStorageFields
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -18,6 +18,7 @@ import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationGelApplicationArea
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit
+import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.patchWearEndsAt
 import com.mkx.hrttracker.model.medication.removalsEndingPatches
@@ -173,7 +174,9 @@ class ExternalImportService @Inject constructor(
         distinctIdentities.forEach { identity ->
             val existing = existingMedicinesByIdentityKey[identity.identityKey]
             if (existing != null) {
-                existing.toMedicineModelFoundByKey()
+                check(existing.toMedicineModelStrict().isSameDrugAndForm(identity)) {
+                    "Imported medicine ${existing.uuid} is not the drug its identityKey names."
+                }
                 importedMedicinesReused += 1
                 importedMedicineByIdentityKey[identity.identityKey] = existing
             } else {
@@ -826,3 +829,12 @@ private fun MedicationLogEntryEntity.keepingEndOf(existing: MedicationLogEntryEn
 /** A patch's own end, as patchEnd has it: its removal time, else its wear time's end; null with neither. */
 private fun MedicationLogEntryEntity.ownEnd(): Instant? = patchRemovedAtEpochMillis?.let(Instant::ofEpochMilli)
     ?: patchWearHours?.takeIf { it.isFinite() && it > 0.0 }?.let { hours -> patchWearEndsAt(appliedAt(), hours) }
+
+// The key's compound segment is not read back from the row, so a row can hold another drug than its
+// key names. The dose segment is checked by toMedicineModelStrict.
+private fun Medicine.isSameDrugAndForm(identity: ImportedMedicineIdentity): Boolean =
+    selection == identity.selection &&
+        category == identity.category &&
+        preparation.type == identity.preparation.type &&
+        (preparation as? MedicinePreparation.ImportedInjection)?.ester ==
+        (identity.preparation as? MedicinePreparation.ImportedInjection)?.ester

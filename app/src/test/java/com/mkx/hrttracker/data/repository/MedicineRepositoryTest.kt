@@ -878,7 +878,7 @@ class MedicineRepositoryTest {
     }
 
     @Test
-    fun importedMedicineWhoseDoseKeyDisagreesWithPreparation_loadsByItsFieldsButIsNotFoundByKey() {
+    fun importedMedicineWhoseDoseKeyDisagreesWithPreparation_loadsByItsFieldsButStrictlyIsRefused() {
         // The imported key's sourceApp/route can't be re-derived here, but its
         // dose-key segment can. Loaded, the row's own dose decides. Looked up by
         // the key, it is refused, so a dose can never be routed to a medicine of
@@ -887,9 +887,9 @@ class MedicineRepositoryTest {
         val tampered = entity.copy(identityKey = entity.identityKey.substringBeforeLast("|") + "|mg:10")
 
         assertEquals(entity.toMedicineModel(), tampered.toMedicineModel())
-        assertEquals(entity.toMedicineModel(), entity.toMedicineModelFoundByKey())
+        assertEquals(entity.toMedicineModel(), entity.toMedicineModelStrict())
         assertThrows(IllegalStateException::class.java) {
-            tampered.toMedicineModelFoundByKey()
+            tampered.toMedicineModelStrict()
         }
     }
 

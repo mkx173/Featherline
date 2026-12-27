@@ -161,16 +161,20 @@ class MedicineRepository @Inject internal constructor(
     /**
      * One-shot read of every medicine row, active and archived. Used by the
      * backup export path which serialises the full table so restore can rebuild
-     * referential integrity for both live and historical-log references.
+     * referential integrity for both live and historical-log references. Strict:
+     * a failed export beats a file restore refuses.
      */
     suspend fun getAll(): List<Medicine> {
         return databaseHolder.get().medicineDao()
             .getAll()
-            .map(MedicineEntity::toMedicineModel)
+            .map(MedicineEntity::toMedicineModelStrict)
     }
 
     suspend fun getAllActive(): List<Medicine> {
-        return getAll().filterNot(Medicine::isArchived)
+        return databaseHolder.get().medicineDao()
+            .getAll()
+            .map(MedicineEntity::toMedicineModel)
+            .filterNot(Medicine::isArchived)
     }
 
     suspend fun getByUuid(uuid: UUID): Medicine? {
@@ -605,7 +609,7 @@ class MedicineRepository @Inject internal constructor(
         nowEpochMillis: Long,
     ): Medicine {
         if (entity.archivedAtEpochMillis == null) {
-            return entity.toMedicineModelFoundByKey()
+            return entity.toMedicineModelStrict()
         }
         unarchive(
             uuid = entity.uuid,
@@ -614,7 +618,7 @@ class MedicineRepository @Inject internal constructor(
         return entity.copy(
             archivedAtEpochMillis = null,
             updatedAtEpochMillis = nowEpochMillis,
-        ).toMedicineModelFoundByKey()
+        ).toMedicineModelStrict()
     }
 }
 

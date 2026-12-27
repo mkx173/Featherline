@@ -51,13 +51,18 @@ internal fun MedicineEntity.toMedicineModel(): Medicine {
 }
 
 /**
- * [toMedicineModel] for a row that was looked up by its stored key. There the key decides which
- * medicine a dose goes to, so one that disagrees with the row's fields is refused: the dose would
- * land on a medicine of another strength or name.
+ * [toMedicineModel], refusing a row whose stored key is not the one its fields give. For a row found
+ * by its key, where a wrong one would send a dose to another medicine, and for a backup, where restore
+ * would refuse the whole file.
  */
-internal fun MedicineEntity.toMedicineModelFoundByKey(): Medicine = toMedicineModel().also { medicine ->
-    check(medicine.identityKey == identityKey) {
-        "Medicine $uuid identityKey does not match its selection, preparation and name."
+internal fun MedicineEntity.toMedicineModelStrict(): Medicine {
+    check(!importedFromExternalTracker || identityKey.startsWith("E|")) {
+        "Imported medicine $uuid identityKey must start with E|."
+    }
+    return toMedicineModel().also { medicine ->
+        check(medicine.identityKey == identityKey) {
+            "Medicine $uuid identityKey does not match its selection, preparation and name."
+        }
     }
 }
 
@@ -261,7 +266,7 @@ private fun MedicineEntity.toMedicineSelection(): MedicineSelection {
 /**
  * The key this row's own fields give, whatever key it stores. The key only finds duplicates. Refusing
  * a row whose stored key differs would fail every dose and plan that uses the medicine: Home would
- * never load, and reminders and backups would stop.
+ * never load, and reminders would stop. [toMedicineModelStrict] still refuses it.
  */
 private fun MedicineEntity.identityKeyFromFields(
     selection: MedicineSelection,

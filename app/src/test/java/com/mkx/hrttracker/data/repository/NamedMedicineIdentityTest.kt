@@ -111,6 +111,40 @@ class NamedMedicineIdentityTest {
         }
     }
 
+    // Two rows could then share one key, which makes restore refuse the whole backup.
+    @Test
+    fun aStoredKeySpelledAnotherWayIsUsableButFailsTheBackupRead() = runTest {
+        val first = add(null)
+        val row = database.medicineDao().getByUuid(first.uuid.toString())!!
+        database.medicineDao().insertAll(listOf(row.copy(identityKey = row.identityKey + ".0")))
+        add(null)
+
+        assertEquals(List(2) { first.identityKey }, repository.getAllActive().map { it.identityKey })
+        try {
+            repository.getAll()
+            fail("A backup would hold two medications with one key")
+        } catch (_: IllegalStateException) {
+        }
+    }
+
+    // Restore needs the prefix on every imported medication.
+    @Test
+    fun anImportedMedicationWithoutAnImportedKeyIsUsableButFailsTheBackupRead() = runTest {
+        val row = database.medicineDao().getByUuid(add(null).uuid.toString())!!
+        val external = "transmtf|ORAL|ESTRADIOL_VALERATE|mg:2"
+        for (key in listOf(external, row.identityKey)) {
+            database.medicineDao().insertAll(listOf(row.copy(identityKey = key, importedFromExternalTracker = true)))
+            assertEquals(1, repository.getAllActive().size)
+            try {
+                repository.getAll()
+                fail("A backup would hold an imported medication keyed $key")
+            } catch (_: IllegalStateException) {
+            }
+        }
+        database.medicineDao().insertAll(listOf(row.copy(identityKey = "E|$external", importedFromExternalTracker = true)))
+        assertEquals("E|$external", repository.getAll().single().identityKey)
+    }
+
     @Test
     fun aRenameToANameTakenAtThatStrengthIsRefusedAndAFreeOneIsKept() = runTest {
         val estrade = add("Estrade")
