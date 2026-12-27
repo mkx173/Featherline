@@ -418,7 +418,11 @@ internal fun OnboardingScreen(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.surface,
     ) {
-        OnboardingContentFrame {
+        OnboardingContentFrame(
+            modifier = Modifier
+                .pageUnder(groupEditorMotion.transition)
+                .pageUnder(stockMotion.transition),
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()

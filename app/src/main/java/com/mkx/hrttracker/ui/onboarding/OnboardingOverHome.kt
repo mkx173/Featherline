@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.ui.onboarding
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.createChildTransition
 import androidx.compose.animation.core.tween
@@ -21,9 +22,9 @@ import com.mkx.hrttracker.ui.components.SeekableBack
 import com.mkx.hrttracker.ui.components.follow
 import com.mkx.hrttracker.ui.components.rememberSeekableBack
 import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterFadeEasing
-import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterOffset
 import com.mkx.hrttracker.ui.navigation.sharedAxisXEnterTransition
 import com.mkx.hrttracker.ui.navigation.sharedAxisXExitFadeEasing
+import com.mkx.hrttracker.ui.navigation.sharedAxisXExitOffset
 import com.mkx.hrttracker.ui.navigation.sharedAxisXExitTransition
 import com.mkx.hrttracker.ui.navigation.sharedAxisXSlideDistancePx
 import com.mkx.hrttracker.ui.navigation.sharedAxisXSlideEasing
@@ -75,32 +76,7 @@ internal fun OnboardingOverHome(
 
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    // A child transition: the seekable one's own animations can go back to their start once it ends.
-    val homeShown = motion.transition.createChildTransition(label = "home-shown") { !it }
-    val homeOffset by homeShown.animateFloat(
-        transitionSpec = { tween(sharedAxisXTransitionDurationMillis, easing = sharedAxisXSlideEasing) },
-        label = "home-offset",
-    ) { shown -> if (shown) 0f else 1f }
-    val homeAlpha by homeShown.animateFloat(
-        transitionSpec = {
-            tween(
-                durationMillis = sharedAxisXTransitionDurationMillis,
-                easing = if (targetState) sharedAxisXEnterFadeEasing else sharedAxisXExitFadeEasing,
-            )
-        },
-        label = "home-alpha",
-    ) { shown -> if (shown) 1f else 0f }
-    val hiddenHomeOffsetPx = sharedAxisXEnterOffset(
-        slideDistancePx = sharedAxisXSlideDistancePx(density),
-        forward = leave.isForward,
-        layoutDirection = layoutDirection,
-    )
-    home(
-        Modifier.graphicsLayer {
-            translationX = homeOffset * hiddenHomeOffsetPx
-            alpha = homeAlpha
-        },
-    )
+    home(Modifier.pageUnder(motion.transition, forward = !leave.isForward))
     motion.transition.AnimatedVisibility(
         visible = { it },
         modifier = Modifier.fillMaxSize(),
@@ -108,5 +84,38 @@ internal fun OnboardingOverHome(
         exit = sharedAxisXExitTransition(density, layoutDirection, forward = leave.isForward),
     ) {
         savedState.SaveableStateProvider(ONBOARDING_STATE_KEY) { onboarding(leave) }
+    }
+}
+
+/**
+ * A page that stays composed under another, moving as the NavHost moves the one it leaves: it
+ * slides out and fades as [over] shows the other, [forward] as under a page that opens, and comes
+ * back as that one goes, a back gesture's seek included.
+ */
+@Composable
+internal fun Modifier.pageUnder(over: Transition<Boolean>, forward: Boolean = true): Modifier {
+    // A child transition: the seekable one's own animations can go back to their start once it ends.
+    val shown = over.createChildTransition(label = "page-under") { !it }
+    val offset by shown.animateFloat(
+        transitionSpec = { tween(sharedAxisXTransitionDurationMillis, easing = sharedAxisXSlideEasing) },
+        label = "page-under-offset",
+    ) { if (it) 0f else 1f }
+    val fade by shown.animateFloat(
+        transitionSpec = {
+            tween(
+                durationMillis = sharedAxisXTransitionDurationMillis,
+                easing = if (targetState) sharedAxisXEnterFadeEasing else sharedAxisXExitFadeEasing,
+            )
+        },
+        label = "page-under-alpha",
+    ) { if (it) 1f else 0f }
+    val hiddenOffsetPx = sharedAxisXExitOffset(
+        slideDistancePx = sharedAxisXSlideDistancePx(LocalDensity.current),
+        forward = forward,
+        layoutDirection = LocalLayoutDirection.current,
+    )
+    return graphicsLayer {
+        translationX = offset * hiddenOffsetPx
+        alpha = fade
     }
 }
