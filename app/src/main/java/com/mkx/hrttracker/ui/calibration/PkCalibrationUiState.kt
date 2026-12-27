@@ -80,7 +80,7 @@ data class PkCalibrationUiState(
     val adjusted: Boolean,
     /** True when an effective promoted route is still provisional. */
     val limitedConfidence: Boolean,
-    /** Exactly five rows in canonical route order when READY, empty otherwise. */
+    /** The hormone's routes ([calibrationRoutes]) in canonical order when READY, empty otherwise. */
     val routeRows: List<PkCalibrationRouteRowUiState>,
     /** Supported routes driving the hero for the current render, canonical order. */
     val effectivePromotedRoutes: List<PkCalibrationRoute>,

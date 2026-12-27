@@ -58,10 +58,10 @@ fun buildPkCalibrationInput(
 ): PkCalibrationInput {
     val (collected, future) = labs.partition { lab -> lab.collectedAtEpochMillis <= nowEpochMillis }
     val windowStart = calibrationDoseWindowStartEpochMillis(collected, hormone) ?: Long.MIN_VALUE
-    // "Remove patch" records are stored as estradiol whichever patch they end.
+    // A "Remove patch" record ends either hormone's patch, as the dose reads return it.
     val allHormoneEntries = entries.filter { entry ->
         entry.category == hormone.medicationCategory() ||
-            (hormone == PkHormone.TESTOSTERONE && entry.applicationType == MedicationApplicationType.PATCH_OFF)
+            entry.applicationType == MedicationApplicationType.PATCH_OFF
     }
     // Every dose older than the window: the window reaches back to the latest
     // one, so the state reads as labs below the modeled signal, not as no dose

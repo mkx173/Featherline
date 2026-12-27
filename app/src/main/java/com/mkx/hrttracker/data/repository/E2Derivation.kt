@@ -427,7 +427,14 @@ object E2Derivation {
     // ponytail: four slots each, matched by identity: Home, the calibration
     // page and the widget each read one window. Widen if more observers show up.
     private val fitKeys = ArrayDeque<Pair<E2FitRecord, Digest>>()
-    private val loggedDigests = ArrayDeque<Triple<List<MedicationLogEntry>, Instant, Digest>>()
+    private val loggedDigests = ArrayDeque<LoggedDigest>()
+
+    private class LoggedDigest(
+        val entries: List<MedicationLogEntry>,
+        val lookbackStart: Instant,
+        val hormone: PkHormone,
+        val digest: Digest,
+    )
 
     private fun loggedDigest(
         inputs: E2Inputs,
@@ -436,17 +443,14 @@ object E2Derivation {
         now: LocalDateTime? = null,
         zoneId: ZoneId? = null,
     ): Digest {
-        if (hormone != PkHormone.ESTRADIOL) {
-            return doseEventsDigest(
-                loggedSince(inputs, windowStart, hormone, now, zoneId),
-                isPlanned = false,
-                hormone = hormone,
-            )
-        }
-        val entries = inputs.estradiolEntries
-        return loggedDigests.memo({ (list, start) -> list === entries && start == windowStart }) {
-            Triple(entries, windowStart, doseEventsDigest(loggedSince(inputs, windowStart, hormone), isPlanned = false, hormone = hormone))
-        }.third
+        val entries = inputs.entries(hormone)
+        val lookbackStart = loggedLookbackStart(windowStart, hormone, now, zoneId)
+        return loggedDigests.memo({ slot ->
+            slot.entries === entries && slot.lookbackStart == lookbackStart && slot.hormone == hormone
+        }) {
+            val logged = loggedSince(inputs, windowStart, hormone, now, zoneId)
+            LoggedDigest(entries, lookbackStart, hormone, doseEventsDigest(logged, isPlanned = false, hormone = hormone))
+        }.digest
     }
 
     /** The slot [matches] finds, or [compute]'s, kept as the newest. Computed outside the lock. */
@@ -499,16 +503,20 @@ object E2Derivation {
         now: LocalDateTime? = null,
         zoneId: ZoneId? = null,
     ): List<MedicationLogEntry> {
-        val lookbackStart = if (hormone == PkHormone.TESTOSTERONE && now != null && zoneId != null) {
+        val lookbackStart = loggedLookbackStart(windowStart, hormone, now, zoneId)
+        return inputs.entries(hormone).filter { entry -> !entry.appliedAt.isBefore(lookbackStart) }
+    }
+
+    private fun loggedLookbackStart(windowStart: Instant, hormone: PkHormone, now: LocalDateTime?, zoneId: ZoneId?): Instant =
+        if (hormone == PkHormone.TESTOSTERONE && now != null && zoneId != null) {
             loggedEntriesStart(now, zoneId, PkHormone.TESTOSTERONE)
         } else {
             windowStart.minus(PK_CALIBRATION_DOSE_LOOKBACK)
         }
-        val entries = when (hormone) {
-            PkHormone.ESTRADIOL -> inputs.estradiolEntries
-            PkHormone.TESTOSTERONE -> inputs.testosteroneEntries
-        }
-        return entries.filter { entry -> !entry.appliedAt.isBefore(lookbackStart) }
+
+    private fun E2Inputs.entries(hormone: PkHormone): List<MedicationLogEntry> = when (hormone) {
+        PkHormone.ESTRADIOL -> estradiolEntries
+        PkHormone.TESTOSTERONE -> testosteroneEntries
     }
 
     private fun chartStart(now: LocalDateTime, zoneId: ZoneId, option: HomeE2ChartWindowOption): Instant =

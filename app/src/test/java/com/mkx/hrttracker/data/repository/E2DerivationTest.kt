@@ -254,6 +254,15 @@ class E2DerivationTest {
         assertEquals(home, again)
         // A new day moves the window: the same entries are digested for it.
         assertNotSame(page.logged, E2Derivation.calibrationRenderKey(inputs, now.plusDays(1), zoneId).logged)
+
+        // Testosterone's entries are reused the same way, apart from estradiol's.
+        val masculinizing = inputs.copy(
+            hormone = PkHormone.TESTOSTERONE,
+            testosteroneEntries = inputs.estradiolEntries.toList(),
+        )
+        val testosterone = E2Derivation.homeEstimateKey(masculinizing, now, zoneId)
+        assertSame(testosterone.logged, E2Derivation.homeEstimateKey(masculinizing, now.plusMinutes(1), zoneId).logged)
+        assertNotSame(home.logged, testosterone.logged)
     }
 
     @Test
