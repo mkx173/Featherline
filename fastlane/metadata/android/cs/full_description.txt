@@ -19,6 +19,7 @@ Navrženo s ohledem na soukromí
 
 Přehled funkcí
 
+- Support for feminizing and masculinizing hormone therapy
 - Custom medication schedules, daily or weekly
 - Repeating reminders, with logging and skipping right from the notification
 - Routine visualization

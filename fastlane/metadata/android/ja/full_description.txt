@@ -19,6 +19,7 @@ Featherline shows you how your dose timing flows across the day and week — vis
 
 主な機能
 
+- Support for feminizing and masculinizing hormone therapy
 - Custom medication schedules, daily or weekly
 - Repeating reminders, with logging and skipping right from the notification
 - Routine visualization
