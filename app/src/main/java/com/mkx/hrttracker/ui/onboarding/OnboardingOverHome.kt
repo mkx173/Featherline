@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.createChildTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import com.mkx.hrttracker.ui.components.SeekableBack
@@ -60,6 +62,11 @@ internal class OnboardingLeave(val motion: SeekableBack<Boolean>) {
     fun resetDirectionInPlace() {
         if (motion.isSettledAt(true)) isForward = false
     }
+
+    fun reset() {
+        isLeaving = false
+        isForward = false
+    }
 }
 
 /**
@@ -81,6 +88,10 @@ internal fun OnboardingOverHome(
     motion.follow(visible && !leave.isLeaving)
     val isInPlace = motion.isSettledAt(true)
     LaunchedEffect(isInPlace) { leave.resetDirectionInPlace() }
+    // Over and out of sight, so it can come back as new. Out of sight with the write still going,
+    // it keeps its direction: a failure brings it back the way it left.
+    val isGone = !visible && motion.isSettledAt(false)
+    LaunchedEffect(isGone) { if (isGone) leave.reset() }
 
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
@@ -91,7 +102,13 @@ internal fun OnboardingOverHome(
         enter = sharedAxisXEnterTransition(density, layoutDirection, forward = !leave.isForward),
         exit = sharedAxisXExitTransition(density, layoutDirection, forward = leave.isForward),
     ) {
-        savedState.SaveableStateProvider(ONBOARDING_STATE_KEY) { onboarding(leave) }
+        Box {
+            savedState.SaveableStateProvider(ONBOARDING_STATE_KEY) { onboarding(leave) }
+            if (leave.isLeaving) {
+                // Over the page: a tap lands nowhere.
+                Box(Modifier.matchParentSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+            }
+        }
     }
 }
 
