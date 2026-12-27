@@ -1139,6 +1139,10 @@ class HomeSnapshotRepositoryTest {
                 labPanel(UUID(0L, 1L), labAt, 650.0, BloodAnalyteKey.T),
                 labPanel(UUID(0L, 2L), labAt, 140.0),
             ),
+            // A review of the estradiol result: no part of the testosterone fit.
+            metadata = listOf(
+                E2CalibrationMetadataEntity(UUID(0L, 2L).toString(), E2CalibrationDisposition.REVIEWED.name, 1_000L),
+            ),
             medicines = estradiolRoom.medicines + medicineEntity(uuid = medicineUuid, displayName = "TC").copy(
                 medicationKey = MedicationKey.TESTOSTERONE_CYPIONATE.name,
                 category = MedicationCategory.TESTOSTERONE.name,
@@ -1168,7 +1172,9 @@ class HomeSnapshotRepositoryTest {
         val inputs = checkNotNull(storedInputs)
         assertEquals(PkHormone.TESTOSTERONE, inputs.hormone)
         assertEquals(listOf(UUID(0L, 1L)), inputs.labs.map { lab -> lab.resultId })
+        assertTrue(inputs.labMetadata.isEmpty())
         val input = solved.single()
+        assertTrue(input.metadata.isEmpty())
         assertEquals(PkHormone.TESTOSTERONE, input.hormone)
         assertTrue(input.doseEvents.all { event -> event.hormone == PkHormone.TESTOSTERONE })
         assertEquals(200, input.doseEvents.size)

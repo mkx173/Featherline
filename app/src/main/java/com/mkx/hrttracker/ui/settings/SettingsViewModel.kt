@@ -253,6 +253,7 @@ class SettingsViewModel @Inject constructor(
                 }
                 minHold.join()
             } finally {
+                minHold.cancel()
                 modeBeforeSwitch.value = null
             }
         }

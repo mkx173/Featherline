@@ -511,8 +511,12 @@ class HomeSnapshotRepository @Inject constructor(
                 PkHormone.ESTRADIOL -> homeDao.getLatestEstradiolEntryOnOrBefore(Long.MAX_VALUE)
                 PkHormone.TESTOSTERONE -> homeDao.getLatestTestosteroneEntryOnOrBefore(Long.MAX_VALUE)
             }
+            // Of the mode's results only: a review of the other hormone's is no
+            // part of this fit, and a change to it solves nothing again.
+            val calibrationLabIds = calibrationLabs.mapTo(HashSet()) { lab -> lab.resultId }
             val calibrationMetadata = database.pkCalibrationDao().getAllMetadata()
                 .map { entity -> entity.toModel() }
+                .filter { review -> review.resultId in calibrationLabIds }
             val patchEntities = homeDao.getPatchEntries()
 
             val groupMedicinesByUuid = database.resolveMedicinesForGroups(
