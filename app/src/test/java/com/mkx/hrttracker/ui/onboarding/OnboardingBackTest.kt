@@ -1,0 +1,181 @@
+package com.mkx.hrttracker.ui.onboarding
+
+import android.content.Context
+import androidx.activity.BackEventCompat
+import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.mkx.hrttracker.R
+import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityState
+import com.mkx.hrttracker.reminder.ReminderCapabilityReconciler
+import com.mkx.hrttracker.reminder.ReminderCapabilityReconcilerEntryPoint
+import com.mkx.hrttracker.reminder.ReminderCapabilityState
+import com.mkx.hrttracker.ui.theme.HrtTrackerTheme
+import dagger.hilt.android.EntryPointAccessors
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Back steps back through onboarding, following the gesture; on the last step it opens the app. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h900dp")
+class OnboardingBackTest {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val finished = mutableListOf<String>()
+
+    @Before
+    fun setUp() {
+        val reconciler = mockk<ReminderCapabilityReconciler>(relaxed = true)
+        every { reconciler.state } returns MutableStateFlow(ReminderCapabilityState())
+        val entryPoint = mockk<ReminderCapabilityReconcilerEntryPoint>()
+        every { entryPoint.reminderCapabilityReconciler() } returns reconciler
+        mockkStatic(EntryPointAccessors::class)
+        every {
+            EntryPointAccessors.fromApplication(any(), ReminderCapabilityReconcilerEntryPoint::class.java)
+        } returns entryPoint
+
+        val viewModel = mockk<OnboardingViewModel>(relaxed = true)
+        every { viewModel.uiState } returns MutableStateFlow(OnboardingUiState(isLoaded = true))
+        every { viewModel.healthConnectState } returns MutableStateFlow(HealthConnectCapabilityState())
+        every { viewModel.isWeightSyncing } returns MutableStateFlow(false)
+        every { viewModel.healthConnectReadingProblem } returns MutableStateFlow(null)
+        every { viewModel.onboardingMutationEvents } returns MutableSharedFlow()
+        coEvery { viewModel.setRemindersEnabledDuringOnboarding(any()) } returns true
+        coEvery { viewModel.setHrtModeDuringOnboarding(any()) } returns true
+        composeRule.setContent {
+            HrtTrackerTheme(dynamicColor = false) {
+                OnboardingScreen(
+                    onOpenPrivacyPolicy = {},
+                    onCompleteEnabled = { finished += "enabled" },
+                    onCompleteDeclined = { finished += "declined" },
+                    viewModel = viewModel,
+                )
+            }
+        }
+    }
+
+    @After
+    fun tearDown() = unmockkStatic(EntryPointAccessors::class)
+
+    @Test
+    fun aBackGesture_drawsTheStepBefore_cancelledItStays_releasedItGoesThere() {
+        goToReminders()
+        val reminders = node(R.string.onboarding_notifications_title)
+        val shownAt = reminders.getUnclippedBoundsInRoot().left
+
+        backGesture()
+        assertTrue(reminders.getUnclippedBoundsInRoot().left > shownAt)
+        node(R.string.onboarding_disclaimer_title).assertExists()
+        composeRule.runOnIdle { dispatcher.dispatchOnBackCancelled() }
+        composeRule.waitForIdle()
+        assertEquals(shownAt, reminders.getUnclippedBoundsInRoot().left)
+        node(R.string.onboarding_disclaimer_title).assertDoesNotExist()
+
+        backGesture()
+        back()
+        node(R.string.onboarding_disclaimer_title).assertExists()
+        reminders.assertDoesNotExist()
+    }
+
+    @Test
+    fun backOnTheLastStep_opensTheApp_insteadOfGoingBack() {
+        goToReminders()
+        click(R.string.onboarding_continue)
+        click(R.string.settings_hrt_mode_masculinizing)
+        click(R.string.onboarding_continue)
+        node(R.string.onboarding_useful_title).assertExists()
+
+        backGesture()
+        node(R.string.onboarding_hrt_mode_title).assertDoesNotExist()
+        back()
+
+        assertEquals(listOf("declined"), finished)
+        node(R.string.onboarding_useful_title).assertExists()
+    }
+
+    @Test
+    fun theProgressBar_staysShown_whileTheStepsChange() {
+        assertFalse(isBarShown())
+        click(R.string.onboarding_start_cta)
+        assertTrue(isBarShown())
+        repeat(2) { click(R.string.onboarding_disclaimer_acknowledge_read) }
+        composeRule.mainClock.autoAdvance = false
+        node(R.string.onboarding_continue).performClick()
+        val shown = List(40) {
+            composeRule.mainClock.advanceTimeByFrame()
+            isBarShown()
+        }
+        assertEquals(List(40) { true }, shown)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertTrue(isBarShown())
+        backGesture()
+        assertTrue(isBarShown())
+        back()
+        assertTrue(isBarShown())
+    }
+
+    // The first segment's pixels, done or current on every step that has the bar.
+    private fun isBarShown(): Boolean {
+        val image = composeRule.onRoot().captureToImage().toPixelMap()
+        val x = with(composeRule.density) { 60.dp.roundToPx() }
+        val background = image[2, image.height / 2]
+        // Its middle: 24 dp down, 8 dp tall. The step's own header starts below it.
+        return image[x, with(composeRule.density) { 28.dp.roundToPx() }] != background
+    }
+
+    private fun goToReminders() {
+        click(R.string.onboarding_start_cta)
+        // The first tap scrolls to the bottom, which unlocks it.
+        repeat(2) { click(R.string.onboarding_disclaimer_acknowledge_read) }
+        click(R.string.onboarding_continue)
+        node(R.string.onboarding_notifications_title).assertExists()
+    }
+
+    private val dispatcher get() = composeRule.activity.onBackPressedDispatcher
+
+    private fun backGesture() {
+        composeRule.runOnIdle { dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT)) }
+        composeRule.runOnIdle { dispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 0f, 0.5f, BackEventCompat.EDGE_LEFT)) }
+        composeRule.waitForIdle()
+    }
+
+    private fun back() {
+        composeRule.runOnIdle { dispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+    }
+
+    private fun node(@StringRes text: Int) =
+        composeRule.onNodeWithText(ApplicationProvider.getApplicationContext<Context>().getString(text))
+
+    private fun click(@StringRes text: Int) {
+        node(text).performClick()
+        composeRule.waitForIdle()
+    }
+}
