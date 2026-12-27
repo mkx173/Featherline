@@ -207,8 +207,8 @@ private fun HomeCardLayoutRow(
         label = "homeCardRowContent",
     )
     Surface(
+        // Clickable even with nothing to toggle: the press ripple also answers a hold on the grip.
         onClick = onToggleHidden ?: { },
-        enabled = onToggleHidden != null,
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
         color = containerColor,
