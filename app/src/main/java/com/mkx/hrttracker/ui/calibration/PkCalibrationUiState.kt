@@ -7,6 +7,7 @@ import com.mkx.hrttracker.model.bloodtest.BloodTestResultAnalyte
 import com.mkx.hrttracker.model.pk.PkCalibrationBandState
 import com.mkx.hrttracker.model.pk.PkCalibrationDefaults
 import com.mkx.hrttracker.model.pk.PkCalibrationGlobalState
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkCalibrationLabIgnoreReason
 import com.mkx.hrttracker.model.pk.PkCalibrationReason
 import com.mkx.hrttracker.model.pk.PkCalibrationRenderResult
@@ -87,6 +88,8 @@ data class PkCalibrationUiState(
     val ignoredLabs: Map<UUID, PkCalibrationLabIgnoreReason>,
     val renderState: PkCalibrationRenderState,
     val bandState: PkCalibrationBandState,
+    /** The hormone the fit is for: its results are the ones flagged, and the copy names it. */
+    val hormone: PkHormone = PkHormone.ESTRADIOL,
 ) {
     /**
      * The fit did not complete: either the forward model failed (global
@@ -140,8 +143,11 @@ data class PkCalibrationScreenState(
  * The solve or its render failed, so there is no fit to project. Shown as the
  * global numeric failure with Try again; no lab row is flagged.
  */
-fun pkCalibrationUnavailableScreenState(): PkCalibrationScreenState = PkCalibrationScreenState(
+fun pkCalibrationUnavailableScreenState(
+    hormone: PkHormone = PkHormone.ESTRADIOL,
+): PkCalibrationScreenState = PkCalibrationScreenState(
     ui = PkCalibrationUiState(
+        hormone = hormone,
         globalState = PkCalibrationGlobalState.NUMERIC_FAILURE,
         adjusted = false,
         limitedConfidence = false,
@@ -156,9 +162,9 @@ fun pkCalibrationUnavailableScreenState(): PkCalibrationScreenState = PkCalibrat
 
 /** Builds the screen state from one estimate; shared by the list, the result editor and Home's sheet. */
 fun pkCalibrationScreenState(estimate: CalibrationEstimate): PkCalibrationScreenState {
-    val result = estimate.result ?: return pkCalibrationUnavailableScreenState()
+    val result = estimate.result ?: return pkCalibrationUnavailableScreenState(estimate.hormone)
     return PkCalibrationScreenState(
-        ui = pkCalibrationUiState(result, estimate.render),
+        ui = pkCalibrationUiState(result, estimate.render, estimate.hormone),
         excludedResultIds = estimate.excludedLabIds,
         acceptedResultIds = estimate.acceptedLabIds,
         nonPositiveResultIds = estimate.nonPositiveLabIds,
@@ -201,16 +207,31 @@ fun pkCalibrationLabRowFlags(
     panels: List<BloodTestPanel>,
 ): Map<UUID, PkCalibrationLabRowFlag> {
     val flags = linkedMapOf<UUID, PkCalibrationLabRowFlag>()
+    val analyteKey = state.ui.hormone.calibrationAnalyteKey
     panels.forEach { panel ->
-        val e2Result = panel.results.firstOrNull { result ->
-            (result.analyte as? BloodTestResultAnalyte.Builtin)?.key == BloodAnalyteKey.E2
+        val calibratedResult = panel.results.firstOrNull { result ->
+            (result.analyte as? BloodTestResultAnalyte.Builtin)?.key == analyteKey
         } ?: return@forEach
-        pkCalibrationLabFlag(state, e2Result.uuid)?.let { flag -> flags[panel.uuid] = flag }
+        pkCalibrationLabFlag(state, calibratedResult.uuid)?.let { flag -> flags[panel.uuid] = flag }
     }
     return flags
 }
 
-/** One E2 result's review flag. Explicit exclusion wins, then the fit's own ignore reason. */
+/** The built-in analyte whose results calibrate this hormone's estimate. */
+val PkHormone.calibrationAnalyteKey: BloodAnalyteKey
+    get() = when (this) {
+        PkHormone.ESTRADIOL -> BloodAnalyteKey.E2
+        PkHormone.TESTOSTERONE -> BloodAnalyteKey.T
+    }
+
+/** The routes this hormone's doses take: the engine has no sublingual testosterone. */
+val PkHormone.calibrationRoutes: List<PkCalibrationRoute>
+    get() = when (this) {
+        PkHormone.ESTRADIOL -> PkCalibrationRoute.entries
+        PkHormone.TESTOSTERONE -> PkCalibrationRoute.entries - PkCalibrationRoute.SUBLINGUAL
+    }
+
+/** One calibrated result's review flag. Explicit exclusion wins, then the fit's own ignore reason. */
 fun pkCalibrationLabFlag(state: PkCalibrationScreenState, resultId: UUID): PkCalibrationLabRowFlag? {
     val affectedRoutes = state.ui.routeRows
         .filter { row -> resultId in row.unreviewedOutlierLabIds }
@@ -243,6 +264,7 @@ fun pkCalibrationLabFlag(state: PkCalibrationScreenState, resultId: UUID): PkCal
 fun pkCalibrationUiState(
     result: PkCalibrationResult,
     render: PkCalibrationRenderResult?,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
 ): PkCalibrationUiState {
     val ready = result.globalState == PkCalibrationGlobalState.READY
     val supported = result.supportedPromotedRoutes
@@ -261,7 +283,8 @@ fun pkCalibrationUiState(
         globalState = result.globalState,
         adjusted = effectivePromoted.isNotEmpty(),
         limitedConfidence = effectivePromoted.any(provisionalRoutes::contains),
-        routeRows = result.routeResults.map { routeResult ->
+        // The solver keeps all five routes; the rows, and the summary's count, the hormone's.
+        routeRows = result.routeResults.filter { it.route in hormone.calibrationRoutes }.map { routeResult ->
             PkCalibrationRouteRowUiState(
                 route = routeResult.route,
                 displayState = routeResult.displayState,
@@ -275,5 +298,6 @@ fun pkCalibrationUiState(
         ignoredLabs = result.ignoredLabs,
         renderState = render?.renderState ?: PkCalibrationRenderState.POPULATION,
         bandState = render?.bandState ?: PkCalibrationBandState.NOT_APPLICABLE_POPULATION,
+        hormone = hormone,
     )
 }

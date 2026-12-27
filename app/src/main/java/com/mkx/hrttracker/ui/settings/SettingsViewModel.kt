@@ -22,6 +22,7 @@ import com.mkx.hrttracker.healthconnect.ReadingProblem
 import com.mkx.hrttracker.healthconnect.WeightSyncCoordinator
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.personalization.WeightUnit
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.settings.AppLanguageOption
 import com.mkx.hrttracker.model.settings.AppLockGracePeriodOption
 import com.mkx.hrttracker.model.settings.DarkModeOption
@@ -36,12 +37,14 @@ import com.mkx.hrttracker.util.AppDiagnosticsExportedFile
 import com.mkx.hrttracker.util.AppLockSecurityManager
 import com.mkx.hrttracker.util.AppTimeSnapshot
 import com.mkx.hrttracker.util.AppTimeSource
+import com.mkx.hrttracker.util.UPDATING_MIN_HOLD_MILLIS
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,10 +54,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -65,7 +70,7 @@ class SettingsViewModel @Inject constructor(
     private val appLockSecurityManager: AppLockSecurityManager,
     private val medicationReminderScheduler: MedicationReminderScheduler,
     private val diagnosticsExportService: AppDiagnosticsExportService,
-    e2EstimateRepository: E2EstimateRepository,
+    private val e2EstimateRepository: E2EstimateRepository,
     private val weightSyncCoordinator: WeightSyncCoordinator,
     private val healthConnectCapabilityReconciler: HealthConnectCapabilityReconciler,
     private val scheduledBackupStore: ScheduledBackupStore,
@@ -90,6 +95,10 @@ class SettingsViewModel @Inject constructor(
     private var pendingScreenLockIntent: ScreenLockPromptIntent? = null
     private val securityErrorMessageRes = MutableStateFlow<Int?>(null)
     private val isWeightMutationInProgress = MutableStateFlow(false)
+
+    // What the HRT mode and calibration rows keep showing while a switch of
+    // the mode settles: the state before it. Null otherwise.
+    private val modeBeforeSwitch = MutableStateFlow<HeldMode?>(null)
     private val weightEvents = MutableSharedFlow<WeightMutationEvent>(
         replay = 1,
         extraBufferCapacity = 4,
@@ -111,26 +120,30 @@ class SettingsViewModel @Inject constructor(
         // first value is the current one (no start-with-null: that would
         // reach the combine after the seed and blank the row for a frame).
         e2EstimateRepository.latestHome
-            .map { estimate -> estimate?.calibration?.adjusted }
+            .map { estimate -> estimate?.let { it.hormone to it.calibration?.adjusted } }
             .distinctUntilChanged(),
+        modeBeforeSwitch,
     ) { values ->
         val settingsState = values[0] as SettingsState
         val profile = values[1] as UserProfile?
         val prompt = values[2] as AuthenticationPromptRequest?
         val errorRes = values[3] as Int?
         val weightInProgress = values[4] as Boolean
-        val calibrationAdjusted = values[5] as Boolean?
+        @Suppress("UNCHECKED_CAST")
+        val calibration = values[5] as Pair<PkHormone, Boolean?>?
+        val held = values[6] as HeldMode?
         SettingsUiState(
-            settingsState = settingsState,
+            settingsState = if (held == null) settingsState else settingsState.copy(hrtMode = held.mode),
             userProfile = profile ?: UserProfile(),
             pendingPrompt = prompt,
             securityErrorMessageRes = errorRes,
             isWeightMutationInProgress = weightInProgress,
-            calibrationAdjusted = if (settingsState.hrtMode == com.mkx.hrttracker.model.settings.HrtMode.FEMINIZING) {
-                calibrationAdjusted
+            calibrationAdjusted = if (held == null) {
+                calibration.adjustedFor(settingsState.hrtMode)
             } else {
-                null
+                held.calibrationAdjusted
             },
+            isUpdating = held != null,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -142,11 +155,9 @@ class SettingsViewModel @Inject constructor(
         initialValue = settingsRepository.settingsState.value.let { initialSettings ->
             SettingsUiState(
                 settingsState = initialSettings,
-                calibrationAdjusted = if (initialSettings.hrtMode == com.mkx.hrttracker.model.settings.HrtMode.FEMINIZING) {
-                    e2EstimateRepository.latestHome.value?.calibration?.adjusted
-                } else {
-                    null
-                },
+                calibrationAdjusted = e2EstimateRepository.latestHome.value
+                    ?.let { it.hormone to it.calibration?.adjusted }
+                    .adjustedFor(initialSettings.hrtMode),
             )
         },
     )
@@ -221,9 +232,29 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The switch as Home shows a logged dose: the updating indicator, and the
+     * rows on the state before it, until the new mode's estimate has landed
+     * and no sooner than [UPDATING_MIN_HOLD_MILLIS], so the mode and the
+     * calibration status change together as the indicator leaves.
+     */
     fun setHrtMode(mode: HrtMode) {
+        val shown = uiState.value
+        if (shown.isUpdating || mode == shown.settingsState.hrtMode) return
+        modeBeforeSwitch.value = HeldMode(shown.settingsState.hrtMode, shown.calibrationAdjusted)
         launchSettingsMutation {
-            homeRepository.setHrtMode(mode)
+            val minHold = viewModelScope.launch { delay(UPDATING_MIN_HOLD_MILLIS) }
+            try {
+                homeRepository.setHrtMode(mode)
+                // ponytail: a fixed limit, for a run that fails or an estimate nothing
+                // derives; the worker's give-up signal if the limit shows on a device.
+                withTimeoutOrNull(MODE_SWITCH_MAX_HOLD_MILLIS) {
+                    e2EstimateRepository.latestHome.first { estimate -> estimate?.hormone == mode.primaryHormone }
+                }
+                minHold.join()
+            } finally {
+                modeBeforeSwitch.value = null
+            }
         }
     }
 
@@ -492,9 +523,22 @@ data class SettingsUiState(
     val pendingPrompt: AuthenticationPromptRequest? = null,
     val securityErrorMessageRes: Int? = null,
     val isWeightMutationInProgress: Boolean = false,
-    /** The basis Home's hero title names: null until a Home estimate with a calibration status exists. */
+    /**
+     * The basis Home's hero title names: null until a Home estimate for the
+     * HRT mode with a calibration status exists.
+     */
     val calibrationAdjusted: Boolean? = null,
+    /** A switch of the HRT mode is settling: its rows show the state before it. */
+    val isUpdating: Boolean = false,
 )
+
+private data class HeldMode(val mode: HrtMode, val calibrationAdjusted: Boolean?)
+
+/** The status of an estimate for [mode]'s hormone; null for the other hormone's, left from before a switch or a restore. */
+private fun Pair<PkHormone, Boolean?>?.adjustedFor(mode: HrtMode): Boolean? =
+    this?.takeIf { (hormone, _) -> hormone == mode.primaryHormone }?.second
+
+private const val MODE_SWITCH_MAX_HOLD_MILLIS = 10_000L
 
 sealed class WeightMutationEvent {
     data class Failure(val error: Throwable) : WeightMutationEvent()

@@ -4,6 +4,7 @@ import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -64,6 +65,28 @@ class PkCalibrationBackupTest {
         assertEquals("REVIEWED", restored.disposition)
         assertEquals(reviewed.uuid, restored.resultUuid)
         assertEquals(4_000L, restored.updatedAtEpochMillis)
+    }
+
+    @Test
+    fun metadata_restoresOnATestosteroneResultAndIsRejectedOnOtherAnalytes() {
+        fun excluded(analyte: BloodAnalyteKey, unit: BloodUnitKey) = result(
+            uuid = "00000000-0000-0000-0000-000000000914",
+            disposition = "EXCLUDED",
+            updatedAt = 5_000L,
+        ).copy(builtinAnalyteKey = analyte.storageValue, unitSnapshot = unit.storageValue)
+
+        val testosterone = excluded(BloodAnalyteKey.T, BloodUnitKey.NG_DL)
+        assertEquals(
+            listOf(testosterone.uuid),
+            snapshot(results = listOf(testosterone)).toValidatedSnapshot(BACKUP_APP_PACKAGE_NAME)
+                .e2CalibrationMetadata.map { it.resultUuid },
+        )
+        assertTrue(
+            runCatching {
+                snapshot(results = listOf(excluded(BloodAnalyteKey.PROG, BloodUnitKey.NG_ML)))
+                    .toValidatedSnapshot(BACKUP_APP_PACKAGE_NAME)
+            }.exceptionOrNull() is IllegalArgumentException,
+        )
     }
 
     @Test

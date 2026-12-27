@@ -297,7 +297,7 @@ Gemini Nano); elsewhere the editor shows no scan button.
   the home chart. Also holds the route-scale estimate calibration
   (`PkCalibrationEvidence`, `PkCalibrationSolver`, `PkCalibrationEngine`,
   `PkCalibrationRenderer`, `PkE2ForwardModel`): a pure, on-device fit
-  of one scale per route to the user's E2 results, plus the predictive
+  of one scale per route to the user's results of the mode's hormone (E2 or T), plus the predictive
   band drawn on the Home chart. Detailed in
   [pk-differences.md](pk-differences.md#route-scale-estimate-calibration).
 - [`model/personalization`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/model/personalization) — `UserProfile`, the
@@ -690,7 +690,7 @@ so a part from before such a reset never matches the new generation 0.
   doses from 17 + 180 days back, with no upper bound, so one read serves
   every chart option and the calibration page; the active groups with an
   estradiol dose, whose slots after now are Home's planned doses; the
-  weight; the chart option; every E2 result and its review metadata; and
+  weight; the chart option; every result of the mode's hormone (E2 or T) and its review metadata; and
   the fit (`E2FitRecord`: its `fitId`, epoch and outcome). Since v9 it
   also holds the hormone to estimate (`HrtMode.primaryHormone`) and the
   same two lists for testosterone: the logged doses from its own PK

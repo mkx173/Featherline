@@ -477,18 +477,14 @@ class MainViewModel @Inject constructor(
             hrtMode = homeSettings.hrtMode,
             activeHormone = activeHormone,
             homeE2ChartWindowOption = chartWindowOption,
-            // Hero, notes and band come with the curve, from one estimate (E2 only per A4).
-            pkCalibration = if (activeHormone == PkHormone.ESTRADIOL) {
-                estimate?.let {
-                    buildMainPkCalibration(
-                        estimate = it,
-                        now = now,
-                        zoneId = zoneId,
-                        displayUnit = displayUnit,
-                    )
-                }
-            } else {
-                null
+            // Hero, notes and band come with the curve, from one estimate.
+            pkCalibration = estimate?.let {
+                buildMainPkCalibration(
+                    estimate = it,
+                    now = now,
+                    zoneId = zoneId,
+                    displayUnit = displayUnit,
+                )
             },
             hideReferenceRanges = inputs.settings.hideReferenceRanges,
             stockWarnings = inputs.stockWarnings,
@@ -614,6 +610,7 @@ class MainViewModel @Inject constructor(
                 pastDays = estimate.option.pastDays,
                 windowHours = estimate.option.chartWindowHours,
                 displayUnit = displayUnit,
+                hormone = estimate.hormone,
             ),
             effectivePromotedRoutes = record.effectiveRoutes.mapNotNull(PkCalibrationRoute::fromStableId),
         )

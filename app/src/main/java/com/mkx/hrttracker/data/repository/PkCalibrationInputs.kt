@@ -1,12 +1,15 @@
 package com.mkx.hrttracker.data.repository
 
-import com.mkx.hrttracker.model.medication.MedicationCategory
+import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.pk.E2CalibrationMetadata
+import com.mkx.hrttracker.model.pk.PkCalibrationConfig
 import com.mkx.hrttracker.model.pk.PkCalibrationInput
 import com.mkx.hrttracker.model.pk.PkCalibrationLab
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkMedicationSimulation
-import com.mkx.hrttracker.model.pk.buildEstradiolPkDoseEvent
+import com.mkx.hrttracker.model.pk.buildHormonePkDoseEvent
+import com.mkx.hrttracker.model.pk.medicationCategory
 import java.time.Duration
 import java.time.Instant
 
@@ -17,12 +20,21 @@ import java.time.Instant
  */
 val PK_CALIBRATION_DOSE_LOOKBACK: Duration = Duration.ofDays(180L)
 
+/** [PK_CALIBRATION_DOSE_LOOKBACK] for estradiol; testosterone's reaches back far enough for injected undecanoate. */
+fun calibrationDoseLookback(hormone: PkHormone): Duration = when (hormone) {
+    PkHormone.ESTRADIOL -> PK_CALIBRATION_DOSE_LOOKBACK
+    PkHormone.TESTOSTERONE -> TESTOSTERONE_PK_DOSE_LOOKBACK
+}
+
 /**
  * Start of the dose window the fit needs; null without labs, where no window
  * matters: the solve then only tells no dose history from no labs.
  */
-fun calibrationDoseWindowStartEpochMillis(labs: List<PkCalibrationLab>): Long? =
-    labs.minOfOrNull { it.collectedAtEpochMillis }?.minus(PK_CALIBRATION_DOSE_LOOKBACK.toMillis())
+fun calibrationDoseWindowStartEpochMillis(
+    labs: List<PkCalibrationLab>,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
+): Long? =
+    labs.minOfOrNull { it.collectedAtEpochMillis }?.minus(calibrationDoseLookback(hormone).toMillis())
 
 /**
  * The one calibration input recipe: the rebuild worker's run solves from it,
@@ -41,24 +53,30 @@ fun buildPkCalibrationInput(
     weightKg: Double?,
     metadata: List<E2CalibrationMetadata>,
     nowEpochMillis: Long,
+    /** The hormone [labs] measure; only its doses are read from [entries]. */
+    hormone: PkHormone = PkHormone.ESTRADIOL,
 ): PkCalibrationInput {
     val (collected, future) = labs.partition { lab -> lab.collectedAtEpochMillis <= nowEpochMillis }
-    val windowStart = calibrationDoseWindowStartEpochMillis(collected) ?: Long.MIN_VALUE
-    val allEstradiolEntries = entries.filter { it.category == MedicationCategory.ESTRADIOL }
+    val windowStart = calibrationDoseWindowStartEpochMillis(collected, hormone) ?: Long.MIN_VALUE
+    // "Remove patch" records are stored as estradiol whichever patch they end.
+    val allHormoneEntries = entries.filter { entry ->
+        entry.category == hormone.medicationCategory() ||
+            (hormone == PkHormone.TESTOSTERONE && entry.applicationType == MedicationApplicationType.PATCH_OFF)
+    }
     // Every dose older than the window: keep the latest so the state reads as
     // labs below the modeled signal, not as no dose logged. The worker's run
     // reads the window plus the latest dose, so it always has this entry.
-    val estradiolEntries = allEstradiolEntries
+    val hormoneEntries = allHormoneEntries
         .filter { it.appliedAt.toEpochMilli() >= windowStart }
-        .ifEmpty { listOfNotNull(allEstradiolEntries.maxByOrNull { it.appliedAt }) }
+        .ifEmpty { listOfNotNull(allHormoneEntries.maxByOrNull { it.appliedAt }) }
     // With no lab and no dose there is nothing to place, so any origin is the
     // same fit; a fixed one keeps the input, and the stored fit, off the clock.
     val origin = (collected.map { it.collectedAtEpochMillis } +
-            estradiolEntries.map { it.appliedAt.toEpochMilli() })
+            hormoneEntries.map { it.appliedAt.toEpochMilli() })
         .minOrNull() ?: 0L
     val anchor = Instant.ofEpochMilli(origin)
-    val doseEvents = estradiolEntries.mapNotNull { entry ->
-        entry.buildEstradiolPkDoseEvent(anchor)
+    val doseEvents = hormoneEntries.mapNotNull { entry ->
+        entry.buildHormonePkDoseEvent(hormone, anchor)
     }
     return PkCalibrationInput(
         labs = collected,
@@ -68,6 +86,8 @@ fun buildPkCalibrationInput(
         // falls back to the app-wide default.
         weightKg = PkMedicationSimulation.resolvedBodyWeightKg(weightKg),
         metadata = metadata,
+        config = PkCalibrationConfig.forHormone(hormone),
         futureLabIds = future.mapTo(HashSet()) { lab -> lab.resultId },
+        hormone = hormone,
     )
 }

@@ -655,7 +655,7 @@ class PkSimulationEngine(
 
         sampleTimes.forEachIndexed { index, t ->
             var totalAmountMg = 0.0
-            if (personalParams.routeLogScale.isEmpty() || hormone != PkHormone.ESTRADIOL) {
+            if (personalParams.routeLogScale.isEmpty()) {
                 // Keep the population path byte-for-byte equivalent to the pre-calibration loop.
                 for (model in eventModels) {
                     totalAmountMg += model.amountAt(t)

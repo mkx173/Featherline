@@ -2,7 +2,10 @@ package com.mkx.hrttracker.model.pk
 
 import java.util.UUID
 
-/** One E2 lab observation. The value is the canonical pg/mL stored on the result. */
+/**
+ * One lab observation of the calibrated hormone. The value is the canonical
+ * one stored on the result: pg/mL for estradiol, ng/dL for testosterone.
+ */
 data class PkCalibrationLab(
     val resultId: UUID,
     val collectedAtEpochMillis: Long,
@@ -12,7 +15,7 @@ data class PkCalibrationLab(
 /** Every value one calibration evaluation reads. */
 data class PkCalibrationInput(
     val labs: List<PkCalibrationLab>,
-    /** Estradiol dose events with `timeH` relative to [originEpochMillis]. */
+    /** Dose events of [hormone] with `timeH` relative to [originEpochMillis]. */
     val doseEvents: List<PkDoseEvent>,
     val originEpochMillis: Long,
     val weightKg: Double,
@@ -20,6 +23,8 @@ data class PkCalibrationInput(
     val config: PkCalibrationConfig = PkCalibrationConfig.Default,
     /** Labs collected after the clock read the input was built at, left out of [labs]. */
     val futureLabIds: Set<UUID> = emptySet(),
+    /** The hormone [labs] measure; [config] is its own. */
+    val hormone: PkHormone = PkHormone.ESTRADIOL,
 ) {
     val acceptedLabIds: Set<UUID>
         get() = metadata.resultIdsWith(E2CalibrationDisposition.REVIEWED)
@@ -52,7 +57,7 @@ class PkCalibrationEvidencePool internal constructor(
 object PkCalibrationEvidenceAdapter {
     /** Null only when the forward model itself cannot be built from the dose history. */
     fun build(input: PkCalibrationInput): PkCalibrationEvidencePool? {
-        val forwardModel = PkE2ForwardModel.create(input.doseEvents, input.weightKg)
+        val forwardModel = PkE2ForwardModel.create(input.doseEvents, input.weightKg, input.hormone)
             ?: return null
         val excluded = input.excludedLabIds
         val included = ArrayList<PkCalibrationIncludedLab>()

@@ -347,19 +347,24 @@ class CalibrationEditorViewModel @Inject constructor(
         _uiState.update { state -> state.scanSheet?.let { state.copy(scanSheet = change(it)) } ?: state }
     }
 
-    /** The saved E2 result's lab-adjustment state, from the same estimate as the list. */
+    /** The saved result of the calibrated hormone: its lab-adjustment state, from the same estimate as the list. */
     private fun observePkReview() {
         viewModelScope.launch {
             combine(
                 uiState.map { state ->
-                    state.drafts.firstOrNull { it.analyteKey == BloodAnalyteKey.E2 }?.resultUuid
+                    state.drafts.mapNotNull { draft -> draft.resultUuid?.let { draft.analyteKey to it } }
                 }.distinctUntilChanged(),
                 e2EstimateRepository.observeCalibration(appTimeSource.currentMinute),
                 settingsRepository.settingsState.map { it.hrtMode }.distinctUntilChanged(),
-            ) { resultId, state, hrtMode ->
-                val estimate = state.value
-                if (hrtMode != HrtMode.FEMINIZING || resultId == null || estimate == null) null
-                else pkCalibrationLabFlag(pkCalibrationScreenState(estimate), resultId)
+            ) { savedResults, state, hrtMode ->
+                // Until the run after a mode change lands, the estimate is still the other hormone's.
+                val estimate = state.value?.takeIf { it.hormone == hrtMode.primaryHormone }
+                    ?: return@combine null
+                val resultId = savedResults
+                    .firstOrNull { (analyteKey, _) -> analyteKey == estimate.hormone.calibrationAnalyteKey }
+                    ?.second
+                    ?: return@combine null
+                pkCalibrationLabFlag(pkCalibrationScreenState(estimate), resultId)
             }.collect { flag ->
                 _uiState.update { it.copy(pkReviewFlag = flag) }
             }

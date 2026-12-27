@@ -475,6 +475,7 @@ private fun CalibrationEditorScreenContent(
                                         onReinclude = { onPkReincludeLab(flag.resultId) },
                                         onAccept = { onPkAcceptLab(flag.resultId) },
                                         containerColor = Color.Transparent,
+                                        hormone = uiState.hrtMode.primaryHormone,
                                     )
                                 }
                             }

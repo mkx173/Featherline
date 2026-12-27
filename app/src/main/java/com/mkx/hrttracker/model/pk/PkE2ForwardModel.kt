@@ -1,7 +1,9 @@
 package com.mkx.hrttracker.model.pk
 
 /**
- * Drug-only E2 forward evaluator used by calibration.
+ * Drug-only forward evaluator used by calibration, for one hormone in its
+ * default unit: estradiol in pg/mL, testosterone in ng/dL. The class and its
+ * `Pgml` fields keep their estradiol names.
  *
  * Construction requires a valid body weight; the caller resolves an unset
  * Current Weight to the app default (see buildPkCalibrationInput).
@@ -82,19 +84,20 @@ class PkE2ForwardModel private constructor(
         fun create(
             events: List<PkDoseEvent>,
             bodyWeightKg: Double,
+            hormone: PkHormone = PkHormone.ESTRADIOL,
         ): PkE2ForwardModel? {
             if (!bodyWeightKg.isFinite() || bodyWeightKg <= 0.0) return null
-            val core = PkCatalog.coreParams(PkHormone.ESTRADIOL)
+            val core = PkCatalog.coreParams(hormone)
             val plasmaVolumeMl = core.vdPerKg * bodyWeightKg * 1000.0
             if (!plasmaVolumeMl.isFinite() || plasmaVolumeMl <= 0.0) return null
             val concentrationScale =
-                PkConcentrationUnit.PG_PER_ML.concentrationScale(PkHormone.ESTRADIOL) /
+                PkCatalog.defaultConcentrationUnit(hormone).concentrationScale(hormone) /
                         plasmaVolumeMl
             if (!concentrationScale.isFinite() || concentrationScale <= 0.0) return null
 
             val sortedEvents = events
-                .filter { event -> event.hormone == PkHormone.ESTRADIOL }
-                .takeIf { e2Events -> e2Events.all(PkDoseEvent::hasValidCalibrationInput) }
+                .filter { event -> event.hormone == hormone }
+                .takeIf { hormoneEvents -> hormoneEvents.all(PkDoseEvent::hasValidCalibrationInput) }
                 ?.sortedBy(PkDoseEvent::timeH)
                 ?: return null
             val eventModels = sortedEvents
@@ -110,7 +113,7 @@ class PkE2ForwardModel private constructor(
 }
 
 private fun PkDoseEvent.hasValidCalibrationInput(): Boolean {
-    if (compound !in CalibrationEstradiolCompounds) return false
+    if (compound !in CalibrationCompounds.getValue(hormone)) return false
     if (!timeH.isFinite()) return false
     if (!doseMg.isFinite() || doseMg < 0.0) return false
     val rate = releaseRateMcgPerDay
@@ -122,12 +125,20 @@ private fun PkDoseEvent.hasValidCalibrationInput(): Boolean {
     return true
 }
 
-private val CalibrationEstradiolCompounds = setOf(
-    PkCompound.E2,
-    PkCompound.EB,
-    PkCompound.EV,
-    PkCompound.EC,
-    PkCompound.EN,
-    PkCompound.EU,
+private val CalibrationCompounds = mapOf(
+    PkHormone.ESTRADIOL to setOf(
+        PkCompound.E2,
+        PkCompound.EB,
+        PkCompound.EV,
+        PkCompound.EC,
+        PkCompound.EN,
+        PkCompound.EU,
+    ),
+    PkHormone.TESTOSTERONE to setOf(
+        PkCompound.T,
+        PkCompound.TC,
+        PkCompound.TE,
+        PkCompound.TU,
+    ),
 )
 

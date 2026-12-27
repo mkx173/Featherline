@@ -257,34 +257,49 @@ class PkCalibrationPersistenceTest {
     }
 
     @Test
-    fun metadataRepository_rejectsMissingAndNonE2Results() = runTest {
-        val nonE2Id = UUID.fromString("00000000-0000-0000-0000-000000000c11")
+    fun metadataRepository_rejectsMissingResultsAndAnalytesNoEstimateIsCalibratedFrom() = runTest {
+        val progesteroneId = UUID.fromString("00000000-0000-0000-0000-000000000c11")
         val missingId = UUID.fromString("00000000-0000-0000-0000-000000000c12")
-        val panel = panel("panel-metadata-non-e2")
+        val panel = panel("panel-metadata-uncalibrated")
         database.bloodTestDao().insertPanel(panel)
         database.bloodTestDao().insertResults(
-            listOf(result(nonE2Id.toString(), panel.uuid, 0, "testosterone"))
+            listOf(result(progesteroneId.toString(), panel.uuid, 0, "prog"))
         )
         val repository = storageRepository()
 
         assertMetadataSaveRejected(repository, excludedModel(missingId))
-        assertMetadataSaveRejected(repository, excludedModel(nonE2Id))
+        assertMetadataSaveRejected(repository, excludedModel(progesteroneId))
 
         assertEquals(emptyList<E2CalibrationMetadata>(), repository.getAllMetadata())
     }
 
     @Test
-    fun metadataRepository_rechecksE2TargetInsideWriteTransaction() = runTest {
+    fun metadataRepository_savesForATestosteroneResult() = runTest {
+        val testosteroneId = UUID.fromString("00000000-0000-0000-0000-000000000c14")
+        val panel = panel("panel-metadata-testosterone")
+        database.bloodTestDao().insertPanel(panel)
+        database.bloodTestDao().insertResults(
+            listOf(result(testosteroneId.toString(), panel.uuid, 0, "t"))
+        )
+        val repository = storageRepository()
+
+        repository.saveMetadata(excludedModel(testosteroneId))
+
+        assertEquals(listOf(testosteroneId), repository.getAllMetadata().map { it.resultId })
+    }
+
+    @Test
+    fun metadataRepository_rechecksTargetInsideWriteTransaction() = runTest {
         val resultId = UUID.fromString("00000000-0000-0000-0000-000000000c13")
         val panel = panel("panel-metadata-target-race")
         val e2Result = result(resultId.toString(), panel.uuid, 0, "e2")
         database.bloodTestDao().insertPanel(panel)
         database.bloodTestDao().insertResults(listOf(e2Result))
         val homeSnapshotRepository: HomeSnapshotRepository = mockk()
-        // The target flips to a non-E2 analyte while waiting on Home's mutation lock.
+        // The target flips to an analyte no estimate is calibrated from while waiting on Home's mutation lock.
         coEvery { homeSnapshotRepository.runHomeDataMutation<Unit>(any()) } coAnswers {
             database.bloodTestDao().updateResults(
-                listOf(e2Result.copy(builtinAnalyteKey = "testosterone"))
+                listOf(e2Result.copy(builtinAnalyteKey = "prog"))
             )
             firstArg<suspend () -> Unit>().invoke()
         }
@@ -370,7 +385,7 @@ class PkCalibrationPersistenceTest {
     ) {
         try {
             repository.saveMetadata(metadata)
-            fail("Expected metadata save to reject a missing or non-E2 result.")
+            fail("Expected metadata save to reject a missing result or one that is not E2 or T.")
         } catch (_: IllegalArgumentException) {
             // Expected.
         }

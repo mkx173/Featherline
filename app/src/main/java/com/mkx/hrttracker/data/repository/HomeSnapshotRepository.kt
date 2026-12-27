@@ -1,6 +1,7 @@
 package com.mkx.hrttracker.data.repository
 
 import com.mkx.hrttracker.data.local.DatabaseHolder
+import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.di.DefaultDispatcher
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
@@ -441,16 +442,22 @@ class HomeSnapshotRepository @Inject constructor(
                 scheduledEndIso = stockWindowEndIso,
             )
             val homeAnchor = database.journalDao().getFirstPinnedTrackedDate()?.toModel()
-            // Calibration inputs: every E2 lab, the estradiol doses that can
-            // still shape a lab (see calibrationDoseWindowStartEpochMillis),
-            // and the user's review metadata. None of the reads follows the
+            // Calibration inputs, for the mode's hormone: every lab of it (E2
+            // or T), its doses that can still shape a lab (see
+            // calibrationDoseWindowStartEpochMillis), and the user's review
+            // metadata. None of the reads follows the
             // clock. The fit's identity follows it only past a lab dated after
             // the run, which buildPkCalibrationInput leaves out until then;
             // Home's observation asks for the run that solves it in.
+            val calibrationHormone = hrtMode.primaryHormone
+            val calibrationAnalyte = when (calibrationHormone) {
+                PkHormone.ESTRADIOL -> BloodAnalyteKey.E2
+                PkHormone.TESTOSTERONE -> BloodAnalyteKey.T
+            }
             val calibrationLabs = database.bloodTestDao().getPanels().flatMap { panel ->
                 panel.results
                     .filter { result ->
-                        result.builtinAnalyteKey == BloodAnalyteKey.E2.storageValue
+                        result.builtinAnalyteKey == calibrationAnalyte.storageValue
                     }
                     .map { result ->
                         PkCalibrationLab(
@@ -469,29 +476,40 @@ class HomeSnapshotRepository @Inject constructor(
             val pkEntriesStartEpochMillis = E2Derivation.loggedEntriesStart(now, zoneId).toEpochMilli()
             val testosteroneEntriesStartEpochMillis =
                 E2Derivation.loggedEntriesStart(now, zoneId, PkHormone.TESTOSTERONE).toEpochMilli()
-            val calibrationEntriesStartEpochMillis = calibrationDoseWindowStartEpochMillis(calibrationLabs)
+            val calibrationEntriesStartEpochMillis =
+                calibrationDoseWindowStartEpochMillis(calibrationLabs, calibrationHormone)
+            // The calibrated hormone's read also reaches back to the fit's window.
+            fun readStart(hormone: PkHormone, estimateStartEpochMillis: Long) =
+                calibrationEntriesStartEpochMillis
+                    ?.takeIf { calibrationHormone == hormone }
+                    ?.coerceAtMost(estimateStartEpochMillis)
+                    ?: estimateStartEpochMillis
             val estradiolEntities = homeDao.getEstradiolPkEntries(
-                startEpochMillis = minOf(
-                    pkEntriesStartEpochMillis,
-                    calibrationEntriesStartEpochMillis ?: pkEntriesStartEpochMillis,
-                ),
+                startEpochMillis = readStart(PkHormone.ESTRADIOL, pkEntriesStartEpochMillis),
                 endEpochMillis = Long.MAX_VALUE,
             )
             val testosteroneEntities = homeDao.getTestosteronePkEntries(
-                startEpochMillis = testosteroneEntriesStartEpochMillis,
+                startEpochMillis = readStart(PkHormone.TESTOSTERONE, testosteroneEntriesStartEpochMillis),
                 endEpochMillis = Long.MAX_VALUE,
             )
-            fun estradiolEntitiesFrom(startEpochMillis: Long) =
-                estradiolEntities.takeWhile { entry -> entry.appliedAtEpochMillis >= startEpochMillis }
-            val pkEntries = estradiolEntitiesFrom(pkEntriesStartEpochMillis)
-            val calibrationEntryEntities = calibrationEntriesStartEpochMillis?.let(::estradiolEntitiesFrom).orEmpty()
+            fun List<MedicationLogEntryEntity>.from(startEpochMillis: Long) =
+                takeWhile { entry -> entry.appliedAtEpochMillis >= startEpochMillis }
+            val pkEntries = estradiolEntities.from(pkEntriesStartEpochMillis)
+            val testosteronePkEntities = testosteroneEntities.from(testosteroneEntriesStartEpochMillis)
+            val calibrationEntities = when (calibrationHormone) {
+                PkHormone.ESTRADIOL -> estradiolEntities
+                PkHormone.TESTOSTERONE -> testosteroneEntities
+            }
+            val calibrationEntryEntities =
+                calibrationEntriesStartEpochMillis?.let { start -> calibrationEntities.from(start) }.orEmpty()
             // Whenever it is logged for: buildPkCalibrationInput keeps it when
             // every dose predates the lab window. Without labs it is the only
             // dose read, since the solve then only tells no dose history from
             // no labs; a latest dose the model can't place reads as none.
-            val latestCalibrationEntryEntity = homeDao.getLatestEstradiolEntryOnOrBefore(
-                onOrBeforeEpochMillis = Long.MAX_VALUE,
-            )
+            val latestCalibrationEntryEntity = when (calibrationHormone) {
+                PkHormone.ESTRADIOL -> homeDao.getLatestEstradiolEntryOnOrBefore(Long.MAX_VALUE)
+                PkHormone.TESTOSTERONE -> homeDao.getLatestTestosteroneEntryOnOrBefore(Long.MAX_VALUE)
+            }
             val calibrationMetadata = database.pkCalibrationDao().getAllMetadata()
                 .map { entity -> entity.toModel() }
             val patchEntities = homeDao.getPatchEntries()
@@ -538,7 +556,10 @@ class HomeSnapshotRepository @Inject constructor(
                 calibrationLabs = calibrationLabs,
                 // Plus the latest dose.
                 calibrationEntries = (
-                    estradiolEntries.take(calibrationEntryEntities.size) +
+                    when (calibrationHormone) {
+                        PkHormone.ESTRADIOL -> estradiolEntries
+                        PkHormone.TESTOSTERONE -> testosteroneEntries
+                    }.take(calibrationEntryEntities.size) +
                         listOfNotNull(latestCalibrationEntryEntity?.toMedicationLogEntryModel(entryMedicinesByUuid))
                     ).distinctBy { entry -> entry.uuid },
                 calibrationMetadata = calibrationMetadata,
@@ -547,7 +568,7 @@ class HomeSnapshotRepository @Inject constructor(
                 scheduleEntries = scheduleEntries,
                 antiandrogenHistoryEntries = antiandrogenHistoryEntries,
                 pkEntries = estradiolEntries.take(pkEntries.size),
-                testosteronePkEntries = testosteroneEntries,
+                testosteronePkEntries = testosteroneEntries.take(testosteronePkEntities.size),
                 latestEstradiolEntry = latestEstradiolEntry,
                 latestTestosteroneEntry = latestTestosteroneEntry,
                 profile = database.userProfileDao()
@@ -572,7 +593,7 @@ class HomeSnapshotRepository @Inject constructor(
                     "hasLatestEstradiol=${inputs.latestEstradiolEntry != null}"
         )
 
-        // Lab calibration is part of the E2 inputs so the calibrated curve is
+        // Lab calibration, of the mode's hormone, is part of the E2 inputs so the calibrated curve is
         // what Home and the widget show first, not a population curve swapped
         // out later.
         val phaseStartNanos = System.nanoTime()
@@ -583,6 +604,7 @@ class HomeSnapshotRepository @Inject constructor(
             weightKg = inputs.profile.weightKg,
             metadata = inputs.calibrationMetadata,
             nowEpochMillis = nowEpochMillis,
+            hormone = hrtMode.primaryHormone,
         )
         val fitId = E2Derivation.fitId(calibrationInput)
         diagnosticsLogger.info(

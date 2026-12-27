@@ -6,6 +6,7 @@ import com.mkx.hrttracker.model.pk.E2CalibrationDisposition
 import com.mkx.hrttracker.model.pk.PkCalibrationLabIgnoreReason
 import com.mkx.hrttracker.model.pk.PkCalibrationRenderResult
 import com.mkx.hrttracker.model.pk.PkCalibrationResult
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkProjectionResult
 import com.mkx.hrttracker.model.pk.resultIdsWith
 import com.mkx.hrttracker.startup.StartupTiming
@@ -73,6 +74,8 @@ data class CalibrationEstimate(
     val excludedLabIds: Set<UUID>,
     /** Results the fit can never use (value ≤ 0). */
     val nonPositiveLabIds: Set<UUID>,
+    /** The hormone the fit, and so every id above, is for. */
+    val hormone: PkHormone = PkHormone.ESTRADIOL,
 )
 
 /**
@@ -410,6 +413,7 @@ class E2EstimateRepository @Inject constructor(
                 nonPositiveLabIds = record.labs
                     .filter { lab -> lab.valuePgml <= 0.0 }
                     .mapTo(HashSet()) { lab -> lab.resultId },
+                hormone = record.hormone,
             ),
         )
     }

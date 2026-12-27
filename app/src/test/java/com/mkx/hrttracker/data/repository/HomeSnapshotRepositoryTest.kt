@@ -37,7 +37,9 @@ import com.mkx.hrttracker.model.pk.PkCalibrationEvaluation
 import com.mkx.hrttracker.model.pk.PkCalibrationGlobalState
 import com.mkx.hrttracker.model.pk.PkCalibrationLabIgnoreReason
 import com.mkx.hrttracker.model.pk.PkCalibrationResult
+import com.mkx.hrttracker.model.pk.PkCalibrationInput
 import com.mkx.hrttracker.model.pk.PkCalibrationRoute
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationDisplayState
 import com.mkx.hrttracker.model.pk.PkRouteCalibrationResult
 import com.mkx.hrttracker.model.pk.resultIdsWith
@@ -115,6 +117,7 @@ class HomeSnapshotRepositoryTest {
     @Volatile
     private var metadataEpoch = 0L
     private val chartWindowOptionState = MutableStateFlow(HomeE2ChartWindowOption.SEVEN_DAYS)
+    private val hrtModeState = MutableStateFlow(HrtMode.FEMINIZING)
 
     // The two files: what the load reads, valid at generation 0 unless a test
     // says otherwise, so that no run starts by itself; and each write.
@@ -152,7 +155,7 @@ class HomeSnapshotRepositoryTest {
             writtenInputs += firstArg<E2InputsRecord>()
         }
         every { settingsRepository.homeE2ChartWindowOptionFlow } returns chartWindowOptionState
-        every { settingsRepository.hrtModeFlow } returns MutableStateFlow(HrtMode.FEMINIZING)
+        every { settingsRepository.hrtModeFlow } returns hrtModeState
         every { settingsRepository.settingsState } returns MutableStateFlow(SettingsState())
         coEvery { databaseHolder.awaitOpen() } returns database
         every { database.homeDao() } returns homeDao
@@ -185,13 +188,22 @@ class HomeSnapshotRepositoryTest {
                 .filter { dose -> dose.appliedAtEpochMillis in bounds }
                 .sortedByDescending { dose -> dose.appliedAtEpochMillis }
         }
-        coEvery { homeDao.getTestosteronePkEntries(any(), any()) } returns emptyList()
+        coEvery { homeDao.getTestosteronePkEntries(any(), any()) } answers {
+            val bounds = firstArg<Long>()..secondArg<Long>()
+            room.testosteroneDoses
+                .filter { dose -> dose.appliedAtEpochMillis in bounds }
+                .sortedByDescending { dose -> dose.appliedAtEpochMillis }
+        }
         coEvery { homeDao.getLatestEstradiolEntryOnOrBefore(any()) } answers {
             room.doses
                 .filter { dose -> dose.appliedAtEpochMillis <= firstArg<Long>() }
                 .maxByOrNull { dose -> dose.appliedAtEpochMillis }
         }
-        coEvery { homeDao.getLatestTestosteroneEntryOnOrBefore(any()) } returns null
+        coEvery { homeDao.getLatestTestosteroneEntryOnOrBefore(any()) } answers {
+            room.testosteroneDoses
+                .filter { dose -> dose.appliedAtEpochMillis <= firstArg<Long>() }
+                .maxByOrNull { dose -> dose.appliedAtEpochMillis }
+        }
         coEvery { medicineDao.getAllActiveTrackedEntities() } answers { room.medicines }
         coEvery { medicineDao.getByUuids(any()) } answers { room.medicines }
         coEvery { medicationLogDao.getScheduledEntriesInWindow(any(), any()) } returns emptyList()
@@ -1100,6 +1112,73 @@ class HomeSnapshotRepositoryTest {
     }
 
     @Test
+    fun masculinizingMode_solvesTheFitFromTestosteroneResultsAndDoses() = runTest {
+        hrtModeState.value = HrtMode.MASCULINIZING
+        val medicineUuid = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000007")
+        // A result 600 days ago, and a weekly injection for 200 weeks: the fit
+        // needs the doses from 900 days before the result, the estimate only
+        // those from 900 days before today.
+        val labAt = now.toLocalDate().minusDays(600).atTime(9, 0)
+        val estradiolRoom = calibrationRoom(now)
+        room = RoomData(
+            // Estradiol doses and an estradiol result too: neither is the mode's.
+            doses = estradiolRoom.doses,
+            testosteroneDoses = (0L until 200L).map { week ->
+                val at = now.toLocalDate().minusDays(7 * week + 1).atTime(8, 0)
+                medicationLogEntryEntity(UUID.nameUUIDFromBytes("t:$at".toByteArray()), medicineUuid, at).copy(
+                    category = MedicationCategory.TESTOSTERONE.name,
+                    applicationType = MedicationApplicationType.INJECTION.name,
+                    doseInstructionKind = DoseInstructionKind.WHOLE_UNIT.name,
+                    tabletFractionNumerator = null,
+                    tabletFractionDenominator = null,
+                    equivalentE2Mg = 70.0,
+                )
+            },
+            panels = listOf(
+                labPanel(UUID(0L, 1L), labAt, 650.0, BloodAnalyteKey.T),
+                labPanel(UUID(0L, 2L), labAt, 140.0),
+            ),
+            medicines = estradiolRoom.medicines + medicineEntity(uuid = medicineUuid, displayName = "TC").copy(
+                medicationKey = MedicationKey.TESTOSTERONE_CYPIONATE.name,
+                category = MedicationCategory.TESTOSTERONE.name,
+                preparationType = "INJECTION_SINGLE_USE_VIAL",
+                strengthMgPerTablet = null,
+                strengthMgPerVial = 100.0,
+                identityKey = MedicineIdentityKey.catalog(
+                    MedicationKey.TESTOSTERONE_CYPIONATE,
+                    MedicinePreparation.InjectionSingleUseVial(100.0),
+                    "TC",
+                ),
+            ),
+        )
+        val repository = repository()
+        val solved = mutableListOf<PkCalibrationInput>()
+        mockkObject(PkCalibrationEngine)
+        try {
+            every { PkCalibrationEngine.evaluate(any()) } answers {
+                solved += firstArg<PkCalibrationInput>()
+                callOriginal()
+            }
+            repository.rebuildNow()
+        } finally {
+            unmockkObject(PkCalibrationEngine)
+        }
+
+        val inputs = checkNotNull(storedInputs)
+        assertEquals(PkHormone.TESTOSTERONE, inputs.hormone)
+        assertEquals(listOf(UUID(0L, 1L)), inputs.labs.map { lab -> lab.resultId })
+        val input = solved.single()
+        assertEquals(PkHormone.TESTOSTERONE, input.hormone)
+        assertTrue(input.doseEvents.all { event -> event.hormone == PkHormone.TESTOSTERONE })
+        assertEquals(200, input.doseEvents.size)
+        assertEquals(129, inputs.testosteroneEntries.size)
+        assertEquals(listOf(PkCalibrationRoute.INJECTION), inputs.solved().supportedPromotedRoutes)
+        // The estradiol read is not widened for a testosterone fit.
+        val estradiolStart = E2Derivation.loggedEntriesStart(now, ZoneId.systemDefault()).toEpochMilli()
+        assertTrue(room.pkReads.all { bounds -> bounds.first == estradiolStart })
+    }
+
+    @Test
     fun thePublishedFit_isSolvedAgain_whenItFailed_orWhileATryAgainIsPending() = runTest {
         room = calibrationRoom(now)
         val timeSource = FakeAppTimeSource(now)
@@ -1604,6 +1683,7 @@ class HomeSnapshotRepositoryTest {
     private class RoomData(
         var activeGroups: List<MedicationGroupWithItemsEntity> = emptyList(),
         var doses: List<MedicationLogEntryEntity> = emptyList(),
+        var testosteroneDoses: List<MedicationLogEntryEntity> = emptyList(),
         var antiandrogens: List<MedicationLogEntryEntity> = emptyList(),
         var panels: List<BloodTestPanelWithResultsEntity> = emptyList(),
         var metadata: List<E2CalibrationMetadataEntity> = emptyList(),

@@ -22,9 +22,9 @@ The model uses population-average parameters: absorption rates, distribution vol
 
 Known limitations of the model:
 
-- **Estradiol and testosterone projections only (testosterone uncalibrated).** The simulated curves cover estradiol and testosterone. The app *records* blood tests for progesterone, prolactin, FSH, LH, and user-defined custom analytes, but it does not simulate or project levels for anything other than estradiol and testosterone. The [testosterone model](pk-differences.md#testosterone-model-160) estimates the contribution from medication using population averages. It excludes testosterone your body produces. Only estradiol supports per-route lab calibration. Read every analyte from your actual lab results.
+- **Estradiol and testosterone projections only.** The simulated curves cover estradiol and testosterone. The app *records* blood tests for progesterone, prolactin, FSH, LH, and user-defined custom analytes, but it does not simulate or project levels for anything other than estradiol and testosterone. The [testosterone model](pk-differences.md#testosterone-model-160) estimates the contribution from medication using population averages. It excludes testosterone your body produces. Read every analyte from your actual lab results.
 - **Simplified absorption and clearance.** The model uses a small number of compartments for each route. The timing and height of a peak can differ from what you see in lab results.
-- **Calibration is a scale, not a personal model.** Since 1.4.0 Featherline can scale the estradiol curve to your own E2 results (see [Estimate calibration](#estimate-calibration) below). It only changes how high each route's contribution sits. Absorption timing, peak time, and curve shape stay at the population values.
+- **Calibration is a scale, not a personal model.** Featherline can scale the estradiol curve to your own E2 results (since 1.4.0), or the testosterone curve to your own T results (see [Estimate calibration](#estimate-calibration) below). It only changes how high each route's contribution sits. Absorption timing, peak time, and curve shape stay at the population values.
 
 Things you should **not** use the projection for:
 
@@ -37,16 +37,17 @@ Blood tests, drawn at the appropriate time relative to your dosing and interpret
 
 ## Estimate calibration
 
-When you log estradiol (E2) blood test results, Featherline fits one multiplier per route (injection, patch, gel, oral, sublingual) so the curve sits closer to your measured values. A route none of your results meaningfully reflects stays at the population estimate, and the estimate is only called calibrated where a fitted route shapes it. Read the calibrated curve with these limits in mind:
+When you log blood test results for your mode's hormone (estradiol in Feminizing, testosterone in Masculinizing), Featherline fits one multiplier per route (injection, patch, gel, oral, sublingual) so the curve sits closer to your measured values. A route none of your results meaningfully reflects stays at the population estimate, and the estimate is only called calibrated where a fitted route shapes it. Read the calibrated curve with these limits in mind:
 
-- **E2 only.** Only estradiol results are used to calibrate the estradiol curve. Testosterone and other analytes are not yet fed into calibration.
+- **One hormone.** Only estradiol results calibrate the estradiol curve, and only testosterone results the testosterone curve. Other analytes are not fed into calibration.
+- **Testosterone calibration is provisional.** Its settings (how much results are expected to vary, and how far a route may move) come from published variability figures, not from a fit to data, and may change.
 - **Level, not shape.** Each route's contribution is scaled up or down. Timing and shape are not personalized, so a curve that matches your trough can still be wrong about your peak.
-- **No endogenous estradiol term.** The model assumes every picogram it predicts comes from your logged doses. If your body still makes a meaningful amount of estradiol, or a result was entered in the wrong unit, the fitted scale absorbs that error.
+- **No term for what your body makes.** The model assumes everything it predicts comes from your logged doses. If your body still makes a meaningful amount of the hormone, or a result was entered in the wrong unit, the fitted scale absorbs that error. For testosterone this pushes a calibrated curve up, most for results drawn just before a dose.
 - **Warnings are not blocks.** A route with a warning (a large correction, a poor fit, too few results, or results that point two ways) is still applied to the curve and the widget. Read the warnings on the Calibration screen before trusting a calibrated route.
 - **The prediction interval is not a target.** On Home, the shaded 68% / 95% prediction interval shows where a new result would likely fall if the model and your dosing hold. It is drawn only where a calibrated route shapes the curve. It says nothing about where your levels should be.
 - **Past dates can change.** Every new result refits every route it touches, so the calibrated curve for earlier days can move.
 - **Scanned results need checking.** The Google Play build can fill in a result from a photo of a lab report, using an on-device model. It can misread a value, a unit, or a date, and a wrong result moves the fit. Check every value against the report before saving.
-- **Results it sets aside.** Results whose modeled drug signal at collection time is below 5 pg/mL, or whose value is zero or below, are not used. A result dated in the future is not used until that time. Results that disagree strongly with the rest go into a review list, where you can keep them at a lower weight, exclude them, or undo that choice.
+- **Results it sets aside.** Results whose modeled drug signal at collection time is below 5 pg/mL for estradiol or 100 ng/dL for testosterone, or whose value is zero or below, are not used. A result dated in the future is not used until that time. Results that disagree strongly with the rest go into a review list, where you can keep them at a lower weight, exclude them, or undo that choice.
 
 Do not change a dose, a regimen, or the timing of a blood draw because of the calibrated curve. Discuss your actual results with a clinician.
 

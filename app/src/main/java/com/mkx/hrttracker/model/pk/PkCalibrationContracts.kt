@@ -2,7 +2,7 @@ package com.mkx.hrttracker.model.pk
 
 import java.util.UUID
 
-/** One-point, five-route drug-only E2 decomposition in pg/mL. */
+/** One-point, five-route drug-only decomposition: estradiol in pg/mL, testosterone in ng/dL. */
 @ConsistentCopyVisibility
 data class PkForwardBreakdown private constructor(
     val byRouteDrugPgml: Map<PkCalibrationRoute, Double>,
@@ -38,9 +38,9 @@ data class PkForwardBreakdown private constructor(
 
 enum class PkCalibrationGlobalState {
     READY,
-    /** No estradiol dose has been logged: there is no modeled curve to adjust. */
+    /** No dose of the hormone has been logged: there is no modeled curve to adjust. */
     NO_DOSE_HISTORY,
-    /** Zero E2 labs exist. */
+    /** Zero labs of the hormone exist. */
     NO_USABLE_LABS,
     /** The forward model or the joint fit did not complete; population is shown. */
     NUMERIC_FAILURE,
@@ -97,7 +97,7 @@ enum class PkCalibrationReason {
 enum class PkCalibrationLabIgnoreReason {
     /** Non-positive value inside a drug window: log-undefined. */
     NON_POSITIVE_VALUE,
-    /** Modeled drug-attributable E2 below the informative floor at collection time. */
+    /** Modeled drug-attributable level below the informative floor at collection time. */
     BELOW_INFORMATIVE_SIGNAL,
     /** The forward model could not be evaluated at the collection time. */
     NUMERIC_FAILURE,

@@ -42,6 +42,7 @@ import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.pk.PkCalibrationGlobalState
 import com.mkx.hrttracker.model.pk.PkCalibrationLabIgnoreReason
+import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkCalibrationRoute
 import com.mkx.hrttracker.ui.components.EditorSegmentedListItem
 import com.mkx.hrttracker.ui.components.HrtFilledTonalButton
@@ -172,7 +173,7 @@ private fun PkCalibrationStatusRow(
                 else -> R.drawable.ic_help
             }
             title = stringResource(requireNotNull(uiState.globalState.statusTitleRes))
-            body = stringResource(requireNotNull(uiState.globalState.statusBodyRes))
+            body = stringResource(requireNotNull(uiState.globalState.statusBodyRes(uiState.hormone)))
         }
 
         // A joint-solve failure keeps READY (so the lab rows survive) but
@@ -183,7 +184,7 @@ private fun PkCalibrationStatusRow(
                 requireNotNull(PkCalibrationGlobalState.NUMERIC_FAILURE.statusTitleRes)
             )
             body = stringResource(
-                requireNotNull(PkCalibrationGlobalState.NUMERIC_FAILURE.statusBodyRes)
+                requireNotNull(PkCalibrationGlobalState.NUMERIC_FAILURE.statusBodyRes(uiState.hormone))
             )
         }
 
@@ -500,6 +501,7 @@ internal fun PkCalibrationConfidenceBars(
 internal fun PkCalibrationReviewSummary(
     flag: PkCalibrationLabRowFlag?,
     modifier: Modifier = Modifier,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
 ) {
     val colors = MaterialTheme.colorScheme
     val (iconRes, text) = when (flag) {
@@ -519,7 +521,7 @@ internal fun PkCalibrationReviewSummary(
             PkCalibrationLabIgnoreReason.NON_POSITIVE_VALUE ->
                 R.drawable.ic_error_outline to stringResource(R.string.calibration_pk_review_summary_non_positive)
             PkCalibrationLabIgnoreReason.BELOW_INFORMATIVE_SIGNAL ->
-                R.drawable.ic_info to stringResource(R.string.calibration_pk_lab_ignored_signal_note)
+                R.drawable.ic_info to stringResource(pkLabIgnoredSignalNoteRes(hormone))
             PkCalibrationLabIgnoreReason.NUMERIC_FAILURE ->
                 R.drawable.ic_info to stringResource(R.string.calibration_pk_lab_ignored_numeric_note)
             PkCalibrationLabIgnoreReason.FUTURE ->
@@ -547,7 +549,7 @@ private fun rememberPkRouteNames(routes: List<PkCalibrationRoute>): String {
 }
 
 /**
- * Review note for one E2 result in the result editor. The value field there
+ * Review note for one calibrated result in the result editor. The value field there
  * is the correction path, so the note only offers keep / dismiss / exclude / undo.
  */
 @Composable
@@ -559,6 +561,7 @@ fun PkCalibrationLabRowFooter(
     modifier: Modifier = Modifier,
     // Transparent where the caller's card is already the surface (result editor).
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    hormone: PkHormone = PkHormone.ESTRADIOL,
 ) {
     val note = modifier
         .fillMaxWidth()
@@ -587,7 +590,7 @@ fun PkCalibrationLabRowFooter(
 
             PkCalibrationLabIgnoreReason.BELOW_INFORMATIVE_SIGNAL -> PkCalibrationNoteRow(
                 iconRes = R.drawable.ic_info,
-                text = stringResource(R.string.calibration_pk_lab_ignored_signal_note),
+                text = stringResource(pkLabIgnoredSignalNoteRes(hormone)),
                 modifier = note.padding(horizontal = 12.dp, vertical = 10.dp),
             )
 
