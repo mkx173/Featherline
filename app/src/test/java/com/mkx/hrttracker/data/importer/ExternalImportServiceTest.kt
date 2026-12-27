@@ -463,6 +463,25 @@ class ExternalImportServiceTest {
     }
 
     @Test
+    fun aStoredKeyOfAnotherDoseIsNotGivenItsDoses() = runTest {
+        fun json(doseMg: Int) = transmtfJson(
+            events = """
+                { "id": "dose-$doseMg", "timeH": 1, "route": "oral", "ester": "E2", "doseMG": $doseMg }
+            """.trimIndent(),
+            labs = "",
+        )
+        service.commit(service.buildPreview(json(2), now = NOW), now = NOW)
+        val row = database.medicineDao().getAll().single()
+        database.medicineDao().insertAll(listOf(row.copy(identityKey = row.identityKey.replace("mg:2", "mg:4"))))
+
+        val preview = service.buildPreview(json(4), now = NOW)
+        val failure = runCatching { service.commit(preview, now = NOW) }.exceptionOrNull()
+
+        assertTrue("$failure", failure is IllegalStateException)
+        assertEquals(1, database.medicationLogDao().getEntries().size)
+    }
+
+    @Test
     fun reimportingIdenticalExportRewritesNothingInLabTables() = runTest {
         // "Unchanged" must mean the DB is actually untouched. Bumping a panel's
         // updatedAtEpochMillis or REPLACE-rewriting byte-identical result rows on

@@ -789,25 +789,22 @@ class MedicineRepositoryTest {
     }
 
     @Test
-    fun toMedicineModel_rejectsCatalogMedicineWithMismatchedIdentityKey() {
+    fun toMedicineModel_readsCatalogMedicineWithMismatchedIdentityKeyByItsFields() {
         val entity = medicineEntity().copy(
             identityKey = "C|ESTRADIOL|PILL|strengthMgPerTablet=4",
         )
 
-        assertThrows(IllegalStateException::class.java) {
-            entity.toMedicineModel()
-        }
+        // The strength is what dose math reads, so it decides, and the key follows it.
+        assertEquals(medicineEntity().toMedicineModel(), entity.toMedicineModel())
     }
 
     @Test
-    fun toMedicineModel_rejectsCustomMedicineWithMismatchedIdentityKey() {
+    fun toMedicineModel_readsCustomMedicineWithMismatchedIdentityKeyByItsFields() {
         val entity = customMedicineEntity().copy(
             identityKey = "X|progesterone|PILL|strengthMgPerTablet=200",
         )
 
-        assertThrows(IllegalStateException::class.java) {
-            entity.toMedicineModel()
-        }
+        assertEquals(customMedicineEntity().toMedicineModel(), entity.toMedicineModel())
     }
 
     @Test
@@ -820,12 +817,10 @@ class MedicineRepositoryTest {
     }
 
     @Test
-    fun toMedicineModel_rejectsCustomMedicineWithMismatchedNormalizedName() {
+    fun toMedicineModel_readsCustomMedicineWithMismatchedNormalizedNameByItsName() {
         val entity = customMedicineEntity().copy(customMedicationNameNormalized = "progesteron")
 
-        assertThrows(IllegalStateException::class.java) {
-            entity.toMedicineModel()
-        }
+        assertEquals(customMedicineEntity().toMedicineModel(), entity.toMedicineModel())
     }
 
     @Test
@@ -883,22 +878,18 @@ class MedicineRepositoryTest {
     }
 
     @Test
-    fun toMedicineModel_rejectsImportedMedicineWhoseDoseKeyDisagreesWithPreparation() {
+    fun importedMedicineWhoseDoseKeyDisagreesWithPreparation_loadsByItsFieldsButIsNotFoundByKey() {
         // The imported key's sourceApp/route can't be re-derived here, but its
-        // dose-key segment can: a stored key claiming a different dose than the
-        // preparation it backs must be rejected, not silently trusted, so a dose
-        // can never be routed to a medicine of the wrong strength.
-        val tampered = importedInjectionEntity().copy(
-            identityKey = MedicineIdentityKey.external(
-                sourceApp = "NoMTF",
-                applicationType = MedicationApplicationType.INJECTION,
-                compound = "ESTRADIOL_VALERATE",
-                doseKey = "mg:10",
-            ),
-        )
+        // dose-key segment can. Loaded, the row's own dose decides. Looked up by
+        // the key, it is refused, so a dose can never be routed to a medicine of
+        // the wrong strength.
+        val entity = importedInjectionEntity()
+        val tampered = entity.copy(identityKey = entity.identityKey.substringBeforeLast("|") + "|mg:10")
 
+        assertEquals(entity.toMedicineModel(), tampered.toMedicineModel())
+        assertEquals(entity.toMedicineModel(), entity.toMedicineModelFoundByKey())
         assertThrows(IllegalStateException::class.java) {
-            tampered.toMedicineModel()
+            tampered.toMedicineModelFoundByKey()
         }
     }
 

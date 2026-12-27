@@ -10,6 +10,7 @@ import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.data.local.MedicineEntity
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.toEntity
+import com.mkx.hrttracker.data.repository.toMedicineModelFoundByKey
 import com.mkx.hrttracker.data.repository.toStorageFields
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -172,6 +173,7 @@ class ExternalImportService @Inject constructor(
         distinctIdentities.forEach { identity ->
             val existing = existingMedicinesByIdentityKey[identity.identityKey]
             if (existing != null) {
+                existing.toMedicineModelFoundByKey()
                 importedMedicinesReused += 1
                 importedMedicineByIdentityKey[identity.identityKey] = existing
             } else {

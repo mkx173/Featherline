@@ -605,7 +605,7 @@ class MedicineRepository @Inject internal constructor(
         nowEpochMillis: Long,
     ): Medicine {
         if (entity.archivedAtEpochMillis == null) {
-            return entity.toMedicineModel()
+            return entity.toMedicineModelFoundByKey()
         }
         unarchive(
             uuid = entity.uuid,
@@ -614,7 +614,7 @@ class MedicineRepository @Inject internal constructor(
         return entity.copy(
             archivedAtEpochMillis = null,
             updatedAtEpochMillis = nowEpochMillis,
-        ).toMedicineModel()
+        ).toMedicineModelFoundByKey()
     }
 }
 
