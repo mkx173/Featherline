@@ -341,13 +341,13 @@ exact-alarm one first when both apply (`reminderCheck`).
 - "Allow exact alarms": Open settings, or "Don’t remind me again".
 - "Reminders didn’t arrive on time": Open App info (which counts as
   Dismiss once that page covers the app), Dismiss, or "Don’t remind me
-  again". Dismiss clears this line and the automatic backup one until a
-  newer failure; "Don’t remind me again" also hides its own sheet's line
+  again". Dismiss clears this line and the automatic backup one (held in
+  1.5.0, see `NewBackupFlag`) until a newer failure; "Don’t remind me again" also hides its own sheet's line
   for good.
 
 The plan editor's Remind me row does the same for exact alarms only. Home
 shows one top-bar icon for a failure (`homeCheck`: reminders' first, else
-automatic backup's), which opens the same sheet; missing exact-alarm
+automatic backup's, which 1.5.0 never shows), which opens the same sheet; missing exact-alarm
 access alone shows no icon.
 
 ## Patch removal reminders

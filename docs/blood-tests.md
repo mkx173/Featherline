@@ -4,7 +4,7 @@ How Featherline models lab analytes, converts between units without
 drift, and validates unit choices at the layer boundary.
 The whole subsystem lives in
 [`model/bloodtest/`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/model/bloodtest)
-(three files, ~240 LOC, plus the [report scan](#report-scan)'s rules in
+(four files, ~280 LOC, plus the [report scan](#report-scan)'s rules in
 `scan/`).
 
 ## Analyte catalog
@@ -118,6 +118,8 @@ decides what the form takes:
   when they differ.
 - Pages whose collection times lie more than an hour apart are taken as
   different reports, and nothing is filled.
+- A page whose text runs past 3,000 characters is refused, not cut
+  (`MAX_OCR_CHARS`).
 
 The user checks the filled rows before saving. In the editor, scanned or
 typed, a row left blank is not saved (clearing an existing result deletes
@@ -235,16 +237,19 @@ It crosses layer boundaries at exactly the points where an
 out-of-catalog pair would be a bug:
 
 - [`SettingsRepository.setCalibrationDefaultUnit`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/repository/SettingsRepository.kt)
-  and `setHomeE2DisplayUnit` take `AllowedAnalyteUnit` rather than a
+  `setHomeE2DisplayUnit` and `setHomeTDisplayUnit` take `AllowedAnalyteUnit` rather than a
   raw `(BloodAnalyteKey, BloodUnitKey)` tuple — UI cannot push a
   nonsense pair into DataStore.
 - `SettingsRepository.restoreSettings` accepts `Set<AllowedAnalyteUnit>`
-  and a single `AllowedAnalyteUnit` for the E2 display unit. Backup
-  restore reuses this entry point.
+  and a single `AllowedAnalyteUnit` for the E2 display unit, plus an
+  optional one for the testosterone display unit. Backup restore reuses
+  this entry point.
 - [`BackupRestoreService.toValidatedSettings`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupRestoreService.kt)
   decodes raw storage strings from a backup snapshot and constructs
   `AllowedAnalyteUnit.of(...)` per entry; an unsupported pair throws
-  during validation, before any Room write happens.
+  during validation, before any Room write happens. The testosterone
+  display unit is the exception: one the catalog doesn't know or allow
+  restores as ng/dL.
 
 Two pieces of unit handling are deliberately left in
 `SettingsRepository`, not lifted into the validated type:
@@ -256,8 +261,8 @@ Two pieces of unit handling are deliberately left in
   home E2 display unit) if the persisted code no longer parses or is
   no longer allowed. This is the safety net for storage written by an
   older app version whose catalog disagrees with the current catalog.
-- **Default-marker encoding.** `setCalibrationDefaultUnit` and
-  `setHomeE2DisplayUnit` compare the chosen unit against
+- **Default-marker encoding.** `setCalibrationDefaultUnit`,
+  `setHomeE2DisplayUnit` and `setHomeTDisplayUnit` compare the chosen unit against
   `BloodTestCatalog.canonicalUnitFor(analyte)` and *remove* the
   DataStore key instead of writing it when the two match. Absence of a
   key encodes "use the canonical default," which keeps DataStore

@@ -58,7 +58,7 @@ data class BackupSettingsSnapshot(
     // An AppLanguageOption name, or FOLLOW_SYSTEM_APP_LANGUAGE.
     val appLanguageOption: String,
     val homeE2DisplayUnit: String = "pg_ml",
-    // Absent in backups made before 1.6: null keeps the device's own setting.
+    // Absent in backups made before 1.5: null keeps the device's own setting.
     val homeTDisplayUnit: String? = null,
     val hrtMode: String? = null,
     val homeE2ChartWindow: String = "SEVEN_DAYS",

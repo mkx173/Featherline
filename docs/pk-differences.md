@@ -14,7 +14,7 @@ catalog (`PKSharedCatalog.json`), and Swift implementations
 (`PKparameter.swift`, `PKcore.swift`, `SimulationEngine`) targeting iOS
 and watchOS. The math, the route catalog, and the population-average
 parameters in
-[`PkCatalog`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L1067)
+[`PkCatalog`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L1146)
 trace back to that reference. Anyone wanting the math itself —
 compartment equations, parameter provenance, literature anchors —
 should read the upstream README and its `pk_research/` workspace.
@@ -26,9 +26,9 @@ should read the upstream README and its `pk_research/` workspace.
   gel, and fallback patches; constant-rate input for labelled patches;
   dual-pathway (fast mucosal + slow swallowed-oral) for sublingual.
   Implemented in
-  [`ThreeCompartmentModel`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L828)
+  [`ThreeCompartmentModel`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L882)
   and consumed by
-  [`PkSimulationEngine`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L555).
+  [`PkSimulationEngine`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L620).
 - **Route catalog and compound metadata.** `PkRoute`, `PkCompound`,
   and `PkCatalog`'s `compounds` / `twoPartDepot` / `formationFraction`
   / `hydrolysisK2` / `oralKAbs` / `oralBioavailability` mirror the
@@ -41,7 +41,7 @@ should read the upstream README and its `pk_research/` workspace.
   fractions, which share one value described below, and the cypionate
   depot rates. Testosterone's set is not upstream's: it is
   Featherline's own, listed under
-  [Testosterone model (1.6.0)](#testosterone-model-160).
+  [Testosterone model (1.5.0)](#testosterone-model-150).
   There are two more exceptions.
   **Estradiol undecylate (EU)** takes its depot parameters from
   [`Transmtf-HRT-Tracker`](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker)
@@ -83,9 +83,9 @@ should read the upstream README and its `pk_research/` workspace.
   underplot their local peaks. Both options also pin the prediction
   instant, the previous-day instant, and every logged-event instant.
   The trend
-  ([`mainChartSampleTimeH`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L431))
+  ([`mainChartSampleTimeH`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L466))
   and projection
-  ([`mainProjectionSampleTimeH`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L476))
+  ([`mainProjectionSampleTimeH`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L518))
   paths share the strategy but differ in which "exact" instants they
   pin.
 - **Option-aware chart-window rounding contract.**
@@ -125,7 +125,7 @@ should read the upstream README and its `pk_research/` workspace.
   `DoseInstruction` into mg-as-E2 using the calculator's own
   per-compound molecular-weight constants and persists it on the log
   row as `equivalentE2Mg`. Inside the simulator,
-  [`pkDoseAmounts`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L136)
+  [`pkDoseAmounts`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/model/pk/PkSimulation.kt#L207)
   prefers the snapshotted value for non-patch routes (falling back to
   `DoseInstructionCalculator.perUnitEquivalentE2Mg` for planned
   entries or legacy rows that have no snapshot) and reads the patch
@@ -179,9 +179,9 @@ should read the upstream README and its `pk_research/` workspace.
   [`PkDoseEvent`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L55)
   carries an optional `sublingualTheta: Double?` field for parity, but
   nothing in the UI ever sets it. The
-  [`PkParameterResolver.SUBLINGUAL`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L795)
+  [`PkParameterResolver.SUBLINGUAL`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L849)
   branch always falls back to the catalog default
-  [`PkCatalog.standardSublingualTheta = 0.08`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L1073).
+  [`PkCatalog.standardSublingualTheta = 0.08`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt#L1152).
   Real per-person variation in mucosal-vs-swallowed fraction can be
   substantial; Featherline does not currently expose it for tuning.
 - **Oral estradiol is refit to blood levels.** Upstream's
@@ -259,7 +259,8 @@ should read the upstream README and its `pk_research/` workspace.
   total E2 exposure, divided by the catalog's clearance (`kClear =
   0.41`, 2 L/kg), gives the share of the dose that reached the blood;
   because injections clear at a tenth of that rate, the share is 10× the
-  formation fraction and no ester can exceed 0.100. Upstream's values
+  formation fraction and no ester can exceed 0.100 (undecylate is apart:
+  it clears at `kClear`, so its share is its formation fraction, 0.542). Upstream's values
   put that share above 1 for EB (1.09), EC (1.17) and EN (1.20), which
   is impossible. Oriowo 1980, the only head-to-head study (5 mg each in
   one cohort and assay), gives per-mg exposures for EB, EV and EC within
@@ -311,7 +312,8 @@ at the cohort's weight; for a single dose use its AUC and
 paper reports an apparent oral clearance. Injections clear at
 `kClearInjection = kClear / 10`, so the share of an injected dose that
 reaches the blood is `10 × formationFraction` and no ester can exceed
-0.100; a source's share is `AUC × 1e-6 × CL / E2-equivalent mg`, with
+0.100, except undecylate, which clears at `kClear`, so its share is its
+formation fraction, 0.542; a source's share is `AUC × 1e-6 × CL / E2-equivalent mg`, with
 E2-equivalent mg = ester mg × 272.38 / ester molar mass (EB 376.5, EV
 356.5, EC 396.58, EN 384.56, EU 440.66). The mouth-absorbed part of a
 sublingual dose has an exposure-effective fraction of
@@ -724,7 +726,7 @@ The PK engine swap gates one deferred refactor, listed in
   overlapping molecular-weight constants collapse into one source of
   truth.
 
-## Testosterone model (1.6.0)
+## Testosterone model (1.5.0)
 
 The shared engine estimates the contribution from medication in ng/dL.
 The default volume is 1.3 L/kg. Elimination is 0.55/h for oral and

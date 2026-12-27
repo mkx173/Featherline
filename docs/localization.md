@@ -59,10 +59,15 @@ enum class AppLanguageOption(val languageTag: String) {
             return when {
                 locale.language == "yue" -> CANTONESE
                 locale.language == "cs" -> CZECH
-                locale.language == "zh" && locale.script == "Hant" -> TRADITIONAL_CHINESE
-                locale.language == "zh" -> SIMPLIFIED_CHINESE
                 locale.language == "fr" -> FRENCH
-                else -> ENGLISH
+                locale.language != "zh" -> ENGLISH
+                locale.script == "Hans" -> SIMPLIFIED_CHINESE
+                locale.script == "Hant" ||
+                    locale.country == "HK" ||
+                    locale.country == "MO" ||
+                    locale.country == "TW" ->
+                    TRADITIONAL_CHINESE
+                else -> SIMPLIFIED_CHINESE
             }
         }
     }
@@ -73,7 +78,7 @@ For languages with important script or region variants, do not rely only on `loc
 
 Cantonese uses the `yue` language code. The `廣東話` option uses `yue-Hant-HK`
 and Hong Kong/Macau wording; `fromLocale()` maps explicit `yue` locales to it,
-while `zh-Hant` and scriptless `zh-HK`/`zh-MO` remain Traditional Chinese.
+while `zh-Hant` and scriptless `zh-HK`/`zh-MO`/`zh-TW` remain Traditional Chinese.
 Czech is `cs`, and `fromLocale()` maps any `cs` locale to it.
 
 Then update `app/src/main/java/com/mkx/hrttracker/ui/settings/SettingsUiText.kt`:
@@ -83,7 +88,7 @@ AppLanguageOption.TRADITIONAL_CHINESE -> R.string.app_language_traditional_chine
 AppLanguageOption.FRENCH -> R.string.app_language_french
 ```
 
-Add each new `app_language_*` label to the four maintained languages' `strings.xml`; a language that lacks it, as Czech does, falls back to `values`. Use the native language name as the label.
+Add each new `app_language_*` label to the four maintained languages' `strings.xml`; a language that lacks it falls back to `values`. Use the native language name as the label.
 
 Add the option's `languageTag` to `app/src/main/res/xml/locales_config.xml`, so Android's per-app language setting offers it too.
 
@@ -118,7 +123,7 @@ Notifications and widgets have extra locale handling because they often run from
 - Live widget rows are built from localized string resources plus fixed separators. Review these for the new language:
   - `WidgetTodaySummary.kt`: the today count builds `/$totalCount <DONE>`, with ` ($manualCount)` inserted when manual records exist, or `$manualCount <MANUAL>` on a day with no planned doses; the large widget header prefixes it with `"<Today> · "`.
   - `HrtWidget.kt` and `WidgetRows.kt`: supporting text joins route and dose with `" · "`.
-  - `WidgetE2Text.kt`: E2 summary uses literal `"E2 ~"` and a literal space before the unit; the unit label itself comes from `calibrationUnitLabel(displayUnit)`.
+  - `WidgetE2Text.kt`: the level summary uses literal `"E2 ~"`, or `"T ~"` in Masculinizing mode, and a literal space before the unit; the unit label itself comes from `calibrationUnitLabel(displayUnit)`.
 
 If the new language needs different grammar/order for these shapes, replace the hard-coded composition with a string resource.
 

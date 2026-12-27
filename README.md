@@ -13,9 +13,9 @@ HRT medication tracker for Android with PK projections and lab tracking. On-devi
 ![minSdk](https://img.shields.io/badge/minSdk-26-blue.svg)
 ![targetSdk](https://img.shields.io/badge/targetSdk-37-blue.svg)
 
-Featherline logs doses across injection, patch, gel, oral, and sublingual routes; projects estradiol and testosterone levels from your dose history using a three-compartment pharmacokinetic model; and tracks blood test results with automatic unit conversion across canonical and clinical units. Everything stays in an encrypted local database — no accounts, no telemetry, no network calls. Backups are encrypted and compressed; a separate Export as JSON writes your data unencrypted, behind your screen lock, for moving it to other tools. Available in English, Simplified Chinese, Traditional Chinese, and Cantonese, plus a community-maintained Czech translation.
+Featherline logs doses across injection, patch, gel, oral, and sublingual routes; projects estradiol and testosterone levels from your dose history using a three-compartment pharmacokinetic model; and tracks blood test results with automatic unit conversion across canonical and clinical units. Everything stays in an encrypted local database — no accounts, no telemetry, no network calls. Backups are encrypted and compressed; a separate Export as JSON writes your data unencrypted, behind your screen lock, for moving it to other tools.
 
-> ⚠️ **Not medical advice.** Featherline is a tracking tool, not a medical device, and using it does not establish a clinician relationship. The pharmacokinetic projection is a rough population-average estimate from your logged doses, optionally scaled per route to your own estradiol results — it is not a substitute for blood tests or for a clinician's interpretation, and you should not use it to make dosing changes. See [docs/safety.md](docs/safety.md) for the full disclaimer.
+> ⚠️ **Not medical advice.** Featherline is a tracking tool, not a medical device, and using it does not establish a clinician relationship. The pharmacokinetic projection is a rough population-average estimate from your logged doses, optionally scaled per route to your own estradiol or testosterone results — it is not a substitute for blood tests or for a clinician's interpretation, and you should not use it to make dosing changes. See [docs/safety.md](docs/safety.md) for the full disclaimer.
 
 ## Get the app
 
@@ -31,13 +31,14 @@ Featherline logs doses across injection, patch, gel, oral, and sublingual routes
 
 ## Features
 
+- Support for feminizing and masculinizing HRT
 - Log doses across injection, patch, gel, oral, and sublingual routes
 - Patch wear time with automatic removal, and a Home card for the patches you are wearing
 - Configurable reminder schedules with repeat reminders, Skip, and exact-alarm handling
 - Group medications and apply schedules to grouped doses, with a per-plan Night owl mode that counts doses before 04:00 toward the previous evening
-- Optional medicine stock tracking with low-stock warnings and schedule-aware "days remaining" estimates
+- Optional medication stock tracking with low-stock warnings and schedule-aware "days remaining" estimates
 - Estradiol and testosterone pharmacokinetic projections from your dose history
-- Estimate calibration: scale the estradiol or testosterone projection per route to your own test results (E2 in Feminizing mode, T in Masculinizing mode), with per-route confidence, a review list for results that disagree, and a prediction interval on the Home chart
+- Estimate calibration: scale the estradiol or testosterone projection per route to your own test results
 - Blood test catalog with automatic unit conversion (pg/mL ↔ pmol/L, ng/dL ↔ nmol/L)
 - In the Google Play version, blood test report scanning with an on-device model (Gemini Nano, on supported phones)
 - Encrypted, compressed backups protected by a password, with restore validation
@@ -47,7 +48,6 @@ Featherline logs doses across injection, patch, gel, oral, and sublingual routes
 - Home-screen quick-log widget in two sizes, with progress, next-dose, and tap-to-log
 - Journal tab to track meaningful dates on a timeline with milestones, plus per-day notes; pin any date to your home screen as an anchor widget or shortcut showing its running day count
 - No accounts, no telemetry, no network calls — everything stays on device
-- English, Simplified Chinese, Traditional Chinese, and Cantonese, plus Czech (community-maintained)
 - Material 3 with dynamic color
 
 ## Screenshots

@@ -55,8 +55,8 @@ scale values from [Radix Colors](https://github.com/radix-ui/colors).
 
 ### BIP39 English word list
 
-Featherline names each recovery key with a word from the BIP39 English word
-list (`bip39-english.txt`), taken unchanged from Trezor's
+With the new backup on (off in 1.5.0), Featherline names each recovery key
+with a word from the BIP39 English word list (`bip39-english.txt`), taken unchanged from Trezor's
 [python-mnemonic](https://github.com/trezor/python-mnemonic).
 
 - License: MIT License
@@ -139,7 +139,7 @@ taller than their Latin font (see `ui/theme/CjkFallbackMetrics.kt`).
 ### Passkey provider and security key names
 
 The names shown for passkeys and security keys under Backup & restore ›
-Passkeys & security keys come from a table in `data/backup/AuthenticatorNames.kt`, looked
+Passkeys & security keys, with the new backup on (off in 1.5.0), come from a table in `data/backup/AuthenticatorNames.kt`, looked
 up by the authenticator's AAGUID.
 
 - Password manager and platform names: a snapshot of `aaguid.json` (names only,

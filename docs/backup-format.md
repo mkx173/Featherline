@@ -13,16 +13,17 @@ that file is read back. The whole subsystem lives in
 
 - **Envelope format version** —
   [`KEY_BACKUP_CONTAINER_VERSION = 4`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
-  is what an export writes: the payload is encrypted under the backup
-  key, and the keyring that unlocks it rides in the header.
+  is what an export writes with `newBackup` on: the payload is encrypted
+  under the backup key, and the keyring that unlocks it rides in the header.
   [`CURRENT_BACKUP_CONTAINER_VERSION = 3`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
-  is the password envelope earlier versions exported. It is still
-  read, and still written in one place: the keyring's recovery slot
-  wraps the backup key as a small v3 envelope. The version describes
+  is the password envelope earlier versions exported, and what a 1.5.0
+  release build exports. It is still read, and with `newBackup` on still
+  written in one place: the keyring's recovery slot wraps the backup key
+  as a small v3 envelope. The version describes
   the on-disk byte layout. Bumps are rare and crypto-breaking — they
   cover changes to the framing or to the cryptographic primitives.
 - **Snapshot JSON version** —
-  [`CURRENT_BACKUP_SNAPSHOT_VERSION = 8`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupSnapshot.kt).
+  [`CURRENT_BACKUP_SNAPSHOT_VERSION = 9`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupSnapshot.kt).
   Describes the plaintext payload — the `BackupSnapshot` data-class
   tree serialized as JSON. Bumps are reserved for renames, removals,
   or semantic changes to existing fields. The restore path also
@@ -34,7 +35,8 @@ that file is read back. The whole subsystem lives in
 
 The envelope reader still accepts v3 files, and a legacy v2 envelope:
 v3's framing without the compression byte or uncompressed-length
-field, payload stored as-is. Exports only emit version `4`.
+field, payload stored as-is. With `newBackup` on, exports only emit version
+`4`; a release build emits version `3`.
 
 ## Magic and file name
 
@@ -50,7 +52,9 @@ Every envelope starts with a 7-byte ASCII magic, and there are two:
   it (offset 7) is what changes.
 - `HRTBKP1` (`LEGACY_MAGIC_BYTES`): v1.4.2 named its files `.hrtbackup`
   and started them with it, as did the first v4 builds
-  (`LEGACY_BACKUP_FILE_EXTENSION`). Read, never written for a file.
+  (`LEGACY_BACKUP_FILE_EXTENSION`). With `newBackup` on it is read, never
+  written for a file; a release build still writes its v3 files with
+  it, named `featherline-backup-<yyyy-MM-dd_HH-mm-ss>.hrtbackup`.
 
 Readers accept both magics with any envelope version, and both names:
 restore never looks at the name or type at all (the picker offers every
@@ -60,8 +64,8 @@ A synced folder shows file names on every computer it reaches, so new
 files name neither the app's old name nor what it tracks.
 
 The v3 envelope keeps `HRTBKP1` when written: it is v1.4.2's format,
-and the one a keyring's recovery slot wraps MK in, which is never a
-file of its own.
+and the one a keyring's recovery slot wraps MK in. With `newBackup` on
+it is never a file of its own; in a release build it is the backup file.
 
 ## v3 envelope structure
 
@@ -394,7 +398,7 @@ flattened into the parent's JSON.
   own, so a backup made before onboarding finished doesn't show it again),
   `pkCalibrationIntroSeen` (the calibration screen's one-time
   intro sheet), language, `firstDayOfWeekOption`, home E2 display unit,
-  `homeTDisplayUnit` and `hrtMode` (both absent before 1.6, and the
+  `homeTDisplayUnit` and `hrtMode` (both absent before 1.5, and the
   restore then keeps the device's own; a testosterone unit it doesn't
   know or allow restores as ng/dL, and an unknown mode as `FEMINIZING`),
   home E2 chart window, per-analyte calibration default units,
@@ -507,8 +511,9 @@ flattened into the parent's JSON.
   `tabletFractionDenominator`, `doseVolumeMl`, `doseWeightGrams`,
   `gelApplicationArea`), `equivalentE2Mg` (the snapshotted PK input —
   nullable whenever `DoseInstructionCalculator` cannot derive a
-  catalog estradiol equivalent: non-estradiol categories, custom
-  medicines, all catalog estradiol patches, and PATCH_OFF), the
+  catalog equivalent (the testosterone equivalent for testosterone
+  medicines): categories other than estradiol and testosterone, custom
+  medicines, all catalog patches, and PATCH_OFF), the
   slot-fulfillment link
   (`sourceGroupUuid` / `scheduleTimeUuid` / `scheduledForIso`),
   applied time + zone, `count`, and the nullable `doseAmountDelta`
@@ -593,13 +598,21 @@ runs on `Dispatchers.IO`:
    dialog (`ACTION_CREATE_DOCUMENT`), copy the temp file into the
    document the dialog made (`exportPreparedBackup`); delete the temp
    file in `finally` whether the copy succeeded or failed, and delete
-   the document if the copy failed.
+   the document if the copy failed. The copy goes only into a new,
+   empty document: a file that already exists is refused and left as
+   it was (`ChosenFileExistsException`), as is one whose size can't be
+   read.
 
 Splitting at step 7 lets key setup and the save dialog run as
 separate user steps without holding plaintext or unsealed keys
 between them. The first backup on a phone has no key yet: Settings
 makes MK and a recovery key, shows the recovery key, and installs both
 with a one-slot keyring before step 1.
+
+With `newBackup` off, as in 1.5.0, there is no key setup and steps 5 and
+6 differ: Back up to file asks for a password, typed twice, and
+`prepareBackupExport(password)` derives the key from it with Argon2id
+and writes the v3 envelope, named `.hrtbackup`.
 
 ## Scheduled backup file names
 
@@ -711,7 +724,7 @@ incompatible files are rejected at the cheapest detection point.
    runs these checks:
    - version + identity: `snapshotVersion` must fall in
      `MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION..CURRENT_BACKUP_SNAPSHOT_VERSION`
-     (currently `2..8`). One above it is checked first, right after
+     (currently `2..9`). One above it is checked first, right after
      decryption, and throws `NewerBackupVersionException`; v1
      backups are rejected here with no migration path because the
      medicine-identity refactor removed
@@ -856,16 +869,21 @@ a backup: no envelope, no keyring, no compression.
   `application/json`) offers `featherline-export-<yyyy-MM-dd_HH-mm-ss>.json`.
   `BackupExportService.writePlainExport` builds the JSON in memory and
   writes it straight to that document; nothing goes through
-  `cacheDir`. A failed write deletes the document.
-- **Re-import replaces.** Import external data reads the file and
-  checks whether it is a snapshot of this app's (`snapshotVersion` and
-  `app.packageName`). One that is runs `validateSnapshotJson` (passes 3
+  `cacheDir`. A failed write deletes the document. As for a backup, a
+  file that already exists is refused and left as it was.
+- **Re-import replaces.** Import external data asks for the file's
+  source first: JSON export, Oyama Tracker, Transmtf HRT Tracker or
+  HRT Recorder. With JSON export chosen, the file must be a snapshot of
+  this app's (`isFeatherlineSnapshot`: `snapshotVersion` and
+  `app.packageName`). It then runs `validateSnapshotJson` (passes 3
   and 4 above; a newer `snapshotVersion` is refused as newer), then,
   after its confirm, `BackupRestoreService.restoreValidatedSnapshot`:
   restore steps 7-10, the same commit and follow-ups as a backup's
   restore. Everything on the device is replaced, as by a restore; it is
-  not merged, and it never goes through the external importer. Any
-  other file goes to the external importer, as before.
+  not merged, and it never goes through the external importer. With
+  another source chosen, the file goes to the external importer. A file
+  that isn't from the chosen source is refused
+  (`WrongImportSourceException`).
 - **Frozen by a fixture:**
   `app/src/test/resources/import/featherline-export-v8.json`, which
   `BackupRestoreServiceTest` reads back. A v9 snapshot with the
@@ -999,6 +1017,9 @@ inner snapshot version moved.
 | Any | v1 | This version | Rejected by `toValidatedSnapshot`'s floor check — `MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION = 2`. No migration path: the medicine-identity refactor removed the denormalized fields v1 carried. |
 | Future | any | This version | Rejected at `parseContainer` with `NewerBackupVersionException`: "Created by a newer version of Featherline. Update the app first." |
 | v3 or v4 | Future snapshot version | This version | Rejected right after decryption with `NewerBackupVersionException`: "Created by a newer version of Featherline. Update the app first." |
+
+The v4 rows hold for builds with `newBackup` on; a release build refuses
+an intact v4 file as a newer version's.
 
 Writers only emit current envelope + current snapshot version. The
 asymmetry is intentional: older-into-newer restores are supported down

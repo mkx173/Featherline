@@ -70,8 +70,8 @@ display strings, and a `MedicationGroupColorKey` for the accent.
 Mirroring the Plan page, unlogged doses from archived groups (the home
 snapshot's `archivedGroups`) also surface as rows while
 `showArchivedGroupRecords` is on, flagged
-`isFromArchivedGroup = true` to draw an archived-group icon in the
-trailing area.
+`isFromArchivedGroup = true`. The row draws no mark for it; the flag
+only tells quick-log that the row was rendered as archived.
 `medicationUuid` is the per-group slot id (`MedicationGroupMedication.uuid`)
 — the slot itself now FKs to a catalog `Medicine` via `medicineUuid`,
 which the widget does not carry. The PK projection is the widget's
@@ -93,8 +93,7 @@ Manual (off-schedule) log entries take a separate path
 (`toManualWidgetDoseRow`); they intentionally land with
 `groupUuid = null` and `scheduleTimeUuid = null`, which is the
 invariant that makes [group collapsing](#group-collapsing) safe. A manual
-row marks itself with an edit-square icon in the trailing area in place of
-a textual "manual" label.
+row carries no mark of its own.
 
 Trailing times are pre-formatted into the snapshot rather than stored
 as `LocalDateTime`, because Glance composables can't read the host
@@ -127,7 +126,7 @@ widget then falls back to its empty-setup composable rather than
 rendering against an obsolete shape.
 
 The store is also the
-[`GlanceStateDefinition`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/widget/HrtWidget.kt#L569)
+[`GlanceStateDefinition`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/widget/HrtWidget.kt#L572)
 for both widgets, so Glance composables read straight from the same
 file via `currentState<WidgetSnapshotState>()`. There is no in-memory
 cache to keep coherent.
@@ -269,6 +268,9 @@ live snapshot — fed by two delivery channels:
   `home_screen_preview_version_<class>` with the current
   `GENERATED_PREVIEW_VERSION`, so it does not re-publish on every
   launch (and so we respect Android's `setWidgetPreviews` rate limit).
+  The mode's hormone is recorded beside it
+  (`home_screen_preview_hormone_<class>`), and a change of HRT mode
+  publishes the preview again.
   **Bump `GENERATED_PREVIEW_VERSION` whenever the preview content
   changes** — otherwise the previously cached preview keeps showing
   in the picker.
@@ -401,8 +403,8 @@ graph TD
 - **Widget-facing settings changes.** The same manager observes
   `settingsRepository.settingsState`, projects it to the tuple
   (`hideMedicationDetails`, `adaptiveColorEnabled`,
-  `homeE2DisplayUnit`, `appLanguageOption`,
-  `showArchivedGroupRecords`), then `distinctUntilChanged` and
+  `homeE2DisplayUnit`, `homeTDisplayUnit`, `hrtMode`,
+  `appLanguageOption`, `showArchivedGroupRecords`), then `distinctUntilChanged` and
   `drop(1)`, and calls `refreshWidgetSnapshot()`. Each plan carries
   its own day ending, so no setting moves the rows' day. This re-derives the
   widget snapshot from the current state without a home rebuild — Home
@@ -605,10 +607,10 @@ target the wrong group. Manual records (which carry
 non-nullable key is safe.
 
 `collapseToGroupRow` in
-[`HrtWidget.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/widget/HrtWidget.kt#L502)
-is the seat that produces the representative row: it picks the
-strongest status (`DONE` > `OVERDUE` > `DUE_SOON` > `UPCOMING` >
-`LOGGED_OUT_OF_WINDOW`), forwards `groupUuid` / `scheduleTimeUuid`, and
+[`HrtWidget.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/widget/HrtWidget.kt#L505)
+is the seat that produces the representative row: its status is `DONE`
+only when every row is done, else the first present of `OVERDUE`,
+`DUE_SOON`, `UPCOMING`, else `LOGGED_OUT_OF_WINDOW`. It forwards `groupUuid` / `scheduleTimeUuid`, and
 zeroes `medicationUuid` so the resulting action targets the entire
 group.
 

@@ -21,8 +21,8 @@ download links, see the [repo README](../README.md).
   specific differences in Featherline.
 - [Blood tests](blood-tests.md) — analyte catalog, unit-conversion
   factor table, validation pattern.
-- [Backup format](backup-format.md) — v4 encrypted backup spec, plain
-  JSON export, restore validation, forward-compatibility policy.
+- [Backup format](backup-format.md) — encrypted backup spec (v3 password files;
+  v4, not in release builds yet), plain JSON export, restore validation, forward-compatibility policy.
 
 ## Operations
 

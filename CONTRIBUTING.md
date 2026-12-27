@@ -50,7 +50,7 @@ Run tests locally before opening a PR:
 ./gradlew testPlayDebugUnitTest
 ```
 
-There is no CI test job today, so your local run is the gating signal. The test-suite layout and where to put new tests live in [`docs/testing.md`](docs/testing.md).
+CI runs only the `:shared` tests on pull requests; the `:app` suite isn't gated, so your local run is the gating signal. The test-suite layout and where to put new tests live in [`docs/testing.md`](docs/testing.md).
 
 ## Commit messages
 

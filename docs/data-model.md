@@ -68,8 +68,7 @@ preparation's numeric fields as a flat union of nullable columns
 — only the subset matching the preparation is populated; import-only
 injection/gel preparations reuse `strengthMgPerVial` for their
 administered/applied mg payload), an optional
-user-set `displayName` (hidden in the editor for built-in catalog
-medicines), the `displayDoseUnit` the user picked for raw-mass entry
+user-set `displayName`, the `displayDoseUnit` the user picked for raw-mass entry
 on custom medicines (mg / μg / g; catalog rows stay `MG`), the
 `importedFromExternalTracker` flag for imported support medicines, and
 the canonical `identityKey` fingerprint used by the repository to
@@ -78,8 +77,9 @@ Indexed
 unique on `identityKey`, plus secondary indices on
 `archivedAtEpochMillis` and `category`. The `identityKey` index is
 the dedup contract: two medicines that hash to the same canonical
-string can't both exist, so editing a custom medicine's preparation
-fields recomputes the key and may collide with an existing row.
+string can't both exist, so editing a medicine's preparation
+fields or its display name recomputes the key and may collide with an
+existing row.
 
 Stock tracking is per-medicine state stored on this same row (added by
 `MIGRATION_2_3`): `trackingEnabled` (opt-in flag, default `0`),
@@ -462,7 +462,10 @@ a canonical-string fingerprint over (selection, preparation type,
 preparation fields). Catalog keys take the form
 `C|<medicationKey>|<prep-type>|field=value...`, custom keys
 `X|<normalized-name>|<prep-type>|field=value...`, and the PATCH_OFF
-singleton has the fixed string `P|PATCH_OFF`. Numeric fields are
+singleton has the fixed string `P|PATCH_OFF`. Since v14 a medicine with
+a display name ends its key in `|name=<normalized name>`
+(`MedicineIdentityKey.withDisplayName`), so two brands of one drug and
+strength are separate rows. Numeric fields are
 serialized via `BigDecimal` at scale 6 with `HALF_UP` rounding and
 trailing zeros stripped, so 1.0 mg and 1.000000 mg hash identically.
 External-import support medicines use a separate namespace:
@@ -651,7 +654,9 @@ at the next "Remove patch" record (`Migration14To15Test`).
 `MIGRATION_15_16` adds the nullable `isSubcutaneous INTEGER` to
 `medication_log_entries` and `medication_group_items`, for testosterone
 support; no existing row has one (`Migration15To16Test`).
-These migrations are additive and do not rewrite existing tables.
+Apart from `MIGRATION_3_4`, which recreates the log table, and
+`MIGRATION_13_14`, which rewrites `identityKey` values, these migrations
+are additive and do not rewrite existing tables.
 The reset
 deliberately did not register a `MIGRATION_29_*` shim, and no
 `fallbackToDestructiveMigration` is wired in any build flavor: a

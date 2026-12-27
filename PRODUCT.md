@@ -26,7 +26,7 @@ Everything stays on device in an encrypted database: no account, no telemetry, n
 - Plans group medications under one schedule; reminders repeat, a set number of times, until a dose is logged or skipped.
 - Blood test results come from the user's labs, in canonical or clinical units.
 - Journal tracks meaningful dates (anchors, derived milestones) and one note per day; see CONTEXT.md for the domain terms.
-- Encrypted, compressed backups, made by hand or daily to a folder on the device, that the user moves themselves; app lock with biometrics.
+- Encrypted, compressed backups to a password-protected file, made by hand, that the user moves themselves; an unencrypted JSON export behind the screen lock; app lock with biometrics.
 - Weight is read from Health Connect, latest value only, when sync is on.
 
 ## Capabilities and Constraints

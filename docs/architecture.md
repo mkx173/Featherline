@@ -45,7 +45,8 @@ the PK simulation core
 ([`PkSimulationCore.kt`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/pk/PkSimulationCore.kt):
 `PkDoseEvent`, `PkSimulationEngine`, `PkSimulationPlanner`,
 `ThreeCompartmentModel`, `PkCatalog`), the calibration route identity
-(`PkCalibrationRoute.kt`), the patch end rule (`PatchEnd.kt`), and
+(`PkCalibrationRoute.kt`), the Home chart window options
+(`HomeE2ChartWindowOption.kt`), the patch end rule (`PatchEnd.kt`), and
 SHA-256 and HMAC-SHA256 behind `expect`/`actual`. Its packages continue
 `com.mkx.hrttracker.*`, so a type that moves there keeps its import.
 
@@ -75,23 +76,23 @@ are organized by role:
   `JournalEntityMappers` helpers, plus the stock-projection helpers
   (see below). `JournalRepository` owns the phase-1 journal
   tracked-date and daily-note data surface.
-- [`ui`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui) — Compose UI. Eleven feature
+- [`ui`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui) — Compose UI. Eleven feature
   sub-packages plus `components`, `navigation`, `theme`.
-- [`di`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/di) — Hilt modules. Two files.
-- [`reminder`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/reminder) — AlarmManager pipeline,
+- [`di`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/di) — Hilt modules. Two files.
+- [`reminder`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/reminder) — AlarmManager pipeline,
   capability reconciliation, delivery-failure checks, notification text
   and channels. 17 files; documented in detail in
   [reminders.md](reminders.md).
-- [`startup`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/startup) — Hilt-eager startup
+- [`startup`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/startup) — Hilt-eager startup
   preloader and timing instrumentation. Two files.
 - [`healthconnect`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/healthconnect) — Health Connect
   weight sync: the manager, `WeightSyncCoordinator`, the capability
   reconciler, and the permissions-rationale activity. Four files.
-- [`util`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/util) — app-wide helpers
+- [`util`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/util) — app-wide helpers
   (formatters, lock manager, time source, diagnostics, toast). Not a
   catch-all "lib"; entries earn their place by being used in two or
   more features.
-- [`widget`](https://github.com/mkx173/Featherline/tree/642ffa739a76211a3e9dd422d66f329296055bf2/app/src/main/java/com/mkx/hrttracker/widget) — the home-screen Glance
+- [`widget`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/widget) — the home-screen Glance
   widget: snapshot builder, encrypted DataStore, three `GlanceAppWidget`
   surfaces (two dose widgets plus the journal-driven anchor widget and
   its pinned-shortcut manager), the periodic refresh worker, the
@@ -234,15 +235,17 @@ backup key: `BackupKeyStore`, `Keyring` (`KeyringCrypto`), `RecoveryKey`,
 `ScheduledBackupStore`, the `BackupStorage` interface with its
 `FolderBackupStorage`, and `AutoBackupRepository` for the backup pages.
 The backup key and automatic backup are off in 1.5.0 (`NewBackupFlag`), where a
-backup is a file under a password.
+backup is a file under a password. `ScheduledBackupWorker` still runs daily
+there to set dose reminders again, and returns before any backup.
 Detailed in [backup-format.md](backup-format.md).
 
 [`data/importer`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/importer)
 holds the external-tracker import parser, import-domain models, and
 service that maps compatible imported histories into the app's local
-medicine, log, and blood-test repositories. A Featherline JSON file
-(this app's own plain export, told apart by `isFeatherlineSnapshot`)
-goes through the restore (`BackupRestoreService.restoreValidatedSnapshot`),
+medicine, log, and blood-test repositories. Import external data asks for
+the file's source first, and a file from another source is refused
+(`WrongImportSourceException`). A Featherline JSON file (this app's own
+plain export, checked by `isFeatherlineSnapshot`) goes through the restore (`BackupRestoreService.restoreValidatedSnapshot`),
 not the parser. `ImportFailure` maps a failed file to what the screen
 says. The plain export itself is `BackupExportService.writePlainExport`
 in `data/backup`.
@@ -256,7 +259,7 @@ Gemini Nano); elsewhere the editor shows no scan button.
 
 ## Within `model/`
 
-- [`model/medication`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/model/medication) — group, schedule, slot, and log
+- [`model/medication`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/model/medication) — group, schedule, slot, and log
   domain types; the medication catalog; occurrence generation; slot
   fulfillment math; dose formatting; signature/equivalence helpers.
   Also home to the catalog identity types: `Medicine` (consumed by
@@ -285,13 +288,13 @@ Gemini Nano); elsewhere the editor shows no scan button.
   models and functions: `TrackedDate`, `Note`, curated `AnchorIcon`
   storage keys, whole-day counts, next-milestone derivation, and pin
   ordering helpers.
-- [`model/bloodtest`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/model/bloodtest) — analyte catalog
+- [`model/bloodtest`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/model/bloodtest) — analyte catalog
   (`BloodTestCatalog`), unit-conversion factor table, and the
   `AllowedAnalyteUnit` validation pattern. Its `scan` package
   (`BloodReportScan`) holds the report scan's prompt, OCR row joining,
   and the checks on what the on-device model returns. Detailed in
   [blood-tests.md](blood-tests.md).
-- [`model/pk`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/model/pk) — pharmacokinetic constants
+- [`model/pk`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/model/pk) — pharmacokinetic constants
   (`PkCatalog`), the three-compartment simulation, planned-entry
   generation, and the `HomeE2ChartWindowOption` sampling contract for
   the home chart. Also holds the route-scale estimate calibration
@@ -300,10 +303,10 @@ Gemini Nano); elsewhere the editor shows no scan button.
   of one scale per route to the user's results of the mode's hormone (E2 or T), plus the predictive
   band drawn on the Home chart. Detailed in
   [pk-differences.md](pk-differences.md#route-scale-estimate-calibration).
-- [`model/personalization`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/model/personalization) — `UserProfile`, the
+- [`model/personalization`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/model/personalization) — `UserProfile`, the
   user-tunable inputs feeding PK simulation (currently body weight and
   weight-unit preference).
-- [`model/settings`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/model/settings) — settings value types
+- [`model/settings`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/model/settings) — settings value types
   consumed by `SettingsRepository`.
 - [`model/home`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/model/home) — `HomeCardType`,
   the Home cards and which of them can be hidden.
@@ -312,25 +315,25 @@ Gemini Nano); elsewhere the editor shows no scan button.
 
 Feature sub-packages, one screen tree each:
 
-- [`ui/main`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/main) — the home tab:
+- [`ui/main`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/main) — the home tab:
   E2 hero card (its calibration icon opens `PkCalibrationRoutesSheet`,
   which also carries the estimate disclaimer), 7-day/30-day PK trend chart,
   today/last-night/upcoming sections, antiandrogen status cards, and
   the collapsible low-stock section (`MainLowStockSection`) that lists
   medicines in a warning state. A top-bar icon (`HomeCheck.kt`) appears
   when reminders or automatic backup have failed.
-- [`ui/plan`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/plan) — the plan tab: medication-group
+- [`ui/plan`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/plan) — the plan tab: medication-group
   list, the group editor, the batch-add flow (with an opt-in
   stock-deduction preview that projects before/after stock per
   medicine), the archived-groups
   screen. Hosts a top-bar icon that opens the catalog manager
   (`ui/catalog`).
-- [`ui/history`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/history) — the log-entries history
+- [`ui/history`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/history) — the log-entries history
   screen.
 - [`ui/journal`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/journal) — the journal tab: tracked-date
   timeline, add-date sheet, milestones screen, all-notes list, and
   hero-background picker.
-- [`ui/calibration`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/calibration) — blood-test panel list, panel
+- [`ui/calibration`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/calibration) — blood-test panel list, panel
   editor, per-unit settings, and the estimate calibration section
   (`PkCalibration*`: per-route cards, the routes sheet they open, the
   results-to-check review sheet,
@@ -340,12 +343,12 @@ Feature sub-packages, one screen tree each:
   results and reviews stored beside it; review choices are written through
   `PkCalibrationStorageRepository`. A new panel in the editor can also be
   filled from a scanned report (`CalibrationReportScan.kt`).
-- [`ui/settings`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/settings) — the settings tab.
-- [`ui/security`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/security) — the app-lock screen and
+- [`ui/settings`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/settings) — the settings tab.
+- [`ui/security`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/security) — the app-lock screen and
   authentication prompt.
-- [`ui/onboarding`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/onboarding) — the first-run onboarding flow,
+- [`ui/onboarding`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/onboarding) — the first-run onboarding flow,
   including the optional stock-tracking opt-in step.
-- [`ui/catalog`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/catalog) — the medicine manager: list of
+- [`ui/catalog`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/catalog) — the medicine manager: list of
   catalog `Medicine` rows, the create-medicine bottom sheet, the
   medicine detail/edit screen, the two dose sheets that turn a medicine
   into a slot result or a manual log (`CreateMedicineThenDoseSheet` for a
@@ -359,7 +362,7 @@ Feature sub-packages, one screen tree each:
   enable tracking on untracked medicines; `StockNudgeGate` holds the
   enable flag and the dismiss-threshold policy (three explicit
   X-dismissals auto-disable it, unless the user has voluntarily opted in).
-- [`ui/medication`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/medication) — the medication-editor
+- [`ui/medication`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/medication) — the medication-editor
   building blocks shared across the plan and log surfaces: shared field
   primitives (`MedicationEditorFields`), a pure dose-draft reducer
   (`MedicationDoseDraft`) that the slot and log view-models round-trip
@@ -367,7 +370,7 @@ Feature sub-packages, one screen tree each:
   sheet entry points — `MedicationGroupSlotEditorSheet` (edits a regimen
   slot) and `MedicationLogEntryEditorSheet` (edits/displays a history
   entry). Consumes `Medicine` identity from `ui/catalog`; does not own it.
-- [`ui/log`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/log) — the medication-log-entry sheet
+- [`ui/log`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/log) — the medication-log-entry sheet
   (`MedicationLogEntryScreen`): edit an existing entry, or quick-log a
   scheduled dose from a group. Medicine identity is locked; the applied
   date/time, the actual amount taken and a patch's wear can be edited —
@@ -376,7 +379,7 @@ Feature sub-packages, one screen tree each:
 
 Shared sub-packages:
 
-- [`ui/components`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/components) — Compose primitives reused across
+- [`ui/components`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/components) — Compose primitives reused across
   features: buttons, dropdowns, dialogs, segmented list items, the
   medication card (with its embedded `MedicationStockSubcard`), the
   `StockStatusIndicator` state badge, the medical-disclaimer banner,
@@ -388,10 +391,10 @@ Shared sub-packages:
   (Android 13+, off below that or via the "Background blur effect"
   setting). Also `HrtStateSheet` (every backup and report-scan sheet),
   the permission sheets (`PermissionSheets.kt`), and `HrtSnackbar`.
-- [`ui/navigation`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/navigation) — the `HrtTrackerNavHost`, the
+- [`ui/navigation`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/navigation) — the `HrtTrackerNavHost`, the
   `Screen` sealed class, and the navigation-transition specs. See
   the section below.
-- [`ui/theme`](https://github.com/mkx173/Featherline/tree/8e46ab59d3328a389c20e588bd1e62174dcb8b19/app/src/main/java/com/mkx/hrttracker/ui/theme) — Material 3 color scheme, typography,
+- [`ui/theme`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/ui/theme) — Material 3 color scheme, typography,
   shapes. On API 31+ with adaptive color on, the app and widget read the
   system Material You palette directly (`systemColorSchemes`, matching
   AndroidX); otherwise MaterialKolor expands the baked `DefaultSeedColor`.
@@ -681,7 +684,7 @@ so a part from before such a reset never matches the new generation 0.
   the latest antiandrogen doses, the profile, the stock-tracked medicines
   and the scheduled doses logged in the stock window, the hero anchor and
   the latest estradiol entry. The codec is at
-  `SNAPSHOT_CODEC_VERSION = 36` and the schema record at
+  `SNAPSHOT_CODEC_VERSION = 39` and the schema record at
   `HOME_SNAPSHOT_SCHEMA_VERSION = 9`. It is valid when the schema is
   current, its epoch and generation are the durable ones, its zone is the
   device's, and today is within ten days of its anchor date.
@@ -741,8 +744,7 @@ derives the E2 estimates from the published E2 inputs and the clock with
 reads:
 
 - `HomeEstimateKey`: the engine version, the hormone, a digest of the
-  whole fit record (estradiol only: testosterone has no fit, so its
-  estimate has no band and no calibration status), the resolved weight, digests of the logged doses in the chart's
+  whole fit record (solved for the mode's hormone), the resolved weight, digests of the logged doses in the chart's
   lookback and of the planned slots after now, the option, the date and
   the zone. A planned slot passing, or a log filling it, moves the
   planned digest, and midnight moves the date. A re-solve with a new
