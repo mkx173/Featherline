@@ -50,6 +50,7 @@ class OnboardingBackTest {
 
     private val finished = mutableListOf<String>()
     private var failWrite: () -> Unit = {}
+    private val uiState = MutableStateFlow(OnboardingUiState(isLoaded = true))
 
     @Before
     fun setUp() {
@@ -63,7 +64,7 @@ class OnboardingBackTest {
         } returns entryPoint
 
         val viewModel = mockk<OnboardingViewModel>(relaxed = true)
-        every { viewModel.uiState } returns MutableStateFlow(OnboardingUiState(isLoaded = true))
+        every { viewModel.uiState } returns uiState
         every { viewModel.healthConnectState } returns MutableStateFlow(HealthConnectCapabilityState())
         every { viewModel.isWeightSyncing } returns MutableStateFlow(false)
         every { viewModel.healthConnectReadingProblem } returns MutableStateFlow(null)
@@ -157,6 +158,51 @@ class OnboardingBackTest {
         composeRule.runOnIdle { failWrite() }
         composeRule.waitForIdle()
         assertEquals(shownAt, lastStep.getUnclippedBoundsInRoot().left)
+    }
+
+    // The plan editor's write can land while the gesture is drawn: declining would turn it off again.
+    @Test
+    fun remindersTurnedOnDuringTheGesture_stayOnAsItIsReleased() {
+        goToLastStep()
+        backGesture()
+        uiState.value = uiState.value.copy(remindersEnabled = true)
+        composeRule.waitForIdle()
+        back()
+        assertEquals(listOf("enabled"), finished)
+    }
+
+    @Test
+    fun aBackWhileTheLastStepSlidesIn_finishesNothing() {
+        goToReminders()
+        click(R.string.onboarding_continue)
+        click(R.string.settings_hrt_mode_masculinizing)
+        composeRule.mainClock.autoAdvance = false
+        node(R.string.onboarding_continue).performClick()
+        composeRule.mainClock.advanceTimeBy(150)
+        composeRule.runOnUiThread { dispatcher.onBackPressed() }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(emptyList<String>(), finished)
+        node(R.string.onboarding_useful_title).assertExists()
+    }
+
+    // The slide's direction holds until the page is back, or it stops short of its place.
+    @Test
+    fun aWriteFailingAsTheLastStepLeaves_bringsItBackToItsPlace() {
+        goToLastStep()
+        val lastStep = node(R.string.onboarding_useful_title)
+        val shownAt = lastStep.getUnclippedBoundsInRoot().left
+
+        composeRule.mainClock.autoAdvance = false
+        node(R.string.onboarding_open_app).performClick()
+        composeRule.mainClock.advanceTimeBy(160)
+        composeRule.runOnUiThread { failWrite() }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(shownAt, lastStep.getUnclippedBoundsInRoot().left)
+
+        backGesture()
+        assertTrue(lastStep.getUnclippedBoundsInRoot().left > shownAt)
     }
 
     @Test

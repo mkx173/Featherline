@@ -38,7 +38,8 @@ internal class OnboardingLeave(val motion: SeekableBack<Boolean>) {
     // Doesn't wait for the write: a released gesture has to land, not come back until it's done.
     var isLeaving by mutableStateOf(false)
         private set
-    // On to Home by the button, or back to it; a gesture always goes back.
+    // On to Home by the button, or back to it; a gesture always goes back. Changed only while
+    // onboarding is in place or gone: partway, the page would stop short of its place.
     var isForward by mutableStateOf(false)
         private set
 
@@ -47,11 +48,14 @@ internal class OnboardingLeave(val motion: SeekableBack<Boolean>) {
         if (isLeaving) return
         isLeaving = true
         isForward = forward
-        complete(::reset)
+        complete(::stay)
     }
 
-    fun reset() {
+    fun stay() {
         isLeaving = false
+    }
+
+    fun onBackInPlace() {
         isForward = false
     }
 }
@@ -71,8 +75,10 @@ internal fun OnboardingOverHome(
     // Its step, for when a write fails after it has slid out.
     val savedState = rememberSaveableStateHolder()
     // Stored as completed, it is over; a restored backup can bring it back, from the start.
-    LaunchedEffect(visible) { if (visible) leave.reset() else savedState.removeState(ONBOARDING_STATE_KEY) }
+    LaunchedEffect(visible) { if (visible) leave.stay() else savedState.removeState(ONBOARDING_STATE_KEY) }
     motion.follow(visible && !leave.isLeaving)
+    val isInPlace = motion.isSettledAt(true)
+    LaunchedEffect(isInPlace) { if (isInPlace) leave.onBackInPlace() }
 
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current

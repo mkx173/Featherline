@@ -26,6 +26,9 @@ internal class SeekableBack<S : Any>(val state: SeekableTransitionState<S>, val 
     var progress by mutableFloatStateOf(0f)
     // Where a released gesture went: held until the transition has landed, whatever is shown meanwhile.
     var released by mutableStateOf<S?>(null)
+
+    /** At [value] and going nowhere: turned back partway, a transition's current state alone is already it. */
+    fun isSettledAt(value: S): Boolean = state.currentState == value && state.targetState == value
 }
 
 @Composable

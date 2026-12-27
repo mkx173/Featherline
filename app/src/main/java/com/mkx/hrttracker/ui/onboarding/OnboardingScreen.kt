@@ -361,6 +361,8 @@ internal fun OnboardingScreen(
     val finishOnboarding = { forward: Boolean ->
         leave.start(forward, if (remindersEnabledEffective) onCompleteEnabled else onCompleteDeclined)
     }
+    // For the back gesture, which keeps what it was started with: reminders can turn on meanwhile.
+    val latestFinishOnboarding by rememberUpdatedState(finishOnboarding)
 
     val goNext = {
         if (step < totalSteps - 1) {
@@ -408,11 +410,12 @@ internal fun OnboardingScreen(
     stepMotion.BackHandler(backTo = backStep) { backStep?.let { step = it } }
     groupEditorMotion.BackHandler(backTo = if (showGroupEditor) false else null) { showGroupEditor = false }
     stockMotion.BackHandler(backTo = if (showStockOnboarding) false else null) { showStockOnboarding = false }
-    // The last step's Back opens the app, as its button does, once a page over it has gone.
-    val isLastStepOnTop = step == totalSteps - 1 &&
-        !showGroupEditor && !groupEditorMotion.transition.currentState &&
-        !showStockOnboarding && !stockMotion.transition.currentState
-    leave.motion.BackHandler(backTo = if (isLastStepOnTop) false else null) { finishOnboarding(false) }
+    // The last step's Back opens the app, as its button does, once the step is in place and a page
+    // over it has gone.
+    val isLastStepOnTop = step == totalSteps - 1 && stepMotion.isSettledAt(step) &&
+        !showGroupEditor && groupEditorMotion.isSettledAt(false) &&
+        !showStockOnboarding && stockMotion.isSettledAt(false)
+    leave.motion.BackHandler(backTo = if (isLastStepOnTop) false else null) { latestFinishOnboarding(false) }
 
     Surface(
         modifier = modifier.fillMaxSize(),
