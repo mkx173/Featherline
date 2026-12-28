@@ -411,7 +411,7 @@ class ExternalImportParser @Inject constructor() {
                 timeH = timeH,
                 isRemoval = route == ExternalRoute.PATCH_REMOVE,
                 hormone = patchHormone(sourceApp, fields),
-                plannedWearH = plannedPatchWearHours(sourceApp, extras),
+                plannedWearH = plannedPatchWearHours(sourceApp, timeH, extras),
                 doseMg = number(fields["doseMG"])?.takeIf { it.isFinite() } ?: 0.0,
                 releaseRate = extras.numberByKey("releaseRateUGPerDay")?.takeIf { it.isFinite() } ?: 0.0,
                 ester = text(fields["ester"]).orEmpty(),
@@ -456,10 +456,15 @@ class ExternalImportParser @Inject constructor() {
         else -> null
     }
 
-    // Only Oyama uses patchWearH. Other sources can retain it in extras after an import.
-    private fun plannedPatchWearHours(sourceApp: ExternalTrackerSourceApp, extras: Map<String, Any?>): Double? {
+    // Only Oyama uses patchWearH. Other sources can retain it in extras after an import. One that
+    // ends past the dates the app keeps is none: no reminder can be stored for its end.
+    private fun plannedPatchWearHours(
+        sourceApp: ExternalTrackerSourceApp,
+        timeH: Double,
+        extras: Map<String, Any?>,
+    ): Double? {
         if (sourceApp != ExternalTrackerSourceApp.OYAMA) return null
-        return (extras["patchWearH"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it > 0.0 }
+        return (extras["patchWearH"] as? Number)?.toDouble()?.takeIf { it > 0.0 && (timeH + it).isImportableTimeH() }
     }
 
     private fun patchHormone(sourceApp: ExternalTrackerSourceApp, fields: Map<String, Any?>): PatchHormone? {
@@ -702,7 +707,7 @@ class ExternalImportParser @Inject constructor() {
         val releaseRateMcgPerDay = extras.numberByKey("releaseRateUGPerDay")
             ?: extras.numberByKey("releaseRateMcgPerDay")
             ?: extras.numberByKey("releaseRate")
-        val patchWearHours = plannedPatchWearHours(sourceApp, extras)
+        val patchWearHours = plannedPatchWearHours(sourceApp, timeH, extras)
         val doseMg = number(fields["doseMG"])
             ?: number(fields["doseMg"])
             ?: number(fields["dose"])
@@ -964,7 +969,7 @@ class ExternalImportParser @Inject constructor() {
         val releaseRateMcgPerDay = extras.numberByKey("releaseRateUGPerDay")
             ?: extras.numberByKey("releaseRateMcgPerDay")
             ?: extras.numberByKey("releaseRate")
-        val patchWearHours = plannedPatchWearHours(sourceApp, extras)
+        val patchWearHours = plannedPatchWearHours(sourceApp, timeH, extras)
         val doseMg = number(fields["doseMG"])
             ?: number(fields["doseMg"])
             ?: number(fields["dose"])

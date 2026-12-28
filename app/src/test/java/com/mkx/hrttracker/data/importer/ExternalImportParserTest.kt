@@ -1371,6 +1371,8 @@ class ExternalImportParserTest {
                      "extras": {"releaseRateUGPerDay": 100, "patchWearH": 84}},
                     {"id": "bad", "route": "patchApply", "timeH": 490100, "doseMG": 0, "ester": "E2",
                      "extras": {"releaseRateUGPerDay": 100, "patchWearH": -3}},
+                    {"id": "endless", "route": "patchApply", "timeH": 490200, "doseMG": 0, "ester": "E2",
+                     "extras": {"releaseRateUGPerDay": 100, "patchWearH": 1e300}},
                     {"id": "off", "route": "patchRemove", "timeH": 490084, "doseMG": 0, "ester": "E2", "extras": {}}
                   ],
                   "labResults": []
@@ -1385,7 +1387,7 @@ class ExternalImportParserTest {
         assertEquals("1", result.exportVersion)
         assertEquals("2026-12-07T10:00:00.000Z", result.exportedAt)
         val wearById = result.medicationDoses.associate { it.provenance.externalId to it.patchWearHours }
-        assertEquals(mapOf("on" to 84.0, "bad" to null), wearById)
+        assertEquals(mapOf("on" to 84.0, "bad" to null, "endless" to null), wearById)
         assertEquals(490084 * HOUR_MS, result.medicationDoses.first().patchRemovedAtEpochMillis)
     }
 
