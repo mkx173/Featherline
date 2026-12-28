@@ -300,7 +300,7 @@ private fun RenderHomeCard(
 
         HomeCardType.E2_HERO -> MainE2HeroCard(
             section = uiState.e2Hero,
-            now = uiState.now,
+            clockNow = uiState.clockInstant(),
             displayUnit = uiState.homeE2DisplayUnit,
             hasEstimate = uiState.hasE2Estimate,
             hideReferenceRanges = uiState.hideReferenceRanges,
@@ -345,6 +345,7 @@ private fun RenderHomeCard(
                     title = stringResource(section.category.labelRes),
                     cards = section.cards,
                     now = uiState.now,
+                    clockNow = uiState.clockInstant(),
                     dateFormatter = dateFormatter,
                     timeFormatter = timeFormatter,
                 )

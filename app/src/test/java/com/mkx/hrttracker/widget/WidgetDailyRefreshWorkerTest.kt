@@ -311,7 +311,7 @@ class WidgetDailyRefreshWorkerTest {
         )
         var derivations = 0
         mockkObject(E2Derivation)
-        every { E2Derivation.deriveHomeEstimate(any(), any(), any(), any()) } answers {
+        every { E2Derivation.deriveHomeEstimate(any(), any(), any(), any(), any()) } answers {
             derivations++
             callOriginal()
         }

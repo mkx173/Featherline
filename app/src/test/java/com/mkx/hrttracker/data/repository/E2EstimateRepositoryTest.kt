@@ -137,7 +137,7 @@ class E2EstimateRepositoryTest {
     @Before
     fun setUp() {
         mockkObject(E2Derivation)
-        every { E2Derivation.deriveHomeEstimate(any(), any(), any(), any()) } answers {
+        every { E2Derivation.deriveHomeEstimate(any(), any(), any(), any(), any()) } answers {
             derivations++
             callOriginal()
         }
@@ -452,7 +452,7 @@ class E2EstimateRepositoryTest {
 
     @Test
     fun aDerivationThatThrows_isMemoized_butNeverStored() = runTest {
-        every { E2Derivation.deriveHomeEstimate(any(), any(), any(), any()) } answers {
+        every { E2Derivation.deriveHomeEstimate(any(), any(), any(), any(), any()) } answers {
             derivations++
             throw IllegalStateException("simulation")
         }
@@ -502,7 +502,7 @@ class E2EstimateRepositoryTest {
     fun theWriter_neverStoresAnEstimateWhoseKeyMovedWhileItWasDerived() = runTest {
         publish(record())
         // A slow derivation: the slot passes before it lands.
-        every { E2Derivation.deriveHomeEstimate(any(), any(), any(), any()) } answers {
+        every { E2Derivation.deriveHomeEstimate(any(), any(), any(), any(), any()) } answers {
             derivations++
             callOriginal().also { clock.instant = afterSlot.atZone(zoneId).toInstant() }
         }
@@ -512,7 +512,7 @@ class E2EstimateRepositoryTest {
         runCurrent()
         assertEquals(0, writes)
 
-        every { E2Derivation.deriveHomeEstimate(any(), any(), any(), any()) } answers {
+        every { E2Derivation.deriveHomeEstimate(any(), any(), any(), any(), any()) } answers {
             derivations++
             callOriginal()
         }
@@ -651,7 +651,7 @@ class E2EstimateRepositoryTest {
     @Test
     fun aFailedUserDerivation_leavesTheNextClockChangeToTheSystem() = runTest {
         val extra = dose(today.minusDays(1).atTime(12, 0))
-        every { E2Derivation.deriveHomeEstimate(any(), any(), any(), any()) } answers {
+        every { E2Derivation.deriveHomeEstimate(any(), any(), any(), any(), any()) } answers {
             derivations++
             if (extra in firstArg<E2Inputs>().estradiolEntries) throw IllegalStateException("simulation")
             callOriginal()

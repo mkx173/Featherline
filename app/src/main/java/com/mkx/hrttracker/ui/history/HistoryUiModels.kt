@@ -334,11 +334,14 @@ internal fun groupHistoryEntriesByDate(
     zoneId: ZoneId = ZoneId.systemDefault(),
     groupsByUuid: Map<UUID, MedicationGroup>,
 ): Map<LocalDate, List<MedicationLogEntry>> {
+    // Newest day first by its date: the newest record can be on an earlier day, as a night-owl
+    // dose taken after midnight is.
     return entries
         .groupBy { entry -> entry.planCalendarDate(entry.dayBoundary(groupsByUuid), zoneId) }
         .mapValues { (_, dateEntries) ->
             dateEntries.sortedBy { entry -> entry.appliedAt }
         }
+        .toSortedMap(reverseOrder())
 }
 
 internal fun toggleHistoryEntrySelection(

@@ -114,6 +114,18 @@ class ReminderScheduleStore internal constructor(
         }
     }
 
+    /** Drops the watermarks after [limit]: skips made while the clock was ahead ([MedicationReminderScheduler.rescheduleAll]). */
+    suspend fun forgetSkipsAfter(limit: LocalDateTime) {
+        dataStore.edit { preferences ->
+            val values = preferences[skippedThroughKey].orEmpty()
+            preferences[skippedThroughKey] = values
+                .decode { at -> runCatching { LocalDateTime.parse(at) }.getOrNull() }
+                .filterValues { at -> at != null && at.isAfter(limit) }
+                .keys
+                .fold(values) { kept, uuid -> kept.withoutGroup(uuid) }
+        }
+    }
+
     suspend fun clearSkippedThrough() {
         dataStore.edit { preferences -> preferences.remove(skippedThroughKey) }
     }

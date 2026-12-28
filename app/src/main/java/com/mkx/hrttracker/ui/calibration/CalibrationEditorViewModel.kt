@@ -40,6 +40,7 @@ import com.mkx.hrttracker.util.AppTimeSource
 import com.mkx.hrttracker.util.appLanguageLocale
 import com.mkx.hrttracker.util.displayZoneOf
 import com.mkx.hrttracker.util.formatCalibrationNumericValue
+import com.mkx.hrttracker.util.repeatedHourOffset
 import com.mkx.hrttracker.util.zoneDisplayName
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -418,7 +419,7 @@ class CalibrationEditorViewModel @Inject constructor(
                 isLoading = editingPanelUuid != null,
                 collectedDate = collectedDate,
                 collectedTime = collectedTime,
-                collectedOffset = now.offset,
+                collectedOffset = now.repeatedHourOffset(),
                 timeSinceLastEstradiolDoseMillis = if (latestSettingsState.hrtMode == HrtMode.FEMINIZING) {
                     when (
                         val lookup = medicationLogRepository.getObservedLatestEstradiolEntryOnOrBefore(
@@ -1006,7 +1007,7 @@ class CalibrationEditorViewModel @Inject constructor(
             collectedDate = collectedDateTime.toLocalDate(),
             collectedTime = collectedDateTime.toLocalTime().withSecond(0).withNano(0),
             collectedZoneId = panelZone,
-            collectedOffset = collectedAtZoned.offset,
+            collectedOffset = collectedAtZoned.repeatedHourOffset(),
             timeSinceLastEstradiolDoseMillis = timeSinceLastEstradiolDoseMillis,
             timeSinceLastTestosteroneDoseMillis = timeSinceLastTestosteroneDoseMillis,
             notes = notes.orEmpty(),
@@ -1042,7 +1043,7 @@ data class CalibrationEditorUiState(
     val collectedTime: LocalTime = LocalTime.now().withSecond(0).withNano(0),
     val collectedZoneId: ZoneId = ZoneId.systemDefault(),
     // Which pass of a repeated fall-back hour the date and time mean: the panel's, or the
-    // clock's when the form opened. Ignored where the wall time is not ambiguous.
+    // clock's when the form opened. Null when that moment was in no such hour (repeatedHourOffset).
     val collectedOffset: ZoneOffset? = null,
     /** The date's and time's marks after a scan; [ScanMark.MISSING] shows them empty and keeps Save off. */
     val collectedDateMark: ScanMark? = null,

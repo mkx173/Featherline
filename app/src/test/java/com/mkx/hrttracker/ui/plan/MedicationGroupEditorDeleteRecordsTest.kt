@@ -59,6 +59,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -697,6 +698,33 @@ class MedicationGroupEditorDeleteRecordsTest {
         runCurrent()
 
         assertTrue(viewModel.uiState.value.remindersEnabled)
+        viewModel.viewModelScope.cancel()
+    }
+
+    @Test
+    fun setMasterRemindersEnabled_showsRemindersOffAgainWhenTheWriteFails() = runTest {
+        settingsStateFlow.value = SettingsState(remindersEnabled = false)
+        every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+        every { medicationLogRepository.observeEntries() } returns flowOf(emptyList())
+        coEvery { medicationReminderScheduler.markReconcilePending() } returns mockk(relaxed = true)
+        coEvery { settingsRepository.setRemindersEnabled(any()) } throws IOException("disk full")
+        val viewModel = MedicationGroupEditorViewModel(
+            medicationGroupRepository = medicationGroupRepository,
+            medicationLogRepository = medicationLogRepository,
+            medicineRepository = medicineRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            context = context,
+            savedStateHandle = SavedStateHandle(),
+            appTimeSource = appTimeSource,
+        )
+        advanceUntilIdle()
+
+        viewModel.setMasterRemindersEnabled(true)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.remindersEnabled)
+        coVerify(exactly = 0) { medicationReminderScheduler.rescheduleAll(any()) }
         viewModel.viewModelScope.cancel()
     }
 

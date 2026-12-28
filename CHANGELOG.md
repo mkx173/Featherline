@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- For the days around a clock change, touching the estradiol or testosterone chart on Home shows the right time. It was an hour off for every point on the far side of the change, and near midnight it named the wrong day.
+- A dose taken in the hour that repeats when the clocks go back, and logged on a later day, is saved at the time you set. It used to be saved an hour late, and setting the time again did not correct it. The same goes for a blood test and for a patch’s removal time.
+- Around a clock change, "Last dose" and overdue times on Home count the hours that really passed.
+- In the hour that repeats when the clocks go back, Home and the home-screen widget show the level for the current time, not for an hour earlier, and Plan no longer lists a dose that has passed as the next one.
+- Skipping a reminder while the phone’s date is set ahead no longer silences the plan until that date once you set the date back.
+- A reminder on screen follows a change of the phone’s 12- or 24-hour clock while the app is running.
+- History lists the newest day first when the latest record is a night-owl dose taken after midnight, which counts toward the day before.
+- Between midnight and 04:00, Tomorrow on Home shows a night-owl plan’s dose on that date too.
+- A night-owl plan started between midnight and 04:00 shows the start date you chose on its card, not the day before.
+- An archived plan keeps the date you archived it on when you travel to another time zone.
+- If you restore a backup while the Repeat reminders wheels are open in Settings, they show the restored values.
+- If the app cannot save the change when you turn reminders on from the plan editor, the editor shows that reminders are off, instead of the app closing.
+
 ## [1.5.0] - 2026-12-28
 
 ### Added

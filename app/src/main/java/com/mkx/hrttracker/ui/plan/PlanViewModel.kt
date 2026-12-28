@@ -11,6 +11,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupSlotKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PlanDaySchedule
 import com.mkx.hrttracker.model.medication.buildPlanDaySchedule
+import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.isActive
 import com.mkx.hrttracker.model.medication.missingSlotCounts
 import com.mkx.hrttracker.model.medication.occurrencesInPlanWindowFrom
@@ -35,6 +36,7 @@ import com.mkx.hrttracker.model.medication.patchFacts
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 
@@ -140,17 +142,19 @@ class PlanViewModel @Inject constructor(
             unloggedArchivedSlotCutoff = now,
             groupsByUuid = groupsByUuid,
         )
+        val clockNow = appTimeSource.now()
         val nextOccurrencesByGroup = buildNextOccurrencesByGroup(
             groups = activeGroups,
             entries = entries,
             start = now,
             limit = UPCOMING_OCCURRENCES_LIMIT,
+            clockNow = clockNow,
         )
 
         return PlanUiState(
             isLoading = isLoading,
             now = now,
-            clockNow = appTimeSource.now(),
+            clockNow = clockNow,
             today = today,
             groupsByUuid = groupsByUuid,
             calendarFirstDayOfWeek = calendarRange.firstDayOfWeek,
@@ -250,7 +254,11 @@ internal fun buildNextOccurrencesByGroup(
     entries: List<MedicationLogEntry>,
     start: LocalDateTime,
     limit: Int,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    // Which pass of a repeated fall-back hour [start] is on.
+    clockNow: Instant = start.atZone(zoneId).toInstant(),
 ): Map<UUID, List<LocalDateTime>> {
+    val startInstant = start.instantAsOf(clockNow, zoneId)
     return groups.associate { group ->
         // No horizon, as reminders: a dose months away still shows. With a medication, a
         // slot past the last record is missing, so the scan ends after `limit` plus the
@@ -258,6 +266,8 @@ internal fun buildNextOccurrencesByGroup(
         if (group.medications.isEmpty()) return@associate group.uuid to emptyList()
         group.uuid to group
             .occurrencesInPlanWindowFrom(start = start)
+            // On the second pass of a repeated hour, a dose on its first has passed.
+            .filterNot { occurrence -> occurrence.scheduledFor.atZone(zoneId).toInstant().isBefore(startInstant) }
             .filter { occurrence ->
                 // A record logged early or late still takes the dose off the list.
                 missingSlotCounts(

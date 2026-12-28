@@ -108,7 +108,7 @@ class MainHomeFallBackHourTest {
         // A 01:00 dose logged at 01:20 EST, seen at 01:30 EST: the first pass would put the cutoff
         // at 01:31 EDT, an hour before the dose.
         val (now, clockNow) = secondPass(1, 30)
-        val (loggedWallClock, loggedAt) = secondPass(1, 20)
+        val (_, loggedAt) = secondPass(1, 20)
         val spiro = testMedicine(
             uuid = UUID.fromString("5b0e1c2a-0000-4000-8000-0000000000bb"),
             key = MedicationKey.SPIRONOLACTONE,
@@ -129,11 +129,11 @@ class MainHomeFallBackHourTest {
             zoneId = newYork,
             clockNow = clockNow,
         ).single()
-        assertEquals(loggedWallClock, card.lastDoseAt)
+        assertEquals(loggedAt, card.lastDoseAt)
 
         val estradiolDose = testMedicationLogEntry(sourceGroupUuid = null, appliedAt = loggedAt, appliedAtTimeZoneId = newYork.id)
         val hero = buildMainE2Hero(entries = listOf(estradiolDose), zoneId = newYork, now = now, clockNow = clockNow)
-        assertEquals(loggedWallClock, hero.lastDoseAt)
+        assertEquals(loggedAt, hero.lastDoseAt)
     }
 
     @Test

@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
@@ -158,7 +159,7 @@ class E2EstimateRepository @Inject constructor(
      */
     fun observeHome(now: Flow<LocalDateTime>): Flow<E2State<HomeE2Estimate>> = observe(
         now = now,
-        keyOf = E2Derivation::homeEstimateKey,
+        keyOf = { inputs, minute, zoneId -> E2Derivation.homeEstimateKey(inputs, minute, zoneId, clock.instant()) },
         derivationOf = { key, inputs, minute, zoneId -> homeDerivation(key, inputs.e2Inputs(), minute, zoneId) },
         onAdmitted = { estimate -> latestHomeState.value = estimate },
     )
@@ -292,7 +293,7 @@ class E2EstimateRepository @Inject constructor(
             val inputs = currentInputs()?.e2Inputs() ?: return
             val now = currentMinute(clock)
             val zoneId = ZoneId.systemDefault()
-            val key = E2Derivation.homeEstimateKey(inputs, now, zoneId)
+            val key = E2Derivation.homeEstimateKey(inputs, now, zoneId, clock.instant())
             if (key == storedKey) return
             val derived = homeDerivation(key, inputs, now, zoneId).await()
             val estimate = derived.value ?: return
@@ -337,12 +338,16 @@ class E2EstimateRepository @Inject constructor(
         inputs: E2Inputs,
         now: LocalDateTime,
         zoneId: ZoneId,
-    ): Deferred<Derivation<HomeE2Estimate>> = homeMemo.derivation(key) {
-        deriveHome(key, inputs, now, zoneId).also { derived ->
-            // Written behind, outside this derivation, so no one waiting for
-            // the estimate waits for the disk.
-            if (derived.storable) {
-                appScope.launch { persist(HomeE2EstimateRecord(key, checkNotNull(derived.value))) }
+    ): Deferred<Derivation<HomeE2Estimate>> {
+        // Read beside the key's, not when the derivation runs: both are on one pass of a repeated hour.
+        val clockNow = clock.instant()
+        return homeMemo.derivation(key) {
+            deriveHome(key, inputs, now, zoneId, clockNow).also { derived ->
+                // Written behind, outside this derivation, so no one waiting for
+                // the estimate waits for the disk.
+                if (derived.storable) {
+                    appScope.launch { persist(HomeE2EstimateRecord(key, checkNotNull(derived.value))) }
+                }
             }
         }
     }
@@ -360,11 +365,12 @@ class E2EstimateRepository @Inject constructor(
         inputs: E2Inputs,
         now: LocalDateTime,
         zoneId: ZoneId,
+        clockNow: Instant,
     ): Derivation<HomeE2Estimate> {
         val startNanos = System.nanoTime()
         var bandFailed = false
         val estimate = try {
-            E2Derivation.deriveHomeEstimate(inputs, now, zoneId) { throwable ->
+            E2Derivation.deriveHomeEstimate(inputs, now, zoneId, clockNow) { throwable ->
                 bandFailed = true
                 diagnosticsLogger.warning(TAG, "home_e2_estimate_band_failed", throwable)
             }
@@ -429,7 +435,7 @@ class E2EstimateRepository @Inject constructor(
                 if (record.key == storedKey) return
                 val now = currentMinute(clock)
                 val current = currentInputs()
-                    ?.let { inputs -> E2Derivation.homeEstimateKey(inputs.e2Inputs(), now, ZoneId.systemDefault()) }
+                    ?.let { inputs -> E2Derivation.homeEstimateKey(inputs.e2Inputs(), now, ZoneId.systemDefault(), clock.instant()) }
                 if (current != record.key) {
                     diagnosticsLogger.info(TAG, "home_e2_estimate_write_skipped reason=key_moved")
                     return

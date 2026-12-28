@@ -94,6 +94,25 @@ class PkPlannedEntriesTest {
     }
 
     @Test
+    fun build_onTheSecondPassOfARepeatedHour_plansNoDoseOnTheFirst() {
+        // New York, 2027-11-07 at 01:10: the 01:30 dose is ahead on the first pass (EDT), past on the second (EST).
+        fun plannedAt(clockNow: String) = plannedSlotsAt(Instant.parse(clockNow))
+
+        assertEquals(listOf(LocalDateTime.of(2027, 11, 7, 1, 30)), plannedAt("2027-11-07T05:10:00Z"))
+        assertEquals(emptyList<LocalDateTime>(), plannedAt("2027-11-07T06:10:00Z"))
+    }
+
+    private fun plannedSlotsAt(clockNow: Instant) = buildHormonePkSimulationEntries(
+        hormone = PkHormone.ESTRADIOL,
+        realEntries = emptyList(),
+        activeGroups = listOf(dailyEstradiolGroup(since = LocalDate.of(2027, 11, 1), time = LocalTime.of(1, 30))),
+        now = LocalDateTime.of(2027, 11, 7, 1, 10),
+        horizon = LocalDateTime.of(2027, 11, 8, 0, 0),
+        zoneId = ZoneId.of("America/New_York"),
+        clockNow = clockNow,
+    ).planned.map { entry -> entry.scheduledFor }
+
+    @Test
     fun build_dailyEstradiolGroup_excludesSlotExactlyAtHorizon() {
         val now = LocalDateTime.of(2026, 5, 14, 12, 0)
         val horizon = LocalDateTime.of(2026, 5, 18, 0, 0)

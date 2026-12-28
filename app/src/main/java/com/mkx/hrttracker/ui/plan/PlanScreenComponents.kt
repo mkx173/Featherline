@@ -551,8 +551,8 @@ internal fun RegimenGroupCard(
     now: LocalDateTime = LocalDateTime.now(),
 ) {
     val groupColorScheme = rememberMedicationGroupColorScheme(colorKey = group.colorKey)
-    val groupStartDate = remember(group.schedule.since, dateFormatter) {
-        dateFormatter(group.schedule.since)
+    val groupStartDate = remember(group.schedule, dateFormatter) {
+        dateFormatter(group.schedule.startDate)
     }
     val grouStartDateText = stringResource(
         R.string.group_schedule_since_summary,

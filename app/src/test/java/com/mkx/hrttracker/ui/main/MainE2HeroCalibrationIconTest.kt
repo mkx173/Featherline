@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import com.mkx.hrttracker.R
 import com.mkx.hrttracker.model.bloodtest.BloodUnitKey
+import java.time.Instant
 import java.time.LocalDateTime
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -138,7 +139,7 @@ class MainE2HeroCalibrationIconTest {
     ) {
         MainE2HeroCard(
             section = MainE2HeroUiState(currentValue = 120.0),
-            now = LocalDateTime.of(2026, 10, 11, 12, 0),
+            clockNow = Instant.parse("2026-10-11T12:00:00Z"),
             displayUnit = BloodUnitKey.PG_ML,
             hasEstimate = hasEstimate,
             pkCalibration = adjusted?.let {

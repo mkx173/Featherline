@@ -163,7 +163,7 @@ data class MainE2HeroUiState(
     val targetMax: Double? = E2_TARGET_MAX_CANONICAL,
     val unit: String = E2_UNIT_PG_ML,
     val lastDose: LastDoseDisplay? = null,
-    val lastDoseAt: LocalDateTime? = null,
+    val lastDoseAt: Instant? = null,
 )
 
 data class MainE2ChartUiState(
@@ -202,7 +202,7 @@ data class MainAntiandrogenCardUiState(
     val groupColorKey: MedicationGroupColorKey,
     val medication: MedicationGroupMedication,
     val lastDose: LastDoseDisplay? = null,
-    val lastDoseAt: LocalDateTime? = null,
+    val lastDoseAt: Instant? = null,
     // True when this is a trailing manual (ad-hoc) row rather than a plan row.
     val isManualRow: Boolean = false,
     val nextDoseAt: LocalDateTime? = null,
@@ -408,10 +408,7 @@ internal fun buildMainE2Hero(
         targetMax = targetMax,
         unit = mainE2DisplayUnitLabel(displayUnit),
         lastDose = lastHormoneEntry?.toLastDoseDisplay(),
-        lastDoseAt = lastHormoneEntry
-            ?.appliedAt
-            ?.atZone(zoneId)
-            ?.toLocalDateTime(),
+        lastDoseAt = lastHormoneEntry?.appliedAt,
     )
 }
 
@@ -674,10 +671,7 @@ internal fun buildMainAntiandrogenCards(
                             groupColorKey = group.colorKey,
                             medication = medication,
                             lastDose = lastMatchingEntry?.toLastDoseDisplay(),
-                            lastDoseAt = lastMatchingEntry
-                                ?.appliedAt
-                                ?.atZone(zoneId)
-                                ?.toLocalDateTime(),
+                            lastDoseAt = lastMatchingEntry?.appliedAt,
                             isManualRow = false,
                             nextDoseAt = nextDose?.scheduledAt,
                             isNextDosePastDue = nextDose?.isPastDue == true,
@@ -697,9 +691,7 @@ internal fun buildMainAntiandrogenCards(
                         groupColorKey = group.colorKey,
                         medication = medicationsForName.first(),
                         lastDose = latestManual.toLastDoseDisplay(),
-                        lastDoseAt = latestManual.appliedAt
-                            .atZone(zoneId)
-                            .toLocalDateTime(),
+                        lastDoseAt = latestManual.appliedAt,
                         isManualRow = true,
                         nextDoseAt = null,
                         isNextDosePastDue = false,
@@ -1226,13 +1218,14 @@ internal fun buildMainUpcomingSection(
     val tomorrowRows = rowsOn { boundary -> medicationDay(now, boundary).plusDays(1) }
     if (tomorrowRows.isNotEmpty()) {
         val calendarTomorrow = now.toLocalDate().plusDays(1)
+        // The date only when every row falls on it; otherwise the header reads just Tomorrow.
+        val isDated = tomorrowRows.all { row -> medicationDay(row.scheduledAt, row.dayBoundary) == calendarTomorrow }
         return MainUpcomingSectionUiState(
             title = MainUpcomingSectionTitle.TOMORROW,
-            // The date only when every row falls on it; otherwise the header reads just Tomorrow.
-            anchorDate = calendarTomorrow.takeIf {
-                tomorrowRows.all { row -> medicationDay(row.scheduledAt, row.dayBoundary) == calendarTomorrow }
-            },
-            rows = tomorrowRows
+            anchorDate = calendarTomorrow.takeIf { isDated },
+            // Under a date, every plan's doses on it: before 04:00 a night-owl plan with none on its
+            // own tomorrow can have one there.
+            rows = if (isDated) rowsOn { calendarTomorrow } else tomorrowRows
         )
     }
 

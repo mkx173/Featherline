@@ -63,7 +63,7 @@ class PlanBatchAddViewModel @Inject constructor(
     private val medicineStockRepository: MedicineStockRepository,
     private val medicationReminderScheduler: MedicationReminderScheduler,
     settingsRepository: SettingsRepository,
-    appTimeSource: AppTimeSource,
+    private val appTimeSource: AppTimeSource,
 ) : ViewModel() {
     private val selectionState = MutableStateFlow(PlanBatchAddSelectionState())
 
@@ -184,6 +184,7 @@ class PlanBatchAddViewModel @Inject constructor(
                 entries = entries,
                 start = now,
                 limit = PLAN_BATCH_ADD_UPCOMING_OCCURRENCE_LIMIT,
+                clockNow = appTimeSource.now(),
             ),
             entriesToAdd = entryPlan.entries,
             manualEntryCount = entryPlan.entries.count { entry -> entry.sourceGroupUuid == null },

@@ -214,6 +214,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.floor
@@ -537,7 +538,7 @@ private fun AnimatedEllipsis(
 @Composable
 internal fun MainE2HeroCard(
     section: MainE2HeroUiState,
-    now: LocalDateTime,
+    clockNow: Instant,
     displayUnit: BloodUnitKey,
     modifier: Modifier = Modifier,
     hasEstimate: Boolean = true,
@@ -568,7 +569,7 @@ internal fun MainE2HeroCard(
     }
     val lastDoseSummary = mainE2LastDoseSummary(
         section = section,
-        now = now
+        clockNow = clockNow
     )
     val hasPreviousRecord = section.lastDoseAt != null
     // The title names the active hormone and estimate basis.
@@ -1746,10 +1747,12 @@ internal fun resolveMainE2ChartMinimapDateLabelRange(
     return pendingResetRange ?: visibleRange
 }
 
+/** The date and time in [zoneId] at [xHours], real hours from [chartWindowStart]'s instant. */
 internal fun mainE2ChartDisplayDateTimeForXHours(
     chartWindowStart: LocalDateTime,
     xHours: Double,
     chartWindowHours: Int,
+    zoneId: ZoneId = ZoneId.systemDefault(),
 ): LocalDateTime {
     val fullHours = chartWindowHours.toDouble().coerceAtLeast(1.0)
     val fullMinutes = (fullHours * 60).roundToLong().coerceAtLeast(1L)
@@ -1757,7 +1760,7 @@ internal fun mainE2ChartDisplayDateTimeForXHours(
     val displayMinutes = (safeXHours.coerceIn(0.0, fullHours) * 60)
         .roundToLong()
         .coerceIn(0L, fullMinutes - 1L)
-    return chartWindowStart.plusMinutes(displayMinutes)
+    return chartWindowStart.atZone(zoneId).plusMinutes(displayMinutes).toLocalDateTime()
 }
 
 // End-boundary variant for the minimap's end date label. The visible range is
@@ -1771,6 +1774,7 @@ internal fun mainE2ChartDisplayEndDateTimeForXHours(
     chartWindowStart: LocalDateTime,
     xHours: Double,
     chartWindowHours: Int,
+    zoneId: ZoneId = ZoneId.systemDefault(),
 ): LocalDateTime {
     val fullHours = chartWindowHours.toDouble().coerceAtLeast(1.0)
     val fullMinutes = (fullHours * 60).roundToLong().coerceAtLeast(1L)
@@ -1778,7 +1782,7 @@ internal fun mainE2ChartDisplayEndDateTimeForXHours(
     val endMinutes = (safeXHours.coerceIn(0.0, fullHours) * 60)
         .roundToLong()
         .coerceIn(1L, fullMinutes)
-    return chartWindowStart.plusMinutes(endMinutes - 1L)
+    return chartWindowStart.atZone(zoneId).plusMinutes(endMinutes - 1L).toLocalDateTime()
 }
 
 private fun mainE2ChartMinimapIsZoomed(
@@ -2021,6 +2025,7 @@ private fun MainE2ChartMinimap(
                 chartWindowStart = chartWindowStart,
                 xHours = dateLabelVisibleRange.start,
                 chartWindowHours = chartWindowHours,
+                zoneId = ZoneOffset.UTC, // As the end label.
             )
                 .toLocalDate()
         )
@@ -2036,6 +2041,9 @@ private fun MainE2ChartMinimap(
                 chartWindowStart = chartWindowStart,
                 xHours = dateLabelVisibleRange.endInclusive,
                 chartWindowHours = chartWindowHours,
+                // Every day as 24 hours: across a spring-forward the window's real end is 01:00
+                // on the next day, which the label would name.
+                zoneId = ZoneOffset.UTC,
             )
                 .toLocalDate()
         )
@@ -3169,6 +3177,7 @@ internal fun MainAntiandrogenCard(
     modifier: Modifier = Modifier,
     cards: List<MainAntiandrogenCardUiState>,
     now: LocalDateTime,
+    clockNow: Instant,
     dateFormatter: LocalDateFormatter,
     timeFormatter: DateTimeFormatter,
 ) {
@@ -3200,6 +3209,7 @@ internal fun MainAntiandrogenCard(
                         index = index,
                         itemCount = cards.size,
                         now = now,
+                        clockNow = clockNow,
                         dateFormatter = dateFormatter,
                         timeFormatter = timeFormatter,
                     )
@@ -3404,6 +3414,7 @@ private fun MainAntiandrogenMedicationSubCard(
     index: Int,
     itemCount: Int,
     now: LocalDateTime,
+    clockNow: Instant,
     dateFormatter: LocalDateFormatter,
     timeFormatter: DateTimeFormatter,
     modifier: Modifier = Modifier
@@ -3447,7 +3458,7 @@ private fun MainAntiandrogenMedicationSubCard(
     val takenText = card.lastDoseAt?.let { doseAt ->
         stringResource(
             R.string.main_antiandrogen_last_dose_elapsed,
-            mainCompactElapsedDurationLabel(from = doseAt, to = now)
+            mainCompactElapsedDurationLabel(from = doseAt, to = clockNow)
         )
     } ?: stringResource(R.string.main_antiandrogen_no_last_dose)
     val hasPreviousRecord = card.lastDoseAt != null
@@ -3456,8 +3467,8 @@ private fun MainAntiandrogenMedicationSubCard(
             stringResource(
                 R.string.main_antiandrogen_next_dose_past_due,
                 mainPastDueHoursLabel(
-                    from = nextDoseAt,
-                    to = now,
+                    from = nextDoseAt.atZone(ZoneId.systemDefault()).toInstant(),
+                    to = clockNow,
                 )
             )
         } else {
@@ -4538,9 +4549,10 @@ private fun MainTodayDoseRowUiState.toMainEditEntryRequest(
     )
 }
 
+/** Whole clock minutes between two instants, so an hour the clocks skip or repeat counts as it passed. */
 internal fun mainCompactElapsedTotalMinutes(
-    from: LocalDateTime,
-    to: LocalDateTime
+    from: Instant,
+    to: Instant
 ): Long {
     return ChronoUnit.MINUTES.between(
         from.truncatedTo(ChronoUnit.MINUTES),
@@ -4550,8 +4562,8 @@ internal fun mainCompactElapsedTotalMinutes(
 
 @Composable
 private fun mainCompactElapsedDurationLabel(
-    from: LocalDateTime,
-    to: LocalDateTime
+    from: Instant,
+    to: Instant
 ): String = mainCompactElapsedDurationLabel(mainCompactElapsedTotalMinutes(from = from, to = to))
 
 @Composable
@@ -4568,8 +4580,8 @@ private fun mainCompactElapsedDurationLabel(totalMinutes: Long): String {
 
 @Composable
 private fun mainPastDueHoursLabel(
-    from: LocalDateTime,
-    to: LocalDateTime
+    from: Instant,
+    to: Instant
 ): String {
     val totalHours = ChronoUnit.HOURS.between(from, to).coerceAtLeast(1)
     return stringResource(R.string.main_duration_compact_hours, totalHours)
@@ -4595,12 +4607,12 @@ private fun mainAntiandrogenDueLabel(
 @Composable
 private fun mainE2LastDoseSummary(
     section: MainE2HeroUiState,
-    now: LocalDateTime
+    clockNow: Instant
 ): String {
     val lastDoseAt = section.lastDoseAt ?: return stringResource(R.string.main_e2_no_last_dose)
     val elapsedLabel = mainCompactElapsedDurationLabel(
         from = lastDoseAt,
-        to = now
+        to = clockNow
     )
     return stringResource(
         R.string.main_e2_last_dose_with_time,
@@ -4635,12 +4647,12 @@ private fun MainE2HeroCardPreview() {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MainE2HeroCard(
                 section = uiState.e2Hero,
-                now = uiState.now,
+                clockNow = uiState.clockInstant(),
                 displayUnit = uiState.homeE2DisplayUnit,
             )
             MainE2HeroCard(
                 section = uiState.e2Hero,
-                now = uiState.now,
+                clockNow = uiState.clockInstant(),
                 displayUnit = uiState.homeE2DisplayUnit,
                 hasEstimate = false,
             )
@@ -4692,6 +4704,7 @@ private fun MainAntiandrogenCardPreview() {
                     title = stringResource(section.category.labelRes),
                     cards = section.cards,
                     now = uiState.now,
+                    clockNow = uiState.clockInstant(),
                     dateFormatter = dateFormatter,
                     timeFormatter = timeFormatter
                 )
@@ -4915,7 +4928,7 @@ internal fun buildMainContentPreviewUiState(): MainUiState {
             targetMin = 100.0,
             targetMax = 200.0,
             lastDose = estradiolTablet.toPreviewLastDose(),
-            lastDoseAt = now.minusHours(2).minusMinutes(25)
+            lastDoseAt = now.minusHours(2).minusMinutes(25).atZone(ZoneId.systemDefault()).toInstant()
         ),
         e2Chart = MainE2ChartUiState(
             points = listOf(132.0, 148.0, 162.0, 155.0, 176.0, 139.0, 147.0)
@@ -4931,7 +4944,7 @@ internal fun buildMainContentPreviewUiState(): MainUiState {
                         groupColorKey = MedicationGroupColorKey.INDIGO,
                         medication = spironolactone,
                         lastDose = spironolactone.toPreviewLastDose(),
-                        lastDoseAt = now.minusHours(1).minusMinutes(10),
+                        lastDoseAt = now.minusHours(1).minusMinutes(10).atZone(ZoneId.systemDefault()).toInstant(),
                         nextDoseAt = now.plusHours(11).plusMinutes(30)
                     )
                 ),

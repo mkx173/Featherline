@@ -533,10 +533,23 @@ class MedicationGroupEditorViewModel @Inject constructor(
             val reconcileMark = markReconcilePendingBestEffort()
             try {
                 settingsRepository.setRemindersEnabled(enabled)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Not stored: the switch row says again what the settings hold.
+                val storedEnabled = settingsRepository.settingsState.value.remindersEnabled
+                _uiState.update { it.copy(remindersEnabled = storedEnabled) }
+                return@launch
             } finally {
                 reconcileMark?.committed()
             }
-            withContext(NonCancellable) { medicationReminderScheduler.rescheduleAll() }
+            withContext(NonCancellable) {
+                try {
+                    medicationReminderScheduler.rescheduleAll()
+                } catch (_: Exception) {
+                    // The setting is stored, and the mark still owes a pass: the next start runs it.
+                }
+            }
         }
     }
 
@@ -1741,15 +1754,11 @@ private fun MedicationGroup.toEditorState(
         }
         .sortedBy { slot -> slot.time }
     val normalizedScheduleTimes = normalizedScheduleTimeSlots.map { slot -> slot.time }
-    // Not stored on its own: the earliest effectiveFrom is the start, when after the start
-    // date's own day start. The form's date is the first day as entered: the start's own date
-    // when the start falls on its first medication day, else (a plan that hid its past) that
-    // first day, with the start's date on the time row. The saved first day is kept beside the
-    // start, so the plan keeps its rhythm (every-N days and weeks count from it) until the start
-    // is edited, night owl turned on or off included.
-    val loadedStartAt = schedule.timeSlots
-        .minOfOrNull(MedicationGroupScheduleTime::effectiveFrom)
-        ?.takeIf { it.isAfter(medicationDayStart(schedule.since, schedule.dayBoundary)) }
+    // The form's date is the first day as entered; for a plan that hid its past, the start's
+    // date is on the time row. The saved first day is kept beside the start, so the plan keeps
+    // its rhythm (every-N days and weeks count from it) until the start is edited, night owl
+    // turned on or off included.
+    val loadedStartAt = schedule.pickedStartAt
     val editorMedications = medications.map { medication ->
         medication.toItemUiState()
     }
@@ -1759,10 +1768,7 @@ private fun MedicationGroup.toEditorState(
         defaultGroupName = name,
         hasResolvedInitialGroupName = true,
         scheduleType = schedule.type,
-        sinceDate = loadedStartAt
-            ?.takeIf { medicationDay(it, schedule.dayBoundary) == schedule.since }
-            ?.toLocalDate()
-            ?: schedule.since,
+        sinceDate = schedule.startDate,
         scheduleStart = loadedStartAt?.let { ScheduleStart.Loaded(it, schedule.since) } ?: ScheduleStart.WholeDay,
         medicationDayBoundary = schedule.dayBoundary,
         originalMedicationDayBoundary = schedule.dayBoundary,

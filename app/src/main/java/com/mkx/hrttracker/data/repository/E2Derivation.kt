@@ -169,11 +169,12 @@ object E2Derivation {
         inputs: E2Inputs,
         now: LocalDateTime,
         zoneId: ZoneId,
+        clockNow: Instant = now.atZone(zoneId).toInstant(),
         onBandFailure: (Throwable) -> Unit,
     ): HomeE2Estimate {
         val hormone = inputs.hormone
         val logged = loggedSince(inputs, chartStart(now, zoneId, inputs.option), hormone, now, zoneId)
-        val planned = plannedEntries(inputs, now, zoneId, hormone)
+        val planned = plannedEntries(inputs, now, zoneId, hormone, clockNow)
         val projection = PkMedicationSimulation.simulateMainHormoneProjection(
             hormone = hormone,
             entries = logged,
@@ -291,10 +292,12 @@ object E2Derivation {
         return renderFit(solved, inputs, domain, logged, planned = emptyList(), statusRange = statusRange)
     }
 
+    /** [clockNow] tells which pass of a repeated fall-back hour [now] is on, for the planned slots. */
     fun homeEstimateKey(
         inputs: E2Inputs,
         now: LocalDateTime,
         zoneId: ZoneId,
+        clockNow: Instant = now.atZone(zoneId).toInstant(),
     ): HomeEstimateKey {
         val hormone = inputs.hormone
         return HomeEstimateKey(
@@ -302,7 +305,7 @@ object E2Derivation {
             fitKey = inputs.fit?.let(::fitKey),
             weightKg = PkMedicationSimulation.resolvedBodyWeightKg(inputs.weightKg),
             logged = loggedDigest(inputs, chartStart(now, zoneId, inputs.option), hormone, now, zoneId),
-            planned = doseEventsDigest(plannedEntries(inputs, now, zoneId, hormone), isPlanned = true, hormone = hormone),
+            planned = doseEventsDigest(plannedEntries(inputs, now, zoneId, hormone, clockNow), isPlanned = true, hormone = hormone),
             option = inputs.option,
             windowDate = now.toLocalDate(),
             zoneId = zoneId.id,
@@ -365,6 +368,7 @@ object E2Derivation {
         now: LocalDateTime,
         zoneId: ZoneId,
         hormone: PkHormone = PkHormone.ESTRADIOL,
+        clockNow: Instant = now.atZone(zoneId).toInstant(),
     ): List<MedicationLogEntry> =
         buildHormonePkSimulationEntries(
             hormone = hormone,
@@ -379,6 +383,7 @@ object E2Derivation {
             now = now,
             horizon = now.toLocalDate().plusDays(inputs.option.projectionFutureDays()).atStartOfDay(),
             zoneId = zoneId,
+            clockNow = clockNow,
         ).planned
 
     /** The parameters every estimate is simulated with: the fit's, or population without a solved one. */

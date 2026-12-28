@@ -118,6 +118,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import com.mkx.hrttracker.util.repeatedHourOffset
 
 /**
  * The patch sheet: a PATCH_ON record's plan and medication, its wear time as a status row (and,
@@ -524,13 +525,13 @@ private fun PatchRemovalRow(
                         // The time of day stays; on its own pass of an hour the clocks repeat, as Put on's.
                         onDateChange = { date ->
                             onRemovedAtChange(
-                                ZonedDateTime.ofLocal(date.atTime(removedAtZoned.toLocalTime()), zone, removedAtZoned.offset).toInstant(),
+                                ZonedDateTime.ofLocal(date.atTime(removedAtZoned.toLocalTime()), zone, removedAtZoned.repeatedHourOffset()).toInstant(),
                             )
                         },
                         // The date stays.
                         onTimeChange = { time ->
                             onRemovedAtChange(
-                                ZonedDateTime.ofLocal(removedAtZoned.toLocalDate().atTime(time), zone, removedAtZoned.offset).toInstant(),
+                                ZonedDateTime.ofLocal(removedAtZoned.toLocalDate().atTime(time), zone, removedAtZoned.repeatedHourOffset()).toInstant(),
                             )
                         },
                         minimumDate = appliedDate,

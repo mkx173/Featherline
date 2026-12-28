@@ -151,7 +151,9 @@ empty) holds:
   cancel orphans and to arm again an alert that passed undelivered;
 - each plan's **skip watermark**: the latest dose time you tapped Skip
   on. Alerts consider only doses after it. One value per plan, so it
-  never grows past the plans ever skipped; a restore clears them all;
+  never grows past the plans ever skipped; a restore clears them all,
+  and a full pass drops one more than a day after the clock (see
+  [Edge cases](#edge-cases));
 - each patch's armed [removal alarm](#patch-removal-reminders);
 - what Dose reminders' [Check permissions](#check-permissions) line is
   worked out from;
@@ -244,7 +246,9 @@ or off, and a change of the language the app shows (followed in
 `HrtTrackerApplication`'s `followAppLanguage`), repost every reminder on
 screen silently (`refreshDoseReminderNotifications`); a switch between
 Follow system and the language it shows changes nothing, so reposts
-nothing. The language changes in Settings, from API 33 in Android's
+nothing. So does a change of the phone's 12- or 24-hour clock while the
+app runs (`followTimeFormat`); one made while it is dead shows from each
+reminder's next post. The language changes in Settings, from API 33 in Android's
 per-app language setting, and with Follow system when the phone's
 changes: `MainActivity` handles `locale` configuration changes itself,
 so those arrive only as a configuration change, which
@@ -465,7 +469,18 @@ at app start only.
     forgotten, so an alert that comes before it sounds rather than
     posting silently. If nothing else sounds first, the alert that had
     sounded posts silently when the clock reaches its time again: it
-    has sounded once.
+    has sounded once. A Skip tapped while the clock was ahead goes too:
+    the forced pass drops a watermark more than a day after the clock,
+    which would silence the plan until then. The day keeps a real Skip
+    after a flight west;
+  - moving to a zone further east jumps the clock past a dose without
+    its alert passing: with repeats Off, or a repeat span shorter than
+    the jump, that dose rings nothing. At 20:30 in Chicago, switching to
+    New York time (21:30) skips a 21:00 dose. A fix would need the zone
+    the alarms were armed in;
+  - setting the clock forward by hand past an armed alert, by 15 minutes
+    to an hour, counts it as late, so "Check permissions" shows until
+    the next on-time delivery or Dismiss.
 - **Repeats in Doze.** The platform limits how often an app's
   `setExactAndAllowWhileIdle` alarms go off: about once a minute in
   normal use, and in low-power idle modes much less often, such as

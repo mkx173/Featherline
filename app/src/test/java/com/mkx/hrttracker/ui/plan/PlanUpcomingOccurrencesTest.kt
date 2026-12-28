@@ -17,6 +17,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import java.util.UUID
 
 class PlanUpcomingOccurrencesTest {
@@ -51,6 +52,31 @@ class PlanUpcomingOccurrencesTest {
             ),
             upcoming
         )
+    }
+
+    @Test
+    fun buildNextOccurrencesByGroup_onTheSecondPassOfARepeatedHour_skipsADoseOnTheFirst() {
+        // New York, 2027-11-07 at the second 01:10 (EST): the 01:30 dose was at 01:30 EDT, 40 minutes ago.
+        val group = medicationGroup(
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2027, 11, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(1, 30))
+            )
+        )
+        fun nextAt(clockNow: String) = buildNextOccurrencesByGroup(
+            groups = listOf(group),
+            entries = emptyList(),
+            start = LocalDateTime.of(2027, 11, 7, 1, 10),
+            limit = 1,
+            zoneId = ZoneId.of("America/New_York"),
+            clockNow = Instant.parse(clockNow),
+        ).getValue(group.uuid).single()
+
+        assertEquals(LocalDateTime.of(2027, 11, 7, 1, 30), nextAt("2027-11-07T05:10:00Z"))
+        assertEquals(LocalDateTime.of(2027, 11, 8, 1, 30), nextAt("2027-11-07T06:10:00Z"))
     }
 
     @Test

@@ -8,9 +8,11 @@ import com.mkx.hrttracker.model.medication.MedicationGroupMedication
 import com.mkx.hrttracker.model.medication.MedicationGroupSlotOccurrence
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.MedicationSignature
+import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.occurrencesBetweenInPlanWindow
 import com.mkx.hrttracker.model.medication.recordedCount
 import java.nio.charset.StandardCharsets
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
@@ -47,7 +49,9 @@ internal fun buildHormonePkSimulationEntries(
     now: LocalDateTime,
     horizon: LocalDateTime,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    clockNow: Instant = now.atZone(zoneId).toInstant(),
 ): EstradiolPkSimulationEntries {
+    val nowInstant = now.instantAsOf(clockNow, zoneId)
     val category = hormone.medicationCategory()
     if (!horizon.isAfter(now)) {
         return EstradiolPkSimulationEntries(real = realEntries, planned = emptyList())
@@ -81,7 +85,8 @@ internal fun buildHormonePkSimulationEntries(
                 endDate = horizon.toLocalDate(),
                 zoneId = zoneId,
             ).asSequence()
-                .filter { occurrence -> occurrence.scheduledFor.isAfter(now) }
+                // Between instants: on the second pass of a repeated hour, a dose on its first has passed.
+                .filter { occurrence -> occurrence.scheduledFor.atZone(zoneId).toInstant().isAfter(nowInstant) }
                 // `horizon` is an exclusive upper bound; callers pass midnight
                 // after the final time they want projected into the window.
                 .filter { occurrence -> occurrence.scheduledFor.isBefore(horizon) }
