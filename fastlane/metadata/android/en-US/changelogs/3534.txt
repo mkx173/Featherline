@@ -1,0 +1,9 @@
+- Masculinizing HRT: testosterone medications, estimates and calibration
+- Patch wear time: patches come off on their own, with a card on Home
+- Reminders repeat while a dose is not logged
+- Night owl mode: doses before 04:00 count toward the evening before
+- Body weight from Health Connect
+- JSON export and a new Backup & restore page
+- New icon, floating navigation bar and refreshed design
+- Bug fixes and improvements
+- Backups from this version cannot be restored in 1.4.2 or earlier

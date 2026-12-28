@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-29
+
 ### Fixed
 
 - For the days around a clock change, touching the estradiol or testosterone chart on Home shows the right time. It was an hour off for every point on the far side of the change, and near midnight it named the wrong day.
@@ -500,7 +502,8 @@ First public release on Google Play.
 - Material 3 interface with dynamic color.
 - Fully on-device, encrypted local storage — no accounts, no telemetry, no network calls.
 
-[Unreleased]: https://github.com/mkx173/Featherline/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/mkx173/Featherline/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/mkx173/Featherline/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/mkx173/Featherline/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/mkx173/Featherline/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/mkx173/Featherline/compare/v1.4.0...v1.4.1
