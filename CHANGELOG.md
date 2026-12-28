@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-28
+
 ### Added
 
 - Featherline now supports masculinizing HRT. Onboarding asks you to choose your HRT mode, Feminizing or Masculinizing, and HRT mode in Settings changes it later. The mode sets the hormone shown on Home and on the home-screen widgets and hides the other mode’s medications. After you change it, Settings shows the updating indicator and its HRT mode and Calibration rows change together once the new estimate is ready. Your existing records are kept, and an app updated from an earlier version stays in Feminizing until you change it. Backups keep the mode, and restoring a backup made before this version leaves it as it is.
@@ -475,7 +477,8 @@ First public release on Google Play.
 - Material 3 interface with dynamic color.
 - Fully on-device, encrypted local storage — no accounts, no telemetry, no network calls.
 
-[Unreleased]: https://github.com/mkx173/Featherline/compare/v1.4.2...HEAD
+[Unreleased]: https://github.com/mkx173/Featherline/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/mkx173/Featherline/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/mkx173/Featherline/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/mkx173/Featherline/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/mkx173/Featherline/compare/v1.4.0-pre...v1.4.0

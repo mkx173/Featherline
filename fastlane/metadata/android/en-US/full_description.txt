@@ -21,12 +21,15 @@ Features at a glance
 
 - Support for feminizing and masculinizing hormone therapy
 - Custom medication schedules, daily or weekly
+- Night owl mode for each plan — count doses before 04:00 toward the previous evening
+- Patch wear time — see which patches you're wearing and have them come off automatically when the time is up
 - Repeating reminders, with logging and skipping right from the notification
 - Routine visualization
 - Calibration to your own test results, with a prediction interval on the chart
 - Month-view history with personal summaries
 - Personal record logging with built-in and custom fields
-- Set your body weight for more personalized visualization
+- Set your body weight, or sync it from Health Connect, for more personalized visualization
+- Import from other HRT trackers, and export your data as JSON
 - Home screen widget — see your next dose and mark it taken right from your home screen
 - Journal date widget and home-screen shortcuts with running day counts
 - Medication stock tracking — keep count of what you have on hand, with low-stock reminders and a runway estimate so you can reorder before you run out
