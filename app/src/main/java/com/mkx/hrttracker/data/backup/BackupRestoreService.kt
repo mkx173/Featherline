@@ -355,7 +355,17 @@ class BackupRestoreService @Inject constructor(
                 diagnosticsLogger.warning(TAG, "restore_reconcile_mark_failed", error)
                 null
             }
+            var turnedWeightSyncOff = false
             try {
+                // Before the commit: if the settings write below fails, or the process dies before
+                // it, the phone's own switch, still on, would let a sync replace the restored weight.
+                // ponytail: a death before the commit leaves sync off with the old data.
+                if (validatedSnapshot.settings.healthConnectWeightSyncEnabled == false &&
+                    settingsRepository.getCurrentSettings().healthConnectWeightSyncEnabled
+                ) {
+                    settingsRepository.setHealthConnectWeightSyncEnabled(false)
+                    turnedWeightSyncOff = true
+                }
                 databaseHolder.runTransaction { database ->
                     // Delete order: logs and group items (children) before medicines
                     // (parents) so the medicines table can be wiped without
@@ -419,6 +429,7 @@ class BackupRestoreService @Inject constructor(
                     }
                     database.userProfileDao().upsertProfile(validatedSnapshot.userProfile)
                 }
+                turnedWeightSyncOff = false
 
                 // Inside the mutation so its rebuild reads the restored chart
                 // window option; nothing else rebuilds on an option write.
@@ -457,6 +468,10 @@ class BackupRestoreService @Inject constructor(
                     diagnosticsLogger.warning(TAG, "restore_settings_apply_failed", error)
                 }
             } finally {
+                // Still set only when the transaction rolled back: the old data keeps its sync.
+                if (turnedWeightSyncOff) {
+                    runCatching { settingsRepository.setHealthConnectWeightSyncEnabled(true) }
+                }
                 // Committed or rolled back, before rescheduleAll below, so it may settle the mark.
                 reconcileMark?.committed()
             }

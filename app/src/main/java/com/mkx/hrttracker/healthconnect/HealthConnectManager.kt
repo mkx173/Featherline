@@ -12,6 +12,7 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.withTimeout
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,7 +24,8 @@ data class HealthConnectWeight(
 
 /**
  * The Health Connect calls weight sync needs (read-only: the app never writes to
- * HC); an interface so sync can be tested with a fake.
+ * HC); an interface so sync can be tested with a fake. The suspending ones throw
+ * when HC doesn't answer in time.
  */
 interface HealthConnectManager {
     fun isAvailable(): Boolean
@@ -63,17 +65,27 @@ class AndroidHealthConnectManager @Inject constructor(
                 HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED
 
     override suspend fun hasWeightAccess(): Boolean =
-        HEALTH_CONNECT_READ_WEIGHT_PERMISSION in client.permissionController.getGrantedPermissions()
+        HEALTH_CONNECT_READ_WEIGHT_PERMISSION in withTimeout(HEALTH_CONNECT_TIMEOUT_MILLIS) {
+            client.permissionController.getGrantedPermissions()
+        }
 
     override fun supportsReadHistory(): Boolean =
         client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) ==
                 HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
 
     override suspend fun readLatestWeight(now: Instant): HealthConnectWeight? =
-        client.readRecords(latestWeightRequest(now)).records.firstOrNull()?.let { record ->
-            HealthConnectWeight(weightKg = record.weight.inKilograms, time = record.time)
-        }
+        withTimeout(HEALTH_CONNECT_TIMEOUT_MILLIS) { client.readRecords(latestWeightRequest(now)) }
+            .records.firstOrNull()?.let { record ->
+                HealthConnectWeight(weightKg = record.weight.inKilograms, time = record.time)
+            }
 }
+
+/**
+ * On Android 9–13 connect-client waits forever for a Health Connect app that never
+ * answers its bind, and the reconciler's lock, which turning sync off needs, would
+ * wait with it. Long enough for that app's cold start on a slow phone.
+ */
+private const val HEALTH_CONNECT_TIMEOUT_MILLIS = 10_000L
 
 /**
  * Ends at [now]: on Android 14+ connect-client rebuilds each record through the

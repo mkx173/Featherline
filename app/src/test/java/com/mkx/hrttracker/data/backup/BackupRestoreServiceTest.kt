@@ -270,6 +270,31 @@ class BackupRestoreServiceTest {
             assertEquals(false, device.getCurrentSettings().healthConnectWeightSyncEnabled)
         }
 
+    // The flag goes off before the commit: the phone's own, still on past it, would sync over the restored weight.
+    @Test
+    fun restoreBackupBytes_syncOffBackup_turnsSyncOffBeforeTheCommit_andBackOnWhenItRollsBack() = runTest {
+        coEvery { settingsRepository.getCurrentSettings() } returns
+            SettingsState(healthConnectWeightSyncEnabled = true)
+        val bytes = backupCrypto.encryptSnapshotJson(
+            json = BackupSnapshotJsonCodec.encode(
+                emptySnapshot().let { it.copy(settings = it.settings.copy(healthConnectWeightSyncEnabled = false)) },
+            ),
+            password = "password".toCharArray(),
+        )
+
+        service.restoreBackupBytes(bytes, password = "password")
+        coVerifyOrder {
+            settingsRepository.setHealthConnectWeightSyncEnabled(false)
+            databaseHolder.runTransaction(any())
+        }
+        coVerify(exactly = 0) { settingsRepository.setHealthConnectWeightSyncEnabled(true) }
+
+        coEvery { databaseHolder.runTransaction(any()) } throws IllegalStateException("disk full")
+        val result = runCatching { service.restoreBackupBytes(bytes, password = "password") }
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
+        coVerify(exactly = 1) { settingsRepository.setHealthConnectWeightSyncEnabled(true) }
+    }
+
     // As the weight-sync flag: a backup from before repeats keeps the device's; one with them sets them.
     @Test
     fun restoreBackupBytes_keepsTheReminderRepeatsWithoutThem_andTakesThem() =

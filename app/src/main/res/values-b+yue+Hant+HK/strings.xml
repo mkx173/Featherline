@@ -1076,6 +1076,8 @@
     <string name="health_connect_status_sync_failed">未能同步</string>
     <string name="health_connect_permission_denied">存取被拒絕，撳一下去 Health Connect 允許</string>
     <string name="health_connect_update_required">要安裝或者更新 Health Connect，撳一下去 Google Play 攞</string>
+    <string name="health_connect_play_unavailable">開唔到 Google Play</string>
+    <string name="health_connect_open_failed">開唔到 Health Connect</string>
     <string name="health_connect_sync_now">即刻同步</string>
     <string name="health_connect_switch_a11y">同 Health Connect 同步</string>
     <string name="personalization_weight_clear_title">清除體重</string>

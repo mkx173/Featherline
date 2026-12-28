@@ -5,19 +5,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextRange
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityState
 import com.mkx.hrttracker.healthconnect.ReadingProblem
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.personalization.WeightUnit
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +27,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -49,6 +50,7 @@ class WeightSheetTest {
         onSave: (Double, WeightUnit) -> Unit = { _, _ -> },
         onClear: () -> Unit = {},
         onUnitChange: (WeightUnit) -> Unit = {},
+        onClose: () -> Unit = {},
     ) {
         composeRule.setContent {
             WeightSheetContent(
@@ -63,7 +65,7 @@ class WeightSheetTest {
                 onClear = onClear,
                 onSyncEnabledChange = {},
                 onSyncNow = {},
-                onClose = {},
+                onClose = onClose,
                 onUnitChange = onUnitChange,
             )
         }
@@ -398,8 +400,9 @@ class WeightSheetTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("115").assertExists()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("116")
         composeRule.onNodeWithText("Save").performClick()
-        assertEquals(115.0 to WeightUnit.POUNDS, saved)
+        assertEquals(116.0 to WeightUnit.POUNDS, saved)
     }
 
     @Test
@@ -473,5 +476,46 @@ class WeightSheetTest {
         assertEquals("62.4", convertWeightText("137.6", WeightUnit.POUNDS, WeightUnit.KILOGRAMS))
         assertEquals("", convertWeightText("", WeightUnit.KILOGRAMS, WeightUnit.POUNDS))
         assertEquals("abc", convertWeightText("abc", WeightUnit.KILOGRAMS, WeightUnit.POUNDS))
+    }
+
+    @Test
+    fun syncOff_savingAnUntouchedWeight_onlyCloses_soItsDateStays() {
+        var saved: Pair<Double, WeightUnit>? = null
+        var closes = 0
+        setSheet(
+            profile = { weight(62.4) },
+            syncEnabled = false,
+            onSave = { v, u -> saved = v to u },
+            onClose = { closes++ },
+        )
+
+        composeRule.onNodeWithText("Save").performClick()
+        // The unit switched and back is untouched too.
+        composeRule.onNodeWithContentDescription("Unit: kg. Switch to lb").performClick()
+        composeRule.onNodeWithContentDescription("Unit: lb. Switch to kg").performClick()
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals(2, closes)
+        assertEquals(null, saved)
+
+        // The same number typed again is today's.
+        composeRule.onNode(hasSetTextAction()).performTextClearance()
+        composeRule.onNode(hasSetTextAction()).performTextInput("62.4")
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals(62.4 to WeightUnit.KILOGRAMS, saved)
+    }
+
+    @Test
+    fun syncOff_unitSwitchedAndBack_keepsATypedWeight() {
+        var saved: Pair<Double, WeightUnit>? = null
+        val stored = UserProfile(weightOriginalValue = 140.0, weightOriginalUnit = WeightUnit.POUNDS)
+        setSheet(profile = { stored }, syncEnabled = false, onSave = { v, u -> saved = v to u })
+
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("150")
+        composeRule.onNodeWithContentDescription("Unit: lb. Switch to kg").performClick()
+        composeRule.onNodeWithText("68").assertExists()
+        composeRule.onNodeWithContentDescription("Unit: kg. Switch to lb").performClick()
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(150.0 to WeightUnit.POUNDS, saved)
     }
 }

@@ -1115,6 +1115,8 @@
     <string name="health_connect_status_sync_failed">Unable to sync</string>
     <string name="health_connect_permission_denied">Access denied. Tap to grant access in Health Connect.</string>
     <string name="health_connect_update_required">Health Connect must be installed or updated. Tap to open Google Play.</string>
+    <string name="health_connect_play_unavailable">Unable to open Google Play</string>
+    <string name="health_connect_open_failed">Unable to open Health Connect</string>
     <string name="health_connect_sync_now">Sync now</string>
     <string name="health_connect_switch_a11y">Sync with Health Connect</string>
     <string name="personalization_weight_clear_title">Clear body weight</string>

@@ -33,7 +33,7 @@ class AccessDenial {
 
     /**
      * The message opened the settings screen; [RETURNED] once the screen resumes after it. A
-     * returned trip ends at the next pause, and also when the screen or sheet that follows the
+     * returned trip ends at the next pause (but not one under the app lock), and also when the screen or sheet that follows the
      * denial leaves composition: the denial stays for the session, but a later grant is not the
      * return from this trip.
      */
@@ -117,11 +117,17 @@ fun FollowAccessDenial(
     onAccessAllowed: () -> Unit,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isAppLocked by rememberUpdatedState(LocalAppLocked.current)
     DisposableEffect(lifecycleOwner, denial) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> denial.onResume()
-                Lifecycle.Event.ON_PAUSE -> denial.onPause()
+                // Under the app lock the return isn't over: on Android 9 and 10 its PIN screen is
+                // an activity, whose pause can come before the access check's answer.
+                // ponytail: left from the PIN screen without unlocking, the trip stays open, so a grant
+                // made elsewhere before the next unlock counts as its return. Nothing can be typed
+                // or changed under the lock, so all it does is turn on the switch that was tapped.
+                Lifecycle.Event.ON_PAUSE -> if (!isAppLocked) denial.onPause()
                 else -> Unit
             }
         }

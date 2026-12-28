@@ -29,8 +29,9 @@ data class HealthConnectCapabilityState(
     val readHistorySupported: Boolean = false,
     /**
      * [hasAccess] isn't settled yet: no reconcile has finished (cold start, or
-     * the first one threw), or access is gone but turning sync off hasn't
-     * gone through.
+     * the first one threw), sync was just turned on and no reconcile has
+     * finished since, or access is gone but turning sync off hasn't gone
+     * through.
      */
     val accessPending: Boolean = false,
     /**
@@ -108,6 +109,9 @@ class HealthConnectCapabilityReconciler @Inject constructor(
             reconcileMutex.withLock {
                 runCatching { reconcile(reason, sync) }
                     .onFailure { throwable ->
+                        // Whatever threw, the access check included: the next
+                        // reconcile syncs, inside the minute too.
+                        lastSyncAt = null
                         _state.update { it.copy(syncFailed = true) }
                         diagnosticsLogger.warning(
                             TAG,
@@ -123,14 +127,16 @@ class HealthConnectCapabilityReconciler @Inject constructor(
      * Queues enable with disable and reconcile so the last toggle wins. Clears
      * the last sync's problem before the flag goes on: a restore that turned
      * sync off can leave it behind. The guard is reset so the reconcile below
-     * syncs, and the sheet reads "Syncing…" until it has.
+     * syncs, and the sheet reads "Syncing…" until it has. Access stays pending
+     * until that reconcile has checked it, so one that throws can't leave a
+     * weight typed under a sync that is on.
      */
     suspend fun enableSync() {
         reconcileMutex.withLock {
             weightSyncCoordinator.clearSyncResult()
             settingsRepository.setHealthConnectWeightSyncEnabled(true)
             lastSyncAt = null
-            _state.update { it.copy(syncPending = true) }
+            _state.update { it.copy(syncPending = true, accessPending = !it.hasAccess) }
         }
         requestReconcile("weight_sync_enabled")
     }
@@ -177,11 +183,7 @@ class HealthConnectCapabilityReconciler @Inject constructor(
                 _state.update { it.copy(accessPending = false) }
                 diagnosticsLogger.info(TAG, "health_connect_reconcile_disabled_sync reason=$reason")
             }
-            // The time is cleared before it and set after it, so a sync that
-            // threw is retried on the next reconcile, a forced one inside the
-            // minute included.
             hasAccess && syncEnabled && (sync || lastSyncAt.isNotWithinInterval(now)) -> {
-                lastSyncAt = null
                 weightSyncCoordinator.sync(reason, now)
                 lastSyncAt = now
                 _state.update { it.copy(syncPending = false) }

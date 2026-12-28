@@ -3,6 +3,7 @@ package com.mkx.hrttracker.ui.settings
 import com.mkx.hrttracker.model.medication.readCommaByLocale
 import com.mkx.hrttracker.ui.components.sheetBottomPadding
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -136,8 +137,12 @@ private fun rememberHealthConnectWeightSync(
         if (!denial.isDenied) onEnable()
     }
     val hasAccess = healthConnect.hasAccess
+    val playUnavailableMessage = stringResource(R.string.health_connect_play_unavailable)
+    val healthConnectUnavailableMessage = stringResource(R.string.health_connect_open_failed)
     FollowAccessDenial(denial = denial, hasAccess = hasAccess, onAccessAllowed = onEnable)
-    return remember(healthConnect, denial, denied, onEnable, onDisable) {
+    return remember(
+        healthConnect, denial, denied, onEnable, onDisable, playUnavailableMessage, healthConnectUnavailableMessage,
+    ) {
         HealthConnectWeightSync(
             onSyncEnabledChange = { enabled ->
                 when {
@@ -161,8 +166,15 @@ private fun rememberHealthConnectWeightSync(
                 } else {
                     Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)
                 }
-                // If Health Connect (or Play) went away, nothing opens; the card shows it as unavailable.
-                denial.openSettings(context, intent)
+                // No Play on the phone, or Health Connect went away.
+                if (!denial.openSettings(context, intent)) {
+                    val message = if (healthConnect.providerUpdateRequired) {
+                        playUnavailableMessage
+                    } else {
+                        healthConnectUnavailableMessage
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
             },
         )
     }
@@ -291,10 +303,17 @@ internal fun WeightSheetContent(
     // A read often returns in a few ms: "Syncing…" holds for one whole turn of the icon.
     val isSyncingShown = rememberShownAtLeast(isSyncing, SYNC_TURN_MILLIS)
     val hasWeight = profile.weightOriginalValue != null
-    var valueText by rememberSaveable {
-        mutableStateOf(profile.weightOriginalValue?.let(::formatWeightForInput).orEmpty())
-    }
+    val profileText = profile.weightOriginalValue?.let(::formatWeightForInput).orEmpty()
+    // The text as typed or stored, and its unit. The field converts from it, so switching
+    // the unit and back shows it again: 150 lb would otherwise come back as 149.9.
+    var sourceText by rememberSaveable { mutableStateOf(profileText) }
+    var sourceUnit by rememberSaveable { mutableStateOf(profile.weightOriginalUnit) }
     var selectedUnit by rememberSaveable { mutableStateOf(profile.weightOriginalUnit) }
+    val valueText = if (selectedUnit == sourceUnit) {
+        sourceText
+    } else {
+        convertWeightText(sourceText, sourceUnit, selectedUnit)
+    }
     var isDirty by rememberSaveable { mutableStateOf(false) }
     var showValidationError by rememberSaveable { mutableStateOf(false) }
 
@@ -304,7 +323,8 @@ internal fun WeightSheetContent(
     // which covers the placeholder -> real profile load.
     LaunchedEffect(profile.weightOriginalValue, profile.weightOriginalUnit, syncOn) {
         if (syncOn || !isDirty) {
-            valueText = profile.weightOriginalValue?.let(::formatWeightForInput).orEmpty()
+            sourceText = profileText
+            sourceUnit = profile.weightOriginalUnit
             selectedUnit = profile.weightOriginalUnit
             isDirty = false
             showValidationError = false
@@ -315,6 +335,8 @@ internal fun WeightSheetContent(
         if (!isInProgress) {
             val parsed = parseWeightText(valueText)
             when {
+                // Saving would date the stored weight today.
+                !isDirty -> onClose()
                 valueText.isBlank() -> if (hasWeight) onClear() else onClose()
                 parsed == null -> showValidationError = true
                 else -> onSave(parsed, selectedUnit)
@@ -352,7 +374,8 @@ internal fun WeightSheetContent(
             value = valueText,
             onValueChange = {
                 if (isInProgress) return@HrtTextField
-                valueText = it
+                sourceText = it
+                sourceUnit = selectedUnit
                 isDirty = true
                 showValidationError = false
             },
@@ -376,9 +399,10 @@ internal fun WeightSheetContent(
                             syncOn -> onUnitChange(otherUnit)
                             else -> {
                                 // HrtTextField puts the cursor at the end of a value set here.
-                                valueText = convertWeightText(valueText, selectedUnit, otherUnit)
                                 selectedUnit = otherUnit
-                                isDirty = true
+                                // Back on the stored weight and unit, nothing has changed.
+                                isDirty = otherUnit != profile.weightOriginalUnit ||
+                                    sourceUnit != otherUnit || sourceText != profileText
                             }
                         }
                     },
