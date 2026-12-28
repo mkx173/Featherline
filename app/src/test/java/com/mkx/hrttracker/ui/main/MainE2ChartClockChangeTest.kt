@@ -61,13 +61,19 @@ class MainE2ChartClockChangeTest {
         // Zoomed to Nov 8 00:00 - Nov 10 00:00 EST, 49 to 97 real hours into the window.
         val fall = LocalDateTime.of(2027, 11, 6, 0, 0)
         assertEquals(LocalDateTime.of(2027, 11, 8, 0, 0), mainE2ChartDisplayDateTimeForXHours(fall, 49.0, 168))
-        assertEquals(LocalDate.of(2027, 11, 9), mainE2ChartMinimapEndDate(fall, 97.0, 168))
-        assertEquals(LocalDate.of(2027, 11, 12), mainE2ChartMinimapEndDate(fall, 168.0, 168))
+        assertEquals(LocalDate.of(2027, 11, 9), minimapEnd(fall, 49.0, 97.0))
+        assertEquals(LocalDate.of(2027, 11, 12), minimapEnd(fall, 0.0, 168.0))
 
-        // Unzoomed over a spring-forward: 168 hours end at 01:00 on the 20th, but the last day is the 19th.
+        // Over a spring-forward 168 hours end at 01:00 on the 20th. The whole window's last day is
+        // still the 19th; zoomed to that hour, the label names the marker's day.
         val spring = LocalDateTime.of(2027, 3, 13, 0, 0)
-        assertEquals(LocalDate.of(2027, 3, 19), mainE2ChartMinimapEndDate(spring, 168.0, 168))
+        assertEquals(LocalDate.of(2027, 3, 19), minimapEnd(spring, 0.0, 168.0))
+        assertEquals(LocalDate.of(2027, 3, 20), minimapEnd(spring, 100.0, 167.5))
+        assertEquals(LocalDateTime.of(2027, 3, 20, 0, 29), mainE2ChartDisplayEndDateTimeForXHours(spring, 167.5, 168))
     }
+
+    private fun minimapEnd(windowStart: LocalDateTime, fromX: Double, toX: Double): LocalDate =
+        mainE2ChartMinimapEndDate(windowStart, MainE2ChartVisibleXRange(fromX, toX), 168)
 
     @Test
     fun theThirtyDayChart_readsTheRightTimeTwoWeeksAfterTheChange() {

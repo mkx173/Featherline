@@ -79,6 +79,33 @@ class PlanUpcomingOccurrencesTest {
     }
 
     @Test
+    fun buildNextOccurrencesByGroup_ordersDosesByTheirRealTime_beforeTheLimit() {
+        // New York, 2027-03-14 at 03:10: 02:20 and 02:50 come at 03:20 and 03:50 EDT.
+        val group = medicationGroup(
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2027, 3, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(2, 20), LocalTime.of(2, 50), LocalTime.of(3, 15), LocalTime.of(3, 30))
+            )
+        )
+        fun next(limit: Int) = buildNextOccurrencesByGroup(
+            groups = listOf(group),
+            entries = emptyList(),
+            start = LocalDateTime.of(2027, 3, 14, 3, 10),
+            limit = limit,
+            zoneId = ZoneId.of("America/New_York"),
+        ).getValue(group.uuid).map(LocalDateTime::toLocalTime)
+
+        assertEquals(listOf(LocalTime.of(3, 15)), next(1))
+        assertEquals(
+            listOf(LocalTime.of(3, 15), LocalTime.of(2, 20), LocalTime.of(3, 30), LocalTime.of(2, 50)),
+            next(4),
+        )
+    }
+
+    @Test
     fun buildNextOccurrencesByGroup_onTheSecondPassOfARepeatedHour_skipsADoseOnTheFirst() {
         // New York, 2027-11-07 at the second 01:10 (EST): the 01:30 dose was at 01:30 EDT, 40 minutes ago.
         val group = medicationGroup(

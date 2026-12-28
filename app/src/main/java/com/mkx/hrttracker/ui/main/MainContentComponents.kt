@@ -1785,18 +1785,21 @@ internal fun mainE2ChartDisplayEndDateTimeForXHours(
 }
 
 /**
- * The minimap's end date: the last visible minute's, but never past the window's last day. Across a
- * spring-forward the window's real hours end at 01:00 on the day after, which the label would name.
+ * The minimap's end date: the last visible minute's, as the marker reads it, when zoomed. The whole
+ * window's is its last day: across a spring-forward its real hours end at 01:00 on the day after,
+ * which the label would name.
  */
 internal fun mainE2ChartMinimapEndDate(
     chartWindowStart: LocalDateTime,
-    xHours: Double,
+    visibleRange: MainE2ChartVisibleXRange,
     chartWindowHours: Int,
     zoneId: ZoneId = ZoneId.systemDefault(),
-): LocalDate = minOf(
-    mainE2ChartDisplayEndDateTimeForXHours(chartWindowStart, xHours, chartWindowHours, zoneId).toLocalDate(),
-    chartWindowStart.plusHours(chartWindowHours.toLong()).minusMinutes(1).toLocalDate(),
-)
+): LocalDate = if (mainE2ChartMinimapIsZoomed(visibleRange, chartWindowHours)) {
+    mainE2ChartDisplayEndDateTimeForXHours(chartWindowStart, visibleRange.endInclusive, chartWindowHours, zoneId)
+        .toLocalDate()
+} else {
+    chartWindowStart.plusHours(chartWindowHours.toLong()).minusMinutes(1).toLocalDate()
+}
 
 private fun mainE2ChartMinimapIsZoomed(
     visibleRange: MainE2ChartVisibleXRange,
@@ -2046,12 +2049,12 @@ private fun MainE2ChartMinimap(
         chartWindowStart,
         chartWindowHours,
         dateFormatter,
-        dateLabelVisibleRange.endInclusive,
+        dateLabelVisibleRange,
     ) {
         dateFormatter(
             mainE2ChartMinimapEndDate(
                 chartWindowStart = chartWindowStart,
-                xHours = dateLabelVisibleRange.endInclusive,
+                visibleRange = dateLabelVisibleRange,
                 chartWindowHours = chartWindowHours,
             )
         )

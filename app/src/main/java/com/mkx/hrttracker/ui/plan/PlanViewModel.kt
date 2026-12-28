@@ -280,8 +280,12 @@ internal fun buildNextOccurrencesByGroup(
                     entries = entries,
                 ).isNotEmpty()
             }
-            .take(limit)
+            // By instant, not wall time: a dose the clocks skipped comes after the first ones past the
+            // gap. At most a day's times are out of place, so that many more hold the first [limit].
+            .take(limit + group.schedule.timeSlots.size)
             .map { occurrence -> occurrence.scheduledFor }
+            .sortedBy { scheduledFor -> scheduledFor.atZone(zoneId).toInstant() }
+            .take(limit)
             .toList()
     }
 }
