@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Around a clock change, "Last dose" and overdue times on Home count the hours that really passed.
 - In the hour that repeats when the clocks go back, Home and the home-screen widget show the level for the current time, not for an hour earlier, and Plan no longer lists a dose that has passed as the next one.
 - Skipping a reminder while the phone’s date is set ahead no longer silences the plan until that date once you set the date back.
+- A reminder that comes more than five minutes after another plan’s reminder rang makes a sound. When the system delayed it, which can happen without the exact alarm permission, it could appear silently.
 - A reminder on screen follows a change of the phone’s 12- or 24-hour clock while the app is running.
 - History lists the newest day first when the latest record is a night-owl dose taken after midnight, which counts toward the day before.
 - Between midnight and 04:00, Tomorrow on Home shows a night-owl plan’s dose on that date too.

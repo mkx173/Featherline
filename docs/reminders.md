@@ -38,6 +38,9 @@ model-checked by the `verify-reminders` skill.
    plans alerting at one time only the first to arrive sounds; the rest
    post silently, with no sound and no heads-up. A late post for an
    alert at or before the last one that sounded posts silently too.
+   Both hold for five minutes after a sound (`SOUND_COVERS_FOR`):
+   plans due together come seconds apart, and an alert that comes later,
+   as an inexact alarm can, sounds, as it may be its dose's only one.
    Reposts by the reconcile are silent.
 4. **Skip** stops that dose's alerts and dismisses the notification. It
    logs nothing, so Home still shows the dose as missed. Toast:
@@ -128,7 +131,7 @@ delivery runs under `withReminderScheduleLock`.
 - `skipThrough(groupUuid, doseAt)` — Skip: moves the plan's watermark
   (never back) and reschedules it, in one hold.
 - `claimAlertSound(alertAt)` — the sound rule, with the last sounded
-  alert instant kept in memory. A process death between two plans'
+  alert's instant and the time of the last sound kept in memory. A process death between two plans'
   alarms gives two sounds, which is the safe way to fail.
 
 Alarms use `setExactAndAllowWhileIdle` on `RTC_WAKEUP` when

@@ -784,6 +784,26 @@ class MedicationReminderSchedulerTest {
     }
 
     @Test
+    fun claimAlertSound_soundsALateAlert_onceTheLastSoundIsMinutesOld() {
+        // Inexact alarms: one plan's 08:05 alert rang at 08:06.
+        val eight = Instant.parse("2026-04-20T08:00:00Z")
+        val eightOhFive = eight.plusSeconds(5 * 60)
+        clock = eight.plusSeconds(6 * 60)
+        assertTrue(scheduler.claimAlertSound(eightOhFive))
+
+        // Another plan's 08:00 alert, under five minutes later, is covered by that sound.
+        clock = eight.plusSeconds(11 * 60 - 1)
+        assertFalse(scheduler.claimAlertSound(eight))
+        // At 08:30 it isn't, and can be that dose's only alert.
+        clock = eight.plusSeconds(30 * 60)
+        assertTrue(scheduler.claimAlertSound(eight))
+        // Others that come with it, up to the latest alert sounded, are covered by it.
+        clock = clock.plusSeconds(10)
+        assertFalse(scheduler.claimAlertSound(eight))
+        assertFalse(scheduler.claimAlertSound(eightOhFive))
+    }
+
+    @Test
     fun awaitsReminderDelivery_comparesTheArmedInstant() = runTest {
         val group = UUID.fromString("39c3d4e5-f607-4182-8c93-d4e5f6071829")
         val armed = Instant.parse("2026-04-20T00:00:00Z")
