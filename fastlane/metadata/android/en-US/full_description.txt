@@ -10,9 +10,18 @@ Visualize your routine
 
 Featherline shows you how your dose timing flows across the day and week — visualizations help you see patterns in your routine. Mark your doses on a timeline, compare with general reference ranges, and check changes over the past 24 hours when you want a closer look. You can also record personal test results, and Featherline can calibrate the visualization to them, route by route, so it stays meaningful to you.
 
+Keep your blood tests in one place
+
+Record blood test results with built-in unit conversion, and add custom tests of your own.
+
+Sync your weight from Health Connect
+
+Turn on sync and Featherline reads your latest body weight from Health Connect to personalize the visualization. It only reads your weight and never writes to Health Connect. Sync is optional, and you can enter your weight by hand instead.
+
 Designed with privacy in mind
 
 - Local encrypted storage — your data stays on your device by default
+- No account, no telemetry, and no internet permission
 - Optional app lock with biometrics or device password
 - Optional screen content hiding for screenshots and recent apps
 - Encrypted, password-protected backup files you control — bring your records to a new device or keep an external copy
@@ -27,7 +36,7 @@ Features at a glance
 - Routine visualization
 - Calibration to your own test results, with a prediction interval on the chart
 - Month-view history with personal summaries
-- Personal record logging with built-in and custom fields
+- Blood test records with built-in and custom tests
 - Set your body weight, or sync it from Health Connect, for more personalized visualization
 - Import from other HRT trackers, and export your data as JSON
 - Home screen widget — see your next dose and mark it taken right from your home screen
@@ -37,4 +46,4 @@ Features at a glance
 
 About Featherline
 
-Featherline is a personal tracking tool, not a medical device. The visualizations are based on the times and amounts you've logged, calculated using publicly available models. They're meant to help you stay organized and aware of your own routine. For any health decisions or interpretations, always consult your healthcare provider.
+Featherline is a personal tracking tool, not a medical device, and it does not diagnose or treat any condition. The visualizations are based on the times and amounts you've logged, calculated using publicly available models. They're meant to help you stay organized and aware of your own routine. For any health decisions or interpretations, always consult your healthcare provider.
