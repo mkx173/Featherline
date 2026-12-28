@@ -50,7 +50,6 @@ class WeightSheetTest {
         onSave: (Double, WeightUnit) -> Unit = { _, _ -> },
         onClear: () -> Unit = {},
         onUnitChange: (WeightUnit) -> Unit = {},
-        onClose: () -> Unit = {},
     ) {
         composeRule.setContent {
             WeightSheetContent(
@@ -65,7 +64,7 @@ class WeightSheetTest {
                 onClear = onClear,
                 onSyncEnabledChange = {},
                 onSyncNow = {},
-                onClose = onClose,
+                onClose = {},
                 onUnitChange = onUnitChange,
             )
         }
@@ -400,9 +399,8 @@ class WeightSheetTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("115").assertExists()
-        composeRule.onNode(hasSetTextAction()).performTextReplacement("116")
         composeRule.onNodeWithText("Save").performClick()
-        assertEquals(116.0 to WeightUnit.POUNDS, saved)
+        assertEquals(115.0 to WeightUnit.POUNDS, saved)
     }
 
     @Test
@@ -476,32 +474,6 @@ class WeightSheetTest {
         assertEquals("62.4", convertWeightText("137.6", WeightUnit.POUNDS, WeightUnit.KILOGRAMS))
         assertEquals("", convertWeightText("", WeightUnit.KILOGRAMS, WeightUnit.POUNDS))
         assertEquals("abc", convertWeightText("abc", WeightUnit.KILOGRAMS, WeightUnit.POUNDS))
-    }
-
-    @Test
-    fun syncOff_savingAnUntouchedWeight_onlyCloses_soItsDateStays() {
-        var saved: Pair<Double, WeightUnit>? = null
-        var closes = 0
-        setSheet(
-            profile = { weight(62.4) },
-            syncEnabled = false,
-            onSave = { v, u -> saved = v to u },
-            onClose = { closes++ },
-        )
-
-        composeRule.onNodeWithText("Save").performClick()
-        // The unit switched and back is untouched too.
-        composeRule.onNodeWithContentDescription("Unit: kg. Switch to lb").performClick()
-        composeRule.onNodeWithContentDescription("Unit: lb. Switch to kg").performClick()
-        composeRule.onNodeWithText("Save").performClick()
-        assertEquals(2, closes)
-        assertEquals(null, saved)
-
-        // The same number typed again is today's.
-        composeRule.onNode(hasSetTextAction()).performTextClearance()
-        composeRule.onNode(hasSetTextAction()).performTextInput("62.4")
-        composeRule.onNodeWithText("Save").performClick()
-        assertEquals(62.4 to WeightUnit.KILOGRAMS, saved)
     }
 
     @Test

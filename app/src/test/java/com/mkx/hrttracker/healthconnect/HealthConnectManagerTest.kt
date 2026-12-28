@@ -9,9 +9,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import java.io.IOException
 import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -33,7 +33,7 @@ class HealthConnectManagerTest {
     // On Android 9–13 a Health Connect app that never answers its bind leaves both calls waiting.
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun aHealthConnectThatNeverAnswers_failsBothCalls() = runTest {
+    fun aHealthConnectThatNeverAnswers_failsBothCalls_notAsACancellation() = runTest {
         val client = mockk<HealthConnectClient>()
         coEvery { client.permissionController.getGrantedPermissions() } coAnswers { awaitCancellation() }
         coEvery { client.readRecords(any<ReadRecordsRequest<WeightRecord>>()) } coAnswers { awaitCancellation() }
@@ -43,9 +43,9 @@ class HealthConnectManagerTest {
             val manager = AndroidHealthConnectManager(mockk(relaxed = true))
 
             val access = runCatching { manager.hasWeightAccess() }
-            assertTrue(access.exceptionOrNull() is TimeoutCancellationException)
+            assertTrue(access.exceptionOrNull() is IOException)
             val read = runCatching { manager.readLatestWeight(Instant.EPOCH) }
-            assertTrue(read.exceptionOrNull() is TimeoutCancellationException)
+            assertTrue(read.exceptionOrNull() is IOException)
         } finally {
             unmockkObject(HealthConnectClient.Companion)
         }

@@ -335,8 +335,6 @@ internal fun WeightSheetContent(
         if (!isInProgress) {
             val parsed = parseWeightText(valueText)
             when {
-                // Saving would date the stored weight today.
-                !isDirty -> onClose()
                 valueText.isBlank() -> if (hasWeight) onClear() else onClose()
                 parsed == null -> showValidationError = true
                 else -> onSave(parsed, selectedUnit)
@@ -400,9 +398,7 @@ internal fun WeightSheetContent(
                             else -> {
                                 // HrtTextField puts the cursor at the end of a value set here.
                                 selectedUnit = otherUnit
-                                // Back on the stored weight and unit, nothing has changed.
-                                isDirty = otherUnit != profile.weightOriginalUnit ||
-                                    sourceUnit != otherUnit || sourceText != profileText
+                                isDirty = true
                             }
                         }
                     },

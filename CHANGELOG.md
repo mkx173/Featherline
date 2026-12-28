@@ -24,7 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - If Health Connect does not answer, weight sync now stops waiting after ten seconds and says it is unable to sync. The weight used to stay locked, and sync could not be turned off until the app restarted.
 - If Health Connect cannot be reached right after you turn weight sync on, the sheet says so and the weight stays read-only. It used to read Sync off, and a weight typed then was replaced by the next sync.
 - A weight sync that fails right after a restore or a change of unit is tried again the next time you open the app, even within a minute.
-- Tapping Save on a body weight you did not change keeps its date.
 - Switching a body weight from lb to kg and back shows the number you started with, not one 0.1 lb off.
 - The messages in the Body weight sheet that open Google Play or Health Connect say so when the phone cannot open them.
 - Restoring a backup made with weight sync off keeps the backup’s weight even if the restore is interrupted before the settings are saved.

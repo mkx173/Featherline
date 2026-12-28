@@ -7,18 +7,18 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
+import java.io.IOException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -358,7 +358,11 @@ class HealthConnectCapabilityReconcilerTest {
     @Test
     fun aSyncThatTimesOut_readsFailed_andLetsSyncBeTurnedOff() = runTest {
         val reconciler = reconciler()
-        coEvery { coordinator.sync(any(), any()) } coAnswers { withTimeout(10_000) { awaitCancellation() } }
+        coEvery { coordinator.sync(any(), any()) } coAnswers {
+            // As the manager's timeout: a plain failure once Health Connect hasn't answered.
+            delay(10_000)
+            throw IOException("Health Connect did not answer in time")
+        }
         reconciler.requestReconcile("resume")
         runCurrent()
 
