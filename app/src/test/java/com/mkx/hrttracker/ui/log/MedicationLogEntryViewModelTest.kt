@@ -3050,6 +3050,37 @@ class MedicationLogEntryViewModelTest {
     }
 
     @Test
+    fun patchSheet_theRemindersConfirmWhileItIsOpen_takesItsWearTime_andStillWearingIt() = runTest(dispatcher) {
+        val records = MutableStateFlow(listOf(patchEntry))
+        every { medicationLogRepository.observeEntries() } returns records
+        val viewModel = patchSheet()
+        viewModel.observePatch(patchId)
+        advanceUntilIdle()
+        viewModel.updateAppliedTime(LocalTime.of(7, 30))
+        viewModel.keepWearingPatch()
+        viewModel.setPatchWear(viewModel.uiState.value.patchWear.picked(96.0))
+
+        val confirmed = patchEntry.copy(patchWearHours = null, patchRemovedAt = patchHour(84))
+        records.value = listOf(confirmed)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertNull(state.patchWear.hours)
+        assertFalse(state.isPatchWearEdited)
+        assertFalse(state.patchEndCleared)
+        // The other edit stays, and is all there is to save.
+        assertEquals(LocalTime.of(7, 30), state.appliedTime)
+        viewModel.updateAppliedTime(LocalTime.of(8, 0))
+        assertFalse(viewModel.uiState.value.hasUnsavedPatchEdit(PatchFacts(confirmed)))
+
+        // Given again after it, a draft stands while the record's removal stays the same.
+        viewModel.keepWearingPatch()
+        records.value = listOf(confirmed.copy(count = 2))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.patchEndCleared)
+    }
+
+    @Test
     fun patchSheet_anActionWithATimeOutsideItsPlanSlot_asksFirst_asSaveDoes() = runTest(dispatcher) {
         // A daily plan at 08:00: its Dec 1 slot is met only near that time.
         val groupId = UUID.fromString("5a7c0000-0000-0000-0000-000000000003")

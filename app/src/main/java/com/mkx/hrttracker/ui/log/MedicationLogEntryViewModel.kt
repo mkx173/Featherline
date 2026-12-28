@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -283,6 +284,27 @@ class MedicationLogEntryViewModel @Inject constructor(
                     }
                 }
             }
+        }
+        // Removed by hand while its sheet is open: the reminder's Confirm. Its wear time went with
+        // it, so the sheet's goes too, with an unsaved "Still wearing it"; Save would write them back.
+        viewModelScope.launch {
+            patch.map { it?.facts?.record }
+                .distinctUntilChangedBy { record -> record?.uuid to record?.patchRemovedAt }
+                .collect { record ->
+                    if (record?.patchRemovedAt == null) return@collect
+                    _uiState.update { current ->
+                        // Not for the sheet's own write, which closes it.
+                        if (current.isSaving || current.isSaved || current.editingEntryIds.singleOrNull() != record.uuid.toString()) {
+                            current
+                        } else {
+                            current.copy(
+                                patchWear = PatchWearDraft.of(record.patchWearHours),
+                                isPatchWearEdited = false,
+                                patchEndCleared = false,
+                            )
+                        }
+                    }
+                }
         }
     }
 
