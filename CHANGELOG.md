@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An archived plan keeps the date you archived it on when you travel to another time zone.
 - If you restore a backup while the Repeat reminders wheels are open in Settings, they show the restored values.
 - If the app cannot save the change when you turn reminders on from the plan editor, the editor shows that reminders are off, instead of the app closing.
+- If Health Connect does not answer, weight sync now stops waiting after ten seconds and says it is unable to sync. The weight used to stay locked, and sync could not be turned off until the app restarted.
+- If Health Connect cannot be reached right after you turn weight sync on, the sheet says so and the weight stays read-only. It used to read Sync off, and a weight typed then was replaced by the next sync.
+- A weight sync that fails right after a restore or a change of unit is tried again the next time you open the app, even within a minute.
+- Switching a body weight from lb to kg and back shows the number you started with, not one 0.1 lb off.
+- The messages in the Body weight sheet that open Google Play or Health Connect say so when the phone cannot open them.
+- On Android 10 and earlier with app lock on, allowing Health Connect access from the message in the Body weight sheet, or notifications from the one in Settings, turns the switch on after you unlock.
 
 ## [1.5.0] - 2026-12-28
 

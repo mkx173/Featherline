@@ -26,6 +26,7 @@ import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.ui.components.AccessDenial
 import com.mkx.hrttracker.ui.components.AccessDenials
 import com.mkx.hrttracker.ui.components.FollowAccessDenial
+import com.mkx.hrttracker.ui.components.LocalAppLocked
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -35,6 +36,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowToast
 
 /**
  * The two switches' denials, as WeightSheetTest checks the Health Connect switch's message: the
@@ -61,6 +63,7 @@ class SettingsReminderSwitchTest {
     private var access by mutableStateOf(true)
     private var remindersEnabled by mutableStateOf(false)
     private var shown by mutableStateOf(true)
+    private var locked by mutableStateOf(false)
     private val enables = mutableListOf<Boolean>()
     private val message = "Enable app notifications in system settings."
     private val healthConnectMessage = "Access denied. Tap to grant access in Health Connect."
@@ -274,14 +277,18 @@ class SettingsReminderSwitchTest {
 
     /** The weight sheet, as Settings and onboarding open it, with the app's Health Connect denial. */
     @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-    private fun setWeightSheet(denial: AccessDenial) {
+    private fun setWeightSheet(denial: AccessDenial, updateRequired: Boolean = false) {
         composeRule.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides screen) {
+            CompositionLocalProvider(LocalLifecycleOwner provides screen, LocalAppLocked provides locked) {
                 if (shown) {
                     WeightSheet(
                         profile = UserProfile(),
                         syncEnabled = false,
-                        healthConnect = HealthConnectCapabilityState(sdkAvailable = true, hasAccess = access),
+                        healthConnect = HealthConnectCapabilityState(
+                            sdkAvailable = !updateRequired,
+                            hasAccess = access,
+                            providerUpdateRequired = updateRequired,
+                        ),
                         isSyncing = false,
                         readingProblem = null,
                         isInProgress = false,
@@ -415,6 +422,98 @@ class SettingsReminderSwitchTest {
         composeRule.waitForIdle()
 
         // Health Connect is back and granted; the sheet, open all along, sees the return.
+        grantElsewhere()
+        composeRule.waitForIdle()
+
+        assertEquals(emptyList<Boolean>(), enables)
+    }
+
+    // Android 10 and earlier: the app lock's PIN screen is an activity, so it pauses the screen right
+    // after the return from Health Connect, maybe before the access check has answered.
+    @Test
+    @Config(sdk = [29])
+    fun healthConnect_theAppLocksPinScreenOnTheReturn_doesntEndTheTrip() {
+        access = false
+        val denial = AccessDenials().healthConnect
+        denial.isDenied = true
+        setWeightSheet(denial)
+        composeRule.onNodeWithText(healthConnectMessage).performScrollTo().performClick()
+        screen.moveTo(Lifecycle.State.CREATED)
+        locked = true
+        screen.moveTo(Lifecycle.State.RESUMED)
+        composeRule.waitForIdle()
+
+        screen.moveTo(Lifecycle.State.CREATED)
+        access = true
+        locked = false
+        screen.moveTo(Lifecycle.State.RESUMED)
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(true), enables)
+    }
+
+    @Test
+    fun healthConnect_unlockedAfterAnUngrantedTrip_aLaterGrantElsewhere_turnsNothingOn() {
+        access = false
+        val denial = AccessDenials().healthConnect
+        denial.isDenied = true
+        setWeightSheet(denial)
+        composeRule.onNodeWithText(healthConnectMessage).performScrollTo().performClick()
+        screen.moveTo(Lifecycle.State.CREATED)
+        locked = true
+        screen.moveTo(Lifecycle.State.RESUMED)
+        composeRule.waitForIdle()
+        screen.moveTo(Lifecycle.State.CREATED)
+        locked = false
+        screen.moveTo(Lifecycle.State.RESUMED)
+        composeRule.waitForIdle()
+
+        grantElsewhere()
+        composeRule.waitForIdle()
+
+        assertEquals(emptyList<Boolean>(), enables)
+    }
+
+    @Test
+    fun healthConnect_aMessageThatCantOpen_saysSo() {
+        shadowOf(RuntimeEnvironment.getApplication()).checkActivities(true)
+        access = false
+        val denial = AccessDenials().healthConnect
+        denial.isDenied = true
+        setWeightSheet(denial)
+
+        composeRule.onNodeWithText(healthConnectMessage).performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("Unable to open Health Connect", ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun healthConnect_anUpdateNeededOnAPhoneWithoutPlay_saysSo() {
+        shadowOf(RuntimeEnvironment.getApplication()).checkActivities(true)
+        access = false
+        setWeightSheet(AccessDenials().healthConnect, updateRequired = true)
+
+        composeRule.onNodeWithText("Health Connect must be installed or updated. Tap to open Google Play.")
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("Unable to open Google Play", ShadowToast.getTextOfLatestToast())
+    }
+
+    // Android 11 and later: the unlock prompt pauses nothing, so a pause under the lock is the app left.
+    @Test
+    fun healthConnect_leftFromTheLockScreenAfterAnUngrantedTrip_aLaterGrantElsewhere_turnsNothingOn() {
+        access = false
+        val denial = AccessDenials().healthConnect
+        denial.isDenied = true
+        setWeightSheet(denial)
+        composeRule.onNodeWithText(healthConnectMessage).performScrollTo().performClick()
+        screen.moveTo(Lifecycle.State.CREATED)
+        locked = true
+        screen.moveTo(Lifecycle.State.RESUMED)
+        composeRule.waitForIdle()
+
         grantElsewhere()
         composeRule.waitForIdle()
 

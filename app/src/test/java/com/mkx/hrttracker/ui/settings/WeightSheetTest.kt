@@ -3,21 +3,26 @@ package com.mkx.hrttracker.ui.settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextRange
 import com.mkx.hrttracker.healthconnect.HealthConnectCapabilityState
 import com.mkx.hrttracker.healthconnect.ReadingProblem
 import com.mkx.hrttracker.model.personalization.UserProfile
 import com.mkx.hrttracker.model.personalization.WeightUnit
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +30,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -473,5 +477,50 @@ class WeightSheetTest {
         assertEquals("62.4", convertWeightText("137.6", WeightUnit.POUNDS, WeightUnit.KILOGRAMS))
         assertEquals("", convertWeightText("", WeightUnit.KILOGRAMS, WeightUnit.POUNDS))
         assertEquals("abc", convertWeightText("abc", WeightUnit.KILOGRAMS, WeightUnit.POUNDS))
+    }
+
+    @Test
+    fun syncOff_unitSwitchedAndBack_keepsATypedWeight() {
+        var saved: Pair<Double, WeightUnit>? = null
+        val stored = UserProfile(weightOriginalValue = 140.0, weightOriginalUnit = WeightUnit.POUNDS)
+        setSheet(profile = { stored }, syncEnabled = false, onSave = { v, u -> saved = v to u })
+
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("150")
+        composeRule.onNodeWithContentDescription("Unit: lb. Switch to kg").performClick()
+        composeRule.onNodeWithText("68").assertExists()
+        composeRule.onNodeWithContentDescription("Unit: kg. Switch to lb").performClick()
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(150.0 to WeightUnit.POUNDS, saved)
+    }
+
+    // Two inputs handled in one frame, as after a stall: Save takes what was entered, not what was last drawn.
+    @Test
+    fun syncOff_unitSwitchedThenSavedInOneFrame_savesTheConvertedWeight() {
+        var saved: Pair<Double, WeightUnit>? = null
+        setSheet(profile = { weight(60.0) }, syncEnabled = false, onSave = { v, u -> saved = v to u })
+        composeRule.waitForIdle()
+
+        composeRule.mainClock.autoAdvance = false
+        // Not performClick: its touches advance the clock by a frame.
+        composeRule.onNodeWithContentDescription("Unit: kg. Switch to lb")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals(132.3 to WeightUnit.POUNDS, saved)
+    }
+
+    @Test
+    fun syncOff_typedThenDoneInOneFrame_savesTheTypedWeight() {
+        var saved: Pair<Double, WeightUnit>? = null
+        setSheet(profile = { weight(60.0) }, syncEnabled = false, onSave = { v, u -> saved = v to u })
+        composeRule.onNode(hasSetTextAction()).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("65")
+        composeRule.onNode(hasSetTextAction()).performImeAction()
+
+        assertEquals(65.0 to WeightUnit.KILOGRAMS, saved)
     }
 }

@@ -7,8 +7,13 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
+import java.io.IOException
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -17,9 +22,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.Clock
-import java.time.Duration
-import java.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HealthConnectCapabilityReconcilerTest {
@@ -351,5 +353,69 @@ class HealthConnectCapabilityReconcilerTest {
         reconciler.requestReconcile("resume")
         advanceUntilIdle()
         coVerify(exactly = 1) { coordinator.disable() }
+    }
+
+    @Test
+    fun aSyncThatTimesOut_readsFailed_andLetsSyncBeTurnedOff() = runTest {
+        val reconciler = reconciler()
+        coEvery { coordinator.sync(any(), any()) } coAnswers {
+            // As the manager's timeout: a plain failure once Health Connect hasn't answered.
+            delay(10_000)
+            throw IOException("Health Connect did not answer in time")
+        }
+        reconciler.requestReconcile("resume")
+        runCurrent()
+
+        launch { reconciler.disableSync() }
+        advanceUntilIdle()
+
+        assertTrue(reconciler.state.value.syncFailed)
+        assertFalse(syncEnabled)
+        assertFalse(reconciler.state.value.isSyncOn(syncEnabled))
+    }
+
+    @Test
+    fun turnedOnButTheAccessCheckThrows_staysReadOnly_soATypedWeightCantBeReplaced() = runTest {
+        // Settled without access, as before a first grant.
+        syncEnabled = false
+        hc.access = false
+        val reconciler = reconciler()
+        reconciler.requestReconcile("resume")
+        advanceUntilIdle()
+        assertFalse(reconciler.state.value.accessPending)
+
+        hc.access = true
+        hc.accessError = IllegalStateException("hc ipc")
+        reconciler.enableSync()
+        assertTrue(reconciler.state.value.isSyncOn(syncEnabled))
+        advanceUntilIdle()
+        assertTrue(reconciler.state.value.syncFailed)
+        assertTrue(reconciler.state.value.isSyncOn(syncEnabled))
+
+        hc.accessError = null
+        reconciler.requestReconcile("resume")
+        advanceUntilIdle()
+        assertFalse(reconciler.state.value.accessPending)
+        coVerify(exactly = 1) { coordinator.sync(any(), any()) }
+    }
+
+    @Test
+    fun aForcedSyncWhoseAccessCheckThrowsInsideTheMinute_isRetriedOnTheNextResume() = runTest {
+        val reconciler = reconciler()
+        reconciler.requestReconcile("resume")
+        advanceUntilIdle()
+
+        hc.accessError = IllegalStateException("hc ipc")
+        now += Duration.ofSeconds(10)
+        reconciler.requestReconcile("backup_restore", sync = true)
+        advanceUntilIdle()
+        assertTrue(reconciler.state.value.syncFailed)
+
+        hc.accessError = null
+        now += Duration.ofSeconds(10)
+        reconciler.requestReconcile("resume")
+        advanceUntilIdle()
+        coVerify(exactly = 1) { coordinator.sync(any(), now) }
+        assertFalse(reconciler.state.value.syncFailed)
     }
 }
