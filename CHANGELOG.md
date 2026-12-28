@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - If you restore a backup while the Repeat reminders wheels are open in Settings, they show the restored values.
 - If the app cannot save the change when you turn reminders on from the plan editor, the editor shows that reminders are off, instead of the app closing.
 - If Health Connect does not answer, weight sync now stops waiting after ten seconds and says it is unable to sync. The weight used to stay locked, and sync could not be turned off until the app restarted.
-- If Health Connect cannot be reached when you turn weight sync on, or takes more than five seconds, sync stays off and a message says it is unable to sync. The weight is read-only while it tries. It could be typed and saved meanwhile, and the next sync replaced it.
+- If Health Connect cannot be reached when you turn weight sync on, or takes more than ten seconds, sync stays off and a message says it is unable to sync. The weight is read-only while it tries. It could be typed and saved meanwhile, and the next sync replaced it.
 - A weight sync that fails right after a restore or a change of unit is tried again the next time you open the app, even within a minute.
 - Switching a body weight from lb to kg and back shows the number you started with, not one 0.1 lb off.
 - The messages in the Body weight sheet that open Google Play or Health Connect say so when the phone cannot open them.

@@ -84,9 +84,10 @@ class AndroidHealthConnectManager @Inject constructor(
 /**
  * On Android 9–13 connect-client waits forever for a Health Connect app that never
  * answers its bind, and the reconciler's lock, which turning sync off needs, would
- * wait with it. Long enough for that app's cold start on a slow phone.
+ * wait with it. Long enough for that app's cold start on a slow phone. Turning sync
+ * on waits this long for its result, too.
  */
-private const val HEALTH_CONNECT_TIMEOUT_MILLIS = 10_000L
+internal const val HEALTH_CONNECT_TIMEOUT_MILLIS = 10_000L
 
 /**
  * A plain failure, not withTimeout's TimeoutCancellationException: that one is a

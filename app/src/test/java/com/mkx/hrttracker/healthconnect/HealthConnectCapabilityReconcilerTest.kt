@@ -250,7 +250,7 @@ class HealthConnectCapabilityReconcilerTest {
         assertTrue(reconciler.state.value.isSyncOn(syncEnabled = false))
         coVerify(exactly = 0) { settingsRepository.setHealthConnectWeightSyncEnabled(any()) }
 
-        advanceTimeBy(5_001)
+        advanceTimeBy(10_001)
         assertFalse(enabled.await())
         assertFalse(reconciler.state.value.isSyncOn(syncEnabled = false))
 
@@ -291,7 +291,7 @@ class HealthConnectCapabilityReconcilerTest {
         hc.accessGate = accessGate
 
         val enabled = async { reconciler.enableSync() }
-        advanceTimeBy(4_999)
+        advanceTimeBy(9_999)
         assertTrue(syncEnabled)
         assertTrue(reconciler.state.value.isSyncOn(syncEnabled))
 

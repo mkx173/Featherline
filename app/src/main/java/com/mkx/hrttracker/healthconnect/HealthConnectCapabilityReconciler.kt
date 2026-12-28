@@ -148,7 +148,7 @@ class HealthConnectCapabilityReconciler @Inject constructor(
      * sheet took a typed weight, which the sync that followed replaced.
      *
      * Sync goes on only if that reconcile goes through within
-     * [ENABLE_TIMEOUT_MILLIS] of the call, whichever part is slow. If it
+     * [HEALTH_CONNECT_TIMEOUT_MILLIS] of the call, whichever part is slow. If it
      * throws, or the time is up, the enable is canceled: sync is off, and
      * nothing is left to turn it on later. Only here: a reconcile that fails
      * with sync already on leaves it on.
@@ -160,7 +160,7 @@ class HealthConnectCapabilityReconciler @Inject constructor(
         try {
             var flagTouched = false
             var reconcile: Deferred<Boolean>? = null
-            val wentThrough = withTimeoutOrNull(ENABLE_TIMEOUT_MILLIS) {
+            val wentThrough = withTimeoutOrNull(HEALTH_CONNECT_TIMEOUT_MILLIS) {
                 reconcileMutex.withLock {
                     weightSyncCoordinator.clearSyncResult()
                     flagTouched = true
@@ -247,8 +247,5 @@ class HealthConnectCapabilityReconciler @Inject constructor(
     private companion object {
         const val TAG = "HealthConnectCapabilityReconciler"
         val RESUME_SYNC_INTERVAL: Duration = Duration.ofMinutes(1)
-
-        /** How long turning sync on waits for its result. */
-        const val ENABLE_TIMEOUT_MILLIS = 5_000L
     }
 }
