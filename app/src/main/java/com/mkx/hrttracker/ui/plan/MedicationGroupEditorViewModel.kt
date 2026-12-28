@@ -42,6 +42,7 @@ import com.mkx.hrttracker.ui.medication.defaultMedicineDraft
 import com.mkx.hrttracker.ui.medication.inferredOrSelectedPreparationType
 import com.mkx.hrttracker.ui.medication.medicationCountValidationErrorRes
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
+import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.ui.medication.parseMedicationCountText
 import com.mkx.hrttracker.ui.medication.requiresCustomName
 import com.mkx.hrttracker.ui.medication.resolvedApplicationTypeForDose
@@ -1144,7 +1145,9 @@ class MedicationGroupEditorViewModel @Inject constructor(
                     uuid = currentState.editingGroupId?.let(UUID::fromString),
                     name = resolvedGroupName,
                     colorKey = currentState.groupColorKey,
-                    schedule = currentState.toScheduleInput(recordGenerationNow),
+                    // A start of "Now" on a repeated hour's second pass is that hour's end: the
+                    // doses of its first pass came before the plan.
+                    schedule = currentState.toScheduleInput(recordGenerationNow.orRepeatedHourEnd(saveNow, zoneId)),
                     medications = currentState.medications.map { medication ->
                         medication.toInput()
                     },

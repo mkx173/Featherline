@@ -24,6 +24,7 @@ import com.mkx.hrttracker.model.medication.isScheduledAt
 import com.mkx.hrttracker.model.medication.planCalendarDate
 import com.mkx.hrttracker.model.medication.time
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
+import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.util.MedicationDayBoundary
 import com.mkx.hrttracker.util.dateTimeOn
 import com.mkx.hrttracker.util.medicationDay
@@ -342,7 +343,9 @@ class MedicationGroupRepository @Inject constructor(
         now: Instant = Instant.now(),
     ): UUID {
         val nowEpochMillis = now.toEpochMilli()
-        val nowLocal = now.toLocalDateTime()
+        // Only the slots' effectiveFrom reads it: on a repeated hour's second pass, a hidden past
+        // ends with that hour, so the doses of its first pass are hidden too.
+        val nowLocal = now.toLocalDateTime().orRepeatedHourEnd(now)
         val groupUuid = uuid ?: UUID.randomUUID()
         homeSnapshotRepository.runHomeDataMutation {
             databaseHolder.withTransaction { database ->

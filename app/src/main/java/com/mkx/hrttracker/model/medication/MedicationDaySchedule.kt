@@ -245,4 +245,15 @@ fun scheduleOffsetMinutes(scheduledFor: LocalDateTime, entry: MedicationLogEntry
 internal fun LocalDateTime.instantAsOf(clockNow: Instant, zoneId: ZoneId): Instant =
     ZonedDateTime.ofLocal(this, zoneId, zoneId.rules.getOffset(clockNow)).toInstant()
 
+/**
+ * The wall-clock time from which a plan's doses are still ahead at this one, read at [clockNow]:
+ * itself, but on the second pass of a repeated fall-back hour that hour's end. A slot's time in
+ * such an hour means its first pass, which is over, and a wall time can't say "the second 01:10".
+ */
+internal fun LocalDateTime.orRepeatedHourEnd(clockNow: Instant, zoneId: ZoneId = ZoneId.systemDefault()): LocalDateTime {
+    val transition = zoneId.rules.getTransition(this) ?: return this
+    val onSecondPass = transition.isOverlap && zoneId.rules.getOffset(clockNow) == transition.offsetAfter
+    return if (onSecondPass) transition.dateTimeBefore else this
+}
+
 private val planDueSoonGracePeriod: Duration = Duration.ofHours(1)
