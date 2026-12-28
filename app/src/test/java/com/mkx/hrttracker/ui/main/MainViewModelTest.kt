@@ -861,7 +861,7 @@ class MainViewModelTest {
 
         assertEquals(HomeInputSource.ROOM, viewModel.uiState.value.homeSource)
         assertEquals(
-            latestEstradiolEntry.appliedAt.atZone(ZoneId.systemDefault()).toLocalDateTime(),
+            latestEstradiolEntry.appliedAt,
             viewModel.uiState.value.e2Hero.lastDoseAt,
         )
         assertEquals(100.0, viewModel.uiState.value.e2Hero.currentValue, 1e-9)
@@ -921,7 +921,10 @@ class MainViewModelTest {
         startUiStateCollection(viewModel)
         advanceUntilIdle()
 
-        assertEquals(laterTodayTime, viewModel.uiState.value.e2Hero.lastDoseAt)
+        assertEquals(
+            laterTodayTime.atZone(ZoneId.systemDefault()).toInstant(),
+            viewModel.uiState.value.e2Hero.lastDoseAt,
+        )
     }
 
     @Test
@@ -2220,7 +2223,7 @@ class MainViewModelTest {
         val state = viewModel.uiState.value
         assertEquals(com.mkx.hrttracker.model.pk.PkHormone.TESTOSTERONE, state.activeHormone)
         assertEquals(
-            tEntry.appliedAt.atZone(zoneId).toLocalDateTime(),
+            tEntry.appliedAt,
             state.e2Hero.lastDoseAt,
         )
     }
@@ -2290,7 +2293,7 @@ class MainViewModelTest {
         val state = viewModel.uiState.value
         assertEquals(com.mkx.hrttracker.model.pk.PkHormone.TESTOSTERONE, state.activeHormone)
         assertEquals(
-            tPatchOn.appliedAt.atZone(zoneId).toLocalDateTime(),
+            tPatchOn.appliedAt,
             state.e2Hero.lastDoseAt,
         )
     }

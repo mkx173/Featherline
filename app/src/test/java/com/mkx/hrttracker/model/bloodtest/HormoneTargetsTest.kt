@@ -202,7 +202,7 @@ class HormoneTargetsTest {
             com.mkx.hrttracker.model.medication.MedicationApplicationType.PATCH_ON,
             e2Hero.lastDose?.applicationType,
         )
-        assertEquals(java.time.LocalDateTime.ofInstant(t0, java.time.ZoneOffset.UTC), e2Hero.lastDoseAt)
+        assertEquals(t0, e2Hero.lastDoseAt)
 
         val tPatchOn = com.mkx.hrttracker.model.medication.testMedicationLogEntry(
             medicine = com.mkx.hrttracker.model.medication.testMedicine(
@@ -233,6 +233,6 @@ class HormoneTargetsTest {
             com.mkx.hrttracker.model.medication.MedicationApplicationType.PATCH_ON,
             tHero.lastDose?.applicationType,
         )
-        assertEquals(java.time.LocalDateTime.ofInstant(t0, java.time.ZoneOffset.UTC), tHero.lastDoseAt)
+        assertEquals(t0, tHero.lastDoseAt)
     }
 }

@@ -74,6 +74,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
@@ -713,14 +714,15 @@ private fun MediumWidgetContent(snapshot: WidgetSnapshotRecord?) {
             return@WidgetShell
         }
         val record = checkNotNull(snapshot)
-        val now = LocalDateTime.now()
+        val clockNow = Instant.now()
         val zoneId = ZoneId.systemDefault()
+        val now = LocalDateTime.ofInstant(clockNow, zoneId)
         val hormone = PkHormone.entries.firstOrNull { it.name == record.hormone }
             ?: PkHormone.ESTRADIOL
         val e2Trend = record.pkProjection
             ?.takeIf { it.hormone == hormone.name }
             ?.toPkProjectionResult(now, zoneId)
-            ?.toMainEstradiolTrend(now, zoneId)
+            ?.toMainEstradiolTrend(now, zoneId, clockNow = clockNow)
         val e2DisplayUnit =
             BloodUnitKey.fromStorageValue(record.e2DisplayUnit)
                 ?: when (hormone) {
@@ -1081,14 +1083,15 @@ private fun LargeWidgetContent(snapshot: WidgetSnapshotRecord?) {
             return@WidgetShell
         }
         val record = checkNotNull(snapshot)
-        val now = LocalDateTime.now()
+        val clockNow = Instant.now()
         val zoneId = ZoneId.systemDefault()
+        val now = LocalDateTime.ofInstant(clockNow, zoneId)
         val hormone = PkHormone.entries.firstOrNull { it.name == record.hormone }
             ?: PkHormone.ESTRADIOL
         val e2Trend = record.pkProjection
             ?.takeIf { it.hormone == hormone.name }
             ?.toPkProjectionResult(now, zoneId)
-            ?.toMainEstradiolTrend(now, zoneId)
+            ?.toMainEstradiolTrend(now, zoneId, clockNow = clockNow)
         val e2DisplayUnit =
             BloodUnitKey.fromStorageValue(record.e2DisplayUnit)
                 ?: when (hormone) {

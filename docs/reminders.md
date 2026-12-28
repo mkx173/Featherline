@@ -38,6 +38,9 @@ model-checked by the `verify-reminders` skill.
    plans alerting at one time only the first to arrive sounds; the rest
    post silently, with no sound and no heads-up. A late post for an
    alert at or before the last one that sounded posts silently too.
+   Both hold for five minutes after a sound (`SOUND_COVERS_FOR`):
+   plans due together come seconds apart, and an alert that comes later,
+   as an inexact alarm can, sounds, as it may be its dose's only one.
    Reposts by the reconcile are silent.
 4. **Skip** stops that dose's alerts and dismisses the notification. It
    logs nothing, so Home still shows the dose as missed. Toast:
@@ -128,7 +131,7 @@ delivery runs under `withReminderScheduleLock`.
 - `skipThrough(groupUuid, doseAt)` — Skip: moves the plan's watermark
   (never back) and reschedules it, in one hold.
 - `claimAlertSound(alertAt)` — the sound rule, with the last sounded
-  alert instant kept in memory. A process death between two plans'
+  alert's instant and the time of the last sound kept in memory. A process death between two plans'
   alarms gives two sounds, which is the safe way to fail.
 
 Alarms use `setExactAndAllowWhileIdle` on `RTC_WAKEUP` when
@@ -244,7 +247,9 @@ or off, and a change of the language the app shows (followed in
 `HrtTrackerApplication`'s `followAppLanguage`), repost every reminder on
 screen silently (`refreshDoseReminderNotifications`); a switch between
 Follow system and the language it shows changes nothing, so reposts
-nothing. The language changes in Settings, from API 33 in Android's
+nothing. So does a change of the phone's 12- or 24-hour clock while the
+app runs (`followTimeFormat`); one made while it is dead shows from each
+reminder's next post. The language changes in Settings, from API 33 in Android's
 per-app language setting, and with Follow system when the phone's
 changes: `MainActivity` handles `locale` configuration changes itself,
 so those arrive only as a configuration change, which
@@ -465,7 +470,19 @@ at app start only.
     forgotten, so an alert that comes before it sounds rather than
     posting silently. If nothing else sounds first, the alert that had
     sounded posts silently when the clock reaches its time again: it
-    has sounded once.
+    has sounded once;
+  - a Skip tapped while the clock is set ahead by hand stands once it is
+    set back: the plan's doses up to the skipped one don't ring. Clock
+    changes made by hand aren't tracked. A zone change needs nothing: the
+    watermark is the dose's wall time, which a dose keeps in any zone;
+  - moving to a zone further east jumps the clock past a dose without
+    its alert passing: with repeats Off, or a repeat span shorter than
+    the jump, that dose rings nothing. At 20:30 in Chicago, switching to
+    New York time (21:30) skips a 21:00 dose. A fix would need the zone
+    the alarms were armed in;
+  - setting the clock forward by hand past an armed alert, by 15 minutes
+    to an hour, counts it as late, so "Check permissions" shows until
+    the next on-time delivery or Dismiss.
 - **Repeats in Doze.** The platform limits how often an app's
   `setExactAndAllowWhileIdle` alarms go off: about once a minute in
   normal use, and in low-power idle modes much less often, such as

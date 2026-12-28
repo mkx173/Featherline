@@ -39,6 +39,19 @@ class HrtTrackerApplicationTest {
     }
 
     @Test
+    fun followTimeFormat_repostsTheReminders_onEachChangeOnly() = runTest {
+        val scheduler = mockk<MedicationReminderScheduler>(relaxed = true)
+
+        followTimeFormat(
+            uses24HourFormat = flowOf(false, false, true),
+            medicationReminderScheduler = { scheduler },
+            diagnosticsLogger = mockk(relaxed = true),
+        )
+
+        coVerify(exactly = 1) { scheduler.refreshDoseReminderNotifications() }
+    }
+
+    @Test
     fun followAppLanguage_repostsTheReminders_whenTheAppStartsInALanguageChangedWhileItWasDead() = runTest {
         val notificationManager = mockk<ReminderNotificationManager>(relaxed = true)
         val scheduler = mockk<MedicationReminderScheduler>(relaxed = true)

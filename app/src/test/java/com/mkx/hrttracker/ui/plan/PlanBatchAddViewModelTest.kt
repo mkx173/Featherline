@@ -51,6 +51,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -559,6 +560,27 @@ class PlanBatchAddViewModelTest {
             listOf(Instant.parse("2026-03-08T07:30:00Z"), Instant.parse("2026-03-08T07:30:00Z")),
             entries.map(MedicationLogEntryInput::appliedAt),
         )
+    }
+
+    @Test
+    fun buildPlanBatchAddEntries_addsADoseOnceItsRealTimeHasCome_aroundAClockChange() {
+        fun addedOn(day: LocalDate, time: LocalTime, now: LocalTime, clockNow: String) = buildPlanBatchAddEntries(
+            group = preStartBatchAddGroup(since = day.minusDays(7), time = time),
+            startDate = day,
+            endDate = day,
+            now = day.atTime(now),
+            zoneId = ZoneId.of("America/New_York"),
+            clockNow = Instant.parse(clockNow),
+        ).isNotEmpty()
+
+        // 02:30 is skipped and comes at 03:30 EDT.
+        val spring = LocalDate.of(2027, 3, 14)
+        assertFalse(addedOn(spring, LocalTime.of(2, 30), LocalTime.of(3, 10), "2027-03-14T07:10:00Z"))
+        assertTrue(addedOn(spring, LocalTime.of(2, 30), LocalTime.of(3, 30), "2027-03-14T07:30:00Z"))
+        // 01:30 is on the first pass (EDT): ahead at the first 01:10, past at the second.
+        val fall = LocalDate.of(2027, 11, 7)
+        assertFalse(addedOn(fall, LocalTime.of(1, 30), LocalTime.of(1, 10), "2027-11-07T05:10:00Z"))
+        assertTrue(addedOn(fall, LocalTime.of(1, 30), LocalTime.of(1, 10), "2027-11-07T06:10:00Z"))
     }
 
     @Test

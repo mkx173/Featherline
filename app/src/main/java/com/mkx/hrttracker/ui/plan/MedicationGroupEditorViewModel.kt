@@ -81,10 +81,12 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
 
@@ -205,6 +207,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
     val completionEvents: SharedFlow<MedicationGroupEditorCompletionEvent> =
         _completionEvents.asSharedFlow()
     val currentMinute: StateFlow<LocalDateTime> = appTimeSource.currentMinute
+
+    fun currentInstant(): Instant = appTimeSource.now()
 
     init {
         viewModelScope.launch {
@@ -488,7 +492,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 it.withCreatePastScheduledSlotRecordsEnabledAt(
                     includePastScheduledSlots = includePastScheduledSlots,
                     createPastScheduledSlotRecords = it.createPastScheduledSlotRecords,
-                    enabledAt = currentMinute.value,
+                    enabledAt = appTimeSource.now().truncatedTo(ChronoUnit.MINUTES),
                 )
             }
         }
@@ -502,7 +506,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 it.withCreatePastScheduledSlotRecordsEnabledAt(
                     includePastScheduledSlots = it.includePastScheduledSlots,
                     createPastScheduledSlotRecords = createPastScheduledSlotRecords,
-                    enabledAt = currentMinute.value,
+                    enabledAt = appTimeSource.now().truncatedTo(ChronoUnit.MINUTES),
                 )
             }
         }
@@ -533,10 +537,23 @@ class MedicationGroupEditorViewModel @Inject constructor(
             val reconcileMark = markReconcilePendingBestEffort()
             try {
                 settingsRepository.setRemindersEnabled(enabled)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Not stored: the switch row says again what the settings hold.
+                val storedEnabled = settingsRepository.settingsState.value.remindersEnabled
+                _uiState.update { it.copy(remindersEnabled = storedEnabled) }
+                return@launch
             } finally {
                 reconcileMark?.committed()
             }
-            withContext(NonCancellable) { medicationReminderScheduler.rescheduleAll() }
+            withContext(NonCancellable) {
+                try {
+                    medicationReminderScheduler.rescheduleAll()
+                } catch (_: Exception) {
+                    // The setting is stored, and the mark still owes a pass: the next start runs it.
+                }
+            }
         }
     }
 
@@ -1089,16 +1106,20 @@ class MedicationGroupEditorViewModel @Inject constructor(
             return
         }
 
-        val recordGenerationCutoff = minOf(
-            recordGenerationNow,
-            currentState.createPastScheduledSlotRecordsEnabledAt ?: recordGenerationNow,
-        )
         val saveNow = appTimeSource.now()
+        val zoneId = ZoneId.systemDefault()
+        // An instant: in a repeated fall-back hour the option can be turned on at a later wall
+        // time than the save's.
+        val recordGenerationCutoff = saveNow.truncatedTo(ChronoUnit.MINUTES).let { savedAt ->
+            minOf(savedAt, currentState.createPastScheduledSlotRecordsEnabledAt ?: savedAt)
+        }
         val shouldCreatePastRecords = currentState.canCreatePastScheduledSlotRecords &&
                 currentState.createPastScheduledSlotRecords &&
                 hasPastScheduleOptionWindow(
                     uiState = currentState,
-                    referenceTime = recordGenerationCutoff,
+                    referenceTime = LocalDateTime.ofInstant(recordGenerationCutoff, zoneId),
+                    zoneId = zoneId,
+                    clockNow = recordGenerationCutoff,
                 )
 
         viewModelScope.launch {
@@ -1181,7 +1202,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
                     val recordGenerationResult = if (shouldCreatePastRecords) {
                         savePastScheduledSlotRecords(
                             groupUuid = savedGroupUuid,
-                            now = recordGenerationCutoff,
+                            cutoff = recordGenerationCutoff,
                         )
                     } else {
                         null
@@ -1626,8 +1647,10 @@ class MedicationGroupEditorViewModel @Inject constructor(
 
     private suspend fun savePastScheduledSlotRecords(
         groupUuid: UUID,
-        now: LocalDateTime,
+        cutoff: Instant,
     ): CreatePastScheduledSlotRecordsSaveState {
+        val zoneId = ZoneId.systemDefault()
+        val now = LocalDateTime.ofInstant(cutoff, zoneId)
         return runCatching {
             val savedGroup = medicationGroupRepository.getGroup(groupUuid)
                 ?: throw NoSuchElementException("Medication group $groupUuid was not found.")
@@ -1637,7 +1660,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 startDate = savedGroup.schedule.since,
                 endDate = medicationDay(now, savedGroup.schedule.dayBoundary),
                 now = now,
-                zoneId = ZoneId.systemDefault(),
+                zoneId = zoneId,
+                clockNow = cutoff,
             )
             CreatePastScheduledSlotRecordsSaveState(
                 result = null,
@@ -1741,15 +1765,11 @@ private fun MedicationGroup.toEditorState(
         }
         .sortedBy { slot -> slot.time }
     val normalizedScheduleTimes = normalizedScheduleTimeSlots.map { slot -> slot.time }
-    // Not stored on its own: the earliest effectiveFrom is the start, when after the start
-    // date's own day start. The form's date is the first day as entered: the start's own date
-    // when the start falls on its first medication day, else (a plan that hid its past) that
-    // first day, with the start's date on the time row. The saved first day is kept beside the
-    // start, so the plan keeps its rhythm (every-N days and weeks count from it) until the start
-    // is edited, night owl turned on or off included.
-    val loadedStartAt = schedule.timeSlots
-        .minOfOrNull(MedicationGroupScheduleTime::effectiveFrom)
-        ?.takeIf { it.isAfter(medicationDayStart(schedule.since, schedule.dayBoundary)) }
+    // The form's date is the first day as entered; for a plan that hid its past, the start's
+    // date is on the time row. The saved first day is kept beside the start, so the plan keeps
+    // its rhythm (every-N days and weeks count from it) until the start is edited, night owl
+    // turned on or off included.
+    val loadedStartAt = schedule.pickedStartAt
     val editorMedications = medications.map { medication ->
         medication.toItemUiState()
     }
@@ -1759,10 +1779,7 @@ private fun MedicationGroup.toEditorState(
         defaultGroupName = name,
         hasResolvedInitialGroupName = true,
         scheduleType = schedule.type,
-        sinceDate = loadedStartAt
-            ?.takeIf { medicationDay(it, schedule.dayBoundary) == schedule.since }
-            ?.toLocalDate()
-            ?: schedule.since,
+        sinceDate = schedule.startDate,
         scheduleStart = loadedStartAt?.let { ScheduleStart.Loaded(it, schedule.since) } ?: ScheduleStart.WholeDay,
         medicationDayBoundary = schedule.dayBoundary,
         originalMedicationDayBoundary = schedule.dayBoundary,
@@ -1783,6 +1800,11 @@ private fun MedicationGroup.toEditorState(
             UUID.randomUUID().toString()
         },
         weeklyTime = schedule.times.firstOrNull() ?: LocalTime.of(9, 0),
+        weeklyTimeEffectiveFrom = if (schedule.type == MedicationGroupScheduleType.WEEKLY && schedule.timeSlots.isNotEmpty()) {
+            normalizedScheduleTimeSlots.firstOrNull()?.effectiveFrom
+        } else {
+            null
+        },
         dailyIntervalDays = if (schedule.type == MedicationGroupScheduleType.DAILY) {
             parseScheduleInterval(schedule.interval.toString()).toString()
         } else {
@@ -1793,7 +1815,8 @@ private fun MedicationGroup.toEditorState(
                 MedicationGroupScheduleTimeUiState(
                     localId = slot.uuid.toString(),
                     time = slot.time,
-                    originalTime = slot.time,
+                    originalTime = slot.time.takeIf { schedule.timeSlots.isNotEmpty() },
+                    savedEffectiveFrom = slot.effectiveFrom.takeIf { schedule.timeSlots.isNotEmpty() },
                 )
             }
         } else {
@@ -1803,6 +1826,7 @@ private fun MedicationGroup.toEditorState(
         notificationsEnabled = notificationsEnabled,
         hasResolvedNotificationDefault = true,
         includePastScheduledSlots = includePastScheduledSlots,
+        originalIncludePastScheduledSlots = includePastScheduledSlots,
         groupColorKey = colorKey,
         hasAssignedGroupColor = true,
         isLoadingGroupForEditing = false,
@@ -1854,6 +1878,7 @@ private fun MedicationGroupEditorUiState.toUnsavedDuplicatedGroupState(
         defaultGroupName = defaultGroupName,
         hasResolvedInitialGroupName = true,
         weeklyTimeLocalId = UUID.randomUUID().toString(),
+        weeklyTimeEffectiveFrom = null,
         dailyTimes = dailyTimes.map { dailyTime ->
             MedicationGroupScheduleTimeUiState(time = dailyTime.time)
         },
@@ -1879,6 +1904,7 @@ private fun MedicationGroupEditorUiState.toUnsavedDuplicatedGroupState(
         isArchived = false,
         // Shown, so a start in the past (such as an archive cutoff) is the start saved.
         includePastScheduledSlots = true,
+        originalIncludePastScheduledSlots = true,
         createPastScheduledSlotRecords = false,
         saveMedicationGroupResult = null,
         relatedEntryCount = 0,
@@ -2331,6 +2357,7 @@ data class MedicationGroupEditorUiState(
     val hasUserCustomizedWeeklyDays: Boolean = false,
     val weeklyTimeLocalId: String = UUID.randomUUID().toString(),
     val weeklyTime: LocalTime = LocalTime.of(9, 0),
+    val weeklyTimeEffectiveFrom: LocalDateTime? = null,
     val dailyIntervalDays: String = "1",
     val dailyTimes: List<MedicationGroupScheduleTimeUiState> = listOf(
         MedicationGroupScheduleTimeUiState(time = LocalTime.of(9, 0))
@@ -2358,8 +2385,9 @@ data class MedicationGroupEditorUiState(
     val isFinishingAfterDeleteOrArchive: Boolean = false,
     val isArchived: Boolean = false,
     val includePastScheduledSlots: Boolean = true,
+    val originalIncludePastScheduledSlots: Boolean = true,
     val createPastScheduledSlotRecords: Boolean = false,
-    val createPastScheduledSlotRecordsEnabledAt: LocalDateTime? = null,
+    val createPastScheduledSlotRecordsEnabledAt: Instant? = null,
     val saveMedicationGroupResult: SaveMedicationGroupResult? = null,
     val createPastScheduledSlotRecordsResult: CreatePastScheduledSlotRecordsResult? = null,
     val createdPastScheduledSlotRecordCount: Int? = null,
@@ -2445,7 +2473,7 @@ data class MedicationGroupEditorUiState(
 private fun MedicationGroupEditorUiState.withCreatePastScheduledSlotRecordsEnabledAt(
     includePastScheduledSlots: Boolean,
     createPastScheduledSlotRecords: Boolean,
-    enabledAt: LocalDateTime,
+    enabledAt: Instant,
 ): MedicationGroupEditorUiState {
     val wasEffective = this.includePastScheduledSlots && this.createPastScheduledSlotRecords
     val isEffective = includePastScheduledSlots && createPastScheduledSlotRecords
@@ -2893,4 +2921,5 @@ data class MedicationGroupScheduleTimeUiState(
     val localId: String = UUID.randomUUID().toString(),
     val time: LocalTime,
     val originalTime: LocalTime? = null,
+    val savedEffectiveFrom: LocalDateTime? = null,
 )

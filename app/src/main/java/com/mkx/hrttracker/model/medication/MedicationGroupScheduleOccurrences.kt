@@ -180,6 +180,34 @@ fun MedicationGroupSchedule.occurrencesFrom(
 }
 
 /**
+ * Every occurrence of [timeSlots] from [start] on, each from its own
+ * [MedicationGroupScheduleTime.effectiveFrom], in order, with no horizon.
+ */
+fun MedicationGroupSchedule.ownedOccurrencesFrom(
+    start: LocalDateTime,
+): Sequence<Pair<MedicationGroupScheduleTime, LocalDateTime>> {
+    // In the medication day's own order: with the day ending at 04:00, 01:00 is its last.
+    val slots = timeSlots.sortedBy { slot -> dayBoundary.timeOfDayOrder(slot.time) }
+    if (slots.isEmpty()) {
+        return emptySequence()
+    }
+    val firstDay = maxOf(
+        medicationDay(start, dayBoundary),
+        medicationDay(slots.minOf(MedicationGroupScheduleTime::effectiveFrom), dayBoundary),
+    )
+    return dosingDaysFrom(firstDay)
+        .flatMap { day ->
+            slots.asSequence().map { slot ->
+                val date = if (dayBoundary.isPastMidnight(slot.time)) day.plusDays(1) else day
+                slot to LocalDateTime.of(date, slot.time)
+            }
+        }
+        .filter { (slot, scheduledFor) ->
+            !scheduledFor.isBefore(start) && !scheduledFor.isBefore(slot.effectiveFrom)
+        }
+}
+
+/**
  * Every occurrence from [start] on, in order, with no horizon: it goes from one dosing
  * medication day straight to the next, however far apart, as for a 13-week depot or a plan
  * that starts next year. It ends at the archive cutoff, so an active plan's never ends.
@@ -187,28 +215,10 @@ fun MedicationGroupSchedule.occurrencesFrom(
 fun MedicationGroup.occurrencesInPlanWindowFrom(
     start: LocalDateTime,
 ): Sequence<MedicationGroupSlotOccurrence> {
-    val boundary = schedule.dayBoundary
-    // In the medication day's own order: with the day ending at 04:00, 01:00 is its last.
-    val slots = schedule.timeSlots.sortedBy { slot -> boundary.timeOfDayOrder(slot.time) }
-    if (slots.isEmpty()) {
-        return emptySequence()
-    }
-    val firstDay = maxOf(
-        medicationDay(start, boundary),
-        medicationDay(slots.minOf(MedicationGroupScheduleTime::effectiveFrom), boundary),
-    )
     val archivedAt = archivedAtLocal
-    return schedule.dosingDaysFrom(firstDay)
-        .flatMap { day ->
-            slots.asSequence().map { slot ->
-                val date = if (boundary.isPastMidnight(slot.time)) day.plusDays(1) else day
-                slot to LocalDateTime.of(date, slot.time)
-            }
-        }
+    return schedule.ownedOccurrencesFrom(start)
         .takeWhile { (_, scheduledFor) -> archivedAt == null || scheduledFor.isBefore(archivedAt) }
-        .filter { (slot, scheduledFor) ->
-            !scheduledFor.isBefore(start) && ownsUnloggedOccurrence(slot, scheduledFor)
-        }
+        .filter { (slot, scheduledFor) -> ownsUnloggedOccurrence(slot, scheduledFor) }
         .map { (slot, scheduledFor) ->
             MedicationGroupSlotOccurrence(
                 groupUuid = uuid,

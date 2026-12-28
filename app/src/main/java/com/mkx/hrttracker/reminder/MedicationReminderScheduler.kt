@@ -105,6 +105,9 @@ class MedicationReminderScheduler private constructor(
     // two sounds, which is the safe way to fail.
     private var soundedAlertAt: Instant? = null
 
+    /** When the last sound was made, which can be well after [soundedAlertAt]. */
+    private var lastSoundAt: Instant? = null
+
     /**
      * For a data change reminders must follow, before it commits: marks a reconcile owed
      * until a [rescheduleAll] that starts after [ReconcileMark.committed] completes, so startup
@@ -378,16 +381,20 @@ class MedicationReminderScheduler private constructor(
     /**
      * Whether a post for the alert at [alertAt] should sound: the first plan to arrive at an alert
      * time does, and the others at the same time post silently. So does a late post for an
-     * earlier alert than one that sounded, as another plan's late alarm can be: compared by time
-     * only, it would sound that alert time a second time. A sounded alert later than the clock is
-     * forgotten: an alert sounds at or after its time, so the clock was set back since. The
-     * caller holds the lock.
+     * earlier alert than one that sounded, as another plan's late alarm can be. Either way only
+     * while the last sound is recent ([SOUND_COVERS_FOR]): one that comes long after it sounds. A
+     * sounded alert later than the clock is forgotten: an alert sounds at or after its time, so
+     * the clock was set back since. The caller holds the lock.
      */
     internal fun claimAlertSound(alertAt: Instant): Boolean {
-        if (soundedAlertAt?.isAfter(instantNow()) == true) soundedAlertAt = null
-        if (soundedAlertAt?.let { sounded -> !alertAt.isAfter(sounded) } == true) return false
-        soundedAlertAt = alertAt
-        return true
+        val now = instantNow()
+        val sounded = soundedAlertAt?.takeUnless { it.isAfter(now) }
+        val isCovered = sounded != null && !alertAt.isAfter(sounded) &&
+                lastSoundAt?.let { at -> now.isBefore(at.plus(SOUND_COVERS_FOR)) } == true
+        // Never back: a late alert that sounds still covers the later ones already sounded.
+        soundedAlertAt = if (isCovered) sounded else maxOf(alertAt, sounded ?: alertAt)
+        if (!isCovered) lastSoundAt = now
+        return !isCovered
     }
 
     /** The alert [groupUuid]'s alarm is armed for, if any. */

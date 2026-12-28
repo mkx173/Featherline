@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -91,3 +92,11 @@ private fun formatUtcOffset(offset: ZoneOffset): String {
         "UTC$sign$hours:${minutes.toString().padStart(2, '0')}"
     }
 }
+
+/**
+ * The offset an editor keeps beside the date and time it opens on: which pass of a repeated
+ * fall-back hour they mean. Null anywhere else, so a time later moved into such an hour means its
+ * first pass, as a plan's slot does, and not the pass that shares the offset the editor opened in.
+ */
+fun ZonedDateTime.repeatedHourOffset(): ZoneOffset? =
+    offset.takeIf { zone.rules.getValidOffsets(toLocalDateTime()).size > 1 }

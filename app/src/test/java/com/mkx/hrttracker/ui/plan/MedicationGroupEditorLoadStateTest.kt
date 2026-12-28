@@ -55,6 +55,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -817,7 +818,7 @@ class MedicationGroupEditorLoadStateTest {
 
         assertTrue(viewModel.uiState.value.createPastScheduledSlotRecords)
         assertEquals(
-            LocalDateTime.of(2026, 4, 25, 10, 0),
+            LocalDateTime.of(2026, 4, 25, 10, 0).atZone(ZoneId.systemDefault()).toInstant(),
             viewModel.uiState.value.createPastScheduledSlotRecordsEnabledAt,
         )
 
@@ -839,7 +840,7 @@ class MedicationGroupEditorLoadStateTest {
         // Re-enabling "Show past" restores the remembered choice.
         assertTrue(viewModel.uiState.value.createPastScheduledSlotRecords)
         assertEquals(
-            LocalDateTime.of(2026, 4, 25, 10, 5),
+            LocalDateTime.of(2026, 4, 25, 10, 5).atZone(ZoneId.systemDefault()).toInstant(),
             viewModel.uiState.value.createPastScheduledSlotRecordsEnabledAt,
         )
     }

@@ -56,6 +56,7 @@ import com.mkx.hrttracker.ui.medication.toDoseInstructionDraft
 import com.mkx.hrttracker.ui.medication.validatedWith
 import com.mkx.hrttracker.util.appLanguageLocale
 import com.mkx.hrttracker.util.displayZoneOf
+import com.mkx.hrttracker.util.repeatedHourOffset
 import com.mkx.hrttracker.util.zoneDisplayName
 import dagger.hilt.android.lifecycle.HiltViewModel
 import com.mkx.hrttracker.R
@@ -315,7 +316,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                     appliedDate = now.toLocalDate(),
                     appliedTime = now.toLocalTime().withSecond(0).withNano(0),
                     appliedZoneId = now.zone,
-                    appliedOffset = now.offset,
+                    appliedOffset = now.repeatedHourOffset(),
                     isLoading = normalizedEntryIds.isNotEmpty()
                 )
             }
@@ -1035,8 +1036,8 @@ data class MedicationLogEntryUiState(
     val appliedTime: LocalTime = LocalTime.now().withSecond(0).withNano(0),
     val appliedZoneId: ZoneId = ZoneId.systemDefault(),
     // Which pass of a repeated fall-back hour the date and time mean: the record's, or the
-    // clock's when the sheet opened. Ignored where the wall time is not ambiguous.
-    val appliedOffset: ZoneOffset? = ZonedDateTime.now(appliedZoneId).offset,
+    // clock's when the sheet opened. Null when that moment was in no such hour (repeatedHourOffset).
+    val appliedOffset: ZoneOffset? = ZonedDateTime.now(appliedZoneId).repeatedHourOffset(),
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val isDeleting: Boolean = false,
@@ -1370,7 +1371,7 @@ internal fun buildEditingUiState(
             .takeIf { editableEntries.size == 1 },
         patchWear = PatchWearDraft.of(representativeEntry.patchWearHours),
         appliedZoneId = appliedZoneId,
-        appliedOffset = appliedAtZoned.offset,
+        appliedOffset = appliedAtZoned.repeatedHourOffset(),
         appliedDate = appliedAtLocal.toLocalDate(),
         appliedTime = appliedAtLocal.toLocalTime().withSecond(0).withNano(0)
     ).let { state ->
@@ -1507,7 +1508,7 @@ internal fun buildQuickLogUiState(
         appliedDate = appliedAt.toLocalDate(),
         appliedTime = appliedAt.toLocalTime().withSecond(0).withNano(0),
         appliedZoneId = appliedAt.zone,
-        appliedOffset = appliedAt.offset,
+        appliedOffset = appliedAt.repeatedHourOffset(),
         isLoading = isLoading,
     )
 }

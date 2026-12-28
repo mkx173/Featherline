@@ -9,6 +9,7 @@ import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineSelection
+import com.mkx.hrttracker.model.medication.instantAsOf
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -27,12 +28,15 @@ fun PkProjectionResult.toMainEstradiolTrend(
     now: LocalDateTime,
     zoneId: ZoneId = ZoneId.systemDefault(),
     option: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
-): PkTrendResult? = toMainHormoneTrend(now = now, zoneId = zoneId, option = option)
+    clockNow: Instant = now.atZone(zoneId).toInstant(),
+): PkTrendResult? = toMainHormoneTrend(now = now, zoneId = zoneId, option = option, clockNow = clockNow)
 
+/** The trend at [now], on [clockNow]'s pass of a repeated fall-back hour. */
 fun PkProjectionResult.toMainHormoneTrend(
     now: LocalDateTime,
     zoneId: ZoneId = ZoneId.systemDefault(),
     option: HomeE2ChartWindowOption = HomeE2ChartWindowOption.SEVEN_DAYS,
+    clockNow: Instant = now.atZone(zoneId).toInstant(),
 ): PkTrendResult? {
     val chartWindowStart = now
         .toLocalDate()
@@ -42,7 +46,7 @@ fun PkProjectionResult.toMainHormoneTrend(
         .toInstant()
     return toMainHormoneTrend(
         chartWindowStartEpochMillis = chartWindowStart.toEpochMilli(),
-        nowEpochMillis = now.atZone(zoneId).toInstant().toEpochMilli(),
+        nowEpochMillis = now.instantAsOf(clockNow, zoneId).toEpochMilli(),
         option = option,
     )
 }

@@ -95,7 +95,7 @@ class MainUiModelsTest {
         assertEquals(100.0, hero.targetMin!!, 1e-9)
         assertEquals(200.0, hero.targetMax!!, 1e-9)
         assertEquals("pg/mL", hero.unit)
-        assertEquals(latestEstradiolDoseTime, hero.lastDoseAt)
+        assertEquals(latestEstradiolDoseTime, hero.lastDoseAt?.atZone(testZoneId)?.toLocalDateTime())
         assertEquals(latestEstradiolMedicine, hero.lastDose?.medicine)
         assertEquals(MedicationApplicationType.INJECTION, hero.lastDose?.applicationType)
         assertEquals(latestEstradiolDoseInstruction, hero.lastDose?.doseInstruction)
@@ -146,7 +146,7 @@ class MainUiModelsTest {
             now = now,
         )
 
-        assertEquals(pastDoseTime, hero.lastDoseAt)
+        assertEquals(pastDoseTime, hero.lastDoseAt?.atZone(testZoneId)?.toLocalDateTime())
     }
 
     @Test
@@ -170,7 +170,7 @@ class MainUiModelsTest {
             now = now,
         )
 
-        assertEquals(doseTime, hero.lastDoseAt)
+        assertEquals(doseTime, hero.lastDoseAt?.atZone(testZoneId)?.toLocalDateTime())
     }
 
     @Test
@@ -425,7 +425,7 @@ class MainUiModelsTest {
             ),
             cards.map { it.medication.medicine?.selection }
         )
-        assertEquals(listOf(spiroLastDoseTime, cyproLastDoseTime), cards.map { it.lastDoseAt })
+        assertEquals(listOf(spiroLastDoseTime, cyproLastDoseTime), cards.map { it.lastDoseAt?.atZone(testZoneId)?.toLocalDateTime() })
         assertEquals(
             listOf(spiroActualDoseInstruction, cyproDoseInstruction),
             cards.map { it.lastDose?.doseInstruction }
@@ -574,7 +574,7 @@ class MainUiModelsTest {
             manualRow.id
         )
         assertEquals(cardMedicine, manualRow.medication.medicine)
-        assertEquals(lastDoseTime, manualRow.lastDoseAt)
+        assertEquals(lastDoseTime, manualRow.lastDoseAt?.atZone(testZoneId)?.toLocalDateTime())
         assertEquals(loggedMedicine, manualRow.lastDose?.medicine)
         assertEquals(true, manualRow.isManualRow)
         assertNull(manualRow.nextDoseAt)
@@ -655,7 +655,7 @@ class MainUiModelsTest {
         )
         assertEquals(
             listOf(quarterDoseTime, thirdDoseTime),
-            cards.map { it.lastDoseAt }
+            cards.map { it.lastDoseAt?.atZone(testZoneId)?.toLocalDateTime() }
         )
         assertEquals(
             listOf(quarterDose, thirdDose),
@@ -735,7 +735,7 @@ class MainUiModelsTest {
         )
         assertEquals(
             listOf(null, null, manualDoseTime),
-            cards.map { it.lastDoseAt }
+            cards.map { it.lastDoseAt?.atZone(testZoneId)?.toLocalDateTime() }
         )
         assertEquals(
             listOf(null, null, manualMedicine),
@@ -809,7 +809,7 @@ class MainUiModelsTest {
         assertEquals(2, cards.size)
         assertNull(cards[0].lastDoseAt)
         assertEquals(false, cards[0].isManualRow)
-        assertEquals(pastDoseTime, cards[1].lastDoseAt)
+        assertEquals(pastDoseTime, cards[1].lastDoseAt?.atZone(testZoneId)?.toLocalDateTime())
         assertEquals(true, cards[1].isManualRow)
     }
 
@@ -870,7 +870,7 @@ class MainUiModelsTest {
         )
 
         assertEquals(1, cards.size)
-        assertEquals(groupLinkedDoseTime, cards.single().lastDoseAt)
+        assertEquals(groupLinkedDoseTime, cards.single().lastDoseAt?.atZone(testZoneId)?.toLocalDateTime())
         assertEquals(doseInstruction, cards.single().lastDose?.doseInstruction)
         assertEquals(false, cards.single().isManualRow)
     }
@@ -933,9 +933,9 @@ class MainUiModelsTest {
         )
 
         assertEquals(2, cards.size)
-        assertEquals(groupLinkedDoseTime, cards[0].lastDoseAt)
+        assertEquals(groupLinkedDoseTime, cards[0].lastDoseAt?.atZone(testZoneId)?.toLocalDateTime())
         assertEquals(false, cards[0].isManualRow)
-        assertEquals(manualDoseTime, cards[1].lastDoseAt)
+        assertEquals(manualDoseTime, cards[1].lastDoseAt?.atZone(testZoneId)?.toLocalDateTime())
         assertEquals(true, cards[1].isManualRow)
     }
 
@@ -995,9 +995,9 @@ class MainUiModelsTest {
         )
 
         assertEquals(2, cards.size)
-        assertEquals(loggedMinute, cards[0].lastDoseAt)
+        assertEquals(loggedMinute, cards[0].lastDoseAt?.atZone(testZoneId)?.toLocalDateTime())
         assertEquals(false, cards[0].isManualRow)
-        assertEquals(loggedMinute, cards[1].lastDoseAt)
+        assertEquals(loggedMinute, cards[1].lastDoseAt?.atZone(testZoneId)?.toLocalDateTime())
         assertEquals(true, cards[1].isManualRow)
     }
 
@@ -1076,7 +1076,7 @@ class MainUiModelsTest {
         assertEquals(3, cards.size)
         assertEquals(
             listOf(quarterDoseTime, thirdDoseTime, manualDoseTime),
-            cards.map { it.lastDoseAt }
+            cards.map { it.lastDoseAt?.atZone(testZoneId)?.toLocalDateTime() }
         )
         assertEquals(
             listOf(false, false, true),
@@ -1312,23 +1312,23 @@ class MainUiModelsTest {
 
     @Test
     fun mainCompactElapsedTotalMinutes_counts_elapsed_minute_boundaries() {
-        val appliedAt = LocalDateTime.of(2026, 4, 18, 19, 18, 50)
+        val appliedAt = testInstant(LocalDateTime.of(2026, 4, 18, 19, 18, 50))
 
         assertEquals(
             0L,
-            mainCompactElapsedTotalMinutes(appliedAt, LocalDateTime.of(2026, 4, 18, 19, 18))
+            mainCompactElapsedTotalMinutes(appliedAt, testInstant(LocalDateTime.of(2026, 4, 18, 19, 18)))
         )
         assertEquals(
             1L,
-            mainCompactElapsedTotalMinutes(appliedAt, LocalDateTime.of(2026, 4, 18, 19, 19))
+            mainCompactElapsedTotalMinutes(appliedAt, testInstant(LocalDateTime.of(2026, 4, 18, 19, 19)))
         )
         assertEquals(
             2L,
-            mainCompactElapsedTotalMinutes(appliedAt, LocalDateTime.of(2026, 4, 18, 19, 20))
+            mainCompactElapsedTotalMinutes(appliedAt, testInstant(LocalDateTime.of(2026, 4, 18, 19, 20)))
         )
         assertEquals(
             3L,
-            mainCompactElapsedTotalMinutes(appliedAt, LocalDateTime.of(2026, 4, 18, 19, 21))
+            mainCompactElapsedTotalMinutes(appliedAt, testInstant(LocalDateTime.of(2026, 4, 18, 19, 21)))
         )
     }
 

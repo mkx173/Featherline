@@ -447,14 +447,15 @@ class MainViewModel @Inject constructor(
             if (inputs.settings.showArchivedGroupRecords) allGroups else inputs.activeGroups
         // Sliced at the live time. The projection runs past the chart by its
         // forecast buffer, so a held estimate still covers it across midnight.
+        // Which pass of a fall-back hour `now` is on, for the level and every due and late test below.
+        val clockNow = appTimeSource.now()
         val trendResult = estimate?.projection?.toMainHormoneTrend(
             now = now,
             zoneId = zoneId,
             option = chartWindowOption,
+            clockNow = clockNow,
         )
 
-        // Which pass of a fall-back hour `now` is on, for every due and late test below.
-        val clockNow = appTimeSource.now()
         val doseSections = buildMainDoseSections(
             groups = scheduleGroups,
             entries = visibleEntries,

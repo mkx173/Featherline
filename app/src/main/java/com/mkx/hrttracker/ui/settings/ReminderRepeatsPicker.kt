@@ -69,12 +69,18 @@ internal fun ReminderRepeatsWheels(
     val intervalLabels = if (unitInLabel) intervals.map(Int::toString) else intervalDescriptions
 
     // Until the wheels save something, they show the stored repeats, which can arrive after the
-    // first frame (Settings composes the default first). After that they're the user's; track the
-    // last requested value (saved across process death) so returning to the previous stored value
-    // while an earlier write is still pending still emits the latest selection.
+    // first frame (Settings composes the default first). From then until the store has it, they're
+    // the user's; track the last requested value (saved across process death) so returning to the
+    // previous stored value while an earlier write is still pending still emits the latest
+    // selection. Once stored, they follow the store again: a restore can change it.
     var lastRequestedCount by rememberSaveable { mutableIntStateOf(-1) }
     var lastRequestedInterval by rememberSaveable { mutableIntStateOf(-1) }
     LaunchedEffect(repeats) {
+        if (repeats.count == lastRequestedCount && repeats.intervalMinutes == lastRequestedInterval) {
+            lastRequestedCount = -1
+            lastRequestedInterval = -1
+            return@LaunchedEffect
+        }
         if (lastRequestedCount > 0 || repeats.count == 0) return@LaunchedEffect
         if (countState.isScrollInProgress || intervalState.isScrollInProgress) return@LaunchedEffect
         countState.scrollToOption(RepeatCounts.indexOf(repeats.count).coerceAtLeast(0))

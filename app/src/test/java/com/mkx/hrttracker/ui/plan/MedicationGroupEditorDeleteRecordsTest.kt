@@ -35,6 +35,8 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkStatic
+import java.time.ZoneId
+import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +61,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -697,6 +700,33 @@ class MedicationGroupEditorDeleteRecordsTest {
         runCurrent()
 
         assertTrue(viewModel.uiState.value.remindersEnabled)
+        viewModel.viewModelScope.cancel()
+    }
+
+    @Test
+    fun setMasterRemindersEnabled_showsRemindersOffAgainWhenTheWriteFails() = runTest {
+        settingsStateFlow.value = SettingsState(remindersEnabled = false)
+        every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+        every { medicationLogRepository.observeEntries() } returns flowOf(emptyList())
+        coEvery { medicationReminderScheduler.markReconcilePending() } returns mockk(relaxed = true)
+        coEvery { settingsRepository.setRemindersEnabled(any()) } throws IOException("disk full")
+        val viewModel = MedicationGroupEditorViewModel(
+            medicationGroupRepository = medicationGroupRepository,
+            medicationLogRepository = medicationLogRepository,
+            medicineRepository = medicineRepository,
+            settingsRepository = settingsRepository,
+            medicationReminderScheduler = medicationReminderScheduler,
+            context = context,
+            savedStateHandle = SavedStateHandle(),
+            appTimeSource = appTimeSource,
+        )
+        advanceUntilIdle()
+
+        viewModel.setMasterRemindersEnabled(true)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.remindersEnabled)
+        coVerify(exactly = 0) { medicationReminderScheduler.rescheduleAll(any()) }
         viewModel.viewModelScope.cancel()
     }
 
@@ -1351,6 +1381,137 @@ class MedicationGroupEditorDeleteRecordsTest {
             }
             coVerify(exactly = 1) { medicationReminderScheduler.rescheduleGroup(savedGroupUuid, any()) }
         }
+
+    // New York, 2027-11-07: the option goes on at 01:50 EDT, and the save comes at 01:05 EST, 15
+    // minutes later. The 01:55 dose (EDT) was still ahead when it went on.
+    @Test
+    fun saveNewGroup_withCreatePastRecordsEnabledOnTheFirstPassOfARepeatedHour_addsNoDoseThatWasAhead() = runTest {
+        val deviceZone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        try {
+            val savedGroupUuid = UUID.fromString("45827481-eafa-4be3-8337-07e1f29c7ce1")
+            val saved = slot<Collection<MedicationLogEntryInput>>()
+            every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+            every { medicationLogRepository.observeEntries() } returns flowOf(emptyList())
+            coEvery {
+                medicationGroupRepository.saveGroup(
+                    uuid = null,
+                    name = any(),
+                    colorKey = any(),
+                    schedule = any(),
+                    medications = any(),
+                    notificationsEnabled = any(),
+                    includePastScheduledSlots = any(),
+                    now = any(),
+                )
+            } returns savedGroupUuid
+            coEvery { medicationGroupRepository.getGroup(savedGroupUuid) } returns testMedicationGroup(savedGroupUuid).copy(
+                schedule = MedicationGroupSchedule(
+                    type = MedicationGroupScheduleType.DAILY,
+                    interval = 1,
+                    since = LocalDate.of(2027, 11, 7),
+                    weeklyDaysOfWeek = emptySet(),
+                    times = listOf(LocalTime.of(0, 30), LocalTime.of(1, 55)),
+                ),
+            )
+            coEvery { medicationLogRepository.getEntries() } returns emptyList()
+            coEvery { medicationLogRepository.saveBackfillEntries(capture(saved), deductStock = false) } returns emptyList()
+            coEvery { medicationReminderScheduler.rescheduleGroup(savedGroupUuid, any()) } returns Unit
+            val clock = FakeAppTimeSource(LocalDateTime.of(2027, 11, 7, 1, 0), ZoneId.of("America/New_York"))
+            val viewModel = MedicationGroupEditorViewModel(
+                medicationGroupRepository = medicationGroupRepository,
+                medicationLogRepository = medicationLogRepository,
+                medicineRepository = medicineRepository,
+                settingsRepository = settingsRepository,
+                medicationReminderScheduler = medicationReminderScheduler,
+                context = context,
+                savedStateHandle = SavedStateHandle(),
+                appTimeSource = clock,
+            )
+            advanceUntilIdle()
+            addPickedMedication(viewModel)
+            viewModel.updateSinceDate(LocalDate.of(2027, 11, 6))
+            clock.setCurrentInstant(Instant.parse("2027-11-07T05:50:00Z"))
+            viewModel.updateCreatePastScheduledSlotRecords(true)
+
+            clock.setCurrentInstant(Instant.parse("2027-11-07T06:05:00Z"))
+            viewModel.saveGroup()
+            advanceUntilIdle()
+
+            assertEquals(
+                setOf(LocalDateTime.of(2027, 11, 7, 0, 30)),
+                saved.captured.map { entry -> entry.scheduledFor }.toSet(),
+            )
+        } finally {
+            TimeZone.setDefault(deviceZone)
+        }
+    }
+
+    // New York, 2027-11-07 at the second 01:10 (EST): a plan starting today with only a 01:30
+    // dose (01:30 EDT, 40 minutes ago) still generates that past record on save.
+    @Test
+    fun saveNewGroup_onTheSecondPassOfARepeatedHour_generatesTodaysFirstPassDose() = runTest {
+        val deviceZone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        try {
+            val savedGroupUuid = UUID.fromString("45827481-eafa-4be3-8337-07e1f29c7ce2")
+            val saved = slot<Collection<MedicationLogEntryInput>>()
+            val fallDay = LocalDate.of(2027, 11, 7)
+            every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+            every { medicationLogRepository.observeEntries() } returns flowOf(emptyList())
+            coEvery {
+                medicationGroupRepository.saveGroup(
+                    uuid = null,
+                    name = any(),
+                    colorKey = any(),
+                    schedule = any(),
+                    medications = any(),
+                    notificationsEnabled = any(),
+                    includePastScheduledSlots = any(),
+                    now = any(),
+                )
+            } returns savedGroupUuid
+            coEvery { medicationGroupRepository.getGroup(savedGroupUuid) } returns testMedicationGroup(savedGroupUuid).copy(
+                schedule = MedicationGroupSchedule(
+                    type = MedicationGroupScheduleType.DAILY,
+                    interval = 1,
+                    since = fallDay,
+                    weeklyDaysOfWeek = emptySet(),
+                    times = listOf(LocalTime.of(1, 30)),
+                ),
+            )
+            coEvery { medicationLogRepository.getEntries() } returns emptyList()
+            coEvery { medicationLogRepository.saveBackfillEntries(capture(saved), deductStock = false) } returns emptyList()
+            coEvery { medicationReminderScheduler.rescheduleGroup(savedGroupUuid, any()) } returns Unit
+            val clock = FakeAppTimeSource(fallDay.atTime(1, 0), ZoneId.of("America/New_York"))
+            clock.setCurrentInstant(Instant.parse("2027-11-07T06:10:00Z"))
+            val viewModel = MedicationGroupEditorViewModel(
+                medicationGroupRepository = medicationGroupRepository,
+                medicationLogRepository = medicationLogRepository,
+                medicineRepository = medicineRepository,
+                settingsRepository = settingsRepository,
+                medicationReminderScheduler = medicationReminderScheduler,
+                context = context,
+                savedStateHandle = SavedStateHandle(),
+                appTimeSource = clock,
+            )
+            advanceUntilIdle()
+            addPickedMedication(viewModel)
+            viewModel.updateSinceDate(fallDay)
+            viewModel.updateDailyTime(viewModel.uiState.value.dailyTimes.single().localId, LocalTime.of(1, 30))
+            viewModel.updateCreatePastScheduledSlotRecords(true)
+
+            viewModel.saveGroup()
+            advanceUntilIdle()
+
+            assertEquals(
+                setOf(fallDay.atTime(1, 30)),
+                saved.captured.map { entry -> entry.scheduledFor }.toSet(),
+            )
+        } finally {
+            TimeZone.setDefault(deviceZone)
+        }
+    }
 
     @Test
     fun saveNewGroup_withCreatePastRecordsEnabled_emitsCompletionEventBeforeRecordGenerationCompletes() =

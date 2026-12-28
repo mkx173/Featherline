@@ -17,6 +17,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import java.util.UUID
 
 class PlanUpcomingOccurrencesTest {
@@ -51,6 +52,82 @@ class PlanUpcomingOccurrencesTest {
             ),
             upcoming
         )
+    }
+
+    @Test
+    fun buildNextOccurrencesByGroup_listsADoseInTheSkippedHourUntilItsRealTime() {
+        // New York, 2027-03-14: 02:30 doesn't exist, and comes at 03:30 EDT.
+        val group = medicationGroup(
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2027, 3, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(2, 30))
+            )
+        )
+        fun nextAt(minute: Int) = buildNextOccurrencesByGroup(
+            groups = listOf(group),
+            entries = emptyList(),
+            start = LocalDateTime.of(2027, 3, 14, 3, minute),
+            limit = 1,
+            zoneId = ZoneId.of("America/New_York"),
+        ).getValue(group.uuid).single()
+
+        assertEquals(LocalDateTime.of(2027, 3, 14, 2, 30), nextAt(10))
+        assertEquals(LocalDateTime.of(2027, 3, 15, 2, 30), nextAt(31))
+    }
+
+    @Test
+    fun buildNextOccurrencesByGroup_ordersDosesByTheirRealTime_beforeTheLimit() {
+        // New York, 2027-03-14 at 03:10: 02:20 and 02:50 come at 03:20 and 03:50 EDT.
+        val group = medicationGroup(
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2027, 3, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(2, 20), LocalTime.of(2, 50), LocalTime.of(3, 15), LocalTime.of(3, 30))
+            )
+        )
+        fun next(limit: Int) = buildNextOccurrencesByGroup(
+            groups = listOf(group),
+            entries = emptyList(),
+            start = LocalDateTime.of(2027, 3, 14, 3, 10),
+            limit = limit,
+            zoneId = ZoneId.of("America/New_York"),
+        ).getValue(group.uuid).map(LocalDateTime::toLocalTime)
+
+        assertEquals(listOf(LocalTime.of(3, 15)), next(1))
+        assertEquals(
+            listOf(LocalTime.of(3, 15), LocalTime.of(2, 20), LocalTime.of(3, 30), LocalTime.of(2, 50)),
+            next(4),
+        )
+    }
+
+    @Test
+    fun buildNextOccurrencesByGroup_onTheSecondPassOfARepeatedHour_skipsADoseOnTheFirst() {
+        // New York, 2027-11-07 at the second 01:10 (EST): the 01:30 dose was at 01:30 EDT, 40 minutes ago.
+        val group = medicationGroup(
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2027, 11, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(1, 30))
+            )
+        )
+        fun nextAt(clockNow: String) = buildNextOccurrencesByGroup(
+            groups = listOf(group),
+            entries = emptyList(),
+            start = LocalDateTime.of(2027, 11, 7, 1, 10),
+            limit = 1,
+            zoneId = ZoneId.of("America/New_York"),
+            clockNow = Instant.parse(clockNow),
+        ).getValue(group.uuid).single()
+
+        assertEquals(LocalDateTime.of(2027, 11, 7, 1, 30), nextAt("2027-11-07T05:10:00Z"))
+        assertEquals(LocalDateTime.of(2027, 11, 8, 1, 30), nextAt("2027-11-07T06:10:00Z"))
     }
 
     @Test

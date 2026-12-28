@@ -193,8 +193,9 @@ private fun ArchivedMedicationGroupCard(
     val createdDate = remember(group.createdAt, zoneId) {
         group.createdAt.atZone(zoneId).toLocalDate()
     }
-    val archivedDate = remember(group.archivedAt, zoneId) {
-        group.archivedAt?.atZone(zoneId)?.toLocalDate()
+    // The date it was archived on where the user was, whatever zone the phone is in now.
+    val archivedDate = remember(group.archivedAt, group.archivedAtLocal, zoneId) {
+        (group.archivedAtLocal ?: group.archivedAt?.atZone(zoneId)?.toLocalDateTime())?.toLocalDate()
     }
     val createdText = stringResource(
         R.string.plan_archived_groups_created_at,

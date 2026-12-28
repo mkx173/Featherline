@@ -105,6 +105,12 @@ internal fun MedicationGroup.latestDueReminderAlert(
 internal val ALERT_CURRENT_FOR: Duration = Duration.ofHours(1)
 
 /**
+ * How long a sound covers the alerts at or before its own that come after it: plans due together
+ * come seconds apart. A later one, as an inexact alarm can be, sounds: it may be its dose's only alert.
+ */
+internal val SOUND_COVERS_FOR: Duration = Duration.ofMinutes(5)
+
+/**
  * The wall time from which a plan's doses can still have an alert at or after [instant]: one
  * repeat span back, and a day more for a dose a clock change moved. The entries a pass reads
  * start here too, so a dose logged since it was due counts as logged.

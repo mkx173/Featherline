@@ -81,8 +81,8 @@ class TestosteronePipelineTest {
         assertTrue(imInputs.hasTestosteroneData)
         assertTrue(!imInputs.hasEstradiolData)
 
-        val imEstimate = E2Derivation.deriveHomeEstimate(imInputs, now, zoneId, {})
-        val scEstimate = E2Derivation.deriveHomeEstimate(scInputs, now, zoneId, {})
+        val imEstimate = E2Derivation.deriveHomeEstimate(imInputs, now, zoneId) {}
+        val scEstimate = E2Derivation.deriveHomeEstimate(scInputs, now, zoneId) {}
         assertEquals(PkHormone.TESTOSTERONE, imEstimate.hormone)
         assertEquals(PkConcentrationUnit.NG_PER_DL, imEstimate.projection.concentrationUnit)
         assertTrue(imEstimate.bandKnots.isEmpty())
@@ -265,9 +265,9 @@ class TestosteronePipelineTest {
         val thirtyDayInputs = sevenDayInputs.copy(option = HomeE2ChartWindowOption.THIRTY_DAYS)
         val twoDoseInputs = sevenDayInputs.copy(testosteroneEntries = withoutOldest)
 
-        val sevenDay = E2Derivation.deriveHomeEstimate(sevenDayInputs, now, zoneId, {})
-        val thirtyDay = E2Derivation.deriveHomeEstimate(thirtyDayInputs, now, zoneId, {})
-        val twoDose = E2Derivation.deriveHomeEstimate(twoDoseInputs, now, zoneId, {})
+        val sevenDay = E2Derivation.deriveHomeEstimate(sevenDayInputs, now, zoneId) {}
+        val thirtyDay = E2Derivation.deriveHomeEstimate(thirtyDayInputs, now, zoneId) {}
+        val twoDose = E2Derivation.deriveHomeEstimate(twoDoseInputs, now, zoneId) {}
 
         val sevenCurrent = requireNotNull(sevenDay.projection.toMainHormoneTrend(now, zoneId)).currentConcentration
         val thirtyCurrent = requireNotNull(thirtyDay.projection.toMainHormoneTrend(now, zoneId)).currentConcentration

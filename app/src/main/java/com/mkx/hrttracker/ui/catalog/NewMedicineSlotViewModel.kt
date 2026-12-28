@@ -28,6 +28,7 @@ import com.mkx.hrttracker.ui.medication.toDoseInstruction
 import com.mkx.hrttracker.ui.medication.toDoseInstructionDraft
 import com.mkx.hrttracker.ui.medication.validatedWith
 import com.mkx.hrttracker.ui.medication.withCountText
+import com.mkx.hrttracker.util.repeatedHourOffset
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -85,7 +86,7 @@ class NewMedicineSlotViewModel @Inject constructor(
             appliedDate = now.toLocalDate(),
             appliedTime = now.toLocalTime().withSecond(0).withNano(0),
             appliedZoneId = zoneId,
-            appliedOffset = now.offset,
+            appliedOffset = now.repeatedHourOffset(),
         )
     }
 

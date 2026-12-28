@@ -1,6 +1,8 @@
 package com.mkx.hrttracker.model.medication
 
 import com.mkx.hrttracker.util.MedicationDayBoundary
+import com.mkx.hrttracker.util.medicationDay
+import com.mkx.hrttracker.util.medicationDayStart
 import java.nio.charset.StandardCharsets
 import java.time.DayOfWeek
 import java.time.Instant
@@ -90,7 +92,27 @@ data class MedicationGroupSchedule(
             effectiveFrom = since.atStartOfDay(),
         )
     },
-)
+) {
+    /**
+     * The start when it is a picked moment, after the first day's own start; null for a whole day.
+     * Not stored on its own: it is the earliest effectiveFrom.
+     */
+    val pickedStartAt: LocalDateTime?
+        get() = timeSlots
+            .minOfOrNull(MedicationGroupScheduleTime::effectiveFrom)
+            ?.takeIf { it.isAfter(medicationDayStart(since, dayBoundary)) }
+
+    /**
+     * The first day as entered and shown: the start's own date when the start falls on its first
+     * medication day ([since]), as a night-owl plan started at 01:00 has the day before as its
+     * first; else (a plan that hid its past) that first day.
+     */
+    val startDate: LocalDate
+        get() = pickedStartAt
+            ?.takeIf { medicationDay(it, dayBoundary) == since }
+            ?.toLocalDate()
+            ?: since
+}
 
 data class MedicationGroupScheduleTime(
     val uuid: UUID,

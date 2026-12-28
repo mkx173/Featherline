@@ -11,7 +11,6 @@ import com.mkx.hrttracker.model.pk.PkProjectionResult
 import com.mkx.hrttracker.model.pk.resultIdsWith
 import com.mkx.hrttracker.startup.StartupTiming
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
-import com.mkx.hrttracker.util.currentMinute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -35,8 +34,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -59,7 +60,8 @@ private data class Observed(
     val current: E2InputsRecord?,
     val behind: Boolean,
     val generation: Long,
-    val minute: LocalDateTime,
+    val clockNow: Instant,
+    val zoneId: ZoneId,
 )
 
 /** The calibration page's estimate section: the fit as the page renders it, and the lab flags beside it. */
@@ -159,7 +161,9 @@ class E2EstimateRepository @Inject constructor(
     fun observeHome(now: Flow<LocalDateTime>): Flow<E2State<HomeE2Estimate>> = observe(
         now = now,
         keyOf = E2Derivation::homeEstimateKey,
-        derivationOf = { key, inputs, minute, zoneId -> homeDerivation(key, inputs.e2Inputs(), minute, zoneId) },
+        derivationOf = { key, inputs, minute, zoneId, clockNow ->
+            homeDerivation(key, inputs.e2Inputs(), minute, zoneId, clockNow)
+        },
         onAdmitted = { estimate -> latestHomeState.value = estimate },
     )
 
@@ -174,8 +178,8 @@ class E2EstimateRepository @Inject constructor(
      */
     fun observeCalibration(now: Flow<LocalDateTime>): Flow<E2State<CalibrationEstimate>> = observe(
         now = now,
-        keyOf = E2Derivation::calibrationRenderKey,
-        derivationOf = { key, inputs, minute, zoneId ->
+        keyOf = { inputs, minute, zoneId, _ -> E2Derivation.calibrationRenderKey(inputs, minute, zoneId) },
+        derivationOf = { key, inputs, minute, zoneId, _ ->
             calibrationMemo.derivation(key) { deriveCalibration(key, inputs, minute, zoneId) }
         },
     )
@@ -183,8 +187,8 @@ class E2EstimateRepository @Inject constructor(
     /** One kind of estimate, observed as [observeHome] describes. */
     private fun <K, T : Any> observe(
         now: Flow<LocalDateTime>,
-        keyOf: (E2Inputs, LocalDateTime, ZoneId) -> K,
-        derivationOf: (K, E2InputsRecord, LocalDateTime, ZoneId) -> Deferred<Derivation<T>>,
+        keyOf: (E2Inputs, LocalDateTime, ZoneId, Instant) -> K,
+        derivationOf: (K, E2InputsRecord, LocalDateTime, ZoneId, Instant) -> Deferred<Derivation<T>>,
         onAdmitted: (T) -> Unit = {},
     ): Flow<E2State<T>> = flow {
         loaded.await()
@@ -195,22 +199,24 @@ class E2EstimateRepository @Inject constructor(
         // The generation whose run the worker gave up on: its hold released,
         // and the minute's re-asks for it run silently.
         var releasedGeneration = -1L
-        // Only a trigger: [now]'s own minute can be a cached one.
+        // Only a trigger: [now]'s own minute can be a cached one. Keeping the instant and zone
+        // together separates the two passes of a repeated hour and keeps minute, key and
+        // derivation on the same clock read.
+        fun readClockMinute() = clock.instant().truncatedTo(ChronoUnit.MINUTES) to ZoneId.systemDefault()
         val minutes = now
-            .map { currentMinute(clock) }
-            .onStart { emit(currentMinute(clock)) }
+            .map { readClockMinute() }
+            .onStart { emit(readClockMinute()) }
             .distinctUntilChanged()
         emitAll(
             combine(
                 homeSnapshotRepository.cache.filterNotNull(),
                 homeSnapshotRepository.generation,
                 minutes,
-            ) { cache, generation, minute ->
+            ) { cache, generation, (clockNow, zoneId) ->
                 val behind = cache.generation != generation
-                Observed(cache.e2Inputs?.takeIf { !behind }, behind, generation, minute)
+                Observed(cache.e2Inputs?.takeIf { !behind }, behind, generation, clockNow, zoneId)
             }
-                .transformLatest { (current, behind, generation, minute) ->
-                    val zoneId = ZoneId.systemDefault()
+                .transformLatest { (current, behind, generation, clockNow, zoneId) ->
                     if (current == null) {
                         // Behind a mutation, or missing: nothing to derive
                         // from until a run publishes current inputs. Asks
@@ -245,7 +251,8 @@ class E2EstimateRepository @Inject constructor(
                     if (current.hasDueLab(clock.millis())) {
                         homeSnapshotRepository.requestRebuildIfIdle()
                     }
-                    val key = keyOf(current.e2Inputs(), minute, zoneId)
+                    val minute = LocalDateTime.ofInstant(clockNow, zoneId)
+                    val key = keyOf(current.e2Inputs(), minute, zoneId, clockNow)
                     if (key == shownKey) {
                         // A change the estimate doesn't read: settled, the hold released.
                         shownGeneration = current.generation
@@ -253,7 +260,7 @@ class E2EstimateRepository @Inject constructor(
                         emit(state)
                         return@transformLatest
                     }
-                    val derivation = derivationOf(key, current, minute, zoneId)
+                    val derivation = derivationOf(key, current, minute, zoneId, clockNow)
                     if (!derivation.isCompleted) {
                         val pending = if (state.value != null && current.generation > shownGeneration) {
                             E2Pending.USER
@@ -290,11 +297,12 @@ class E2EstimateRepository @Inject constructor(
         try {
             loaded.await()
             val inputs = currentInputs()?.e2Inputs() ?: return
-            val now = currentMinute(clock)
+            val clockNow = clock.instant().truncatedTo(ChronoUnit.MINUTES)
             val zoneId = ZoneId.systemDefault()
-            val key = E2Derivation.homeEstimateKey(inputs, now, zoneId)
+            val now = LocalDateTime.ofInstant(clockNow, zoneId)
+            val key = E2Derivation.homeEstimateKey(inputs, now, zoneId, clockNow)
             if (key == storedKey) return
-            val derived = homeDerivation(key, inputs, now, zoneId).await()
+            val derived = homeDerivation(key, inputs, now, zoneId, clockNow).await()
             val estimate = derived.value ?: return
             if (derived.storable) persist(HomeE2EstimateRecord(key, estimate))
         } catch (cancellation: CancellationException) {
@@ -337,8 +345,9 @@ class E2EstimateRepository @Inject constructor(
         inputs: E2Inputs,
         now: LocalDateTime,
         zoneId: ZoneId,
+        clockNow: Instant,
     ): Deferred<Derivation<HomeE2Estimate>> = homeMemo.derivation(key) {
-        deriveHome(key, inputs, now, zoneId).also { derived ->
+        deriveHome(key, inputs, now, zoneId, clockNow).also { derived ->
             // Written behind, outside this derivation, so no one waiting for
             // the estimate waits for the disk.
             if (derived.storable) {
@@ -360,11 +369,12 @@ class E2EstimateRepository @Inject constructor(
         inputs: E2Inputs,
         now: LocalDateTime,
         zoneId: ZoneId,
+        clockNow: Instant,
     ): Derivation<HomeE2Estimate> {
         val startNanos = System.nanoTime()
         var bandFailed = false
         val estimate = try {
-            E2Derivation.deriveHomeEstimate(inputs, now, zoneId) { throwable ->
+            E2Derivation.deriveHomeEstimate(inputs, now, zoneId, clockNow) { throwable ->
                 bandFailed = true
                 diagnosticsLogger.warning(TAG, "home_e2_estimate_band_failed", throwable)
             }
@@ -427,9 +437,11 @@ class E2EstimateRepository @Inject constructor(
         try {
             writeMutex.withLock {
                 if (record.key == storedKey) return
-                val now = currentMinute(clock)
+                val clockNow = clock.instant().truncatedTo(ChronoUnit.MINUTES)
+                val zoneId = ZoneId.systemDefault()
+                val now = LocalDateTime.ofInstant(clockNow, zoneId)
                 val current = currentInputs()
-                    ?.let { inputs -> E2Derivation.homeEstimateKey(inputs.e2Inputs(), now, ZoneId.systemDefault()) }
+                    ?.let { inputs -> E2Derivation.homeEstimateKey(inputs.e2Inputs(), now, zoneId, clockNow) }
                 if (current != record.key) {
                     diagnosticsLogger.info(TAG, "home_e2_estimate_write_skipped reason=key_moved")
                     return

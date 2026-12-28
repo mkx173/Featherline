@@ -22,6 +22,7 @@ import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.util.AppTimeSource
 import com.mkx.hrttracker.util.TimeZoneChangeNoticeController
 import com.mkx.hrttracker.util.initAppLocales
+import com.mkx.hrttracker.util.observeUses24HourTimeFormat
 import com.mkx.hrttracker.util.ToastManager
 import com.mkx.hrttracker.widget.HomeWidgetManager
 import dagger.hilt.android.HiltAndroidApp
@@ -30,7 +31,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -101,6 +104,13 @@ class HrtTrackerApplication : Application() {
                 languages = settingsRepository.shownAppLanguage,
                 lastLanguageTag = settingsRepository::lastRunAppLanguageTag,
                 reminderNotificationManager = reminderNotificationManager,
+                medicationReminderScheduler = medicationReminderScheduler::get,
+                diagnosticsLogger = diagnosticsLogger,
+            )
+        }
+        applicationScope.launch {
+            followTimeFormat(
+                uses24HourFormat = observeUses24HourTimeFormat(),
                 medicationReminderScheduler = medicationReminderScheduler::get,
                 diagnosticsLogger = diagnosticsLogger,
             )
@@ -242,12 +252,38 @@ internal suspend fun followAppLanguage(
         // config-overridden context — the ApplicationContext's Resources may still be on the
         // old locale at this point.
         reminderNotificationManager.createNotificationChannel(languageTag = option.languageTag)
-        try {
-            medicationReminderScheduler().refreshDoseReminderNotifications()
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            diagnosticsLogger.warning("HrtTrackerApplication", "application_reminder_repost_failed", error)
-        }
+        repostShownReminders(medicationReminderScheduler, diagnosticsLogger)
+    }
+}
+
+/**
+ * On each change of the phone's 12- or 24-hour setting while the app runs, reposts the reminders on
+ * screen in it, silently. Android sends no broadcast for it.
+ */
+// ponytail: one changed while the app is dead shows from each reminder's next repeat or post.
+internal suspend fun followTimeFormat(
+    uses24HourFormat: Flow<Boolean>,
+    medicationReminderScheduler: () -> MedicationReminderScheduler,
+    diagnosticsLogger: AppDiagnosticsLogger,
+) {
+    // The first value is the setting as it was, not a change.
+    uses24HourFormat
+        // The app's scope has no handler: a setting that can't be watched must not end the process.
+        .catch { error -> diagnosticsLogger.warning("HrtTrackerApplication", "application_time_format_stream_failed", error) }
+        .distinctUntilChanged()
+        .drop(1)
+        .collect { repostShownReminders(medicationReminderScheduler, diagnosticsLogger) }
+}
+
+private suspend fun repostShownReminders(
+    medicationReminderScheduler: () -> MedicationReminderScheduler,
+    diagnosticsLogger: AppDiagnosticsLogger,
+) {
+    try {
+        medicationReminderScheduler().refreshDoseReminderNotifications()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        diagnosticsLogger.warning("HrtTrackerApplication", "application_reminder_repost_failed", error)
     }
 }

@@ -7,9 +7,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 
 class MedicationGroupEditorScheduleStartTest {
     private val today = LocalDate.of(2026, 4, 25)
@@ -176,5 +178,58 @@ class MedicationGroupEditorScheduleStartTest {
         )
 
         assertEquals(LocalDateTime.of(today.plusDays(2), LocalTime.of(9, 0)), occurrences.first())
+    }
+
+    @Test
+    fun pastScheduleWindow_comparesInstantsAroundAClockChange() {
+        val newYork = ZoneId.of("America/New_York")
+
+        // Spring-forward 2027-03-14: 02:30 comes at 03:30 EDT, so at 03:10 it is not past yet.
+        val spring = LocalDate.of(2027, 3, 14)
+        val springGapOnly = state(sinceDate = spring)
+            .copy(dailyTimes = listOf(MedicationGroupScheduleTimeUiState(time = LocalTime.of(2, 30))))
+        assertFalse(hasPastScheduleOptionWindow(springGapOnly, spring.atTime(3, 10), newYork))
+        assertTrue(hasPastScheduleOptionWindow(springGapOnly, spring.atTime(3, 31), newYork))
+
+        // With another slot past the gap that already happened (03:05 EDT), the window is open
+        // even though 02:30 precedes it in wall-clock order.
+        val springWithPastSlot = springGapOnly.copy(
+            dailyTimes = listOf(
+                MedicationGroupScheduleTimeUiState(time = LocalTime.of(2, 30)),
+                MedicationGroupScheduleTimeUiState(time = LocalTime.of(3, 5)),
+            )
+        )
+        assertTrue(hasPastScheduleOptionWindow(springWithPastSlot, spring.atTime(3, 10), newYork))
+
+        // Fall-back 2027-11-07: 01:30 EDT is ahead on the first 01:10 pass, past on the second.
+        val fall = LocalDate.of(2027, 11, 7)
+        val fallState = state(sinceDate = fall)
+            .copy(dailyTimes = listOf(MedicationGroupScheduleTimeUiState(time = LocalTime.of(1, 30))))
+        assertFalse(
+            hasPastScheduleOptionWindow(
+                uiState = fallState,
+                referenceTime = fall.atTime(1, 10),
+                zoneId = newYork,
+                clockNow = Instant.parse("2027-11-07T05:10:00Z"),
+            )
+        )
+        assertTrue(
+            hasPastScheduleOptionWindow(
+                uiState = fallState,
+                referenceTime = fall.atTime(1, 10),
+                zoneId = newYork,
+                clockNow = Instant.parse("2027-11-07T06:10:00Z"),
+            )
+        )
+        // Starting Now never opens the past-schedule window, even on a repeated hour's second pass.
+        assertFalse(
+            hasPastScheduleOptionWindow(
+                uiState = state(sinceDate = fall, startsNow = true)
+                    .copy(dailyTimes = listOf(MedicationGroupScheduleTimeUiState(time = LocalTime.of(1, 30)))),
+                referenceTime = fall.atTime(1, 10),
+                zoneId = newYork,
+                clockNow = Instant.parse("2027-11-07T06:10:00Z"),
+            )
+        )
     }
 }
