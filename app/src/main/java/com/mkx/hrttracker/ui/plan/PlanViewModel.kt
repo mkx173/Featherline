@@ -265,8 +265,9 @@ internal fun buildNextOccurrencesByGroup(
         // records ahead.
         if (group.medications.isEmpty()) return@associate group.uuid to emptyList()
         group.uuid to group
-            .occurrencesInPlanWindowFrom(start = start)
-            // On the second pass of a repeated hour, a dose on its first has passed.
+            // Between instants, as reminders: from a day back, since a dose the clocks skipped comes
+            // after its wall time, and one on a repeated hour's first pass has passed on its second.
+            .occurrencesInPlanWindowFrom(start = start.minusDays(1))
             .filterNot { occurrence -> occurrence.scheduledFor.atZone(zoneId).toInstant().isBefore(startInstant) }
             .filter { occurrence ->
                 // A record logged early or late still takes the dose off the list.

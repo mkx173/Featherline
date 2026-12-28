@@ -114,6 +114,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -400,6 +401,18 @@ private fun PatchStickerIcon(status: PatchStatus) {
 }
 
 /**
+ * Which pass of a repeated fall-back hour a time edited from [at] means: [at]'s own in such an hour,
+ * else the last one seen, so a time moved out of the hour and back keeps its pass. Null with none seen.
+ */
+@Composable
+internal fun rememberRepeatedHourPass(at: ZonedDateTime): ZoneOffset? {
+    val current = at.repeatedHourOffset()
+    var lastSeen by rememberSaveable { mutableStateOf(current) }
+    SideEffect { if (current != null) lastSeen = current }
+    return current ?: lastSeen
+}
+
+/**
  * The status row once the patch came off, by its wear time or by hand: Automatically or Manually
  * removed, and when. A split row, as SplitSwitchListItem draws the worn sheet's Remove
  * automatically row: a tap on its text side opens it to a date, a time and Now, which draft a
@@ -436,6 +449,7 @@ private fun PatchRemovalRow(
     val actionText = stringResource(if (open) R.string.patch_status_collapse else R.string.patch_status_expand)
 
     val removedAtZoned = removedAt.atZone(zone)
+    val repeatedHourPass = rememberRepeatedHourPass(removedAtZoned)
     // The header takes the tap, and its ripple covers the header's whole row, the other side's
     // too, but not the opened fields: on some phones (Samsung's) a ripple keeps the size it had at
     // the press, so it would cover only the closed card as it opens. Its press rounds the card's
@@ -525,13 +539,13 @@ private fun PatchRemovalRow(
                         // The time of day stays; on its own pass of an hour the clocks repeat, as Put on's.
                         onDateChange = { date ->
                             onRemovedAtChange(
-                                ZonedDateTime.ofLocal(date.atTime(removedAtZoned.toLocalTime()), zone, removedAtZoned.repeatedHourOffset()).toInstant(),
+                                ZonedDateTime.ofLocal(date.atTime(removedAtZoned.toLocalTime()), zone, repeatedHourPass).toInstant(),
                             )
                         },
                         // The date stays.
                         onTimeChange = { time ->
                             onRemovedAtChange(
-                                ZonedDateTime.ofLocal(removedAtZoned.toLocalDate().atTime(time), zone, removedAtZoned.repeatedHourOffset()).toInstant(),
+                                ZonedDateTime.ofLocal(removedAtZoned.toLocalDate().atTime(time), zone, repeatedHourPass).toInstant(),
                             )
                         },
                         minimumDate = appliedDate,

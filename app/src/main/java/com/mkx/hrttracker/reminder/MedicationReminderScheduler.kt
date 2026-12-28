@@ -193,22 +193,13 @@ class MedicationReminderScheduler private constructor(
         val entries = medicationLogRepository.getScheduledGroupEntriesSince(
             reminderDosesFrom(now, settings.reminderRepeats, ZoneId.systemDefault())
         )
-        // A skip is of a dose that has come, so one well ahead of the clock was made while the clock
-        // was set ahead, and would silence every dose until then. The day of slack keeps a real
-        // skip after a flight west. A clock set back runs this pass.
-        val skipLimit = LocalDateTime.ofInstant(now, ZoneId.systemDefault()).plusDays(1)
-        var skippedThrough = reminderScheduleStore.getSkippedThrough()
-        if (skippedThrough.values.any { skipped -> skipped.isAfter(skipLimit) }) {
-            reminderScheduleStore.forgetSkipsAfter(skipLimit)
-            skippedThrough = skippedThrough.filterValues { skipped -> !skipped.isAfter(skipLimit) }
-        }
         val plans = buildNextMedicationReminderPlans(
             groups = groups,
             entries = entries,
             now = now,
             armed = stored.armedAlerts(),
             repeats = settings.reminderRepeats,
-            skippedThrough = skippedThrough,
+            skippedThrough = reminderScheduleStore.getSkippedThrough(),
         )
 
         // Stored first: a failure after leaves a key with no alarm, which the next pass arms,

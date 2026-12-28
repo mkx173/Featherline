@@ -55,6 +55,30 @@ class PlanUpcomingOccurrencesTest {
     }
 
     @Test
+    fun buildNextOccurrencesByGroup_listsADoseInTheSkippedHourUntilItsRealTime() {
+        // New York, 2027-03-14: 02:30 doesn't exist, and comes at 03:30 EDT.
+        val group = medicationGroup(
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2027, 3, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(2, 30))
+            )
+        )
+        fun nextAt(minute: Int) = buildNextOccurrencesByGroup(
+            groups = listOf(group),
+            entries = emptyList(),
+            start = LocalDateTime.of(2027, 3, 14, 3, minute),
+            limit = 1,
+            zoneId = ZoneId.of("America/New_York"),
+        ).getValue(group.uuid).single()
+
+        assertEquals(LocalDateTime.of(2027, 3, 14, 2, 30), nextAt(10))
+        assertEquals(LocalDateTime.of(2027, 3, 15, 2, 30), nextAt(31))
+    }
+
+    @Test
     fun buildNextOccurrencesByGroup_onTheSecondPassOfARepeatedHour_skipsADoseOnTheFirst() {
         // New York, 2027-11-07 at the second 01:10 (EST): the 01:30 dose was at 01:30 EDT, 40 minutes ago.
         val group = medicationGroup(

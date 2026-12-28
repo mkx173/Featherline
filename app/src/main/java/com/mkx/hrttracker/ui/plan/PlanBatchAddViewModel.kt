@@ -23,6 +23,7 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.RunwayProjection
+import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.isActive
 import com.mkx.hrttracker.model.medication.isScheduledAt
 import com.mkx.hrttracker.model.medication.ownsUnloggedOccurrence
@@ -148,6 +149,7 @@ class PlanBatchAddViewModel @Inject constructor(
                 startDate = startDate,
                 endDate = endDate,
                 now = now,
+                clockNow = appTimeSource.now(),
             )
         } else {
             PlanBatchAddEntryPlan()
@@ -569,6 +571,8 @@ internal fun buildPlanBatchAddEntries(
     endDate: LocalDate,
     now: LocalDateTime = LocalDateTime.now(),
     zoneId: ZoneId = ZoneId.systemDefault(),
+    // Which pass of a repeated fall-back hour [now] is on.
+    clockNow: Instant = now.atZone(zoneId).toInstant(),
 ): List<MedicationLogEntryInput> {
     return buildPlanBatchAddEntryPlan(
         group = group,
@@ -577,6 +581,7 @@ internal fun buildPlanBatchAddEntries(
         endDate = endDate,
         now = now,
         zoneId = zoneId,
+        clockNow = clockNow,
     ).entries
 }
 
@@ -592,6 +597,8 @@ internal fun buildPlanBatchAddEntryPlan(
     endDate: LocalDate,
     now: LocalDateTime = LocalDateTime.now(),
     zoneId: ZoneId = ZoneId.systemDefault(),
+    // Which pass of a repeated fall-back hour [now] is on.
+    clockNow: Instant = now.atZone(zoneId).toInstant(),
 ): PlanBatchAddEntryPlan {
     if (group.medications.isEmpty() || startDate.isAfter(endDate)) {
         return PlanBatchAddEntryPlan()
@@ -607,6 +614,7 @@ internal fun buildPlanBatchAddEntryPlan(
         .groupBy { entry -> entry.scheduledFor?.toLocalDate() }
     val signatureCount = group.medications.distinctBy(MedicationSignature::fromGroupMedication).size
 
+    val nowInstant = now.instantAsOf(clockNow, zoneId)
     val entries = mutableListOf<MedicationLogEntryInput>()
     var skippedEntryCount = 0
 
@@ -615,7 +623,7 @@ internal fun buildPlanBatchAddEntryPlan(
         startDate = startDate,
         endDate = endDate,
     ).forEach { occurrence ->
-        if (occurrence.isAfter(now)) {
+        if (occurrence.atZone(zoneId).toInstant().isAfter(nowInstant)) {
             return@forEach
         }
         val scheduleTime = group.schedule.timeSlots.firstOrNull { slot ->

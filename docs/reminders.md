@@ -154,9 +154,7 @@ empty) holds:
   cancel orphans and to arm again an alert that passed undelivered;
 - each plan's **skip watermark**: the latest dose time you tapped Skip
   on. Alerts consider only doses after it. One value per plan, so it
-  never grows past the plans ever skipped; a restore clears them all,
-  and a full pass drops one more than a day after the clock (see
-  [Edge cases](#edge-cases));
+  never grows past the plans ever skipped; a restore clears them all;
 - each patch's armed [removal alarm](#patch-removal-reminders);
 - what Dose reminders' [Check permissions](#check-permissions) line is
   worked out from;
@@ -472,10 +470,11 @@ at app start only.
     forgotten, so an alert that comes before it sounds rather than
     posting silently. If nothing else sounds first, the alert that had
     sounded posts silently when the clock reaches its time again: it
-    has sounded once. A Skip tapped while the clock was ahead goes too:
-    the forced pass drops a watermark more than a day after the clock,
-    which would silence the plan until then. The day keeps a real Skip
-    after a flight west;
+    has sounded once;
+  - a Skip tapped while the clock is set ahead by hand stands once it is
+    set back: the plan's doses up to the skipped one don't ring. Clock
+    changes made by hand aren't tracked. A zone change needs nothing: the
+    watermark is the dose's wall time, which a dose keeps in any zone;
   - moving to a zone further east jumps the clock past a dose without
     its alert passing: with repeats Off, or a repeat span shorter than
     the jump, that dose rings nothing. At 20:30 in Chicago, switching to

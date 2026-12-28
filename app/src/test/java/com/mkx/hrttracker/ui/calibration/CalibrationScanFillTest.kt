@@ -11,6 +11,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -123,5 +125,22 @@ class CalibrationScanFillTest {
         assertTrue(canSaveCalibrationEditorState(filled))
         // A value the user typed is not marked.
         assertNull(form.withScannedResults(outcome, SettingsState()).drafts.single { it.analyteKey == BloodAnalyteKey.T }.scanMark)
+    }
+
+    // Collected at 01:30 on the first pass of New York's repeated hour, drafted from a form opened
+    // later that day. The process dies, and the form it comes back to opens on the second pass.
+    @Test
+    fun aDraftWithNoOffset_keepsItsFirstPass_whateverTheFormOpensOn() {
+        val drafted = CalibrationEditorUiState(
+            collectedDate = LocalDate.of(2026, 11, 1),
+            collectedTime = LocalTime.of(1, 30),
+            collectedZoneId = ZoneId.of("America/New_York"),
+            collectedOffset = null,
+        )
+        val base = drafted.copy(collectedOffset = ZoneOffset.ofHours(-5))
+
+        val restored = drafted.toDraftSnapshot().applyTo(base, SettingsState())
+
+        assertEquals(Instant.parse("2026-11-01T05:30:00Z"), restored.toCollectedAtInstant())
     }
 }

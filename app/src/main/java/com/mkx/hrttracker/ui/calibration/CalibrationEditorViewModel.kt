@@ -1372,10 +1372,10 @@ internal fun CalibrationEditorDraftSnapshot.applyTo(
         collectedTime = LocalTime.ofSecondOfDay(collectedTimeSecondOfDay.toLong()),
         collectedZoneId = runCatching { ZoneId.of(collectedZoneId) }
             .getOrDefault(base.collectedZoneId),
-        // A hand-edited or out-of-range offset falls back, as an unknown zone does.
+        // None saved is the draft's own: its time is on a repeated hour's first pass, whatever
+        // pass [base] opened on. An out-of-range offset reads as none.
         collectedOffset = collectedOffsetSeconds
-            ?.let { seconds -> runCatching { ZoneOffset.ofTotalSeconds(seconds) }.getOrNull() }
-            ?: base.collectedOffset,
+            ?.let { seconds -> runCatching { ZoneOffset.ofTotalSeconds(seconds) }.getOrNull() },
         collectedDateMark = ScanMark.MISSING.takeIf { collectedDateMissing },
         collectedTimeMark = ScanMark.MISSING.takeIf { collectedTimeMissing },
         isScanned = isScanned,

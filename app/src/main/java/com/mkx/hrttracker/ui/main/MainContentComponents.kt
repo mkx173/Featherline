@@ -214,7 +214,6 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.floor
@@ -1785,6 +1784,20 @@ internal fun mainE2ChartDisplayEndDateTimeForXHours(
     return chartWindowStart.atZone(zoneId).plusMinutes(endMinutes - 1L).toLocalDateTime()
 }
 
+/**
+ * The minimap's end date: the last visible minute's, but never past the window's last day. Across a
+ * spring-forward the window's real hours end at 01:00 on the day after, which the label would name.
+ */
+internal fun mainE2ChartMinimapEndDate(
+    chartWindowStart: LocalDateTime,
+    xHours: Double,
+    chartWindowHours: Int,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): LocalDate = minOf(
+    mainE2ChartDisplayEndDateTimeForXHours(chartWindowStart, xHours, chartWindowHours, zoneId).toLocalDate(),
+    chartWindowStart.plusHours(chartWindowHours.toLong()).minusMinutes(1).toLocalDate(),
+)
+
 private fun mainE2ChartMinimapIsZoomed(
     visibleRange: MainE2ChartVisibleXRange,
     chartWindowHours: Int,
@@ -2025,7 +2038,6 @@ private fun MainE2ChartMinimap(
                 chartWindowStart = chartWindowStart,
                 xHours = dateLabelVisibleRange.start,
                 chartWindowHours = chartWindowHours,
-                zoneId = ZoneOffset.UTC, // As the end label.
             )
                 .toLocalDate()
         )
@@ -2037,15 +2049,11 @@ private fun MainE2ChartMinimap(
         dateLabelVisibleRange.endInclusive,
     ) {
         dateFormatter(
-            mainE2ChartDisplayEndDateTimeForXHours(
+            mainE2ChartMinimapEndDate(
                 chartWindowStart = chartWindowStart,
                 xHours = dateLabelVisibleRange.endInclusive,
                 chartWindowHours = chartWindowHours,
-                // Every day as 24 hours: across a spring-forward the window's real end is 01:00
-                // on the next day, which the label would name.
-                zoneId = ZoneOffset.UTC,
             )
-                .toLocalDate()
         )
     }
     val minimapMinViewportWidthPx = with(LocalDensity.current) { 4.dp.toPx() }

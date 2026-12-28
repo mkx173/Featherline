@@ -1651,6 +1651,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 endDate = medicationDay(now, savedGroup.schedule.dayBoundary),
                 now = now,
                 zoneId = ZoneId.systemDefault(),
+                clockNow = appTimeSource.now(),
             )
             CreatePastScheduledSlotRecordsSaveState(
                 result = null,

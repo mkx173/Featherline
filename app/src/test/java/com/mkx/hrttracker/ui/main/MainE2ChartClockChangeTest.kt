@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.TimeZone
@@ -53,6 +54,19 @@ class MainE2ChartClockChangeTest {
         val dose = LocalDateTime.of(2027, 11, 8, 23, 30)
 
         assertEquals(dose, readingAt(windowStart, dose, windowHours = 168))
+    }
+
+    @Test
+    fun theMinimapsDates_areTheMarkersOwn() {
+        // Zoomed to Nov 8 00:00 - Nov 10 00:00 EST, 49 to 97 real hours into the window.
+        val fall = LocalDateTime.of(2027, 11, 6, 0, 0)
+        assertEquals(LocalDateTime.of(2027, 11, 8, 0, 0), mainE2ChartDisplayDateTimeForXHours(fall, 49.0, 168))
+        assertEquals(LocalDate.of(2027, 11, 9), mainE2ChartMinimapEndDate(fall, 97.0, 168))
+        assertEquals(LocalDate.of(2027, 11, 12), mainE2ChartMinimapEndDate(fall, 168.0, 168))
+
+        // Unzoomed over a spring-forward: 168 hours end at 01:00 on the 20th, but the last day is the 19th.
+        val spring = LocalDateTime.of(2027, 3, 13, 0, 0)
+        assertEquals(LocalDate.of(2027, 3, 19), mainE2ChartMinimapEndDate(spring, 168.0, 168))
     }
 
     @Test
