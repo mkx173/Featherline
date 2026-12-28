@@ -1220,12 +1220,15 @@ internal fun buildMainUpcomingSection(
         val calendarTomorrow = now.toLocalDate().plusDays(1)
         // The date only when every row falls on it; otherwise the header reads just Tomorrow.
         val isDated = tomorrowRows.all { row -> medicationDay(row.scheduledAt, row.dayBoundary) == calendarTomorrow }
+        val hasEarlierBoundaryTomorrow = groupsByBoundary.keys.any { boundary ->
+            medicationDay(now, boundary).plusDays(1) != calendarTomorrow
+        }
         return MainUpcomingSectionUiState(
             title = MainUpcomingSectionTitle.TOMORROW,
             anchorDate = calendarTomorrow.takeIf { isDated },
             // Under a date, every plan's doses on it: before 04:00 a night-owl plan with none on its
             // own tomorrow can have one there.
-            rows = if (isDated) rowsOn { calendarTomorrow } else tomorrowRows
+            rows = if (isDated && hasEarlierBoundaryTomorrow) rowsOn { calendarTomorrow } else tomorrowRows
         )
     }
 

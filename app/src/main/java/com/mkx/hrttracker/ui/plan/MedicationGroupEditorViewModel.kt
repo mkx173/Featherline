@@ -208,6 +208,8 @@ class MedicationGroupEditorViewModel @Inject constructor(
         _completionEvents.asSharedFlow()
     val currentMinute: StateFlow<LocalDateTime> = appTimeSource.currentMinute
 
+    fun currentInstant(): Instant = appTimeSource.now()
+
     init {
         viewModelScope.launch {
             // Mirror the edited group id. A saved copy moves it to the new plan while the
@@ -1105,6 +1107,7 @@ class MedicationGroupEditorViewModel @Inject constructor(
         }
 
         val saveNow = appTimeSource.now()
+        val zoneId = ZoneId.systemDefault()
         // An instant: in a repeated fall-back hour the option can be turned on at a later wall
         // time than the save's.
         val recordGenerationCutoff = saveNow.truncatedTo(ChronoUnit.MINUTES).let { savedAt ->
@@ -1114,7 +1117,9 @@ class MedicationGroupEditorViewModel @Inject constructor(
                 currentState.createPastScheduledSlotRecords &&
                 hasPastScheduleOptionWindow(
                     uiState = currentState,
-                    referenceTime = LocalDateTime.ofInstant(recordGenerationCutoff, ZoneId.systemDefault()),
+                    referenceTime = LocalDateTime.ofInstant(recordGenerationCutoff, zoneId),
+                    zoneId = zoneId,
+                    clockNow = recordGenerationCutoff,
                 )
 
         viewModelScope.launch {

@@ -143,9 +143,9 @@ class MedicationLogEntryBackdatedFallBackTest {
         viewModel.saveEntry()
         advanceUntilIdle()
 
-        // Today: an hour later, the second pass.
+        // Saved on the first pass, matching the slot rather than an hour later on the second pass.
         assertEquals(slot.atZone(zone).toInstant(), savedAppliedAt.captured)
-        // The sheet's label over the same draft. Today: "1 h later".
+        // The sheet's schedule-offset label over the same draft reads on time (no "1 h later").
         assertNull(
             sourceGroupScheduleOffset(
                 slot,

@@ -106,6 +106,7 @@ import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
+import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.occurrencesFrom
 import com.mkx.hrttracker.reminder.canScheduleExactAlarms
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
@@ -151,9 +152,12 @@ import com.mkx.hrttracker.util.rememberLocalizedShortTimeFormatter
 import com.mkx.hrttracker.util.rememberUses24HourTimeFormat
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @Composable
@@ -453,6 +457,7 @@ fun MedicationGroupEditorScreen(
         onDeleteConfirm = viewModel::deleteGroup,
         onDeleteWithRecordsConfirm = viewModel::deleteGroupAndRelatedEntries,
         occurrenceReferenceTime = currentMinute,
+        occurrenceClockNow = viewModel.currentInstant().truncatedTo(ChronoUnit.MINUTES),
         isNewGroupCreationFlow = isNewGroupCreationFlow,
         openedFromArchivedGroupsPage = openedFromArchivedGroupsPage,
         drawBehindNavigationBar = drawBehindNavigationBar,
@@ -527,6 +532,7 @@ private fun MedicationGroupEditorScreenContent(
     onDeleteConfirm: () -> Unit,
     onDeleteWithRecordsConfirm: () -> Unit,
     occurrenceReferenceTime: LocalDateTime? = null,
+    occurrenceClockNow: Instant? = null,
     isNewGroupCreationFlow: Boolean = !uiState.isEditing,
     openedFromArchivedGroupsPage: Boolean = false,
     drawBehindNavigationBar: Boolean = false,
@@ -544,8 +550,12 @@ private fun MedicationGroupEditorScreenContent(
         skipPartiallyExpanded = true
     )
     val scope = rememberCoroutineScope()
+    val resolvedZoneId = ZoneId.systemDefault()
+    val resolvedOccurrenceClockNow = occurrenceClockNow
+        ?: occurrenceReferenceTime?.atZone(resolvedZoneId)?.toInstant()
+        ?: Instant.now()
     val resolvedOccurrenceReferenceTime = occurrenceReferenceTime
-        ?: LocalDateTime.now().withSecond(0).withNano(0)
+        ?: LocalDateTime.ofInstant(resolvedOccurrenceClockNow, resolvedZoneId).withSecond(0).withNano(0)
     val currentDate = resolvedOccurrenceReferenceTime.toLocalDate()
     val timeFormatter = rememberLocalizedShortTimeFormatter(appLocale)
     val dateFormatter = remember(appLocale, currentDate) {
@@ -670,14 +680,18 @@ private fun MedicationGroupEditorScreenContent(
         uiState.dailyIntervalDays,
         uiState.dailyTimes,
         uiState.medicationDayBoundary,
-        resolvedOccurrenceReferenceTime
+        resolvedOccurrenceReferenceTime,
+        resolvedZoneId,
+        resolvedOccurrenceClockNow,
     ) {
         if (uiState.isArchived) {
             emptyList()
         } else {
             buildMedicationGroupEditorUpcomingOccurrences(
                 uiState = uiState,
-                start = resolvedOccurrenceReferenceTime
+                start = resolvedOccurrenceReferenceTime,
+                zoneId = resolvedZoneId,
+                clockNow = resolvedOccurrenceClockNow,
             )
         }
     }
@@ -1524,6 +1538,8 @@ private fun MedicationGroupEditorScreenContent(
                             shouldShowPastScheduleSection(
                                 uiState = uiState,
                                 referenceTime = resolvedOccurrenceReferenceTime,
+                                zoneId = resolvedZoneId,
+                                clockNow = resolvedOccurrenceClockNow,
                             )
                         ) {
                             resolvePastScheduleSelectorState(
@@ -1888,14 +1904,26 @@ private fun MedicationGroupEditorScreenContent(
 
 internal fun buildMedicationGroupEditorUpcomingOccurrences(
     uiState: MedicationGroupEditorUiState,
-    start: LocalDateTime
+    start: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    // Which pass of a repeated fall-back hour [start] is on.
+    clockNow: Instant = start.atZone(zoneId).toInstant(),
 ): List<LocalDateTime> {
     val limit = medicationGroupEditorUpcomingOccurrenceLimit(uiState)
     if (limit <= 0) {
         return emptyList()
     }
-    return uiState.toEditorSchedule(start)
-        .occurrencesFrom(start = maxOf(uiState.scheduleStartAt(start), start))
+    val schedule = uiState.toEditorSchedule(start)
+    val startInstant = start.instantAsOf(clockNow, zoneId)
+    return schedule
+        // Between instants, as Plan's list: from a day back (bounded by the plan's own wall-time
+        // start, as ownsUnloggedOccurrence), since a dose the clocks skipped comes after its wall
+        // time, and one on a repeated hour's first pass has passed on its second.
+        .occurrencesFrom(start = maxOf(uiState.scheduleStartAt(start), start.minusDays(1)))
+        .filterNot { occurrence -> occurrence.atZone(zoneId).toInstant().isBefore(startInstant) }
+        // By instant, not wall time: at most a day's times are out of place across a spring-forward gap.
+        .take(limit + schedule.times.size)
+        .sortedBy { occurrence -> occurrence.atZone(zoneId).toInstant() }
         .take(limit)
         .toList()
 }
@@ -2161,6 +2189,9 @@ internal fun resolvePastScheduleSelectorState(
 internal fun shouldShowPastScheduleSection(
     uiState: MedicationGroupEditorUiState,
     referenceTime: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    // Which pass of a repeated fall-back hour [referenceTime] is on.
+    clockNow: Instant = referenceTime.atZone(zoneId).toInstant(),
 ): Boolean {
     // A plan with records can't change its past schedule anymore, so the card
     // is hidden rather than shown disabled. An
@@ -2175,6 +2206,8 @@ internal fun shouldShowPastScheduleSection(
             hasPastScheduleOptionWindow(
                 uiState = uiState,
                 referenceTime = referenceTime,
+                zoneId = zoneId,
+                clockNow = clockNow,
             )
 }
 
@@ -2190,12 +2223,20 @@ internal fun shouldShowGeneratePastScheduledSlotRecordsOption(
 internal fun hasPastScheduleOptionWindow(
     uiState: MedicationGroupEditorUiState,
     referenceTime: LocalDateTime,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    // Which pass of a repeated fall-back hour [referenceTime] is on.
+    clockNow: Instant = referenceTime.atZone(zoneId).toInstant(),
 ): Boolean {
+    if (uiState.startsNow) return false
     val start = uiState.scheduleStartAt(referenceTime)
-    return uiState.toEditorSchedule(referenceTime)
+    val schedule = uiState.toEditorSchedule(referenceTime)
+    val referenceInstant = referenceTime.instantAsOf(clockNow, zoneId)
+    // Between instants: a dose in a spring-forward gap comes after later wall times on the same
+    // day, so scan past a single day's slots rather than stopping at the first wall time.
+    return schedule
         .occurrencesFrom(start = start)
-        .firstOrNull()
-        ?.isBefore(referenceTime) == true
+        .take(schedule.times.size + 1)
+        .any { occurrence -> occurrence.atZone(zoneId).toInstant().isBefore(referenceInstant) }
 }
 
 private data class DailyTimeEditRequest(

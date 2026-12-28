@@ -2030,17 +2030,20 @@ private fun MainE2ChartMinimap(
         chartWindowHours = chartWindowHours,
         hasPendingReset = pendingResetRange != null,
     )
+    val zoneId = ZoneId.systemDefault()
     val startDateLabel = remember(
         chartWindowStart,
         chartWindowHours,
         dateFormatter,
         dateLabelVisibleRange.start,
+        zoneId,
     ) {
         dateFormatter(
             mainE2ChartDisplayDateTimeForXHours(
                 chartWindowStart = chartWindowStart,
                 xHours = dateLabelVisibleRange.start,
                 chartWindowHours = chartWindowHours,
+                zoneId = zoneId,
             )
                 .toLocalDate()
         )
@@ -2050,12 +2053,14 @@ private fun MainE2ChartMinimap(
         chartWindowHours,
         dateFormatter,
         dateLabelVisibleRange,
+        zoneId,
     ) {
         dateFormatter(
             mainE2ChartMinimapEndDate(
                 chartWindowStart = chartWindowStart,
                 visibleRange = dateLabelVisibleRange,
                 chartWindowHours = chartWindowHours,
+                zoneId = zoneId,
             )
         )
     }

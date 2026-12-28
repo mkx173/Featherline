@@ -8,10 +8,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.TimeZone
 
-/**
- * "Last dose N h ago" across a clock change. If the fix passes instants in place of local times,
- * change the calls to match; the expected minutes stay.
- */
+/** "Last dose N h ago" across a clock change counts the real minutes elapsed. */
 class MainElapsedClockChangeTest {
     private val deviceZone = TimeZone.getDefault()
 

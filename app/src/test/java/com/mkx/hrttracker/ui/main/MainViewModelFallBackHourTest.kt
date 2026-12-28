@@ -126,7 +126,7 @@ class MainViewModelFallBackHourTest {
 
         val state = viewModel.uiState.value
         assertEquals(clockNow, state.clockNow)
-        // Fails today with 73.5: `now` alone is read as the first pass, 01:30 EDT.
+        // `now` alone would resolve to the first pass (01:30 EDT, 73.5 h); `clockNow` puts it on EST.
         assertEquals(74.5, state.e2Chart.predictionStartXHours, 1e-3)
         assertEquals(74.5, state.e2Hero.currentValue, 1e-3)
     }

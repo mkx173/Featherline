@@ -1447,6 +1447,72 @@ class MedicationGroupEditorDeleteRecordsTest {
         }
     }
 
+    // New York, 2027-11-07 at the second 01:10 (EST): a plan starting today with only a 01:30
+    // dose (01:30 EDT, 40 minutes ago) still generates that past record on save.
+    @Test
+    fun saveNewGroup_onTheSecondPassOfARepeatedHour_generatesTodaysFirstPassDose() = runTest {
+        val deviceZone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        try {
+            val savedGroupUuid = UUID.fromString("45827481-eafa-4be3-8337-07e1f29c7ce2")
+            val saved = slot<Collection<MedicationLogEntryInput>>()
+            val fallDay = LocalDate.of(2027, 11, 7)
+            every { medicationGroupRepository.observeGroups() } returns flowOf(emptyList())
+            every { medicationLogRepository.observeEntries() } returns flowOf(emptyList())
+            coEvery {
+                medicationGroupRepository.saveGroup(
+                    uuid = null,
+                    name = any(),
+                    colorKey = any(),
+                    schedule = any(),
+                    medications = any(),
+                    notificationsEnabled = any(),
+                    includePastScheduledSlots = any(),
+                    now = any(),
+                )
+            } returns savedGroupUuid
+            coEvery { medicationGroupRepository.getGroup(savedGroupUuid) } returns testMedicationGroup(savedGroupUuid).copy(
+                schedule = MedicationGroupSchedule(
+                    type = MedicationGroupScheduleType.DAILY,
+                    interval = 1,
+                    since = fallDay,
+                    weeklyDaysOfWeek = emptySet(),
+                    times = listOf(LocalTime.of(1, 30)),
+                ),
+            )
+            coEvery { medicationLogRepository.getEntries() } returns emptyList()
+            coEvery { medicationLogRepository.saveBackfillEntries(capture(saved), deductStock = false) } returns emptyList()
+            coEvery { medicationReminderScheduler.rescheduleGroup(savedGroupUuid, any()) } returns Unit
+            val clock = FakeAppTimeSource(fallDay.atTime(1, 0), ZoneId.of("America/New_York"))
+            clock.setCurrentInstant(Instant.parse("2027-11-07T06:10:00Z"))
+            val viewModel = MedicationGroupEditorViewModel(
+                medicationGroupRepository = medicationGroupRepository,
+                medicationLogRepository = medicationLogRepository,
+                medicineRepository = medicineRepository,
+                settingsRepository = settingsRepository,
+                medicationReminderScheduler = medicationReminderScheduler,
+                context = context,
+                savedStateHandle = SavedStateHandle(),
+                appTimeSource = clock,
+            )
+            advanceUntilIdle()
+            addPickedMedication(viewModel)
+            viewModel.updateSinceDate(fallDay)
+            viewModel.updateDailyTime(viewModel.uiState.value.dailyTimes.single().localId, LocalTime.of(1, 30))
+            viewModel.updateCreatePastScheduledSlotRecords(true)
+
+            viewModel.saveGroup()
+            advanceUntilIdle()
+
+            assertEquals(
+                setOf(fallDay.atTime(1, 30)),
+                saved.captured.map { entry -> entry.scheduledFor }.toSet(),
+            )
+        } finally {
+            TimeZone.setDefault(deviceZone)
+        }
+    }
+
     @Test
     fun saveNewGroup_withCreatePastRecordsEnabled_emitsCompletionEventBeforeRecordGenerationCompletes() =
         runTest {
