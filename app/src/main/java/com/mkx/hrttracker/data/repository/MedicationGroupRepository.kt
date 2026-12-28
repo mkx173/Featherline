@@ -198,7 +198,9 @@ class MedicationGroupRepository @Inject constructor(
     ): LocalDateTime {
         val nowEpochMillis = now.toEpochMilli()
         val systemZone = ZoneId.systemDefault()
-        val nowLocal = now.toLocalDateTime(systemZone)
+        // On a repeated hour's second pass, that hour's end: the doses of its first pass are
+        // behind the cutoff, so a logged one doesn't block the archive and a missed one stays.
+        val nowLocal = now.toLocalDateTime(systemZone).orRepeatedHourEnd(now, systemZone)
         val groupRow = database.medicationGroupDao().getGroup(uuid.toString())
             ?: throw MedicationGroupNotFoundException(uuid)
         // Archived is final: archiving again would move its cutoff.

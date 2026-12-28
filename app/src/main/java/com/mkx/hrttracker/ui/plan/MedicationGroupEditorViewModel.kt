@@ -315,7 +315,9 @@ class MedicationGroupEditorViewModel @Inject constructor(
                     entryCountsForGroup(
                         entries = entriesOrNull.orEmpty(),
                         groupId = currentEditingGroupId,
-                        currentMinute = timeSnapshot.minute,
+                        // As the repository's archive cutoff: a repeated hour's first-pass
+                        // doses are behind it on the second pass.
+                        currentMinute = timeSnapshot.minute.orRepeatedHourEnd(appTimeSource.now(), timeSnapshot.zone),
                         boundary = boundary,
                         zoneId = timeSnapshot.zone,
                         areEntriesLoaded = entriesOrNull != null,
