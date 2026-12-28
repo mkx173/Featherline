@@ -14,9 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Around a clock change, "Last dose" and overdue times on Home count the hours that really passed.
 - In the hour that repeats when the clocks go back, Home and the home-screen widget show the level for the current time, not for an hour earlier, and Plan and the plan editor no longer list a dose that has passed as the next one. In the first hour after the clocks go forward, they still list a dose from the skipped hour until its real time comes, and Batch add from plan and the plan editor do not treat it as past before then.
 - In the second pass of that repeated hour, a plan that starts now, or one saved with its past doses hidden, no longer keeps the doses of the first pass. They had already passed, and showed as missed on Home with a reminder.
+- In that second pass, a plan can be archived when a dose of the first pass is logged, and an archived plan keeps a first-pass dose that was missed. Archiving was refused until the hour ended, and the missed dose was dropped.
 - A reminder that comes more than five minutes after another plan’s reminder rang makes a sound. When the system delayed it, which can happen without the exact alarm permission, it could appear silently.
 - A reminder on screen follows a change of the phone’s 12- or 24-hour clock while the app is running.
-- In that second pass, a plan can be archived when a dose of the first pass is logged, and an archived plan keeps a first-pass dose that was missed. Archiving was refused until the hour ended, and the missed dose was dropped.
 - History lists the newest day first when the latest record is a night-owl dose taken after midnight, which counts toward the day before.
 - Between midnight and 04:00, Tomorrow on Home shows a night-owl plan’s dose on that date too.
 - A night-owl plan started between midnight and 04:00 shows the start date you chose on its card, not the day before.
