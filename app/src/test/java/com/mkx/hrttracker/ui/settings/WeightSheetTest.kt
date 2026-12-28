@@ -3,6 +3,7 @@ package com.mkx.hrttracker.ui.settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -11,6 +12,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -489,5 +492,35 @@ class WeightSheetTest {
         composeRule.onNodeWithText("Save").performClick()
 
         assertEquals(150.0 to WeightUnit.POUNDS, saved)
+    }
+
+    // Two inputs handled in one frame, as after a stall: Save takes what was entered, not what was last drawn.
+    @Test
+    fun syncOff_unitSwitchedThenSavedInOneFrame_savesTheConvertedWeight() {
+        var saved: Pair<Double, WeightUnit>? = null
+        setSheet(profile = { weight(60.0) }, syncEnabled = false, onSave = { v, u -> saved = v to u })
+        composeRule.waitForIdle()
+
+        composeRule.mainClock.autoAdvance = false
+        // Not performClick: its touches advance the clock by a frame.
+        composeRule.onNodeWithContentDescription("Unit: kg. Switch to lb")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals(132.3 to WeightUnit.POUNDS, saved)
+    }
+
+    @Test
+    fun syncOff_typedThenDoneInOneFrame_savesTheTypedWeight() {
+        var saved: Pair<Double, WeightUnit>? = null
+        setSheet(profile = { weight(60.0) }, syncEnabled = false, onSave = { v, u -> saved = v to u })
+        composeRule.onNode(hasSetTextAction()).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("65")
+        composeRule.onNode(hasSetTextAction()).performImeAction()
+
+        assertEquals(65.0 to WeightUnit.KILOGRAMS, saved)
     }
 }

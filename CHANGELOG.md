@@ -26,8 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A weight sync that fails right after a restore or a change of unit is tried again the next time you open the app, even within a minute.
 - Switching a body weight from lb to kg and back shows the number you started with, not one 0.1 lb off.
 - The messages in the Body weight sheet that open Google Play or Health Connect say so when the phone cannot open them.
-- Restoring a backup made with weight sync off keeps the backup’s weight even if the restore is interrupted before the settings are saved.
-- On Android 9 and 10 with app lock on, allowing Health Connect access from the message in the Body weight sheet, or notifications from the one in Settings, turns the switch on after you unlock.
+- On Android 10 and earlier with app lock on, allowing Health Connect access from the message in the Body weight sheet, or notifications from the one in Settings, turns the switch on after you unlock.
 
 ## [1.5.0] - 2026-12-28
 

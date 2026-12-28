@@ -428,9 +428,10 @@ class SettingsReminderSwitchTest {
         assertEquals(emptyList<Boolean>(), enables)
     }
 
-    // Android 9 and 10: the app lock's PIN screen is an activity, so it pauses the screen right
+    // Android 10 and earlier: the app lock's PIN screen is an activity, so it pauses the screen right
     // after the return from Health Connect, maybe before the access check has answered.
     @Test
+    @Config(sdk = [29])
     fun healthConnect_theAppLocksPinScreenOnTheReturn_doesntEndTheTrip() {
         access = false
         val denial = AccessDenials().healthConnect
@@ -498,5 +499,24 @@ class SettingsReminderSwitchTest {
         composeRule.waitForIdle()
 
         assertEquals("Unable to open Google Play", ShadowToast.getTextOfLatestToast())
+    }
+
+    // Android 11 and later: the unlock prompt pauses nothing, so a pause under the lock is the app left.
+    @Test
+    fun healthConnect_leftFromTheLockScreenAfterAnUngrantedTrip_aLaterGrantElsewhere_turnsNothingOn() {
+        access = false
+        val denial = AccessDenials().healthConnect
+        denial.isDenied = true
+        setWeightSheet(denial)
+        composeRule.onNodeWithText(healthConnectMessage).performScrollTo().performClick()
+        screen.moveTo(Lifecycle.State.CREATED)
+        locked = true
+        screen.moveTo(Lifecycle.State.RESUMED)
+        composeRule.waitForIdle()
+
+        grantElsewhere()
+        composeRule.waitForIdle()
+
+        assertEquals(emptyList<Boolean>(), enables)
     }
 }
