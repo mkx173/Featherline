@@ -195,7 +195,9 @@ class SettingsViewModel @Inject constructor(
     /** Called once READ weight is granted. */
     fun enableHealthConnectWeightSync() {
         launchSettingsMutation {
-            healthConnectCapabilityReconciler.enableSync()
+            if (!healthConnectCapabilityReconciler.enableSync()) {
+                weightEvents.tryEmit(WeightMutationEvent.SyncNotTurnedOn)
+            }
         }
     }
 
@@ -543,6 +545,9 @@ private const val MODE_SWITCH_MAX_HOLD_MILLIS = 10_000L
 
 sealed class WeightMutationEvent {
     data class Failure(val error: Throwable) : WeightMutationEvent()
+
+    /** Health Connect was too slow for sync to be turned on: it stays off. */
+    data object SyncNotTurnedOn : WeightMutationEvent()
 }
 
 sealed class SettingsMutationEvent {

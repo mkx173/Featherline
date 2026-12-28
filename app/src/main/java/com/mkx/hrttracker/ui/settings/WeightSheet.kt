@@ -675,6 +675,8 @@ private fun healthConnectStatusText(
         healthConnect.providerUpdateRequired ->
             stringResource(R.string.health_connect_status_update_required)
         !healthConnect.sdkAvailable -> stringResource(R.string.health_connect_status_unavailable)
+        // Switched on, and waiting for its turn to be stored.
+        healthConnect.enabling -> stringResource(R.string.health_connect_status_syncing)
         // Sync stays on until the first reconcile says whether access is there.
         syncEnabled && healthConnect.accessPending -> stringResource(
             if (healthConnect.syncFailed) {

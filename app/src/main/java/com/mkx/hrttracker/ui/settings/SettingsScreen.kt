@@ -203,6 +203,13 @@ fun SettingsScreen(
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
+                WeightMutationEvent.SyncNotTurnedOn -> {
+                    Toast.makeText(
+                        latestContext,
+                        latestContext.getString(R.string.health_connect_status_sync_failed),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
             }
             viewModel.consumeWeightMutationEvent()
         }

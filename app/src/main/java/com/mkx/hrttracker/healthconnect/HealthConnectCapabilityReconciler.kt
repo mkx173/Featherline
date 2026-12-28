@@ -5,13 +5,16 @@ import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -39,17 +42,23 @@ data class HealthConnectCapabilityState(
      * so the weight shown isn't a sync's result yet. Only read while sync is on.
      */
     val syncPending: Boolean = false,
+    /**
+     * Sync was switched on and the flag isn't stored yet: the enable waits for
+     * a reconcile that holds the lock, as one with a slow Health Connect does.
+     */
+    val enabling: Boolean = false,
 ) {
     /**
      * Sync is on from the user's side: the flag is set and Health Connect is
      * the source, including while it only needs an update (the reconciler
      * keeps sync on then) or while access is pending, so a weight typed before
-     * the first reconcile can't be replaced by its sync. Drives the sheet's
+     * the first reconcile can't be replaced by its sync. From the tap that
+     * turns it on, too ([enabling]), for the same reason. Drives the sheet's
      * switch and the "No records" text; the "· Health Connect" suffix outside
      * needs [hasAccess] and a weight that is a Health Connect reading.
      */
     fun isSyncOn(syncEnabled: Boolean): Boolean =
-        syncEnabled && (hasAccess || providerUpdateRequired || accessPending)
+        enabling || syncEnabled && (hasAccess || providerUpdateRequired || accessPending)
 
     /**
      * What turning sync on asks for: READ weight, plus history where supported,
@@ -105,7 +114,12 @@ class HealthConnectCapabilityReconciler @Inject constructor(
 
     /** [sync] forces a sync even if one just ran (Sync now, backup restore). */
     fun requestReconcile(reason: String, sync: Boolean = false) {
-        appScope.launch {
+        reconcileAsync(reason, sync)
+    }
+
+    /** Whether it went through. A failed one leaves sync on: only turning it on gives up. */
+    private fun reconcileAsync(reason: String, sync: Boolean = false): Deferred<Boolean> =
+        appScope.async {
             reconcileMutex.withLock {
                 runCatching { reconcile(reason, sync) }
                     .onFailure { throwable ->
@@ -119,26 +133,55 @@ class HealthConnectCapabilityReconciler @Inject constructor(
                             throwable,
                         )
                     }
+                    .isSuccess
             }
         }
-    }
 
     /**
      * Queues enable with disable and reconcile so the last toggle wins. Clears
      * the last sync's problem before the flag goes on: a restore that turned
      * sync off can leave it behind. The guard is reset so the reconcile below
-     * syncs, and the sheet reads "Syncing…" until it has. Access stays pending
-     * until that reconcile has checked it, so one that throws can't leave a
-     * weight typed under a sync that is on.
+     * syncs, and the sheet reads "Syncing…" until it has.
+     *
+     * The weight is read-only from the call on ([HealthConnectCapabilityState.enabling]),
+     * not from the flag: while this waited for a slow reconcile's lock, the
+     * sheet took a typed weight, which the sync that followed replaced.
+     *
+     * Sync goes on only if that reconcile goes through within
+     * [ENABLE_TIMEOUT_MILLIS] of the call, whichever part is slow. If it
+     * throws, or the time is up, the enable is canceled: sync is off, and
+     * nothing is left to turn it on later. Only here: a reconcile that fails
+     * with sync already on leaves it on.
+     *
+     * @return false when it was canceled.
      */
-    suspend fun enableSync() {
-        reconcileMutex.withLock {
-            weightSyncCoordinator.clearSyncResult()
-            settingsRepository.setHealthConnectWeightSyncEnabled(true)
-            lastSyncAt = null
-            _state.update { it.copy(syncPending = true, accessPending = !it.hasAccess) }
+    suspend fun enableSync(): Boolean {
+        _state.update { it.copy(enabling = true) }
+        try {
+            var flagTouched = false
+            var reconcile: Deferred<Boolean>? = null
+            val wentThrough = withTimeoutOrNull(ENABLE_TIMEOUT_MILLIS) {
+                reconcileMutex.withLock {
+                    weightSyncCoordinator.clearSyncResult()
+                    flagTouched = true
+                    settingsRepository.setHealthConnectWeightSyncEnabled(true)
+                    lastSyncAt = null
+                    // For a caller that leaves before the reconcile ends: read-only until it has.
+                    _state.update { it.copy(syncPending = true, accessPending = !it.hasAccess) }
+                    reconcile = reconcileAsync("weight_sync_enabled")
+                }
+                reconcile?.await()
+            } == true
+            if (!wentThrough) {
+                diagnosticsLogger.warning(TAG, "health_connect_enable_canceled")
+                // One still waiting for Health Connect ends here, and with it its hold on the lock.
+                reconcile?.cancelAndJoin()
+                if (flagTouched) disableSync()
+            }
+            return wentThrough
+        } finally {
+            _state.update { it.copy(enabling = false) }
         }
-        requestReconcile("weight_sync_enabled")
     }
 
     /**
@@ -163,16 +206,22 @@ class HealthConnectCapabilityReconciler @Inject constructor(
         if (!hasAccess || !syncEnabled) {
             lastSyncAt = null
         }
-        _state.value = HealthConnectCapabilityState(
-            sdkAvailable = sdkAvailable,
-            hasAccess = hasAccess,
-            providerUpdateRequired = providerUpdateRequired,
-            readHistorySupported = sdkAvailable && healthConnectManager.supportsReadHistory(),
-            // Read-only until the flag is off, so a failed disable can't let a
-            // weight be typed that a later grant's sync would replace.
-            accessPending = disableSync,
-            syncPending = lastSyncAt == null,
-        )
+        val readHistorySupported = sdkAvailable && healthConnectManager.supportsReadHistory()
+        val syncPending = lastSyncAt == null
+        _state.update { old ->
+            HealthConnectCapabilityState(
+                sdkAvailable = sdkAvailable,
+                hasAccess = hasAccess,
+                providerUpdateRequired = providerUpdateRequired,
+                readHistorySupported = readHistorySupported,
+                // Read-only until the flag is off, so a failed disable can't let a
+                // weight be typed that a later grant's sync would replace.
+                accessPending = disableSync,
+                syncPending = syncPending,
+                // An enable waiting for this reconcile's lock is still waiting.
+                enabling = old.enabling,
+            )
+        }
         diagnosticsLogger.info(
             TAG,
             "health_connect_reconcile reason=$reason sdk=$sdkAvailable access=$hasAccess",
@@ -198,5 +247,8 @@ class HealthConnectCapabilityReconciler @Inject constructor(
     private companion object {
         const val TAG = "HealthConnectCapabilityReconciler"
         val RESUME_SYNC_INTERVAL: Duration = Duration.ofMinutes(1)
+
+        /** How long turning sync on waits for its result. */
+        const val ENABLE_TIMEOUT_MILLIS = 5_000L
     }
 }

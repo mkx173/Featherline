@@ -386,13 +386,17 @@ internal class FakeHealthConnectManager : HealthConnectManager {
     val records = mutableListOf<HealthConnectWeight>()
     var reads = 0
     var readGate: CompletableDeferred<Unit>? = null
+    var accessGate: CompletableDeferred<Unit>? = null
     var lastReadEnd: Instant? = null
 
     override fun isAvailable(): Boolean = available
 
     override fun isProviderUpdateRequired(): Boolean = providerUpdateRequired
 
-    override suspend fun hasWeightAccess(): Boolean = accessError?.let { throw it } ?: access
+    override suspend fun hasWeightAccess(): Boolean {
+        accessGate?.await()
+        return accessError?.let { throw it } ?: access
+    }
 
     override fun supportsReadHistory(): Boolean = false
 

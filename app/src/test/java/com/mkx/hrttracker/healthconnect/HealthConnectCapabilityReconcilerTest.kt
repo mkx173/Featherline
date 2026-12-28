@@ -13,9 +13,11 @@ import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -154,9 +156,8 @@ class HealthConnectCapabilityReconcilerTest {
         // Turning sync on keeps the weight's date, so only this says a sync is due.
         val readGate = CompletableDeferred<Unit>()
         coEvery { coordinator.sync(any(), any()) } coAnswers { readGate.await() }
-        reconciler.enableSync()
-        // Before the reconcile it queued has even asked for access.
-        assertTrue(reconciler.state.value.syncPending)
+        // It returns with its reconcile's result, so it runs beside the checks.
+        launch { reconciler.enableSync() }
         runCurrent()
         assertTrue(reconciler.state.value.syncPending)
         readGate.complete(Unit)
@@ -231,6 +232,79 @@ class HealthConnectCapabilityReconcilerTest {
         assertTrue(syncEnabled)
         coVerify(exactly = 1) { coordinator.disable() }
         coVerify(exactly = 2) { coordinator.sync(any(), now) }
+    }
+
+    @Test
+    fun enableBehindASlowReconcile_readsOnFromTheCall_andIsCanceledAtTheLimit() = runTest {
+        val reconciler = reconciler()
+        syncEnabled = false
+        // Health Connect is slow to answer the access check, which holds the lock.
+        val accessGate = CompletableDeferred<Unit>()
+        hc.accessGate = accessGate
+        reconciler.requestReconcile("resume")
+        runCurrent()
+
+        val enabled = async { reconciler.enableSync() }
+        runCurrent()
+        // Read-only before the flag: a weight typed now would be replaced by the sync.
+        assertTrue(reconciler.state.value.isSyncOn(syncEnabled = false))
+        coVerify(exactly = 0) { settingsRepository.setHealthConnectWeightSyncEnabled(any()) }
+
+        advanceTimeBy(5_001)
+        assertFalse(enabled.await())
+        assertFalse(reconciler.state.value.isSyncOn(syncEnabled = false))
+
+        // The slow answer comes: nothing was left queued to turn sync on.
+        accessGate.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(syncEnabled)
+        coVerify(exactly = 0) { coordinator.sync(any(), any()) }
+    }
+
+    @Test
+    fun enableBehindAReconcileThatAnswersInTime_turnsSyncOn() = runTest {
+        val reconciler = reconciler()
+        syncEnabled = false
+        val accessGate = CompletableDeferred<Unit>()
+        hc.accessGate = accessGate
+        reconciler.requestReconcile("resume")
+        runCurrent()
+
+        val enabled = async { reconciler.enableSync() }
+        advanceTimeBy(3_000)
+        assertTrue(reconciler.state.value.isSyncOn(syncEnabled = false))
+        accessGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(enabled.await())
+        assertTrue(syncEnabled)
+        assertFalse(reconciler.state.value.enabling)
+        coVerify(exactly = 1) { coordinator.sync(any(), now) }
+    }
+
+    @Test
+    fun enableWhoseOwnCheckIsSlow_isCanceledAtTheLimit_andSyncIsOff() = runTest {
+        val reconciler = reconciler()
+        syncEnabled = false
+        // The lock is free: the flag goes on, then Health Connect doesn't answer.
+        val accessGate = CompletableDeferred<Unit>()
+        hc.accessGate = accessGate
+
+        val enabled = async { reconciler.enableSync() }
+        advanceTimeBy(4_999)
+        assertTrue(syncEnabled)
+        assertTrue(reconciler.state.value.isSyncOn(syncEnabled))
+
+        advanceTimeBy(2)
+        assertFalse(enabled.await())
+        assertFalse(syncEnabled)
+        assertFalse(reconciler.state.value.isSyncOn(syncEnabled))
+
+        // The late answer has no one waiting, and the next reconcile finds sync off.
+        accessGate.complete(Unit)
+        reconciler.requestReconcile("resume")
+        advanceUntilIdle()
+        coVerify(exactly = 0) { coordinator.sync(any(), any()) }
     }
 
     @Test
@@ -375,7 +449,7 @@ class HealthConnectCapabilityReconcilerTest {
     }
 
     @Test
-    fun turnedOnButTheAccessCheckThrows_staysReadOnly_soATypedWeightCantBeReplaced() = runTest {
+    fun turnedOnButTheAccessCheckThrows_staysOff_soATypedWeightCantBeReplaced() = runTest {
         // Settled without access, as before a first grant.
         syncEnabled = false
         hc.access = false
@@ -386,17 +460,35 @@ class HealthConnectCapabilityReconcilerTest {
 
         hc.access = true
         hc.accessError = IllegalStateException("hc ipc")
-        reconciler.enableSync()
-        assertTrue(reconciler.state.value.isSyncOn(syncEnabled))
-        advanceUntilIdle()
-        assertTrue(reconciler.state.value.syncFailed)
-        assertTrue(reconciler.state.value.isSyncOn(syncEnabled))
+        assertFalse(reconciler.enableSync())
+        assertFalse(syncEnabled)
+        assertFalse(reconciler.state.value.isSyncOn(syncEnabled))
 
+        // Health Connect answers again: nothing was left to sync by itself.
         hc.accessError = null
         reconciler.requestReconcile("resume")
         advanceUntilIdle()
-        assertFalse(reconciler.state.value.accessPending)
-        coVerify(exactly = 1) { coordinator.sync(any(), any()) }
+        assertFalse(syncEnabled)
+        coVerify(exactly = 0) { coordinator.sync(any(), any()) }
+    }
+
+    @Test
+    fun turnedOnButTheFirstSyncThrows_staysOff_whileOneThatFailsLaterStaysOn() = runTest {
+        syncEnabled = false
+        val reconciler = reconciler()
+        coEvery { coordinator.sync(any(), any()) } throws IllegalStateException("hc ipc")
+        assertFalse(reconciler.enableSync())
+        assertFalse(syncEnabled)
+
+        // On, and then a sync fails: it stays on and reads failed.
+        coEvery { coordinator.sync(any(), any()) } returns Unit
+        assertTrue(reconciler.enableSync())
+        coEvery { coordinator.sync(any(), any()) } throws IllegalStateException("hc ipc")
+        reconciler.requestReconcile("weight_sync_now", sync = true)
+        advanceUntilIdle()
+        assertTrue(syncEnabled)
+        assertTrue(reconciler.state.value.syncFailed)
+        assertTrue(reconciler.state.value.isSyncOn(syncEnabled))
     }
 
     @Test
