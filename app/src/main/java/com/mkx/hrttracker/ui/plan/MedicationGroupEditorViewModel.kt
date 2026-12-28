@@ -1800,6 +1800,11 @@ private fun MedicationGroup.toEditorState(
             UUID.randomUUID().toString()
         },
         weeklyTime = schedule.times.firstOrNull() ?: LocalTime.of(9, 0),
+        weeklyTimeEffectiveFrom = if (schedule.type == MedicationGroupScheduleType.WEEKLY && schedule.timeSlots.isNotEmpty()) {
+            normalizedScheduleTimeSlots.firstOrNull()?.effectiveFrom
+        } else {
+            null
+        },
         dailyIntervalDays = if (schedule.type == MedicationGroupScheduleType.DAILY) {
             parseScheduleInterval(schedule.interval.toString()).toString()
         } else {
@@ -1810,7 +1815,8 @@ private fun MedicationGroup.toEditorState(
                 MedicationGroupScheduleTimeUiState(
                     localId = slot.uuid.toString(),
                     time = slot.time,
-                    originalTime = slot.time,
+                    originalTime = slot.time.takeIf { schedule.timeSlots.isNotEmpty() },
+                    savedEffectiveFrom = slot.effectiveFrom.takeIf { schedule.timeSlots.isNotEmpty() },
                 )
             }
         } else {
@@ -1820,6 +1826,7 @@ private fun MedicationGroup.toEditorState(
         notificationsEnabled = notificationsEnabled,
         hasResolvedNotificationDefault = true,
         includePastScheduledSlots = includePastScheduledSlots,
+        originalIncludePastScheduledSlots = includePastScheduledSlots,
         groupColorKey = colorKey,
         hasAssignedGroupColor = true,
         isLoadingGroupForEditing = false,
@@ -1871,6 +1878,7 @@ private fun MedicationGroupEditorUiState.toUnsavedDuplicatedGroupState(
         defaultGroupName = defaultGroupName,
         hasResolvedInitialGroupName = true,
         weeklyTimeLocalId = UUID.randomUUID().toString(),
+        weeklyTimeEffectiveFrom = null,
         dailyTimes = dailyTimes.map { dailyTime ->
             MedicationGroupScheduleTimeUiState(time = dailyTime.time)
         },
@@ -1896,6 +1904,7 @@ private fun MedicationGroupEditorUiState.toUnsavedDuplicatedGroupState(
         isArchived = false,
         // Shown, so a start in the past (such as an archive cutoff) is the start saved.
         includePastScheduledSlots = true,
+        originalIncludePastScheduledSlots = true,
         createPastScheduledSlotRecords = false,
         saveMedicationGroupResult = null,
         relatedEntryCount = 0,
@@ -2348,6 +2357,7 @@ data class MedicationGroupEditorUiState(
     val hasUserCustomizedWeeklyDays: Boolean = false,
     val weeklyTimeLocalId: String = UUID.randomUUID().toString(),
     val weeklyTime: LocalTime = LocalTime.of(9, 0),
+    val weeklyTimeEffectiveFrom: LocalDateTime? = null,
     val dailyIntervalDays: String = "1",
     val dailyTimes: List<MedicationGroupScheduleTimeUiState> = listOf(
         MedicationGroupScheduleTimeUiState(time = LocalTime.of(9, 0))
@@ -2375,6 +2385,7 @@ data class MedicationGroupEditorUiState(
     val isFinishingAfterDeleteOrArchive: Boolean = false,
     val isArchived: Boolean = false,
     val includePastScheduledSlots: Boolean = true,
+    val originalIncludePastScheduledSlots: Boolean = true,
     val createPastScheduledSlotRecords: Boolean = false,
     val createPastScheduledSlotRecordsEnabledAt: Instant? = null,
     val saveMedicationGroupResult: SaveMedicationGroupResult? = null,
@@ -2910,4 +2921,5 @@ data class MedicationGroupScheduleTimeUiState(
     val localId: String = UUID.randomUUID().toString(),
     val time: LocalTime,
     val originalTime: LocalTime? = null,
+    val savedEffectiveFrom: LocalDateTime? = null,
 )

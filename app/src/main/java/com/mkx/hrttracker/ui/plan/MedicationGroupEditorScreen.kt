@@ -104,10 +104,12 @@ import com.mkx.hrttracker.model.medication.DoseInstruction
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationGroupColorKey
 import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
+import com.mkx.hrttracker.model.medication.MedicationGroupScheduleTime
 import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.occurrencesFrom
+import com.mkx.hrttracker.model.medication.ownedOccurrencesFrom
 import com.mkx.hrttracker.reminder.canScheduleExactAlarms
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.reminder.shouldShowNotificationPermissionRecoveryToast
@@ -671,12 +673,19 @@ private fun MedicationGroupEditorScreenContent(
     }
     val upcomingOccurrences = remember(
         uiState.isArchived,
+        uiState.isEditing,
+        uiState.isLocked,
+        uiState.includePastScheduledSlots,
+        uiState.originalIncludePastScheduledSlots,
         uiState.scheduleType,
+        uiState.originalScheduleType,
         uiState.sinceDate,
         uiState.scheduleStart,
         uiState.weeklyIntervalWeeks,
         uiState.weeklyDaysOfWeek,
         uiState.weeklyTime,
+        uiState.originalWeeklyTime,
+        uiState.weeklyTimeEffectiveFrom,
         uiState.dailyIntervalDays,
         uiState.dailyTimes,
         uiState.medicationDayBoundary,
@@ -1916,21 +1925,66 @@ internal fun buildMedicationGroupEditorUpcomingOccurrences(
     val schedule = uiState.toEditorSchedule(start)
     val startInstant = start.instantAsOf(clockNow, zoneId)
     return schedule
-        // Between instants, as Plan's list: from a day back (bounded by the plan's own wall-time
-        // start, as ownsUnloggedOccurrence), since a dose the clocks skipped comes after its wall
-        // time, and one on a repeated hour's first pass has passed on its second.
-        .occurrencesFrom(start = maxOf(uiState.scheduleStartAt(start), start.minusDays(1)))
+        // Between instants, as Plan's list: from a day back (each slot bounded by the
+        // effectiveFrom the save writes, as ownsUnloggedOccurrence), since a dose the clocks
+        // skipped comes after its wall time, and one on a repeated hour's first pass has passed on
+        // its second.
+        .ownedOccurrencesFrom(start = start.minusDays(1))
+        .map { (_, occurrence) -> occurrence }
         .filterNot { occurrence -> occurrence.atZone(zoneId).toInstant().isBefore(startInstant) }
         // By instant, not wall time: at most a day's times are out of place across a spring-forward gap.
-        .take(limit + schedule.times.size)
+        .take(limit + schedule.timeSlots.size)
         .sortedBy { occurrence -> occurrence.atZone(zoneId).toInstant() }
         .take(limit)
         .toList()
 }
 
-// The schedule the draft saves, so the form shows the doses the save keeps.
+// The schedule the draft saves, with each slot's saved effectiveFrom, so the form shows the doses
+// the save keeps.
 private fun MedicationGroupEditorUiState.toEditorSchedule(now: LocalDateTime): MedicationGroupSchedule =
     toScheduleInput(now).let { input ->
+        val scheduleStartLocal = input.startAt ?: input.since.atStartOfDay()
+        val didBackfillModeChange =
+            isEditing && originalIncludePastScheduledSlots != includePastScheduledSlots
+        fun slotEffectiveFrom(savedEffectiveFrom: LocalDateTime?, unchangedTime: Boolean): LocalDateTime =
+            when {
+                includePastScheduledSlots -> scheduleStartLocal
+                didBackfillModeChange -> maxOf(now, scheduleStartLocal)
+                savedEffectiveFrom != null && (isLocked || unchangedTime) ->
+                    maxOf(minOf(savedEffectiveFrom, now), scheduleStartLocal)
+                else -> maxOf(now, scheduleStartLocal)
+            }
+        val timeSlots = when (scheduleType) {
+            MedicationGroupScheduleType.WEEKLY -> {
+                val time = weeklyTime.withSecond(0).withNano(0)
+                listOf(
+                    MedicationGroupScheduleTime(
+                        uuid = UUID.fromString("00000000-0000-0000-0000-000000000000"),
+                        time = time,
+                        effectiveFrom = slotEffectiveFrom(
+                            savedEffectiveFrom = weeklyTimeEffectiveFrom,
+                            unchangedTime = originalScheduleType == MedicationGroupScheduleType.WEEKLY &&
+                                    originalWeeklyTime.withSecond(0).withNano(0) == time,
+                        ),
+                    )
+                )
+            }
+
+            MedicationGroupScheduleType.DAILY -> dailyTimes
+                .ifEmpty { listOf(MedicationGroupScheduleTimeUiState(time = LocalTime.of(9, 0))) }
+                .sortedBy(MedicationGroupScheduleTimeUiState::time)
+                .mapIndexed { index, dailyTime ->
+                    val time = dailyTime.time.withSecond(0).withNano(0)
+                    MedicationGroupScheduleTime(
+                        uuid = UUID(0L, index.toLong()),
+                        time = time,
+                        effectiveFrom = slotEffectiveFrom(
+                            savedEffectiveFrom = dailyTime.savedEffectiveFrom,
+                            unchangedTime = dailyTime.originalTime?.withSecond(0)?.withNano(0) == time,
+                        ),
+                    )
+                }
+        }
         MedicationGroupSchedule(
             type = input.type,
             interval = input.interval,
@@ -1938,6 +1992,7 @@ private fun MedicationGroupEditorUiState.toEditorSchedule(now: LocalDateTime): M
             weeklyDaysOfWeek = input.weeklyDaysOfWeek,
             times = input.times,
             dayBoundary = input.dayBoundary,
+            timeSlots = timeSlots,
         )
     }
 
