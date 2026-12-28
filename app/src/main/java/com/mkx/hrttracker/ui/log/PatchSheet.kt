@@ -119,6 +119,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import com.mkx.hrttracker.util.pickedAt
 import com.mkx.hrttracker.util.repeatedHourOffset
 
 /**
@@ -294,8 +295,7 @@ internal fun PatchSheet(
                         onRemovedAtChange = { at -> if (!isSaving) onRemovedAtChange(at) },
                         onNow = { if (!isSaving) onRemovedNow() },
                         onStillWearing = { if (!isSaving) onStillWearing() },
-                        // Where the date pickers' days are: the phone's zone, not the record's.
-                        appliedDate = appliedAtDraft.atZone(zone).toLocalDate(),
+                        appliedAt = appliedAtDraft,
                         zone = zone,
                         recordZone = uiState.appliedZoneId,
                         dateText = dateFormatter,
@@ -339,8 +339,8 @@ internal fun PatchSheet(
         MedicationLogAppliedAtFields(
             appliedDate = uiState.appliedDate,
             appliedTime = uiState.appliedTime,
-            appliedDateText = dateFormatter(uiState.appliedDate),
-            appliedTimeText = uiState.appliedTime.format(timeFormatter),
+            appliedDateText = dateFormatter,
+            appliedTimeText = { it.format(timeFormatter) },
             appliedZoneId = uiState.appliedZoneId,
             appliedOffset = uiState.appliedOffset,
             onAppliedDateChange = { if (!isSaving) onAppliedDateChange(it) },
@@ -430,7 +430,7 @@ private fun PatchRemovalRow(
     onRemovedAtChange: (Instant) -> Unit,
     onNow: () -> Unit,
     onStillWearing: () -> Unit,
-    appliedDate: LocalDate,
+    appliedAt: Instant,
     zone: ZoneId,
     recordZone: ZoneId,
     dateText: (LocalDate) -> String,
@@ -450,6 +450,13 @@ private fun PatchRemovalRow(
 
     val removedAtZoned = removedAt.atZone(zone)
     val repeatedHourPass = rememberRepeatedHourPass(removedAtZoned)
+    // On its own pass of an hour the clocks repeat, as Put on's; the other when only that one is
+    // after the patch went on and not ahead.
+    val onPicked = { picked: LocalDateTime ->
+        onRemovedAtChange(
+            pickedAt(picked, zone, repeatedHourPass, from = appliedAt, until = Instant.now()).toInstant(),
+        )
+    }
     // The header takes the tap, and its ripple covers the header's whole row, the other side's
     // too, but not the opened fields: on some phones (Samsung's) a ripple keeps the size it had at
     // the press, so it would cover only the closed card as it opens. Its press rounds the card's
@@ -536,19 +543,12 @@ private fun PatchRemovalRow(
                         time = removedAtZoned.toLocalTime(),
                         dateText = dateText(removedAtZoned.toLocalDate()),
                         timeText = removedAtZoned.toLocalTime().format(timeFormatter),
-                        // The time of day stays; on its own pass of an hour the clocks repeat, as Put on's.
-                        onDateChange = { date ->
-                            onRemovedAtChange(
-                                ZonedDateTime.ofLocal(date.atTime(removedAtZoned.toLocalTime()), zone, repeatedHourPass).toInstant(),
-                            )
-                        },
+                        // The time of day stays.
+                        onDateChange = { date -> onPicked(date.atTime(removedAtZoned.toLocalTime())) },
                         // The date stays.
-                        onTimeChange = { time ->
-                            onRemovedAtChange(
-                                ZonedDateTime.ofLocal(removedAtZoned.toLocalDate().atTime(time), zone, repeatedHourPass).toInstant(),
-                            )
-                        },
-                        minimumDate = appliedDate,
+                        onTimeChange = { time -> onPicked(removedAtZoned.toLocalDate().atTime(time)) },
+                        // Where the date pickers' days are: the phone's zone, not the record's.
+                        minimumDate = appliedAt.atZone(zone).toLocalDate(),
                         maximumDate = LocalDate.now(zone),
                         onNow = onNow,
                     )

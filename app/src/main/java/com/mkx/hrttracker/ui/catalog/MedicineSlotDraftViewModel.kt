@@ -10,6 +10,7 @@ import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.PostLogStockWarning
+import com.mkx.hrttracker.util.pickedAt
 import com.mkx.hrttracker.util.repeatedHourOffset
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -80,7 +81,7 @@ class MedicineSlotDraftViewModel @Inject constructor(
                     appliedDate = appliedDate,
                     saveResult = null,
                     postLogStockWarning = null,
-                )
+                ).onPickedPass()
             }
         }
     }
@@ -94,10 +95,16 @@ class MedicineSlotDraftViewModel @Inject constructor(
                     appliedTime = appliedTime.withSecond(0).withNano(0),
                     saveResult = null,
                     postLogStockWarning = null,
-                )
+                ).onPickedPass()
             }
         }
     }
+
+    /** On the pass its date and time mean once one is picked: not one still ahead, when the other has been. */
+    private fun MedicineSlotDraftUiState.onPickedPass(): MedicineSlotDraftUiState = copy(
+        appliedOffset = pickedAt(appliedDate.atTime(appliedTime), appliedZoneId, openedOffset, until = clock.instant())
+            .repeatedHourOffset(),
+    )
 
     fun saveManualLog(
         medicineUuid: UUID,
@@ -170,6 +177,8 @@ data class MedicineSlotDraftUiState(
     val appliedTime: LocalTime,
     val appliedZoneId: ZoneId,
     val appliedOffset: ZoneOffset?,
+    // [appliedOffset] as it opened: the pass a picked date and time start from (pickedAt).
+    val openedOffset: ZoneOffset? = appliedOffset,
     val isSaving: Boolean = false,
     val isSaved: Boolean = false,
     val saveResult: MedicineSlotDraftSaveResult? = null,

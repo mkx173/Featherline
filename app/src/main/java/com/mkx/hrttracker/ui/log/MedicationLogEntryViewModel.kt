@@ -56,6 +56,7 @@ import com.mkx.hrttracker.ui.medication.toDoseInstructionDraft
 import com.mkx.hrttracker.ui.medication.validatedWith
 import com.mkx.hrttracker.util.appLanguageLocale
 import com.mkx.hrttracker.util.displayZoneOf
+import com.mkx.hrttracker.util.pickedAt
 import com.mkx.hrttracker.util.repeatedHourOffset
 import com.mkx.hrttracker.util.zoneDisplayName
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -475,7 +476,7 @@ class MedicationLogEntryViewModel @Inject constructor(
                 errorMessageRes = null,
                 patchErrorRes = null,
                 isScheduleFulfillmentWarningVisible = false
-            )
+            ).onPickedPass()
         }
     }
 
@@ -486,9 +487,15 @@ class MedicationLogEntryViewModel @Inject constructor(
                 errorMessageRes = null,
                 patchErrorRes = null,
                 isScheduleFulfillmentWarningVisible = false
-            )
+            ).onPickedPass()
         }
     }
+
+    /** On the pass its date and time mean once one is picked: not one still ahead, when the other has been. */
+    private fun MedicationLogEntryUiState.onPickedPass(): MedicationLogEntryUiState = copy(
+        appliedOffset = pickedAt(appliedDate.atTime(appliedTime), appliedZoneId, openedOffset, until = clock.instant())
+            .repeatedHourOffset(),
+    )
 
     fun saveEntry() {
         saveEntry(skipFulfillmentWarning = false)
@@ -964,10 +971,10 @@ class MedicationLogEntryViewModel @Inject constructor(
             }
             if (seededState != null) {
                 if (shownState.appliedDate != seededState.appliedDate) {
-                    loadedState = loadedState.copy(appliedDate = shownState.appliedDate)
+                    loadedState = loadedState.copy(appliedDate = shownState.appliedDate, appliedOffset = shownState.appliedOffset)
                 }
                 if (shownState.appliedTime != seededState.appliedTime) {
-                    loadedState = loadedState.copy(appliedTime = shownState.appliedTime)
+                    loadedState = loadedState.copy(appliedTime = shownState.appliedTime, appliedOffset = shownState.appliedOffset)
                 }
                 if (shownState.doseAmountDelta != seededState.doseAmountDelta) {
                     loadedState = loadedState.copy(doseAmountDelta = shownState.doseAmountDelta)
@@ -1038,6 +1045,8 @@ data class MedicationLogEntryUiState(
     // Which pass of a repeated fall-back hour the date and time mean: the record's, or the
     // clock's when the sheet opened. Null when that moment was in no such hour (repeatedHourOffset).
     val appliedOffset: ZoneOffset? = ZonedDateTime.now(appliedZoneId).repeatedHourOffset(),
+    // [appliedOffset] as it opened: the pass a picked date and time start from (pickedAt).
+    val openedOffset: ZoneOffset? = appliedOffset,
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val isDeleting: Boolean = false,

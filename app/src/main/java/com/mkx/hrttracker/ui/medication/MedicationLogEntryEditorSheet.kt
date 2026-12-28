@@ -259,8 +259,8 @@ fun MedicationLogEntryEditorSheet(
         MedicationLogAppliedAtFields(
             appliedDate = appliedDate,
             appliedTime = appliedTime,
-            appliedDateText = dateFormatter(appliedDate),
-            appliedTimeText = appliedTime.format(timeFormatter),
+            appliedDateText = dateFormatter,
+            appliedTimeText = { it.format(timeFormatter) },
             appliedZoneId = appliedZoneId,
             appliedOffset = appliedOffset,
             onAppliedDateChange = { if (!isSaving) onAppliedDateChange(it) },
@@ -421,8 +421,8 @@ private fun MedicationLogRecordIndicatorIcon(indicator: MedicationLogRecordIndic
 internal fun MedicationLogAppliedAtFields(
     appliedDate: LocalDate,
     appliedTime: LocalTime,
-    appliedDateText: String,
-    appliedTimeText: String,
+    appliedDateText: (LocalDate) -> String,
+    appliedTimeText: (LocalTime) -> String,
     appliedZoneId: ZoneId = ZoneId.systemDefault(),
     appliedOffset: ZoneOffset?,
     onAppliedDateChange: (LocalDate) -> Unit,
@@ -432,12 +432,17 @@ internal fun MedicationLogAppliedAtFields(
     // One label over both fields: "Time of application", or the patch sheet's "Put on".
     sectionLabel: String = stringResource(R.string.field_time_of_application),
 ) {
+    // As it is saved: a time the clocks skip that day reads as the one it means, an hour later. The
+    // time picked stays in the state, and is back on a day that has it.
+    val applied = remember(appliedDate, appliedTime, appliedZoneId, appliedOffset) {
+        ZonedDateTime.ofLocal(LocalDateTime.of(appliedDate, appliedTime), appliedZoneId, appliedOffset)
+    }
     MedicationEditorSectionLabel(sectionLabel)
     HrtDateTimeGroup(
-        date = appliedDate,
-        time = appliedTime,
-        dateText = appliedDateText,
-        timeText = appliedTimeText,
+        date = applied.toLocalDate(),
+        time = applied.toLocalTime(),
+        dateText = appliedDateText(applied.toLocalDate()),
+        timeText = appliedTimeText(applied.toLocalTime()),
         onDateChange = onAppliedDateChange,
         onTimeChange = onAppliedTimeChange,
         timeErrorText = errorText,
@@ -445,11 +450,8 @@ internal fun MedicationLogAppliedAtFields(
 
     val deviceZone = remember { ZoneId.systemDefault() }
     val zoneLabelLocale = rememberAppLocale()
-    val pickerInstant = remember(appliedDate, appliedTime, appliedZoneId, appliedOffset) {
-        ZonedDateTime.ofLocal(LocalDateTime.of(appliedDate, appliedTime), appliedZoneId, appliedOffset).toInstant()
-    }
-    val zoneLabel = remember(pickerInstant, appliedZoneId, deviceZone, zoneLabelLocale) {
-        formatEditorZoneLabel(appliedZoneId, pickerInstant, deviceZone, zoneLabelLocale)
+    val zoneLabel = remember(applied, deviceZone, zoneLabelLocale) {
+        formatEditorZoneLabel(appliedZoneId, applied.toInstant(), deviceZone, zoneLabelLocale)
     }
     if (zoneLabel != null) {
         Spacer(modifier = Modifier.height(dimensionResource(R.dimen.padding_xsmall)))

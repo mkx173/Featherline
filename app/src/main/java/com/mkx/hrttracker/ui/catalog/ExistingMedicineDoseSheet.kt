@@ -366,8 +366,8 @@ fun ExistingMedicineDoseSheet(
             MedicationLogAppliedAtFields(
                 appliedDate = manualLogUiState.appliedDate,
                 appliedTime = manualLogUiState.appliedTime,
-                appliedDateText = dateFormatter(manualLogUiState.appliedDate),
-                appliedTimeText = manualLogUiState.appliedTime.format(timeFormatter),
+                appliedDateText = dateFormatter,
+                appliedTimeText = { it.format(timeFormatter) },
                 appliedZoneId = manualLogUiState.appliedZoneId,
                 appliedOffset = manualLogUiState.appliedOffset,
                 onAppliedDateChange = viewModel::updateAppliedDate,

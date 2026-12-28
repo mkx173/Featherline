@@ -100,3 +100,21 @@ private fun formatUtcOffset(offset: ZoneOffset): String {
  */
 fun ZonedDateTime.repeatedHourOffset(): ZoneOffset? =
     offset.takeIf { zone.rules.getValidOffsets(toLocalDateTime()).size > 1 }
+
+/**
+ * The date and time [picked] in an editor, in [zone]: in an hour the clocks repeat, on [pass]
+ * ([repeatedHourOffset]), else its first pass. When that is before [from] or after [until] and the
+ * other pass is not, on the other.
+ */
+fun pickedAt(
+    picked: LocalDateTime,
+    zone: ZoneId,
+    pass: ZoneOffset?,
+    from: Instant = Instant.MIN,
+    until: Instant,
+): ZonedDateTime {
+    val at = ZonedDateTime.ofLocal(picked, zone, pass)
+    return listOf(at, at.withEarlierOffsetAtOverlap(), at.withLaterOffsetAtOverlap())
+        .firstOrNull { it.toInstant() in from..until }
+        ?: at
+}

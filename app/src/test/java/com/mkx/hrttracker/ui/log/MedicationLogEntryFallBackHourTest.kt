@@ -197,6 +197,30 @@ class MedicationLogEntryFallBackHourTest {
         assertEquals(secondPass0140, savedAppliedAt.captured)
     }
 
+    @Test
+    fun onTheSecondPass_aTimeStillAheadOnIt_isOnTheFirst() = runTest(dispatcher) {
+        TimeZone.setDefault(TimeZone.getTimeZone(newYork))
+        every { medicationGroupRepository.getCachedGroup(groupId) } returns plan()
+        val viewModel = viewModel(clock = Clock.fixed(secondPass0140, ZoneOffset.UTC))
+        viewModel.initializeQuickLog(
+            groupId = groupId,
+            scheduledFor = slot,
+            medicine = medicine,
+            applicationType = MedicationApplicationType.ORAL,
+            doseInstruction = DoseInstruction.TabletFraction(1, 1),
+            medicationCount = 1,
+        )
+        advanceUntilIdle()
+
+        // 01:50 on the first pass, 50 minutes ago, not ten minutes from now.
+        viewModel.updateAppliedTime(LocalTime.of(1, 50))
+        assertEquals(Instant.parse("2026-11-01T05:50:00Z"), viewModel.uiState.value.appliedInstant())
+
+        // A time that has come on both keeps the pass the sheet opened on.
+        viewModel.updateAppliedTime(LocalTime.of(1, 35))
+        assertEquals(Instant.parse("2026-11-01T06:35:00Z"), viewModel.uiState.value.appliedInstant())
+    }
+
     // A slot inside the repeated hour: a 01:30 slot resolves to 05:30Z, so a dose at the second
     // 01:30 (06:30Z) is "1 h later" on Plan, not on time.
     @Test

@@ -12,6 +12,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 class EntryDisplayZoneTest {
     @Test
@@ -180,5 +181,38 @@ class EntryDisplayZoneTest {
         val applied = appliedAtAsLocalDateTime(entry, deviceZone)
         assertEquals(LocalDateTime.of(2026, 4, 15, 9, 5), applied)
         assertEquals(5, java.time.temporal.ChronoUnit.MINUTES.between(scheduledFor, applied))
+    }
+
+    // New York, 2026-11-01: 01:00-02:00 happens twice, 01:20 at 05:20Z and at 06:20Z.
+    private fun pickedInRepeatedHour(pass: Int?, from: Instant = Instant.MIN, until: String): Instant = pickedAt(
+        LocalDateTime.of(2026, 11, 1, 1, 20),
+        ZoneId.of("America/New_York"),
+        pass?.let(ZoneOffset::ofHours),
+        from,
+        Instant.parse(until),
+    ).toInstant()
+
+    @Test
+    fun pickedAt_isOnItsOwnPassElseTheFirst() {
+        val nextDay = "2026-11-02T12:00:00Z"
+        assertEquals(Instant.parse("2026-11-01T05:20:00Z"), pickedInRepeatedHour(pass = null, until = nextDay))
+        assertEquals(Instant.parse("2026-11-01T06:20:00Z"), pickedInRepeatedHour(pass = -5, until = nextDay))
+    }
+
+    @Test
+    fun pickedAt_beforeItsStartOnTheFirstPass_isOnTheSecond() {
+        // A patch put on at 01:50 on the first pass and removed at 01:20 came off on the second.
+        val putOn = Instant.parse("2026-11-01T05:50:00Z")
+        assertEquals(
+            Instant.parse("2026-11-01T06:20:00Z"),
+            pickedInRepeatedHour(pass = null, from = putOn, until = "2026-11-02T12:00:00Z"),
+        )
+    }
+
+    @Test
+    fun pickedAt_stillAheadOnTheSecondPass_isOnTheFirst() {
+        assertEquals(Instant.parse("2026-11-01T05:20:00Z"), pickedInRepeatedHour(pass = -5, until = "2026-11-01T06:10:00Z"))
+        // Ahead on both, it stays on its own.
+        assertEquals(Instant.parse("2026-11-01T06:20:00Z"), pickedInRepeatedHour(pass = -5, until = "2026-11-01T05:10:00Z"))
     }
 }

@@ -69,14 +69,18 @@ class HrtDateTimeGroupTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Enter a valid time"))
     }
 
-    private fun appliedAtFields() = composeRule.setContent {
+    private fun appliedAtFields(
+        date: LocalDate = LocalDate.of(2026, 12, 3),
+        time: LocalTime = LocalTime.of(5, 23),
+        zone: String = "UTC",
+    ) = composeRule.setContent {
         HrtTrackerTheme(dynamicColor = false) {
             MedicationLogAppliedAtFields(
-                appliedDate = LocalDate.of(2026, 12, 3),
-                appliedTime = LocalTime.of(5, 23),
-                appliedDateText = "Dec 3",
-                appliedTimeText = "05:23",
-                appliedZoneId = ZoneId.of("UTC"),
+                appliedDate = date,
+                appliedTime = time,
+                appliedDateText = { "${it.monthValue}/${it.dayOfMonth}" },
+                appliedTimeText = LocalTime::toString,
+                appliedZoneId = ZoneId.of(zone),
                 appliedOffset = null,
                 onAppliedDateChange = {},
                 onAppliedTimeChange = {},
@@ -84,11 +88,21 @@ class HrtDateTimeGroupTest {
         }
     }
 
+    // New York skips 02:00-03:00 on 2026-03-08: 02:30 is saved as 03:30.
+    @Test
+    fun aTimeTheClocksSkipReadsAsTheOneSaved() {
+        appliedAtFields(LocalDate.of(2026, 3, 8), LocalTime.of(2, 30), "America/New_York")
+        composeRule.onNodeWithContentDescription("Select date", substring = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "3/8"))
+        composeRule.onNodeWithContentDescription("Select time", substring = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "03:30"))
+    }
+
     @Test
     fun theDateOfApplicationOpensItsPickerFromTheSemanticClick() {
         appliedAtFields()
         composeRule.onNodeWithContentDescription("Select date", substring = true)
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Dec 3"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "12/3"))
             .performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNode(isDialog()).assertExists()
     }

@@ -28,6 +28,7 @@ import com.mkx.hrttracker.ui.medication.toDoseInstruction
 import com.mkx.hrttracker.ui.medication.toDoseInstructionDraft
 import com.mkx.hrttracker.ui.medication.validatedWith
 import com.mkx.hrttracker.ui.medication.withCountText
+import com.mkx.hrttracker.util.pickedAt
 import com.mkx.hrttracker.util.repeatedHourOffset
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -172,7 +173,7 @@ class NewMedicineSlotViewModel @Inject constructor(
                 state.copy(
                     appliedDate = appliedDate,
                     manualLogSaveResult = null,
-                )
+                ).onPickedPass()
             }
         }
     }
@@ -185,10 +186,16 @@ class NewMedicineSlotViewModel @Inject constructor(
                 state.copy(
                     appliedTime = appliedTime.withSecond(0).withNano(0),
                     manualLogSaveResult = null,
-                )
+                ).onPickedPass()
             }
         }
     }
+
+    /** On the pass its date and time mean once one is picked: not one still ahead, when the other has been. */
+    private fun NewMedicineSlotUiState.onPickedPass(): NewMedicineSlotUiState = copy(
+        appliedOffset = pickedAt(appliedDate.atTime(appliedTime), appliedZoneId, openedOffset, until = clock.instant())
+            .repeatedHourOffset(),
+    )
 
     fun setDoseAmountDelta(delta: Double?) {
         _uiState.update { state ->
@@ -487,6 +494,8 @@ data class NewMedicineSlotUiState(
     val appliedTime: LocalTime,
     val appliedZoneId: ZoneId,
     val appliedOffset: ZoneOffset?,
+    // [appliedOffset] as it opened: the pass a picked date and time start from (pickedAt).
+    val openedOffset: ZoneOffset? = appliedOffset,
     val doseAmountDelta: Double? = null,
     // Null = until a removal.
     val patchWear: PatchWearDraft = PatchWearDraft(),

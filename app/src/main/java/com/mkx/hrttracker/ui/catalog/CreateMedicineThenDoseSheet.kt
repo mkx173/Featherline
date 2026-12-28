@@ -257,8 +257,8 @@ fun CreateMedicineThenDoseSheet(
             MedicationLogAppliedAtFields(
                 appliedDate = uiState.appliedDate,
                 appliedTime = uiState.appliedTime,
-                appliedDateText = dateFormatter(uiState.appliedDate),
-                appliedTimeText = uiState.appliedTime.format(timeFormatter),
+                appliedDateText = dateFormatter,
+                appliedTimeText = { it.format(timeFormatter) },
                 appliedZoneId = uiState.appliedZoneId,
                 appliedOffset = uiState.appliedOffset,
                 onAppliedDateChange = viewModel::updateAppliedDate,
