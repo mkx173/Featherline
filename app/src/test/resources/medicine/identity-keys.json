@@ -72,40 +72,6 @@
       "imported": "0.0000004"
     }
   ],
-  "names": [
-    {
-      "typed": "PROGESTERONE",
-      "stored": "progesterone"
-    },
-    {
-      "typed": "  Estro\tGel \n Forte ",
-      "stored": "estro gel forte"
-    },
-    {
-      "typed": "Straße",
-      "stored": "straße"
-    },
-    {
-      "typed": "İlaç",
-      "stored": "i̇laç"
-    },
-    {
-      "typed": "ΟΔΟΣ",
-      "stored": "οδος"
-    },
-    {
-      "typed": "ＥＳＴＲＯ２",
-      "stored": "ｅｓｔｒｏ２"
-    },
-    {
-      "typed": "\u3000雌二醇\u3000",
-      "stored": "雌二醇"
-    },
-    {
-      "typed": "早晨 🌅 Half",
-      "stored": "早晨 🌅 half"
-    }
-  ],
   "keys": [
     {
       "name": null,
@@ -170,8 +136,8 @@
         0.06,
         80.0
       ],
-      "displayName": "夏",
-      "key": "X|my gel|GEL_CONTAINER|concentrationPercent=0.06|containerWeightGrams=80|name=夏"
+      "displayName": "\u590f",
+      "key": "X|my gel|GEL_CONTAINER|concentrationPercent=0.06|containerWeightGrams=80|name=\u590f"
     },
     {
       "name": "My Patch",
@@ -191,22 +157,5 @@
       "displayName": null,
       "key": "X|my patch|PATCH|patchReleaseRateMcgPerDay=100"
     }
-  ],
-  "namesOnAndroid": {
-    "about": "Android's regex takes any Unicode space as \\s, the JVM's only ASCII, so unit tests can't check these. Seen on Android 15, 2026-12-27.",
-    "cases": [
-      {
-        "typed": "雌二醇\u3000凝胶",
-        "stored": "雌二醇 凝胶"
-      },
-      {
-        "typed": "Estro\u00a0Gel",
-        "stored": "estro gel"
-      },
-      {
-        "typed": "Estro\u2003 Gel",
-        "stored": "estro gel"
-      }
-    ]
-  }
+  ]
 }

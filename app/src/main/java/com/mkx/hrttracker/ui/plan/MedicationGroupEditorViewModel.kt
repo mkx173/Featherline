@@ -43,6 +43,7 @@ import com.mkx.hrttracker.ui.medication.inferredOrSelectedPreparationType
 import com.mkx.hrttracker.ui.medication.medicationCountValidationErrorRes
 import com.mkx.hrttracker.model.medication.normalizeMedicationCount
 import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
+import com.mkx.hrttracker.shared.toNfc
 import com.mkx.hrttracker.ui.medication.parseMedicationCountText
 import com.mkx.hrttracker.ui.medication.requiresCustomName
 import com.mkx.hrttracker.ui.medication.resolvedApplicationTypeForDose
@@ -2190,7 +2191,7 @@ internal fun MedicationGroupMedicationItemUiState.duplicateKey(): String {
         if (draft.requiresCustomName()) {
             "X:${
                 com.mkx.hrttracker.model.medication.normalizeCustomMedicationName(
-                    draft.customMedicationName,
+                    draft.customMedicationName.toNfc(),
                 )
             }:${draft.inferredOrSelectedPreparationType()}"
         } else {

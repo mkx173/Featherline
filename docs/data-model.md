@@ -13,7 +13,7 @@ format used for manual backups, and the plain JSON export, see
 - [`HrtTrackerDatabase`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt)
   is the Room database at schema version 16. It declares 13 entities
   and exposes 8 DAOs. `exportSchema` is on; compiler-produced schema
-  JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time, v16 adds an injection's subcutaneous flag) is committed under `app/schemas` and
+  JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time, v16 adds an injection's subcutaneous flag, v17 turns names into Unicode NFC) is committed under `app/schemas` and
   is also packaged as an instrumentation-test asset for Room migration
   validation.
 - [`DatabaseHolder`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/DatabaseHolder.kt)
@@ -23,7 +23,7 @@ format used for manual backups, and the plain JSON export, see
   `MIGRATION_4_5`, `MIGRATION_5_6`, `MIGRATION_6_7`, `MIGRATION_7_8`,
   `MIGRATION_8_9`, `MIGRATION_9_10`, `MIGRATION_10_11`,
   `MIGRATION_11_12`, `MIGRATION_12_13`, `MIGRATION_13_14`,
-  `MIGRATION_14_15`, and `MIGRATION_15_16`.
+  `MIGRATION_14_15`, `MIGRATION_15_16`, and `MIGRATION_16_17`.
   No `fallbackToDestructiveMigration`
   is wired — a missing migration crashes loudly in every build, debug
   and release, so silent data loss can't slip through.
@@ -608,7 +608,7 @@ The chain today is `MIGRATION_1_2` → `MIGRATION_2_3` → `MIGRATION_3_4`
 → `MIGRATION_4_5` → `MIGRATION_5_6` → `MIGRATION_6_7` →
 `MIGRATION_7_8` → `MIGRATION_8_9` → `MIGRATION_9_10` → `MIGRATION_10_11`
 → `MIGRATION_11_12` → `MIGRATION_12_13` → `MIGRATION_13_14` →
-`MIGRATION_14_15` → `MIGRATION_15_16`.
+`MIGRATION_14_15` → `MIGRATION_15_16` → `MIGRATION_16_17`.
 `MIGRATION_1_2` adds the `displayDoseUnit` column to `medicines` with a
 `MG` default. `MIGRATION_2_3` adds the stock feature: the six stock
 columns on `medicines` (see [`MedicineEntity`](#medicineentity) above),
@@ -654,9 +654,16 @@ at the next "Remove patch" record (`Migration14To15Test`).
 `MIGRATION_15_16` adds the nullable `isSubcutaneous INTEGER` to
 `medication_log_entries` and `medication_group_items`, for testosterone
 support; no existing row has one (`Migration15To16Test`).
+`MIGRATION_16_17` turns the names of medicines and custom blood analytes, and
+the units of analytes and their results, into Unicode NFC, with the keys they
+give. The same visible name in NFC and NFD used to be two rows; the one whose
+key changes gets " (1)", or the next free number (`namesInNfc` in `:shared`,
+`Migration16To17Test`). Saving and restore do the same, so no such pair comes
+back. The key function itself does no NFC: keys in older backups were written
+without it, and restore checks them first.
 Apart from `MIGRATION_3_4`, which recreates the log table, and
-`MIGRATION_13_14`, which rewrites `identityKey` values, these migrations
-are additive and do not rewrite existing tables.
+`MIGRATION_13_14` and `MIGRATION_16_17`, which rewrite names and keys, these
+migrations are additive and do not rewrite existing tables.
 The reset
 deliberately did not register a `MIGRATION_29_*` shim, and no
 `fallbackToDestructiveMigration` is wired in any build flavor: a

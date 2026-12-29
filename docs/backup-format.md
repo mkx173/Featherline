@@ -814,6 +814,9 @@ incompatible files are rejected at the cheapest detection point.
    - canonical-value invariant: built-in results agree with
      `BloodTestCatalog.toCanonical` within `1e-6`; custom results
      have `value == canonicalValue`
+   - names are checked as the file has them, then turned into Unicode
+     NFC (`namesInNfc`): files from before 1.6.0 can hold one visible
+     name in two forms, and the second gets " (1)"
 
    The settings sub-pass
    [`toValidatedSettings`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupRestoreService.kt)

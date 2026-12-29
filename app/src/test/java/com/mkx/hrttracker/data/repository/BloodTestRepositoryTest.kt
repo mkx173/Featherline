@@ -536,6 +536,18 @@ class BloodTestRepositoryTest {
         assertNull(captured.captured.archivedAtEpochMillis)
     }
 
+    @Test
+    fun saveCustomAnalyte_savesTheNameAndUnitInNfc() = runTest {
+        val captured = slot<CustomBloodAnalyteEntity>()
+        coEvery { dao.getCustomAnalyteByNormalizedPair("estradi\u00f3l", "\u03c9") } returns null
+        coEvery { dao.insertCustomAnalyte(capture(captured)) } returns Unit
+
+        repository.saveCustomAnalyte(uuid = null, abbreviation = "E", name = "Estradio\u0301l", unitLabel = "\u2126")
+
+        assertEquals("Estradi\u00f3l", captured.captured.name)
+        assertEquals("\u03a9", captured.captured.unitLabel)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun saveCustomAnalyte_rejects_duplicate_name_and_unit_pair() = runTest {
         val existingUuid = UUID.randomUUID()

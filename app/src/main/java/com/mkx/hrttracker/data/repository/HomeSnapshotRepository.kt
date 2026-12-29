@@ -898,7 +898,8 @@ private fun E2InputsRecord.diagnosticSummary(): String {
 // change now bumps PK_ENGINE_VERSION instead, which drops the E2 inputs part, so the next
 // run re-solves. A bump here, like a Home data codec bump, drops Home data only: the run
 // reuses the fit published in the still-valid E2 inputs part.
-internal const val HOME_SNAPSHOT_SCHEMA_VERSION = 9
+// Bumped to 10 with MIGRATION_16_17, which can rename a medication.
+internal const val HOME_SNAPSHOT_SCHEMA_VERSION = 10
 
 private const val TAG = "HomeSnapshotRepository"
 private const val HOME_SCHEDULE_LOOKAHEAD_DAYS = 90L

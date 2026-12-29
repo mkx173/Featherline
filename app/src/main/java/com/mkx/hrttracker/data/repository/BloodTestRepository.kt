@@ -7,6 +7,7 @@ import com.mkx.hrttracker.data.local.BloodTestResultEntity
 import com.mkx.hrttracker.data.local.BloodTestTrendPointEntity
 import com.mkx.hrttracker.data.local.CustomBloodAnalyteEntity
 import com.mkx.hrttracker.data.local.DatabaseHolder
+import com.mkx.hrttracker.data.local.normalizeAnalyteField
 import com.mkx.hrttracker.model.bloodtest.BloodAnalyteKey
 import com.mkx.hrttracker.model.bloodtest.BloodTestCatalog
 import com.mkx.hrttracker.model.bloodtest.BloodTestPanel
@@ -16,6 +17,7 @@ import com.mkx.hrttracker.model.bloodtest.BloodTestResultInput
 import com.mkx.hrttracker.model.bloodtest.BloodTestTrendPoint
 import com.mkx.hrttracker.model.bloodtest.CustomBloodAnalyte
 import com.mkx.hrttracker.model.medication.timeSinceEntryMillis
+import com.mkx.hrttracker.shared.toNfc
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -225,8 +227,10 @@ class BloodTestRepository @Inject constructor(
     ): UUID {
         val trimmedAbbreviation = abbreviation.trim()
         normalizeCustomField(trimmedAbbreviation, "Custom analyte abbreviation")
-        val normalizedName = normalizeCustomField(name, "Custom analyte name")
-        val normalizedUnitLabel = normalizeCustomField(unitLabel, "Custom analyte unit")
+        val nfcName = name.trim().toNfc()
+        val nfcUnitLabel = unitLabel.trim().toNfc()
+        val normalizedName = normalizeCustomField(nfcName, "Custom analyte name")
+        val normalizedUnitLabel = normalizeCustomField(nfcUnitLabel, "Custom analyte unit")
         val dao = databaseHolder.get().bloodTestDao()
         val existingDuplicate = dao.getCustomAnalyteByNormalizedPair(
             normalizedName = normalizedName,
@@ -253,9 +257,9 @@ class BloodTestRepository @Inject constructor(
         val entity = CustomBloodAnalyteEntity(
             uuid = analyteUuid.toString(),
             abbreviation = trimmedAbbreviation,
-            name = name.trim(),
+            name = nfcName,
             normalizedName = normalizedName,
-            unitLabel = unitLabel.trim(),
+            unitLabel = nfcUnitLabel,
             normalizedUnitLabel = normalizedUnitLabel,
             createdAtEpochMillis = if (isRevivingArchivedDuplicate) {
                 nowEpochMillis
@@ -431,9 +435,8 @@ class BloodTestRepository @Inject constructor(
         value: String,
         fieldName: String,
     ): String {
-        val trimmed = value.trim()
-        require(trimmed.isNotEmpty()) { "$fieldName must not be blank." }
-        return trimmed.lowercase(Locale.ROOT)
+        require(value.isNotBlank()) { "$fieldName must not be blank." }
+        return normalizeAnalyteField(value)
     }
 
     private fun BloodTestPanelWithResultsEntity.orEmptyResultsByUuid(): Map<UUID?, BloodTestResultEntity> {

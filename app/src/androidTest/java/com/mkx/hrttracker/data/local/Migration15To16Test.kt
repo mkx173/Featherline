@@ -69,7 +69,7 @@ class Migration15To16Test {
         // the SQLCipher factory used by production.
         val roomDatabase = Room.databaseBuilder(context, HrtTrackerDatabase::class.java, testDb)
             .openHelperFactory(cipherFactory())
-            .addMigrations(MIGRATION_15_16)
+            .addMigrations(MIGRATION_15_16, MIGRATION_16_17)
             .allowMainThreadQueries()
             .build()
         migrationHelper.closeWhenFinished(roomDatabase)

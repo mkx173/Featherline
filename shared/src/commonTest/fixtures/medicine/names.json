@@ -1,0 +1,205 @@
+{
+  "about": "Names as Android 15 wrote them into identity keys, in databases and backups. New code must write them exactly. ASCII-escaped on purpose: an editor may change the Unicode form.",
+  "names": [
+    {
+      "typed": "PROGESTERONE",
+      "stored": "progesterone"
+    },
+    {
+      "typed": "  Estro\tGel \n Forte ",
+      "stored": "estro gel forte"
+    },
+    {
+      "typed": "Stra\u00dfe",
+      "stored": "stra\u00dfe"
+    },
+    {
+      "typed": "\u0130la\u00e7",
+      "stored": "i\u0307la\u00e7"
+    },
+    {
+      "typed": "\u039f\u0394\u039f\u03a3",
+      "stored": "\u03bf\u03b4\u03bf\u03c2"
+    },
+    {
+      "typed": "\uff25\uff33\uff34\uff32\uff2f\uff12",
+      "stored": "\uff45\uff53\uff54\uff52\uff4f\uff12"
+    },
+    {
+      "typed": "\u3000\u96cc\u4e8c\u9187\u3000",
+      "stored": "\u96cc\u4e8c\u9187"
+    },
+    {
+      "typed": "\u65e9\u6668 \ud83c\udf05 Half",
+      "stored": "\u65e9\u6668 \ud83c\udf05 half"
+    },
+    {
+      "typed": "\u96cc\u4e8c\u9187\u3000\u51dd\u80f6",
+      "stored": "\u96cc\u4e8c\u9187 \u51dd\u80f6"
+    },
+    {
+      "typed": "Estro\u00a0Gel",
+      "stored": "estro gel"
+    },
+    {
+      "typed": "Estro\u2003 Gel",
+      "stored": "estro gel"
+    },
+    {
+      "typed": "Estradi\u00f3l",
+      "stored": "estradi\u00f3l"
+    },
+    {
+      "typed": "Estradio\u0301l",
+      "stored": "estradio\u0301l"
+    },
+    {
+      "typed": "FRAN\u00c7AIS \u00c9",
+      "stored": "fran\u00e7ais \u00e9"
+    },
+    {
+      "typed": "FRANC\u0327AIS E\u0301",
+      "stored": "franc\u0327ais e\u0301"
+    },
+    {
+      "typed": "Thu\u1ed1c N\u1ed9i Ti\u1ebft",
+      "stored": "thu\u1ed1c n\u1ed9i ti\u1ebft"
+    },
+    {
+      "typed": "Thuo\u0302\u0301c No\u0323\u0302i Tie\u0302\u0301t",
+      "stored": "thuo\u0302\u0301c no\u0323\u0302i tie\u0302\u0301t"
+    },
+    {
+      "typed": "\u30d7\u30ed\u30ae\u30ce\u30fc\u30d0 \u30b8\u30a7\u30eb",
+      "stored": "\u30d7\u30ed\u30ae\u30ce\u30fc\u30d0 \u30b8\u30a7\u30eb"
+    },
+    {
+      "typed": "\u30d5\u309a\u30ed\u30ad\u3099\u30ce\u30fc\u30cf\u3099 \u30b7\u3099\u30a7\u30eb",
+      "stored": "\u30d5\u309a\u30ed\u30ad\u3099\u30ce\u30fc\u30cf\u3099 \u30b7\u3099\u30a7\u30eb"
+    },
+    {
+      "typed": "\u30d1\u30c3\u30c1",
+      "stored": "\u30d1\u30c3\u30c1"
+    },
+    {
+      "typed": "\u30cf\u309a\u30c3\u30c1",
+      "stored": "\u30cf\u309a\u30c3\u30c1"
+    },
+    {
+      "typed": "\uc5d0\uc2a4\ud2b8\ub77c\ub514\uc62c \uac94",
+      "stored": "\uc5d0\uc2a4\ud2b8\ub77c\ub514\uc62c \uac94"
+    },
+    {
+      "typed": "\u110b\u1166\u1109\u1173\u1110\u1173\u1105\u1161\u1103\u1175\u110b\u1169\u11af \u1100\u1166\u11af",
+      "stored": "\u110b\u1166\u1109\u1173\u1110\u1173\u1105\u1161\u1103\u1175\u110b\u1169\u11af \u1100\u1166\u11af"
+    },
+    {
+      "typed": "\u96cc\u4e8c\u9187\u51dd\u80f6",
+      "stored": "\u96cc\u4e8c\u9187\u51dd\u80f6"
+    },
+    {
+      "typed": "\uf90a\u51dd\u80f6",
+      "stored": "\uf90a\u51dd\u80f6"
+    },
+    {
+      "typed": "\u91d1\u51dd\u80f6",
+      "stored": "\u91d1\u51dd\u80f6"
+    },
+    {
+      "typed": "\u212bngstrom",
+      "stored": "\u00e5ngstrom"
+    },
+    {
+      "typed": "\u00c5ngstrom",
+      "stored": "\u00e5ngstrom"
+    },
+    {
+      "typed": "A\u030angstrom",
+      "stored": "a\u030angstrom"
+    },
+    {
+      "typed": "\u2126 gel",
+      "stored": "\u03c9 gel"
+    },
+    {
+      "typed": "\u03a9 gel",
+      "stored": "\u03c9 gel"
+    },
+    {
+      "typed": "\u212a gel",
+      "stored": "k gel"
+    },
+    {
+      "typed": "K gel",
+      "stored": "k gel"
+    },
+    {
+      "typed": "I\u0307lac\u0327",
+      "stored": "i\u0307lac\u0327"
+    },
+    {
+      "typed": "\u039f\u0399\u03a3\u03a4\u03a1\u039f\u0393\u039f\u039d\u039f\u03a3",
+      "stored": "\u03bf\u03b9\u03c3\u03c4\u03c1\u03bf\u03b3\u03bf\u03bd\u03bf\u03c2"
+    },
+    {
+      "typed": "\u039f\u03b9\u03c3\u03c4\u03c1\u03b1\u03b4\u03b9\u03cc\u03bb\u03b7",
+      "stored": "\u03bf\u03b9\u03c3\u03c4\u03c1\u03b1\u03b4\u03b9\u03cc\u03bb\u03b7"
+    },
+    {
+      "typed": "\u039f\u03b9\u03c3\u03c4\u03c1\u03b1\u03b4\u03b9\u03bf\u0301\u03bb\u03b7",
+      "stored": "\u03bf\u03b9\u03c3\u03c4\u03c1\u03b1\u03b4\u03b9\u03bf\u0301\u03bb\u03b7"
+    },
+    {
+      "typed": "STRA\u1e9eE \u00df",
+      "stored": "stra\u00dfe \u00df"
+    },
+    {
+      "typed": "a\u0323\u0301 gel",
+      "stored": "a\u0323\u0301 gel"
+    },
+    {
+      "typed": "\u1ea1\u0301 gel",
+      "stored": "\u1ea1\u0301 gel"
+    },
+    {
+      "typed": "gel \u0301x",
+      "stored": "gel \u0301x"
+    },
+    {
+      "typed": "\uff21\uff22\uff23\u3000\uff11",
+      "stored": "\uff41\uff42\uff43 \uff11"
+    },
+    {
+      "typed": "ABC 1",
+      "stored": "abc 1"
+    },
+    {
+      "typed": "\uff8a\uff9f\uff6f\uff81",
+      "stored": "\uff8a\uff9f\uff6f\uff81"
+    },
+    {
+      "typed": "\ufb01nasteride",
+      "stored": "\ufb01nasteride"
+    },
+    {
+      "typed": "finasteride",
+      "stored": "finasteride"
+    },
+    {
+      "typed": "\u00a0Gel\u00a0",
+      "stored": "gel"
+    },
+    {
+      "typed": "a\u0085b\u001cc",
+      "stored": "a b\u001cc"
+    },
+    {
+      "typed": "a\u200bb\ufeff",
+      "stored": "a\u200bb\ufeff"
+    },
+    {
+      "typed": "\ud83d\udc69\u200d\u2695\ufe0f gel",
+      "stored": "\ud83d\udc69\u200d\u2695\ufe0f gel"
+    }
+  ]
+}

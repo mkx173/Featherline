@@ -5,6 +5,8 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.mkx.hrttracker.model.medication.MedicineIdentityKey
+import com.mkx.hrttracker.model.medication.normalizeCustomMedicationName
+import com.mkx.hrttracker.shared.toNfc
 
 @Database(
     entities = [
@@ -22,7 +24,7 @@ import com.mkx.hrttracker.model.medication.MedicineIdentityKey
         TrackedDateEntity::class,
         NoteEntity::class,
     ],
-    version = 16,
+    version = 17,
     exportSchema = true,
 )
 abstract class HrtTrackerDatabase : RoomDatabase() {
@@ -288,5 +290,88 @@ internal val MIGRATION_15_16: Migration = object : Migration(15, 16) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE medication_log_entries ADD COLUMN isSubcutaneous INTEGER")
         db.execSQL("ALTER TABLE medication_group_items ADD COLUMN isSubcutaneous INTEGER")
+    }
+}
+
+// v16 -> v17: names in Unicode NFC. The same visible name in two forms made two medications that
+// look alike; they get different names (" (1)"), and no new such pair can be made.
+internal val MIGRATION_16_17: Migration = object : Migration(16, 17) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val medicines = db.query(
+            "SELECT uuid, createdAtEpochMillis, customMedicationName, displayName, identityKey FROM medicines"
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        StoredMedicineName(
+                            uuid = cursor.getString(0),
+                            createdAtEpochMillis = cursor.getLong(1),
+                            customName = cursor.getString(2),
+                            displayName = cursor.getString(3),
+                            identityKey = cursor.getString(4),
+                        )
+                    )
+                }
+            }
+        }
+        namesInNfc(medicines).forEach { row ->
+            db.execSQL(
+                """
+                UPDATE medicines
+                SET customMedicationName = ?, customMedicationNameNormalized = ?, displayName = ?, identityKey = ?
+                WHERE uuid = ?
+                """.trimIndent(),
+                arrayOf(
+                    row.customName,
+                    row.customName?.let(::normalizeCustomMedicationName),
+                    row.displayName,
+                    row.identityKey,
+                    row.uuid,
+                ),
+            )
+        }
+
+        val analytes = db.query(
+            """
+            SELECT uuid, createdAtEpochMillis, name, unitLabel, normalizedName, normalizedUnitLabel
+            FROM custom_blood_analytes
+            """.trimIndent()
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        StoredAnalyteName(
+                            uuid = cursor.getString(0),
+                            createdAtEpochMillis = cursor.getLong(1),
+                            name = cursor.getString(2),
+                            unitLabel = cursor.getString(3),
+                            normalizedName = cursor.getString(4),
+                            normalizedUnitLabel = cursor.getString(5),
+                        )
+                    )
+                }
+            }
+        }
+        namesInNfc(analytes).forEach { row ->
+            db.execSQL(
+                """
+                UPDATE custom_blood_analytes
+                SET name = ?, unitLabel = ?, normalizedName = ?, normalizedUnitLabel = ?
+                WHERE uuid = ?
+                """.trimIndent(),
+                arrayOf(row.name, row.unitLabel, row.normalizedName, row.normalizedUnitLabel, row.uuid),
+            )
+        }
+
+        // A custom result repeats its analyte's unit, and restore wants the two equal.
+        val units = db.query("SELECT DISTINCT unitSnapshot FROM blood_test_results").use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+        units.filter { it != it.toNfc() }.forEach { unit ->
+            db.execSQL(
+                "UPDATE blood_test_results SET unitSnapshot = ? WHERE unitSnapshot = ?",
+                arrayOf(unit.toNfc(), unit),
+            )
+        }
     }
 }
