@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -305,6 +306,88 @@ class HealthConnectCapabilityReconcilerTest {
         reconciler.requestReconcile("resume")
         advanceUntilIdle()
         coVerify(exactly = 0) { coordinator.sync(any(), any()) }
+    }
+
+    @Test
+    fun enableCanceledAtTheLimit_leavesNoSyncToAResumeQueuedBehindIt() = runTest {
+        val reconciler = reconciler()
+        syncEnabled = false
+        // The check answers in time, the read doesn't.
+        val readGate = CompletableDeferred<Unit>()
+        coEvery { coordinator.sync(any(), any()) } coAnswers { readGate.await() }
+
+        val enabled = async { reconciler.enableSync() }
+        runCurrent()
+        // On the way back from the permission screen.
+        reconciler.requestReconcile("resume")
+        advanceTimeBy(10_001)
+        readGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(enabled.await())
+        assertFalse(syncEnabled)
+        coVerify(exactly = 1) { coordinator.sync("weight_sync_enabled", any()) }
+        coVerify(exactly = 1) { coordinator.sync(any(), any()) }
+    }
+
+    @Test
+    fun enableWhoseCallerLeaves_stillGoesOffAtTheLimit() = runTest {
+        val reconciler = reconciler()
+        syncEnabled = false
+        val accessGate = CompletableDeferred<Unit>()
+        hc.accessGate = accessGate
+
+        val caller = launch { reconciler.enableSync() }
+        advanceTimeBy(3_000)
+        assertTrue(syncEnabled)
+        caller.cancel()
+        runCurrent()
+        // Still trying, so still read-only.
+        assertTrue(reconciler.state.value.enabling)
+
+        advanceTimeBy(7_001)
+        assertFalse(syncEnabled)
+        assertFalse(reconciler.state.value.enabling)
+
+        accessGate.complete(Unit)
+        reconciler.requestReconcile("resume")
+        advanceUntilIdle()
+        coVerify(exactly = 0) { coordinator.sync(any(), any()) }
+    }
+
+    @Test
+    fun offWhileTurningOn_cancelsItsSync_andOnAgainStaysReadOnly() = runTest {
+        val reconciler = reconciler()
+        syncEnabled = false
+        var synced = 0
+        val readGate = CompletableDeferred<Unit>()
+        coEvery { coordinator.sync(any(), any()) } coAnswers {
+            readGate.await()
+            synced++
+        }
+
+        launch { reconciler.enableSync() }
+        runCurrent()
+        launch { reconciler.disableSync() }
+        runCurrent()
+        // At once, not once Health Connect has answered.
+        assertFalse(syncEnabled)
+        assertFalse(reconciler.state.value.enabling)
+
+        // Off and on again before the first one has ended: the newer enable holds.
+        launch { reconciler.enableSync() }
+        runCurrent()
+        launch { reconciler.disableSync() }
+        val enabled = async { reconciler.enableSync() }
+        runCurrent()
+        assertTrue(reconciler.state.value.enabling)
+
+        readGate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(enabled.await())
+        assertTrue(syncEnabled)
+        assertFalse(reconciler.state.value.enabling)
+        assertEquals(1, synced)
     }
 
     @Test

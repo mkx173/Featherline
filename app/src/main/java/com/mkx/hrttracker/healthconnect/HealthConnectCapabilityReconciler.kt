@@ -5,15 +5,18 @@ import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.di.AppScope
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.Duration
@@ -112,83 +115,94 @@ class HealthConnectCapabilityReconciler @Inject constructor(
     // Guarded by reconcileMutex. Null until the first sync of this process.
     private var lastSyncAt: Instant? = null
 
+    /** The last enable, for [disableSync] to cancel. */
+    @Volatile
+    private var enableJob: Job? = null
+
     /** [sync] forces a sync even if one just ran (Sync now, backup restore). */
     fun requestReconcile(reason: String, sync: Boolean = false) {
-        reconcileAsync(reason, sync)
+        appScope.launch { reconcileMutex.withLock { reconcileLocked(reason, sync) } }
     }
 
     /** Whether it went through. A failed one leaves sync on: only turning it on gives up. */
-    private fun reconcileAsync(reason: String, sync: Boolean = false): Deferred<Boolean> =
-        appScope.async {
-            reconcileMutex.withLock {
-                runCatching { reconcile(reason, sync) }
-                    .onFailure { throwable ->
-                        // Whatever threw, the access check included: the next
-                        // reconcile syncs, inside the minute too.
-                        lastSyncAt = null
-                        _state.update { it.copy(syncFailed = true) }
-                        diagnosticsLogger.warning(
-                            TAG,
-                            "health_connect_reconcile_failed reason=$reason",
-                            throwable,
-                        )
-                    }
-                    .isSuccess
+    private suspend fun reconcileLocked(reason: String, sync: Boolean = false): Boolean =
+        runCatching { reconcile(reason, sync) }
+            .onFailure { throwable ->
+                // Whatever threw, the access check included: the next
+                // reconcile syncs, inside the minute too.
+                lastSyncAt = null
+                _state.update { it.copy(syncFailed = true) }
+                diagnosticsLogger.warning(
+                    TAG,
+                    "health_connect_reconcile_failed reason=$reason",
+                    throwable,
+                )
             }
-        }
+            .isSuccess
 
     /**
      * Queues enable with disable and reconcile so the last toggle wins. Clears
      * the last sync's problem before the flag goes on: a restore that turned
-     * sync off can leave it behind. The guard is reset so the reconcile below
+     * sync off can leave it behind. The guard is reset so the reconcile
      * syncs, and the sheet reads "Syncing…" until it has.
      *
      * The weight is read-only from the call on ([HealthConnectCapabilityState.enabling]),
      * not from the flag: while this waited for a slow reconcile's lock, the
      * sheet took a typed weight, which the sync that followed replaced.
      *
-     * Sync goes on only if that reconcile goes through within
+     * Sync goes on only if its reconcile goes through within
      * [HEALTH_CONNECT_TIMEOUT_MILLIS] of the call, whichever part is slow. If it
-     * throws, or the time is up, the enable is canceled: sync is off, and
-     * nothing is left to turn it on later. Only here: a reconcile that fails
-     * with sync already on leaves it on.
+     * throws, or the time is up, the flag goes off again under the same lock:
+     * a resume queued behind it, as on the way back from the permission screen,
+     * must not find sync on and replace the weight. Only here: a reconcile that
+     * fails with sync already on leaves it on.
      *
-     * @return false when it was canceled.
+     * Runs in the app's scope, so a caller that leaves can't skip that.
+     *
+     * @return false when it didn't go through. Canceled by [disableSync], it
+     * throws CancellationException.
      */
     suspend fun enableSync(): Boolean {
-        _state.update { it.copy(enabling = true) }
-        try {
-            var flagTouched = false
-            var reconcile: Deferred<Boolean>? = null
-            val wentThrough = withTimeoutOrNull(HEALTH_CONNECT_TIMEOUT_MILLIS) {
+        val enable = appScope.async(start = CoroutineStart.LAZY) {
+            var wentThrough = false
+            withTimeoutOrNull(HEALTH_CONNECT_TIMEOUT_MILLIS) {
                 reconcileMutex.withLock {
-                    weightSyncCoordinator.clearSyncResult()
-                    flagTouched = true
-                    settingsRepository.setHealthConnectWeightSyncEnabled(true)
-                    lastSyncAt = null
-                    // For a caller that leaves before the reconcile ends: read-only until it has.
-                    _state.update { it.copy(syncPending = true, accessPending = !it.hasAccess) }
-                    reconcile = reconcileAsync("weight_sync_enabled")
+                    try {
+                        weightSyncCoordinator.clearSyncResult()
+                        settingsRepository.setHealthConnectWeightSyncEnabled(true)
+                        lastSyncAt = null
+                        _state.update { it.copy(syncPending = true, accessPending = !it.hasAccess) }
+                        wentThrough = reconcileLocked("weight_sync_enabled")
+                    } finally {
+                        if (!wentThrough) withContext(NonCancellable) { disableLocked() }
+                    }
                 }
-                reconcile?.await()
-            } == true
-            if (!wentThrough) {
-                diagnosticsLogger.warning(TAG, "health_connect_enable_canceled")
-                // One still waiting for Health Connect ends here, and with it its hold on the lock.
-                reconcile?.cancelAndJoin()
-                if (flagTouched) disableSync()
             }
-            return wentThrough
-        } finally {
-            _state.update { it.copy(enabling = false) }
+            if (!wentThrough) diagnosticsLogger.warning(TAG, "health_connect_enable_canceled")
+            wentThrough
         }
+        enableJob = enable
+        _state.update { it.copy(enabling = true) }
+        // Not a finally in the body: canceled before it starts, the body never runs.
+        enable.invokeOnCompletion {
+            // Not over a newer enable's, as on, off and on again.
+            _state.update { if (enableJob === enable) it.copy(enabling = false) else it }
+        }
+        return enable.await()
     }
 
     /**
      * Turns sync off and resets the burst guard under one lock, so a quick
-     * off-then-on can't reconcile before the old time is cleared.
+     * off-then-on can't reconcile before the old time is cleared. An enable
+     * still running is canceled first: its sync would replace the weight
+     * after the user turned it off.
      */
-    suspend fun disableSync() = reconcileMutex.withLock {
+    suspend fun disableSync() {
+        enableJob?.cancel()
+        reconcileMutex.withLock { disableLocked() }
+    }
+
+    private suspend fun disableLocked() {
         weightSyncCoordinator.disable()
         lastSyncAt = null
     }
