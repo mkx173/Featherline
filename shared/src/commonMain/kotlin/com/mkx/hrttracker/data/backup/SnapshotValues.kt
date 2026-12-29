@@ -99,7 +99,8 @@ private val JsonPrimitive.number: String?
 
 private val JSON_NUMBER = Regex("""-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?""")
 
-private val DECIMAL = Regex("""([+-]?)([0-9]*)\.?([0-9]*)(?:[eE]([+-]?[0-9]+))?""")
+// The second run of digits only after a point: two runs side by side take quadratic time to refuse.
+private val DECIMAL = Regex("""([+-]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]+))?""")
 
 // 1798500000123.0 and 1.798500000123E12 are whole numbers too. Not by way of a Double, which
 // doesn't hold every Long.

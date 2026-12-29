@@ -2,9 +2,12 @@ package com.mkx.hrttracker.data.backup
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 
 class BackupSnapshotJsonCodecTest {
 
@@ -61,6 +64,26 @@ class BackupSnapshotJsonCodecTest {
             0,
             BackupSnapshotJsonCodec.peekSnapshotVersion("""{"exportedAtEpochMillis":0}""")
         )
+    }
+
+    // Time that grew with the square of the length would keep this running for minutes, on iOS an hour.
+    @Test
+    fun decodingAVeryLongNumber_refusesItWithoutStalling() {
+        val digits = "1".repeat(100_000)
+        listOf(digits + "x", "$digits.${digits}x", "$digits.$digits", digits).forEach { number ->
+            assertFailsWith<SerializationException> { Json.decodeFromString(SnapshotLong, "\"$number\"") }
+        }
+    }
+
+    @Test
+    fun decodingAWholeNumber_takesEveryWayOfWritingIt() {
+        mapOf(
+            "14" to 14L, "14." to 14L, "14.0" to 14L, "+14.0" to 14L, "-1.4e1" to -14L, ".14E+2" to 14L,
+            "1400e-2" to 14L, "0.0" to 0L, "9223372036854775807.0" to Long.MAX_VALUE,
+        ).forEach { (text, number) -> assertEquals(number, Json.decodeFromString(SnapshotLong, "\"$text\""), text) }
+        listOf("", ".", "+", "e1", "14.5", "1.2.3", "14e", "9223372036854775808.0").forEach { text ->
+            assertFailsWith<SerializationException>(text) { Json.decodeFromString(SnapshotLong, "\"$text\"") }
+        }
     }
 
     @Test
