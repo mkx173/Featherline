@@ -39,15 +39,15 @@ class BackupCryptoTest {
         // A v3 envelope is v1.4.2's format, and a recovery slot's: it keeps the old magic.
         assertEquals("HRTBKP1", encryptedBytes.copyOf(7).toString(Charsets.US_ASCII))
         assertEquals(
-            BackupCrypto.CURRENT_BACKUP_CONTAINER_VERSION.toByte(),
-            encryptedBytes[BackupCrypto.MAGIC_BYTES.size],
+            PasswordBackupContainer.VERSION.toByte(),
+            encryptedBytes[BackupEnvelope.MAGIC_BYTES.size],
         )
-        assertEquals(1.toByte(), encryptedBytes[BackupCrypto.MAGIC_BYTES.size + 3])
+        assertEquals(1.toByte(), encryptedBytes[BackupEnvelope.MAGIC_BYTES.size + 3])
         assertEquals(
             plaintext.size.toLong(),
             ByteBuffer.wrap(
                 encryptedBytes,
-                BackupCrypto.MAGIC_BYTES.size + V3_UNCOMPRESSED_LENGTH_OFFSET_AFTER_MAGIC,
+                BackupEnvelope.MAGIC_BYTES.size + V3_UNCOMPRESSED_LENGTH_OFFSET_AFTER_MAGIC,
                 Long.SIZE_BYTES,
             ).long,
         )
@@ -107,7 +107,7 @@ class BackupCryptoTest {
             password = "secret".toCharArray(),
         )
 
-        assertEquals(2.toByte(), encryptedBytes[BackupCrypto.MAGIC_BYTES.size])
+        assertEquals(2.toByte(), encryptedBytes[BackupEnvelope.MAGIC_BYTES.size])
         assertEquals("""{"snapshotVersion":1}""", decryptedBytes.toString(Charsets.UTF_8))
     }
 
@@ -188,9 +188,9 @@ class BackupCryptoTest {
 
     @Test
     fun decrypt_rejects_unsupported_container_version() {
-        val encryptedBytes = ByteArray(BackupCrypto.MAGIC_BYTES.size + 1)
-        BackupCrypto.MAGIC_BYTES.copyInto(encryptedBytes, destinationOffset = 0)
-        encryptedBytes[BackupCrypto.MAGIC_BYTES.size] = 1
+        val encryptedBytes = ByteArray(BackupEnvelope.MAGIC_BYTES.size + 1)
+        BackupEnvelope.MAGIC_BYTES.copyInto(encryptedBytes, destinationOffset = 0)
+        encryptedBytes[BackupEnvelope.MAGIC_BYTES.size] = 1
 
         try {
             backupCrypto.decrypt(
@@ -205,9 +205,9 @@ class BackupCryptoTest {
 
     @Test
     fun decrypt_rejects_truncated_v2_header_without_buffer_underflow() {
-        val truncatedBytes = ByteArray(BackupCrypto.MAGIC_BYTES.size + 10)
-        BackupCrypto.MAGIC_BYTES.copyInto(truncatedBytes, destinationOffset = 0)
-        truncatedBytes[BackupCrypto.MAGIC_BYTES.size] = 2
+        val truncatedBytes = ByteArray(BackupEnvelope.MAGIC_BYTES.size + 10)
+        BackupEnvelope.MAGIC_BYTES.copyInto(truncatedBytes, destinationOffset = 0)
+        truncatedBytes[BackupEnvelope.MAGIC_BYTES.size] = 2
 
         try {
             backupCrypto.decrypt(
@@ -247,7 +247,7 @@ class BackupCryptoTest {
         val encryptedBytes = backupCrypto.encryptWithKey(plaintext, MASTER_KEY, keyringJson)
 
         assertEquals("FLNBKUP", encryptedBytes.copyOf(7).toString(Charsets.US_ASCII))
-        assertEquals(4.toByte(), encryptedBytes[BackupCrypto.MAGIC_BYTES.size])
+        assertEquals(4.toByte(), encryptedBytes[BackupEnvelope.MAGIC_BYTES.size])
         assertEquals(0.toByte(), encryptedBytes[V4_KDF_OFFSET])
         assertEquals(keyringJson.length, ByteBuffer.wrap(encryptedBytes, V4_KEYRING_LENGTH_OFFSET, 4).int)
         assertEquals(keyringJson, backupCrypto.peekKeyring(encryptedBytes))
@@ -262,7 +262,7 @@ class BackupCryptoTest {
         val current = backupCrypto.encryptWithKey(plaintext, MASTER_KEY, keyringJson)
         val headerLength = V4_KEYRING_LENGTH_OFFSET + 4 + keyringJson.length
         // What builds before FLNBKUP wrote: the same header after the magic, all of it the AAD.
-        val header = BackupCrypto.LEGACY_MAGIC_BYTES + current.copyOfRange(7, headerLength)
+        val header = BackupEnvelope.LEGACY_MAGIC_BYTES + current.copyOfRange(7, headerLength)
         val payloadKey = Mac.getInstance("HmacSHA256").run {
             init(SecretKeySpec(MASTER_KEY, "HmacSHA256"))
             doFinal("featherline-payload-v1".toByteArray())
@@ -463,8 +463,8 @@ class BackupCryptoTest {
         val salt = ByteArray(V2_SALT_LENGTH_BYTES) { index -> (index + 1).toByte() }
         val nonce = ByteArray(V2_NONCE_LENGTH_BYTES) { index -> (index + 17).toByte() }
         val header = ByteBuffer.allocate(V3_FIXED_HEADER_LENGTH + salt.size + nonce.size)
-            .put(BackupCrypto.LEGACY_MAGIC_BYTES)
-            .put(BackupCrypto.CURRENT_BACKUP_CONTAINER_VERSION.toByte())
+            .put(BackupEnvelope.LEGACY_MAGIC_BYTES)
+            .put(PasswordBackupContainer.VERSION.toByte())
             .put(2.toByte())
             .put(1.toByte())
             .put(1.toByte())
@@ -488,12 +488,12 @@ class BackupCryptoTest {
         password: CharArray,
         declaredUncompressedLengthBytes: Long,
     ): ByteArray {
-        val parameters = BackupCrypto.DEFAULT_ARGON2_PARAMETERS
+        val parameters = PasswordBackupContainer.DEFAULT_ARGON2_PARAMETERS
         val salt = ByteArray(V2_SALT_LENGTH_BYTES) { index -> (index + 1).toByte() }
         val nonce = ByteArray(V2_NONCE_LENGTH_BYTES) { index -> (index + 17).toByte() }
         val header = ByteBuffer.allocate(V3_FIXED_HEADER_LENGTH + salt.size + nonce.size)
-            .put(BackupCrypto.LEGACY_MAGIC_BYTES)
-            .put(BackupCrypto.CURRENT_BACKUP_CONTAINER_VERSION.toByte())
+            .put(BackupEnvelope.LEGACY_MAGIC_BYTES)
+            .put(PasswordBackupContainer.VERSION.toByte())
             .put(2.toByte())
             .put(1.toByte())
             .put(1.toByte())
@@ -508,7 +508,7 @@ class BackupCryptoTest {
             .put(nonce)
             .array()
         val rawKey = TestBackupArgon2KeyDeriver().deriveKey(
-            password = password,
+            password = password.concatToString().toByteArray(),
             salt = salt,
             parameters = parameters,
         )
@@ -534,11 +534,11 @@ class BackupCryptoTest {
         plaintext: ByteArray,
         password: CharArray,
     ): ByteArray {
-        val parameters = BackupCrypto.DEFAULT_ARGON2_PARAMETERS
+        val parameters = PasswordBackupContainer.DEFAULT_ARGON2_PARAMETERS
         val salt = ByteArray(V2_SALT_LENGTH_BYTES) { index -> (index + 1).toByte() }
         val nonce = ByteArray(V2_NONCE_LENGTH_BYTES) { index -> (index + 17).toByte() }
         val header = ByteBuffer.allocate(V2_FIXED_HEADER_LENGTH + salt.size + nonce.size)
-            .put(BackupCrypto.LEGACY_MAGIC_BYTES)
+            .put(BackupEnvelope.LEGACY_MAGIC_BYTES)
             .put(2.toByte())
             .put(2.toByte())
             .put(1.toByte())
@@ -552,7 +552,7 @@ class BackupCryptoTest {
             .put(nonce)
             .array()
         val rawKey = TestBackupArgon2KeyDeriver().deriveKey(
-            password = password,
+            password = password.concatToString().toByteArray(),
             salt = salt,
             parameters = parameters,
         )

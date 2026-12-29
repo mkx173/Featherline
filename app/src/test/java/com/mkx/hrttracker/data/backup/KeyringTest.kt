@@ -55,8 +55,8 @@ class KeyringTest {
         val wrapped = Base64.getDecoder().decode(keyring.slots.single().wrapped)
 
         assertEquals(
-            BackupCrypto.CURRENT_BACKUP_CONTAINER_VERSION.toByte(),
-            wrapped[BackupCrypto.MAGIC_BYTES.size],
+            PasswordBackupContainer.VERSION.toByte(),
+            wrapped[BackupEnvelope.MAGIC_BYTES.size],
         )
     }
 

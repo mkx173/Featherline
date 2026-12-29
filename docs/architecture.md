@@ -46,8 +46,13 @@ the PK simulation core
 `PkDoseEvent`, `PkSimulationEngine`, `PkSimulationPlanner`,
 `ThreeCompartmentModel`, `PkCatalog`), the calibration route identity
 (`PkCalibrationRoute.kt`), the Home chart window options
-(`HomeE2ChartWindowOption.kt`), the patch end rule (`PatchEnd.kt`), and
-SHA-256 and HMAC-SHA256 behind `expect`/`actual`. Its packages continue
+(`HomeE2ChartWindowOption.kt`), the Home card order (`HomeCardType.kt`),
+the patch end rule (`PatchEnd.kt`), the backup snapshot with its JSON
+codec, and the password backup file (`PasswordBackupContainer`, on
+`BackupEnvelope`). SHA-256, HMAC-SHA256, AES, gzip and secure random bytes
+are behind `expect`/`actual`; Argon2id arrives as a
+`BackupArgon2KeyDeriver`, argon2kt from the app and the C reference
+implementation (`src/nativeInterop/argon2`) on iOS. Its packages continue
 `com.mkx.hrttracker.*`, so a type that moves there keeps its import.
 
 Rules for what may live in it: no `android.*`, `androidx.*` or `java.*`,
@@ -226,9 +231,10 @@ See
 [data-model.md](data-model.md) for the per-entity breakdown.
 
 [`data/backup`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/backup)
-holds `BackupExportService`, `BackupRestoreService`, `BackupCrypto`,
-`BackupSnapshot`, and `BackupSnapshotJsonCodec` — the compressed,
-encrypted backup format used for manual and automatic backups — plus the
+holds `BackupExportService`, `BackupRestoreService` and `BackupCrypto` —
+on `:shared`'s `BackupSnapshot`, `BackupSnapshotJsonCodec` and
+`PasswordBackupContainer`, the compressed, encrypted backup format used
+for manual and automatic backups — plus the
 backup key: `BackupKeyStore`, `Keyring` (`KeyringCrypto`), `RecoveryKey`,
 `PasskeySlots` and `SecurityKeySlots`. Automatic backup is
 `ScheduledBackupWorker` and `ScheduledBackupScheduler` (WorkManager),
@@ -308,8 +314,8 @@ Gemini Nano); elsewhere the editor shows no scan button.
   weight-unit preference).
 - [`model/settings`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/model/settings) — settings value types
   consumed by `SettingsRepository`.
-- [`model/home`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/model/home) — `HomeCardType`,
-  the Home cards and which of them can be hidden.
+- [`model/home`](https://github.com/mkx173/Featherline/tree/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/model/home) — `HomeCardType`,
+  in `:shared`, the Home cards and which of them can be hidden.
 
 ## Within `ui/`
 
