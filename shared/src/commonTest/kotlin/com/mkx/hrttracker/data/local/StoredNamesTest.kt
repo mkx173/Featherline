@@ -64,6 +64,20 @@ class StoredNamesTest {
     }
 
     @Test
+    fun aNumberedNameAnotherRowComesToIsSkipped() {
+        // Whichever is older, "X (1)" keeps its own name.
+        listOf(1L, 9L).forEach { createdAt ->
+            val rows = listOf(custom("1", NFC), custom("2", NFD, createdAt = 5), custom("3", "$NFD (1)", createdAt = createdAt))
+            assertEquals(
+                setOf(custom("2", "$NFC (2)", createdAt = 5), custom("3", "$NFC (1)", createdAt = createdAt)),
+                namesInNfc(rows).toSet(),
+            )
+        }
+        val analytes = listOf(analyte("1", NFC, "mg"), analyte("2", NFD, "mg"), analyte("3", "$NFD (1)", "mg"))
+        assertEquals(listOf(analyte("2", "$NFC (2)", "mg"), analyte("3", "$NFC (1)", "mg")), namesInNfc(analytes))
+    }
+
+    @Test
     fun theNumberGoesOnTheDisplayNameIfThereIsOne() {
         assertEquals(
             listOf(catalog("2", "$NFC (1)")),

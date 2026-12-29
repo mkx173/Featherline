@@ -25,6 +25,8 @@ interface StoredName<T : StoredName<T>> {
 fun <T : StoredName<T>> namesInNfc(rows: List<T>): List<T> {
     // Old keys stay taken too, so the rows can be written one by one under a unique index.
     val taken = rows.mapTo(mutableSetOf()) { it.key }
+    // A number must not take the name another row comes to: an "X (1)" of the user's stays "X (1)".
+    val nfcKeys = rows.mapTo(mutableSetOf()) { it.inNfc().key }
     return rows
         .sortedWith(compareBy({ it.createdAtEpochMillis }, { it.uuid }))
         .mapNotNull { row ->
@@ -32,8 +34,9 @@ fun <T : StoredName<T>> namesInNfc(rows: List<T>): List<T> {
             when {
                 converted == row -> null
                 converted.key == row.key -> converted
-                else -> (sequenceOf(converted) + generateSequence(1) { it + 1 }.map(converted::numbered))
-                    .first { taken.add(it.key) }
+                taken.add(converted.key) -> converted
+                else -> generateSequence(1) { it + 1 }.map(converted::numbered)
+                    .first { it.key !in nfcKeys && taken.add(it.key) }
             }
         }
 }
