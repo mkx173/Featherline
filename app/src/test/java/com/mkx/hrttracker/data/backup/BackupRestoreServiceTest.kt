@@ -505,7 +505,7 @@ class BackupRestoreServiceTest {
 
         assertTrue(
             "read ${video.bytesRead} bytes of a file that isn't a backup before rejecting it",
-            video.bytesRead <= BackupCrypto.MAGIC_BYTES.size,
+            video.bytesRead <= BackupEnvelope.MAGIC_BYTES.size,
         )
         assertTrue(
             "rejected as incompatible, not ${result.exceptionOrNull()}",
@@ -545,7 +545,7 @@ class BackupRestoreServiceTest {
                 throw OutOfMemoryError("Java heap space")
         }
         every { contentResolver.openInputStream(fileUri) } returns
-                SequenceInputStream(ByteArrayInputStream(BackupCrypto.MAGIC_BYTES), heapExhausted)
+                SequenceInputStream(ByteArrayInputStream(BackupEnvelope.MAGIC_BYTES), heapExhausted)
 
         val result = runCatching { service.loadEncryptedBackupBytes(fileUri) }
 
@@ -633,7 +633,7 @@ class BackupRestoreServiceTest {
             password = "password".toCharArray(),
         )
         val newerContainer = emptySnapshotBytes().also {
-            it[BackupCrypto.MAGIC_BYTES.size] = (BackupCrypto.KEY_BACKUP_CONTAINER_VERSION + 1).toByte()
+            it[BackupEnvelope.MAGIC_BYTES.size] = (BackupCrypto.KEY_BACKUP_CONTAINER_VERSION + 1).toByte()
         }
 
         val restored = runCatching { service.restoreBackupBytes(newerSnapshot, "password") }
@@ -654,7 +654,7 @@ class BackupRestoreServiceTest {
     fun aContainerIdAboveTheKnownOnesIsRefusedAsNewer() = runTest {
         // After the magic and the version byte: the KDF (2), cipher (1) and compression (1) ids.
         for ((offset, newer) in listOf(1 to 3, 2 to 2, 3 to 2)) {
-            val bytes = emptySnapshotBytes().also { it[BackupCrypto.MAGIC_BYTES.size + offset] = newer.toByte() }
+            val bytes = emptySnapshotBytes().also { it[BackupEnvelope.MAGIC_BYTES.size + offset] = newer.toByte() }
 
             val picked = runCatching { service.validateBackupBytes(bytes) }
 
@@ -665,7 +665,7 @@ class BackupRestoreServiceTest {
 
     @Test
     fun aBackupWhoseHeaderDoesNotHoldTogetherIsDamaged_aFileThatIsNoBackupIsIncompatible() = runTest {
-        val truncated = emptySnapshotBytes().copyOf(BackupCrypto.MAGIC_BYTES.size + 4)
+        val truncated = emptySnapshotBytes().copyOf(BackupEnvelope.MAGIC_BYTES.size + 4)
 
         val damaged = runCatching { service.validateBackupBytes(truncated) }
         val other = runCatching { service.validateBackupBytes("not a backup at all".encodeToByteArray()) }

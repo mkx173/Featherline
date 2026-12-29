@@ -24,6 +24,11 @@ only with a deliberate model change, never to make the test pass.
 `PkTestosteroneGoldenTest` pins the testosterone curves to
 `fixtures/pk/testosterone-golden.csv` under the same rule, and
 `PkTestosteroneAnchorTest` checks them against published study values.
+`SnapshotJsonFixturesTest` and `PasswordBackupContainerTest` pin the backup
+file to `fixtures/backup/`, made by the code 1.5.1 shipped. Those are never
+regenerated: a change that fails them stops people's files opening. On the
+host JVM Bouncy Castle stands in for argon2kt, whose native library is for
+Android only; the simulator runs the Argon2 that iOS ships.
 
 ## How to run
 

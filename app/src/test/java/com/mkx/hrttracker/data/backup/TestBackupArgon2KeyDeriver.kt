@@ -5,12 +5,12 @@ import java.security.MessageDigest
 
 internal class TestBackupArgon2KeyDeriver : BackupArgon2KeyDeriver {
     override fun deriveKey(
-        password: CharArray,
+        password: ByteArray,
         salt: ByteArray,
         parameters: BackupArgon2Parameters,
     ): ByteArray {
         val digest = MessageDigest.getInstance("SHA-256")
-        digest.update(password.concatToString().toByteArray(Charsets.UTF_8))
+        digest.update(password)
         digest.update(salt)
         digest.update(
             ByteBuffer.allocate(16)

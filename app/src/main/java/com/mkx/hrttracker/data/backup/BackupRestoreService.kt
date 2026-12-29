@@ -86,17 +86,6 @@ class IncompatibleBackupFileException(
     cause: Throwable? = null,
 ) : IOException(message, cause)
 
-// The payload failed its tag under the right key or password: the file itself is damaged.
-class DamagedBackupFileException(
-    cause: Throwable,
-) : IOException("The backup file is damaged.", cause)
-
-/** The password is wrong, or the few bytes that would say it is right are damaged ([BackupCrypto]). */
-class BackupDecryptionException(message: String, cause: Throwable) : IOException(message, cause)
-
-/** Written by a newer version of the app, with a format this one doesn't know yet. */
-class NewerBackupVersionException(message: String) : IOException(message)
-
 /** How a restore that replaced the data went; one that didn't throws instead. */
 enum class BackupRestoreOutcome {
     RESTORED,
@@ -153,7 +142,7 @@ class BackupRestoreService @Inject constructor(
                 error,
             )
             // It says it is a backup, but its header doesn't hold together: damaged, not another file.
-            if (BackupCrypto.hasMagic(encryptedBytes)) throw DamagedBackupFileException(error)
+            if (BackupEnvelope.hasMagic(encryptedBytes)) throw DamagedBackupFileException(error)
             throw IncompatibleBackupFileException(
                 message = error.message ?: "Selected file is not a compatible backup.",
                 cause = error,
@@ -555,8 +544,8 @@ class BackupRestoreService @Inject constructor(
                     readBoundedBytes(
                         inputStream = inputStream,
                         maxBytes = MAX_ENCRYPTED_BACKUP_BYTES,
-                        acceptsPrefix = BackupCrypto::hasMagic,
-                        prefixLength = BackupCrypto.MAGIC_BYTES.size,
+                        acceptsPrefix = BackupEnvelope::hasMagic,
+                        prefixLength = BackupEnvelope.MAGIC_BYTES.size,
                     )
                 }
                 ?: throw IOException("Unable to open the selected backup file.")
@@ -590,7 +579,7 @@ class BackupRestoreService @Inject constructor(
  * plain [IOException] for one over the cap, which the app can't restore.
  */
 // The encrypted container is a gzip-compressed JSON snapshot whose
-// uncompressed size BackupCrypto already caps at 128 MiB. This upper
+// uncompressed size BackupEnvelope already caps at 128 MiB. This upper
 // bound on the on-disk container leaves headroom while still rejecting
 // an absurd file before it is pulled into memory.
 internal const val MAX_ENCRYPTED_BACKUP_BYTES = 192L * 1024L * 1024L
@@ -613,7 +602,7 @@ internal fun readBoundedBytes(
     }
     val buffer = ByteArrayOutputStream()
     // The whole prefix and its full size, though the stream may have ended before it: right
-    // only because the one caller's acceptsPrefix (BackupCrypto::hasMagic) refuses a short
+    // only because the one caller's acceptsPrefix (BackupEnvelope::hasMagic) refuses a short
     // prefix above. A caller whose predicate accepts one would get zeros appended here.
     buffer.write(prefix)
     val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -1393,7 +1382,7 @@ private fun BackupTrackedDateSnapshot.toValidatedEntity(): TrackedDateEntity {
     val normalizedDateIso = dateIso.parseLocalDateIso("tracked date dateIso")
     // pinnedOrder is appended as max+1 (>= 0) on the write path; a negative value
     // would sort ahead of every legitimate pin and silently steal the hero slot.
-    require(pinnedOrder == null || pinnedOrder >= 0) {
+    require(pinnedOrder.let { it == null || it >= 0 }) {
         "Tracked date $trackedDateUuid pinnedOrder must not be negative."
     }
     // iconKey, paletteKey, and heroBackgroundKey are stored as-is rather than

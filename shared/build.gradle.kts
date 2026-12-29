@@ -5,6 +5,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 abstract class GenerateTestFixturesConfigTask : DefaultTask() {
@@ -57,10 +58,32 @@ kotlin {
         withHostTest {}
     }
 
-    iosArm64()
-    iosSimulatorArm64()
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.compilations.getByName("main").cinterops.create("argon2") {
+            val sources = layout.projectDirectory.dir("src/nativeInterop/argon2")
+            includeDirs(sources.dir("include"), sources.dir("src"))
+            // One thread computes every lane; the result is the same.
+            compilerOpts("-DARGON2_NO_THREADS", "-O3")
+        }
+    }
+
+    compilerOptions {
+        // The exception classes that are java.* ones on Android (Exceptions.kt).
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
 
     sourceSets {
+        commonMain.dependencies {
+            implementation(libs.kotlinx.serialization.json)
+        }
+        iosMain.dependencies {
+            // AES-GCM: CommonCrypto has none, and CryptoKit is Swift only.
+            implementation(libs.cryptography.provider.cryptokit)
+        }
+        getByName("androidHostTest").dependencies {
+            // argon2kt's native library is for Android only.
+            implementation(libs.bouncycastle.provider)
+        }
         commonTest {
             kotlin.srcDir(generateTestFixturesConfig.flatMap { it.outputDir })
             dependencies {

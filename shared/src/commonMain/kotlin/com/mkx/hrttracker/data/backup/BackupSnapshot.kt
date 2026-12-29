@@ -1,9 +1,19 @@
+@file:UseSerializers(
+    SnapshotBoolean::class,
+    SnapshotInt::class,
+    SnapshotLong::class,
+    SnapshotFloat::class,
+    SnapshotDouble::class,
+    SnapshotString::class,
+)
+
 package com.mkx.hrttracker.data.backup
 
 import com.mkx.hrttracker.model.home.DEFAULT_HOME_CARD_ORDER
-import com.squareup.moshi.JsonClass
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupSnapshot(
     val snapshotVersion: Int = CURRENT_BACKUP_SNAPSHOT_VERSION,
     val exportedAtEpochMillis: Long,
@@ -29,12 +39,12 @@ data class BackupSnapshot(
     val notes: List<BackupNoteSnapshot> = emptyList(),
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupAppSnapshot(
     val packageName: String,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupSettingsSnapshot(
     val darkModeOption: String,
     val adaptiveColorEnabled: Boolean,
@@ -62,6 +72,7 @@ data class BackupSettingsSnapshot(
     val homeTDisplayUnit: String? = null,
     val hrtMode: String? = null,
     val homeE2ChartWindow: String = "SEVEN_DAYS",
+    @Serializable(SnapshotStringMap::class)
     val calibrationDefaultUnits: Map<String, String>,
     val lastSeenTimeZoneId: String? = null,
     val hideMedicationDetails: Boolean = false,
@@ -77,12 +88,14 @@ data class BackupSettingsSnapshot(
     val firstDayOfWeekOption: String = "FOLLOW_SYSTEM",
     val stockNudgeEnabled: Boolean = true,
     val stockNudgeUserEnabled: Boolean = false,
+    @Serializable(SnapshotCardNames::class)
     val homeCardOrder: List<String> = DEFAULT_HOME_CARD_ORDER.map { it.name },
+    @Serializable(SnapshotCardNames::class)
     val homeCardHidden: List<String> = emptyList(),
 )
 
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupUserProfileSnapshot(
     val weightKg: Double?,
     val weightOriginalValue: Double?,
@@ -93,7 +106,7 @@ data class BackupUserProfileSnapshot(
     val weightMeasuredAtEpochMillis: Long? = null,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupMedicineStockSnapshot(
     val trackingEnabled: Boolean,
     val unitsRemaining: Double?,
@@ -103,7 +116,7 @@ data class BackupMedicineStockSnapshot(
     val stockGeneration: Long,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupMedicineSnapshot(
     val uuid: String,
     val selectionKind: String,
@@ -136,7 +149,7 @@ data class BackupMedicineSnapshot(
     val stock: BackupMedicineStockSnapshot? = null,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupMedicationGroupSnapshot(
     val uuid: String,
     val name: String,
@@ -156,7 +169,7 @@ data class BackupMedicationGroupSnapshot(
     val dayEndsAtFourAm: Boolean = false,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupMedicationGroupScheduleSnapshot(
     val type: String,
     val interval: Int,
@@ -165,7 +178,7 @@ data class BackupMedicationGroupScheduleSnapshot(
     val times: List<BackupMedicationGroupScheduleTimeSnapshot>,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupMedicationGroupScheduleTimeSnapshot(
     val hourOfDay: Int,
     val minuteOfHour: Int,
@@ -173,7 +186,7 @@ data class BackupMedicationGroupScheduleTimeSnapshot(
     val effectiveFromLocalIso: String? = null,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupMedicationGroupItemSnapshot(
     val uuid: String,
     val count: Int,
@@ -194,7 +207,7 @@ data class BackupMedicationGroupItemSnapshot(
     val isSubcutaneous: Boolean? = null,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupMedicationLogSnapshot(
     val uuid: String,
     // Logs preserve the historical category so we still know how to classify
@@ -231,7 +244,7 @@ data class BackupMedicationLogSnapshot(
     val isSubcutaneous: Boolean? = null,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupCustomBloodAnalyteSnapshot(
     val uuid: String,
     val abbreviation: String,
@@ -242,7 +255,7 @@ data class BackupCustomBloodAnalyteSnapshot(
     val archivedAtEpochMillis: Long?,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupBloodTestPanelSnapshot(
     val uuid: String,
     val collectedAtInstantEpochMillis: Long,
@@ -257,7 +270,7 @@ data class BackupBloodTestPanelSnapshot(
     val results: List<BackupBloodTestResultSnapshot>,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupBloodTestResultSnapshot(
     val uuid: String,
     val createdAtEpochMillis: Long,
@@ -273,7 +286,7 @@ data class BackupBloodTestResultSnapshot(
     val calibrationMetadataUpdatedAtEpochMillis: Long? = null,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupTrackedDateSnapshot(
     val uuid: String,
     val name: String,
@@ -286,7 +299,7 @@ data class BackupTrackedDateSnapshot(
     val updatedAtEpochMillis: Long,
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class BackupNoteSnapshot(
     val uuid: String,
     val dateIso: String,

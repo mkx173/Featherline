@@ -1,7 +1,10 @@
 # Backup format
 
 How Featherline exports user data to a single encrypted file and how
-that file is read back. The whole subsystem lives in
+that file is read back. The snapshot, its JSON and the password envelope
+(v2 and v3) are in the `:shared` module's
+[`data/backup/`](https://github.com/mkx173/Featherline/tree/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup),
+for Android and iOS; v4, the keyring, export and restore are in the app's
 [`data/backup/`](https://github.com/mkx173/Featherline/tree/main/app/src/main/java/com/mkx/hrttracker/data/backup).
 
 > **Held in 1.5.0.** Release builds leave `newBackup` off (`app/build.gradle.kts`), so they write
@@ -15,7 +18,7 @@ that file is read back. The whole subsystem lives in
   [`KEY_BACKUP_CONTAINER_VERSION = 4`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
   is what an export writes with `newBackup` on: the payload is encrypted
   under the backup key, and the keyring that unlocks it rides in the header.
-  [`CURRENT_BACKUP_CONTAINER_VERSION = 3`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
+  [`PasswordBackupContainer.VERSION = 3`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/PasswordBackupContainer.kt)
   is the password envelope earlier versions exported, and what a 1.5.0
   release build exports. It is still read, and with `newBackup` on still
   written in one place: the keyring's recovery slot wraps the backup key
@@ -23,7 +26,7 @@ that file is read back. The whole subsystem lives in
   the on-disk byte layout. Bumps are rare and crypto-breaking — they
   cover changes to the framing or to the cryptographic primitives.
 - **Snapshot JSON version** —
-  [`CURRENT_BACKUP_SNAPSHOT_VERSION = 9`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupSnapshot.kt).
+  [`CURRENT_BACKUP_SNAPSHOT_VERSION = 9`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/BackupSnapshot.kt).
   Describes the plaintext payload — the `BackupSnapshot` data-class
   tree serialized as JSON. Bumps are reserved for renames, removals,
   or semantic changes to existing fields. The restore path also
@@ -43,7 +46,7 @@ field, payload stored as-is. With `newBackup` on, exports only emit version
 Every envelope starts with a 7-byte ASCII magic, and there are two:
 
 - `FLNBKUP`
-  ([`MAGIC_BYTES`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)):
+  ([`MAGIC_BYTES`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/BackupEnvelope.kt)):
   what a v4 file is written with, named
   `featherline-backup-<yyyy-MM-dd_HH-mm-ss>.flbackup`
   ([`BACKUP_FILE_EXTENSION`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupExportService.kt)).
@@ -71,9 +74,9 @@ it is never a file of its own; in a release build it is the backup file.
 
 One contiguous byte sequence: a 65-byte header followed by AES-GCM
 ciphertext with its 16-byte tag appended. Built by
-[`buildArgon2Header`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
+[`buildHeader`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/PasswordBackupContainer.kt)
 and parsed by
-[`parseContainer`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt):
+[`parse`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/PasswordBackupContainer.kt):
 
 ```text
 offset  size  field
@@ -95,12 +98,12 @@ offset  size  field
   65      N   ciphertext + tag    GCM ciphertext || 16-byte tag
 ```
 
-All multi-byte integers are big-endian (`java.nio.ByteBuffer` default).
+All multi-byte integers are big-endian.
 The full 65-byte header is fed to AES-GCM as Additional Authenticated
 Data, so tampering with any declared parameter fails the auth check at
 decrypt time. Salt and nonce lengths are read from the header rather
 than assumed, so differently-sized envelopes still parse.
-[`FIXED_HEADER_LENGTH_V3 = 37`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
+[`FIXED_HEADER_LENGTH_V3 = 37`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/PasswordBackupContainer.kt)
 gates the minimum-bytes check; the legacy v2 header was 28 bytes.
 
 ## v4 envelope structure
@@ -294,11 +297,13 @@ key ([`BackupKeyStore`](https://github.com/mkx173/Featherline/blob/main/app/src/
 A v3 envelope's key (a password-protected file, or the recovery slot)
 comes from Argon2id:
 
-[`BackupArgon2KeyDeriver`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
-wraps the [argon2kt][argon2kt] library and calls `Argon2Mode.ARGON2_ID`
-with the parameters read from the header and a 16-byte random salt.
+[`BackupArgon2KeyDeriver`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/PasswordBackupContainer.kt)
+takes the parameters read from the header and a 16-byte random salt. On
+Android it is the [argon2kt][argon2kt] library, on iOS the
+[reference implementation](https://github.com/mkx173/Featherline/tree/main/shared/src/nativeInterop/argon2)
+that argon2kt wraps too.
 Defaults from
-[`DEFAULT_ARGON2_PARAMETERS`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt):
+[`DEFAULT_ARGON2_PARAMETERS`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/PasswordBackupContainer.kt):
 time cost `3` iterations, memory cost `65 536` KiB (64 MiB),
 parallelism `1` lane, hash length `32` bytes (matches AES-256 key
 length), mode Argon2id. Storing parameters in the envelope rather than
@@ -317,11 +322,12 @@ not a defence against an in-process attacker.
 
 ### Symmetric encryption
 
-`AES/GCM/NoPadding` via platform JCA in
-[`encryptWithAesGcm`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt):
+AES-256-GCM in
+[`BackupEnvelope.seal`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/BackupEnvelope.kt),
+by the platform's JCA on Android and CryptoKit on iOS:
 32-byte key (above); 12-byte nonce fresh per export from
-`SecureRandom`, never reused; 128-bit auth tag appended to the
-ciphertext by JCA. The full header is the AAD (65 bytes in v3; 53
+a secure random source, never reused; 128-bit auth tag appended to the
+ciphertext. The full header is the AAD (65 bytes in v3; 53
 bytes plus the keyring in v4), so tampering with any declared
 parameter fails the tag check. On decrypt, a tag mismatch becomes
 `BackupDecryptionException`, an `IOException`. For a v2 or v3 file
@@ -340,7 +346,7 @@ this backup".
 The plaintext fed into AES-GCM is `gzip(json)`, not the JSON. The
 header's uncompressed-length field is the pre-gzip JSON byte count;
 gunzip refuses payloads that don't match or that exceed the
-[`MAX_BACKUP_JSON_BYTES = 128 MiB`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
+[`MAX_BACKUP_JSON_BYTES = 128 MiB`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/BackupEnvelope.kt)
 cap (decompression-bomb defence). An export refuses a snapshot above
 the same cap, so it never writes a file no restore would take.
 
@@ -359,10 +365,19 @@ frozen: a change that fails it would stop shipped files opening, so the
 code is what gets fixed, never the file. A new format version gets a
 file of its own.
 
+The v2 and v3 envelopes and the snapshot's JSON have theirs in
+[`shared/src/commonTest/fixtures/backup/`](https://github.com/mkx173/Featherline/tree/main/shared/src/commonTest/fixtures/backup),
+made by the code 1.5.1 shipped and run on the host JVM and on iOS:
+`password-container-vectors.json` holds files under real Argon2id keys
+and what a restore says to each one whole, cut, changed or under a wrong
+password; `snapshot-*.json` hold snapshots byte for byte as written then,
+older versions with what they read as, and unusual JSON with whether it
+is read. They are frozen in the same way.
+
 ## Snapshot tree
 
 Sixteen `@JsonClass` data classes in
-[`BackupSnapshot.kt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupSnapshot.kt).
+[`BackupSnapshot.kt`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/BackupSnapshot.kt).
 The tree is the wire-format mirror of the Room schema documented in
 [`data-model.md`](data-model.md#entities); each row maps one
 snapshot class to its entity. Nested-in-line snapshots are children
@@ -571,10 +586,17 @@ flattened into the parent's JSON.
   same file, preserving the one-note-per-day invariant before SQLite's
   unique index is reached.
 
-Serialization is by Moshi via
-[`BackupSnapshotJsonCodec`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupSnapshotJsonCodec.kt)
-with `.serializeNulls()` enabled — `null` fields are written
-explicitly and distinguishable from missing-on-read.
+Serialization is by kotlinx.serialization via
+[`BackupSnapshotJsonCodec`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/BackupSnapshotJsonCodec.kt)
+— `null` fields are written explicitly and distinguishable from
+missing-on-read. Up to 1.5.1 Moshi did it, and files must read the same
+in both directions, so
+[`SnapshotValues.kt`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/SnapshotValues.kt)
+keeps Moshi's reading of the values: a number may be quoted, a whole
+number may be written `14.0` or `1.4e1`, a string may be a bare number,
+`"true"` is not a Boolean, and a map key given twice is refused. Of a
+member given twice the last one counts, unknown members are skipped, and
+`null` for a field that can't be null is refused.
 
 ## Export flow
 
@@ -711,7 +733,7 @@ incompatible files are rejected at the cheapest detection point.
    the keyring is installed only after pass 2 has succeeded and the
    data is in.
 4. **Pass 2 — decrypt + auth-tag verify.** For v2 and v3,
-   [`decrypt`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)
+   [`decrypt`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/PasswordBackupContainer.kt)
    derives the key from the entered password and the envelope's salt;
    for v4, `decryptWithKey` derives the payload key from MK. Both run
    AES-GCM with the header as AAD.
@@ -985,8 +1007,8 @@ worth it.
 
 **Bumping the envelope version (crypto break).** Required when framing
 or primitives change. KDF and cipher are recorded as identifier bytes
-([`KDF_ARGON2_ID = 2`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt),
-[`CIPHER_AES_256_GCM = 1`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/backup/BackupCrypto.kt)),
+([`KDF_ARGON2_ID = 2`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/BackupEnvelope.kt),
+[`CIPHER_AES_256_GCM = 1`](https://github.com/mkx173/Featherline/blob/main/shared/src/commonMain/kotlin/com/mkx/hrttracker/data/backup/BackupEnvelope.kt)),
 so additions can extend the readable set without bumping. An older
 reader takes a KDF, cipher or compression id above its known ones for
 `NewerBackupVersionException` ("Created by a newer version of

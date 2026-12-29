@@ -33,6 +33,29 @@ Gauss-Hermite integration and Student-t distribution APIs, from
 - Source: [Hipparchus](https://www.hipparchus.org/)
 - Local license text: [APACHE-2.0.txt](licenses/APACHE-2.0.txt)
 
+### Argon2 reference implementation (iOS only)
+
+`:shared` includes the C reference implementation of Argon2, release
+`20190702`, unchanged but for the files it doesn't need
+(`shared/src/nativeInterop/argon2`). It derives a backup file's key from its
+password on iOS. The Android app doesn't contain it: argon2kt, in the
+generated inventory, brings its own copy.
+
+- License: CC0 1.0 or Apache License, Version 2.0, at your option
+- Copyright: Copyright 2015 Daniel Dinu, Dmitry Khovratovich, Jean-Philippe Aumasson, and Samuel Neves
+- Source: [P-H-C/phc-winner-argon2](https://github.com/P-H-C/phc-winner-argon2/tree/20190702)
+- Local license text: [LICENSE](../shared/src/nativeInterop/argon2/LICENSE)
+
+### cryptography-kotlin (iOS only)
+
+`:shared` calls Apple's CryptoKit for AES-GCM on iOS through
+`dev.whyoleg.cryptography:cryptography-provider-cryptokit:0.6.0`. The Android
+app doesn't contain it.
+
+- License: Apache License, Version 2.0
+- Source: [whyoleg/cryptography-kotlin](https://github.com/whyoleg/cryptography-kotlin/tree/0.6.0)
+- Local license text: [APACHE-2.0.txt](licenses/APACHE-2.0.txt)
+
 ### ML Kit (Google Play build only)
 
 The blood test report scan uses ML Kit's GenAI Prompt API (Gemini Nano),

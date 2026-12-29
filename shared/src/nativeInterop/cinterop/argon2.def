@@ -1,0 +1,10 @@
+# The Argon2 reference implementation in ../argon2, compiled into the klib as one C file.
+package = com.mkx.hrttracker.argon2
+headers = argon2.h
+headerFilter = argon2.h
+---
+#include "argon2.c"
+#include "core.c"
+#include "encoding.c"
+#include "ref.c"
+#include "blake2/blake2b.c"

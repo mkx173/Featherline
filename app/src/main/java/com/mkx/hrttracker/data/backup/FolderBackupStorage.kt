@@ -153,7 +153,7 @@ class FolderBackupStorage(
         // one the heap can't hold is a failed read, not the end of the app.
         try {
             stream?.use {
-                readBoundedBytes(it, MAX_ENCRYPTED_BACKUP_BYTES, BackupCrypto::hasMagic, BackupCrypto.MAGIC_BYTES.size)
+                readBoundedBytes(it, MAX_ENCRYPTED_BACKUP_BYTES, BackupEnvelope::hasMagic, BackupEnvelope.MAGIC_BYTES.size)
             } ?: throw IOException("Unable to open the backup file.")
         } catch (error: OutOfMemoryError) {
             throw IOException("The backup file is too large for this device's memory.", error)

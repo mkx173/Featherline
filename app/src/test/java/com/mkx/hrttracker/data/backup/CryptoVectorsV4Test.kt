@@ -36,7 +36,7 @@ class CryptoVectorsV4Test {
     fun mk_check_and_payload_key_derive_from_the_master_key() {
         assertEquals(string("mkCheck"), keyringCrypto.mkCheck(mk))
         assertEquals(string("mkCheck"), keyringCrypto.decode(keyringJson).mkCheck)
-        assertArrayEquals(bytes("payloadKey"), backupCrypto.payloadKey(mk).encoded)
+        assertArrayEquals(bytes("payloadKey"), backupCrypto.payloadKey(mk))
     }
 
     @Test
@@ -120,7 +120,7 @@ class CryptoVectorsV4Test {
 // ponytail: Bouncy Castle rides in on Robolectric's test classpath; declare it
 // as a testImplementation if Robolectric ever drops it.
 internal class BouncyCastleArgon2KeyDeriver : BackupArgon2KeyDeriver {
-    override fun deriveKey(password: CharArray, salt: ByteArray, parameters: BackupArgon2Parameters): ByteArray {
+    override fun deriveKey(password: ByteArray, salt: ByteArray, parameters: BackupArgon2Parameters): ByteArray {
         val generator = Argon2BytesGenerator()
         generator.init(
             Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
@@ -132,7 +132,7 @@ internal class BouncyCastleArgon2KeyDeriver : BackupArgon2KeyDeriver {
                 .build()
         )
         return ByteArray(parameters.hashLengthBytes).also {
-            generator.generateBytes(String(password).toByteArray(Charsets.UTF_8), it)
+            generator.generateBytes(password, it)
         }
     }
 }

@@ -1048,12 +1048,12 @@ class BackupExportServiceTest {
         val encryptedBytes = File(preparedBackupExport.tempFilePath).readBytes()
 
         assertTrue(
-            encryptedBytes.copyOfRange(0, BackupCrypto.MAGIC_BYTES.size)
-                .contentEquals(BackupCrypto.MAGIC_BYTES)
+            encryptedBytes.copyOfRange(0, BackupEnvelope.MAGIC_BYTES.size)
+                .contentEquals(BackupEnvelope.MAGIC_BYTES)
         )
         assertEquals(
             BackupCrypto.KEY_BACKUP_CONTAINER_VERSION,
-            encryptedBytes[BackupCrypto.MAGIC_BYTES.size].toInt(),
+            encryptedBytes[BackupEnvelope.MAGIC_BYTES.size].toInt(),
         )
         assertFalse(encryptedBytes.toString(Charsets.UTF_8).contains("\"packageName\""))
         val peekedKeyring = keyringCrypto.decode(checkNotNull(backupCrypto.peekKeyring(encryptedBytes)))
@@ -1071,7 +1071,7 @@ class BackupExportServiceTest {
 
         assertTrue(prepared.displayName.endsWith(BackupExportService.LEGACY_BACKUP_FILE_EXTENSION))
         assertEquals(
-            BackupCrypto.CURRENT_BACKUP_CONTAINER_VERSION,
+            PasswordBackupContainer.VERSION,
             backupCrypto.peekContainerVersion(encryptedBytes),
         )
         val json = backupCrypto.decryptSnapshotJson(encryptedBytes, "correct horse".toCharArray())
