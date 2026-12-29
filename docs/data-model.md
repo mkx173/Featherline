@@ -660,7 +660,8 @@ give. The same visible name in NFC and NFD used to be two rows; the one whose
 key changes gets " (1)", or the next free number (`namesInNfc` in `:shared`,
 `Migration16To17Test`). Saving and restore do the same, so no such pair comes
 back. The key function itself does no NFC: keys in older backups were written
-without it, and restore checks them first.
+without it, and restore checks them first. It also gives a custom result its
+analyte's unit where the two differ only in case.
 Apart from `MIGRATION_3_4`, which recreates the log table, and
 `MIGRATION_13_14` and `MIGRATION_16_17`, which rewrite names and keys, these
 migrations are additive and do not rewrite existing tables.

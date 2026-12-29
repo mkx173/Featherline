@@ -363,15 +363,30 @@ internal val MIGRATION_16_17: Migration = object : Migration(16, 17) {
             )
         }
 
-        // A custom result repeats its analyte's unit, and restore wants the two equal.
-        val units = db.query("SELECT DISTINCT unitSnapshot FROM blood_test_results").use { cursor ->
-            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        // A custom result repeats its analyte's unit, and restore refuses a backup where the two
+        // differ. Adding an archived analyte again could already leave them in different case.
+        val units = db.query(
+            """
+            SELECT DISTINCT analyte.uuid, analyte.unitLabel, result.unitSnapshot
+            FROM blood_test_results AS result
+            JOIN custom_blood_analytes AS analyte ON analyte.uuid = result.customAnalyteUuid
+            WHERE result.unitSnapshot != analyte.unitLabel
+            """.trimIndent()
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(Triple(cursor.getString(0), cursor.getString(1), cursor.getString(2)))
+            }
         }
-        units.filter { it != it.toNfc() }.forEach { unit ->
-            db.execSQL(
-                "UPDATE blood_test_results SET unitSnapshot = ? WHERE unitSnapshot = ?",
-                arrayOf(unit.toNfc(), unit),
-            )
+        units.forEach { (analyteUuid, unitLabel, unitSnapshot) ->
+            if (normalizeAnalyteField(unitSnapshot.toNfc()) == normalizeAnalyteField(unitLabel)) {
+                db.execSQL(
+                    """
+                    UPDATE blood_test_results SET unitSnapshot = ?
+                    WHERE customAnalyteUuid = ? AND unitSnapshot = ?
+                    """.trimIndent(),
+                    arrayOf(unitLabel, analyteUuid, unitSnapshot),
+                )
+            }
         }
     }
 }

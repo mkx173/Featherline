@@ -1136,7 +1136,11 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                 require(seenCustomAnalytes.add(customAnalyteUuid)) {
                     "Blood test panel ${panel.uuid} contains duplicate custom analyte $customAnalyteUuid."
                 }
-                require(result.unitSnapshot == customAnalyte.unitLabel) {
+                // Up to case: before 1.6.0, adding an archived analyte again could change its unit's.
+                require(
+                    normalizeAnalyteField(result.unitSnapshot.toNfc()) ==
+                        normalizeAnalyteField(customAnalyte.unitLabel.toNfc())
+                ) {
                     "Blood test result ${result.uuid} has a unit that does not match its custom analyte."
                 }
                 require(closeEnough(result.value, result.canonicalValue)) {
@@ -1153,8 +1157,8 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                 builtinAnalyteKey = result.builtinAnalyteKey,
                 customAnalyteUuid = result.customAnalyteUuid,
                 value = result.value,
-                // With its custom analyte's unit, below.
-                unitSnapshot = result.unitSnapshot.toNfc(),
+                unitSnapshot = customAnalytesByUuid[result.customAnalyteUuid]?.unitLabel?.toNfc()
+                    ?: result.unitSnapshot,
                 canonicalValue = result.canonicalValue,
                 importSourceApp = resultImportKey?.first,
                 importExternalId = resultImportKey?.second,

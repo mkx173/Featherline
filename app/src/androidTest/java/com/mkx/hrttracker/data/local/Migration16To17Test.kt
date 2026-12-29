@@ -54,6 +54,7 @@ class Migration16To17Test {
             db.insertMedicine("4", key = "C|ESTRADIOL|$PILL")
             db.insertAnalyte("1", NFC, "\u03a9")
             db.insertAnalyte("2", NFD, "\u2126")
+            db.insertAnalyte("3", "DHT", "ng/dl")
             db.execSQL(
                 """
                 INSERT INTO blood_test_panels (
@@ -63,6 +64,9 @@ class Migration16To17Test {
             )
             db.insertResult("1", custom = null, builtin = "ESTRADIOL", unit = "PMOL_L")
             db.insertResult("2", custom = "2", builtin = null, unit = "\u2126")
+            // The analyte was archived and added again; and a unit that is not its analyte's at all.
+            db.insertResult("3", custom = "3", builtin = null, unit = "ng/dL")
+            db.insertResult("4", custom = "1", builtin = null, unit = "mg")
         }
 
         migrationHelper.runMigrationsAndValidate(testDb, 17, true, MIGRATION_16_17).use { db ->
@@ -85,6 +89,7 @@ class Migration16To17Test {
                 listOf(
                     listOf("1", NFC, "estradi\u00f3l", "\u03a9", "\u03c9"),
                     listOf("2", "$NFC (1)", "estradi\u00f3l (1)", "\u03a9", "\u03c9"),
+                    listOf("3", "DHT", "dht", "ng/dl", "ng/dl"),
                 ),
                 db.rows(
                     """
@@ -94,7 +99,7 @@ class Migration16To17Test {
                 ),
             )
             assertEquals(
-                listOf(listOf("1", "PMOL_L"), listOf("2", "\u03a9")),
+                listOf(listOf("1", "PMOL_L"), listOf("2", "\u03a9"), listOf("3", "ng/dl"), listOf("4", "mg")),
                 db.rows("SELECT uuid, unitSnapshot FROM blood_test_results ORDER BY uuid"),
             )
         }

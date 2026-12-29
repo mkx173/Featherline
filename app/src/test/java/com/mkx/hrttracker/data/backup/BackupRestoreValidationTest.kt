@@ -895,6 +895,18 @@ class BackupRestoreValidationTest {
         assertEquals(nfc.lowercase(), restored.customBloodAnalytes.single().normalizedName)
         assertEquals("\u03a9", restored.customBloodAnalytes.single().unitLabel)
         assertEquals("\u03a9", restored.bloodTestResults.single().unitSnapshot)
+        // 1.5.1 and earlier could write the analyte's unit in another case than its results have.
+        val otherCase = snapshot.copy(
+            customBloodAnalytes = snapshot.customBloodAnalytes.map { it.copy(unitLabel = "\u03c9") },
+        ).toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
+        assertEquals("\u03c9", otherCase.customBloodAnalytes.single().unitLabel)
+        assertEquals("\u03c9", otherCase.bloodTestResults.single().unitSnapshot)
+        try {
+            snapshot.copy(customBloodAnalytes = snapshot.customBloodAnalytes.map { it.copy(unitLabel = "mg") })
+                .toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
+            fail("Expected a result in another unit than its analyte's to be refused.")
+        } catch (_: IllegalArgumentException) {
+        }
         try {
             snapshot.copy(medicines = snapshot.medicines.map { it.copy(identityKey = it.identityKey + "x") })
                 .toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")

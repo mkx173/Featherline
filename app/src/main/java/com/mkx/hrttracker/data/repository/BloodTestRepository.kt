@@ -252,6 +252,11 @@ class BloodTestRepository @Inject constructor(
             ?: UUID.randomUUID()
         val existingAnalyte =
             uuid?.let { dao.getCustomAnalyte(it.toString()) } ?: reusableArchivedDuplicate
+        // Results repeat the unit as it was written, and restore refuses a backup where the two are
+        // different units. So with results, another case of the same unit changes nothing.
+        val keepsUnitLabel = existingAnalyte != null &&
+                existingAnalyte.normalizedUnitLabel == normalizedUnitLabel &&
+                dao.countResultsForCustomAnalyte(existingAnalyte.uuid) > 0
         val nowEpochMillis = now.toEpochMilli()
         val isRevivingArchivedDuplicate = reusableArchivedDuplicate != null && uuid == null
         val entity = CustomBloodAnalyteEntity(
@@ -259,7 +264,7 @@ class BloodTestRepository @Inject constructor(
             abbreviation = trimmedAbbreviation,
             name = nfcName,
             normalizedName = normalizedName,
-            unitLabel = nfcUnitLabel,
+            unitLabel = if (keepsUnitLabel) existingAnalyte.unitLabel else nfcUnitLabel,
             normalizedUnitLabel = normalizedUnitLabel,
             createdAtEpochMillis = if (isRevivingArchivedDuplicate) {
                 nowEpochMillis
