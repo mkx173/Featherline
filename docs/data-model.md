@@ -11,7 +11,7 @@ format used for manual backups, and the plain JSON export, see
 ## Database setup
 
 - [`HrtTrackerDatabase`](https://github.com/mkx173/Featherline/blob/main/app/src/main/java/com/mkx/hrttracker/data/local/HrtTrackerDatabase.kt)
-  is the Room database at schema version 16. It declares 13 entities
+  is the Room database at schema version 17. It declares 13 entities
   and exposes 8 DAOs. `exportSchema` is on; compiler-produced schema
   JSON for each schema version from v9 on (v9 shipped in 1.3.x, v10 ships in 1.4.0, v11 adds read-only Health Connect weight sync, v12 adds a plan's own day ending, v13 adds a patch's planned wear time, v14 puts a medication's name in its identity key, v15 adds a patch's own removal time, v16 adds an injection's subcutaneous flag, v17 turns names into Unicode NFC) is committed under `app/schemas` and
   is also packaged as an instrumentation-test asset for Room migration
