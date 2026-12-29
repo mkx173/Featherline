@@ -195,6 +195,18 @@ class OnboardingViewModelTest {
     }
 
     @Test
+    fun weightSyncThatDoesNotTurnOn_saysSo() = runTest {
+        val viewModel = createViewModel()
+        coEvery { healthConnectCapabilityReconciler.enableSync() } returns false
+        val event = backgroundScope.async { viewModel.onboardingMutationEvents.first() }
+
+        viewModel.enableHealthConnectWeightSync()
+        advanceUntilIdle()
+
+        assertEquals(OnboardingMutationEvent.SyncNotTurnedOn, event.await())
+    }
+
+    @Test
     fun setWeightUnit_convertsTheStoredWeight_thenForcesASync() = runTest {
         val viewModel = createViewModel()
         coEvery { userProfileRepository.setWeightUnit(WeightUnit.POUNDS, any()) } just Runs

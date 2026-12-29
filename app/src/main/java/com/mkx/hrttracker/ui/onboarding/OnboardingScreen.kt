@@ -327,15 +327,11 @@ internal fun OnboardingScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.onboardingMutationEvents.collect { event ->
-            when (event) {
-                is OnboardingMutationEvent.Failure -> {
-                    Toast.makeText(
-                        latestContext,
-                        latestContext.getString(event.messageRes),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
+            val messageRes = when (event) {
+                is OnboardingMutationEvent.Failure -> event.messageRes
+                OnboardingMutationEvent.SyncNotTurnedOn -> R.string.health_connect_status_sync_failed
             }
+            Toast.makeText(latestContext, latestContext.getString(messageRes), Toast.LENGTH_SHORT).show()
             viewModel.consumeOnboardingMutationEvent()
         }
     }

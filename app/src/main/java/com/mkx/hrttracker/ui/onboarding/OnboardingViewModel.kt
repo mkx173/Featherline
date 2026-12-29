@@ -184,7 +184,9 @@ class OnboardingViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 if (enabled) {
-                    healthConnectCapabilityReconciler.enableSync()
+                    if (!healthConnectCapabilityReconciler.enableSync()) {
+                        mutationEvents.tryEmit(OnboardingMutationEvent.SyncNotTurnedOn)
+                    }
                 } else {
                     healthConnectCapabilityReconciler.disableSync()
                 }
@@ -236,4 +238,7 @@ sealed class OnboardingMutationEvent {
         /** Shown as a toast; the weight and sync paths name what failed, like Settings. */
         @param:StringRes val messageRes: Int = R.string.onboarding_update_failed,
     ) : OnboardingMutationEvent()
+
+    /** Turning weight sync on didn't go through, and it stays off. */
+    data object SyncNotTurnedOn : OnboardingMutationEvent()
 }
