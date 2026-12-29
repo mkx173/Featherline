@@ -801,11 +801,14 @@ incompatible files are rejected at the cheapest detection point.
      `E|` identity namespace, cannot include stock blocks, cannot be
      referenced by medication groups, and are the only medicines that
      may carry `IMPORTED_INJECTION` or `IMPORTED_GEL` preparations.
-     An imported medicine is in the `ESTRADIOL` or `TESTOSTERONE`
-     category: an injection's ester key must belong to that category,
-     a gel carries `ESTRADIOL` or `TESTOSTERONE_GEL`, a patch
-     `ESTRADIOL_PATCH` or `TESTOSTERONE_PATCH`, and a capsule is
-     `TESTOSTERONE_UNDECYLATE` only.
+     An `IMPORTED_INJECTION` is in the `ESTRADIOL` or `TESTOSTERONE`
+     category, and its ester key must belong to that category; a gel
+     carries `ESTRADIOL` or `TESTOSTERONE_GEL`, a patch
+     `ESTRADIOL_PATCH` or `TESTOSTERONE_PATCH`, and a capsule
+     `TESTOSTERONE_UNDECYLATE` or, since v10, `DUTASTERIDE`. A pill is
+     estradiol or its valerate, an antiandrogen, or, since v10,
+     `RALOXIFENE` or a custom medication in the `CUSTOM` category. A
+     GnRH agonist is an `INJECTION_SINGLE_USE_VIAL` (since v10).
      Imported medication logs must carry both provenance fields and
      either reference an imported medicine or be a PATCH_OFF row;
      imported panels/results likewise require complete source/key
@@ -897,8 +900,8 @@ a backup: no envelope, no keyring, no compression.
   `cacheDir`. A failed write deletes the document. As for a backup, a
   file that already exists is refused and left as it was.
 - **Re-import replaces.** Import external data asks for the file's
-  source first: JSON export, Oyama Tracker, Transmtf HRT Tracker or
-  HRT Recorder. With JSON export chosen, the file must be a snapshot of
+  source first: JSON export, Oyama Tracker, Kira HRT Tracker,
+  Transmtf HRT Tracker or HRT Recorder. With JSON export chosen, the file must be a snapshot of
   this app's (`isFeatherlineSnapshot`: `snapshotVersion` and
   `app.packageName`). It then runs `validateSnapshotJson` (passes 3
   and 4 above; a newer `snapshotVersion` is refused as newer), then,
@@ -1002,7 +1005,11 @@ nullable `isSubcutaneous` on plan items and records, with the
 testosterone medications an older app does not know. v9 also carries
 the settings' `homeTDisplayUnit` and `hrtMode`, added without a bump
 while v9 was unreleased: a file without them keeps the device's unit
-and mode. The validator gates
+and mode. The v9 → v10 bump added no field: it widened what an imported
+medicine can be (finasteride, dutasteride, raloxifene, a GnRH agonist,
+or a custom medication) and added the import source `kira`. An older
+app refuses a whole backup that holds one; the bump makes it say the
+backup is from a newer version instead. The validator gates
 on `snapshotVersion in MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION..CURRENT_BACKUP_SNAPSHOT_VERSION`,
 so bumping `MIN_SUPPORTED_BACKUP_SNAPSHOT_VERSION` is how we drop
 support for a version when carrying its reader logic is no longer
@@ -1026,15 +1033,15 @@ inner snapshot version moved.
 
 | Envelope | Snapshot | Reader | Outcome |
 | --- | --- | --- | --- |
-| v2 | v2, v3, v4, v5, v6, v7, v8, or v9 | This version | Restores. Legacy framing, payload uncompressed. |
+| v2 | v2, v3, v4, v5, v6, v7, v8, v9, or v10 | This version | Restores. Legacy framing, payload uncompressed. |
 | v3 | v2 | This version | Restores normally. |
-| v3 | v3, v4, v5, v6, v7, v8, or v9 | This version | Restores normally. |
+| v3 | v3, v4, v5, v6, v7, v8, v9, or v10 | This version | Restores normally. |
 | v3 | v7 or older, with no group `dayEndsAtFourAm` | This version | Restores; every plan ends its day at midnight. |
 | v3 | v8 or older, or v9 with no `hrtMode` / `homeTDisplayUnit` | This version | Restores; the device keeps its own HRT mode and testosterone unit. |
 | v3 | v3 with omitted optional fields | This version | Restores; missing fields take their data-class defaults, including omitted journal `trackedDates` / `notes` lists defaulting empty. |
-| v3 | v4, v5, v6, v7, v8, or v9 with omitted external-import fields | This version | Restores; missing import fields default to non-imported rows. |
+| v3 | v4, v5, v6, v7, v8, v9, or v10 with omitted external-import fields | This version | Restores; missing import fields default to non-imported rows. |
 | v3 | v5 with additive same-version fields, such as `trackedDates` / `notes` | Same-version pre-field v5 reader | May restore after the version gate; Moshi ignores unknown keys, so the additive data is not imported. |
-| v4 | v2 through v9 | This version | Restores as the same snapshot would from v3, once the recovery key, a passkey or a security key (or this phone's own key) has unlocked it. |
+| v4 | v2 through v10 | This version | Restores as the same snapshot would from v3, once the recovery key, a passkey or a security key (or this phone's own key) has unlocked it. |
 | v4 | any | v1.4.2 or older | Rejected at `parseContainer`, which there knows no envelope above v3: "Selected file is not a compatible backup". |
 | v4, keyring version 2 or later | any | This version | Rejected when the file is opened with `NewerBackupVersionException`: "Created by a newer version of Featherline. Update the app first." |
 | v4, keyring with slots this version can't use | any | This version | Restores; those slots are not offered at unlock. |

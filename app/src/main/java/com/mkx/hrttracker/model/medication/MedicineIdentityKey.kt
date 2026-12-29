@@ -96,6 +96,10 @@ object MedicineIdentityKey {
         is MedicinePreparation.Capsule ->
             "capsule:${canonicalImportedDose(preparation.strengthMgPerCapsule)}"
 
+        // A GnRH agonist's depot injection.
+        is MedicinePreparation.InjectionSingleUseVial ->
+            "vial:${canonicalImportedDose(preparation.strengthMgPerVial)}"
+
         is MedicinePreparation.ImportedInjection ->
             "mg:${canonicalImportedDose(preparation.administeredMg)}"
 
@@ -110,7 +114,6 @@ object MedicineIdentityKey {
                 "rate:${canonicalImportedDose(specification.valueMcgPerDay)}"
         }
 
-        is MedicinePreparation.InjectionSingleUseVial,
         is MedicinePreparation.InjectionMultiUseVial,
         is MedicinePreparation.GelSachet,
         is MedicinePreparation.GelContainer,

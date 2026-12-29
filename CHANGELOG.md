@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Import external data can take a file from Kira HRT Tracker: doses, patches with their removals, and estradiol, testosterone, prolactin, LH and FSH results. A result whose hormone Kira marks as unknown is skipped, and so are ALT, AST and potassium, and GnRH records, which have no dose. Before, such a file was taken as one from Oyama Tracker and partly misread; it is now refused there. If records in the file were already imported from the other of the two trackers, the review says how many, as importing them again creates duplicates.
+- Importing from Oyama Tracker brings in the drugs that were skipped before: raloxifene, leuprorelin, triptorelin, medroxyprogesterone, progesterone, anastrozole, letrozole, exemestane and custom medications. Those not in the app’s own list become custom medications. An injected custom medication is still skipped.
+
+### Changed
+
+- Backups made with this version can only be restored by this version or later.
+
 ### Fixed
 
 - A medication or custom analyte whose name looks the same as an existing one is recognized as the same, also when its accents, kana marks, or Hangul are encoded differently, as in some pasted text. If you already have two such entries, one of them gets “(1)” after its name.

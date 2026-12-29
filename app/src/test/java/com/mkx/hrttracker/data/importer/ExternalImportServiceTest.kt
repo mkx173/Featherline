@@ -11,6 +11,7 @@ import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.data.local.MedicineEntity
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.toEntity
+import com.mkx.hrttracker.data.repository.toMedicineModelStrict
 import com.mkx.hrttracker.model.medication.DoseInstructionKind
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.firstRemovalAfter
@@ -1616,6 +1617,43 @@ class ExternalImportServiceTest {
             onOrBeforeEpochMillis = 30L * 3_600_000L,
         )
         assertEquals(patchOn.uuid, latest?.uuid)
+    }
+
+    @Test
+    fun otherDrugsCommitAndAreReusedWhateverTheCaseOfACustomName() = runTest {
+        fun json(name: String) = oyamaJson(
+            events = """
+                { "id": "custom", "timeH": 1, "route": "oral", "ester": "CUSTOM", "customName": "$name", "doseMG": 2 },
+                { "id": "leup", "timeH": 2, "route": "injection", "ester": "LEUP", "doseMG": 3.75 }
+            """,
+            labs = "",
+        )
+        service.commit(service.buildPreview(json("Dienogest"), NOW), NOW)
+        val medicines = database.medicineDao().getAll().map { it.toMedicineModelStrict() }
+        assertEquals(setOf("CUSTOM", "GNRH_AGONIST"), medicines.map { it.category.name }.toSet())
+
+        val again = service.commit(service.buildPreview(json("dienogest"), NOW), NOW)
+        assertEquals(2, again.medicationRowsUnchanged)
+        assertEquals(2, again.importedMedicinesReused)
+    }
+
+    @Test
+    fun previewCountsNewRecordsAlreadyImportedFromTheSiblingSource() = runTest {
+        val events = """{ "id": "dose-a", "timeH": 1, "route": "oral", "ester": "E2", "doseMG": 2 }"""
+        val lab = """{ "id": "lab-a", "timeH": 2, "unit": "pg/ml", "concValue": 120 }"""
+        val oyama = oyamaJson(events, lab)
+        val kira = """{ "format": "kira-hrt", "version": 1, "events": [$events], "labResults": [$lab] }"""
+
+        val first = service.buildPreview(oyama, NOW)
+        assertNull(first.overlap)
+        service.commit(first, NOW)
+
+        val fromKira = service.buildPreview(kira, NOW)
+        assertEquals(ExternalImportOverlap("Oyama Tracker", 2), fromKira.overlap)
+        service.commit(fromKira, NOW)
+        // Both are in now: importing either again adds nothing.
+        assertNull(service.buildPreview(kira, NOW).overlap)
+        assertNull(service.buildPreview(oyama, NOW).overlap)
     }
 
     private fun transmtfJson(

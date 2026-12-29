@@ -1021,6 +1021,10 @@
     <string name="external_import_success">已匯入資料</string>
     <string name="external_tracker_record_indicator">已匯入嘅外部資料</string>
     <string name="external_import_gel_sites_ignored">未匯入凝膠塗抹部位</string>
+    <plurals name="external_import_overlap">
+        <item quantity="other">%1$d 條記錄已經由 %2$s 匯入</item>
+    </plurals>
+    <string name="external_import_overlap_detail">匯入呢個檔案會產生重複記錄</string>
     <string name="external_import_skipped_rows_title">已跳過嘅記錄</string>
     <string name="external_import_skipped_rows_copy">複製已跳過嘅記錄</string>
     <string name="external_import_skipped_rows_copied">已複製跳過嘅記錄</string>

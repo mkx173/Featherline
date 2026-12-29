@@ -6,7 +6,9 @@ import com.mkx.hrttracker.data.repository.MedicationLogRepository
 import com.mkx.hrttracker.data.repository.MedicineRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.data.repository.UserProfileRepository
+import com.mkx.hrttracker.data.importer.ExternalImportParser
 import com.mkx.hrttracker.data.repository.toMedicineModel
+import com.mkx.hrttracker.data.repository.toMedicineModelStrict
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
 import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationKey
@@ -117,6 +119,57 @@ class BackupImportedTestosteroneRoundTripTest {
             importedFromExternalTracker = true,
         )
 
+        val exportService = exportServiceFor(listOf(importedInjection, importedGel, importedPatch, importedCapsule))
+
+        val json = exportService.buildBackupSnapshotJson(now)
+        val decoded = requireNotNull(BackupSnapshotJsonCodec.decode(json))
+        assertEquals(MedicationKey.TESTOSTERONE_GEL.name, decoded.medicines[1].medicationKey)
+
+        val validated = decoded.toValidatedSnapshot("com.mkx.hrttracker")
+        val restored = validated.medicines.map { entity -> entity.toMedicineModel() }
+        assertEquals(4, restored.size)
+        assertTrue(restored.all { it.importedFromExternalTracker })
+        assertTrue(restored.all { it.category == MedicationCategory.TESTOSTERONE })
+        assertEquals(importedInjectionPrep, restored[0].preparation)
+        assertEquals(importedGelPrep, restored[1].preparation)
+        assertEquals(importedPatchPrep, restored[2].preparation)
+        assertEquals(importedCapsulePrep, restored[3].preparation)
+    }
+
+    @Test
+    fun everyOtherDrugAnImportCreates_roundTrips() = runTest {
+        val now = Instant.parse("2026-12-29T12:00:00Z")
+        val rows = listOf("FIN", "DUT", "RALOX", "LEUP", "TRIP", "P4", "MPA", "NET", "ANA", "LET", "EXE", "CUSTOM")
+            .joinToString { ester ->
+                val route = if (ester == "LEUP" || ester == "TRIP") "injection" else "oral"
+                """{ "id": "$ester", "timeH": 1, "route": "$route", "ester": "$ester", "customName": "A | b", "doseMG": 2.5 }"""
+            }
+        val parsed = ExternalImportParser().parse("""{ "format": "kira-hrt", "version": 1, "events": [$rows] }""")
+        assertEquals(12, parsed.medicationDoses.size)
+        val medicines = parsed.medicationDoses.map { dose ->
+            val identity = requireNotNull(dose.medicineIdentity)
+            Medicine(
+                uuid = UUID.randomUUID(),
+                selection = identity.selection,
+                category = identity.category,
+                preparation = identity.preparation,
+                displayName = identity.displayName,
+                identityKey = identity.identityKey,
+                createdAt = now,
+                updatedAt = now,
+                archivedAt = null,
+                stock = MedicineStock(),
+                importedFromExternalTracker = true,
+            )
+        }
+
+        val json = exportServiceFor(medicines).buildBackupSnapshotJson(now)
+        val validated = requireNotNull(BackupSnapshotJsonCodec.decode(json)).toValidatedSnapshot("com.mkx.hrttracker")
+
+        assertEquals(medicines, validated.medicines.map { it.toMedicineModelStrict() })
+    }
+
+    private fun exportServiceFor(medicines: List<Medicine>): BackupExportService {
         val settingsRepository = mockk<SettingsRepository> {
             every { onboardingCompleted } returns flowOf(false)
             every { pkCalibrationIntroSeen } returns flowOf(false)
@@ -129,12 +182,7 @@ class BackupImportedTestosteroneRoundTripTest {
             coEvery { getCurrentProfile() } returns UserProfile()
         }
         val medicineRepository = mockk<MedicineRepository> {
-            coEvery { getAll() } returns listOf(
-                importedInjection,
-                importedGel,
-                importedPatch,
-                importedCapsule,
-            )
+            coEvery { getAll() } returns medicines
         }
         val groupRepository = mockk<MedicationGroupRepository> {
             coEvery { getGroups() } returns emptyList()
@@ -153,7 +201,7 @@ class BackupImportedTestosteroneRoundTripTest {
                 firstArg<suspend (com.mkx.hrttracker.data.local.HrtTrackerDatabase) -> Any?>().invoke(database)
             }
         }
-        val exportService = BackupExportService(
+        return BackupExportService(
             context = mockk(relaxed = true) { every { packageName } returns "com.mkx.hrttracker" },
             databaseHolder = databaseHolder,
             settingsRepository = settingsRepository,
@@ -174,20 +222,6 @@ class BackupImportedTestosteroneRoundTripTest {
             backupCrypto = backupCrypto,
             keyringCrypto = KeyringCrypto(backupCrypto),
         )
-
-        val json = exportService.buildBackupSnapshotJson(now)
-        val decoded = requireNotNull(BackupSnapshotJsonCodec.decode(json))
-        assertEquals(MedicationKey.TESTOSTERONE_GEL.name, decoded.medicines[1].medicationKey)
-
-        val validated = decoded.toValidatedSnapshot("com.mkx.hrttracker")
-        val restored = validated.medicines.map { entity -> entity.toMedicineModel() }
-        assertEquals(4, restored.size)
-        assertTrue(restored.all { it.importedFromExternalTracker })
-        assertTrue(restored.all { it.category == MedicationCategory.TESTOSTERONE })
-        assertEquals(importedInjectionPrep, restored[0].preparation)
-        assertEquals(importedGelPrep, restored[1].preparation)
-        assertEquals(importedPatchPrep, restored[2].preparation)
-        assertEquals(importedCapsulePrep, restored[3].preparation)
     }
 
     @Test(expected = IllegalArgumentException::class)

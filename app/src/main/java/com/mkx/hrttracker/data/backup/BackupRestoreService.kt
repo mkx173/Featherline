@@ -1767,6 +1767,24 @@ private fun validateImportedMedicineInvariants(
             }
         }
 
+        // A drug the catalog has not got, under its own name (since v10).
+        MedicinePreparationType.PILL if selectionKind == MedicationSelectionKind.CUSTOM -> {
+            require(category == MedicationCategory.CUSTOM) {
+                "Imported custom medicine $medicineUuid must be in the CUSTOM category."
+            }
+        }
+
+        MedicinePreparationType.INJECTION_SINGLE_USE_VIAL -> {
+            require(
+                selectionKind == MedicationSelectionKind.CATALOG &&
+                    category == MedicationCategory.GNRH_AGONIST &&
+                    key?.category == category,
+            ) {
+                "Imported depot injection medicine $medicineUuid has unsupported category/key combination " +
+                    "$category/$medicationKey."
+            }
+        }
+
         MedicinePreparationType.PILL -> {
             require(selectionKind == MedicationSelectionKind.CATALOG) {
                 "Imported pill medicine $medicineUuid must use CATALOG selectionKind."
@@ -1777,7 +1795,9 @@ private fun validateImportedMedicineInvariants(
             val isSupportedAntiandrogenPill =
                 category == MedicationCategory.ANTIANDROGEN &&
                         key in IMPORTED_ANTIANDROGEN_PILL_KEYS
-            require(isSupportedEstradiolPill || isSupportedAntiandrogenPill) {
+            val isSupportedSermPill =
+                category == MedicationCategory.SERM && key == MedicationKey.RALOXIFENE
+            require(isSupportedEstradiolPill || isSupportedAntiandrogenPill || isSupportedSermPill) {
                 "Imported pill medicine $medicineUuid has unsupported category/key combination " +
                         "$category/$medicationKey."
             }
@@ -1790,7 +1810,9 @@ private fun validateImportedMedicineInvariants(
             val isSupportedTestosteroneCapsule =
                 category == MedicationCategory.TESTOSTERONE &&
                     key == MedicationKey.TESTOSTERONE_UNDECYLATE
-            require(isSupportedTestosteroneCapsule) {
+            val isSupportedAntiandrogenCapsule =
+                category == MedicationCategory.ANTIANDROGEN && key == MedicationKey.DUTASTERIDE
+            require(isSupportedTestosteroneCapsule || isSupportedAntiandrogenCapsule) {
                 "Imported capsule medicine $medicineUuid has unsupported category/key combination " +
                     "$category/$medicationKey."
             }
@@ -2366,6 +2388,7 @@ private val IMPORTED_ANTIANDROGEN_PILL_KEYS = setOf(
     MedicationKey.CYPROTERONE_ACETATE,
     MedicationKey.SPIRONOLACTONE,
     MedicationKey.BICALUTAMIDE,
+    MedicationKey.FINASTERIDE,
 )
 
 private fun Double?.requireValidPatchWear(applicationType: MedicationApplicationType, owner: String): Double? {

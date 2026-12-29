@@ -19,6 +19,7 @@ import com.mkx.hrttracker.model.medication.MedicationGelApplicationArea
 import com.mkx.hrttracker.model.medication.Medicine
 import com.mkx.hrttracker.model.medication.MedicineDisplayDoseUnit
 import com.mkx.hrttracker.model.medication.MedicinePreparation
+import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.patchWearEndsAt
 import com.mkx.hrttracker.model.medication.removalsEndingPatches
@@ -114,7 +115,29 @@ class ExternalImportService @Inject constructor(
             importedMedicinesToCreate = importedMedicinesToCreate,
             importedMedicinesToReuse = importedMedicinesToReuse,
             warnings = warnings,
+            overlap = overlapWithSiblingSource(parseResult, existingEntriesByExternalId.keys, database),
         )
+    }
+
+    private suspend fun overlapWithSiblingSource(
+        parseResult: ExternalImportParseResult,
+        ownDoseIds: Set<String>,
+        database: HrtTrackerDatabase,
+    ): ExternalImportOverlap? {
+        val sibling = when (parseResult.sourceApp) {
+            ExternalTrackerSourceApp.KIRA -> ExternalTrackerSourceApp.OYAMA
+            ExternalTrackerSourceApp.OYAMA -> ExternalTrackerSourceApp.KIRA
+            else -> return null
+        }
+        suspend fun labIds(source: ExternalTrackerSourceApp) =
+            database.bloodTestDao().getImportedResults(source.storageValue).mapNotNullTo(hashSetOf()) { it.importExternalId }
+
+        val siblingDoseIds = database.medicationLogDao().getImportedEntries(sibling.storageValue)
+            .mapNotNullTo(hashSetOf()) { it.importExternalId }
+        val newDoseIds = parseResult.medicationDoses.map { it.provenance.externalId } - ownDoseIds
+        val newLabIds = parseResult.labResults.map { it.provenance.externalId } - labIds(parseResult.sourceApp)
+        val rows = newDoseIds.count { it in siblingDoseIds } + labIds(sibling).let { ids -> newLabIds.count { it in ids } }
+        return if (rows > 0) ExternalImportOverlap(sibling.label, rows) else null
     }
 
     suspend fun commit(
@@ -801,7 +824,8 @@ class ExternalImportService @Inject constructor(
 private val ExternalTrackerSourceApp.label: String
     get() = when (this) {
         ExternalTrackerSourceApp.TRANSMTF -> "hrt.transmtf.com"
-        ExternalTrackerSourceApp.OYAMA -> "hrt.mahiro.uk"
+        ExternalTrackerSourceApp.OYAMA -> "Oyama Tracker"
+        ExternalTrackerSourceApp.KIRA -> "Kira HRT Tracker"
         ExternalTrackerSourceApp.NOMTF -> "HRT Recorder"
         ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE -> "hrt.transmtf.com"
     }
@@ -833,8 +857,16 @@ private fun MedicationLogEntryEntity.ownEnd(): Instant? = patchRemovedAtEpochMil
 // The key's compound segment is not read back from the row, so a row can hold another drug than its
 // key names. The dose segment is checked by toMedicineModelStrict.
 private fun Medicine.isSameDrugAndForm(identity: ImportedMedicineIdentity): Boolean =
-    selection == identity.selection &&
+    selection.isSameNameAs(identity.selection) &&
         category == identity.category &&
         preparation.type == identity.preparation.type &&
         (preparation as? MedicinePreparation.ImportedInjection)?.ester ==
         (identity.preparation as? MedicinePreparation.ImportedInjection)?.ester
+
+// A custom name is one name in any case, as its key has it.
+private fun MedicineSelection.isSameNameAs(other: MedicineSelection): Boolean =
+    if (this is MedicineSelection.Custom && other is MedicineSelection.Custom) {
+        normalizedMedicationName == other.normalizedMedicationName
+    } else {
+        this == other
+    }

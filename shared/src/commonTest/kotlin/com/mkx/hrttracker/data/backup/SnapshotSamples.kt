@@ -1,7 +1,9 @@
 package com.mkx.hrttracker.data.backup
 
 /** Every field set to something other than its default; `fixtures/backup/snapshot-full.json` is its JSON. */
+// v9, as the fixtures written from them are.
 internal fun fullSnapshot() = BackupSnapshot(
+    snapshotVersion = 9,
     exportedAtEpochMillis = 1_798_500_000_123,
     deviceName = "Pixel 10 Pro XL",
     deviceId = "a1b2c3d4",
@@ -225,6 +227,7 @@ internal fun fullSnapshot() = BackupSnapshot(
 
 /** Nothing recorded, and every field with a default left to it; its JSON is `snapshot-minimal.json`. */
 internal fun minimalSnapshot() = BackupSnapshot(
+    snapshotVersion = 9,
     exportedAtEpochMillis = 0,
     app = BackupAppSnapshot(packageName = "com.mkx.hrttracker"),
     settings = BackupSettingsSnapshot(

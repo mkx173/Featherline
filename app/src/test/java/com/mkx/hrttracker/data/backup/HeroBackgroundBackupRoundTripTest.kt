@@ -19,7 +19,7 @@ class HeroBackgroundBackupRoundTripTest {
 
     @Test
     fun snapshotVersionWasBumpedForTheNewField() {
-        assertEquals(9, CURRENT_BACKUP_SNAPSHOT_VERSION)
+        assertEquals(10, CURRENT_BACKUP_SNAPSHOT_VERSION)
     }
 
     @Test

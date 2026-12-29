@@ -366,10 +366,33 @@ class ExternalImportParserTest {
             }
         """.trimIndent()
 
-        val externalPicks = listOf(ImportSource.TRANSMTF, ImportSource.OYAMA, ImportSource.HRT_RECORDER)
+        // Kira 2.6.4: Oyama's shape, its own format name and appState; labs name their hormone.
+        val kiraLab = """{ "id": "k-e2", "timeH": 491100, "concValue": 180, "unit": "pg/ml", "analyte": "E2" }"""
+        val kiraEvents = """{ "id": "k-ev", "route": "oral", "timeH": 491000, "doseMG": 2, "ester": "EV", "extras": {} }"""
+        val kira = """
+            {
+              "format": "kira-hrt", "meta": { "version": 3, "exportedAt": "2026-12-29T03:00:00.000Z" },
+              "mode": "transfem", "weight": 60,
+              "modes": {
+                "transfem": { "events": [$kiraEvents], "labResults": [$kiraLab], "doseTemplates": [], "quickDoses": [], "journal": [], "deletions": $deletions },
+                "transmasc": { "events": [], "labResults": [], "doseTemplates": [], "quickDoses": [], "journal": [], "deletions": $deletions }
+              },
+              "events": [$kiraEvents], "labResults": [$kiraLab], "doseTemplates": [], "pkParams": null,
+              "appState": { "modes": {}, "settings": {} }
+            }
+        """.trimIndent()
+        val kiraBeforeFormat = kira.replace(""""format": "kira-hrt",""", "")
+        // The minimal file its protocol lets any app write.
+        val kiraFlat = """{ "format": "kira-hrt", "version": 1, "events": [$kiraEvents], "labResults": [$kiraLab], "weight": 62 }"""
+
+        val externalPicks =
+            listOf(ImportSource.TRANSMTF, ImportSource.OYAMA, ImportSource.KIRA, ImportSource.HRT_RECORDER)
         for ((json, pick, expectedDoses) in listOf(
             Triple(oyamaRecords, ImportSource.OYAMA, 3),
             Triple(oyamaComplete, ImportSource.OYAMA, 1),
+            Triple(kira, ImportSource.KIRA, 1),
+            Triple(kiraBeforeFormat, ImportSource.KIRA, 1),
+            Triple(kiraFlat, ImportSource.KIRA, 1),
             Triple(transmtfFile, ImportSource.TRANSMTF, 1),
             Triple(transmtfCopy, ImportSource.TRANSMTF, 1),
             Triple(hrtRecorder, ImportSource.HRT_RECORDER, 1),
@@ -1515,6 +1538,170 @@ class ExternalImportParserTest {
             result.warnings.first().messageKey,
         )
     }
+
+    @Test
+    fun oyamaOtherDrugsImportAsCatalogOrCustomMedications() {
+        fun row(id: String, route: String, ester: String, dose: Double, more: String = "") =
+            """{ "id": "$id", "route": "$route", "timeH": 491000, "doseMG": $dose, "ester": "$ester", "extras": {}$more }"""
+        val transfem = listOf(
+            row("rlx", "oral", "RLX", 60.0), row("leup", "injection", "LEUP", 3.75),
+            row("trip", "injection", "TRIP", 11.25), row("mpa", "oral", "MPA", 5.0), row("p4", "oral", "P4", 100.0),
+            // "e" and a combining acute, stored as one character.
+            row("custom", "oral", "CUSTOM", 2.0, """, "customName": " Die\u0301no\ngest " """),
+            row("custom-inj", "injection", "CUSTOM", 2.0, """, "customName": "Dienogest" """),
+            row("custom-unnamed", "oral", "CUSTOM", 2.0),
+            row("mpa-zero", "oral", "MPA", 0.0),
+        )
+        val transmasc = listOf(row("ana", "oral", "ANA", 1.0), row("let", "oral", "LET", 2.5), row("exe", "oral", "EXE", 25.0))
+        val result = parser.parse(
+            """
+            {
+              "format": "oyama-hrt-complete-backup", "formatVersion": 1, "mode": "transfem",
+              "modes": {
+                "transfem": { "events": [${transfem.joinToString()}], "labResults": [] },
+                "transmasc": { "events": [${transmasc.joinToString()}], "labResults": [] }
+              }
+            }
+            """.trimIndent(),
+            ImportSource.OYAMA,
+        )
+
+        val byId = result.medicationDoses.associate { it.provenance.externalId to it.medicineIdentity!! }
+        fun custom(name: String, mg: Double) = MedicineSelection.Custom(name) to MedicinePreparation.Pill(mg)
+        assertEquals(
+            mapOf(
+                "rlx" to (MedicineSelection.Catalog(MedicationKey.RALOXIFENE) to MedicinePreparation.Pill(60.0)),
+                "leup" to (MedicineSelection.Catalog(MedicationKey.LEUPRORELIN) to MedicinePreparation.InjectionSingleUseVial(3.75)),
+                "trip" to (MedicineSelection.Catalog(MedicationKey.TRIPTORELIN) to MedicinePreparation.InjectionSingleUseVial(11.25)),
+                "mpa" to custom("Medroxyprogesterone acetate", 5.0),
+                "p4" to custom("Progesterone", 100.0),
+                "custom" to custom("Di\u00e9no gest", 2.0),
+                "ana" to custom("Anastrozole", 1.0),
+                "let" to custom("Letrozole", 2.5),
+                "exe" to custom("Exemestane", 25.0),
+            ),
+            byId.mapValues { (_, identity) -> identity.selection to identity.preparation },
+        )
+        assertEquals("E|oyama|INJECTION|LEUPRORELIN|vial:3.75", byId.getValue("leup").identityKey)
+        assertEquals("E|oyama|ORAL|CUSTOM:di\u00e9no gest|mg:2", byId.getValue("custom").identityKey)
+        assertTrue(result.medicationDoses.all { it.equivalentE2Mg == null })
+        assertEquals(
+            listOf(
+                "custom-inj" to ExternalImportWarningMessageKey.MEDICATION_UNSUPPORTED_ROUTE,
+                "custom-unnamed" to ExternalImportWarningMessageKey.UNSUPPORTED_MEDICATION,
+                "mpa-zero" to ExternalImportWarningMessageKey.MEDICATION_INVALID_DOSE,
+            ),
+            result.warnings.map { it.externalId to it.messageKey },
+        )
+    }
+
+    @Test
+    fun kiraDrugsAndGelSites() {
+        fun row(id: String, route: String, ester: String, dose: Double, extras: String = "{}") =
+            """{ "id": "$id", "route": "$route", "timeH": 491000, "doseMG": $dose, "ester": "$ester", "extras": $extras }"""
+        val result = parser.parse(
+            kiraJson(
+                listOf(
+                    row("bical", "oral", "BICAL", 25.0), row("fin", "oral", "FIN", 1.0), row("dut", "oral", "DUT", 0.5),
+                    row("ralox", "oral", "RALOX", 60.0), row("net", "oral", "NET", 5.0),
+                    row("abdomen", "gel", "E2", 1.5, """{ "gelSite": 3 }"""),
+                    row("scrotal", "gel", "E2", 1.5, """{ "gelSite": 2 }"""),
+                    // Kira's GnRH record names neither the drug nor a dose.
+                    row("gnrh", "injection", "GNRH", 0.0),
+                ).joinToString(),
+            ),
+            ImportSource.KIRA,
+        )
+
+        val byId = result.medicationDoses.associate { it.provenance.externalId to it.medicineIdentity!! }
+        assertEquals(setOf("bical", "fin", "dut", "ralox", "net", "abdomen", "scrotal"), byId.keys)
+        assertEquals(MedicineSelection.Catalog(MedicationKey.BICALUTAMIDE), byId.getValue("bical").selection)
+        assertEquals(MedicineSelection.Catalog(MedicationKey.FINASTERIDE), byId.getValue("fin").selection)
+        assertEquals(MedicineSelection.Catalog(MedicationKey.DUTASTERIDE), byId.getValue("dut").selection)
+        assertEquals(MedicinePreparation.Capsule(0.5), byId.getValue("dut").preparation)
+        assertEquals(MedicineSelection.Custom("Norethisterone"), byId.getValue("net").selection)
+        assertEquals(
+            listOf(
+                "scrotal" to ExternalImportWarningMessageKey.GEL_APPLICATION_SITE_IGNORED,
+                "gnrh" to ExternalImportWarningMessageKey.UNSUPPORTED_MEDICATION,
+            ),
+            result.warnings.map { it.externalId to it.messageKey },
+        )
+    }
+
+    @Test
+    fun kiraLabsGoByTheNamedHormoneAndBringTheOtherTests() {
+        val labs = """
+            { "id": "t", "timeH": 1, "concValue": 500, "unit": "ng/dl", "analyte": "T" },
+            { "id": "t-as-e2-unit", "timeH": 2, "concValue": 300, "unit": "pg/ml", "analyte": "T" },
+            { "id": "unknown", "timeH": 3, "concValue": 90, "unit": "pg/ml", "analyte": "unknown" },
+            { "id": "legacy", "timeH": 4, "concValue": 400, "unit": "pmol/l" },
+            { "id": "mon", "timeH": 5, "concValue": 0, "unit": "pg/ml", "monitoringOnly": true, "prolactin": 14, "lh": 0.3, "fsh": 0.5 },
+            { "id": "both", "timeH": 6, "concValue": 120, "unit": "pg/ml", "analyte": "E2", "prolactin": 9, "alt": 20 }
+        """.trimIndent()
+        val result = parser.parse(kiraJson(events = "", labs = labs), ImportSource.KIRA)
+
+        assertEquals(
+            listOf(
+                Triple("t", BloodAnalyteKey.T, 500.0),
+                Triple("legacy", BloodAnalyteKey.E2, 400.0),
+                Triple("mon#prolactin", BloodAnalyteKey.PRL, 14.0),
+                Triple("mon#lh", BloodAnalyteKey.LH, 0.3),
+                Triple("mon#fsh", BloodAnalyteKey.FSH, 0.5),
+                Triple("both", BloodAnalyteKey.E2, 120.0),
+                Triple("both#prolactin", BloodAnalyteKey.PRL, 9.0),
+            ),
+            result.labResults.map { Triple(it.provenance.externalId, it.analyteKey, it.value) },
+        )
+        assertEquals(
+            listOf(
+                "both" to ExternalImportWarningMessageKey.LAB_UNSUPPORTED_TEST,
+                "t-as-e2-unit" to ExternalImportWarningMessageKey.LAB_AMBIGUOUS_ANALYTE_UNIT,
+                "unknown" to ExternalImportWarningMessageKey.LAB_AMBIGUOUS_ANALYTE_UNIT,
+            ),
+            result.warnings.map { it.externalId to it.messageKey },
+        )
+    }
+
+    @Test
+    fun kiraRemovalEndsThePatchItNamesElseTheOldestOnTheSkin() {
+        fun on(id: String, timeH: Int, extras: String = """"releaseRateUGPerDay": 100, "patchWearH": 84""") =
+            """{ "id": "$id", "route": "patchApply", "timeH": $timeH, "doseMG": 0, "ester": "E2", "extras": { $extras } }"""
+        fun off(id: String, timeH: Int, extras: String = "") =
+            """{ "id": "$id", "route": "patchRemove", "timeH": $timeH, "doseMG": 0, "ester": "E2", "extras": { $extras } }"""
+        val rows = listOf(
+            on("a", 100), on("b", 110), on("c", 120), on("d", 130),
+            off("off-b", 150, """"patchRemovalFor": "b""""),
+            // One naming none ends the oldest still on: a, then c. An empty name is none.
+            off("off-1", 160), off("off-2", 170, """"patchRemovalFor": """""),
+            off("off-gone", 180, """"patchRemovalFor": "deleted""""),
+        )
+        // The other mode's removal must not end a patch here.
+        val result = parser.parse(kiraJson(rows.joinToString(), transmascEvents = off("off-t", 140)), ImportSource.KIRA)
+
+        assertEquals(
+            mapOf("a" to 160 * HOUR_MS, "b" to 150 * HOUR_MS, "c" to 170 * HOUR_MS, "d" to null),
+            result.medicationDoses.associate { it.provenance.externalId to it.patchRemovedAtEpochMillis },
+        )
+        assertTrue(result.medicationDoses.all { it.patchWearHours == 84.0 })
+        assertEquals(setOf("off-gone", "off-t"), result.warnings.map { it.externalId }.toSet())
+    }
+
+    @Test
+    fun kiraFileOfANewerVersionIsRefused() {
+        assertFatal("""{ "format": "kira-hrt", "version": 2, "events": [] }""", "Kira")
+        assertFatal("""{ "format": "kira-hrt", "meta": { "version": 4 }, "modes": {} }""", "Kira")
+    }
+
+    private fun kiraJson(events: String, labs: String = "", transmascEvents: String = "") = """
+        {
+          "format": "kira-hrt", "meta": { "version": 3 }, "mode": "transfem",
+          "modes": {
+            "transfem": { "events": [$events], "labResults": [$labs] },
+            "transmasc": { "events": [$transmascEvents], "labResults": [] }
+          }
+        }
+    """.trimIndent()
 
     @Test
     fun flatOyamaTransmascExportImportsTLabsAndFlagsScrotalGelOnly() {

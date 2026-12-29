@@ -11,6 +11,7 @@ import com.mkx.hrttracker.model.medication.MedicineSelection
 enum class ExternalTrackerSourceApp(val storageValue: String) {
     TRANSMTF("transmtf"),
     OYAMA("oyama"),
+    KIRA("kira"),
     NOMTF("nomtf"),
     TRANSMTF_COMPATIBLE("transmtf-compatible");
 
@@ -94,6 +95,16 @@ data class ExternalImportPreview(
     val importedMedicinesToCreate: List<ImportedMedicineIdentity>,
     val importedMedicinesToReuse: List<ImportedMedicineIdentity>,
     val warnings: List<ExternalImportWarning>,
+    val overlap: ExternalImportOverlap? = null,
+)
+
+/**
+ * New rows of the file whose ids were already imported from [sourceAppLabel]. Kira HRT Tracker and
+ * Oyama Tracker read each other's files and keep the ids, so one record can come in from both.
+ */
+data class ExternalImportOverlap(
+    val sourceAppLabel: String,
+    val rows: Int,
 )
 
 data class ExternalImportCommitResult(
@@ -126,6 +137,7 @@ enum class ExternalImportWarningReason {
     UNSUPPORTED_CATEGORY,
     UNSUPPORTED_ROUTE,
     AMBIGUOUS_LAB_UNIT,
+    UNSUPPORTED_LAB_TEST,
     DUPLICATE_LAB_RESULT,
     LAB_USER_CONFLICT,
     LAB_ANALYTE_CONFLICT,
@@ -140,6 +152,7 @@ enum class ExternalImportWarningMessageKey {
     MEDICATION_DUPLICATE_ID,
     MEDICATION_INVALID_TIME,
     MEDICATION_UNSUPPORTED_ROUTE,
+    MEDICATION_INVALID_DOSE,
     UNSUPPORTED_ANTIANDROGEN,
     ESTROGEN_UNSUPPORTED_COMPOUND,
     UNSUPPORTED_MEDICATION,
@@ -157,6 +170,7 @@ enum class ExternalImportWarningMessageKey {
     LAB_DUPLICATE_ID,
     LAB_MALFORMED,
     LAB_AMBIGUOUS_ANALYTE_UNIT,
+    LAB_UNSUPPORTED_TEST,
     LAB_DUPLICATE_ANALYTE_PANEL,
     LAB_USER_CONFLICT,
     LAB_ANALYTE_CONFLICT,

@@ -16,9 +16,12 @@ internal data class ImportPatchEvent(
     val doseMg: Double = 0.0,
     val releaseRate: Double = 0.0,
     val ester: String = "",
-    // hrt.transmtf.com: extras.patchInstanceId of an application, extras.patchRemovalFor of a removal.
+    // hrt.transmtf.com and Kira: extras.patchInstanceId of an application, extras.patchRemovalFor
+    // of a removal.
     val instanceId: String? = null,
     val removalFor: String? = null,
+    // Kira: the HRT mode the row is in. Each mode is simulated on its own.
+    val mode: String? = null,
 )
 
 private const val PATCH_MIN_WEAR_H = 1.0
@@ -93,6 +96,32 @@ internal fun transmtfPatchRemovals(events: List<ImportPatchEvent>): Map<String, 
             ?: removals.earliest { it.removalFor == null && it.timeH > apply.timeH }
         removal?.let { apply.id to it }
     }.toMap()
+}
+
+/**
+ * Kira HRT Tracker's pairing (patchRemovalTimes in logic.ts, 2.6.4): a removal naming a patch ends
+ * that one; then each removal naming none ends the oldest patch still on that went on before it,
+ * whatever its hormone or planned wear. One removal ends one patch.
+ */
+internal fun kiraPatchRemovals(events: List<ImportPatchEvent>): Map<String, ImportPatchEvent> = buildMap {
+    events.groupBy { it.mode }.values.forEach { inMode ->
+        val sorted = inMode.sortedBy { it.timeH }
+        sorted.filter { it.isRemoval && it.removalFor != null }.forEach { removal ->
+            sorted.firstOrNull { apply ->
+                !apply.isRemoval && apply.timeH <= removal.timeH && apply.id !in this &&
+                    (apply.instanceId ?: apply.id) == removal.removalFor
+            }?.let { apply -> put(apply.id, removal) }
+        }
+        val onSkin = ArrayDeque<ImportPatchEvent>()
+        sorted.forEach { event ->
+            if (!event.isRemoval) {
+                if (event.id !in this) onSkin.addLast(event)
+            } else if (event.removalFor == null) {
+                val oldest = onSkin.firstOrNull()
+                if (oldest != null && oldest.timeH < event.timeH) put(onSkin.removeFirst().id, event)
+            }
+        }
+    }
 }
 
 /**

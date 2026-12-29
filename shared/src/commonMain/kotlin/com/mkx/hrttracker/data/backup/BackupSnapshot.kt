@@ -354,7 +354,11 @@ data class BackupNoteSnapshot(
 //
 // The 8→9 bump adds the nullable isSubcutaneous modifier on plan
 // items and log entries for testosterone support.
-const val CURRENT_BACKUP_SNAPSHOT_VERSION = 9
+//
+// The 9→10 bump adds no field. It lets imported medicines be finasteride, dutasteride,
+// raloxifene, a GnRH agonist or a custom medication, and records come from Kira HRT Tracker;
+// a pre-v10 app refuses the whole backup over one of them, without saying it needs an update.
+const val CURRENT_BACKUP_SNAPSHOT_VERSION = 10
 
 // The app language follows the phone's. Builds before it fall back to the phone's language
 // mapped to a supported one, as for any language name they don't know.

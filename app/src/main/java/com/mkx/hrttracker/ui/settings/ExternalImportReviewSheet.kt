@@ -92,6 +92,22 @@ private fun ExternalImportReviewSheetContent(preview: ExternalImportPreview) {
                 ),
             )
         }
+        preview.overlap?.let { overlap ->
+            item {
+                PreferenceSegmentedListItem(
+                    title = pluralStringResource(
+                        R.plurals.external_import_overlap,
+                        overlap.rows,
+                        overlap.rows,
+                        overlap.sourceAppLabel,
+                    ),
+                    supportingText = stringResource(R.string.external_import_overlap_detail),
+                    leadingContent = {
+                        SettingsLeadingIconSlot(painter = painterResource(R.drawable.ic_info_filled), iconSize = 22.dp)
+                    },
+                )
+            }
+        }
         if (hasIgnoredGelSites) {
             item {
                 PreferenceSegmentedListItem(
