@@ -1649,7 +1649,7 @@ class ExternalImportServiceTest {
         service.commit(first, NOW)
 
         val fromKira = service.buildPreview(kira, NOW)
-        assertEquals(ExternalImportOverlap("Oyama Tracker", 2), fromKira.overlap)
+        assertEquals(ExternalImportOverlap("hrt.mahiro.uk", 2), fromKira.overlap)
         service.commit(fromKira, NOW)
         // Both are in now: importing either again adds nothing.
         assertNull(service.buildPreview(kira, NOW).overlap)

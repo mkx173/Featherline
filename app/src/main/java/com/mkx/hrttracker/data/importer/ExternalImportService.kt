@@ -824,7 +824,7 @@ class ExternalImportService @Inject constructor(
 private val ExternalTrackerSourceApp.label: String
     get() = when (this) {
         ExternalTrackerSourceApp.TRANSMTF -> "hrt.transmtf.com"
-        ExternalTrackerSourceApp.OYAMA -> "Oyama Tracker"
+        ExternalTrackerSourceApp.OYAMA -> "hrt.mahiro.uk"
         ExternalTrackerSourceApp.KIRA -> "Kira HRT Tracker"
         ExternalTrackerSourceApp.NOMTF -> "HRT Recorder"
         ExternalTrackerSourceApp.TRANSMTF_COMPATIBLE -> "hrt.transmtf.com"
