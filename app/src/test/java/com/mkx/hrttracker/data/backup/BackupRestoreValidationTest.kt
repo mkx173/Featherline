@@ -832,6 +832,89 @@ class BackupRestoreValidationTest {
         }
     }
 
+    // The file is checked as it was written: before 1.6.0 one name in two Unicode forms made two rows.
+    @Test
+    fun toValidatedSnapshot_turnsNamesIntoNfcAndNumbersTheOneThatCollides() {
+        val nfc = "Estradi\u00f3l"
+        val nfd = "Estradio\u0301l"
+        val composed = catalogMedicineSnapshot(UUID.fromString("00000000-0000-0000-0000-0000000005a1"))
+        val decomposed = catalogMedicineSnapshot(UUID.fromString("00000000-0000-0000-0000-0000000005a2"))
+        val key = composed.identityKey
+        val analyteUuid = "00000000-0000-0000-0000-0000000005a3"
+        val snapshot = validationSnapshot(
+            medicines = listOf(
+                decomposed.copy(displayName = nfd, identityKey = "$key|name=${nfd.lowercase()}"),
+                composed.copy(displayName = nfc, identityKey = "$key|name=${nfc.lowercase()}"),
+            ),
+            bloodTestPanels = listOf(
+                BackupBloodTestPanelSnapshot(
+                    uuid = "00000000-0000-0000-0000-0000000005a4",
+                    collectedAtInstantEpochMillis = 0L,
+                    collectedAtTimeZoneId = "UTC",
+                    notes = null,
+                    timeSinceLastEstradiolDoseMillis = null,
+                    timeSinceLastTestosteroneDoseMillis = null,
+                    createdAtEpochMillis = 0L,
+                    updatedAtEpochMillis = 0L,
+                    results = listOf(
+                        BackupBloodTestResultSnapshot(
+                            uuid = "00000000-0000-0000-0000-0000000005a5",
+                            createdAtEpochMillis = 0L,
+                            displayOrder = 0,
+                            builtinAnalyteKey = null,
+                            customAnalyteUuid = analyteUuid,
+                            value = 1.0,
+                            unitSnapshot = "\u2126",
+                            canonicalValue = 1.0,
+                        )
+                    ),
+                )
+            ),
+        ).copy(
+            customBloodAnalytes = listOf(
+                BackupCustomBloodAnalyteSnapshot(
+                    uuid = analyteUuid,
+                    abbreviation = "E",
+                    name = nfd,
+                    unitLabel = "\u2126",
+                    createdAtEpochMillis = 0L,
+                    updatedAtEpochMillis = 0L,
+                    archivedAtEpochMillis = null,
+                )
+            ),
+        )
+
+        val restored = snapshot.toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
+
+        assertEquals(listOf("$nfc (1)", nfc), restored.medicines.map { it.displayName })
+        assertEquals(
+            listOf("$key|name=${nfc.lowercase()} (1)", "$key|name=${nfc.lowercase()}"),
+            restored.medicines.map { it.identityKey },
+        )
+        assertEquals(nfc, restored.customBloodAnalytes.single().name)
+        assertEquals(nfc.lowercase(), restored.customBloodAnalytes.single().normalizedName)
+        assertEquals("\u03a9", restored.customBloodAnalytes.single().unitLabel)
+        assertEquals("\u03a9", restored.bloodTestResults.single().unitSnapshot)
+        // 1.5.1 and earlier could write the analyte's unit in another case than its results have.
+        val otherCase = snapshot.copy(
+            customBloodAnalytes = snapshot.customBloodAnalytes.map { it.copy(unitLabel = "\u03c9") },
+        ).toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
+        assertEquals("\u03c9", otherCase.customBloodAnalytes.single().unitLabel)
+        assertEquals("\u03c9", otherCase.bloodTestResults.single().unitSnapshot)
+        try {
+            snapshot.copy(customBloodAnalytes = snapshot.customBloodAnalytes.map { it.copy(unitLabel = "mg") })
+                .toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
+            fail("Expected a result in another unit than its analyte's to be refused.")
+        } catch (_: IllegalArgumentException) {
+        }
+        try {
+            snapshot.copy(medicines = snapshot.medicines.map { it.copy(identityKey = it.identityKey + "x") })
+                .toValidatedSnapshot(expectedPackageName = "com.mkx.hrttracker")
+            fail("Expected a key that is not its name's to be refused.")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
     @Test
     fun toValidatedSnapshot_rejectsDuplicateMedicineUuid() {
         val medicineUuid = UUID.fromString("00000000-0000-0000-0000-0000000005a0")

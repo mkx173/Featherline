@@ -3,13 +3,6 @@ package com.mkx.hrttracker.model.medication
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
-import java.util.Locale
-
-fun normalizeCustomMedicationName(value: String): String {
-    return value.trim()
-        .replace(Regex("\\s+"), " ")
-        .lowercase(Locale.ROOT)
-}
 
 object MedicineIdentityKey {
     // Stable identity for the global PATCH_OFF singleton. The medicine
@@ -49,10 +42,8 @@ object MedicineIdentityKey {
 
     // A catalog or custom key with the display name added: what the v14 migration does to a
     // named medication's key.
-    fun withDisplayName(identityKey: String, displayName: String?): String {
-        val normalized = displayName?.let(::normalizeCustomMedicationName)
-        return if (normalized.isNullOrEmpty()) identityKey else "$identityKey|name=$normalized"
-    }
+    fun withDisplayName(identityKey: String, displayName: String?): String =
+        identityKeyWithDisplayName(identityKey, displayName)
 
     fun external(
         sourceApp: String,

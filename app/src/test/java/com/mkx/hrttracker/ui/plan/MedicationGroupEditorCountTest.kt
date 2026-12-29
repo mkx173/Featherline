@@ -195,6 +195,16 @@ class MedicationGroupEditorCountTest {
         assertEquals(2, result.medications.size)
     }
 
+    @Test
+    fun upsertMedication_aCustomNameInAnotherUnicodeFormIsADuplicate() {
+        val result = upsertMedication(
+            medications = listOf(customMedication(localId = "existing", name = "Estradi\u00f3l")),
+            savedMedication = customMedication(localId = "new", name = "Estradio\u0301l"),
+        )
+
+        assertTrue(result.duplicateAlreadyExists)
+    }
+
     private fun medication(
         localId: String,
         count: Int,

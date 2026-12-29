@@ -15,6 +15,7 @@ import com.mkx.hrttracker.model.medication.MedicinePreparation
 import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.MedicineStock
 import com.mkx.hrttracker.model.medication.normalizeCustomMedicationName
+import com.mkx.hrttracker.shared.toNfc
 import com.mkx.hrttracker.util.ToastManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -204,12 +205,13 @@ class MedicineRepository @Inject internal constructor(
         // identity, so one found has the same name, up to case and spacing.
         displayName: String? = null,
     ): Medicine {
+        val nfcDisplayName = displayName?.toNfc()
         val medicine = findOrCreate(
             selection = MedicineSelection.Catalog(medicationKey),
             category = medicationKey.category,
             preparation = preparation,
-            displayName = displayName,
-            identityKey = MedicineIdentityKey.catalog(medicationKey, preparation, displayName),
+            displayName = nfcDisplayName,
+            identityKey = MedicineIdentityKey.catalog(medicationKey, preparation, nfcDisplayName),
             // Catalog medicines never expose the picker — their unit is fixed.
             displayDoseUnit = MedicineDisplayDoseUnit.MG,
             now = now,
@@ -232,12 +234,14 @@ class MedicineRepository @Inject internal constructor(
         require(normalizeCustomMedicationName(customMedicationName).isNotBlank()) {
             "Custom medication name must not be blank."
         }
+        val nfcCustomName = customMedicationName.toNfc()
+        val nfcDisplayName = displayName?.toNfc()
         val medicine = findOrCreate(
-            selection = MedicineSelection.Custom(customMedicationName),
+            selection = MedicineSelection.Custom(nfcCustomName),
             category = category,
             preparation = preparation,
-            displayName = displayName,
-            identityKey = MedicineIdentityKey.custom(customMedicationName, preparation, displayName),
+            displayName = nfcDisplayName,
+            identityKey = MedicineIdentityKey.custom(nfcCustomName, preparation, nfcDisplayName),
             displayDoseUnit = displayDoseUnit,
             now = now,
         )
@@ -433,6 +437,7 @@ class MedicineRepository @Inject internal constructor(
         now: Instant = Instant.now(),
     ) {
         val nowEpochMillis = now.toEpochMilli()
+        val nfcDisplayName = displayName?.toNfc()
         homeSnapshotRepository.runHomeDataMutation {
             databaseHolder.withTransaction { database ->
                 val dao = database.medicineDao()
@@ -458,7 +463,7 @@ class MedicineRepository @Inject internal constructor(
                 }
                 val identityKey = existingMedicine.identityKeyWith(
                     preparation = newPreparation ?: existingMedicine.preparation,
-                    name = if (rename) displayName else existingMedicine.displayName,
+                    name = if (rename) nfcDisplayName else existingMedicine.displayName,
                 )
                 if (identityKey != existing.identityKey) {
                     val collision = dao.getByIdentityKey(identityKey)
@@ -520,7 +525,7 @@ class MedicineRepository @Inject internal constructor(
                 if (rename) {
                     dao.updateDisplayName(
                         uuid = uuid.toString(),
-                        displayName = displayName,
+                        displayName = nfcDisplayName,
                         identityKey = identityKey,
                         updatedAtEpochMillis = nowEpochMillis,
                     )

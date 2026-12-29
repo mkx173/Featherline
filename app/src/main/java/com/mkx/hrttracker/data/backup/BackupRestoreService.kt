@@ -15,8 +15,12 @@ import com.mkx.hrttracker.data.local.MedicationGroupWeeklyDayEntity
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.data.local.MedicineEntity
 import com.mkx.hrttracker.data.local.NoteEntity
+import com.mkx.hrttracker.data.local.StoredAnalyteName
+import com.mkx.hrttracker.data.local.StoredMedicineName
 import com.mkx.hrttracker.data.local.TrackedDateEntity
 import com.mkx.hrttracker.data.local.UserProfileEntity
+import com.mkx.hrttracker.data.local.namesInNfc
+import com.mkx.hrttracker.data.local.normalizeAnalyteField
 import com.mkx.hrttracker.data.repository.CalibratedAnalyteKeys
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
@@ -57,6 +61,7 @@ import com.mkx.hrttracker.model.settings.HrtMode
 import com.mkx.hrttracker.model.settings.ReminderRepeats
 import com.mkx.hrttracker.reminder.MedicationReminderScheduler
 import com.mkx.hrttracker.reminder.ReminderCapabilityReconciler
+import com.mkx.hrttracker.shared.toNfc
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.widget.WidgetAppearance
 import com.mkx.hrttracker.widget.WidgetAppearanceCodec
@@ -71,7 +76,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -689,6 +693,25 @@ internal fun BackupSnapshot.toValidatedSnapshot(
         }
         medicineEntities += entity
     }
+    // Only now, with the file's own names and keys checked as they were written.
+    val medicineNamesByUuid = namesInNfc(medicineEntities.map { entity ->
+        StoredMedicineName(
+            uuid = entity.uuid,
+            createdAtEpochMillis = entity.createdAtEpochMillis,
+            customName = entity.customMedicationName,
+            displayName = entity.displayName,
+            identityKey = entity.identityKey,
+        )
+    }).associateBy(StoredMedicineName::uuid)
+    medicineEntities.replaceAll { entity ->
+        val names = medicineNamesByUuid[entity.uuid] ?: return@replaceAll entity
+        entity.copy(
+            customMedicationName = names.customName,
+            customMedicationNameNormalized = names.customName?.let(::normalizeCustomMedicationName),
+            displayName = names.displayName,
+            identityKey = names.identityKey,
+        )
+    }
     val medicineEntitiesByUuid = medicineEntities.associateBy(MedicineEntity::uuid)
     val medicinePreparationTypesByUuid = medicineEntitiesByUuid.mapValues { (_, entity) ->
         requireEnumName<MedicinePreparationType>(
@@ -1113,7 +1136,11 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                 require(seenCustomAnalytes.add(customAnalyteUuid)) {
                     "Blood test panel ${panel.uuid} contains duplicate custom analyte $customAnalyteUuid."
                 }
-                require(result.unitSnapshot == customAnalyte.unitLabel) {
+                // Up to case: before 1.6.0, adding an archived analyte again could change its unit's.
+                require(
+                    normalizeAnalyteField(result.unitSnapshot.toNfc()) ==
+                        normalizeAnalyteField(customAnalyte.unitLabel.toNfc())
+                ) {
                     "Blood test result ${result.uuid} has a unit that does not match its custom analyte."
                 }
                 require(closeEnough(result.value, result.canonicalValue)) {
@@ -1130,7 +1157,8 @@ internal fun BackupSnapshot.toValidatedSnapshot(
                 builtinAnalyteKey = result.builtinAnalyteKey,
                 customAnalyteUuid = result.customAnalyteUuid,
                 value = result.value,
-                unitSnapshot = result.unitSnapshot,
+                unitSnapshot = customAnalytesByUuid[result.customAnalyteUuid]?.unitLabel?.toNfc()
+                    ?: result.unitSnapshot,
                 canonicalValue = result.canonicalValue,
                 importSourceApp = resultImportKey?.first,
                 importExternalId = resultImportKey?.second,
@@ -1142,6 +1170,26 @@ internal fun BackupSnapshot.toValidatedSnapshot(
         }
     }
 
+    val analyteNamesByUuid = namesInNfc(customAnalytesByUuid.values.map { entity ->
+        StoredAnalyteName(
+            uuid = entity.uuid,
+            createdAtEpochMillis = entity.createdAtEpochMillis,
+            name = entity.name,
+            unitLabel = entity.unitLabel,
+            normalizedName = entity.normalizedName,
+            normalizedUnitLabel = entity.normalizedUnitLabel,
+        )
+    }).associateBy(StoredAnalyteName::uuid)
+    val customAnalyteEntities = customAnalytesByUuid.values.map { entity ->
+        val names = analyteNamesByUuid[entity.uuid] ?: return@map entity
+        entity.copy(
+            name = names.name,
+            unitLabel = names.unitLabel,
+            normalizedName = names.normalizedName,
+            normalizedUnitLabel = names.normalizedUnitLabel,
+        )
+    }
+
     return ValidatedBackupSnapshot(
         settings = validatedSettings,
         userProfile = validatedUserProfile,
@@ -1151,7 +1199,7 @@ internal fun BackupSnapshot.toValidatedSnapshot(
         medicationGroupScheduleTimes = groupScheduleTimeEntities,
         medicationGroupWeeklyDays = groupWeeklyDayEntities,
         medicationLogs = logEntities,
-        customBloodAnalytes = customAnalytesByUuid.values.toList(),
+        customBloodAnalytes = customAnalyteEntities,
         bloodTestPanels = panelEntities,
         bloodTestResults = resultEntities,
         e2CalibrationMetadata = calibrationMetadataEntities,
@@ -2290,9 +2338,8 @@ private fun normalizeCustomField(
     value: String,
     fieldName: String,
 ): String {
-    val trimmed = value.trim()
-    require(trimmed.isNotEmpty()) { "$fieldName must not be blank." }
-    return trimmed.lowercase(Locale.ROOT)
+    require(value.isNotBlank()) { "$fieldName must not be blank." }
+    return normalizeAnalyteField(value)
 }
 
 private fun closeEnough(

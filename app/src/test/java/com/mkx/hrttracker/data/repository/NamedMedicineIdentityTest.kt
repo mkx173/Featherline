@@ -5,8 +5,10 @@ import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.local.HrtTrackerDatabase
+import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicinePreparation
+import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.util.ToastManager
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -87,6 +89,35 @@ class NamedMedicineIdentityTest {
         assertEquals(estrade.uuid, add("  estrade ").uuid)
         assertEquals(unnamed.uuid, add(null).uuid)
         // Every row reads back: its stored key is the one its name gives.
+        assertEquals(3, repository.getAll().size)
+    }
+
+    @Test
+    fun theSameNameInAnotherUnicodeFormIsTheSameMedication() = runTest {
+        val nfc = "Estradi\u00f3l"
+        val nfd = "Estradio\u0301l"
+        suspend fun custom(name: String, displayName: String?) = repository.findOrCreateForCustom(
+            customMedicationName = name,
+            displayName = displayName,
+            category = MedicationCategory.CUSTOM,
+            preparation = valerate2mg,
+        )
+
+        val named = add(nfd)
+        assertEquals(nfc, named.displayName)
+        assertEquals(named.uuid, add(nfc).uuid)
+        val custom = custom(nfd, nfd)
+        assertEquals(MedicineSelection.Custom(nfc), custom.selection)
+        assertEquals(custom.uuid, custom(nfc, nfc).uuid)
+
+        val other = add("Other")
+        try {
+            repository.setDisplayName(other.uuid, nfd)
+            fail("Renamed to a name in use")
+        } catch (_: MedicineIdentityCollisionException) {
+        }
+        repository.setDisplayName(other.uuid, "$nfd 2")
+        assertEquals("$nfc 2", repository.getByUuid(other.uuid)?.displayName)
         assertEquals(3, repository.getAll().size)
     }
 

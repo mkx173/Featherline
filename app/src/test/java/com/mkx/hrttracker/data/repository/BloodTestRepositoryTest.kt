@@ -536,6 +536,41 @@ class BloodTestRepositoryTest {
         assertNull(captured.captured.archivedAtEpochMillis)
     }
 
+    @Test
+    fun saveCustomAnalyte_savesTheNameAndUnitInNfc() = runTest {
+        val captured = slot<CustomBloodAnalyteEntity>()
+        coEvery { dao.getCustomAnalyteByNormalizedPair("estradi\u00f3l", "\u03c9") } returns null
+        coEvery { dao.insertCustomAnalyte(capture(captured)) } returns Unit
+
+        repository.saveCustomAnalyte(uuid = null, abbreviation = "E", name = "Estradio\u0301l", unitLabel = "\u2126")
+
+        assertEquals("Estradi\u00f3l", captured.captured.name)
+        assertEquals("\u03a9", captured.captured.unitLabel)
+    }
+
+    // Its results repeat the unit, and restore refuses a backup where the two differ.
+    @Test
+    fun saveCustomAnalyte_revivedWithResultsKeepsItsUnitAsItWasWritten() = runTest {
+        val archived = customAnalyte(
+            uuid = UUID.randomUUID(),
+            name = "DHT",
+            unitLabel = "ng/dL",
+            archivedAtEpochMillis = 100L,
+        )
+        val captured = slot<CustomBloodAnalyteEntity>()
+        coEvery { dao.getCustomAnalyteByNormalizedPair("dht", "ng/dl") } returns archived
+        coEvery { dao.updateCustomAnalyte(capture(captured)) } returns Unit
+
+        coEvery { dao.countResultsForCustomAnalyte(archived.uuid) } returns 1
+        repository.saveCustomAnalyte(uuid = null, abbreviation = "DHT", name = "dht", unitLabel = "ng/dl")
+        assertEquals("dht", captured.captured.name)
+        assertEquals("ng/dL", captured.captured.unitLabel)
+
+        coEvery { dao.countResultsForCustomAnalyte(archived.uuid) } returns 0
+        repository.saveCustomAnalyte(uuid = null, abbreviation = "DHT", name = "dht", unitLabel = "ng/dl")
+        assertEquals("ng/dl", captured.captured.unitLabel)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun saveCustomAnalyte_rejects_duplicate_name_and_unit_pair() = runTest {
         val existingUuid = UUID.randomUUID()

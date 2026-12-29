@@ -7,6 +7,7 @@ import org.junit.Test
 /**
  * Keys already stored in databases and backups. A difference splits a medication from its duplicate
  * check, and makes restore refuse the backup, so a rewrite of the key code has to match every case.
+ * The names in them are in :shared's MedicationNamesTest.
  */
 class MedicineIdentityKeyFixtureTest {
     @Suppress("UNCHECKED_CAST")
@@ -22,11 +23,6 @@ class MedicineIdentityKeyFixtureTest {
         val value = (case["value"] as String).toDouble()
         assertEquals("$case", case["stored"], MedicineIdentityKey.canonicalDouble(value))
         assertEquals("$case", case["imported"], MedicineIdentityKey.canonicalImportedDose(value))
-    }
-
-    @Test
-    fun namesAreWrittenAsStored() = cases("names").forEach { case ->
-        assertEquals("$case", case["stored"], normalizeCustomMedicationName(case["typed"] as String))
     }
 
     @Test
