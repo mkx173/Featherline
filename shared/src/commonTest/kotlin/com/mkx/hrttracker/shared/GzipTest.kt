@@ -26,6 +26,32 @@ class GzipTest {
     }
 
     @Test
+    fun readsEveryMember() {
+        val first = ByteArray(100_000) { (it / 3).toByte() }
+        val second = ByteArray(100) { it.toByte() }
+        val packed = gzip(first) + gzip(ByteArray(0)) + gzip(second)
+        val size = first.size + second.size
+
+        assertContentEquals(first + second, gunzip(packed, size))
+        assertContentEquals(first + second, gunzip(packed + gzip(ByteArray(0)), size))
+        // The first member alone, or any other size, isn't the whole stream.
+        listOf(first.size, size - 1, size + 1).forEach { assertFailsWith<IOException> { gunzip(packed, it) } }
+        assertFailsWith<IOException> { gunzip(packed.copyOf(packed.size - 1), size) }
+        val changed = packed.copyOf().also { it[it.size - 8] = (it[it.size - 8].toInt() xor 1).toByte() }
+        assertFailsWith<IOException> { gunzip(changed, size) }
+    }
+
+    @Test
+    fun ignoresWhatFollowsTheLastMember() {
+        val bytes = ByteArray(100) { it.toByte() }
+
+        listOf(1, 18, 19, 1_000).forEach { assertContentEquals(bytes, gunzip(gzip(bytes) + ByteArray(it), 100)) }
+        // Not a whole header; with one, it is a member that was cut short.
+        assertContentEquals(bytes, gunzip(gzip(bytes) + gzip(bytes).copyOf(9), 100))
+        assertFailsWith<IOException> { gunzip(gzip(bytes) + gzip(bytes).copyOf(10), 100) }
+    }
+
+    @Test
     fun refusesADamagedStream() {
         val packed = gzip(ByteArray(100) { it.toByte() })
 

@@ -41,8 +41,9 @@ class PasswordBackupContainer(private val argon2KeyDeriver: BackupArgon2KeyDeriv
         // Fixed only to make test vectors.
         randomBytes: (size: Int) -> ByteArray = ::secureRandomBytes,
     ): ByteArray {
-        // The reader's own limit: a file the restore would refuse is never made.
+        // The reader's own limits: a file the restore would refuse is never made.
         BackupEnvelope.requireSupportedUncompressedLength(plaintext.size.toLong())
+        requireSupported(argon2Parameters)
         val salt = randomBytes(SALT_LENGTH_BYTES)
         val nonce = randomBytes(NONCE_LENGTH_BYTES)
         val header = buildHeader(
@@ -192,24 +193,7 @@ class PasswordBackupContainer(private val argon2KeyDeriver: BackupArgon2KeyDeriv
             parallelism = fields.int(),
             hashLengthBytes = fields.int(),
         )
-        // Reject hostile or corrupt KDF profiles before deriving a key. Argon2
-        // runs before AES-GCM authentication, so an unbounded memory/time cost
-        // in a malicious or damaged header would otherwise hang or OOM an
-        // otherwise-legitimate restore attempt. The bounds sit well above the
-        // export defaults (time 3, memory 64 MiB, parallelism 1) so real
-        // backups — and headroom for future hardening — stay valid.
-        require(argon2Parameters.timeCostInIterations in 1..MAX_ARGON2_TIME_COST) {
-            "Backup file declares an unsupported Argon2 time cost."
-        }
-        require(argon2Parameters.memoryCostInKibibyte in 1..MAX_ARGON2_MEMORY_KIB) {
-            "Backup file declares an unsupported Argon2 memory cost."
-        }
-        require(argon2Parameters.parallelism in 1..MAX_ARGON2_PARALLELISM) {
-            "Backup file declares an unsupported Argon2 parallelism."
-        }
-        require(argon2Parameters.hashLengthBytes == AES_KEY_LENGTH_BYTES) {
-            "Backup file declares an unsupported Argon2 hash length."
-        }
+        requireSupported(argon2Parameters)
 
         val saltLength = fields.byte()
         val nonceLength = fields.byte()
@@ -232,6 +216,29 @@ class PasswordBackupContainer(private val argon2KeyDeriver: BackupArgon2KeyDeriv
             nonce = fields.bytes(nonceLength),
             ciphertext = encryptedBytes.copyOfRange(headerLength, encryptedBytes.size),
         )
+    }
+
+    /**
+     * The bounds an export and a restore share. A restore rejects hostile or corrupt KDF profiles
+     * before deriving a key: Argon2 runs before AES-GCM authentication, so an unbounded
+     * memory/time cost in a malicious or damaged header would otherwise hang or OOM an
+     * otherwise-legitimate restore attempt. The bounds sit well above the export defaults
+     * (time 3, memory 64 MiB, parallelism 1) so real backups, and headroom for future hardening,
+     * stay valid.
+     */
+    private fun requireSupported(parameters: BackupArgon2Parameters) {
+        require(parameters.timeCostInIterations in 1..MAX_ARGON2_TIME_COST) {
+            "Unsupported backup Argon2 time cost."
+        }
+        require(parameters.memoryCostInKibibyte in 1..MAX_ARGON2_MEMORY_KIB) {
+            "Unsupported backup Argon2 memory cost."
+        }
+        require(parameters.parallelism in 1..MAX_ARGON2_PARALLELISM) {
+            "Unsupported backup Argon2 parallelism."
+        }
+        require(parameters.hashLengthBytes == AES_KEY_LENGTH_BYTES) {
+            "Unsupported backup Argon2 hash length."
+        }
     }
 
     private class ParsedContainer(

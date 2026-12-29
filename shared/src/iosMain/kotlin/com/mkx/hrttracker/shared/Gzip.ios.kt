@@ -24,10 +24,13 @@ import platform.zlib.deflateInit2_
 import platform.zlib.inflate
 import platform.zlib.inflateEnd
 import platform.zlib.inflateInit2_
+import platform.zlib.inflateReset
 import platform.zlib.z_stream
 
 // 15 bits of window; 16 more says the gzip wrapper, not zlib's.
 private const val GZIP_WINDOW_BITS = 15 + 16
+
+private const val GZIP_HEADER_LENGTH_BYTES = 10
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun gzip(bytes: ByteArray): ByteArray = memScoped {
@@ -55,6 +58,11 @@ actual fun gzip(bytes: ByteArray): ByteArray = memScoped {
     }
 }
 
+/** Whether a gzip member's header is at [index], by what Java's GZIPInputStream asks of it. */
+private fun startsMember(bytes: ByteArray, index: Int): Boolean =
+    bytes.size - index >= GZIP_HEADER_LENGTH_BYTES &&
+            bytes[index] == 0x1f.toByte() && bytes[index + 1] == 0x8b.toByte() && bytes[index + 2] == 8.toByte()
+
 @OptIn(ExperimentalForeignApi::class)
 actual fun gunzip(bytes: ByteArray, size: Int): ByteArray = memScoped {
     val stream = alloc<z_stream>()
@@ -69,10 +77,17 @@ actual fun gunzip(bytes: ByteArray, size: Int): ByteArray = memScoped {
                 stream.avail_in = bytes.size.convert()
                 stream.next_out = pinnedOutput.addressOf(0).reinterpret()
                 stream.avail_out = output.size.convert()
-                inflate(stream.ptr, Z_FINISH)
+                var result = inflate(stream.ptr, Z_FINISH)
+                // The next member goes on where this one ended, in the input and in the output.
+                while (result == Z_STREAM_END && startsMember(bytes, bytes.size - stream.avail_in.toInt())) {
+                    inflateReset(stream.ptr)
+                    result = inflate(stream.ptr, Z_FINISH)
+                }
+                result
             }
         }
-        val written = stream.total_out.toInt()
+        // Not total_out, which starts again with each member.
+        val written = output.size - stream.avail_out.toInt()
         if (written > size) throw IOException("The gzip stream is longer than $size bytes.")
         if (result != Z_STREAM_END) {
             throw IOException(if (result == Z_BUF_ERROR) "The gzip stream is cut short." else "The gzip stream is damaged.")

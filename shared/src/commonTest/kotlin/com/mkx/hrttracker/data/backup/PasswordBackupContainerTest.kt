@@ -94,6 +94,25 @@ class PasswordBackupContainerTest {
     }
 
     @Test
+    fun refusesToWriteWhatItWouldNotRead() {
+        val unused = PasswordBackupContainer { _, _, _ -> error("The key was derived.") }
+        listOf(
+            LIGHT.copy(timeCostInIterations = 0),
+            LIGHT.copy(timeCostInIterations = 11),
+            LIGHT.copy(memoryCostInKibibyte = 0),
+            LIGHT.copy(memoryCostInKibibyte = 256 * 1024 + 1),
+            LIGHT.copy(parallelism = 0),
+            LIGHT.copy(parallelism = 5),
+            LIGHT.copy(hashLengthBytes = 16),
+        ).forEach { parameters ->
+            assertFailsWith<IllegalArgumentException>("$parameters") {
+                unused.encrypt(byteArrayOf(1), charArrayOf('p'), parameters)
+            }
+        }
+        container.validate(container.encrypt(byteArrayOf(1), charArrayOf('p'), LIGHT.copy(timeCostInIterations = 10)))
+    }
+
+    @Test
     fun clearsThePasswordBytesAndTheKey() {
         val seen = mutableListOf<ByteArray>()
         val container = PasswordBackupContainer { password, salt, parameters ->
