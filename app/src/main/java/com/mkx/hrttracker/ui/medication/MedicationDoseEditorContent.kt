@@ -275,7 +275,8 @@ internal fun DoseInstructionForm(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
+                    // Inset as HrtTextField's label, so its title lines up with a field's.
+                    .padding(4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
