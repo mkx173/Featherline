@@ -1664,6 +1664,37 @@ class ExternalImportParserTest {
     }
 
     @Test
+    fun kiraRecordsKeepTheTimeZoneTheyWereMadeIn() {
+        // A zone neither test host is in, so the device's cannot pass for it.
+        val zone = "Pacific/Chatham"
+        fun dose(id: String, more: String) =
+            """{ "id": "$id", "route": "oral", "timeH": 1, "doseMG": 2, "ester": "E2", "extras": {}$more }"""
+        val events = listOf(
+            dose("zoned", """, "recorded_tz": "$zone" """), dose("bad", """, "recorded_tz": "Not/AZone" """), dose("none", ""),
+        ).joinToString()
+        val labs = """{ "id": "draw", "timeH": 2, "concValue": 100, "unit": "pg/ml", "analyte": "E2", "lh": 1, "recorded_tz": "$zone" }"""
+        val result = parser.parse(kiraJson(events, labs), ImportSource.KIRA)
+
+        val device = ZoneId.systemDefault().id
+        assertEquals(listOf(zone, device, device), result.medicationDoses.map { it.appliedAtTimeZoneId })
+        assertEquals(listOf(zone, zone), result.labResults.map { it.collectedAtTimeZoneId })
+    }
+
+    @Test
+    fun kiraTestIdsNeverEqualAnIdOfTheFile() {
+        val labs = """
+            { "id": "draw", "timeH": 1, "concValue": 100, "unit": "pg/ml", "analyte": "E2", "lh": 1 },
+            { "id": "draw#lh", "timeH": 2, "concValue": 200, "unit": "pg/ml", "analyte": "E2", "lh": 2 },
+            { "id": "draw##lh", "timeH": 3, "concValue": 300, "unit": "pg/ml", "analyte": "E2" }
+        """.trimIndent()
+        val result = parser.parse(kiraJson(events = "", labs = labs), ImportSource.KIRA)
+
+        assertTrue(result.warnings.isEmpty())
+        assertEquals(listOf(100.0, 1.0, 200.0, 2.0, 300.0), result.labResults.map { it.value })
+        assertEquals(5, result.labResults.map { it.provenance.externalId }.toSet().size)
+    }
+
+    @Test
     fun kiraRemovalEndsThePatchItNamesElseTheOldestOnTheSkin() {
         fun on(id: String, timeH: Int, extras: String = """"releaseRateUGPerDay": 100, "patchWearH": 84""") =
             """{ "id": "$id", "route": "patchApply", "timeH": $timeH, "doseMG": 0, "ester": "E2", "extras": { $extras } }"""

@@ -153,7 +153,8 @@ three below); a value in the unit it was entered in is shown as typed.
 External tracker JSON imports write only builtin lab results: E2 and T,
 and from Kira also prolactin, LH and FSH. Kira keeps one blood draw in one
 row, so each of those tests becomes its own result, with the row ID plus
-`#prolactin`, `#lh` or `#fsh`. A Kira row names its hormone; a row whose
+`#prolactin`, `#lh` or `#fsh` (a `#` in Kira's own ID is doubled, so the
+two never meet). A Kira row names its hormone; a row whose
 name and unit disagree, or that says `unknown`, is skipped. An
 Oyama lab row's hormone is taken from its unit (pg/mL or pmol/L is E2;
 ng/dL, ng/mL or nmol/L is T), and rows are read from both of its modes:

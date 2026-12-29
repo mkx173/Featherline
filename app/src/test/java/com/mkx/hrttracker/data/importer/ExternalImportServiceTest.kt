@@ -3,14 +3,19 @@ package com.mkx.hrttracker.data.importer
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
+import com.mkx.hrttracker.data.backup.BackupSnapshotJsonCodec
+import com.mkx.hrttracker.data.backup.exportServiceFor
+import com.mkx.hrttracker.data.backup.toValidatedSnapshot
 import com.mkx.hrttracker.data.local.BloodTestPanelEntity
 import com.mkx.hrttracker.data.local.BloodTestResultEntity
 import com.mkx.hrttracker.data.local.DatabaseHolder
 import com.mkx.hrttracker.data.local.HrtTrackerDatabase
 import com.mkx.hrttracker.data.local.MedicationLogEntryEntity
 import com.mkx.hrttracker.data.local.MedicineEntity
+import com.mkx.hrttracker.data.repository.BloodTestRepository
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.toEntity
+import com.mkx.hrttracker.data.repository.toMedicationLogEntryModel
 import com.mkx.hrttracker.data.repository.toMedicineModelStrict
 import com.mkx.hrttracker.model.medication.DoseInstructionKind
 import com.mkx.hrttracker.model.medication.MedicationApplicationType
@@ -1635,6 +1640,43 @@ class ExternalImportServiceTest {
         val again = service.commit(service.buildPreview(json("dienogest"), NOW), NOW)
         assertEquals(2, again.medicationRowsUnchanged)
         assertEquals(2, again.importedMedicinesReused)
+    }
+
+    @Test
+    fun aBackupOfImportedKiraRecordsRestores() = runTest {
+        val kira = """
+            {
+              "format": "kira-hrt", "version": 1,
+              "events": [
+                { "id": "oral", "timeH": 1, "route": "oral", "ester": "E2", "doseMG": 2, "recorded_tz": "Asia/Tokyo" },
+                { "id": "p4", "timeH": 2, "route": "oral", "ester": "P4", "doseMG": 100 },
+                { "id": "on", "timeH": 3, "route": "patchApply", "ester": "E2", "doseMG": 0, "extras": { "releaseRateUGPerDay": 50 } },
+                { "id": "off", "timeH": 9, "route": "patchRemove", "ester": "E2", "doseMG": 0, "extras": { "patchRemovalFor": "on" } }
+              ],
+              "labResults": [
+                { "id": "draw", "timeH": 4, "concValue": 120, "unit": "pg/ml", "analyte": "E2", "prolactin": 9, "recorded_tz": "Asia/Tokyo" }
+              ]
+            }
+        """.trimIndent()
+        service.commit(service.buildPreview(kira, NOW, ImportSource.KIRA), NOW)
+
+        val medicines = database.medicineDao().getAll().map { it.toMedicineModelStrict() }
+        val logs = database.medicationLogDao().getEntries()
+        val panels = BloodTestRepository(databaseHolder, mockk(), homeSnapshotRepository).getPanels()
+        assertEquals(3, logs.size)
+        assertEquals(2, panels.single().results.size)
+        val json = exportServiceFor(
+            medicines = medicines,
+            logs = logs.map { log -> log.toMedicationLogEntryModel(medicines.associateBy { it.uuid.toString() }) },
+            panels = panels,
+        ).buildBackupSnapshotJson(NOW)
+
+        val restored = requireNotNull(BackupSnapshotJsonCodec.decode(json)).toValidatedSnapshot("com.mkx.hrttracker")
+        assertEquals(logs.toSet(), restored.medicationLogs.toSet())
+        assertEquals("Asia/Tokyo", restored.medicationLogs.single { it.importExternalId == "oral" }.appliedAtTimeZoneId)
+        assertEquals("kira", restored.bloodTestPanels.single().importSourceApp)
+        assertEquals("Asia/Tokyo", restored.bloodTestPanels.single().collectedAtTimeZoneId)
+        assertEquals(setOf("draw", "draw#prolactin"), restored.bloodTestResults.map { it.importExternalId }.toSet())
     }
 
     @Test

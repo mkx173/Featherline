@@ -3,6 +3,7 @@ package com.mkx.hrttracker.data.backup
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.mkx.hrttracker.data.importer.ExternalTrackerSourceApp
 import com.mkx.hrttracker.data.local.BloodTestPanelEntity
 import com.mkx.hrttracker.data.local.BloodTestResultEntity
 import com.mkx.hrttracker.data.local.CustomBloodAnalyteEntity
@@ -2306,7 +2307,7 @@ private fun validateImportPair(
         "$label import provenance must be either fully set or fully absent."
     }
     if (sourceApp == null) return null
-    require(sourceApp in SUPPORTED_IMPORT_SOURCE_APPS) {
+    require(sourceApp in ExternalTrackerSourceApp.storageValues) {
         "$label has unsupported import source $sourceApp."
     }
     require(!externalId.isNullOrBlank()) {
@@ -2324,7 +2325,7 @@ private fun validatePanelImportPair(
         "$label import provenance must be either fully set or fully absent."
     }
     if (sourceApp == null) return null
-    require(sourceApp in SUPPORTED_IMPORT_SOURCE_APPS) {
+    require(sourceApp in ExternalTrackerSourceApp.storageValues) {
         "$label has unsupported import source $sourceApp."
     }
     return sourceApp to checkNotNull(panelKey)
@@ -2371,13 +2372,6 @@ private fun closeEnough(
 ): Boolean {
     return abs(expected - actual) <= epsilon
 }
-
-private val SUPPORTED_IMPORT_SOURCE_APPS = setOf(
-    "transmtf",
-    "oyama",
-    "nomtf",
-    "transmtf-compatible",
-)
 
 private val IMPORTED_ESTRADIOL_PILL_KEYS = setOf(
     MedicationKey.ESTRADIOL,

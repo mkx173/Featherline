@@ -13,6 +13,7 @@ import com.mkx.hrttracker.model.medication.MedicineSelection
 import com.mkx.hrttracker.model.medication.normalizeCustomMedicationName
 import com.mkx.hrttracker.shared.toNfc
 import com.squareup.moshi.Moshi
+import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -71,7 +72,9 @@ class ExternalImportParser @Inject constructor() {
                 row = row,
                 warnings = warnings,
                 seenExternalIds = seenMedicationExternalIds,
-            )
+            )?.let { dose ->
+                recordedTimeZoneId(sourceApp, row.row)?.let { dose.copy(appliedAtTimeZoneId = it) } ?: dose
+            }
         }
         val pairedRemovalIds = mutableSetOf<String>()
         val medicationDoses = parsedDoses.withPatchRemovals(sourceApp, rows, warnings, pairedRemovalIds)
@@ -82,7 +85,9 @@ class ExternalImportParser @Inject constructor() {
                 warnings = warnings,
                 seenExternalIds = seenLabExternalIds,
                 seenPanelAnalytes = seenLabPanelAnalytes,
-            )
+            )?.let { lab ->
+                recordedTimeZoneId(sourceApp, row.row)?.let { lab.copy(collectedAtTimeZoneId = it) } ?: lab
+            }
         }
 
         return ExternalImportParseResult(
@@ -99,6 +104,17 @@ class ExternalImportParser @Inject constructor() {
             warnings = warnings,
             pairedPatchRemovalExternalIds = pairedRemovalIds,
         )
+    }
+
+    // Kira keeps the time zone a record was made in; null where it has none this device knows.
+    private fun recordedTimeZoneId(sourceApp: ExternalTrackerSourceApp, fields: Map<String, Any?>?): String? {
+        if (sourceApp != ExternalTrackerSourceApp.KIRA) return null
+        val name = fields?.get("recorded_tz") as? String ?: return null
+        return try {
+            ZoneId.of(name).id
+        } catch (_: DateTimeException) {
+            null
+        }
     }
 
     // Null for a shape none of the sources has.
@@ -234,10 +250,11 @@ class ExternalImportParser @Inject constructor() {
     }
 
     // One Kira row holds a blood draw: a hormone, unless monitoringOnly (its value is then a
-    // placeholder 0), and other tests in their own fields. Each test the app has becomes a row.
+    // placeholder 0), and other tests in their own fields. Each test the app has becomes a row,
+    // "<id>#lh". A # in an id of Kira's own is doubled, so no id of the file can equal one of these.
     private fun kiraLabRows(row: LabRow, warnings: MutableList<ExternalImportWarning>): List<LabRow> {
         val fields = row.row ?: return listOf(row)
-        val id = rowId(fields)
+        val id = rowId(fields)?.replace("#", "##")
         if (KIRA_UNSUPPORTED_TESTS.any { number(fields[it]) != null }) {
             warnings.addWarning(
                 reason = ExternalImportWarningReason.UNSUPPORTED_LAB_TEST,
@@ -253,6 +270,7 @@ class ExternalImportParser @Inject constructor() {
                 row = mapOf(
                     "id" to id?.let { "$it#$key" },
                     "timeH" to fields["timeH"],
+                    "recorded_tz" to fields["recorded_tz"],
                     "concValue" to value,
                     "unit" to unit,
                     "analyte" to key,
@@ -260,7 +278,7 @@ class ExternalImportParser @Inject constructor() {
                 rowIndex = row.rowIndex,
             )
         }
-        return if (fields["monitoringOnly"] == true) tests else listOf(row) + tests
+        return if (fields["monitoringOnly"] == true) tests else listOf(row.copy(row = fields + ("id" to id))) + tests
     }
 
     private fun parseMedicationDose(
