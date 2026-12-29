@@ -115,28 +115,38 @@ class ExternalImportService @Inject constructor(
             importedMedicinesToCreate = importedMedicinesToCreate,
             importedMedicinesToReuse = importedMedicinesToReuse,
             warnings = warnings,
-            overlap = overlapWithSiblingSource(parseResult, existingEntriesByExternalId.keys, database),
+            overlap = overlapWithSiblingSource(
+                parseResult = parseResult,
+                ownDoseIds = existingEntriesByExternalId.keys,
+                createdLabIds = labPlan.createdExternalIds,
+                database = database,
+            ),
         )
     }
 
     private suspend fun overlapWithSiblingSource(
         parseResult: ExternalImportParseResult,
         ownDoseIds: Set<String>,
+        createdLabIds: List<String>,
         database: HrtTrackerDatabase,
     ): ExternalImportOverlap? {
-        val sibling = when (parseResult.sourceApp) {
+        val source = parseResult.sourceApp
+        val sibling = when (source) {
             ExternalTrackerSourceApp.KIRA -> ExternalTrackerSourceApp.OYAMA
             ExternalTrackerSourceApp.OYAMA -> ExternalTrackerSourceApp.KIRA
             else -> return null
         }
-        suspend fun labIds(source: ExternalTrackerSourceApp) =
-            database.bloodTestDao().getImportedResults(source.storageValue).mapNotNullTo(hashSetOf()) { it.importExternalId }
+        // As the trackers have them: Kira's lab ids are stored in a form of ours.
+        fun List<String>.labIdsIn(app: ExternalTrackerSourceApp) =
+            if (app == ExternalTrackerSourceApp.KIRA) mapNotNull(::kiraSourceLabId) else this
 
         val siblingDoseIds = database.medicationLogDao().getImportedEntries(sibling.storageValue)
             .mapNotNullTo(hashSetOf()) { it.importExternalId }
-        val newDoseIds = parseResult.medicationDoses.map { it.provenance.externalId } - ownDoseIds
-        val newLabIds = parseResult.labResults.map { it.provenance.externalId } - labIds(parseResult.sourceApp)
-        val rows = newDoseIds.count { it in siblingDoseIds } + labIds(sibling).let { ids -> newLabIds.count { it in ids } }
+        val siblingLabIds = database.bloodTestDao().getImportedResults(sibling.storageValue)
+            .mapNotNull { it.importExternalId }.labIdsIn(sibling).toSet()
+        val rows = parseResult.medicationDoses.map { it.provenance.externalId }
+            .count { it !in ownDoseIds && it in siblingDoseIds } +
+            createdLabIds.labIdsIn(source).count { it in siblingLabIds }
         return if (rows > 0) ExternalImportOverlap(sibling.label, rows) else null
     }
 
@@ -496,7 +506,7 @@ class ExternalImportService @Inject constructor(
             importedResultsByExternalId.values.forEach { result -> put(result.uuid, result) }
         }
 
-        var created = 0
+        val createdExternalIds = mutableListOf<String>()
         var updated = 0
         var unchanged = 0
         val warnings = mutableListOf<ExternalImportWarning>()
@@ -552,7 +562,7 @@ class ExternalImportService @Inject constructor(
                     ?.results
                     ?.removeAll { result -> result.uuid == existingResult.uuid }
             } else {
-                created += 1
+                createdExternalIds += labResult.provenance.externalId
             }
             targetState.results.removeAll { result -> result.uuid == resultEntity.uuid }
             targetState.results += resultEntity
@@ -595,7 +605,7 @@ class ExternalImportService @Inject constructor(
         }
 
         return LabReconciliationPlan(
-            created = created,
+            createdExternalIds = createdExternalIds,
             updated = updated,
             unchanged = unchanged,
             warnings = warnings,
@@ -812,13 +822,15 @@ class ExternalImportService @Inject constructor(
     )
 
     private data class LabReconciliationPlan(
-        val created: Int = 0,
+        val createdExternalIds: List<String> = emptyList(),
         val updated: Int = 0,
         val unchanged: Int = 0,
         val warnings: List<ExternalImportWarning> = emptyList(),
         val panelsToUpsert: List<BloodTestPanelEntity> = emptyList(),
         val resultsToUpsert: List<BloodTestResultEntity> = emptyList(),
-    )
+    ) {
+        val created: Int get() = createdExternalIds.size
+    }
 }
 
 private val ExternalTrackerSourceApp.label: String

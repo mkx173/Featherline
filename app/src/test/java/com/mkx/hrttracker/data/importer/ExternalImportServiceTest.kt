@@ -1698,6 +1698,39 @@ class ExternalImportServiceTest {
         assertNull(service.buildPreview(oyama, NOW).overlap)
     }
 
+    @Test
+    fun overlapLeavesOutALabAPanelConflictSkips() = runTest {
+        fun lab(id: String) = """{ "id": "$id", "timeH": 2, "unit": "pg/ml", "concValue": 120 }"""
+        service.commit(service.buildPreview(oyamaJson("", lab("lab-a")), NOW), NOW)
+        service.commit(service.buildPreview(kiraLabJson(lab("lab-b")), NOW), NOW)
+
+        // Kira's panel at that time holds lab-b, so lab-a is not created.
+        val preview = service.buildPreview(kiraLabJson(lab("lab-a")), NOW)
+        assertEquals(0, preview.labRowsToCreate)
+        assertEquals(listOf(ExternalImportWarningReason.LAB_ANALYTE_CONFLICT), preview.warningReasons())
+        assertNull(preview.overlap)
+    }
+
+    @Test
+    fun overlapComparesTheIdsTheTrackersGave() = runTest {
+        // Kira's row makes "draw##lh" and, for its LH, "draw##lh#lh"; only the first is Oyama's row.
+        val lab = """{ "id": "draw#lh", "timeH": 2, "unit": "pg/ml", "concValue": 120, "lh": 1 }"""
+        val expectedFromKira = ExternalImportOverlap("hrt.mahiro.uk", 1)
+
+        service.commit(service.buildPreview(oyamaJson("", lab), NOW), NOW)
+        val kira = service.buildPreview(kiraLabJson(lab), NOW)
+        assertEquals(2, kira.labRowsToCreate)
+        assertEquals(expectedFromKira, kira.overlap)
+
+        database.clearAllTables()
+        service.commit(kira, NOW)
+        assertEquals(ExternalImportOverlap("Kira HRT Tracker", 1), service.buildPreview(oyamaJson("", lab), NOW).overlap)
+        // An Oyama row named as Kira's LH is stored is another record.
+        assertNull(service.buildPreview(oyamaJson("", lab.replace("draw#lh", "draw##lh#lh")), NOW).overlap)
+    }
+
+    private fun kiraLabJson(labs: String) = """{ "format": "kira-hrt", "version": 1, "labResults": [$labs] }"""
+
     private fun transmtfJson(
         events: String,
         labs: String,

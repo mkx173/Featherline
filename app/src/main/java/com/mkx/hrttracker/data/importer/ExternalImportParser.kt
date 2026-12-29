@@ -254,7 +254,7 @@ class ExternalImportParser @Inject constructor() {
     // "<id>#lh". A # in an id of Kira's own is doubled, so no id of the file can equal one of these.
     private fun kiraLabRows(row: LabRow, warnings: MutableList<ExternalImportWarning>): List<LabRow> {
         val fields = row.row ?: return listOf(row)
-        val id = rowId(fields)?.replace("#", "##")
+        val id = rowId(fields)?.let(::kiraLabId)
         if (KIRA_UNSUPPORTED_TESTS.any { number(fields[it]) != null }) {
             warnings.addWarning(
                 reason = ExternalImportWarningReason.UNSUPPORTED_LAB_TEST,
@@ -2011,6 +2011,12 @@ private const val KIRA_MAX_META_VERSION = 3.0
 // The tests a Kira lab row can hold beside its hormone, with the unit Kira keeps each in.
 private val KIRA_TESTS = listOf("prolactin" to "ng/ml", "lh" to "iu/l", "fsh" to "iu/l")
 private val KIRA_UNSUPPORTED_TESTS = listOf("alt", "ast", "potassium")
+
+private fun kiraLabId(sourceId: String): String = sourceId.replace("#", "##")
+
+/** The id Kira gave the lab row [labId] was made from; null for one of the draw's other tests, "<id>#lh". */
+internal fun kiraSourceLabId(labId: String): String? =
+    if (labId.count { it == '#' } % 2 == 0) labId.replace("##", "#") else null
 
 private const val CUSTOM_NAME_MAX = 80
 
