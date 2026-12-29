@@ -26,6 +26,7 @@ import com.mkx.hrttracker.model.medication.MedicationCategory
 import com.mkx.hrttracker.model.medication.MedicineStockProjection
 import com.mkx.hrttracker.model.medication.MedicineStockState
 import com.mkx.hrttracker.model.medication.lowStockSeverityRank
+import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.model.medication.shownFrom
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
@@ -462,7 +463,7 @@ class MainViewModel @Inject constructor(
             now = now,
             zoneId = zoneId,
             includeUnloggedArchivedSlots = false,
-            unloggedArchivedSlotCutoff = now,
+            unloggedArchivedSlotCutoff = now.orRepeatedHourEnd(clockNow, zoneId),
             allGroups = allGroups,
             clockNow = clockNow,
         )

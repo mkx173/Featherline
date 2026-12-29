@@ -44,6 +44,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.TimeZone
 import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -92,6 +93,38 @@ class PlanViewModelTest {
         appTimeSource.setCurrentMinute(firstMinute.plusMinutes(2))
         advanceUntilIdle()
         assertEquals(firstMinute.plusMinutes(1), viewModel.uiState.value.now)
+    }
+
+    @Test
+    fun onARepeatedHoursSecondPass_showsTheMissedFirstPassDoseOfAnArchivedPlan() = runTest {
+        val deviceZone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        try {
+            val appTimeSource = FakeAppTimeSource(LocalDateTime.of(2027, 11, 7, 0, 0))
+            // 01:10 EST, after the 01:30 EDT dose.
+            appTimeSource.setCurrentInstant(Instant.parse("2027-11-07T06:10:00Z"))
+            every { settingsRepository.settingsState } returns MutableStateFlow(
+                SettingsState(showArchivedGroupRecords = true)
+            )
+            // Archived at 01:05 on the second pass, so its cutoff is the hour's end.
+            every { medicationGroupRepository.observeGroups() } returns flowOf(
+                listOf(
+                    medicationGroup(times = listOf(LocalTime.of(1, 30))).copy(
+                        archivedAt = Instant.parse("2027-11-07T06:05:00Z"),
+                        archivedAtLocal = LocalDateTime.of(2027, 11, 7, 2, 0),
+                    )
+                )
+            )
+            val viewModel = PlanViewModel(medicationGroupRepository, medicationLogRepository, settingsRepository, appTimeSource, dispatcher)
+            startUiStateCollection(viewModel)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(1, state.daySchedule.scheduledEntries.size)
+            assertTrue(state.calendarDays.getValue(LocalDate.of(2027, 11, 7)).status != PlanCalendarDayStatus.NONE)
+        } finally {
+            TimeZone.setDefault(deviceZone)
+        }
     }
 
     @Test

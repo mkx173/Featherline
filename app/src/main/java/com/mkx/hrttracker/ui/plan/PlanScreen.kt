@@ -93,6 +93,7 @@ import com.mkx.hrttracker.model.medication.MedicationKey
 import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
 import com.mkx.hrttracker.model.medication.buildPlanDaySchedule
+import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.reminder.rememberReminderCapabilityReconciler
 import com.mkx.hrttracker.ui.components.AppContentContainer
 import com.mkx.hrttracker.ui.components.HazeTopAppBar
@@ -260,7 +261,7 @@ private fun PlanScreenContent(
             entries = uiState.entries,
             now = uiState.now,
             includeUnloggedArchivedSlots = false,
-            unloggedArchivedSlotCutoff = uiState.now,
+            unloggedArchivedSlotCutoff = uiState.clockNow?.let { uiState.now.orRepeatedHourEnd(it) } ?: uiState.now,
             groupsByUuid = uiState.groupsByUuid,
         )
     } else {

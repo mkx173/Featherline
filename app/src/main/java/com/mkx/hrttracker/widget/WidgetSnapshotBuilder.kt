@@ -9,6 +9,7 @@ import com.mkx.hrttracker.model.medication.MedicationLogEntry
 import com.mkx.hrttracker.model.medication.PlanDayScheduleEntry
 import com.mkx.hrttracker.model.medication.buildMedicationDaySections
 import com.mkx.hrttracker.model.medication.isArchived
+import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
 import com.mkx.hrttracker.model.pk.PkHormone
 import com.mkx.hrttracker.model.pk.PkProjectionResult
@@ -71,7 +72,7 @@ internal fun buildWidgetSnapshotRecord(
             groups = scheduleGroups,
             entries = visibleEntries,
             includeUnloggedArchivedSlots = false,
-            unloggedArchivedSlotCutoff = now,
+            unloggedArchivedSlotCutoff = now.orRepeatedHourEnd(clockNow, zoneId),
             allGroups = allGroups,
         ),
         now = now,

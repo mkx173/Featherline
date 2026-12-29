@@ -15,6 +15,7 @@ import com.mkx.hrttracker.model.medication.instantAsOf
 import com.mkx.hrttracker.model.medication.isActive
 import com.mkx.hrttracker.model.medication.missingSlotCounts
 import com.mkx.hrttracker.model.medication.occurrencesInPlanWindowFrom
+import com.mkx.hrttracker.model.medication.orRepeatedHourEnd
 import com.mkx.hrttracker.model.medication.visibleMedicationEntries
 import com.mkx.hrttracker.model.settings.SettingsState
 import com.mkx.hrttracker.util.MedicationDayBoundary
@@ -133,16 +134,18 @@ class PlanViewModel @Inject constructor(
             firstDayOfWeek = settingsState.firstDayOfWeekOption.resolve(systemLocale())
         )
         val displayedDate = selection ?: today
+        val clockNow = appTimeSource.now()
+        // As the archive's own cutoff: on a repeated hour's second pass, the first pass is over.
+        val archivedSlotCutoff = now.orRepeatedHourEnd(clockNow)
         val daySchedule = buildPlanDaySchedule(
             date = displayedDate,
             groups = scheduleGroups,
             entries = entries,
             now = now,
             includeUnloggedArchivedSlots = false,
-            unloggedArchivedSlotCutoff = now,
+            unloggedArchivedSlotCutoff = archivedSlotCutoff,
             groupsByUuid = groupsByUuid,
         )
-        val clockNow = appTimeSource.now()
         val nextOccurrencesByGroup = buildNextOccurrencesByGroup(
             groups = activeGroups,
             entries = entries,
@@ -173,7 +176,7 @@ class PlanViewModel @Inject constructor(
                 displayedDate = displayedDate,
                 now = now,
                 includeUnloggedArchivedSlots = false,
-                unloggedArchivedSlotCutoff = now,
+                unloggedArchivedSlotCutoff = archivedSlotCutoff,
                 groupsByUuid = groupsByUuid,
             ),
             daySchedule = daySchedule,

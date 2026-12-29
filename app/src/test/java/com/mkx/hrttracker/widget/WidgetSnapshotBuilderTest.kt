@@ -351,6 +351,37 @@ class WidgetSnapshotBuilderTest {
     }
 
     @Test
+    fun onARepeatedHoursSecondPass_keepsTheMissedFirstPassDoseOfAnArchivedPlan() {
+        stubMedicationStrings()
+        val newYork = ZoneId.of("America/New_York")
+        val now = LocalDateTime.of(2027, 11, 7, 1, 10)
+        // Archived at 01:05 on the second pass, so its cutoff is the hour's end.
+        val archived = widgetTestGroup(
+            groupName = "Archived group",
+            medicationKey = MedicationKey.BICALUTAMIDE,
+            since = now.toLocalDate().minusDays(10),
+            time = LocalTime.of(1, 30),
+        ).copy(
+            archivedAt = Instant.parse("2027-11-07T06:05:00Z"),
+            archivedAtLocal = LocalDateTime.of(2027, 11, 7, 2, 0),
+        )
+        fun dosesAt(clockNow: String) = buildWidgetSnapshotRecord(
+            context = context,
+            homeSnapshot = homeSnapshotRecord(now = now, archivedGroups = listOf(archived)),
+            widgetEstimate = null,
+            settings = SettingsState(showArchivedGroupRecords = true),
+            now = now,
+            zoneId = newYork,
+            clockNow = Instant.parse(clockNow),
+        ).totalCount
+
+        // 01:10 EST, after the 01:30 EDT dose.
+        assertEquals(1, dosesAt("2027-11-07T06:10:00Z"))
+        // 01:10 EDT, before it.
+        assertEquals(0, dosesAt("2027-11-07T05:10:00Z"))
+    }
+
+    @Test
     fun dropsArchivedDoseWhenSettingOff() {
         val now = LocalDateTime.of(2026, 5, 6, 12, 0)
         stubMedicationStrings()

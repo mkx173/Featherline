@@ -10,6 +10,13 @@ import com.mkx.hrttracker.data.repository.HomeInputs
 import com.mkx.hrttracker.data.repository.HomeRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.model.home.HomeCardLayout
+import com.mkx.hrttracker.model.medication.MedicationApplicationType
+import com.mkx.hrttracker.model.medication.MedicationGroup
+import com.mkx.hrttracker.model.medication.MedicationGroupSchedule
+import com.mkx.hrttracker.model.medication.MedicationGroupScheduleType
+import com.mkx.hrttracker.model.medication.MedicationKey
+import com.mkx.hrttracker.model.medication.testMedicationGroupMedication
+import com.mkx.hrttracker.model.medication.testMedicine
 import com.mkx.hrttracker.model.pk.HomeE2ChartWindowOption
 import com.mkx.hrttracker.model.pk.PkConcentrationUnit
 import com.mkx.hrttracker.model.pk.PkProjectionResult
@@ -25,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -35,9 +43,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.util.TimeZone
+import java.util.UUID
 
 /** The level and the chart's now line in the repeated hour of 2027-11-07, New York. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -79,6 +90,57 @@ class MainViewModelFallBackHourTest {
             bandKnots = emptyList(),
             calibration = null,
         )
+
+        val state = homeState(appTimeSource, estimate)
+        assertEquals(clockNow, state.clockNow)
+        // `now` alone would resolve to the first pass (01:30 EDT, 73.5 h); `clockNow` puts it on EST.
+        assertEquals(74.5, state.e2Chart.predictionStartXHours, 1e-3)
+        assertEquals(74.5, state.e2Hero.currentValue, 1e-3)
+    }
+
+    @Test
+    fun onTheSecondPass_theMissedFirstPassDoseOfAnArchivedPlanShows() = runTest {
+        // 01:10 EST, after the 01:30 EDT dose.
+        val appTimeSource = FakeAppTimeSource(LocalDateTime.of(2027, 11, 7, 0, 0))
+        appTimeSource.setCurrentInstant(Instant.parse("2027-11-07T06:10:00Z"))
+        val archived = MedicationGroup(
+            uuid = UUID.fromString("ec6ed1ff-9a50-4f40-894b-80801f6a611d"),
+            name = "Estradiol",
+            schedule = MedicationGroupSchedule(
+                type = MedicationGroupScheduleType.DAILY,
+                interval = 1,
+                since = LocalDate.of(2027, 11, 1),
+                weeklyDaysOfWeek = emptySet(),
+                times = listOf(LocalTime.of(1, 30)),
+            ),
+            medications = listOf(
+                testMedicationGroupMedication(
+                    medicine = testMedicine(key = MedicationKey.ESTRADIOL),
+                    applicationType = MedicationApplicationType.ORAL,
+                )
+            ),
+            createdAt = Instant.parse("2027-11-01T00:00:00Z"),
+            updatedAt = Instant.parse("2027-11-01T00:00:00Z"),
+            // At 01:05 on the second pass, so its cutoff is the hour's end.
+            archivedAt = Instant.parse("2027-11-07T06:05:00Z"),
+            archivedAtLocal = LocalDateTime.of(2027, 11, 7, 2, 0),
+        )
+
+        val state = homeState(
+            appTimeSource = appTimeSource,
+            archivedGroups = listOf(archived),
+            settings = SettingsState(showArchivedGroupRecords = true),
+        )
+
+        assertEquals(1, state.todaySection.totalCount)
+    }
+
+    private fun TestScope.homeState(
+        appTimeSource: FakeAppTimeSource,
+        estimate: HomeE2Estimate? = null,
+        archivedGroups: List<MedicationGroup> = emptyList(),
+        settings: SettingsState = SettingsState(),
+    ): MainUiState {
         val e2EstimateRepository = mockk<E2EstimateRepository> {
             every { observeHome(any()) } returns MutableStateFlow(E2State(estimate))
             every { observeCalibration(any()) } returns MutableStateFlow(E2State<CalibrationEstimate>(null))
@@ -87,15 +149,16 @@ class MainViewModelFallBackHourTest {
             every { observeHomeInputs(any(), any(), any()) } returns flowOf(
                 HomeInputs(
                     activeGroups = emptyList(),
+                    archivedGroups = archivedGroups,
                     scheduleEntries = emptyList(),
                     antiandrogenHistoryEntries = emptyList(),
-                    settings = SettingsState(),
+                    settings = settings,
                     latestEstradiolEntry = null,
                     latestTestosteroneEntry = null,
                     stockWarnings = emptyList(),
                     homeAnchor = null,
                     source = HomeInputSource.SNAPSHOT,
-                    now = LocalDateTime.of(2027, 11, 7, 1, 30),
+                    now = appTimeSource.currentMinute.value,
                 )
             )
         }
@@ -103,7 +166,7 @@ class MainViewModelFallBackHourTest {
             every { homeLowStockSectionExpandedFlow } returns MutableStateFlow(true)
             every { homeLowStockAcknowledgedWarningStatesFlow } returns MutableStateFlow(emptyMap())
             every { homeCardLayoutFlow } returns MutableStateFlow(HomeCardLayout())
-            every { settingsState } returns MutableStateFlow(SettingsState())
+            every { settingsState } returns MutableStateFlow(settings)
             coEvery { clearHomeLowStockAcknowledgedWarningStates() } returns Unit
         }
         val timeZoneChangeNoticeController = mockk<TimeZoneChangeNoticeController> {
@@ -123,11 +186,6 @@ class MainViewModelFallBackHourTest {
             viewModel.uiState.collect { }
         }
         advanceUntilIdle()
-
-        val state = viewModel.uiState.value
-        assertEquals(clockNow, state.clockNow)
-        // `now` alone would resolve to the first pass (01:30 EDT, 73.5 h); `clockNow` puts it on EST.
-        assertEquals(74.5, state.e2Chart.predictionStartXHours, 1e-3)
-        assertEquals(74.5, state.e2Hero.currentValue, 1e-3)
+        return viewModel.uiState.value
     }
 }
