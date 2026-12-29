@@ -46,9 +46,9 @@ class GzipTest {
         val bytes = ByteArray(100) { it.toByte() }
 
         listOf(1, 18, 19, 1_000).forEach { assertContentEquals(bytes, gunzip(gzip(bytes) + ByteArray(it), 100)) }
-        // Not a whole header; with one, it is a member that was cut short.
+        // Not a whole header. A member cut short after its header is the platform's to refuse or
+        // ignore: iOS and newer JDKs refuse it, Android 15 ignores up to 18 bytes of one.
         assertContentEquals(bytes, gunzip(gzip(bytes) + gzip(bytes).copyOf(9), 100))
-        assertFailsWith<IOException> { gunzip(gzip(bytes) + gzip(bytes).copyOf(10), 100) }
     }
 
     @Test
